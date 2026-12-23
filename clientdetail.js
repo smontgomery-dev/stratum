@@ -1,8 +1,9 @@
 'use strict';
 
-// Client drill-down (Network → Clients, click a client) and the DHCP and DNS
-// servers that fill in IP addresses, host names and device types
-// (client_identity.py, dhcp_role.py). Site administrators name a client here
+// Client profile (Network → Clients, click a client): one device with its vendor, every
+// IP address and user it had, where it has been, its sign-ins, traffic and findings
+// (client_profile.py, POST /clients/profile), and the DHCP and DNS servers that fill in
+// IP addresses, host names and device types (client_identity.py, dhcp_role.py). Site administrators name a client here
 // (POST /clients/nickname); the Clients page shows and searches the nickname.
 // The drill-down asks the server with POST so MAC and IP addresses stay out of URLs.
 const clientDetail = (() => {
@@ -37,13 +38,25 @@ const clientDetail = (() => {
     `<div><dt>${esc(label)}</dt><dd${mono?' class="mono"':''}>${value}</dd></div>`;
   const section = (title,html,note='') => `<section class="drill-section"><h3>${esc(title)}</h3>${note?`<p class="drill-note">${esc(note)}</p>`:''}${html}</section>`;
 
+  // One tab at a time keeps a long profile readable. The tab survives a reload of
+  // the same client and resets for the next one.
+  let tab = 'overview';
+  const TABS = [['overview','Overview'],['network','Addresses and places'],['users','Users and sign-ins'],['traffic','Traffic'],['security','Security'],['history','History']];
+
   function open(row) {
     current = row;
+    tab = 'overview';
     generation++;
-    panel.showModal();
+    if (!panel.open) panel.showModal();
     panel.scrollTop = 0;
     draw(null,'Loading what Stratum knows about this client…');
     load(generation);
+  }
+  // From Search, Authentication or a related device: the row of the Clients list when
+  // the client is in it (it knows the live connection), else what the caller knows.
+  function openFor(known) {
+    const live = siteClients.find?.(known.site,known.mac,known.ip);
+    open(live || {kind:'other',...known});
   }
 
   async function load(request) {
@@ -56,11 +69,21 @@ const clientDetail = (() => {
     if (!ask.mac && !ask.ip) { draw({},''); return }
     try {
       // The offline demo has no server to POST to.
-      const data = preview() ? window.previewData('clients/detail?q='+encodeURIComponent(JSON.stringify(ask)),tenant) : await api('clients/detail',ask);
+      const data = preview() ? window.previewData('clients/profile?q='+encodeURIComponent(JSON.stringify(ask)),tenant) : await api('clients/profile',ask);
       if (request===generation && panel.open && data) draw(data,'');
     } catch(e) {
-      if (request===generation && panel.open) draw({},'Could not read DHCP, DNS and firewall details: '+e.message);
+      if (request===generation && panel.open) draw({},'Could not read this client’s profile: '+e.message);
     }
+  }
+
+  // Who made the network adapter. A private (randomized) address has no maker, and
+  // the profile says so instead of naming one.
+  function vendorText(data,row) {
+    const v = data?.vendor;
+    if (v?.short) return `${esc(v.short)}${v.name && v.name!==v.short ? `<small>${esc(v.name)}</small>` : ''}`;
+    if (v?.private || data?.randomized) return `<span class="drill-quiet">None: private address</span><small>The device made this address up for this network, so it does not name a manufacturer.</small>`;
+    if (v?.unknown) return `<span class="drill-quiet">Not in the IEEE registry</span>`;
+    return row.vendor ? esc(row.vendor) : null;
   }
 
   function heading(row,data) {
@@ -76,12 +99,13 @@ const clientDetail = (() => {
     if (row.guest) bits.push(`<span class="drill-os">${esc(row.guest)}</span>`);
     else if (id.os) bits.push(`<span class="drill-os">${esc(id.os)}</span>`);
     if (kind && categories[kind]) bits.push(esc(categories[kind]));
+    if (data?.vendor?.short) bits.push('Made by '+esc(data.vendor.short));
     if (id.confidence && !row.guest) bits.push(`<span class="drill-confidence" title="How sure the fingerprint is. Several matching signals raise it.">${esc(id.confidence)}% sure</span>`);
     return bits.join(' · ');
   }
 
   // Only administrators with the client's full MAC can name it (viewers see shortened MACs).
-  const fullMac = row => [row.mac,shown?.identity?.mac].find(m=>m && !String(m).startsWith('••')) || null;
+  const fullMac = row => [row.mac,shown?.identity?.mac,shown?.mac].find(m=>m && !String(m).startsWith('••')) || null;
   const mayName = row => (admin || preview()) && !!fullMac(row);
   function nicknameSection(row) {
     if (!mayName(row)) return row.nickname ? section('Nickname',`<dl class="drill-facts">${fact('Nickname',esc(row.nickname))}</dl>`) : '';
@@ -117,22 +141,35 @@ const clientDetail = (() => {
     }
   }
 
-  function draw(data,message) {
-    const row = current;
-    if (!row) return;
-    shown = data;
-    // The server's answer wins over the list's copy, for example after a save elsewhere.
-    if (data && 'nickname' in data && fullMac(row)) row.nickname = data.nickname || null;
-    const sub = heading(row,data);
-    const id = data?.identity || null;
-    const parts = [];
-    parts.push(`<p class="drill-sub">${sub || (data ? 'Device type not known yet' : '')}</p>`);
-    if (message) parts.push(`<p class="drill-message" role="status">${esc(message)}</p>`);
-    parts.push(nicknameSection(row));
-    parts.push('<section data-notes aria-label="Notes on this client" hidden></section>');
+  const lasted = s => { s = Math.max(0,Math.round(s || 0)); return s<90 ? s+' s' : s<5400 ? Math.round(s/60)+' min' : s<172800 ? Math.round(s/3600)+' h' : Math.round(s/86400)+' days' };
+  const moment = at => at ? `<time title="${esc(date(at))}">${esc(new Date(at*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</time>` : '—';
+  const empty_ = text => `<p class="drill-empty">${text}</p>`;
+  const badge_ = (tone,text) => `<span class="badge ${tone}">${esc(text)}</span>`;
+  const placeText = p => [p.device_name,p.port ? (p.kind==='wired' ? shortPort(p.port) : p.port) : null].filter(Boolean).join(' · ') || 'The network';
 
-    // Connection: from the switch or controller report the Clients page already holds.
-    const conn = [];
+  // The card at the top: the few facts that say which device this is.
+  function card(row,data) {
+    const s = data.summary || {}, place = data.places?.[0];
+    const ip = data.ip || row.ip, mac = data.mac || row.mac || data.identity?.mac;
+    const live = ['wired','wireless','virtual'].includes(row.kind) || s.online;
+    const users = data.users || [];
+    const user = s.user ? `${esc(s.user)}<small>${s.user_active ? 'Signed in now' : 'Last to sign in'}${users.length>1 ? ` · ${users.length} users have used it` : ''}</small>`
+      : `<span class="drill-quiet">No user known</span><small>${data.sources?.find(x=>x.key==='radius')?.state==='off' ? 'Authentication is off for this site' : 'No sign-in seen on this device'}</small>`;
+    const where = ['wired','wireless','virtual'].includes(row.kind) ? esc(row.where) : place ? esc(placeText(place))+(place.current ? '' : '<small>Last place seen</small>') : '<span class="drill-quiet">Not on a managed switch or AP</span>';
+    const cell = (label,value) => `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`;
+    const count = (data.addresses || []).length;
+    return `<dl class="drill-card">
+      ${cell('Status',live ? badge_('online','On the network') : badge_('pending','Not seen now')+(s.last_seen ? `<small>Last seen ${ago(s.last_seen)}</small>` : ''))}
+      ${cell('Vendor',vendorText(data,row) || '<span class="drill-quiet">Unknown</span>')}
+      ${cell('User',user)}
+      ${cell('IP address',ip ? `<span class="mono">${esc(ip)}</span>${count>1 ? `<small>${count} addresses seen</small>` : ''}` : '<span class="drill-quiet">None reported</span>')}
+      ${cell('MAC address',mac ? `<span class="mono">${esc(mac)}</span>${data.randomized ? '<small>Private (randomized) address</small>' : ''}` : '<span class="drill-quiet">Not known</span>')}
+      ${cell('Connected to',where)}
+    </dl>`;
+  }
+
+  function connection(row,data) {
+    const conn = [], place = data?.places?.[0];
     if (row.kind==='wired') {
       conn.push(fact('Connected to',`<button class="ap-link" data-drill-port>${esc(row.where)}${icon('right')}</button>`));
       conn.push(fact('Details',esc(row.detail || null)));
@@ -144,8 +181,14 @@ const clientDetail = (() => {
     } else if (row.kind==='wireless') {
       conn.push(fact('Access point',row.ap ? `<button class="ap-link" data-ap="${esc(row.ap)}" data-controller="${esc(row.controller)}">${esc(row.where)}${icon('right')}</button>` : esc(row.where)));
       conn.push(fact('Wireless',esc(row.detail || null)));
+    } else if (place) {
+      // Opened from Search, Authentication or a related device: the newest place stands in.
+      conn.push(fact(place.current ? 'Connected to' : 'Last connected to',place.kind==='wired' && place.device
+        ? `<button class="ap-link" data-drill-place="0">${esc(placeText(place))}${icon('right')}</button>` : esc(placeText(place))));
+      conn.push(fact('Details',esc([place.vlan!=null ? 'VLAN '+place.vlan : null,place.detail].filter(Boolean).join(' · ') || null)));
+      conn.push(fact('Seen there',`${moment(place.since)} to ${place.current ? 'now' : moment(place.last_seen)}`));
     } else {
-      conn.push(fact('Connected to','Not seen on a managed switch or access point. Only the DHCP server reports this client.'));
+      conn.push(fact('Connected to','Not seen on a managed switch or access point.'+(row.kind==='dhcp' ? ' Only the DHCP server reports this client.' : '')));
     }
     if (Number.isFinite(row.down) || Number.isFinite(row.up)) conn.push(fact(row.shared>1 ? 'Port traffic' : 'Traffic',
       `↓ ${esc(topoRate(row.down))} · ↑ ${esc(topoRate(row.up))}${row.shared>1 ? `<br><small>Shared by ${esc(formatCount(row.shared))} clients on this port</small>` : ''}`));
@@ -155,14 +198,18 @@ const clientDetail = (() => {
     if (row.kind==='wireless' && row.station) actions.push(`<button data-drill-signal>Signal and roaming history</button>`);
     if (row.kind==='virtual' && row.vm) actions.push(`<button data-goto-vm="${esc(row.vm)}" data-vm-host="${esc(row.host)}">Traffic history of every vNIC</button>`);
     if (row.kind==='wired' && row.device) actions.push(`<button data-drill-port>Open switch port</button>`);
-    parts.push(section('Connection',`<dl class="drill-facts">${conn.join('')}</dl>${actions.length?`<div class="drill-actions">${actions.join('')}</div>`:''}`));
+    return section('Connection',`<dl class="drill-facts">${conn.join('')}</dl>${actions.length?`<div class="drill-actions">${actions.join('')}</div>`:''}`);
+  }
 
-    // Identity: addresses, names and what the DHCP server saw.
+  function identitySection(row,data) {
+    const id = data?.identity || null, v = data?.vendor;
     const ip = data?.ip || row.ip;
-    const mac = row.mac || id?.mac;
+    const mac = data?.mac || row.mac || id?.mac;
     const ident = [
       fact('IP address',ip ? esc(ip) : null,true),
       fact('MAC address',mac ? esc(mac)+(data?.randomized || id?.randomized ? ' <span class="tag">Private address</span>' : '') : null,true),
+      fact('Vendor',v?.name ? esc(v.name) : v?.private ? 'None. A private address is made up by the device.' : null),
+      fact('Vendor’s address block',v?.block ? esc(v.block) : null,true),
       fact('Host name (DHCP)',id?.hostname ? esc(id.hostname) : null),
       fact('DNS names',data?.dns?.length ? data.dns.map(esc).join('<br>') : null),
       fact('Vendor class',id?.vendor_class ? esc(id.vendor_class) : null,true),
@@ -171,27 +218,84 @@ const clientDetail = (() => {
       fact('Lease',id?.state ? esc(id.state)+(id.expires ? ' · expires '+esc(date(id.expires)) : '') : null),
       fact('DHCP scope',id?.scope ? esc(id.scope) : null,true),
       fact('Reported by',id?.server ? esc(id.server) : null),
-      fact('First seen',id?.first_seen ? ago(id.first_seen) : null),
+      fact('First seen',data?.summary?.first_seen || id?.first_seen ? ago(data?.summary?.first_seen || id.first_seen) : null),
       fact('Last reported',id?.last_seen ? ago(id.last_seen) : null)
     ].join('');
-    parts.push(section('Identity',`<dl class="drill-facts">${ident}</dl>`,
-      data && !id?.hostname && !id?.state ? 'The DHCP server has not reported this client. Add a DHCP/DNS agent (Sites › DHCP/DNS agents) on the site’s DHCP or DNS server to fill in names, leases and device types.' : ''));
+    return section('Identity',`<dl class="drill-facts">${ident}</dl>`,
+      v?.name ? 'The vendor is who made the network adapter, from the public IEEE registry. It is usually, but not always, who made the device.' : '');
+  }
 
-    if (id?.evidence?.length) {
-      parts.push(section('Why Stratum thinks this is '+(id.os || 'this device'),
+  const tabsParts = {
+    overview(row,data) {
+      const id = data.identity, parts = [card(row,data)];
+      parts.push(nicknameSection(row));
+      parts.push('<section data-notes aria-label="Notes on this client" hidden></section>');
+      parts.push(connection(row,data),identitySection(row,data));
+      const related = data.related || [];
+      if (related.length) parts.push(section('Related devices',table(['Device','MAC address','Why','Last seen'],related.map((r,i)=>[
+        `<button class="ap-link" data-drill-related="${i}"><span>${esc(r.name || r.ip || 'No name reported')}</span>${icon('right')}</button>${r.vendor ? `<small>${esc(r.vendor)}</small>` : r.private ? '<small>Private address</small>' : ''}`,
+        `<span class="mono">${esc(r.mac)}</span>`,esc(r.why),ago(r.last)])),
+        'Devices Stratum can tie to this one. A phone or laptop with private addresses shows up as a new MAC address on each network, so the same host name is the best link between them.'));
+      if (id?.evidence?.length) parts.push(section('Why Stratum thinks this is '+(id.os || 'this device'),
         `<ul class="drill-evidence">${id.evidence.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`,
         'A fingerprint is a best guess from what the client sends. It can be wrong, for example when a device copies another’s DHCP behavior.'));
-    }
-
-    if (data) {
-      // Security: Security › Suspicious clients findings that name this client.
-      const flags = data.suspicious || [];
-      parts.push(section('Security',flags.length ? `<ul class="drill-flags">${flags.map(f=>`<li class="sev-${esc(f.severity)}"><b>${esc(f.title)}</b>
-        <small>${esc([f.severity ? f.severity[0].toUpperCase()+f.severity.slice(1)+' severity' : null,f.where,f.expected ? 'marked as expected' : null].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>
-        <div class="drill-actions"><button data-page="suspicious" data-drill-nav>Open Suspicious clients</button></div>` :
-        '<p class="drill-empty">No suspicious-client findings name this client.</p>'));
-
-      // Traffic and DNS lookups from the site's firewall logs (Monitor › Firewall).
+      const sources = data.sources || [];
+      if (sources.length) parts.push(section('Where this profile comes from',`<ul class="drill-sources">${sources.map(s=>`<li class="${esc(s.state)}">
+        <b>${esc(s.label)}</b><span>${s.state==='on' ? 'Reporting this client' : esc(s.hint)}</span></li>`).join('')}</ul>`,
+        'Each source adds a part of the profile. The ones that are off say what to turn on.'));
+      return parts;
+    },
+    network(row,data) {
+      const parts = [];
+      const held = data.addresses || [];
+      parts.push(section('IP addresses',held.length ? table(['IP address','Reported by','First seen','Last seen'],held.map(a=>[
+        `<span class="mono">${esc(a.ip)}</span>${a.current ? ' '+badge_('online','Now') : ''}`,esc(a.sources.join(', ')),a.first ? moment(a.first) : '—',a.current ? 'Now' : moment(a.last)])) :
+        empty_('No IP address is known for this client.'),'Every address this device had, and which part of Stratum reported it.'));
+      const places = data.places || [];
+      parts.push(section('Where it has been',places.length ? table(['Place','Network','IP address','From','Until'],places.map((p,i)=>[
+        (p.kind==='wired' && p.device ? `<button class="ap-link" data-drill-place="${i}"><span>${esc(placeText(p))}</span></button>` : esc(placeText(p)))+`<small>${esc({wired:'Wired',wireless:'Wireless',virtual:'Virtual'}[p.kind] || p.kind)}</small>`,
+        esc([p.vlan!=null ? 'VLAN '+p.vlan : null,p.detail].filter(Boolean).join(' · ') || '—'),`<span class="mono">${esc(p.ip || '—')}</span>`,moment(p.since),p.current ? badge_('online','Now') : moment(p.last_seen)]))+
+        (data.places_more ? '<p class="drill-note">Only the newest places are listed. Network › Search has the full history.</p>' : '') :
+        empty_('No managed switch, controller or virtual host has reported this client yet. Places are recorded from the next poll on.')));
+      const names = data.names || [];
+      if (names.length) parts.push(section('Names it goes by',table(['Name','From'],names.map(n=>[esc(n.name),esc(n.source)]))));
+      const leases = data.firewall_leases || [];
+      if (leases.length) parts.push(section('Leases seen by the firewall',table(['IP address','Host name','Firewall','Last seen'],leases.map(l=>[
+        `<span class="mono">${esc(l.ip)}</span>`,esc(l.hostname || null),esc(l.firewall || null),ago(l.last_seen)]))));
+      return parts;
+    },
+    users(row,data) {
+      const parts = [], users = data.users || [], auth = data.auth || {};
+      const off = data.sources?.find(x=>x.key==='radius')?.state==='off';
+      parts.push(section('Users of this device',users.length ? table(['User','Status','Sessions','Last place','Last seen','Failed sign-ins'],users.map(u=>[
+        `<button class="ap-link" data-drill-user="${esc(u.user)}" title="Open this user in Authentication"><span>${esc(u.user)}</span>${icon('right')}</button>${u.method ? `<small>${esc(u.method)}</small>` : ''}`,
+        u.active ? badge_('online','Signed in') : '<small>Not signed in</small>',formatCount(u.sessions),esc(u.where || '—'),u.active ? 'Now' : ago(u.last),u.failed ? formatCount(u.failed) : '—'])) :
+        empty_(off ? 'Authentication is off for this site. Turn it on under Authentication › RADIUS servers and certificates to see which user signs in on which device.' :
+          'No user has signed in on this device. A device that signs in with its MAC address, or not at all, has no user.'),
+        'Who signed in to the network on this device, from 802.1X and RADIUS accounting.'));
+      if (auth.known) {
+        parts.push(section('Sign-ins, last 7 days',`<div class="drill-metrics">
+          <div><span>Signed in now</span><strong>${formatCount(auth.active)}</strong></div>
+          <div><span>Passed</span><strong>${formatCount(auth.passed)}</strong></div>
+          <div><span>Failed</span><strong>${formatCount(auth.failed)}</strong></div></div>
+          ${auth.failures?.length ? table(['Failure','User','Where','Last time'],auth.failures.map(f=>[
+            `<b>${esc(f.title)}</b>${f.hits>1 ? `<small>${formatCount(f.hits)} times</small>` : ''}`,esc(f.user || 'MAC sign-in'),esc(f.where),moment(f.at)])) : empty_('No failed sign-in from this device.')}
+          <div class="drill-actions"><button data-drill-auth>Open this device in Authentication</button></div>`));
+        if (auth.sessions?.length) parts.push(section('Recent sessions',table(['Started','User','Where','IP address','Lasted','Data'],auth.sessions.map(s=>[
+          moment(s.started),esc(s.user || 'MAC sign-in')+(s.method ? `<small>${esc(s.method)}</small>` : ''),esc(s.where)+(s.vlan ? `<small>VLAN ${esc(s.vlan)}</small>` : ''),
+          `<span class="mono">${esc(s.ip || '—')}</span>`,s.ended ? esc(lasted(s.seconds)) : badge_('online','Still signed in'),esc(bytes(s.bytes))]))));
+        if (auth.certificates?.length) parts.push(section('Certificates it signs in with',table(['Subject','Issued by','Expires'],auth.certificates.map(c=>[
+          esc(c.subject),esc(c.issuer || '—'),`${esc(new Date(c.expires*1000).toLocaleDateString())}${c.days<30 ? ` <span class="tag warn">${c.days<0 ? 'Expired' : c.days+' days left'}</span>` : ''}`]))));
+      }
+      const vpn = data.vpn || [];
+      if (vpn.length) parts.push(section('Client VPN',table(['User','Firewall','VPN address','From','Connected'],vpn.map(v=>[
+        esc(v.username || '—')+(v.computer ? `<small>${esc(v.computer)}</small>` : ''),esc(v.firewall || '—'),`<span class="mono">${esc(v.ip || '—')}</span>`,
+        `<span class="mono">${esc(v.public_ip || '—')}</span>`,v.ended ? moment(v.started) : badge_('online','Connected')])),
+        'VPN sessions of this device’s users, addresses or computer name.'));
+      return parts;
+    },
+    traffic(row,data) {
+      const parts = [], ip = data.ip || row.ip;
       const totals = data.traffic?.totals || [];
       const sum = k => totals.reduce((n,t)=>n+(Number(t[k])||0),0);
       const blocked = totals.filter(t=>t.action==='block').reduce((n,t)=>n+(Number(t.hits)||0),0);
@@ -205,14 +309,73 @@ const clientDetail = (() => {
           esc((d.port || '—')+(d.proto ? '/'+d.proto : '')),
           `<span class="badge ${d.action==='block'?'error':'online'}">${d.action==='block'?'Blocked':'Allowed'}</span>`,
           formatCount(Number(d.hits)),esc(bytes(Number(d.bytes)))])) : ''}` :
-        `<p class="drill-empty">${ip ? 'No firewall traffic logged for '+esc(ip)+' in the last 24 hours. Traffic appears when the site’s firewall sends its logs (Monitor › Firewall).' : 'No IP address known, so firewall traffic cannot be matched.'}</p>`;
-      parts.push(section('Traffic, last 24 hours',traffic));
+        empty_(ip ? 'No firewall traffic logged for '+esc(ip)+' in the last 24 hours. Traffic appears when the site’s firewall sends its logs (Monitor › Firewall).' : 'No IP address known, so firewall traffic cannot be matched.');
+      parts.push(section('Through the firewall, last 24 hours',traffic));
+      const flows = data.flows || {};
+      if (flows.applications?.length || flows.peers?.length) {
+        parts.push(section('Applications, last 24 hours',`<div class="drill-metrics">
+          <div><span>Sent</span><strong>${esc(bytes(flows.sent))}</strong></div>
+          <div><span>Received</span><strong>${esc(bytes(flows.received))}</strong></div>
+          <div><span>Total</span><strong>${esc(bytes(flows.sent+flows.received))}</strong></div></div>
+          ${table(['Application','Data'],flows.applications.map(a=>[esc(a.name),esc(bytes(a.bytes))]))}`,'From NetFlow, IPFIX and sFlow of this site’s devices.'));
+        parts.push(section('Talks to most',table(['Host','Sent','Received'],flows.peers.map(p=>[
+          `<span>${esc(p.name || p.address)}</span>${p.name ? `<small class="mono">${esc(p.address)}</small>` : ''}`,esc(bytes(p.sent)),esc(bytes(p.received))]))));
+      } else parts.push(section('Applications, last 24 hours',empty_(flows.collecting
+        ? (ip ? 'No flows of '+esc(ip)+' in the last 24 hours.' : 'No IP address known, so flows cannot be matched.')
+        : 'Flow analysis is off for this site. Turn it on under Monitor › Flow analysis to see applications and conversations per client.')));
       const lookups = data.lookups || [];
       if (lookups.length) parts.push(section('DNS lookups, last 24 hours',table(['Name','Type','Lookups'],lookups.map(l=>[
         `<span class="mono">${esc(l.name)}</span>${l.blocked?' <span class="tag warn">Blocked</span>':''}`,esc(l.qtype),formatCount(Number(l.hits))]))));
-      const leases = data.firewall_leases || [];
-      if (leases.length) parts.push(section('Leases seen by the firewall',table(['IP address','Host name','Firewall','Last seen'],leases.map(l=>[
-        `<span class="mono">${esc(l.ip)}</span>`,esc(l.hostname || null),esc(l.firewall || null),ago(l.last_seen)]))));
+      return parts;
+    },
+    security(row,data) {
+      const flags = data.suspicious || [], found = data.findings || [];
+      const pages = {ipam:'IP addresses','lan-threats':'DHCP and ARP'};
+      const parts = [section('Suspicious-client findings',flags.length ? `<ul class="drill-flags">${flags.map(f=>`<li class="sev-${esc(f.severity)}"><b>${esc(f.title)}</b>
+        <small>${esc([f.severity ? f.severity[0].toUpperCase()+f.severity.slice(1)+' severity' : null,f.where,f.expected ? 'marked as expected' : null].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>
+        <div class="drill-actions"><button data-page="suspicious" data-drill-nav>Open Suspicious clients</button></div>` :
+        empty_('No suspicious-client findings name this client.'))];
+      parts.push(section('Address and DHCP findings',found.length ? `<ul class="drill-flags">${found.map(f=>`<li class="sev-${esc(f.severity)}"><b>${esc(f.title)}</b>
+        <small>${esc([f.detail,f.at ? 'last seen '+new Date(f.at*1000).toLocaleString() : null].filter(Boolean).join(' · '))}</small>
+        <button class="ap-link" data-page="${esc(f.page)}" data-drill-nav>Open ${esc(pages[f.page] || 'the page')}</button></li>`).join('')}</ul>` :
+        empty_('No address conflict, ARP spoofing or rogue DHCP finding names this client.')));
+      return parts;
+    },
+    history(row,data) {
+      const events = data.events || [];
+      const tone = {place:'tl-place',signin:'tl-signin',failed:'tl-failed',finding:'tl-failed'};
+      return [section('What happened, newest first',events.length ? `<ol class="drill-timeline">${events.map(e=>`<li class="${tone[e.kind] || ''}">
+        <time title="${esc(date(e.at))}">${esc(new Date(e.at*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</time>
+        <div><b>${esc(e.title)}</b>${e.detail ? `<small>${esc(e.detail)}</small>` : ''}</div></li>`).join('')}</ol>` :
+        empty_('Nothing recorded yet. Places, sign-ins and findings appear here as they happen.'),
+        'Where this device connected, who signed in on it and what was flagged, in one line of time.')];
+    }
+  };
+  function counts(data) {
+    return {network:(data.addresses || []).length || null,users:(data.users || []).length || null,
+      security:((data.suspicious || []).length+(data.findings || []).filter(f=>f.severity!=='info').length) || null};
+  }
+
+  function draw(data,message) {
+    const row = current;
+    if (!row) return;
+    shown = data;
+    // The server's answer wins over the list's copy, for example after a save elsewhere.
+    if (data && 'nickname' in data && fullMac(row)) row.nickname = data.nickname || null;
+    const sub = heading(row,data);
+    const parts = [];
+    parts.push(`<p class="drill-sub">${sub || (data ? 'Device type not known yet' : '')}</p>`);
+    if (message) parts.push(`<p class="drill-message" role="status">${esc(message)}</p>`);
+    if (data?.site) {
+      const n = counts(data);
+      parts.push(`<div class="segmented drill-tabs" role="tablist" aria-label="Parts of this client’s profile">${TABS.map(([k,label])=>
+        `<button type="button" role="tab" data-drill-tab="${k}" aria-selected="${k===tab}" aria-pressed="${k===tab}">${esc(label)}${n[k] ? ` <span class="drill-count${k==='security' ? ' warn' : ''}">${n[k]}</span>` : ''}</button>`).join('')}</div>`);
+      parts.push(...tabsParts[tab](row,data));
+    } else {
+      // Before the answer, or without one: what the Clients list already knows.
+      parts.push(nicknameSection(row));
+      parts.push('<section data-notes aria-label="Notes on this client" hidden></section>');
+      parts.push(connection(row,data),identitySection(row,data));
     }
     body.innerHTML = parts.join('');
     const known = mayName(row) && fullMac(row), at = row.site || $('site').value;
@@ -230,6 +393,30 @@ const clientDetail = (() => {
     if (!row) return;
     if (e.target.closest('[data-goto-vm]')) { panel.close(); return }  // virtual.js opens the machine
     if (e.target.closest('[data-drill-unname]')) { saveNickname(''); return }
+    const next = e.target.closest('[data-drill-tab]')?.dataset.drillTab;
+    if (next) { tab = next; draw(shown,''); body.querySelector(`[data-drill-tab="${next}"]`)?.focus(); return }
+    const related = e.target.closest('[data-drill-related]')?.dataset.drillRelated;
+    if (related!==undefined) {
+      const r = shown?.related?.[Number(related)];
+      // A shortened MAC (viewers) cannot be asked for: the IP address stands in.
+      if (r) openFor({site:shown.site,mac:r.mac,ip:r.ip,name:r.name,vendor:r.vendor});
+      return;
+    }
+    const place = e.target.closest('[data-drill-place]')?.dataset.drillPlace;
+    if (place!==undefined) {
+      const p = shown?.places?.[Number(place)];
+      if (p?.device) { panel.close(); inspect(p.device,p.port || undefined) }
+      return;
+    }
+    // The Authentication pages show every site and the full timeline of a user or device.
+    const user = e.target.closest('[data-drill-user]')?.dataset.drillUser;
+    if (user || e.target.closest('[data-drill-auth]')) {
+      const q = user || fullMac(row) || shown?.ip || '';
+      panel.close();
+      if (typeof radiusView!=='undefined' && radiusView.lookup) radiusView.lookup(q);
+      else navigate('auth-identities');
+      return;
+    }
     if (e.target.closest('[data-drill-port]') && row.device) {
       panel.close();
       inspect(row.device,row.port ?? undefined);
@@ -384,5 +571,5 @@ const clientDetail = (() => {
     }
   });
 
-  return {open,manage,flat};
+  return {open,openFor,manage,flat};
 })();

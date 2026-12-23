@@ -85,7 +85,7 @@ const netSearch = (() => {
   function drill(c) {
     const s = c.stays[0], row = {site:c.site, mac:c.mac, ip:c.ip, name:c.name, nickname:c.nickname, stamp:c.last_seen, kind:s?.kind || 'dhcp'};
     if (s) Object.assign(row, {where:where(s), detail:network(s), device:s.device, port:s.port, hostName:s.device_name || ''});
-    clientDetail.open(row);
+    clientDetail.open(siteClients.find?.(row.site,row.mac,row.ip) || row);
   }
 
   // ------------------------------------------------------------ the answer

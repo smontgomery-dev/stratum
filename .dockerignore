@@ -62,6 +62,7 @@
 !wan.js
 !map_data.js
 !places.tsv.gz
+!mac_vendors.tsv.gz
 !counties.json.gz
 !internet.js
 !outages.js

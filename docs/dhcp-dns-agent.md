@@ -27,7 +27,9 @@ The agent only reads. It never changes DHCP or DNS.
 
 ## Client drill-down
 
-Click a client (its name, MAC or anywhere on its row). The panel shows:
+Click a client (its name, MAC or anywhere on its row). Since 2026-12-23 the panel is the
+full [client profile](client-profiles.md), with tabs; the sections below are on its
+Overview, Traffic and Security tabs. The panel shows:
 
 | Section | From |
 |---|---|
@@ -40,7 +42,8 @@ Click a client (its name, MAC or anywhere on its row). The panel shows:
 | DNS lookups, last 24 hours | Firewall DNS logs |
 | Leases seen by the firewall | Firewall DHCP logs |
 
-The browser asks with `POST /clients/detail {site, mac | ip}` so addresses stay out of
+The browser asks with `POST /clients/profile {site, mac | ip}` (which includes the
+answer of `POST /clients/detail {site, mac | ip}`) so addresses stay out of
 URLs and access logs. Viewers address a client by IP only and see shortened MACs.
 
 ### Nicknames

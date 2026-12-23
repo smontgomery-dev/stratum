@@ -392,6 +392,66 @@ window.demoTerminal=function(term,d) {
         identities.push({site,mac:'00:1b:63:84:45:e'+i,ip:'198.51.100.'+(240+i),hostname:h,dns:null,os,category:cat,confidence:conf,state:'Active',expires:end+86400,source:'demo',last_seen:end-120,active:true,randomized:false}));
       return {identities,servers:1};
     }
+    // Vendor names and signed-in users for the Clients list (client_profile.py). The demo
+    // knows a few address blocks; the server ships the whole IEEE registry.
+    if (route==='clients/facts' || route==='clients/profile') {
+      const blocks={'001b63':'Apple','00000c':'Cisco','005056':'VMware','ecb1d7':'HP','3c22fb':'Apple','001b21':'Intel','f4f5d8':'Google','b827eb':'Raspberry Pi','0050c2':'Dell','a4bb6d':'Dell','7c2e0d':'Dell','001e4f':'Dell','00155d':'Microsoft','000c29':'VMware','fcecda':'Ubiquiti'};
+      const flat=m=>String(m||'').toLowerCase().replace(/[^0-9a-f]/g,'');
+      const priv=m=>flat(m).startsWith('daa1');  // the demo's own MACs are made up, so only this block counts as private
+      const fallback=['Dell','Intel','HP','Lenovo','Cisco','Apple','Zebra','Brother'];
+      const vendor=m=>priv(m) ? '' : blocks[flat(m).slice(0,6)] || fallback[parseInt(flat(m).slice(-2),16)%fallback.length];
+      const people=['CORP\\dana.reyes','CORP\\lee.okafor','CORP\\priya.nair','CORP\\sam.whitfield','CORP\\ana.duarte'];
+      const person=m=>{const n=parseInt(flat(m).slice(-3),16);return n%3===0 ? people[n%people.length] : null};
+      const ask=JSON.parse(decodeURIComponent(new URLSearchParams(query).get('q')||'{}'));
+      if (route==='clients/facts') {
+        const site=window.previewData('inventory',tenant).devices[0]?.site||'';
+        return {vendors:Object.fromEntries(ask.map(m=>[m,vendor(m)])),
+          users:ask.filter(person).map((m,i)=>({site:'',mac:m,ip:null,user:person(m),active:i%4!==3,last:end-600*i})).map(u=>({...u,site:u.site||site}))};
+      }
+      const base=window.previewData('clients/detail?q='+encodeURIComponent(JSON.stringify(ask)),tenant);
+      const mac=ask.mac||base.identity?.mac||'00:1b:63:84:45:e1', ip=base.ip, who=person(mac)||people[0];
+      const name=vendor(mac), isPrivate=priv(mac), host=base.identity?.hostname;
+      const rows=window.previewData('inventory',tenant).devices.filter(d=>d.site===ask.site&&d.latest?.ports?.length);
+      const sw=rows[0], sw2=rows[1]||rows[0];
+      const port=d=>d?.latest.ports[3]?.port||'Gi1/0/4';
+      const places=sw ? [
+        {device:sw.id,device_name:sw.name,kind:'wired',port:port(sw),how:'learned',vlan:20,ip,name:host,detail:null,since:end-3*3600,last_seen:end-60,current:true},
+        {device:sw2.id,device_name:sw2.name,kind:'wired',port:sw2.latest.ports[7]?.port||'Gi1/0/8',how:'learned',vlan:20,ip:'198.51.100.87',name:host,detail:'Conference room',since:end-2*86400,last_seen:end-86400-7200,current:false},
+        {device:sw.id,device_name:sw.name,kind:'wired',port:port(sw),how:'learned',vlan:20,ip:'198.51.100.87',name:host,detail:null,since:end-9*86400,last_seen:end-2*86400-600,current:false}] : [];
+      const where=sw ? sw.name+' · '+port(sw) : 'access-1 · Gi1/0/4';
+      const addresses=[{ip:ip||'198.51.100.61',sources:['DHCP server','Switch','RADIUS accounting'],first:end-3*3600,last:end-60,current:true},
+        {ip:'198.51.100.87',sources:['Switch','RADIUS accounting'],first:end-9*86400,last:end-86400-7200,current:false},
+        {ip:'10.99.0.14',sources:['RADIUS accounting'],first:end-5*86400,last:end-5*86400+5400,current:false}];
+      const users=[{user:who,who:who.split('\\')[1],sessions:14,first:end-9*86400,last:end-60,active:true,where,method:'802.1X',failed:3},
+        {user:'CORP\\helpdesk.temp',who:'helpdesk.temp',sessions:1,first:end-6*86400,last:end-6*86400+2400,active:false,where,method:'802.1X',failed:0}];
+      const events=[
+        {at:end-3*3600,kind:'signin',title:who+' signed in on '+where,detail:'802.1X · '+(ip||'')+' · VLAN 20 · still signed in'},
+        {at:end-3*3600-20,kind:'place',title:'Seen on '+where,detail:'VLAN 20 · '+(ip||'')},
+        {at:end-3*3600-140,kind:'failed',title:'Sign-in failed: Wrong password',detail:who+' · '+where+' · 3 times'},
+        {at:end-2*86400,kind:'place',title:'Seen on '+(sw2?.name||'access-2')+' · '+(sw2?.latest.ports[7]?.port||'Gi1/0/8'),detail:'VLAN 20 · 198.51.100.87 · Conference room'},
+        {at:end-2*86400+40,kind:'signin',title:who+' signed in on '+(sw2?.name||'access-2')+' · '+(sw2?.latest.ports[7]?.port||'Gi1/0/8'),detail:'802.1X · 198.51.100.87 · VLAN 20'},
+        {at:end-5*86400,kind:'signin',title:who+' signed in on Corp-WiFi · AP-Lobby',detail:'802.1X · 10.99.0.14 · VLAN 30'},
+        {at:end-6*86400,kind:'signin',title:'CORP\\helpdesk.temp signed in on '+where,detail:'802.1X · 198.51.100.87 · VLAN 20'},
+        {at:end-9*86400,kind:'place',title:'Seen on '+where,detail:'VLAN 20 · 198.51.100.87'}];
+      return {...base,mac,randomized:isPrivate,
+        vendor:isPrivate ? {private:true} : {name:{Apple:'Apple, Inc.',Dell:'Dell Inc.',HP:'Hewlett Packard',Intel:'Intel Corporate',Cisco:'Cisco Systems, Inc'}[name]||name,short:name,block:mac.slice(0,8)},
+        summary:{first_seen:end-9*86400,last_seen:end-60,online:true,user:who,user_active:true},addresses,users,places,places_more:false,
+        names:[host&&{name:host,source:'DHCP host name',last:end-60},base.dns?.[0]&&{name:base.dns[0],source:'DNS',last:end-60},host&&{name:host.toUpperCase(),source:'Switch',last:end-60}].filter(Boolean),
+        auth:{known:true,active:1,passed:14,failed:3,certificates:[{subject:'CN='+(host||'laptop')+'.corp.example',issuer:'Corp Issuing CA 2',expires:end+21*86400,seen:end-3*3600,days:21}],
+          failures:[{at:end-3*3600-140,user:who,title:'Wrong password',where,hits:3,detail:''}],
+          sessions:[{user:who,ip,where,method:'802.1X',vlan:'20',started:end-3*3600,ended:0,seconds:3*3600,bytes:734003200},
+            {user:who,ip:'198.51.100.87',where:(sw2?.name||'access-2')+' · '+(sw2?.latest.ports[7]?.port||'Gi1/0/8'),method:'802.1X',vlan:'20',started:end-2*86400+40,ended:end-86400-7200,seconds:79000,bytes:2210003200},
+            {user:who,ip:'10.99.0.14',where:'Corp-WiFi · AP-Lobby',method:'802.1X',vlan:'30',started:end-5*86400,ended:end-5*86400+5400,seconds:5400,bytes:96000000}]},
+        vpn:[],
+        flows:{hours:24,collecting:true,sent:182000000,received:1420000000,applications:[{name:'HTTPS',bytes:1210000000},{name:'Microsoft Teams',bytes:262000000},{name:'SMB file sharing',bytes:98000000},{name:'DNS',bytes:4200000}],
+          peers:[{address:'52.112.0.10',name:'Microsoft Teams',sent:41000000,received:221000000},{address:'198.51.100.10',name:'fs01.corp.example',sent:22000000,received:76000000}]},
+        findings:[],
+        related:[{mac:'da:a1:19:3c:07:5e',name:who.split('\\')[1].split('.')[0]+'s-iPhone',ip:'10.99.0.52',vendor:null,private:true,last:end-1800,why:who+' also signed in on it'},
+          {mac:'3c:22:fb:9a:10:42',name:host ? host+'-dock' : 'dock',ip:'198.51.100.63',vendor:'Apple',private:false,last:end-86400,why:'Same host name: likely another adapter of this device'}],
+        events,
+        sources:[{key:'switches',label:'Switches and controllers',state:'on',hint:''},{key:'dhcp',label:'DHCP and DNS server',state:base.identity?.server ? 'on' : 'quiet',hint:'The site\'s DHCP/DNS agent has not reported this client.'},
+          {key:'radius',label:'Authentication (RADIUS)',state:'on',hint:''},{key:'firewall',label:'Firewall logs',state:'on',hint:''},{key:'flows',label:'NetFlow and sFlow',state:'on',hint:''}]};
+    }
     if (route==='clients/detail') {
       const ask=JSON.parse(decodeURIComponent(new URLSearchParams(query).get('q')||'{}'));
       const known=window.previewData('clients/identities?site='+encodeURIComponent(ask.site||''),tenant).identities

@@ -46,6 +46,7 @@ import backups
 import cf_access
 import changeguard
 import client_identity
+import client_profile
 import compliance
 import config_save
 import connection_checks
@@ -5163,6 +5164,18 @@ class ClientQuery(BaseModel):
 def client_detail(data: ClientQuery, user: ScopedUser):
     """One client's drill-down. POST keeps MAC and IP addresses out of URLs and logs."""
     return client_identity.detail(user, data.site, data.mac, data.ip)
+
+
+@app.post("/clients/profile")
+def client_profile_read(data: ClientQuery, user: ScopedUser):
+    """Everything about one client: its addresses, users, places, sign-ins and traffic."""
+    return client_profile.profile(user, data.site, data.mac, data.ip)
+
+
+@app.post("/clients/facts")
+def client_facts(data: client_profile.Facts, user: ScopedUser):
+    """Vendor names and signed-in users for the Clients list. POST keeps MACs out of URLs."""
+    return client_profile.facts(user, data)
 
 
 @app.post("/clients/nickname")
