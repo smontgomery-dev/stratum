@@ -246,7 +246,8 @@ def make_keys(spare):
     if passphrase != getpass("Again: "):
         raise SystemExit("The two do not match.")
     second = make_spare(spare, passphrase)
-    print("Windows now asks how to protect your own key. Choose a password.")
+    print("Windows now opens a window of its own, perhaps behind this one.")
+    print("Set a password there for your own key. If it offers a level, choose High.")
     try:
         first = publisher_key.create()
     except BaseException:
