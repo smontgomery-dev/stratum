@@ -40,6 +40,7 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
+import approvals
 import config_save
 import db
 import issues
@@ -536,78 +537,122 @@ def status(user, uid):
         }
 
 
+def _schedule(c, user, uid, data, ask=False):
+    """Schedule one update, or with ask hold it for a second administrator: the
+    checks pass now and run again when it is approved (approvals.py)."""
+    row = _device(c, user, uid)
+    image = _image_row(c, user, data.image)
+    problems = _checks(c, user, row, image)
+    if problems:
+        raise HTTPException(409, problems[0])
+    if run(
+        c,
+        f"SELECT 1 FROM firmware_jobs WHERE device=:i AND state IN {OPEN!r}",
+        i=uid,
+    ).first():
+        raise HTTPException(
+            409, "This switch already has an update scheduled. Cancel it first."
+        )
+    if run(
+        c,
+        "SELECT 1 FROM reboot_schedules WHERE device=:i AND state IN ('scheduled','sending')",
+        i=uid,
+    ).first():
+        raise HTTPException(
+            409,
+            "This switch has a restart scheduled. Cancel it first: the update restarts the switch.",
+        )
+    tz = reboots.site_zone(c, user["tenant"], row["site"])
+    at = reboots.to_utc(data.date, data.time, tz)
+    t = now()
+    if at < t + LEAD:
+        raise HTTPException(
+            422,
+            "Choose a time at least 15 minutes from now (site time), so the image can be copied first. A few hours ahead is safer for large images.",
+        )
+    if at > t + HORIZON:
+        raise HTTPException(422, "Choose a time within the next 60 days.")
+    clock = reboots._clock_view(c, uid)
+    if clock["state"] != "ok" or not clock.get("fresh"):
+        raise HTTPException(
+            409,
+            clock.get("message")
+            or "Check the switch clock first. Stratum updates a switch only when its clock is right.",
+        )
+    if ask:
+        return approvals.ask(
+            c,
+            user,
+            "firmware",
+            target=f"firmware {uid}",
+            device=row,
+            payload={
+                "title": f"{image['version']} on {row['name']}",
+                "request": data.model_dump(),
+                "changes": [
+                    {"label": label, "before": "", "after": value}
+                    for label, value in (
+                        ("Image", image["filename"]),
+                        (
+                            "Start",
+                            f"{data.date} {data.time} {reboots.describe(at, tz)['abbr']}",
+                        ),
+                        (
+                            "Automatic rollback timer",
+                            f"{data.abort_minutes} minutes",
+                        ),
+                    )
+                ],
+                "warnings": ["The switch reloads once. Expect an outage on it."],
+            },
+        )
+    latest = json.loads(row["latest"] or "{}")
+    jid = uuid.uuid4().hex
+    run(
+        c,
+        """INSERT INTO firmware_jobs(id,tenant,site,device,image,at,timezone,local_time,
+        abort_minutes,actor,created,state,step,detail,from_version,log)
+        VALUES(:id,:t,:s,:d,:img,:at,:z,:l,:abort,:a,:now,'staging','queued',:detail,:v,:log)""",
+        id=jid,
+        t=user["tenant"],
+        s=row["site"],
+        d=uid,
+        img=image["id"],
+        at=at,
+        z=tz,
+        l=f"{data.date}T{data.time}",
+        abort=data.abort_minutes,
+        a=user["name"],
+        now=t,
+        detail="Waiting to copy the image to the switch.",
+        v=str(latest.get("release") or ""),
+        log=json.dumps([[t, f"Scheduled by {user['name']}"]]),
+    )
+    audit(
+        c,
+        user,
+        f"Software update to {image['version']} scheduled for {data.date} {data.time} {reboots.describe(at, tz)['abbr']}",
+        row["name"],
+        row["site"],
+    )
+    return jid
+
+
 def schedule(user, uid, data):
     require_admin(user)
     with db.engine.begin() as c:
-        row = _device(c, user, uid)
-        image = _image_row(c, user, data.image)
-        problems = _checks(c, user, row, image)
-        if problems:
-            raise HTTPException(409, problems[0])
-        if run(
-            c,
-            f"SELECT 1 FROM firmware_jobs WHERE device=:i AND state IN {OPEN!r}",
-            i=uid,
-        ).first():
-            raise HTTPException(
-                409, "This switch already has an update scheduled. Cancel it first."
-            )
-        if run(
-            c,
-            "SELECT 1 FROM reboot_schedules WHERE device=:i AND state IN ('scheduled','sending')",
-            i=uid,
-        ).first():
-            raise HTTPException(
-                409,
-                "This switch has a restart scheduled. Cancel it first: the update restarts the switch.",
-            )
-        tz = reboots.site_zone(c, user["tenant"], row["site"])
-        at = reboots.to_utc(data.date, data.time, tz)
-        t = now()
-        if at < t + LEAD:
-            raise HTTPException(
-                422,
-                "Choose a time at least 15 minutes from now (site time), so the image can be copied first. A few hours ahead is safer for large images.",
-            )
-        if at > t + HORIZON:
-            raise HTTPException(422, "Choose a time within the next 60 days.")
-        clock = reboots._clock_view(c, uid)
-        if clock["state"] != "ok" or not clock.get("fresh"):
-            raise HTTPException(
-                409,
-                clock.get("message")
-                or "Check the switch clock first. Stratum updates a switch only when its clock is right.",
-            )
-        latest = json.loads(row["latest"] or "{}")
-        jid = uuid.uuid4().hex
-        run(
-            c,
-            """INSERT INTO firmware_jobs(id,tenant,site,device,image,at,timezone,local_time,
-            abort_minutes,actor,created,state,step,detail,from_version,log)
-            VALUES(:id,:t,:s,:d,:img,:at,:z,:l,:abort,:a,:now,'staging','queued',:detail,:v,:log)""",
-            id=jid,
-            t=user["tenant"],
-            s=row["site"],
-            d=uid,
-            img=image["id"],
-            at=at,
-            z=tz,
-            l=f"{data.date}T{data.time}",
-            abort=data.abort_minutes,
-            a=user["name"],
-            now=t,
-            detail="Waiting to copy the image to the switch.",
-            v=str(latest.get("release") or ""),
-            log=json.dumps([[t, f"Scheduled by {user['name']}"]]),
-        )
-        audit(
-            c,
-            user,
-            f"Software update to {image['version']} scheduled for {data.date} {data.time} {reboots.describe(at, tz)['abbr']}",
-            row["name"],
-            row["site"],
-        )
-    return status(user, uid)
+        if approvals.required(c, user["tenant"]):
+            asked = _schedule(c, user, uid, data, ask=True)
+        else:
+            asked = None
+            _schedule(c, user, uid, data)
+    return dict(status(user, uid), asked=asked) if asked else status(user, uid)
+
+
+def schedule_approved(c, user, uid, request):
+    """Schedule the update a second administrator approved, as its requester."""
+    require_admin(user)
+    return _schedule(c, user, uid, Plan(**request))
 
 
 def cancel(user, jid):

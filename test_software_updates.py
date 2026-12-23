@@ -7,6 +7,8 @@ import contextlib
 import hashlib
 import json
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -161,10 +163,13 @@ def test_schedule_checks(client):
     ).json()
     r = client.post(f"/devices/{uid}/software", json=dict(body, image=lite["id"]))
     assert r.status_code == 409 and "Catalyst 9200" in r.json()["detail"]
-    # Too soon to stage first.
+    # Too soon to stage first: midnight today at the site, which has passed.
+    # The date is the site's (New York), not UTC, where it is already tomorrow
+    # for the first hours of each UTC day.
+    today = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
     r = client.post(
         f"/devices/{uid}/software",
-        json=dict(body, date=time.strftime("%Y-%m-%d"), time="00:00"),
+        json=dict(body, date=today, time="00:00"),
     )
     assert r.status_code == 422
     view = client.post(f"/devices/{uid}/software", json=body).json()

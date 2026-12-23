@@ -20,6 +20,8 @@ Rollouts use the same device write as single updates: **Settings › Device writ
 
 **Back up each configuration first** is on by default.
 
+When the organization requires [change approvals](approvals.md), **Schedule** sends the rollout to **Configuration › Approvals** instead. Nothing is scheduled and no image is copied until a second administrator approves it. Pausing, cancelling and rolling back never wait.
+
 ## What happens
 
 1. The image is copied to every switch ahead of the window, checked and added. Nothing reloads.

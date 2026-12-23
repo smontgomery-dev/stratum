@@ -52,6 +52,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Hardening pass — `claude/hardening-pass` (no migration): encrypted off-box copies of system backups with a weekly restore check (`backup_offsite.py`, [system-backups.md](../system-backups.md)), firmware rollouts and single updates held for a second administrator, five new lab checklist items. Waits for sam's approval to merge. Open: a real bucket and a real NAS; the full restore check on PostgreSQL from the scheduler; restarts and Save to startup under approvals if sam wants them; the same route sweep for `claude/authentication` once merged; sam's three lab rounds on real gear.
+
 Rogue DHCP and ARP spoofing — `claude/rogue-dhcp-arp` (migration **114**): Security › DHCP and ARP, `lan_threats.py`, see [dhcp-arp.md](../dhcp-arp.md). Waits for sam's approval to merge. Open: a real snooping message of each switch vendor (AOS-CX and EOS wording is not verified); a home router on a lab port; the DHCP request copy on a Docker connector and an installer option for it.
 
 Lifecycle — `claude/device-lifecycle` (migration **108**, merged to main 2026-12-23): Administration › Lifecycle, `assets.py`, `lifecycle.HARDWARE`, see [lifecycle.md](../lifecycle.md). Open: compare the model names of real devices with the patterns; access points of Cisco and FortiGate controllers (they are not devices here); serial numbers of stack members; Juniper and Fortinet dates (no readable public page).

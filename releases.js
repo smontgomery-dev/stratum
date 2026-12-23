@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.10",
+    "date": "2026-12-23",
+    "id": "12bf6bbd9176",
+    "features": [
+      "Backups of Stratum itself can now leave the server, encrypted: `./stratumctl backup offsite` copies every scheduled backup to an S3-compatible bucket, an SFTP server or a mounted folder.",
+      "The newest off-box copy is downloaded, decrypted and test-restored every week, and Health tells platform administrators when a backup, a copy or a restore check failed.",
+      "With change approvals on, a firmware rollout and a software update of one switch now wait for a second administrator. Nothing is scheduled or copied to a switch before that.",
+      "Device testing has five more checklist items: firmware rollout in waves, packet capture, a port change with approvals on, a port bounce from the phone and going back to an earlier backup."
+    ],
+    "fixes": [
+      "A scheduled software update test no longer fails during the first hours of each UTC day."
+    ]
+  },
+  {
     "version": "2026.12.23.9",
     "date": "2026-12-23",
     "id": "28a22a3c9e46",

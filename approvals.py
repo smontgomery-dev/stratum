@@ -8,6 +8,10 @@ that send configuration to a device call required() and, instead of sending, ask
 - guard:   a ChangeGuard deployment (changeguard.enqueue). It arms a 60 second timer
            that somebody must confirm, so the requester starts it once it is approved.
 - vpc:     a vPC deployment (vpc.stage), started by the requester for the same reason.
+- rollout: a firmware rollout of a site (firmware_rollouts.create), and
+- firmware: a software update of one switch (software_updates.schedule). Both are
+           scheduled as soon as they are approved, with every pre-check run again.
+           Rolling a rollout back, pausing and cancelling never wait.
 - console: a configure-mode console (gateway.issue). Stratum cannot limit what is
            typed there, so the approval opens it for one person, one switch and a
            few hours.
@@ -42,11 +46,15 @@ KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
 SENT_ON_APPROVAL = ("port", "vlan")
 STARTED = ("guard", "vpc")
+# Put on the schedule as the requester the moment they are approved.
+SCHEDULED = ("rollout", "firmware")
 KINDS = {
     "port": "Port change",
     "vlan": "New VLAN",
     "guard": "Configuration change",
     "vpc": "vPC setup",
+    "rollout": "Firmware rollout",
+    "firmware": "Software update",
     "console": "Configure-mode console",
     "policy": "Turn off change approvals",
 }
@@ -244,13 +252,15 @@ def ask(c, user, kind, *, target, payload, device=None, core=None, reason=""):
             409, "A request for this is already waiting for approval."
         ) from None
     _log(c, user["name"], "Approval requested", user["tenant"], site, kind, rid)
-    return {"id": rid, "kind": kind, "state": "pending", "message": WAITING}
+    waiting = WAITING_SCHEDULE if kind in SCHEDULED else WAITING
+    return {"id": rid, "kind": kind, "state": "pending", "message": waiting}
 
 
 CONSOLE_WARNING = (
     "Stratum cannot limit what is typed in the console. The lines are what the "
     "requester plans to run."
 )
+WAITING_SCHEDULE = "Sent for approval. Nothing is scheduled or copied to a switch until a second administrator approves it."
 WAITING = "Sent for approval. Nothing is sent to the device until a second administrator approves it."
 
 
@@ -374,6 +384,8 @@ def decide(user, rid, approve, data):
             )
         elif approve and kind in SENT_ON_APPROVAL:
             _push(c, _lookup(c, user, rid))
+        elif approve and kind in SCHEDULED:
+            _schedule(c, _lookup(c, user, rid))
     return listing(user)
 
 
@@ -438,6 +450,35 @@ def _push(c, row):
     ref = port_config.send_approved(c, user, device, payload)
     run(c, "UPDATE change_requests SET ref=:r WHERE id=:i", r=ref, i=row["id"])
     return None
+
+
+def _schedule(c, row):
+    """Schedule an approved rollout or software update as its requester. Every check
+    of the day it was asked for runs again: the image, the switches and the start time
+    must still be good, or the request fails with the reason and nothing is scheduled."""
+    import firmware_rollouts
+    import software_updates
+
+    t = now()
+    user = _requester(c, row)
+    if not user:
+        why = f"{row['actor']} no longer has administrator access here."
+        _move(c, row, "approved", "failed", result=why, finished=t)
+        return
+    request = _open(row)["request"]
+    try:
+        if row["kind"] == "rollout":
+            ref = firmware_rollouts.create_approved(c, user, request)
+            done = "Scheduled. Follow it under Firmware."
+        else:
+            ref = software_updates.schedule_approved(c, user, row["device"], request)
+            done = "Scheduled. Follow it on the switch's Schedule tab."
+    except HTTPException as refused:
+        # The checks come before anything is written, so nothing was scheduled.
+        why = f"Not scheduled: {refused.detail}"[:300]
+        _move(c, row, "approved", "failed", result=why, finished=t)
+        return
+    _move(c, row, "approved", "done", result=done, finished=t, ref=ref)
 
 
 def advance(c, device=None):

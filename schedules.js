@@ -585,7 +585,8 @@ const scheduled = (() => {
         if (!image) throw Error('Upload an image for this switch first.');
         state.software = await api('devices/'+state.device.id+'/software', {image, date:$('update-date').value,
           time:$('update-time').value, abort_minutes:Number($('update-abort').value)});
-        state.notice = 'Update scheduled. Stratum is copying the image to the switch now.';
+        if (state.software.asked) window.refreshApprovals?.();
+        state.notice = state.software.asked ? state.software.asked.message : 'Update scheduled. Stratum is copying the image to the switch now.';
       });
     }
   });

@@ -26,6 +26,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import config_reader
+import config_restore
 import db
 import device_capture
 import platforms
@@ -119,6 +120,12 @@ LAB: dict[str, tuple] = {
     "save": (_with(platforms.SAVE_CONFIG), True),
     "restart": (lambda p: p.id in RESTARTS, True),
     "firmware": (lambda p: p.id == "iosxe", True),
+    # Added with the hardening pass of 2026-12-23: the write paths of that week.
+    "rollout": (lambda p: p.id == "iosxe", True),
+    "capture": (lambda p: p.id == "iosxe", False),
+    "approval": (_with(platforms.PORT_CONFIG), True),
+    "phone": (_with(platforms.PORT_CONFIG), True),
+    "restore": (lambda p: p.id in config_restore.CLI, True),
     "battery": (_role("ups"), True),
 }
 

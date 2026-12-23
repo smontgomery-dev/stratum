@@ -1035,6 +1035,8 @@ case "$*" in
   "inspect -f {{.Config.Image}} {{.Image}} cid1") echo "stratum-api sha256:old" ;;
   "inspect -f {{.Image}} cid1") echo sha256:old ;;
   *"system_backup.py probe"*) echo "${FAKE_PROBE:-}" ;;
+  *"system_backup.py offsite passphrase"*) echo AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF ;;
+  *"system_backup.py offsite test"*) exit "${FAKE_OFFSITE_TEST:-0}" ;;
   *"system_backup.py create"*) echo "release $STRATUM_RELEASE" >> "$DOCKER_LOG"; echo 20261217-000000.000000001-pre ;;
   *"system_backup.py applied"*) [ -n "${FAKE_APPLIED:-}" ] && printf '%s\n' $FAKE_APPLIED ;;
   "compose build backup") echo "#1 building the backup tools" ;;
@@ -1687,3 +1689,81 @@ def test_setup_leaves_an_own_tunnel_alone(ctl):
     assert "connector hub" not in done.stdout and env.read_text() == before
     env.write_text(before.replace("CONNECTOR_TUNNEL=1", "CONNECTOR_TUNNEL=0"))
     assert "The connector hub for connect.example.net" in ctl["run"]("setup").stdout
+
+
+
+def test_offsite_copies_are_set_up_tested_and_turned_off(ctl, tmp_path):
+    """./stratumctl backup offsite: the passphrase is made once and shown, the
+    destination is tested before anything depends on it, and secrets stay in .env."""
+    done = ctl["run"]("backup", "offsite")
+    assert done.returncode == 0 and "Off-box copies are off" in done.stdout
+    assert "backup offsite s3 BUCKET" in done.stdout
+    for refused in (
+        ("backup", "offsite", "now"),
+        ("backup", "offsite", "verify"),
+        ("backup", "offsite", "folder", "relative/path"),
+        ("backup", "offsite", "folder", str(tmp_path / "not-there")),
+        ("backup", "offsite", "s3", "bucket; rm -rf /"),
+        ("backup", "offsite", "sftp", "no-folder@host"),
+        # Keys are typed into a terminal, never given as arguments.
+        ("backup", "offsite", "s3", "bucket/stratum"),
+    ):
+        done = ctl["run"](*refused)
+        assert done.returncode != 0, refused
+        assert "STRATUM_OFFSITE" not in (ctl["repo"] / ".env").read_text()
+    share = tmp_path / "share"
+    share.mkdir()
+    # A destination that fails its test is not kept.
+    done = ctl["run"]("backup", "offsite", "folder", str(share), FAKE_OFFSITE_TEST="1")
+    assert done.returncode != 0 and "stay off" in done.stderr
+    kept = settings(ctl["repo"])
+    assert not kept.get("STRATUM_OFFSITE") and not kept.get("STRATUM_OFFSITE_DIR")
+    assert "backup" not in kept["COMPOSE_PROFILES"]
+    # The passphrase was shown once and is kept for the next try.
+    assert "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF" in done.stdout
+    assert "WRITE IT DOWN" in done.stdout
+
+    # A rebuilt server connects to fetch, and sends nothing of its own.
+    ctl["log"].write_text("")
+    done = ctl["run"]("backup", "offsite", "folder", str(share), "--connect-only")
+    assert done.returncode == 0 and "Nothing was sent" in done.stdout
+    assert settings(ctl["repo"])["STRATUM_OFFSITE"] == "file:///offsite"
+    assert "backup" not in settings(ctl["repo"])["COMPOSE_PROFILES"]
+    assert not any("create" in c or "offsite push" in c for c in docker_calls(ctl))
+    assert ctl["run"]("backup", "offsite", "fetch").returncode == 0
+    assert any("system_backup.py offsite fetch latest" in c for c in docker_calls(ctl))
+
+    ctl["log"].write_text("")
+    done = ctl["run"]("backup", "offsite", "folder", str(share))
+    assert done.returncode == 0, done.stderr
+    assert "AAAAA-BBBBB" not in done.stdout  # not shown again
+    kept = settings(ctl["repo"])
+    assert kept["STRATUM_OFFSITE"] == "file:///offsite"
+    assert kept["STRATUM_OFFSITE_DIR"] == str(share)
+    assert kept["STRATUM_OFFSITE_PASSPHRASE"] == "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF"
+    assert "backup" in kept["COMPOSE_PROFILES"]  # the schedule is turned on with it
+    calls = docker_calls(ctl)
+    steps = [
+        next(i for i, c in enumerate(calls) if part in c)
+        for part in (
+            "system_backup.py offsite test",
+            "system_backup.py create --kind manual",
+            "system_backup.py offsite push 20261217-000000.000000001-pre",
+        )
+    ]
+    assert steps == sorted(steps)
+    # No secret travels in a command line.
+    assert "AAAAA-BBBBB" not in ctl["log"].read_text()
+    done = ctl["run"]("backup", "offsite", "passphrase")
+    assert done.stdout.strip() == "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF"
+    assert ctl["run"]("backup", "offsite", "verify").returncode == 0
+    assert any("system_backup.py offsite check latest" in c for c in docker_calls(ctl))
+    done = ctl["run"]("doctor")
+    assert "Encrypted copies of the backups go off this server" in done.stdout
+
+    done = ctl["run"]("backup", "offsite", "off")
+    assert done.returncode == 0
+    kept = settings(ctl["repo"])
+    assert not kept["STRATUM_OFFSITE"] and not kept["STRATUM_OFFSITE_DIR"]
+    # The passphrase stays: the copies already out there still need it.
+    assert kept["STRATUM_OFFSITE_PASSPHRASE"]

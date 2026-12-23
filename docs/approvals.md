@@ -20,9 +20,10 @@ sudo ./stratumctl approvals-off "Organization name"
 | **Configure port**, one port or several | Sent at once. Several ports on one switch go out one after another. |
 | A new VLAN on a FortiSwitch's FortiGate | Sent at once. |
 | **Apply with ChangeGuard**, and a vPC deployment | The requester selects **Start change** within 24 hours, because somebody has to confirm it before the 60 second rollback timer ends. |
+| A **firmware rollout** of a site, and a software update of one switch | Scheduled at once, as the requester. Every pre-check runs again; when the start time has passed by then, or a switch no longer qualifies, nothing is scheduled and the request shows why. Until the approval, no image is copied to a switch. |
 | A console in configure mode, including **Apply to switch** in Wizards | The requester can open it on that switch for 1, 2, 4 or 8 hours, counted from the approval. |
 
-These do not wait: reading a port, a console in Observe mode, **Save to startup**, scheduled restarts and software updates, UniFi restarts and PoE power-cycles, and approving a rehearsal (nothing is sent). Changes made on the switch itself or in a vendor's own console are outside Stratum.
+These do not wait: reading a port, a console in Observe mode, **Save to startup**, scheduled restarts, UniFi restarts and PoE power-cycles, and approving a rehearsal (nothing is sent). Pausing, cancelling and rolling back a firmware rollout never wait either, so going back is always one step. Changes made on the switch itself or in a vendor's own console are outside Stratum.
 
 ## Rules
 
