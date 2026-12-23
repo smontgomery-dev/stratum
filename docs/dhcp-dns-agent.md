@@ -154,6 +154,36 @@ code holds no secret that is useful after pairing.
    exchanges, 200 at a time; Stratum accepts reports only for agents of that connector's
    site.
 
+### Agents that are already installed
+
+Nothing has to be done on the DHCP or DNS servers after Stratum is upgraded.
+
+1. Each site connector takes Stratum's signed release by itself (Sites › Connectors).
+2. At its next report, within two minutes, each agent sees that its connector runs a newer
+   release, asks for it, checks Stratum's signature and runs it on trial. An update that
+   fails to start is rolled back. The pairing is not touched.
+3. **Sites › DHCP/DNS agents** names each agent by the Stratum version it runs, the same
+   number the server and the connectors carry (for example 2026.12.23.24), with **(up to
+   date)** or **(updating to …)**.
+
+An agent has no version line of its own to keep in step: it runs the release the server
+signed, and that release is named by the Stratum version. The connector tells Stratum
+which release each agent runs (`agents_seen`, kept in `dhcp_servers.code_version`,
+migration **123**). An update is chosen because the release differs, never because one
+number is larger, so going back to an earlier Stratum version brings the agents back too.
+A connector that runs the code it was installed with (a Docker connector whose image is
+current) has no release folder, so the hub gives it the signed release to hand to its
+agents.
+
+The release carries all of the agent's own code (`dhcp_role.py`: everything under *When
+something goes wrong* except the next sentence). The Windows app around it (the service,
+the tray and setup windows, the installer's firewall rules) is installed by the MSI and
+does not change with a release, for the agent as for the connector: the new tray words,
+the lines in the Windows Application log and the immediate stop during a read need the
+0.10.1 installer on the server, which keeps the pairing. An agent paired
+by 0.7.0 or later updates this way; `test_agent_hardening.py` runs it end to end
+(installed code, signed release through a real `Listener`, report with the new version).
+
 ### When something goes wrong
 
 The agent is built to get through the ordinary failures by itself (agent 2.2.0, MSI
@@ -234,7 +264,7 @@ nickname, updated, actor); nicknames are kept until cleared.
 
 | Route | Who | Purpose |
 |---|---|---|
-| `GET /dhcp-servers?site=` | Administrators | Agents with state, counts and the site's connectors |
+| `GET /dhcp-servers?site=` | Administrators | Agents with state, counts, `version` (the Stratum version of the release it runs), `update` (`current` or `updating`) and the server's own `release` |
 | `POST /dhcp-servers` `{site,name}` | Administrators | Add; returns the setup code once |
 | `POST /dhcp-servers/{id}/code` | Administrators | New setup code (the old secret stops working) |
 | `POST /dhcp-servers/{id}/remove` | Administrators | Remove with its data |

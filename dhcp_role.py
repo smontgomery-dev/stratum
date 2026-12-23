@@ -1097,6 +1097,9 @@ class Listener:
         # that restarts while the hub is out of reach still knows its agents.
         self.file = Path(state) / AGENTS_FILE if state else None
         self.known = self.load()
+        # Stratum's signed release, from the hub, for a connector that runs the
+        # code it was installed with and so has no release of its own to hand on.
+        self.held: tuple | None = None
         self.open = 0
         self.flight: list = []
         self.retry = None
@@ -1127,6 +1130,10 @@ class Listener:
             self.retry.cancel()
         if self.server:
             self.server.close()
+
+    def offer(self):
+        """(release code, signed bundle) for agents, or None."""
+        return (self.release() if self.release else None) or self.held
 
     def load(self) -> bool:
         try:
@@ -1234,9 +1241,11 @@ class Listener:
                     self.seen[agent] = {
                         "address": peer,
                         "agent": str(message.get("agent"))[:32],
+                        # What it runs: a release, or the installer's own code.
+                        "release": str(message.get("release") or "")[:64],
                         "at": int(time.time()),
                     }
-                    offer = self.release() if self.release else None
+                    offer = self.offer()
                     await say(
                         {
                             "t": "ok",
@@ -1253,7 +1262,7 @@ class Listener:
                     self.counts["reports"] += 1
                     await say({"t": "ack"})
                 elif kind == "release" and agent:
-                    offer = self.release() if self.release else None
+                    offer = self.offer()
                     await say({"t": "release", "bundle": offer[1] if offer else None})
                 else:
                     await say({"t": "error", "message": "Say hello first."})
@@ -1334,6 +1343,10 @@ class Listener:
         if fresh:
             out["pair"] = fresh
         out["agents_seen"] = self.seen
+        if self.agents:
+            # None asks the hub for its release, to hand on to the agents.
+            offer = self.offer()
+            out["release"] = offer[0] if offer else None
         return out
 
     def delivered(self, sent: dict):
@@ -1364,6 +1377,10 @@ class Listener:
             self.link = link if isinstance(link, dict) else None
             self.known = True
             self.save()
+        bundle = reply.get("release")
+        if isinstance(bundle, dict) and isinstance(bundle.get("manifest"), dict):
+            # Only handed on: each agent checks the hub's signature itself.
+            self.held = (str(bundle["manifest"].get("version")), bundle)
         for answer in reply.get("paired") or []:
             if not isinstance(answer, dict):
                 continue

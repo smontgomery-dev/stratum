@@ -17,6 +17,7 @@ import client_identity as ci
 import db
 import dhcp_role
 from test_client_identity import FakeServer, Site
+from test_connector_updates import modules  # noqa: F401
 from test_connectors import EMPTY, SITE
 from test_windows_roles import connector, host, pairing, quick  # noqa: F401
 
@@ -725,3 +726,171 @@ def test_the_agent_service_says_what_changed(host, monkeypatch):  # noqa: F811
     assert collectors[0].stop is stop
     assert json.loads((host.agent / "dhcp-agent-status.json").read_text())["at"] == 7
     assert not (host.agent / "dhcp-agent-status.json.tmp").exists()
+
+
+def test_an_installed_agent_updates_itself_through_its_connector(
+    client,
+    host,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+    modules,  # noqa: F811
+):
+    """What happens to agents in the field after the server is upgraded: the
+    connector hands the agent Stratum's signed release, the agent checks the
+    signature, runs the new code and reports with it. Nobody touches the server."""
+    import base64
+    import hashlib
+    import zlib
+
+    import connector_release
+    import connector_runtime
+    from test_connector_updates import resign
+
+    site = Site(client, monkeypatch, tmp_path)
+    added = client.post("/dhcp-servers", json={"site": SITE, "name": "dc01"}).json()
+    setup = dhcp_role.read_setup_code(added["setup"])
+    connector(host)
+    seen, back = [], []
+
+    async def scenario():
+        listener = dhcp_role.Listener(site.context)
+        await listener.start("127.0.0.1", 0)
+        monkeypatch.setattr(dhcp_role, "PORT", listener.port)
+        # The service loads the agent's code afresh, with the real port: send
+        # whatever goes there to this test's connector.
+        monkeypatch.setattr(
+            socket,
+            "create_connection",
+            lambda address, timeout=None, real=socket.create_connection: real(
+                (address[0], listener.port), timeout
+            ),
+        )
+        # A newer agent than the installed one, signed by this Stratum server.
+        offer = connector_release.current(2)
+        files = dict(offer["files"])
+        source = zlib.decompress(base64.b64decode(files["dhcp_role.py"]))
+        newer = source + b'\nVERSION = "9.9.9"\n'
+        files["dhcp_role.py"] = base64.b64encode(zlib.compress(newer)).decode()
+        hashes = dict(offer["manifest"]["files"])
+        hashes["dhcp_role.py"] = hashlib.sha256(newer).hexdigest()
+        manifest = dict(
+            offer["manifest"], files=hashes, version=connector_runtime.digest(hashes)
+        )
+        bundle = resign(dict(offer, files=files), manifest)
+        listener.release = lambda: (manifest["version"], bundle)
+        code = dhcp_role.setup_code(
+            added["code"], ["127.0.0.1"], setup["f"], SITE, setup.get("k")
+        )
+        stop = threading.Event()
+        done = asyncio.Event()
+
+        async def relay():
+            while not done.is_set():
+                site.exchange(listener=listener)
+                await asyncio.sleep(0.05)
+
+        loop = asyncio.create_task(relay())
+        try:
+            await asyncio.to_thread(
+                host.service.save_agent, host.agent, code, None, host.site
+            )
+            worker = asyncio.create_task(
+                asyncio.to_thread(host.service.agent_work, host.agent, stop, 0.05)
+            )
+            for _ in range(400):
+                row = client.get("/dhcp-servers").json()["servers"][0]
+                seen.append(row["agent"])
+                if row["agent"] == "9.9.9":
+                    break
+                await asyncio.sleep(0.05)
+            # Stratum goes back to the release it had: the agent follows, because
+            # an update is "another release", never "a larger number".
+            listener.release = lambda: (offer["manifest"]["version"], offer)
+            for _ in range(400):
+                row = client.get("/dhcp-servers").json()["servers"][0]
+                back.append((row["agent"], row["update"], row["version"]))
+                if row["agent"] == dhcp_role.VERSION and row["update"] == "current":
+                    break
+                await asyncio.sleep(0.05)
+            stop.set()
+            await worker
+        finally:
+            stop.set()
+            done.set()
+            await loop
+            listener.close()
+        return manifest["version"]
+
+    version = asyncio.run(scenario())
+    # It reported with the installed code first, then with the release.
+    assert seen[-1] == "9.9.9" and dhcp_role.VERSION in seen
+    # After the way back it runs Stratum's own release again, and the list names
+    # it by the Stratum version, as up to date.
+    assert back[-1] == (dhcp_role.VERSION, "current", connector_release.label())
+    assert ("9.9.9", "updating", None) in back
+    updates = host.agent / "updates"
+    current = json.loads((updates / "current.json").read_text())
+    assert current == {"version": connector_release.version(2), "previous": version}
+    assert not (updates / "trial.json").exists()
+    # The pairing and the connector's own files were not touched.
+    assert dhcp_role.load_config(host.agent)["id"] == added["id"]
+
+
+def test_agents_are_named_by_the_stratum_version_they_run(
+    client, monkeypatch, tmp_path
+):
+    import connector_release
+
+    site = Site(client, monkeypatch, tmp_path)
+    added = client.post("/dhcp-servers", json={"site": SITE, "name": "dc01"}).json()
+    pair = {"nonce": "n1", "code": added["code"], "host": "DC01", "agent": "2.1.0"}
+    site.exchange({"dhcp": {"pair": [pair]}})
+
+    def row(release):
+        seen = {added["id"]: {"agent": "2.1.0", "release": release, "at": 1}}
+        site.exchange({"dhcp": {"agents_seen": seen}})
+        answer = client.get("/dhcp-servers").json()
+        assert answer["release"] == connector_release.label()
+        return answer["servers"][0]
+
+    # Nothing known yet about an agent whose connector runs older code.
+    assert client.get("/dhcp-servers").json()["servers"][0]["update"] is None
+    # The installer's own code, then an older release: both are on their way.
+    assert row("installed")["update"] == "updating"
+    assert row("ab" * 32)["update"] == "updating" and row("ab" * 32)["version"] is None
+    # The release this Stratum offers: the same name the server and connectors carry.
+    current = row(connector_release.version(2))
+    assert current["update"] == "current"
+    assert current["version"] == connector_release.label()
+    # Anything else a connector sends is not kept.
+    assert row("<script>")["update"] == "current"
+
+
+def test_a_connector_on_its_installed_code_gets_the_release_for_its_agents(
+    client, monkeypatch, tmp_path
+):
+    """A Docker connector whose image is current has no release folder. Its agents
+    still have to update, so the hub gives it the signed release to hand on."""
+    import connector_release
+
+    site = Site(client, monkeypatch, tmp_path)
+    added = client.post("/dhcp-servers", json={"site": SITE, "name": "dc01"}).json()
+    listener = dhcp_role.Listener(None, release=lambda: None)
+    # No agents yet: nothing is asked for.
+    assert "release" not in listener.outgoing()
+    pair = {"nonce": "n1", "code": added["code"], "host": "DC01", "agent": "2.1.0"}
+    listener.apply(site.exchange({"dhcp": {"pair": [pair]}})["dhcp"])
+    assert listener.outgoing()["release"] is None
+    site.exchange(listener=listener)
+    version, bundle = listener.offer()
+    assert version == connector_release.version(2) == bundle["manifest"]["version"]
+    assert set(bundle) >= {"manifest", "signature", "key", "files"}
+    # Asked once: the next exchange names what it holds and gets nothing more.
+    sent = listener.outgoing()
+    assert sent["release"] == version
+    assert "release" not in (
+        site.hub.exchange(site.session, dict(EMPTY, dhcp=sent)).get("dhcp") or {}
+    )
+    # A connector with a release of its own hands that one on.
+    listener.release = lambda: ("cd" * 32, {"manifest": {}})
+    assert listener.offer()[0] == "cd" * 32

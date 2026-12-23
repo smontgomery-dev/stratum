@@ -552,7 +552,7 @@ def listing(user, site=""):
             c,
             f"""SELECT d.id,d.site,d.name,d.address,d.hostname,d.created,d.actor,d.last_seen,
             d.agent,d.leases,d.names,d.scopes,d.problem,d.paired,d.pair_expires,
-            s.name AS connector FROM dhcp_servers d LEFT JOIN site_connectors s ON s.id=d.connector
+            d.code_version,s.name AS connector FROM dhcp_servers d LEFT JOIN site_connectors s ON s.id=d.connector
             WHERE {where} ORDER BY d.site,d.name""",
             **params,
         ).mappings()
@@ -569,11 +569,33 @@ def listing(user, site=""):
                 else "expired"
             )
             servers.append(item)
+        import connector_release
+        import connector_updates
+
+        # An agent is named like a connector: by the Stratum version its code
+        # shipped with. It is current when it runs the release Stratum offers.
+        target = connector_release.version(2)
+        named = connector_updates.labels(
+            c, [x["code_version"] for x in servers if x["code_version"] != "installed"]
+        )
+        for item in servers:
+            code = item.pop("code_version")
+            item["version"] = named.get(code) or (
+                connector_release.label() if code == target else None
+            )
+            item["update"] = (
+                None
+                if not code or not item["paired"] or not connector_release.enabled()
+                else "current"
+                if code == target
+                else "updating"
+            )
     import dhcp_role
 
     return {
         "servers": servers,
         "agent_version": dhcp_role.VERSION,
+        "release": connector_release.label(),
         "port": dhcp_role.PORT,
     }
 
@@ -764,10 +786,44 @@ def exchange(c, remote, payload) -> dict:
             where[agent] = ip_text(item.get("address")) or ""
         for agent, data in merged.items():
             ingest(c, known[agent], data, remote["id"], where[agent])
+    _running(c, tenant, site, payload.get("agents_seen"))
     agents = _agents(c, tenant, site)
     if payload.get("digest") != agents["digest"] or paired:
         reply["agents"] = agents
+    if "release" in payload and payload["release"] is None and agents["list"]:
+        # A connector on the code it was installed with has no release to hand to
+        # its agents: give it ours, so they update like every other agent.
+        import connector_release
+
+        if connector_release.enabled():
+            reply["release"] = connector_release.current(2)
     return {"dhcp": reply} if reply else {}
+
+
+_CODE = re.compile(r"^(?:[0-9a-f]{64}|installed)$")
+
+
+def _running(c, tenant, site, seen):
+    """Keep which release each agent runs, from what its connector saw in its hello."""
+    if not isinstance(seen, dict) or not seen:
+        return
+    rows = run(
+        c,
+        """SELECT id,code_version FROM dhcp_servers WHERE tenant=:t AND site=:s
+        AND paired IS NOT NULL""",
+        t=tenant,
+        s=site,
+    ).all()
+    for r in rows:
+        item = seen.get(r.id)
+        code = item.get("release") if isinstance(item, dict) else None
+        if isinstance(code, str) and _CODE.match(code) and code != r.code_version:
+            run(
+                c,
+                "UPDATE dhcp_servers SET code_version=:v WHERE id=:i",
+                v=code,
+                i=r.id,
+            )
 
 
 def ingest(c, server, data: Report, connector: str, address: str = "") -> dict:
