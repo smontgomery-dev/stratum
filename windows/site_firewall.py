@@ -58,6 +58,8 @@ def firewall(syslog=SYSLOG_PORT, traps=TRAP_PORT):
         ),
         # NetFlow and sFlow (flow_collector.PORTS), used when Stratum asks for them.
         ("Flows", "UDP", "2055,6343", f"{TITLE} (NetFlow and sFlow)"),
+        # RADIUS accounting (radius_collector.PORT), used when Stratum asks for it.
+        ("Radius", "UDP", "1813", f"{TITLE} (RADIUS accounting)"),
         ("Tls", "TCP", "6514", f"{TITLE} (TCP 6514)"),
         ("Agents", "TCP", "6516", f"{TITLE} (TCP 6516)"),
     )

@@ -57,6 +57,10 @@ try:
 except ImportError:  # installs from before packet capture
     packet_probe = None  # type: ignore[assignment]
 try:
+    import radius_collector
+except ImportError:  # installs from before the Authentication pages
+    radius_collector = None  # type: ignore[assignment]
+try:
     import synthetic_probe
 except ImportError:  # installs from before synthetic monitoring
     synthetic_probe = None  # type: ignore[assignment]
@@ -789,6 +793,9 @@ FLOWS = flow_collector.Collector() if flow_collector else None
 ACTIVITY = getattr(site_receiver, "ACTIVITY", None)
 # DNS, web, application and call quality checks the hub asks for.
 SYNTHETICS = synthetic_probe.Runner(permitted) if synthetic_probe else None
+# RADIUS accounting from this site's servers and switches, and checks of its RADIUS
+# servers. Its settings hold a shared secret: they are kept in memory only.
+RADIUS = radius_collector.Collector() if radius_collector else None
 CONFIG_FILE = "site-config.json"
 # Firewalls log every connection: they get a far larger share of the intake.
 FIREWALL_RATE = 2000
@@ -1173,6 +1180,9 @@ async def _channel(
             checked = SYNTHETICS.message() if SYNTHETICS and not leaving else None
             if checked:
                 message["synthetics"] = checked
+            accounted = RADIUS.message() if RADIUS and not leaving else None
+            if accounted:
+                message["radius"] = accounted
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
             if not isinstance(jobs, dict):
@@ -1225,6 +1235,10 @@ async def _channel(
                 ACTIVITY.delivered()
             if checked:
                 SYNTHETICS.delivered(checked)
+            if accounted:
+                RADIUS.delivered(accounted)
+            if RADIUS is not None and "radius" in jobs:
+                RADIUS.apply(jobs.pop("radius"))
             if relayed:
                 agents.delivered(relayed)
                 agents.apply(jobs.pop("dhcp", None))
@@ -1553,6 +1567,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             FLOWS.close()
         if SYNTHETICS is not None:
             SYNTHETICS.close()
+        if RADIUS is not None:
+            RADIUS.close()
         if intake is not None:
             intake.close()
         if agents is not None:

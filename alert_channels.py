@@ -50,6 +50,7 @@ SEVERITY = {
     "connector": "critical",
     "port": "warning",
     "synthetic": "error",
+    "authentication": "warning",
     "backup": "warning",
     "compliance": "warning",
     "scope": "warning",

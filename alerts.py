@@ -22,6 +22,7 @@ import ipam
 import lan_threats
 import mail as organization_mail
 import maintenance
+import radius_auth
 import synthetics
 from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
@@ -42,6 +43,7 @@ class Rule(BaseModel):
         "lan",
         "synthetic",
         "lifecycle",
+        "authentication",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
     # worker), or "ch:<id>" for a channel
@@ -352,9 +354,11 @@ def evaluate():
                                 " · valid",
                             ),
                         )
-            elif k in ("scope", "address", "lan", "synthetic"):
+            elif k in ("scope", "address", "lan", "synthetic", "authentication"):
                 if k == "synthetic":
                     found = synthetics.alerts(c, t, s, old)
+                elif k == "authentication":
+                    found = radius_auth.alerts(c, t, s, old)
                 elif k == "scope":
                     found = ipam.scope_alerts(c, t, s, old)
                 elif k == "lan":

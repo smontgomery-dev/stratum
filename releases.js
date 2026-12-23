@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.9",
+    "date": "2026-12-23",
+    "id": "28a22a3c9e46",
+    "features": [
+      "New Authentication section: see who is signed in to the network, on which device, IP address, switch port or wireless network and VLAN, from 802.1X, MAC sign-ins and RADIUS accounting.",
+      "Sign-ins and failures: every failed sign-in with its reason in plain words, such as wrong password, expired certificate or unknown device, with what to look at and the users and devices that fail most.",
+      "Users and devices: look up a user, a MAC address or an IP address. A user shows every device they signed in from, where and when. An address shows who had it at a time you choose.",
+      "RADIUS servers and certificates: whether each server answers and how fast, timeouts, when switches had to move to another server, and server and device certificates that are about to expire.",
+      "New alert rule for sign-in failure spikes, password guessing, one user at two sites at once, RADIUS servers that stop answering and certificates about to expire.",
+      "Site connectors accept RADIUS accounting (UDP 1813) and Stratum reads the sign-in logs of Cisco ISE, Aruba ClearPass, Microsoft NPS and FreeRADIUS, with setup steps for each."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.8",
     "date": "2026-12-23",
     "id": "147299a9bf85",

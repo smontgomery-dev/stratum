@@ -161,6 +161,18 @@ KINDS = {
         low=3,
         high=400,
     ),
+    "authentication": Kind(
+        title="Network sign-ins",
+        text="The Authentication pages: sign-ins that passed or failed per 10 minutes, sessions that ended, and the checks of RADIUS servers.",
+        tables=(
+            ("radius_events", "bucket", 0),
+            ("radius_checks", "bucket", 0),
+        ),
+        compact=30,
+        roomy=90,
+        low=3,
+        high=400,
+    ),
     "connectors": Kind(
         title="Connector traffic",
         text="What each site connector sent the hub, per 10 minutes.",

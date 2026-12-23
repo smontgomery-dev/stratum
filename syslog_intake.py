@@ -41,6 +41,8 @@ import firewall_logs
 import history
 import hub_traffic
 import meraki
+import radius_auth
+import radius_logs
 from db import now, run
 
 issues: ModuleType | None
@@ -930,6 +932,9 @@ def store(c, records, directory: Directory, receiver: str, allowed=None) -> dict
             }
         )
         feed.append((device, msg, received))
+        if isinstance(raw, str) and radius_logs.QUICK.search(raw):
+            # 802.1X and MAC sign-ins and RADIUS servers that stopped answering.
+            radius_auth.from_switch(c, device, raw, received)
         kept += 1
     if rows:
         from sqlalchemy import text
@@ -1491,6 +1496,8 @@ def accept_from_site(c, remote, message, allowed) -> dict:
         received = [r for r in records if isinstance(r, dict)]
         records = firewall_logs.split(c, remote, received)
         firewall_lines = len(received) - len(records)
+        # Sign-in logs of the site's RADIUS servers (radius_auth.py).
+        records = radius_auth.split(c, remote, records)
         # Relayed client DHCP packets (client_identity.py).
         records = client_identity.split(c, remote, records)
     # What this connector sent, for the Connector traffic page (hub_traffic.py).

@@ -3542,3 +3542,62 @@ button.danger.primary {background:var(--red);color:var(--text)}
   .ns-stays li {grid-template-columns:minmax(0,1fr)}
   .ns-box button {min-width:0}
 }
+/* Authentication (radius.js): overview, sessions, sign-ins, users and devices, RADIUS servers. */
+.auth>.panel+.panel,.auth>.panel+p {margin-top:14px}
+.auth-panel>.table-scroll {padding:0 8px 4px}
+.auth-panel .hist-head h2 {margin:0;font-size:16px}
+.auth-panel .hist-head .hist-title>span {color:var(--muted);font-size:13px}
+.auth-table td small {display:block;margin-top:2px;color:var(--muted);font-size:12px}
+.auth-table td .badge+small {margin-top:5px}
+.auth-none {color:var(--muted);font-style:italic}
+.auth-warn {color:var(--red)}
+.auth .hist-chart {padding:0 20px}
+.auth .net-line:not(.vm-in) {stroke:var(--red)}
+.auth .vm-legend i.bad {background:var(--red)}
+.auth-servers .net-line:not(.vm-in) {stroke:var(--blue)}
+.ops form.auth-seek {display:flex;flex:1;flex-wrap:nowrap;align-items:center;gap:8px;min-width:0}
+.auth-seek input[type=search] {flex:1 1 240px;min-width:0;max-width:520px}
+.auth-seek button {flex:none;width:auto}
+.auth-seek button svg {width:14px;height:14px}
+.auth-more {padding:12px 20px 0;margin:0}
+.ops label.auth-at {display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.auth-attention {padding:14px 20px;margin-bottom:14px;border-left:3px solid var(--yellow)}
+.auth-attention h3 {margin:0 0 8px;font-size:13px;color:var(--secondary)}
+.auth-attention ul {list-style:none;margin:0;padding:0}
+.auth-attention li {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:7px 0}
+.auth-attention li+li {border-top:1px solid var(--line)}
+.auth-attention li span b {color:var(--text);font-weight:600}
+.auth-attention .badge,.auth-site .badge,.auth-server .badge,.auth .hist-title .badge {border-radius:20px;background:color-mix(in srgb,var(--tone) 9%,transparent);border:1px solid color-mix(in srgb,var(--tone) 14%,transparent);font-size:11.5px;gap:6px;padding:2px 8px}
+.auth-top li {grid-template-columns:minmax(0,1fr) auto}
+.auth-top small {grid-column:1}
+.auth-top b {grid-column:2}
+.auth-top button.link {max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left;font-size:13.5px;font-weight:550}
+.ops details.auth-reason {margin:0;padding:9px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
+.auth-reason summary {display:flex;justify-content:space-between;gap:12px}
+.auth-reason summary b {color:var(--text);font-weight:550}
+.auth-reason p {margin:8px 0 6px;font-size:13px}
+.auth-reason p b {color:var(--secondary)}
+.auth-timeline {padding:0 20px 8px}
+.auth-timeline li.auth-bad::before {background:var(--red);border-color:var(--red)}
+.auth-timeline .ns-where b {color:var(--text);font-weight:600;margin-right:6px}
+.auth-timeline li.auth-bad .ns-where b {color:var(--red)}
+.auth-lead {max-width:90ch}
+.auth-site .table-scroll,.auth-site pre {overflow-x:auto}
+.auth-site>p {margin:8px 0}
+.auth-actions {display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.auth-server {margin:14px 0 0;padding:14px 0 4px;border-top:1px solid var(--line)}
+.auth-server .op-row b {color:var(--text)}
+.auth-server .net-facts.slim dd small {display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--muted)}
+.ops .auth-server details {margin-top:12px;padding:10px 14px;background:none}
+.auth-steps {margin:10px 0;padding-left:20px;max-width:100ch}
+.auth-steps li {margin:6px 0;color:var(--secondary)}
+.auth-intro {max-width:760px}
+.auth-intro h2 {margin-top:0}
+.auth-intro button {margin-top:8px}
+@media(max-width:740px) {
+  .auth-attention li {grid-template-columns:minmax(0,1fr)}
+  .auth-actions {margin-left:0}
+}
+.auth-table td small,.auth-table td b {white-space:normal}
+.auth-table td small {max-width:44ch}
+.ops .auth-actions button.primary {color:var(--on-accent)}
