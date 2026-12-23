@@ -440,6 +440,8 @@ def purge(c, uid):
         "config_versions",
         "compliance_results",
         "compliance_exceptions",
+        "device_assets",
+        "contract_devices",
         "issue_changes",
         "issues",
         "talker_usage",

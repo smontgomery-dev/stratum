@@ -12,6 +12,7 @@ and compared over time. The optional AI review (ai_review.py) only sees a redact
 summary of these findings and facts.
 """
 
+import datetime
 import functools
 import hashlib
 import json
@@ -20,6 +21,7 @@ import re
 
 from fastapi import HTTPException
 
+import assets
 import backups
 import db
 import issues as issue_store
@@ -166,6 +168,21 @@ RULES = {
         "lifecycle",
         "Release older than every tracked train",
         "The running train is older than the oldest train in Stratum's lifecycle table.",
+    ),
+    "hardware_ended": (
+        "lifecycle",
+        "Hardware has no vendor support",
+        "The model is past the end of support date the vendor published or an administrator entered.",
+    ),
+    "hardware_security_ended": (
+        "lifecycle",
+        "Hardware gets no more security fixes",
+        "The model is past the vendor's last date for security fixes.",
+    ),
+    "hardware_ending": (
+        "lifecycle",
+        "Hardware support ends within a year",
+        "Vendor support or security fixes for the model end within 365 days.",
     ),
     "firmware_target": (
         "lifecycle",
@@ -433,6 +450,7 @@ def gather(c, user, site=""):
         "backups": backups,
         "alerting": alerting,
         "targets": targets,
+        "hardware": assets.reader(c, params["tenant"]),
         "hub_expires": hub,
     }
 
@@ -701,6 +719,27 @@ def device_rules(c, f, d):
             evidence=evidence,
             action="Move to a supported recommended release for the model and set it as the organization's firmware target.",
             page="firmware",
+        )
+    dates = f["hardware"](latest.get("model"))
+    state = lifecycle.hardware_state(
+        dates, datetime.datetime.fromtimestamp(f["now"], datetime.UTC).date()
+    )
+    if state in ("ended", "security_ended", "ending"):
+        evidence = [("Model", latest.get("model"))]
+        if dates["security"]:
+            evidence.append(("Last security fixes", dates["security"]))
+        if dates["support"]:
+            evidence.append(("End of support", dates["support"]))
+        if dates["source"]:
+            evidence.append(("Source", dates["source"]))
+        yield finding(
+            "hardware_" + state,
+            {"ended": "high", "security_ended": "high", "ending": "medium"}[state],
+            site=site,
+            device=d,
+            evidence=evidence,
+            action="Plan a replacement and check that a warranty or contract covers the device until then.",
+            page="lifecycle",
         )
     target = f["targets"].get(d["platform"])
     if target and latest.get("release") and latest["release"] != target:
