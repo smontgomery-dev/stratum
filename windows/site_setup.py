@@ -282,7 +282,11 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
     root.title("Stratum Site Connector setup")
     root.configure(bg=BG)
     root.resizable(False, False)
-    root.geometry("760x500")
+    # The text grows with the display scaling of Windows, so the window must too.
+    grow = max(1.0, float(root.tk.call("tk", "scaling")) * 72 / 96)
+    width = min(int(760 * grow), root.winfo_screenwidth())
+    height = min(int(500 * grow), root.winfo_screenheight() - int(70 * grow))
+    root.geometry(f"{width}x{height}")
     try:
         root.iconbitmap(default=str(site_status.ICONS / "brand.ico"))
         mark = tk.PhotoImage(file=str(site_status.ICONS / "brand.png"))
@@ -306,7 +310,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
             font=font(size, bold),
             anchor="w",
             justify="left",
-            wraplength=wrap,
+            wraplength=int(wrap * grow),
             **kw,
         )
 
@@ -350,7 +354,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
         return widget
 
     # Left rail with the steps, content on the right, buttons at the bottom.
-    rail = tk.Frame(root, bg=PANEL, width=200, padx=20, pady=22)
+    rail = tk.Frame(root, bg=PANEL, width=int(200 * grow), padx=20, pady=22)
     rail.pack(side="left", fill="y")
     rail.pack_propagate(False)
     if mark:
@@ -368,12 +372,13 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
     )
     side = tk.Frame(root, bg=BG, padx=30, pady=24)
     side.pack(side="left", fill="both", expand=True)
+    # The buttons and the message first: on a small screen the page gives way.
+    actions = tk.Frame(side, bg=BG)
+    actions.pack(side="bottom", fill="x")
+    message = label(side, "", 9, DIM)
+    message.pack(side="bottom", fill="x", pady=(6, 8))
     content = tk.Frame(side, bg=BG)
     content.pack(fill="both", expand=True)
-    message = label(side, "", 9, DIM)
-    message.pack(fill="x", pady=(6, 8))
-    actions = tk.Frame(side, bg=BG)
-    actions.pack(fill="x")
     back = button(actions, "Back", lambda: go(state["page"] - 1))
     back.pack(side="left")
     forward = button(actions, "Next", lambda: state["next"](), True)
