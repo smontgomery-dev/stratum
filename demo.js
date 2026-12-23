@@ -405,7 +405,7 @@ window.demoTerminal=function(term,d) {
       const ask=JSON.parse(decodeURIComponent(new URLSearchParams(query).get('q')||'{}'));
       if (route==='clients/facts') {
         const site=window.previewData('inventory',tenant).devices[0]?.site||'';
-        return {vendors:Object.fromEntries(ask.map(m=>[m,vendor(m)])),
+        return {vendors:Object.fromEntries(ask.map(m=>[m,{name:vendor(m)||null,level:'likely',source:'mac',private:priv(m),adapter:vendor(m)||null}])),
           users:ask.filter(person).map((m,i)=>({site:'',mac:m,ip:null,user:person(m),active:i%4!==3,last:end-600*i})).map(u=>({...u,site:u.site||site}))};
       }
       const base=window.previewData('clients/detail?q='+encodeURIComponent(JSON.stringify(ask)),tenant);
@@ -435,6 +435,9 @@ window.demoTerminal=function(term,d) {
         {at:end-9*86400,kind:'place',title:'Seen on '+where,detail:'VLAN 20 · 198.51.100.87'}];
       return {...base,mac,randomized:isPrivate,
         vendor:isPrivate ? {private:true} : {name:{Apple:'Apple, Inc.',Dell:'Dell Inc.',HP:'Hewlett Packard',Intel:'Intel Corporate',Cisco:'Cisco Systems, Inc'}[name]||name,short:name,block:mac.slice(0,8)},
+        maker:isPrivate ? {name:null,confidence:0,level:'unknown',source:null,adapter:null,private:true,component:false,evidence:['Its MAC address is private (randomized): the device made it up, so it names no manufacturer']}
+          : {name,confidence:base.identity?.os ? 80 : 70,level:'likely',source:'mac',private:false,component:false,adapter:{name,short:name,block:mac.slice(0,8)},
+            evidence:['Its MAC address ('+mac.slice(0,8)+') is registered to '+name,...(base.identity?.vendor_class ? ['It names itself to the DHCP server as “'+base.identity.vendor_class+'”'] : [])]},
         summary:{first_seen:end-9*86400,last_seen:end-60,online:true,user:who,user_active:true},addresses,users,places,places_more:false,
         names:[host&&{name:host,source:'DHCP host name',last:end-60},base.dns?.[0]&&{name:base.dns[0],source:'DNS',last:end-60},host&&{name:host.toUpperCase(),source:'Switch',last:end-60}].filter(Boolean),
         auth:{known:true,active:1,passed:14,failed:3,certificates:[{subject:'CN='+(host||'laptop')+'.corp.example',issuer:'Corp Issuing CA 2',expires:end+21*86400,seen:end-3*3600,days:21}],

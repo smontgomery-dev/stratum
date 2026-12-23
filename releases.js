@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.14",
+    "date": "2026-12-23",
+    "id": "3e7cddd7f9b3",
+    "features": [
+      "The vendor of a client is now worked out from more than its MAC address: what it tells the DHCP server and the switch, its host name and the operating system it behaves like. An iPhone with a private address shows as Apple.",
+      "A client's profile explains how its vendor was worked out, clue by clue, with how sure Stratum is.",
+      "A computer with an Intel or Realtek network adapter is no longer listed as made by Intel or Realtek: it shows the adapter's maker as an adapter."
+    ],
+    "fixes": [
+      "Virtual machines and containers on QEMU/KVM, Proxmox VE and Docker were shown as phones with a private address."
+    ]
+  },
+  {
     "version": "2026.12.23.13",
     "date": "2026-12-23",
     "id": "b41c986e51d2",

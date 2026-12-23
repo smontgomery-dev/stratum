@@ -14,8 +14,10 @@ profile.
 
 ![Vendor and user in the Clients list](clients-vendors.png)
 
-- **Vendor** sits under each MAC address. A private address says **Private address**
-  instead.
+- **Vendor** sits under each MAC address: the maker of the device when something names
+  it ("Apple · private address" for an iPhone that hides its address), "Intel adapter"
+  when only the adapter's maker is known, and **Private address** when nothing is.
+  Hover over it to see what it was worked out from.
 - **User** shows who is signed in on the client, or who signed in last (30 days). The
   column appears when Authentication knows a user at the site.
 - The search matches vendor and user names, and the list sorts by either.
@@ -26,11 +28,45 @@ The first bytes of a MAC address are a block that the IEEE assigns to a manufact
 Stratum ships the public registry (about 55,000 blocks, including the small MA-M and MA-S
 blocks) as `mac_vendors.tsv.gz`, so no address is sent to a lookup service.
 
-- The vendor is who made the **network adapter**. That is usually who made the device,
-  but a Dell laptop with an Intel adapter says Intel.
-- **Private (randomized) addresses have no vendor.** Phones, tablets and laptops make up
+- The registry names who made the **network adapter**. That is usually who made the
+  device, but not always, so it is one clue among several (see below).
+- **Private (randomized) addresses name no vendor.** Phones, tablets and laptops make up
   an address per network. Stratum recognizes these (the locally administered bit) and
-  says "None: private address" instead of naming whoever owns those bytes.
+  never names whoever owns those bytes.
+- Virtual machines and containers also use made-up blocks (QEMU/KVM and Proxmox VE
+  `52:54:00`, Docker `02:42`, Xen, VirtualBox). Those are shown as what they are, not
+  as private phones.
+
+### How the vendor is worked out
+
+Stratum weighs the MAC address with what the device says about itself
+(`mac_vendors.discover`). Each clue has a weight:
+
+| Clue | Example | Weight |
+|---|---|---|
+| Its virtualization host lists it as a machine | a VM on an ESXi host | 95 |
+| What it tells the switch over CDP or LLDP | "Polycom VVX 411" | 90 |
+| How it names itself to the DHCP server (option 60) | "Hewlett-Packard JetDirect" | 85 |
+| A block that virtualization software gives out | `52:54:00` is QEMU/KVM | 85 |
+| An operating system only one maker ships | iOS, iPadOS and macOS are Apple | 80 |
+| Its MAC address in the IEEE registry | `3c:22:fb` is Apple | 70 |
+| Its host name | "Galaxy-S24", "BRN3C2AF4…" | 55 |
+| A MAC address of a parts maker | Intel, Realtek, Murata, Espressif | 30 |
+
+- Clues that name the same maker add 10 each, up to 97. A second maker with real
+  backing takes 15 off. 85 and up reads **Sure**, 60 and up **Likely**, below that
+  **Possibly**.
+- **An iPhone with a private address is still Apple**: its DHCP behavior and host name
+  say so, even though its address does not.
+- **An Intel adapter is not an Intel computer.** When the only clue is the address of a
+  parts maker, the profile says "Intel adapter" and that the maker of the device is not
+  known. A host name such as "Dell-7420" then decides.
+- The DHCP client name of an operating system ("MSFT 5.0", "android-dhcp-14") says
+  nothing about the maker and is ignored.
+![An iPhone with a private address](client-profile-vendor.png)
+
+- The Overview tab lists every clue under **How the vendor was worked out**, strongest
+  first, and Identity shows the network adapter's registered maker separately.
 - A maker of one kind of device (Raspberry Pi, Axis cameras, Zebra printers, Polycom
   phones and so on) gives a weak hint at the device type, at 35% confidence, only when
   DHCP says nothing.
@@ -74,11 +110,12 @@ tab.
 
 - `POST /clients/profile {site, mac | ip}`: the whole profile. It contains everything
   `POST /clients/detail` returns, plus `vendor`, `summary`, `addresses`, `users`,
-  `names`, `places`, `auth`, `vpn`, `flows`, `findings`, `related`, `events` and
+  `maker` (`name`, `confidence`, `level`, `source`, `evidence`, `adapter`, `private`,
+  `component`), `names`, `places`, `auth`, `vpn`, `flows`, `findings`, `related`, `events` and
   `sources`. Viewers ask by IP address and get shortened MAC addresses.
 - `POST /clients/facts {site, macs}`: vendor names for up to 5,000 MAC addresses and the
-  user of each client at the site, for the Clients list. A private address comes back
-  with an empty name.
+  user of each client at the site, for the Clients list. Each vendor is `{name, level,
+  source, private, adapter}`.
 - `mac_vendors.lookup(mac)` returns `{name, short, block}` and, for single-purpose
   makers, `kind` and `category`; `{private: true}` for a randomized address;
   `{unknown: true}` for a block that is not registered. `mac_vendors.name(mac)` is the

@@ -106,9 +106,13 @@ const siteClients = (() => {
     }
     for (const r of result.rows) {
       const site = r.site || $('site').value;
-      const vendor = r.mac ? known.vendors?.[r.mac] : undefined;
-      r.vendor = vendor || null;
-      r.privateMac = vendor==='';
+      // The maker of the device when something names it, else of its network adapter.
+      const v = (r.mac && known.vendors?.[r.mac]) || {};
+      r.vendor = v.name || (v.adapter ? v.adapter+' adapter' : null);
+      r.vendorNote = v.name ? vendorHow[v.source]+(v.level==='possible' ? '. A weak clue: it may be wrong' : '')+(v.private ? '. Its MAC address is private (randomized)' : '')
+        : v.adapter ? 'Who made the network adapter. Nothing says who made the device around it' : '';
+      r.vendorUnsure = !!v.name && v.level==='possible';
+      r.privateMac = !!v.private;
       const u = (r.mac && users.get(aliasKey(site,r.mac))) || (r.ip && byIp.get(site+'|'+r.ip)) || null;
       r.user = u?.user || null;
       r.userActive = !!u?.active;
@@ -117,6 +121,8 @@ const siteClients = (() => {
     result.users = result.rows.some(r=>r.user);
     if (page==='site-clients') draw();
   }
+  const vendorHow = {mac:'From its MAC address, in the IEEE registry',dhcp:'From how it names itself to the DHCP server',system:'From the operating system it behaves like',
+    hostname:'From its host name',advertised:'From what it tells the switch over CDP or LLDP',host:'From its virtualization host'};
   // The row of a client that is in the list, for a profile opened from somewhere else.
   function find(site,mac,ip) {
     if (!data || held!==place()) return null;
@@ -349,7 +355,7 @@ const siteClients = (() => {
       : `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span>${esc(r.name || 'No name reported')}</span>${noted(r)}${icon('right')}</button>${kind(r)}`;
     // The vendor sits under the MAC address it comes from. A private address has none.
     const mac = r => r.mac ? `<button class="ap-link mono" data-drill="${start+batch.indexOf(r)}">${esc(r.mac)}</button>`+
-      (r.vendor ? `<small class="client-vendor" title="Who made the network adapter, from the IEEE registry">${esc(r.vendor)}</small>`
+      (r.vendor ? `<small class="client-vendor" title="${esc(r.vendorNote)}">${esc(r.vendor)}${r.vendorUnsure ? ' (possibly)' : ''}${r.privateMac ? ' · private address' : ''}</small>`
         : r.privateMac ? '<small class="client-vendor" title="The device made this address up for this network, so it does not name a manufacturer">Private address</small>' : '')
       : `<span class="mono">${esc(null)}</span>`;
     const user = r => r.user ? `<span class="client-user">${esc(r.user)}</span><small class="client-vendor">${r.userActive ? 'Signed in' : 'Last to sign in'}</small>` : '<span class="mono">—</span>';
