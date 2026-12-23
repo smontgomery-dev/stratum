@@ -6,6 +6,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import installer_names
 import site_icons
 import site_service
 import site_status
@@ -107,7 +109,7 @@ def verify_package(msi):
         files.add(row.GetString(1).split("|")[-1])
     view.Close()
     assert {name + ".ico" for name in site_icons.BADGES} <= files
-    # Either installer registers both services, each with its own account.
+    # Either installer registers all three services, each with its own account.
     view = db.OpenView("SELECT `Name`, `StartName`, `Arguments` FROM `ServiceInstall`")
     view.Execute(None)
     services = {}
@@ -117,6 +119,7 @@ def verify_package(msi):
     assert services == {
         site_service.SERVICE: (r"NT AUTHORITY\LocalService", "--service"),
         site_service.AGENT_SERVICE: ("", "--agent-service"),
+        installer_names.UPDATER: ("", "--updater-service"),
     }
     # Finish offers the guided setup, which runs the installed app without waiting.
     view = db.OpenView(

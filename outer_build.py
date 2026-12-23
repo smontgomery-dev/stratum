@@ -247,7 +247,11 @@ def make_keys(spare):
         raise SystemExit("The two do not match.")
     second = make_spare(spare, passphrase)
     print("Windows now asks how to protect your own key. Choose a password.")
-    first = publisher_key.create()
+    try:
+        first = publisher_key.create()
+    except BaseException:
+        Path(spare).unlink()  # made a moment ago, and good for nothing alone
+        raise
     set_publishers([first, second])
     print("Done. Move the spare key file off this computer:", spare)
 

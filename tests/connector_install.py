@@ -49,7 +49,8 @@ def wait_for(check):
     raise RuntimeError("Timed out waiting for the loopback install")
 
 
-def main(installed_service=None):
+def main(installed_service=None, after=None):
+    """after(api, central) runs once the site process is connected, and ends the test."""
     sys.path.insert(0, str(ROOT))
     from connector_lab import generate
     from package_connector import build
@@ -187,7 +188,15 @@ with db.engine.begin() as c:
             )
             stack.callback(stop, agent)
         else:
-            agent = start(edge, branch, "connector.py")
+            if after:
+                branch.update(
+                    CONNECTOR_STATE=str(root / "site-state"),
+                    CONNECTOR_INTAKE_PORTS="udp=25514,tls=26514,snmp=25162",
+                )
+                (root / "site-state").mkdir()
+            agent = start(
+                edge, branch, "connector_runtime.py" if after else "connector.py"
+            )
 
         def online():
             assert all(proc.poll() is None for proc in (agent, worker, hub))
@@ -199,6 +208,8 @@ with db.engine.begin() as c:
             )
 
         wait_for(online)
+        if after:
+            return after(api, central)
         if windows or installed_service:
             wait_for(lambda: not code.exists())
             wait_for(lambda: (code.parent / "status").read_text() == "connected")

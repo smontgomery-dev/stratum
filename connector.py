@@ -1496,7 +1496,11 @@ def agent_release(runtime):
 def outer_ready(runtime):
     """Set up what brings outer installs, where the launcher keeps a state folder."""
     OUTER.update(own=None, agents=None, tasks={})
-    if outer_update is None or runtime is None or not runtime.writable:
+    if (
+        outer_update is None
+        or runtime is None
+        or not getattr(runtime, "writable", False)
+    ):
         return
     if runtime.kind in outer_update.FILES:
         OUTER["own"] = outer_update.Courier(runtime.state, runtime.kind)

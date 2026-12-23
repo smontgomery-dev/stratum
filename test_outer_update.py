@@ -147,7 +147,10 @@ def test_the_copy_is_what_gets_checked(signer, tmp_path):
     # A link out of the connector's folder is not followed.
     (source / name).unlink()
     (tmp_path / "elsewhere").write_bytes(FIRST)
-    (source / name).symlink_to(tmp_path / "elsewhere")
+    try:
+        (source / name).symlink_to(tmp_path / "elsewhere")
+    except OSError:
+        pytest.skip("this Windows account may not make links")
     refused("copied")
 
 

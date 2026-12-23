@@ -84,6 +84,7 @@ import notes
 import offboard
 import onboarding
 import outages
+import outer_version
 import package_connector
 import packet_captures
 import pings
@@ -3350,10 +3351,8 @@ def connector_setup(user):
 WINDOWS_CONNECTOR = "Stratum-Site-Connector-x64.msi"
 # The same program under the DHCP/DNS Agent name (windows/installer.py Product).
 WINDOWS_AGENT = "Stratum-DHCP-DNS-Agent-x64.msi"
-# The version of the installer shipped beside this file. Keep in step with
-# windows/installer.py VERSION and rebuild the MSI (python windows/build.py) when
-# either changes: test_connector_downloads compares all three.
-WINDOWS_CONNECTOR_VERSION = "0.10.1"
+# The installer beside this file has the version in outer_version.py. When that
+# changes, build and sign it again (outer_build.py): test_connector_downloads looks.
 DOCKER_CONNECTOR = "stratum-site-connector.zip"
 
 
@@ -3372,8 +3371,7 @@ def windows_checksum(name=WINDOWS_CONNECTOR):
 def windows_version():
     """The installer's version, only when the file really carries it."""
     data = (ASSETS / WINDOWS_CONNECTOR).read_bytes()
-    found = WINDOWS_CONNECTOR_VERSION.encode() in data
-    return WINDOWS_CONNECTOR_VERSION if found else None
+    return outer_version.WINDOWS if outer_version.WINDOWS.encode() in data else None
 
 
 @app.get("/connectors/downloads")
