@@ -65,6 +65,7 @@ class Result(remote_results.Record):
     down_latency_ms: float | None = Delay
     up_latency_ms: float | None = Delay
     limited: bool = False
+    waits: int = Field(default=0, ge=0, le=100_000)  # not sent before 2026-12-23
     bytes: int = Field(ge=0, le=10**12)
     server: str = Field(max_length=120)
     colo: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")

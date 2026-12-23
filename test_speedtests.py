@@ -46,7 +46,7 @@ class Line:
 @pytest.fixture
 def internet():
     """A speed test server: 40 Mbps down, 16 Mbps up."""
-    state = {"down": Line(40), "up": Line(16), "refuse": False}
+    state = {"down": Line(40), "up": Line(16), "refuse": False, "hold": 0, "asked": 0}
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -67,6 +67,7 @@ def internet():
             count = int(self.path.rpartition("=")[2])
             if count and state["refuse"]:
                 return self.answer(429)
+            self.hold()
             self.answer(200, length=count)
             try:
                 while count:
@@ -77,6 +78,12 @@ def internet():
             except OSError:
                 self.close_connection = True
 
+        def hold(self):
+            """Sit on every n-th request, like a busy speed test server."""
+            state["asked"] += 1
+            if state["hold"] and state["asked"] % state["hold"] == 0:
+                time.sleep(20)
+
         def do_POST(self):
             left = int(self.headers["Content-Length"])
             while left:
@@ -84,6 +91,7 @@ def internet():
                 self.rfile.read(part)
                 state["up"].carry(part)
                 left -= part
+            self.hold()
             self.answer(429 if state["refuse"] else 200)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -107,6 +115,30 @@ def test_measures_a_known_line(internet, monkeypatch):
     assert result["latency_ms"] < 50 and not result["limited"]
     assert {phase for phase, _ in seen} == {"latency", "down", "up"}
     speedtests.Result.model_validate(result)
+
+
+def test_a_server_that_does_not_answer_is_not_a_slow_line(internet, monkeypatch):
+    monkeypatch.setattr(wan_speed, "SECONDS", 5)
+    monkeypatch.setattr(wan_speed, "REQUEST", 1024 * 1024)
+    monkeypatch.setattr(wan_speed, "PING_TIMEOUT", 1)
+    internet["hold"] = 9  # the ninth request is one of the first latency checks
+    began = time.perf_counter()
+    result = wan_speed.Test(internet["url"]).run()
+    assert time.perf_counter() - began < 25
+    assert 33 < result["down_mbps"] < 45
+    assert 11 < result["up_mbps"] < 19
+    assert result["waits"] >= 3
+    speedtests.Result.model_validate(result)
+
+
+def test_pauses_and_bursts_are_left_out_of_the_rate():
+    meter = wan_speed.Meter()
+    for i in range(40):  # 100 Mbps for ten seconds, with a pause and a burst
+        rate = {10: 0, 11: 0, 12: 0, 30: 500}.get(i, 100)
+        meter.add(i / 4, (i + 1) / 4, rate * 1e6 / 8 / 4)
+    assert meter.steady(0, 10) == pytest.approx(100)
+    assert meter.steady(0, 0.5) == pytest.approx(100)
+    assert wan_speed.Meter().steady(5, 5) == 0
 
 
 def test_light_test_stops_at_its_total(internet, monkeypatch):
