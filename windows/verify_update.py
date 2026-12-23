@@ -12,6 +12,7 @@ Stratum server on this computer's loopback address, and remove the app at the en
 import base64
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -123,8 +124,6 @@ def build(folder, old=None):
 
 
 def clean():
-    import os
-
     return {k: v for k, v in os.environ.items() if k.upper() != "PYTHONPATH"}
 
 
@@ -133,8 +132,14 @@ def say(text):
 
 
 def wait(what, check, seconds=600):
-    end = time.monotonic() + seconds
+    end, shown = time.monotonic() + seconds, None
+    status = Path(os.environ["ProgramFiles"]) / "Stratum Site Connector/UpdateStatus"
     while time.monotonic() < end:
+        said = outer_update.read_small(status / "status.json") or {}
+        now = {k: said.get(k) for k in ("state", "problem", "rejected")}
+        if now != shown:
+            shown = now
+            say(f"  updater: {now}")
         try:
             if check():
                 return say("ok: " + what)
@@ -148,9 +153,7 @@ class Computer:
     """The installed app, looked at from outside."""
 
     def __init__(self, folder):
-        import os
-
-        import site_updater
+            import site_updater
 
         self.folder = folder
         self.home = Path(os.environ["ProgramFiles"]) / "Stratum Site Connector"

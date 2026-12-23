@@ -190,6 +190,10 @@ class Installation:
         self.note(phase="done")
 
 
+class NotYet(Refused):
+    """Refused for something that may pass: the same offer is looked at again."""
+
+
 class Watch:
     """What the service does every half minute."""
 
@@ -235,10 +239,21 @@ class Watch:
             seen = [str(source), offer.get("issued")]
             if version == self.host.version() or seen in state.get("seen", []):
                 continue
+            if not self.recent(source):
+                continue
             if self.consider(source, offer, version, state, seen):
                 return True
             state = read_small(self.folder / STATE) or {}
         return False
+
+    def recent(self, source):
+        """Whether the offer was left here just now. The server makes a new one when
+        it still wants the update, so an old file is not acted on."""
+        try:
+            left = (Path(source) / outer_update.OFFER).lstat().st_mtime
+        except OSError:
+            return False
+        return abs(self.clock() - left) < outer_update.Courier.WAIT
 
     def consider(self, source, offer, version, state, seen):
         again = version in (state.get("rejected") or [])
@@ -261,7 +276,7 @@ class Watch:
             )
             roles = [r for r in HEALTHY if self.host.healthy(r, 0)]
             if not roles:
-                raise Refused("The agent on this computer is not working yet.")
+                raise NotYet("The agent on this computer is not working yet.")
             previous = self.host.keep(work)
         except (Refused, OSError) as problem:
             text = (
@@ -270,6 +285,8 @@ class Watch:
                 else "The update could not be prepared. Check the free space."
             )
             LOG.warning("Update not taken: %s", text)
+            if isinstance(problem, NotYet):
+                seen = state.get("seen", [])
             write_json(self.folder / STATE, {**state, "problem": text, "seen": seen})
             return False
         write_json(

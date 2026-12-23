@@ -3,7 +3,9 @@
 What touches Windows itself is checked by windows/verify_install.py.
 """
 
+import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -24,7 +26,7 @@ class Computer:
     """Installs what it is told, and counts every step so a test can cut the power."""
 
     def __init__(self, tmp_path, key):
-        self.installed, self.time = OLD, 5000.0
+        self.installed, self.time = OLD, time.time()
         self.key = tmp_path / "release.pub"
         self.key.write_text(key)
         self.works = {OLD, NEW}
@@ -148,6 +150,7 @@ def test_an_outage_does_not_count_against_the_version(pc, signer):  # noqa: F811
     staged(pc.source, signer.offer(issued=2000))
     assert not pc.watch.step()  # not at once
     pc.time += site_updater.RETRY_SECONDS
+    os.utime(pc.source / "offer.json", (pc.time, pc.time))  # offered again since
     assert pc.watch.step()
     pc.job.run()
     assert pc.installed == NEW
@@ -209,6 +212,12 @@ def test_an_agent_that_never_worked_is_not_replaced(pc):
     pc.roles = set()
     assert not pc.watch.step()
     assert "not working yet" in pc.watch.status()["problem"]
+    # It works now: the same offer is taken, but not one from long ago.
+    pc.roles = {"connector"}
+    pc.time += 86400
+    assert not pc.watch.step()
+    pc.time -= 86400
+    assert pc.watch.step()
 
 
 def test_updates_can_be_turned_off_here(pc):

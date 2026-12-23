@@ -9,14 +9,14 @@
   "outer_version.py": "12b96a75c0874cac7cd3bde6e03a4b58456ec04987ae9cae69340245b660cd14",
   "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
   "site-firewall.sh": "bc8f46e6d04a199a5be3085b796143bbec68e82757cdaa8d9daadf0298940aa4",
-  "site-update.ps1": "6ed5b3a503cf56a3a24fc57ebae20aa476f9bb7acd1f4031f0fcb9ac14980b56",
-  "site-update.sh": "d48e1d661de8f2f3328bcef0ba49e94794622bdd7ded3ffae272283f2a8671e0"
+  "site-update.ps1": "ea9e017ce2c030dc36ada872fd118337b8fe64ba12537c0075f26f3932a3e1ab",
+  "site-update.sh": "772a44ed3addb57d56890690ab4789946f08c91965f37de0e5c75d5faa6e44a5"
  },
  "manifest": {
   "files": {
    "outer.tar.gz": {
-    "sha256": "1481ac31cc89210fbacf4d92ef5004457abd0f978fd023d17def87b58efa810e",
-    "size": 352481
+    "sha256": "f10809c94770ebb3d763cd43608ec7da75024d89f5e039aadca66035e89138b3",
+    "size": 352614
    }
   },
   "format": 1,

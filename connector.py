@@ -1359,8 +1359,9 @@ async def _channel(
                 ):
                     # The hub gives out nothing more, and nothing is under way.
                     try:
+                        # The status stays "connected": the updater replaces only an
+                        # install that works, and it may still refuse this one.
                         await asyncio.to_thread(own.hand_over)
-                        notify("updating")
                     except OSError:
                         own.drop("The update folder is not writable.")
             # The hub names a standby role when another connector covers the site.
