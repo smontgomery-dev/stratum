@@ -247,7 +247,7 @@ def make_keys(spare):
         raise SystemExit("The two do not match.")
     second = make_spare(spare, passphrase)
     print("Windows now opens a window of its own, perhaps behind this one.")
-    print("Set a password there for your own key. If it offers a level, choose High.")
+    print("Turn on 'Require a password with this key' if it is there, and set one.")
     try:
         first = publisher_key.create()
     except BaseException:
