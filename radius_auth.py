@@ -37,10 +37,16 @@ import history
 import radius_collector
 import radius_logs
 from db import now, run
-from radius_logs import REASONS, person, who
+from radius_logs import REASONS, named, person, who
+
+try:
+    import mac_vendors
+except ImportError:  # until the client profiles are merged
+    mac_vendors = None
 
 BUCKET = 600  # sign-ins are folded per ten minutes
 FINE, HOUR, DAY = 300, 3600, 86400
+SETTLE = 300  # a device has its address within this long of signing in
 LOST = DAY  # an open session not heard of for this long is taken to be over
 RECENT = 900  # a server log this fresh makes other sources of sign-ins redundant
 FAILS = 3  # checks in a row without an answer before a server counts as down
@@ -516,8 +522,14 @@ def _sessions(c, tenant, site, records, t):
             continue  # an old start that arrived late
         if old is None or again:
             if again:
-                # The same number used again after a restart: a new session.
-                run(c, "DELETE FROM radius_sessions WHERE id=:i", i=old["id"])
+                # The same number used again after a restart: a new session. The old
+                # one keeps its place in the history under a number of its own.
+                run(
+                    c,
+                    "UPDATE radius_sessions SET session=:x WHERE id=:i",
+                    x=f"{r['session']}#{old['id']}",
+                    i=old["id"],
+                )
             run(
                 c,
                 """INSERT INTO radius_sessions(id,tenant,site,nas,session,who,user_name,mac,ip,
@@ -539,7 +551,11 @@ def _sessions(c, tenant, site, records, t):
                 **new,
                 **key,
             )
-            if r["kind"] == "start" and quiet:
+            if (
+                r["kind"] == "start"
+                and quiet
+                and not _signed_in(c, tenant, site, r.get("mac"), r["at"])
+            ):
                 passed.append(
                     {
                         "outcome": "passed",
@@ -585,6 +601,25 @@ def _sessions(c, tenant, site, records, t):
             a=source,
             **key,
         )
+
+
+def _signed_in(c, tenant, site, mac, at) -> bool:
+    """Whether a switch already told of this sign-in. Its log and the start of the
+    session are two reports of one thing."""
+    return bool(
+        mac
+        and run(
+            c,
+            """SELECT 1 FROM radius_events WHERE tenant=:t AND site=:s AND mac=:m
+            AND outcome='passed' AND origin<>'accounting' AND seen_last>=:a
+            AND seen_first<=:b LIMIT 1""",
+            t=tenant,
+            s=site,
+            m=mac,
+            a=at - SETTLE,
+            b=at + SETTLE,
+        ).first()
+    )
 
 
 def _logged_lately(c, tenant, site, t) -> bool:
@@ -783,6 +818,17 @@ def from_switch(c, device, raw, stamp):
     if _logged_lately(c, tenant, site, t):
         return
     found.pop("type")
+    if found["outcome"] == "passed" and found.get("mac"):
+        # The start of the session may have arrived first.
+        run(
+            c,
+            """DELETE FROM radius_events WHERE tenant=:t AND site=:s AND mac=:m
+            AND origin='accounting' AND seen_last>=:a AND seen_first<=:b""",
+            m=found["mac"],
+            a=stamp - SETTLE,
+            b=stamp + SETTLE,
+            **key,
+        )
     found.update(
         at=stamp, nas=device.get("address") or "", nas_name=device.get("name") or ""
     )
@@ -926,23 +972,80 @@ def _devices(c, tenant) -> dict:
     }
 
 
+def _listed(values, size=400):
+    """(":m0,:m1,…", params) for an IN list, a few hundred values at a time."""
+    values = sorted({v for v in values if v})
+    for i in range(0, len(values), size):
+        params = {f"m{n}": v for n, v in enumerate(values[i : i + size])}
+        yield ",".join(f":{k}" for k in params), params
+
+
 def _client_names(c, tenant, macs) -> dict:
     """What a device is called: a nickname someone gave it, else its host name."""
-    wanted = sorted({m for m in macs if m})[:400]
-    if not wanted:
-        return {}
-    params = {f"m{i}": m for i, m in enumerate(wanted)}
-    listed = ",".join(f":m{i}" for i in range(len(wanted)))
     found: dict[str, str] = {}
-    for sql in (
-        f"SELECT mac,name FROM client_aliases WHERE tenant=:t AND mac IN ({listed})",
-        f"""SELECT mac,hostname FROM client_identities WHERE tenant=:t
-        AND hostname IS NOT NULL AND mac IN ({listed}) ORDER BY last_seen DESC""",
-    ):
-        for mac, name in run(c, sql, t=tenant, **params):
-            if name:
-                found.setdefault(mac, name)
+    for listed, params in _listed(macs):
+        for sql in (
+            f"SELECT mac,name FROM client_aliases WHERE tenant=:t AND mac IN ({listed})",
+            f"""SELECT mac,hostname FROM client_identities WHERE tenant=:t
+            AND hostname IS NOT NULL AND mac IN ({listed}) ORDER BY last_seen DESC""",
+        ):
+            for mac, name in run(c, sql, t=tenant, **params):
+                if name:
+                    found.setdefault(mac, name)
     return found
+
+
+def _vendor(mac) -> str:
+    """Who made the device, by its MAC address, or empty."""
+    return (mac_vendors.name(mac) or "") if mac_vendors and mac else ""
+
+
+class Addresses:
+    """Which IP address a device had at a moment, for rows that do not say. A sign-in
+    happens before the device has an address, and many switches never report one. The
+    device's own RADIUS session knows best, then what Stratum read from switches and
+    controllers (netsearch.client_places)."""
+
+    def __init__(self, c, tenant, wanted):
+        """wanted: (mac, first, last) of every row that will be asked about."""
+        wanted = [w for w in wanted if w[0]]
+        self.held: dict[str, list] = {}
+        if not wanted:
+            return
+        span = {
+            "first": min(w[1] for w in wanted) - SETTLE,
+            "last": max(w[2] for w in wanted) + SETTLE,
+            "t": tenant,
+        }
+        for listed, params in _listed(w[0] for w in wanted):
+            for source, sql in (
+                (
+                    "session",
+                    f"""SELECT mac,site,ip,ip6,started AS first,
+                    CASE WHEN ended>0 THEN ended ELSE updated+{DAY} END AS last
+                    FROM radius_sessions WHERE tenant=:t AND mac IN ({listed})
+                    AND (ip<>'' OR ip6<>'') AND started<=:last AND updated>=:first-{DAY}
+                    ORDER BY started DESC,id""",
+                ),
+                (
+                    "network",
+                    f"""SELECT mac,site,ip,'' AS ip6,since AS first,last_seen AS last
+                    FROM client_places WHERE tenant=:t AND mac IN ({listed})
+                    AND ip IS NOT NULL AND ip<>'' AND since<=:last AND last_seen>=:first
+                    ORDER BY last_seen DESC,since DESC,site""",
+                ),
+            ):
+                for r in run(c, sql, **span, **params):
+                    self.held.setdefault(r.mac, []).append(
+                        (source, r.site, r.first, r.last, r.ip or r.ip6)
+                    )
+
+    def at(self, mac, site, first, last) -> tuple[str, str]:
+        """(address, "session" or "network"), or two empty texts."""
+        for source, where, start, end, ip in self.held.get(mac, ()):
+            if where == site and start <= last + SETTLE and end >= first - SETTLE:
+                return ip, source
+        return "", ""
 
 
 def _like(q: str) -> str:
@@ -960,6 +1063,16 @@ def _where_text(alias, columns):
     )
 
 
+# A session that had an address (:v), by its own word or, where the switch did not say,
+# by what Stratum saw on the network while the session was open.
+HELD = """x.ip=:v OR x.ip6=:v OR (x.ip='' AND x.ip6='' AND EXISTS(
+ SELECT 1 FROM client_places p WHERE p.tenant=x.tenant AND p.site=x.site AND p.mac=x.mac
+ AND p.ip=:v AND p.last_seen>=x.started
+ AND p.since<=CASE WHEN x.ended>0 THEN x.ended ELSE x.updated END{then}))"""
+# With a moment (:at), the network must have seen the address on the device around then.
+THEN = " AND p.since<=:at AND p.last_seen>=:at-1800"
+
+
 def _place(row) -> str:
     """Where a session or sign-in happened, in a few words."""
     at = row["nas_name"] or row["nas"]
@@ -968,10 +1081,19 @@ def _place(row) -> str:
     return f"{at} · {row['port']}" if row["port"] else at
 
 
-def _session_row(r, devices, names, t):
+def _session_span(r):
+    return r["mac"], r["started"], r["ended"] or r["updated"]
+
+
+def _session_row(r, devices, names, t, addresses=None):
     device = devices.get((r["site"], r["nas"]))
     live = not r["ended"]
-    return {
+    ip, ip_from = r["ip"] or r["ip6"], "radius"
+    if not ip and addresses:
+        ip, ip_from = addresses.at(
+            r["mac"], r["site"], r["started"], r["ended"] or r["updated"]
+        )
+    return named(r["user_name"]) | {
         "id": r["id"],
         "site": r["site"],
         "user": r["user_name"],
@@ -979,7 +1101,9 @@ def _session_row(r, devices, names, t):
         "person": person(r["user_name"], r["mac"]),
         "mac": r["mac"],
         "client": names.get(r["mac"], ""),
-        "ip": r["ip"] or r["ip6"],
+        "vendor": _vendor(r["mac"]),
+        "ip": ip,
+        "ip_from": ip_from if ip else "",
         "nas": r["nas"],
         "nas_name": device["name"] if device else r["nas_name"] or r["nas"],
         "device": device["id"] if device else None,
@@ -1001,11 +1125,20 @@ def _session_row(r, devices, names, t):
     }
 
 
-def _event_row(r, devices, names, servers):
+def _event_span(r):
+    return r["mac"], r["seen_first"], r["seen_last"]
+
+
+def _event_row(r, devices, names, servers, addresses=None):
     device = devices.get((r["site"], r["nas"]))
     title = REASONS.get(r["reason"], REASONS["other"])
     failed = r["outcome"] == "failed"
-    return {
+    ip, ip_from = (
+        addresses.at(r["mac"], r["site"], r["seen_first"], r["seen_last"])
+        if addresses
+        else ("", "")
+    )
+    return named(r["user_name"]) | {
         "site": r["site"],
         "at": r["seen_last"],
         "first": r["seen_first"],
@@ -1015,6 +1148,9 @@ def _event_row(r, devices, names, servers):
         "who": r["who"],
         "mac": r["mac"],
         "client": names.get(r["mac"], ""),
+        "vendor": _vendor(r["mac"]),
+        "ip": ip,
+        "ip_from": ip_from,
         "nas": r["nas"],
         "nas_name": device["name"] if device else r["nas_name"] or r["nas"],
         "device": device["id"] if device else None,
@@ -1116,7 +1252,7 @@ def findings(c, tenant, site, t, held=()) -> list[dict]:
         if r.mac:
             by_mac.setdefault(r.mac, set()).add(r.who)
         entry = by_who.setdefault(
-            r.who, {"name": r.user_name, "macs": set(), "hits": 0}
+            r.who, {"name": named(r.user_name)["name"], "macs": set(), "hits": 0}
         )
         entry["hits"] += r.hits
         if r.mac:
@@ -1161,7 +1297,7 @@ def findings(c, tenant, site, t, held=()) -> list[dict]:
                 {
                     "key": f"two/{r.who}",
                     "kind": "two_sites",
-                    "label": f"{r.user_name} at two sites",
+                    "label": f"{named(r.user_name)['name']} at two sites",
                     "text": f"signed in at {site} and {r.other} at the same time",
                     "who": r.who,
                 }
@@ -1385,6 +1521,7 @@ def overview(user, site="", hours=24):
             names = _client_names(c, user["tenant"], [d["mac"] for d in clients])
             for d in clients:
                 d["client"] = names.get(d["mac"], "")
+                d["vendor"] = _vendor(d["mac"])
         attention, twice = [], set()
         for name in on:
             for f in findings(c, user["tenant"], name, t):
@@ -1469,7 +1606,8 @@ def _failing(c, where, params, since, column):
             continue  # a computer or a MAC address, listed with the devices
         entry = found.setdefault(
             r.subject,
-            {
+            named(r.user_name)
+            | {
                 "who": r.subject if column == "who" else "",
                 "user": r.user_name,
                 "mac": r.mac if column == "mac" else "",
@@ -1551,9 +1689,12 @@ def sessions(user, site="", state="active", q="", limit=LIMIT):
         )
         devices = _devices(c, user["tenant"])
         names = _client_names(c, user["tenant"], [r["mac"] for r in rows])
+        addresses = Addresses(
+            c, user["tenant"], [_session_span(r) for r in rows if not r["ip"]]
+        )
         on = any(s.enabled for s in _site_rows(c, user, site))
     return {
-        "sessions": [_session_row(r, devices, names, t) for r in rows],
+        "sessions": [_session_row(r, devices, names, t, addresses) for r in rows],
         "total": total,
         "state": state,
         "enabled": on,
@@ -1628,10 +1769,12 @@ def signins(user, site="", hours=24, outcome="", reason="", q="", limit=LIMIT):
         )
         for d in clients:
             d["client"] = names.get(d["mac"], "")
+            d["vendor"] = _vendor(d["mac"])
         servers = _server_names(c, user["tenant"])
+        addresses = Addresses(c, user["tenant"], [_event_span(r) for r in rows])
         on = any(s.enabled for s in _site_rows(c, user, site))
     return {
-        "signins": [_event_row(r, devices, names, servers) for r in rows],
+        "signins": [_event_row(r, devices, names, servers, addresses) for r in rows],
         "failing_users": users,
         "failing_devices": clients,
         "passed": counts.get("passed", 0),
@@ -1669,7 +1812,11 @@ def identities(user, site="", q="", at=0):
         if mac:
             kind, match, value = "device", "x.mac=:v", mac
         elif address:
-            kind, match, value = "address", "(x.ip=:v OR x.ip6=:v)", address
+            kind, match, value = (
+                "address",
+                f"({HELD.format(then=THEN if at else '')})",
+                address,
+            )
         else:
             kind, match, value = "user", "x.who=:v", who(q)
             known = (
@@ -1718,6 +1865,12 @@ def identities(user, site="", q="", at=0):
             )
         names = _client_names(c, user["tenant"], [r["mac"] for r in [*held, *seen]])
         servers = _server_names(c, user["tenant"])
+        addresses = Addresses(
+            c,
+            user["tenant"],
+            [_session_span(r) for r in held if not r["ip"]]
+            + [_event_span(r) for r in seen],
+        )
         certificates = []
         if kind != "address":
             column = "mac" if kind == "device" else "who"
@@ -1731,8 +1884,8 @@ def identities(user, site="", q="", at=0):
                     **params,
                 ).mappings()
             ]
-    rows = [_session_row(r, devices, names, t) for r in held]
-    events = [_event_row(r, devices, names, servers) for r in seen]
+    rows = [_session_row(r, devices, names, t, addresses) for r in held]
+    events = [_event_row(r, devices, names, servers, addresses) for r in seen]
     timeline = sorted(
         [{"type": "session", "at": r["started"], **r} for r in rows]
         # A session that started is already there as a session.
@@ -1753,7 +1906,7 @@ def identities(user, site="", q="", at=0):
 def _subject(kind, value, rows, events, names) -> dict:
     if kind == "user":
         shown = next((r["user"] for r in [*rows, *events] if r["user"]), value)
-        return {"name": shown, "who": value}
+        return {"name": named(shown)["name"] or shown, "user": shown, "who": value}
     if kind == "device":
         return {"name": names.get(value) or value, "mac": value}
     return {"name": value, "ip": value}
@@ -1777,9 +1930,13 @@ def _summary(kind, rows, events, t) -> dict:
             part,
             {
                 "user": r["user"],
+                "name": r["name"],
+                "realm": r["realm"],
+                "account": r["account"],
                 "who": r["who"],
                 "mac": r["mac"],
                 "client": r["client"],
+                "vendor": r["vendor"],
                 "sessions": 0,
                 "first": r["started"],
                 "last": 0,
@@ -1834,7 +1991,8 @@ def _matches(c, where, params, q, t):
         **params,
     ).all()
     found = {
-        r.who: {"who": r.who, "user": r.user_name, "last": r.last, "devices": r.devices}
+        r.who: named(r.user_name)
+        | {"who": r.who, "user": r.user_name, "last": r.last, "devices": r.devices}
         for r in rows
     }
     for r in run(
@@ -1846,7 +2004,9 @@ def _matches(c, where, params, q, t):
         **params,
     ):
         found.setdefault(
-            r.who, {"who": r.who, "user": r.user_name, "last": r.last, "devices": 0}
+            r.who,
+            named(r.user_name)
+            | {"who": r.who, "user": r.user_name, "last": r.last, "devices": 0},
         )
     return {
         "kind": "matches",
@@ -1882,7 +2042,8 @@ def _directory(c, user, site, devices, t):
     ):
         if person(r.user_name):
             people.append(
-                {
+                named(r.user_name)
+                | {
                     "who": r.who,
                     "user": r.user_name,
                     "devices": r.devices,
@@ -1897,7 +2058,7 @@ def _directory(c, user, site, devices, t):
     for name, n in sorted(failed.items(), key=lambda kv: (-kv[1], kv[0]))[:50]:
         if person(name):
             people.append(
-                {"who": name, "user": name, "devices": 0, "active": 0, "last": 0,
+                named(name) | {"who": name, "user": name, "devices": 0, "active": 0, "last": 0,
                  "sessions": 0, "sites": 0, "failed": n}
             )  # fmt: skip
     rows = (
@@ -1913,6 +2074,9 @@ def _directory(c, user, site, devices, t):
         .all()
     )
     names = _client_names(c, user["tenant"], [r["mac"] for r in rows])
+    addresses = Addresses(
+        c, user["tenant"], [_session_span(r) for r in rows if not r["ip"]]
+    )
     users = {
         r.mac: r.n
         for r in run(
@@ -1927,7 +2091,7 @@ def _directory(c, user, site, devices, t):
         if r["mac"] in seen:
             continue
         seen.add(r["mac"])
-        row = _session_row(r, devices, names, t)
+        row = _session_row(r, devices, names, t, addresses)
         clients.append(row | {"users": users.get(r["mac"], 0), "where": _place(row)})
     return {
         "kind": "directory",
@@ -1941,7 +2105,7 @@ def _directory(c, user, site, devices, t):
 
 def _certificate(r, t) -> dict:
     left = (r["expires"] - t) // DAY
-    return {
+    return named(r["user_name"]) | {
         "site": r["site"],
         "subject": r["subject"],
         "issuer": r["issuer"],

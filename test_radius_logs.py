@@ -5,7 +5,7 @@ server."""
 import pytest
 
 import radius_logs
-from radius_logs import Assembler, parse, reason, switch
+from radius_logs import Assembler, named, parse, reason, switch
 
 HEAD = "<181>Dec 22 10:15:30 ise01 "
 ISE_FAILED = (
@@ -382,3 +382,21 @@ def test_switch_lines_that_are_not_sign_ins():
         is None
     )
     assert parse(None) is None and parse("x" * 80_000) is None
+
+
+@pytest.mark.parametrize(
+    "user,name,realm,account",
+    [
+        ("CORP\\dana.reyes", "dana.reyes", "CORP", "user"),
+        ("dana@corp.example", "dana", "corp.example", "user"),
+        ("Dana", "Dana", "", "user"),
+        ("host/pc-114.corp.example", "pc-114.corp.example", "", "computer"),
+        ("CORP\\PC-114$", "PC-114", "CORP", "computer"),
+        ("aabbcc001122", "", "", "mac"),
+        ("AA-BB-CC-00-11-22", "", "", "mac"),
+        ("anonymous@corp.example", "", "corp.example", "hidden"),
+        ("", "", "", "none"),
+    ],
+)
+def test_names_in_the_parts_a_person_reads(user, name, realm, account):
+    assert named(user) == {"name": name, "realm": realm, "account": account}

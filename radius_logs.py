@@ -288,6 +288,30 @@ def person(user: str, mac: str = "") -> bool:
     return mac_text(name) is None
 
 
+def named(user: str) -> dict:
+    """A user name in the parts a person reads: "CORP\\dana" and "dana@corp.example" are
+    both dana, and a computer is called by its own name. account says what signed in:
+    user, computer, mac (a device with its MAC address), hidden or none."""
+    text = (user or "").strip()
+    name, realm, account = text, "", "user"
+    if not text:
+        account = "none"
+    elif mac_text(who(text)):
+        name, account = "", "mac"
+    else:
+        if "\\" in name:
+            realm, name = name.rsplit("\\", 1)
+        elif "@" in name:
+            name, realm = name.split("@", 1)
+        if name.lower().startswith("host/"):
+            name, account = name[5:], "computer"
+        elif name.endswith("$"):
+            name, account = name[:-1], "computer"
+        elif name.lower().startswith("anonymous") or not name:
+            name, account = "", "hidden"
+    return {"name": name, "realm": realm, "account": account}
+
+
 def clean(value, limit=120) -> str:
     text = "".join(c for c in str(value or "") if c.isprintable())
     return text.strip()[:limit]

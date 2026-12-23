@@ -5,6 +5,7 @@ The **Authentication** section shows who is on the network, as whom, on which de
 | Page | What it answers |
 | --- | --- |
 | **Overview** | How many are signed in, how many sign-ins pass and fail, why they fail, who fails most, and what needs attention right now. |
+| **RADIUS log** | One readable list, newest first: sign-ins that failed or passed, devices that connected or disconnected, and RADIUS servers that stopped or started answering. Each line is a plain sentence. Open it for the user, device, IP address, switch and port, VLAN, server, the reason, what to look at and the server's own words. Filter by kind and period, search by user, device name, MAC or IP address, switch, port or reason, and download the result as CSV. |
 | **Sessions** | Who is signed in now or was lately: user, device (MAC address), IP address, switch and port or wireless network, VLAN, how they signed in, since when and how much data. |
 | **Sign-ins and failures** | Every sign-in, passed or failed. Each failure has its reason in plain words with what to look at, next to what the server itself wrote. Also the users and devices that fail most. |
 | **Users and devices** | Look up a user name, a MAC address or an IP address. A user shows every device they signed in from, where and when, as a timeline. A device shows who used it. An address shows who has it, and who had it at a time you choose. |
@@ -62,12 +63,14 @@ Each alert ends with a message of its own when the cause is gone. The same items
 
 ## Who sees what
 
-Everyone with access to a site sees the Overview and the RADIUS servers page. Monitor-only access gets totals and server health without user names, devices or certificates, and does not get Sessions, Sign-ins and failures, or Users and devices. Settings, servers and the shared secret are for administrators.
+Everyone with access to a site sees the Overview and the RADIUS servers page. Monitor-only access gets totals and server health without user names, devices or certificates, and does not get the RADIUS log, Sessions, Sign-ins and failures, or Users and devices. Settings, servers and the shared secret are for administrators. Every CSV download is written to the audit log.
 
 ## Limits
 
 - Sessions need accounting. A sign-in log alone gives sign-ins and failures but no IP address, duration or data.
-- The IP address comes from accounting. Many switches only learn it after the session started, so it appears with the next interim update. Turn interim updates on.
+- The IP address comes from accounting. Many switches only learn it after the session started, so it appears with the next interim update. Turn interim updates on. When RADIUS sends none, Stratum shows the address its own search saw that MAC address with at the time, marked **seen on the network**. A sign-in takes the address of the session that followed it. Nothing is shown when neither is known.
+- A session keeps only its latest IP address. A device that changes address in the middle of a session shows the last one.
+- The log's lines about the health check are exact to five minutes. A CSV download holds up to 20,000 lines.
 - Certificate expiry of devices is known where the RADIUS server names the certificate in its log: Cisco ISE and ClearPass do for EAP-TLS.
 - NPS has no syslog. Its events reach Stratum only through an event forwarder.
 - Switch messages are read for Cisco IOS and IOS XE. Other vendors need the RADIUS server's log.
@@ -82,7 +85,7 @@ Sign-ins are folded per ten minutes. They and ended sessions are kept 30 days, o
 
 ## How it works
 
-`radius_collector.py` runs in the connector. It accepts accounting only from addresses inside the site's management networks, checks each packet against the shared secret, answers it, and passes on a fixed set of fields. It also runs the health and certificate checks. `radius_logs.py` on the hub reads server and switch log lines. `radius_auth.py` stores sessions, sign-ins, checks and certificates (migration 115), answers the pages (`/authentication/...`) and decides alerts. `radius.js` draws the five pages.
+`radius_journal.py` writes the RADIUS log from what the other pages store, so it keeps nothing of its own. `radius_collector.py` runs in the connector. It accepts accounting only from addresses inside the site's management networks, checks each packet against the shared secret, answers it, and passes on a fixed set of fields. It also runs the health and certificate checks. `radius_logs.py` on the hub reads server and switch log lines. `radius_auth.py` stores sessions, sign-ins, checks and certificates (migration 115), answers the pages (`/authentication/...`) and decides alerts. `radius.js` draws the five pages.
 
 ## Sources
 
