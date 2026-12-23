@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.21",
+    "date": "2026-12-23",
+    "id": "9146e1791f55",
+    "features": [],
+    "fixes": [
+      "Provider logos no longer disappear when a site gets a new public address, or when the address belongs to one of the regional networks of Comcast, Spectrum, AT&T, Verizon and other large providers.",
+      "A site whose firewall sits behind the provider's router shows the provider and its logo on the firewall's own line. A public IPv6 address no longer stops the lookup for every site."
+    ]
+  },
+  {
     "version": "2026.12.23.20",
     "date": "2026-12-23",
     "id": "ba6d5616e124",

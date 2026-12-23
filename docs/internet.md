@@ -27,7 +27,9 @@ Ten-second records are kept for 2 days, five-minute records and outages for 400 
 
 The public address comes from the firewall, or from the connector, which asks 1.1.1.1 or Google's DNS which address it comes from. From it Stratum shows the provider's name and network number, the address block, how long the address has been in use, the provider's status page and website when it lists them, and how your other sites on the same provider are doing.
 
-**Logo.** Each provider shows its real logo: the one it uploaded to its PeeringDB record or, when there is none, the one its own website offers (home screen icon, stated logo, page header or browser tab icon). The server fetches it once a month and browsers load it from Stratum. Until there is one, the first letters of the name are shown. The marks belong to their owners and only identify the provider. A server that cannot reach the provider's website keeps the letters.
+**Logo.** Each provider shows its real logo: the one it uploaded to its PeeringDB record or, when there is none, the one its own website offers (home screen icon, stated logo, page header or browser tab icon). The large US providers run dozens of regional networks, many without a website in PeeringDB; those are recognized by their registered name and get the brand's logo. The server fetches it once a month and browsers load it from Stratum. Until there is one, the first letters of the name are shown. The marks belong to their owners and only identify the provider. A server that cannot reach the provider's website keeps the letters and tries again every 6 hours.
+
+**When the address changes.** A new address in a block Stratum already knows has its provider within a minute. Any other new address is looked up within about 15 minutes. A site with one firewall link whose firewall only knows a private address shows the provider the site connector sees.
 
 With several lines, the firewall's primary link is the site's provider while it is up.
 

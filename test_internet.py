@@ -464,7 +464,7 @@ def web(pages, asked):
 def test_logo_comes_from_the_providers_own_website(names):
     asked = []
     with web({"/peering": PAGE, "/touch.png": PNG}, asked) as client:
-        found = provider_logo.find(client, 64500, [], "http://lake.example/peering")
+        found = provider_logo.find(client, [], ["http://lake.example/peering"])
     assert found["type"] == "image/png"
     # It connects to the address it checked, not to whatever the name says later.
     assert asked == [("8.8.4.4", "lake.example", p) for p in ("/peering", "/touch.png")]
@@ -530,7 +530,9 @@ def test_logo_is_served_for_the_callers_own_providers_only(client, monkeypatch):
     t = db.now()
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_isp SET asn=64500,name='LAKE',resolved=:t", t=t)
-        isp.threat_intel._put(c, "isp:net:64500", {"name": "Lake Fiber", "logos": []}, t)
+        isp.threat_intel._put(
+            c, "isp:net:64500", {"name": "Lake Fiber", "logos": []}, t
+        )
     answers = [{"type": "image/png", "data": base64.b64encode(PNG).decode()}, None]
     monkeypatch.setattr(provider_logo, "find", lambda *_: answers.pop(0))
     isp.logos(None, t)
@@ -553,6 +555,128 @@ def test_logo_is_served_for_the_callers_own_providers_only(client, monkeypatch):
     assert client.get("/providers/64500/logo").status_code == 404
     client.post("/logout")
     assert client.get("/providers/64500/logo").status_code == 401
+
+
+def table_only(asked, table=TABLE, v6=""):
+    def answer(request):
+        asked.append(str(request.url))
+        if "iptoasn" in str(request.url):
+            lines = v6 if "v6" in str(request.url) else table
+            return httpx.Response(200, content=gzip.compress(lines.encode()))
+        return httpx.Response(404)
+
+    return httpx.Client(transport=httpx.MockTransport(answer))
+
+
+def test_a_changed_address_keeps_its_provider_and_logo(client, monkeypatch):
+    site(client)
+    asked, clock = [], [db.now()]
+    monkeypatch.setattr(isp, "now", lambda: clock[0])
+    monkeypatch.setattr(
+        provider_logo, "find", lambda *_: {"type": "image/png", "data": "eA=="}
+    )
+
+    def seen(address):
+        with db.engine.begin() as c:
+            isp.observe(c, "default", "HQ", address, clock[0])
+        with table_only(asked) as web:
+            isp.refresh(web)
+        lines = client.get("/internet?site=HQ").json()["isp"]["connections"]
+        return next(x for x in lines if x["address"] == address)
+
+    assert seen("8.8.4.10")["logo"]
+    downloads = len([u for u in asked if "iptoasn" in u])
+    clock[0] += 60
+    line = seen("8.8.4.99")  # another address of the same block
+    assert line["asn"] == 64500 and line["logo"] and line["range"] == "8.8.4.0/22"
+    assert len([u for u in asked if "iptoasn" in u]) == downloads
+    clock[0] += 60
+    assert seen("9.9.9.9")["asn"] is None  # another provider, a minute after a download
+    clock[0] += isp.SOON
+    assert seen("9.9.9.9")["asn"] == 64501
+
+
+def test_an_ipv6_address_is_looked_up_and_stops_nothing(client):
+    site(client)
+    t = db.now()
+    with db.engine.begin() as c:
+        for address in ("8.8.4.10", "2600:1700::5"):
+            isp.observe(c, "default", "HQ", address, t)
+    six = "2600:1700::\t2600:1700:ffff:ffff:ffff:ffff:ffff:ffff\t64502\tUS\tSIX\n"
+    with table_only([], v6=six) as web:
+        isp.refresh(web)
+    lines = client.get("/internet?site=HQ").json()["isp"]["connections"]
+    assert {x["address"]: (x["asn"], x["range"]) for x in lines} == {
+        "8.8.4.10": (64500, "8.8.4.0/22"),
+        "2600:1700::5": (64502, "2600:1700::/32"),
+    }
+
+
+def test_a_known_provider_survives_a_table_without_it(client):
+    site(client)
+    send([], address="8.8.4.10")
+    with table_only([]) as web:
+        isp.refresh(web)
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_isp SET resolved=1")
+        db.run(c, "UPDATE threat_intel SET fetched=1 WHERE name=:n", n=isp.STATE)
+    with table_only([], table="") as web:
+        isp.refresh(web)
+    (line,) = client.get("/internet?site=HQ").json()["isp"]["connections"]
+    assert line["asn"] == 64500
+
+
+def test_regional_networks_use_the_logo_of_their_brand(client, monkeypatch):
+    assert provider_logo.websites(
+        33651, "", "CMCS - Comcast Cable Communications, LLC"
+    ) == ["https://corporate.comcast.com/"]
+    assert provider_logo.websites(
+        64500, "https://lake.example", "TWC-11426 - Charter Communications Inc"
+    ) == ["https://lake.example", "https://www.spectrum.com/"]
+    assert not provider_logo.websites(
+        13490, None, "BUCKEYECABLEVISION - Buckeye Cablevision, Inc."
+    )
+    assert provider_logo.websites(701, None, "UUNET - Verizon Business") == [
+        "https://www.verizon.com/"
+    ]
+    # Letters stored before the brand was known are tried again at once.
+    site(client)
+    send([], address="8.8.4.10")
+    t = db.now()
+    with db.engine.begin() as c:
+        db.run(
+            c, "UPDATE site_isp SET asn=33491,name='X - Comcast Cable',resolved=:t", t=t
+        )
+        isp.threat_intel._put(c, "isp:net:33491", {"name": "Comcast", "logos": []}, t)
+        isp.threat_intel._put(c, "isp:logo:33491", {"tried": t - 60}, 0)
+    asked = []
+    monkeypatch.setattr(
+        provider_logo, "find", lambda _c, _u, sites: asked.append(sites)
+    )
+    isp.logos(None, t)
+    isp.logos(None, t + 60)  # nothing found: not again for a while
+    assert asked == [["https://corporate.comcast.com/"]]
+
+
+def test_a_firewall_behind_a_router_shows_the_provider_the_connector_sees(client):
+    import wan
+
+    site(client)
+    uid = firewall(client)
+    send([], address="8.8.4.10")
+    links = [{"name": "wan1", "status": "up", "ip": "192.168.1.2", "main": True}]
+
+    def lines():
+        with db.engine.begin() as c:
+            wan.record(c, uid, {"status": "online", "wan": links}, db.now())
+            db.run(c, "UPDATE site_isp SET asn=64500,name='LAKE',resolved=1")
+        found = client.get("/internet?site=HQ").json()["isp"]["connections"]
+        return [(x["link"], x["asn"], x["address"]) for x in found]
+
+    assert lines() == [("wan1", 64500, "8.8.4.10")]
+    # With two lines nobody can tell which one it is.
+    links.append({"name": "wan2", "status": "up", "ip": "192.168.2.2", "main": False})
+    assert (None, 64500, "8.8.4.10") in lines() and ("wan1", None, None) in lines()
 
 
 def test_registry_names_are_shortened():
