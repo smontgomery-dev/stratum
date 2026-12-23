@@ -107,6 +107,7 @@ MESSAGES = {
     "lost": "The poller did not report back. Read the port again to see its settings.",
     "off": "Port changes were turned off before this was sent.",
     "vlan_exists": "This VLAN already exists on the FortiGate. Nothing was sent.",
+    "vrf_exists": "The switch already has a VRF with this name. Nothing was sent.",
     "vlan_name": "The FortiGate already has an interface with this name. Nothing was sent.",
     "busy": "A guided change started on this switch first. Nothing was sent.",
     "already_blocked": "The client was already blocked on the controller, outside Stratum. Nothing was sent.",
@@ -141,6 +142,20 @@ VLAN_MESSAGES = {
     "unsupported": "Stratum could not find this switch's FortiLink on the FortiGate. Nothing was sent.",
     "lost": "The poller did not report back. Check the FortiGate before trying again.",
 }
+# Listing and adding VRFs (vrfs.py).
+VRF_MESSAGES = {
+    "read": "VRFs read from the switch.",
+    "applied": "VRF added and confirmed on the switch.",
+    "vrf_exists": "The switch already has a VRF with this name. Nothing was sent.",
+    "rejected": "The switch did not accept the VRF. Nothing was left behind. Its model, license or SDM template may not allow it, or it already uses this route distinguisher.",
+    "reverted": "The switch did not take the whole VRF, so Stratum removed it again.",
+    "partial": "Only part of the VRF was added and Stratum could not remove it again. Check the VRF on the switch.",
+    "unconfirmed": "The VRF was sent but Stratum could not confirm it. Read the VRFs again before trying once more.",
+    "unreadable": "Stratum could not read the VRFs of this switch. Its model or release may not have them.",
+    "unsupported": "Stratum could not read VRFs here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "lost": "The poller did not report back. Read the VRFs again to see what is on the switch.",
+    "old": "The site connector is too old for VRFs. It updates itself to this server's version; try again after it has.",
+}
 # Blocking one client happens on its wireless controller, console or FortiGate.
 BLOCK_MESSAGES = {
     "applied": "Done and confirmed on the controller.",
@@ -165,6 +180,10 @@ THROUGH_PARENT = ("fortiswitch",)
 VLANS = "(VLANs)"
 # The port_jobs.port of blocking a client, or lifting the block (quarantine.py).
 CLIENTS = "(Client)"
+# The port_jobs.port of listing or adding VRFs (vrfs.py).
+VRFS = "(VRFs)"
+# Requests about the whole switch, as the audit log names them.
+WHOLE = {VLANS: "VLAN change", CLIENTS: "Client block", VRFS: "VRF change"}
 
 
 class Settings(BaseModel):
@@ -255,10 +274,25 @@ class Stored(BaseModel):
     )
 
 
+class Vrf(BaseModel):
+    """One VRF as a poller reports it."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=128)
+    description: str = Field(max_length=240)
+    rd: str = Field(max_length=40)
+    ipv4: bool | None
+    ipv6: bool | None
+    interfaces: list[Annotated[str, Field(max_length=64)]] | None = Field(
+        max_length=4096
+    )
+
+
 class Outcome(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(max_length=20)
     config: Stored | None = None
+    vrfs: list[Vrf] | None = Field(None, max_length=4096)
     saved: str | None = Field(None, max_length=20)
 
 
@@ -372,6 +406,8 @@ def _job(platform, row):
             words = {**MESSAGES, **VLAN_MESSAGES}
         elif row["port"] == CLIENTS:
             words = {**MESSAGES, **BLOCK_MESSAGES}
+        elif row["port"] == VRFS:
+            words = {**MESSAGES, **VRF_MESSAGES}
         elif _bounces(row["job"]):
             words = {**MESSAGES, **BOUNCE_MESSAGES}
         message = words.get(code, words["unconfirmed"]).format(
@@ -686,6 +722,10 @@ def record(c, uid, outcome, *, error=False):
             code = parsed.code
             saved = parsed.saved if parsed.saved in drivers.SAVE_CODES else None
             config = parsed.config.model_dump() if parsed.config else None
+            if row["port"] == VRFS:
+                config = None
+                if parsed.vrfs is not None:
+                    config = {"vrfs": [v.model_dump() for v in parsed.vrfs]}
             if row["port"] in (VLANS, CLIENTS):
                 config = None
             elif code in ("read", "applied") and config is None:
@@ -711,12 +751,13 @@ def record(c, uid, outcome, *, error=False):
     if row["kind"] != "apply":
         return
     device = run(c, "SELECT tenant,site FROM devices WHERE id=:i", i=uid).first()
+    what = WHOLE.get(row["port"]) or ("Port bounce" if bounced else "Port change")
     if device:
         log(
             c,
             "stratum",
-            f"{'VLAN change' if row['port'] == VLANS else 'Client block' if row['port'] == CLIENTS else 'Port bounce' if bounced else 'Port change'} {code or 'not sent'}",
-            uid if row["port"] in (VLANS, CLIENTS) else f"{uid} {row['port']}",
+            f"{what} {code or 'not sent'}",
+            uid if row["port"] in WHOLE else f"{uid} {row['port']}",
             device[0],
             device[1],
         )
@@ -1331,6 +1372,10 @@ def send_approved(c, user, row, payload):
     driver reads the port again first and stops when it is not as it was reviewed."""
     if payload.get("bounce"):
         return _send_bounce(c, user, row, payload["port"])
+    if "vrf" in payload:
+        import vrfs
+
+        return vrfs.send(c, user, row, payload)
     if "vlan" in payload:
         return _send_vlan(c, user, row, payload["vlan"])
     return _send(c, user, row, payload["port"], payload["job"], payload["fields"])
