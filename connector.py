@@ -57,6 +57,10 @@ try:
 except ImportError:  # installs from before packet capture
     packet_probe = None  # type: ignore[assignment]
 try:
+    import ping_probe
+except ImportError:  # installs from before ping tests
+    ping_probe = None  # type: ignore[assignment]
+try:
     import radius_collector
 except ImportError:  # installs from before the Authentication pages
     radius_collector = None  # type: ignore[assignment]
@@ -793,6 +797,8 @@ FLOWS = flow_collector.Collector() if flow_collector else None
 ACTIVITY = getattr(site_receiver, "ACTIVITY", None)
 # DNS, web, application and call quality checks the hub asks for.
 SYNTHETICS = synthetic_probe.Runner(permitted) if synthetic_probe else None
+# Ping tests (pings.py on the server): one at a time, in a thread.
+PINGS = ping_probe.Runner(permitted) if ping_probe else None
 # RADIUS accounting from this site's servers and switches, and checks of its RADIUS
 # servers. Its settings hold a shared secret: they are kept in memory only.
 RADIUS = radius_collector.Collector() if radius_collector else None
@@ -1155,6 +1161,9 @@ async def _channel(
             speed = SPEED.message() if SPEED is not None else None
             if speed:
                 message["speed"] = speed
+            pinged = PINGS.message() if PINGS is not None else None
+            if pinged:
+                message["ping"] = pinged
             # Certificate rotation and pushed settings (hubs from 2026-12-19 on).
             identity = rotation.report(ident)
             if identity:
@@ -1213,6 +1222,9 @@ async def _channel(
             if speed:
                 SPEED.delivered(speed)
                 SPEED.start(jobs.pop("speed", None), proxy_address())
+            if pinged:
+                PINGS.delivered(pinged)
+                PINGS.start(jobs.pop("ping", None))
             if jobs.get("uninstalled"):
                 raise Uninstalled()
             if jobs.pop("uninstall", None) and not leaving:
@@ -1259,8 +1271,8 @@ async def _channel(
                     # Finish the jobs in hand, take no new ones, then restart on the release.
                     hold = True
                     notify("updating")
-                # A speed test takes under a minute: let it finish and report first.
-                testing = speed and (speed["busy"] or speed["report"])
+                # A speed or ping test takes about a minute: let it finish and report first.
+                testing = any(m and (m["busy"] or m["report"]) for m in (speed, pinged))
                 if hold and not pending and not testing:
                     raise runtime.Restart()
             # The hub names a standby role when another connector covers the site.

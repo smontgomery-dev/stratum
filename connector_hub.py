@@ -36,6 +36,7 @@ import flow_analysis
 import guard_remote
 import listeners
 import packet_captures
+import pings
 import poll
 import port_config
 import radius_auth
@@ -423,6 +424,10 @@ def exchange(identity, message):
         )
         if speed:
             jobs["speed"] = speed
+        # A ping test names its connector, so a standby takes its own.
+        ping = pings.exchange(c, remote, message.get("ping"), not stopping)
+        if ping:
+            jobs["ping"] = ping
         packet_captures.report_sources(c, remote, message.get("capture_sources"))
         # Switch setup aims syslog and SNMP at this address on the site network.
         connector_address.record(c, remote, message)

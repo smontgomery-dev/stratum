@@ -67,6 +67,7 @@ EXTRA = (
     "wan_speed",
     "flow_collector",
     "synthetic_probe",
+    "ping_probe",
     "radius_collector",
     "connector_keys",
     "device_capture",

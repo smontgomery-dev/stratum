@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.10",
+    "date": "2026-12-23",
+    "id": "40c18c74cc35",
+    "features": [
+      "New Troubleshooting › Ping test: ping a device or any address of a site from that site's connector and watch loss, latency and jitter come in, one ping a second.",
+      "When no ping is answered, the test also tries the device's management ports, so a device that ignores pings is told from one that is off."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.9",
     "date": "2026-12-23",
     "id": "28a22a3c9e46",

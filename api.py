@@ -84,6 +84,7 @@ import onboarding
 import outages
 import package_connector
 import packet_captures
+import pings
 import places
 import platforms
 import port_config
@@ -667,6 +668,11 @@ def packet_captures_js():
     return FileResponse(
         ASSETS / "packet_captures.js", media_type="application/javascript"
     )
+
+
+@app.get("/pings.js", include_in_schema=False)
+def pings_script():
+    return FileResponse(ASSETS / "pings.js", media_type="application/javascript")
 
 
 @app.get("/device_tests.js", include_in_schema=False)
@@ -4455,6 +4461,17 @@ def speed_tests(user: ScopedUser, site: str = ""):
 @app.post("/speedtests", status_code=201)
 def start_speed_test(data: speedtests.Start, user: ScopedUser):
     return speedtests.create(user, data)
+
+
+@app.get("/pings")
+def ping_tests(user: ScopedUser, site: str = ""):
+    """Ping tests of a site, newest first, with the answers of a running one."""
+    return pings.report(user, site)
+
+
+@app.post("/pings", status_code=201)
+def start_ping_test(data: pings.Start, user: ScopedUser):
+    return pings.create(user, data)
 
 
 # ----------------------------------------- packet capture (packet_captures.py)

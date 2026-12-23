@@ -57,6 +57,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 ## Changes and wizards
 - [config-backups.md](config-backups.md) — configuration backups: schedules by site, versions, comparison, restore plans.
 - [compliance.md](compliance.md) — baselines for configurations, drift, exceptions and alerts.
+- [ping-test.md](ping-test.md) — ping a device from a site connector and read the result.
 - [packet-capture.md](packet-capture.md) — capture packets on a connector's network card or a Catalyst port and download the pcap.
 - [device-testing.md](device-testing.md) — test Stratum against a real device, what is kept, the lab checklist and replaying captures.
 - [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.

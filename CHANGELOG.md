@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.10 · 2026-12-23 · `40c18c74cc35`
+
+### Features and improvements
+
+- New Troubleshooting › Ping test: ping a device or any address of a site from that site's connector and watch loss, latency and jitter come in, one ping a second.
+- When no ping is answered, the test also tries the device's management ports, so a device that ignores pings is told from one that is off.
+
 ## 2026.12.23.9 · 2026-12-23 · `28a22a3c9e46`
 
 ### Features and improvements
