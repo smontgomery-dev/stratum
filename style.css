@@ -3787,3 +3787,29 @@ button.danger.primary {background:var(--red);color:var(--text)}
  .vpnc .auth-seek input[type=search] {flex-basis:100%}
  .vpnc .auth-seek select {flex:1}
 }
+
+/* What a change would disconnect (impact.js) */
+.impact {border:1px solid var(--border);border-radius:9px;background:var(--base);padding:11px 13px;margin:12px 0;font-size:13px;line-height:1.5}
+.impact.some {border-color:var(--yellow)}
+.impact.high {border-color:var(--red)}
+.impact h4 {margin:0 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
+.impact p {margin:0}
+.impact .impact-head {display:flex;gap:10px;align-items:flex-start}
+.impact-head svg {width:17px;height:17px;flex:none;margin-top:2px;color:var(--muted)}
+.impact.none .impact-head svg,.impact-kept svg {color:var(--green)}
+.impact.some .impact-head svg {color:var(--yellow)}
+.impact.high .impact-head svg {color:var(--red)}
+.impact-head b {display:block;color:var(--text)}
+.impact-head p {color:var(--text);overflow-wrap:anywhere}
+.impact ul {margin:0;padding:0;list-style:none}
+.impact .impact-alerts {margin:8px 0 0 27px;font-weight:600;color:var(--red)}
+.impact details {margin:7px 0 0 27px;border-top:1px solid var(--line);padding-top:7px}
+.impact summary {cursor:pointer;color:var(--text)}
+.impact summary span {margin-left:8px;color:var(--muted);font-variant-numeric:tabular-nums}
+.impact details ul {max-height:210px;overflow:auto;margin-top:6px}
+.impact details li {display:flex;flex-wrap:wrap;gap:2px 10px;padding:3px 0;overflow-wrap:anywhere}
+.impact details li b {font-weight:500}
+.impact small,.impact details p {color:var(--muted);font-size:12px}
+.impact .impact-kept {display:flex;gap:7px;margin:8px 0 0 27px;color:var(--secondary)}
+.impact-kept svg {width:15px;height:15px;flex:none;margin-top:2px}
+.impact .impact-notes {margin:8px 0 0 27px;color:var(--muted);font-size:12px;display:grid;gap:4px}

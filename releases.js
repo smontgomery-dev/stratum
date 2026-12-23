@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.23",
+    "date": "2026-12-23",
+    "id": "86c8bda2f017",
+    "features": [
+      "Before a switch restarts or a port is shut, Stratum lists what loses its connection: switches, access points, phones, virtual machines, clients and whole sites. It says which devices keep their connection over a second path.",
+      "A warning when a port is Stratum's own way to that switch, when a site loses its internet connection or VPN tunnel, and when the site connector is cut off.",
+      "The list is part of Configure port, changes to several ports, scheduled restarts and updates, firmware rollouts (per wave), UniFi wizards, approvals and the port bounce in the phone app."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.22",
     "date": "2026-12-23",
     "id": "0155ae01bac6",

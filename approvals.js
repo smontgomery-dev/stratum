@@ -23,6 +23,11 @@ const approvalsView = (() => {
         `<small>${esc(d.name)}</small><pre>${esc(d.lines.join('\n'))}</pre>`).join('')}</details>` : '')
       + r.warnings.map(w => `<p class="approval-warning">${esc(w)}</p>`).join('');
   }
+  // What it would disconnect, for the person who decides (impact.js).
+  const loses = rows => {
+    const waiting = rows.filter(r => r.state === 'pending' && r.impact);
+    return waiting.length ? impact.slot(waiting.flatMap(r => r.impact.targets), waiting.some(r => r.impact.effect === 'shut') ? 'shut' : waiting[0].impact.effect) : '';
+  };
   function answer(r) {
     if (!r.decided_by) return '';
     const word = ['rejected'].includes(r.state) ? 'Rejected' : 'Approved';
@@ -32,7 +37,7 @@ const approvalsView = (() => {
     const until = r.state === 'approved' && r.kind === 'console' ? `Open until ${esc(date(r.expires))}` : r.can_start ? `Start it before ${esc(date(r.expires))}` : '';
     return `<article class="approval" data-id="${esc(r.id)}"><div class="op-row"><b>${heading(r)}</b>${badge(r)}</div>
       <small>${esc(r.label)}${r.site ? ' · ' + esc(r.site) : ''} · asked by ${r.mine ? 'you' : esc(r.actor)} on ${esc(date(r.created))}</small>
-      ${content(r)}${[answer(r), esc(r.result), until].filter(Boolean).map(t => `<p>${t}</p>`).join('')}
+      ${content(r)}${loses([r])}${[answer(r), esc(r.result), until].filter(Boolean).map(t => `<p>${t}</p>`).join('')}
       <footer>${r.can_approve ? '<button type="button" class="primary" data-do="approve">Approve</button><button type="button" data-do="reject">Reject</button>' : ''}
         ${r.can_start ? '<button type="button" class="primary" data-do="start">Start change</button>' : ''}
         ${r.can_cancel ? `<button type="button" data-do="cancel">${r.state === 'pending' ? 'Withdraw' : r.kind === 'console' ? 'End access' : 'Take back approval'}</button>` : ''}
@@ -88,7 +93,7 @@ const approvalsView = (() => {
     const r = rows[0], waiting = rows.filter(x => x.state === 'pending');
     return `<article class="approval" data-batch="${esc(r.batch)}"><div class="op-row"><b>${bulkTitle(rows)}</b>${bulkBadge(rows)}</div>
       <small>Bulk port change${[...new Set(rows.map(x => x.site))].map(s => ' · '+esc(s)).join('')} · asked by ${r.mine ? 'you' : esc(r.actor)} on ${esc(date(r.created))}</small>
-      ${bulkContent(rows)}${answer(r) ? `<p>${answer(r)}</p>` : ''}
+      ${bulkContent(rows)}${loses(rows)}${answer(r) ? `<p>${answer(r)}</p>` : ''}
       <footer>${waiting.some(x => x.can_approve) ? `<button type="button" class="primary" data-bulk="approve">Approve ${plural(waiting.length, 'port')}</button><button type="button" data-bulk="reject">Reject</button>` : ''}
         ${waiting.some(x => x.can_cancel) ? '<button type="button" data-bulk="cancel">Withdraw</button><span>Another administrator has to approve this.</span>' : ''}</footer></article>`;
   }
@@ -107,7 +112,7 @@ const approvalsView = (() => {
     }
     const shown = rows.filter(r => r.state === 'pending'), yes = what === 'approve';
     panel(yes ? 'Approve change' : 'Reject change',
-      `<h3>${bulkTitle(shown)}</h3><p>${yes ? 'The ports are changed as soon as you approve, one after another on each switch.' : 'Nothing is sent to the switches.'}</p>${yes ? `<div class="approval-review">${bulkContent(shown, true)}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(yes ? 'Approve '+plural(shown.length, 'port') : 'Reject', true)}</footer>`,
+      `<h3>${bulkTitle(shown)}</h3><p>${yes ? 'The ports are changed as soon as you approve, one after another on each switch.' : 'Nothing is sent to the switches.'}</p>${yes ? `<div class="approval-review">${bulkContent(shown, true)}${loses(shown)}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(yes ? 'Approve '+plural(shown.length, 'port') : 'Reject', true)}</footer>`,
       async values => { await send(values.note); $('guide').close() });
   }
   function failed(button, err) {
@@ -130,14 +135,14 @@ const approvalsView = (() => {
       : ['rollout','firmware'].includes(r.kind) ? 'It is scheduled as soon as you approve it, and the image is copied to the switches right away. The switches reload at the start time.'
       : `${r.actor} can start this change for the next 24 hours.`;
     const form = panel(what === 'approve' ? 'Approve change' : 'Reject change',
-      `<h3>${heading(r)}</h3><p>${esc(text)}</p>${what === 'approve' ? `<div class="approval-review">${content(r)}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(what === 'approve' ? 'Approve' : 'Reject', true)}</footer>`,
+      `<h3>${heading(r)}</h3><p>${esc(text)}</p>${what === 'approve' ? `<div class="approval-review">${content(r)}${loses([r])}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(what === 'approve' ? 'Approve' : 'Reject', true)}</footer>`,
       async values => {
         await api(`approvals/${encodeURIComponent(r.id)}/${what}`, {note:values.note});
         $('guide').close();
         await again();
         refresh();
       });
-    for (const d of form.querySelectorAll('details')) d.open = true;
+    for (const d of form.querySelectorAll('details[data-lines]')) d.open = true;
   }
   async function act(r, what, button) {
     if (what === 'approve' || what === 'reject') return ask(r, what);

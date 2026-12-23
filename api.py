@@ -68,6 +68,7 @@ import flow_analysis
 import gateway
 import history
 import hub_traffic
+import impact
 import ipam
 import isp
 import issues
@@ -574,6 +575,11 @@ def discovery_script():
 @app.get("/siteclients.js", include_in_schema=False)
 def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
+@app.get("/impact.js", include_in_schema=False)
+def impact_script():
+    return FileResponse(ASSETS / "impact.js", media_type="application/javascript")
 
 
 @app.get("/netsearch.js", include_in_schema=False)
@@ -4075,6 +4081,13 @@ def port_config_change(uid: str, data: port_config.Change, user: ScopedUser):
 @app.post("/port-changes")
 def port_changes_ask(data: port_config.Bulk, user: ScopedUser):
     return port_config.bulk(user, data)
+
+
+# ---------------------------------------------------------------- what a change disconnects (impact.py)
+@app.post("/impact")
+def change_impact(data: impact.Question, user: ScopedUser):
+    """Reads the inventory only. POST carries the list of ports."""
+    return impact.check(user, data)
 
 
 # ---------------------------------------------------------------- change approvals
