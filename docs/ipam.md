@@ -45,6 +45,9 @@ that is meant to be so, such as a failover pair, and stops its alert.
 
 ## Alerts
 
+The rule **DHCP/DNS agent stopped reporting or cannot read its server** tells you when the
+source of this page is gone ([dhcp-dns-agent.md](dhcp-dns-agent.md#when-something-goes-wrong)).
+
 Two rules under **Alerts**: **DHCP scope almost full** (90 % in use; ends under 85 %) and
 **IP address conflict** (every kind but static addresses in a DHCP range).
 

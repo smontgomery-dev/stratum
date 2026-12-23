@@ -22,7 +22,7 @@ from site_firewall import (
     firewall,
 )
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 SERVICE = "StratumSiteConnector"
 # The DHCP/DNS agent's own service, so a computer can have both roles.

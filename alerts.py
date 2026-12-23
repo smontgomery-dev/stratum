@@ -40,6 +40,7 @@ class Rule(BaseModel):
         "compliance",
         "scope",
         "address",
+        "agent",
         "lan",
         "synthetic",
         "lifecycle",
@@ -354,7 +355,14 @@ def evaluate():
                                 " · valid",
                             ),
                         )
-            elif k in ("scope", "address", "lan", "synthetic", "authentication"):
+            elif k in (
+                "scope",
+                "address",
+                "agent",
+                "lan",
+                "synthetic",
+                "authentication",
+            ):
                 if k == "synthetic":
                     found = synthetics.alerts(c, t, s, old)
                 elif k == "authentication":
@@ -363,6 +371,10 @@ def evaluate():
                     found = ipam.scope_alerts(c, t, s, old)
                 elif k == "lan":
                     found = lan_threats.alerts(c, t, s)
+                elif k == "agent":
+                    import client_identity
+
+                    found = client_identity.agent_alerts(c, t, s)
                 else:
                     found = ipam.conflict_alerts(c, t, s)
                 for key, label, down, words in found:

@@ -1,6 +1,7 @@
 """Windows SCM host and installation-local connector configuration."""
 
 import asyncio
+import contextlib
 import ctypes
 import json
 import logging
@@ -293,6 +294,48 @@ async def work(root):
     await runtime.serve(profile["host"], root, notify=lambda value: state(root, value))
 
 
+# What the agent's last run says (dhcp_role.run_once "state") as the status word
+# the tray shows. A release newer than this app may say more: that reads as waiting.
+AGENT_STATES = {
+    "ok": "agent",
+    "problem": "agent-problem",
+    "unreachable": "agent-waiting",
+    "starting": "agent-waiting",
+    "certificate": "agent-certificate",
+    "rejected": "agent-rejected",
+    "refused": "agent-refused",
+    "stopped": "stopped",
+}
+# One line in the Windows Application log when the agent's state changes. Fixed
+# words only: the sentence in the status file can name addresses.
+AGENT_EVENTS = {
+    "agent": "The Stratum DHCP/DNS agent is reporting to the site connector.",
+    "agent-problem": "The Stratum DHCP/DNS agent cannot read the DHCP or DNS server in full. Stratum shows what it could not read, under Sites, DHCP/DNS agents.",
+    "agent-waiting": "The Stratum DHCP/DNS agent cannot reach the site connector. It tries again every two minutes.",
+    "agent-certificate": "The Stratum DHCP/DNS agent does not trust the site connector's certificate. Run the agent setup again with a new setup code.",
+    "agent-rejected": "Stratum does not know this DHCP/DNS agent any more. Run the agent setup again with a new setup code.",
+    "agent-refused": "The site connector refused the Stratum DHCP/DNS agent: this server's address is not in the site's management networks.",
+    "agent-unpaired": "The Stratum DHCP/DNS agent is not paired. Run its setup with a setup code from Stratum.",
+}
+
+
+def agent_state(status):
+    """The status word for what a run of the agent returned."""
+    word = AGENT_STATES.get(status.get("state"))
+    return word or ("agent" if status.get("ok") else "agent-waiting")
+
+
+def agent_event(word, last):
+    """Say a change of the agent's state in the Windows Application log."""
+    if word == last or word not in AGENT_EVENTS:
+        return
+    if word == "agent" and last is None:
+        return  # a normal start is not news
+    log = servicemanager.LogInfoMsg if word == "agent" else servicemanager.LogWarningMsg
+    with contextlib.suppress(Exception):  # the log must never stop the agent
+        log(AGENT_EVENTS[word])
+
+
 def agent_work(root, stop, every=None):
     """The DHCP/DNS agent role: report to the site connector until stopped.
 
@@ -306,6 +349,7 @@ def agent_work(root, stop, every=None):
         root / UPDATES, kind="windows", pinned=root / "release.pub"
     )
     declined = None
+    shown = None
     while not stop.is_set():
         version, mode = runtime.choose()
         runtime.version, runtime.mode, runtime.healthy_at = version, mode, None
@@ -318,7 +362,11 @@ def agent_work(root, stop, every=None):
             runtime.drop("trial.json")
             runtime.reject(version, "The update failed to start and was rolled back.")
             continue
-        collector = role.Collector(root)
+        try:
+            # Stopping the service ends a read of the server at once.
+            collector = role.Collector(root, stop=stop)
+        except TypeError:  # a release older than this app
+            collector = role.Collector(root)
         staged = []
 
         def install(bundle, staged=staged):
@@ -333,16 +381,21 @@ def agent_work(root, stop, every=None):
             config = role.load_config(root)
             if config is None:
                 status = {"ok": False, "problem": "Not paired.", "at": int(time.time())}
-                state(root, "agent-unpaired")
+                word = "agent-unpaired"
             else:
                 status = role.run_once(
                     config, collector, declined or version or "installed", install
                 )
-                state(root, "agent" if status["ok"] else "agent-waiting")
+                word = agent_state(status)
                 if status["ok"]:
                     runtime.healthy()
+            state(root, word)
+            agent_event(word, shown)
+            shown = word
             try:
-                (root / AGENT_STATUS).write_text(json.dumps(status), encoding="utf-8")
+                temporary = root / (AGENT_STATUS + ".tmp")
+                temporary.write_text(json.dumps(status), encoding="utf-8")
+                os.replace(temporary, root / AGENT_STATUS)
             except OSError:
                 pass
             if not staged:
@@ -367,6 +420,8 @@ class Host(win32serviceutil.ServiceFramework):
 
     root = None
     kind = ""
+    # The status words for a failure: the connector's speak of the hub.
+    failed = "retrying"
 
     def __init__(self, args):
         super().__init__(args)
@@ -405,7 +460,7 @@ class Host(win32serviceutil.ServiceFramework):
                 state(self.root, "configuration")
                 self.report(problem, "Check the settings and certificate files.")
             except Exception as problem:  # noqa: BLE001 - SCM must never receive secrets or vendor exceptions
-                state(self.root, "retrying")
+                state(self.root, self.failed)
                 self.report(problem, "It will start again by itself.")
             if time.monotonic() - started > 600:
                 delay = 15
@@ -459,6 +514,7 @@ class AgentService(Host):
     _svc_display_name_ = AGENT_DISPLAY
     root = AGENT_SETTINGS
     kind = "Stratum DHCP/DNS agent"
+    failed = "agent-retrying"
 
     def ready(self):
         try:

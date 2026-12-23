@@ -52,6 +52,8 @@ NAME_LIMIT = 50000  # DNS names in one report
 NAME_DAYS = 3  # a DNS name not reported again for this long is dropped
 IDENTITY_DAYS = 30  # a client not seen for this long is dropped
 PAIR_HOURS = 24  # a setup code works this long
+QUIET = 900  # an agent that reported this long ago shows as quiet (it reports every 2 minutes)
+SILENT = 1800  # and raises the "agent" alert after this long
 REPORTS_PER_EXCHANGE = 200
 
 _MAC = re.compile(r"^[0-9a-f]{12}$")
@@ -435,6 +437,7 @@ def _setup(c, tenant, site, code) -> dict:
             pin,
             site,
             connector_release.public_key(),
+            [x["fingerprint"] for x in found if x["fingerprint"]],
         )
         if found
         else None,
@@ -557,7 +560,7 @@ def listing(user, site=""):
         for r in rows:
             item = dict(r)
             item["scopes"] = json.loads(item["scopes"] or "[]")
-            item["current"] = bool(r["last_seen"] and r["last_seen"] > t - 900)
+            item["current"] = bool(r["last_seen"] and r["last_seen"] > t - QUIET)
             item["state"] = (
                 ("reporting" if item["current"] else "quiet")
                 if r["paired"]
@@ -573,6 +576,40 @@ def listing(user, site=""):
         "agent_version": dhcp_role.VERSION,
         "port": dhcp_role.PORT,
     }
+
+
+def agent_alerts(c, tenant, site):
+    """key, label, down, words for each paired agent of a site (alert rule "agent"):
+    one that stopped reporting, and one that reports but cannot read its server."""
+    t = now()
+    for r in run(
+        c,
+        """SELECT id,name,last_seen,paired,problem FROM dhcp_servers
+        WHERE tenant=:t AND site=:s AND paired IS NOT NULL""",
+        t=tenant,
+        s=site,
+    ):
+        label = f"DHCP/DNS agent {r.name}"
+        heard = max(r.last_seen or 0, r.paired or 0)
+        silent = heard < t - SILENT
+        yield (
+            r.id,
+            label,
+            silent,
+            (
+                (
+                    f" · has not reported for {max(1, int((t - heard) // 60))} minutes. "
+                    "Check the server, the Stratum DHCP/DNS Agent service on it and the site connector"
+                ),
+                " · reporting again",
+            ),
+        )
+        yield (
+            r.id + "/read",
+            label,
+            bool(r.problem) and not silent,
+            (f" · {_printable(r.problem, 200)}", " · reads its server again"),
+        )
 
 
 # ------------------------------------------------------------------ intake
@@ -603,6 +640,9 @@ class Report(BaseModel):
     leases: list[Lease] = Field(default_factory=list, max_length=LEASE_LIMIT)
     names: list[Name] = Field(default_factory=list, max_length=NAME_LIMIT)
     problem: str | None = Field(default=None, max_length=300)
+    # The report that opens a run: it says what the agent could not read, also
+    # when that is nothing any more and the server has no scope (a DNS server).
+    head: bool = False
 
     @field_validator("scopes")
     @classmethod
@@ -619,8 +659,15 @@ def _agents(c, tenant, site) -> dict:
         s=site,
     ).all()
     listing = [{"id": r.id, "hash": r.token_hash} for r in rows]
-    digest = _digest(json.dumps(listing, separators=(",", ":")))
-    return {"digest": digest, "list": listing}
+    # Where the site's connectors are now, for the agents (dhcp_role.follow): a
+    # connector that got another address or a second connector needs no new code.
+    found = _connectors(c, tenant, site) if listing else []
+    link = {
+        "a": [x["address"] for x in found][:8],
+        "p": sorted({x["fingerprint"] for x in found if x["fingerprint"]})[:8],
+    }
+    digest = _digest(json.dumps([listing, link], separators=(",", ":")))
+    return {"digest": digest, "list": listing, "link": link}
 
 
 def exchange(c, remote, payload) -> dict:
@@ -696,7 +743,11 @@ def exchange(c, remote, payload) -> dict:
             agent = item["id"]
             try:
                 part = Report.model_validate(
-                    {k: v for k, v in item.items() if k not in ("id", "address")}
+                    {
+                        k: v
+                        for k, v in item.items()
+                        if k not in ("id", "address", "head")
+                    }
                 )
             except ValidationError:
                 continue
@@ -709,6 +760,7 @@ def exchange(c, remote, payload) -> dict:
             if part.scopes or part.problem is not None or "problem" in item:
                 held.scopes = part.scopes or held.scopes
                 held.problem = part.problem
+                held.head = True
             where[agent] = ip_text(item.get("address")) or ""
         for agent, data in merged.items():
             ingest(c, known[agent], data, remote["id"], where[agent])
@@ -762,7 +814,7 @@ def ingest(c, server, data: Report, connector: str, address: str = "") -> dict:
         "i": server["id"],
     }
     sets = "last_seen=:t,via='connector',connector=:conn,agent=COALESCE(:a,agent),address=COALESCE(NULLIF(:addr,''),address)"
-    if data.scopes or data.problem is not None:
+    if data.head or data.scopes or data.problem is not None:
         sets += ",scopes=:sc,problem=:p"
         fields.update(sc=json.dumps(data.scopes[:200]), p=_printable(data.problem, 300))
     run(c, f"UPDATE dhcp_servers SET {sets} WHERE id=:i", **fields)

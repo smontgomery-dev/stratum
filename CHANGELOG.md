@@ -2,6 +2,22 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.10 · 2026-12-23 · `6e85c179bd0a`
+
+### Features and improvements
+
+- The DHCP/DNS agent keeps reporting when its site connector restarts while Stratum is out of reach, and follows a connector that moves to another address.
+- New alert rule: a DHCP/DNS agent stopped reporting or cannot read its server.
+- The agent's tray icon and the Windows Application log say what is wrong: connector out of reach, certificate changed, removed from Stratum, or the server's address not in the site's networks.
+
+### Bug fixes
+
+- A DHCP or DNS read that fails no longer makes reservations disappear from IP addresses for up to an hour.
+- A server with the DHCP or DNS administration tools but without the role no longer reports a problem.
+- A DNS problem stays visible until it is over, instead of two minutes in each hour.
+- A problem an agent reported clears on a server without DHCP scopes.
+- Upgrading or stopping the agent no longer waits for a long read of the server.
+
 ## 2026.12.23.9 · 2026-12-23 · `28a22a3c9e46`
 
 ### Features and improvements

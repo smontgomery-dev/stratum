@@ -148,7 +148,39 @@ code holds no secret that is useful after pairing.
    checks each agent's hello against that list and never stores a secret.
 4. Every 2 minutes the agent sends changed leases (all leases every hour) and DNS A
    records (every hour). The connector queues at most 400 reports and relays them in its
-   exchanges; Stratum accepts reports only for agents of that connector's site.
+   exchanges, 200 at a time; Stratum accepts reports only for agents of that connector's
+   site.
+
+### When something goes wrong
+
+The agent is built to get through the ordinary failures by itself (agent 2.2.0, MSI
+0.10.1). Nothing below needs a restart or a new setup code unless it says so.
+
+| What happens | What the agent and the connector do |
+|---|---|
+| The site connector is off or out of reach | The agent asks the connector first and reads the server only when it answers. It tries again every 2 minutes and sends everything that changed in the meantime. |
+| The connector restarts while Stratum is out of reach | The connector keeps Stratum's list of agents on disk (`dhcp-agents.json`: SHA-256 hashes, never a secret), so agents keep reporting. Up to 400 reports wait for Stratum. A connector that never had the list answers "has not reached Stratum yet", and the agent waits. |
+| The connector gets another LAN address, or the site gets a second connector | Stratum tells the agents where the site's connectors are and which certificates they have, through a connector they already trust (`dhcp_role.follow`). The agent keeps the address that works first. A setup code for a site with several connectors carries each certificate. |
+| The connector is reinstalled (new certificate) and it was the only one | The agent cannot know it is the same connector: **Connector certificate changed**. Choose **New setup code**. |
+| The server's address is not in the site's management networks | The connector answers with that sentence and the address, instead of closing the connection. Add the network to the site. The agent gets through by itself afterwards. |
+| The DHCP Server or DNS Server service is stopped, or PowerShell fails | Reported as a problem, in every report until it is over. Nothing is reported as gone: scopes, reservations and leases in Stratum stay as they were. |
+| A server has the DHCP or DNS administration tools but not the role | The role is the Windows service, not the PowerShell module, so such a server reports no problem. A role without its module names the feature to install. |
+| A read takes very long | It ends after 5 minutes and is reported. Stopping the service (an upgrade, a shutdown) ends a running read at once, so an upgrade never waits for it. |
+| A very large audit log | Only the lines added since the last run are read, never a whole file into memory. |
+| The link breaks in the middle of a report | Nothing counts as sent. The next run sends it all again. |
+| Another program holds TCP 6516 when the connector starts | The connector says so in its log and tries again every minute. |
+| The agent's files are damaged, or the disk is full | A damaged pairing reads as **Not paired**; damaged progress means everything is sent once more. A full disk does not stop the reports. |
+| The agent crashes | Windows starts the service again (after 5, 30 and 60 seconds), and the service itself retries with a growing pause. |
+
+The tray, the status word and the Windows Application log (one line per change, in fixed
+words) name the state: **Reporting**, **Reporting, with a problem**, **Cannot reach the
+site connector**, **Connector certificate changed**, **Removed from Stratum**, **Refused by
+the site connector**, **Restarting**, **Not paired**.
+
+In Stratum, turn on the alert rule **DHCP/DNS agent stopped reporting or cannot read its
+server** under **Alerts**. It fires when a paired agent has been silent for 30 minutes
+(the list shows **Quiet** after 15), and when an agent reports but could not read its
+server. Each ends with its own message.
 
 ### What the agent reads
 
@@ -170,6 +202,10 @@ PowerShell never runs its last block and answers nothing (agents before 2.1.0).
 | Stratum did not answer through the site connector | The connector cannot reach Stratum right now: check it under Sites › Connectors. |
 | Stratum does not know this agent any more | The agent was removed or given a new code: run setup again with a new code. |
 | Could not reach the site connector | Allow TCP 6516 inbound on the connector host and check the address. |
+| This server's address is not in the site's management networks | Add the server's network to the site in Stratum. |
+| The site connector has not reached Stratum since it started | Wait, or check the connector under Sites › Connectors. |
+| The DHCP Server service is not running on this computer | Start the service on the server. |
+| The DHCP Server role has no PowerShell module | Run `Install-WindowsFeature RSAT-DHCP` (or `RSAT-DNS-Server`) on the server. |
 
 ## DHCP fingerprints from relayed packets
 
@@ -218,7 +254,7 @@ connector exchange and answers go back as `jobs["dhcp"]`.
 | MSI 0.7.0 | `windows/installer.py` | Inbound Windows Firewall rule for TCP 6516 on connector hosts. From 0.10.0 both installers register both services, and the agent installer adds the rules only on a paired connector. |
 | Setup | `windows/site_setup.py` `pair_agent`, `windows/site_menu.py` `apply_agent` | Pairs with `dhcp_role.pair` into the protected `Agent` folder and starts `StratumDhcpDnsAgent`. The connector's service, settings and firewall rules are not touched. `remove_agent` takes the agent off again. |
 | Service | `windows/site_service.py` `AgentService`, `agent_work` | `StratumDhcpDnsAgent` runs as **LocalSystem**, because LocalService cannot read the DHCP and DNS server roles. It runs the agent loop when `Agent\dhcp-agent.json` exists (`adopt_agent` first moves a pairing that 0.7.0 to 0.9.1 kept in `Site`): `Collector` and `run_once` every two minutes. An update offered by the connector is verified against the pinned release key by `connector_runtime.Runtime.stage`, runs on trial and is rolled back if it fails to start. |
-| Tray | `windows/site_status.py` | **Reporting**, **Starting**, **Cannot reach the site connector**, **Not paired**. It shows fixed words only, never the contents of `dhcp-agent-status.json`. |
+| Tray | `windows/site_status.py` | **Reporting**, **Starting**, **Cannot reach the site connector**, **Not paired** and the states under [When something goes wrong](#when-something-goes-wrong) (`site_service.AGENT_STATES`). It shows fixed words only, never the contents of `dhcp-agent-status.json`. |
 | Removal | MSI | Uninstalling the app removes the `Site` and `Agent` folders with the pairings, the collector state and the status. |
 
 A connector installed from an MSI before 0.7.0 listens after its automatic update, but
@@ -235,6 +271,12 @@ agent loop against a real `Listener` over TLS on loopback (unpaired, paired, rep
 relayed, secret stored with DPAPI, clean stop) and MSI 0.7.0 installed over 0.6.1 on a
 paired connector. Not yet run on a Windows DHCP server: the cmdlets, the audit log, the
 LocalSystem switch and an agent update need a pilot on Sam's server.
+
+Failures: `test_agent_hardening.py` (a read that fails or is stopped, DNS problems, the
+audit log as it grows, a connector that restarts without Stratum, an address outside the
+site's networks, something else on the port, a changed certificate, a broken link, the
+connector's queue, a lost pairing exchange, a held port, moved connectors, the alert rule
+and the service's status words).
 
 Both roles on one computer: `test_windows_roles.py` (stand-ins for the Windows services:
 each role leaves the other's files alone, the move from an earlier version, pairing and

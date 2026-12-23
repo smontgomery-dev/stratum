@@ -3327,7 +3327,7 @@ WINDOWS_AGENT = "Stratum-DHCP-DNS-Agent-x64.msi"
 # The version of the installer shipped beside this file. Keep in step with
 # windows/installer.py VERSION and rebuild the MSI (python windows/build.py) when
 # either changes: test_connector_downloads compares all three.
-WINDOWS_CONNECTOR_VERSION = "0.10.0"
+WINDOWS_CONNECTOR_VERSION = "0.10.1"
 DOCKER_CONNECTOR = "stratum-site-connector.zip"
 
 
