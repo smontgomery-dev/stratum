@@ -829,10 +829,10 @@ def test_fortigate_api_token_is_set_in_device_edit(client):
     release()
     assert client.post(edit, json={"api_token_clear": True, "api_port": 443}).is_success
     assert stored() == ["stratum", "new-auth-pw\nnew-priv-pw"]
-    # Only a FortiGate takes one.
+    # Only firewalls with an API Stratum reads take one.
     other = client.post(
         "/devices",
-        json=dict(body, name="edge-pa", address="192.0.2.94", platform="panos"),
+        json=dict(body, name="edge-asa", address="192.0.2.94", platform="asa"),
     ).json()["id"]
     assert (
         client.post(f"/devices/{other}/edit", json={"api_token": TOKEN}).status_code

@@ -130,6 +130,37 @@ class Tunnel(Record):
     description: str | None = Field(default=None, max_length=120)
 
 
+class VpnClient(Record):
+    """Someone connected to a firewall's client VPN (drivers.vpn_client)."""
+
+    username: str | None = Field(max_length=200)
+    ip: str | None = Field(max_length=45)
+    public_ip: str | None = Field(max_length=45)
+    computer: str | None = Field(max_length=80)
+    os: str | None = Field(max_length=80)
+    client: str | None = Field(max_length=80)
+    group: str | None = Field(max_length=80)
+    kind: str | None = Field(max_length=40)
+    seconds: int | None = Field(ge=0, le=UPTIME_MAX)
+    in_bytes: int | None = Field(ge=0, le=2**62)
+    out_bytes: int | None = Field(ge=0, le=2**62)
+
+
+class VpnClients(Record):
+    source: Literal["api", "snmp"]
+    state: Literal[
+        "ok",
+        "no_key",
+        "untrusted",
+        "changed",
+        "denied",
+        "unreachable",
+        "unavailable",
+    ]
+    complete: bool
+    sessions: list[VpnClient] | None = Field(max_length=2000)
+
+
 class WanLink(Record):
     """One internet link of a firewall (drivers.SnmpFirewall.internet)."""
 
@@ -386,6 +417,7 @@ class Switch(Identity):
     forti: dict | None = Field(default=None, alias="_forti")
     wan: list[WanLink] | None = Field(default=None, max_length=8)
     vpn: list[Tunnel] | None = Field(default=None, alias="_vpn", max_length=500)
+    vpn_clients: VpnClients | None = Field(default=None, alias="_vpn_clients")
     secure: list[SecureAddress] | None = Field(
         default=None, alias="_secure", max_length=30000
     )

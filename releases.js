@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.10",
+    "date": "2026-12-23",
+    "id": "4e78ea934bb3",
+    "features": [
+      "New Network › Client VPN page: see who is connected to the remote access VPN of your Palo Alto, FortiGate, Cisco, Check Point and WatchGuard firewalls, with their VPN address, public address, computer, time connected and traffic.",
+      "Client VPN history: who was connected, from where and for how long, with a chart of connected users, search, and a notice when one user is connected from two places.",
+      "Palo Alto firewalls take an optional read-only API key to list GlobalProtect users."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.9",
     "date": "2026-12-23",
     "id": "28a22a3c9e46",

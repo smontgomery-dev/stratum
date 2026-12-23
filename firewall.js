@@ -318,9 +318,10 @@ const firewallView = (() => {
       item('High availability', h.ha ? ({standalone:'Standalone','active-active':'Active-active','active-passive':'Active-passive'})[h.ha] +
         (h.ha_role ? ' · '+({active:'active','standby':'standby',passive:'passive','active-primary':'active primary','active-secondary':'active secondary'})[h.ha_role] : '') : null) : '';
     const tunnels = h && (h.tunnels != null || h.tunnels_down != null) ? `<p class="report-note"><button class="link" data-goto-vpn>Open VPN tunnels</button></p>` : '';
+    const users = h?.remote_users != null || ['panos','fortigate','asa','ftd','checkpoint','watchguard'].includes(d.platform) ? '<p class="report-note"><button class="link" data-goto-vpn-clients>See who is connected to the client VPN</button></p>' : '';
     const logs = log ? `<p class="report-note">${recent(log.last_seen) ? 'Receiving its logs' : log.last_seen ? 'Last log '+date(log.last_seen) : 'No logs received yet'} · ${number(log.messages)} lines.
       <button class="link" data-firewall-logs="${esc(log.id)}">Open firewall logs</button></p>` : '';
-    return (stats ? `<div class="fw-stats">${stats}</div>` : '') + restApi(d) + tunnels + logs;
+    return (stats ? `<div class="fw-stats">${stats}</div>` : '') + restApi(d) + tunnels + users + logs;
   }
   // FortiGate: how the optional read-only REST API read (routing) went.
   // What the REST API token brought in, and what to change when something is missing.
@@ -336,20 +337,35 @@ const firewallView = (() => {
     return why ? `<p class="report-note"><b>FortiSwitches and FortiAPs:</b> ${esc(why)}</p>` : '';
   }
   function restApi(d) {
+    if (d.platform === 'panos') return panosApi(d);
     if (d.platform !== 'fortigate') return '';
     return managed(d) + routingApi(d);
+  }
+  // Trust the certificate of a firewall's HTTPS API: untold names what waits for it.
+  function trustApi(d, a, name, untold) {
+    const pin = a.fingerprint.match(/../g).join(':').toUpperCase();
+    return `<div class="trust-certificate"><p>${a.state === 'changed' ? `The ${name}'s HTTPS certificate changed since it was trusted.` : `The ${name}'s HTTPS certificate is not trusted yet, so the API key was not sent.`} ${untold}</p>
+        <p>SHA-256 fingerprint</p><code class="fingerprint">${esc(pin)}</code>
+        <p>To compare, open https://${esc(d.address)} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>
+        ${typeof admin !== 'undefined' && admin ? `<button type="button" class="primary" data-api-trust="${esc(a.fingerprint)}" data-api-device="${esc(d.id)}">Trust this certificate and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
+  }
+  // Palo Alto: how reading the GlobalProtect users with the optional API key went.
+  function panosApi(d) {
+    const a = d.latest?.api_read;
+    if (!a) return typeof admin !== 'undefined' && admin ? '<p class="report-note">Add a PAN-OS API key under Edit to see who is connected to GlobalProtect. SNMP only gives the number of users.</p>' : '';
+    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'firewall', 'The names of GlobalProtect users are not read until you trust it.');
+    const why = {ok:'GlobalProtect users are read with the PAN-OS API key.',
+      denied:'The firewall refused the API key. Check the key and that its admin role allows Operational Requests in the XML API.',
+      unreachable:'The site connector could not reach the HTTPS management interface. Check its permitted addresses and the API port.',
+      unavailable:'The firewall answered without a list of GlobalProtect users. Check that its admin role allows Operational Requests in the XML API.',
+      untrusted:'The firewall\'s HTTPS certificate could not be read.',changed:'The firewall\'s HTTPS certificate could not be read.'}[a.state];
+    return why ? `<p class="report-note"><b>API:</b> ${esc(why)}</p>` : '';
   }
   function routingApi(d) {
     const a = d.latest?.api_read;
     if (!a) return typeof admin !== 'undefined' && admin ? `<p class="report-note">Add a REST API token under Edit to bring in the FortiSwitches and FortiAPs this FortiGate manages, and its full routing table and neighbors. Without it, routing is read over SNMP, which on FortiOS leaves out OSPF and often BGP neighbors.</p>` : '';
     if (a.state === 'ok') return `<p class="report-note">Routing is read over the FortiOS REST API.</p>`;
-    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) {
-      const pin = a.fingerprint.match(/../g).join(':').toUpperCase();
-      return `<div class="trust-certificate"><p>${a.state === 'changed' ? 'The FortiGate\'s HTTPS certificate changed since it was trusted.' : 'The FortiGate\'s HTTPS certificate is not trusted yet, so the REST API token was not sent.'} Routing is read over SNMP until you trust it.</p>
-        <p>SHA-256 fingerprint</p><code class="fingerprint">${esc(pin)}</code>
-        <p>To compare, open https://${esc(d.address)} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>
-        ${typeof admin !== 'undefined' && admin ? `<button type="button" class="primary" data-api-trust="${esc(a.fingerprint)}" data-api-device="${esc(d.id)}">Trust this certificate and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
-    }
+    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'FortiGate', 'Routing is read over SNMP until you trust it.');
     const why = {denied:'The FortiGate refused the REST API token (check the token, its trusted hosts and that its profile can read Network, Router).',
       unreachable:'The FortiGate\'s HTTPS API could not be reached from the site connector (check HTTPS administrative access on that interface and the API port).',
       unavailable:'The FortiGate answered, but returned no routing monitors for this token.',
@@ -357,6 +373,7 @@ const firewallView = (() => {
     return why ? `<p class="report-note"><b>REST API:</b> ${why} Routing falls back to SNMP.</p>` : '';
   }
   document.addEventListener('click', e => {
+    if (e.target.closest('[data-goto-vpn-clients]')) { $('detail').close(); navigate('vpn-clients'); return }
     if (e.target.closest('[data-goto-vpn]')) { $('detail').close(); navigate('vpn'); return }
     const trust = e.target.closest('[data-api-trust]');
     if (trust) {

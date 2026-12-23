@@ -290,6 +290,13 @@ HISTORY: tuple[History, ...] = (
         key=("server", "bucket"),
     ),
     History(
+        "vpn_sessions",
+        ("seen", "id"),
+        column="seen",
+        counters=("seen", "ended", "polled", "in_bytes", "out_bytes"),
+        key=("id",),
+    ),
+    History(
         "radius_sessions",
         ("updated", "id"),
         column="updated",

@@ -251,6 +251,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./app_icons.js",
         "./firewall_vendors.js",
         "./vpn.js",
+        "./vpnclients.js",
         "./ups.js",
         "./virtual.js",
         "./history.js",

@@ -40,6 +40,7 @@ A platform administrator sets this in **Settings › History**, for the whole in
 | Firewall logs | 7 days | 30 days | 1 to 400 |
 | Flow analysis | 30 days | 90 days | 3 to 400 |
 | Authentication: sign-ins, ended sessions and RADIUS server checks ([authentication](authentication.md)) | 30 days | 90 days | 3 to 400 |
+| Client VPN: ended sessions ([client VPN](client-vpn.md)) | 90 days | 400 days | 7 to 1830 |
 | Synthetic monitoring | 180 days | 400 days | 7 to 1,830 |
 | Connector traffic | 35 days | 400 days | 8 to 1,830 |
 | Weekly reports | 400 days | 1,830 days | 30 to 3,660 |

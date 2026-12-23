@@ -42,6 +42,7 @@ import threat_feeds
 import threat_intel
 import unifi_members
 import virtual
+import vpn_clients
 import vpn_tunnels
 import wan
 import wan_quality
@@ -301,6 +302,7 @@ def record(d, result, *, connection=None):
     wired_clients = result.pop("_wired", None)
     routing_report = result.pop("_routing", None)
     vpn = result.pop("_vpn", None)
+    remote_users = result.pop("_vpn_clients", None)
     host = result.pop("_esxi", None)
     if host is not None:
         # Inventory and poll history keep counts. The report has its own table.
@@ -534,6 +536,22 @@ def record(d, result, *, connection=None):
                             vpn_tunnels.sync(c, dict(named), vpn, t)
                 except Exception:  # noqa: BLE001 - tunnels must not cost the poll result
                     logging.getLogger(__name__).warning("VPN tunnel tracking skipped")
+            if remote_users is not None:
+                try:
+                    with c.begin_nested():
+                        named = (
+                            run(
+                                c,
+                                "SELECT id,tenant,site,platform FROM devices WHERE id=:i",
+                                i=d["id"],
+                            )
+                            .mappings()
+                            .first()
+                        )
+                        if named:
+                            vpn_clients.sync(c, dict(named), remote_users, t)
+                except Exception:  # noqa: BLE001 - client VPN must not cost the poll result
+                    logging.getLogger(__name__).warning("Client VPN tracking skipped")
             if routing_report:
                 run(
                     c,

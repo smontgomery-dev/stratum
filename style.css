@@ -3601,3 +3601,27 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .auth-table td small,.auth-table td b {white-space:normal}
 .auth-table td small {max-width:44ch}
 .ops .auth-actions button.primary {color:var(--on-accent)}
+
+/* Client VPN (vpnclients.js) */
+.vpnc .hist-chart {padding:0 20px 14px}
+.vpnc {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.vpnc>* {margin:0}
+.vpnc-steps {margin:12px 0;padding-left:22px;max-width:90ch;line-height:1.55}
+.vpnc-steps li {margin:6px 0}
+.vpnc-table td {vertical-align:top}
+.auth-table td small.vpnc-twice {color:var(--yellow)}
+.vpnc-firewalls {list-style:none;margin:0;padding:0 20px 14px}
+.vpnc-firewalls li {display:grid;grid-template-columns:auto minmax(150px,1fr) 110px minmax(220px,2fr);gap:6px 14px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.vpnc-firewalls li:first-child {border-top:0}
+.vpnc-firewalls small {display:block;margin-top:2px;color:var(--muted);font-size:12px}
+.vpnc-state .badge+small {margin-top:5px}
+.vpnc-setup details {margin:0 20px 10px}
+.vpnc-setup summary {display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600}
+.vpnc-setup details>p {color:var(--muted);max-width:80ch}
+@media (max-width:700px) {
+ .vpnc-firewalls li {grid-template-columns:auto 1fr auto}
+ .vpnc-state {grid-column:2/-1}
+ .ops .vpnc form.auth-seek {flex-wrap:wrap}
+ .vpnc .auth-seek input[type=search] {flex-basis:100%}
+ .vpnc .auth-seek select {flex:1}
+}

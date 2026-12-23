@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.10 · 2026-12-23 · `4e78ea934bb3`
+
+### Features and improvements
+
+- New Network › Client VPN page: see who is connected to the remote access VPN of your Palo Alto, FortiGate, Cisco, Check Point and WatchGuard firewalls, with their VPN address, public address, computer, time connected and traffic.
+- Client VPN history: who was connected, from where and for how long, with a chart of connected users, search, and a notice when one user is connected from two places.
+- Palo Alto firewalls take an optional read-only API key to list GlobalProtect users.
+
 ## 2026.12.23.9 · 2026-12-23 · `28a22a3c9e46`
 
 ### Features and improvements
