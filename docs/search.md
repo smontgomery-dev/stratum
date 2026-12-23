@@ -20,6 +20,8 @@ The same answers appear in the search box at the top of every page (Ctrl+K) whil
 A search returns up to 50 clients, those that fit right now first. Open one for the list of
 places it was seen; a place opens the port or access point.
 
+Notes that hold what you typed are listed too, see [notes.md](notes.md).
+
 ## How a place is chosen
 
 A switch learns a client's MAC address on every uplink on the way, so many ports report it.

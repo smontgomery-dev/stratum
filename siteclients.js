@@ -302,11 +302,12 @@ const siteClients = (() => {
       `<small>${esc(r.detail || null)}</small>`;
     // The client opens its drill-down; "Connected to" still opens the switch port or AP.
     const kind = r => r.guest ? `<small class="client-kind" title="Guest system reported by the virtual host">${esc(r.guest)}</small>` : r.os ? `<small class="client-kind" title="${esc('Likely '+r.os+(r.confidence ? ' ('+r.confidence+'% sure)' : ''))}">${esc(r.os)}</small>` : '';
+    const noted = r => r.mac ? notesView.mark('client',r.site || $('site').value,r.mac) : '';
     // A nickname leads; the name the network reports stays underneath it.
     const name = r => r.nickname
-      ? `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span class="client-nickname" title="Nickname">${esc(r.nickname)}</span>${icon('right')}</button>`+
+      ? `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span class="client-nickname" title="Nickname">${esc(r.nickname)}</span>${noted(r)}${icon('right')}</button>`+
         `<small class="client-reported" title="Name the network reports">${esc(r.name || 'No name reported')}</small>${kind(r)}`
-      : `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span>${esc(r.name || 'No name reported')}</span>${icon('right')}</button>${kind(r)}`;
+      : `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span>${esc(r.name || 'No name reported')}</span>${noted(r)}${icon('right')}</button>${kind(r)}`;
     const mac = r => r.mac ? `<button class="ap-link mono" data-drill="${start+batch.indexOf(r)}">${esc(r.mac)}</button>` : `<span class="mono">${esc(null)}</span>`;
     const body = !data ? '' : batch.length ? table(['Connection','Client','IP address','MAC address','Connected to',...(showSite?['Site']:[]),'Last poll'],batch.map(r=>[
       badge(r),name(r),`<span class="mono" ${r.ipFrom ? 'title="From the DHCP server"' : ''}>${esc(r.ip || null)}</span>`,mac(r),

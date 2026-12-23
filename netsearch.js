@@ -122,13 +122,14 @@ const netSearch = (() => {
   function answer(data) {
     if (data.short) return `<p class="ns-note">Type at least two characters.</p>`;
     const list = data.clients || [];
-    const other = data.devices.length + data.subnets.length + data.vlans.length + (data.notes?.length || 0);
+    const other = data.devices.length + data.subnets.length + data.vlans.length + (data.notes?.length || 0) + (data.written?.length || 0);
     const count = data.total > list.length ? `The first ${formatCount(list.length)} of ${plural(data.total, 'client')}. Type more to narrow it down.` : plural(list.length, 'client');
     const clients = !data.clients ? `<section class="panel"><p class="ns-note">Clients need an administrator account, because the answers hold full MAC addresses and where people were. Devices, VLANs and subnets are shown.</p></section>`
       : list.length ? `<section class="panel"><div class="panel-title"><h2>Clients</h2><span class="ns-count">${count}</span></div><div class="ns-clients">${list.map((c, i) => card(c, data, i, state.open ? state.open.has(c.site + c.mac) : list.length === 1)).join('')}</div></section>`
       : other ? `<p class="ns-note">${esc(none(data))}</p>` : `<section class="panel">${empty('search', 'Nothing found', none(data))}</section>`;
     // The VLAN itself comes before the clients on it.
-    return data.kind === 'vlan' ? vlans(data) + clients + around(data) : list.length ? clients + around(data) : around(data) + clients;
+    const written = notesView.section(data.written);
+    return data.kind === 'vlan' ? vlans(data) + written + clients + around(data) : list.length ? clients + around(data) + written : around(data) + written + clients;
   }
 
   // ------------------------------------------------------------ the page
@@ -147,6 +148,7 @@ const netSearch = (() => {
       for (const d of box.querySelectorAll('[data-client]')) d.ontoggle = () => {
         state.open = new Set([...box.querySelectorAll('[data-client][open]')].map(x => { const c = state.data.clients[x.dataset.client]; return c.site + c.mac }));
       };
+      notesView.links(box, state.data?.written);
       for (const b of box.querySelectorAll('[data-drill]')) b.onclick = () => drill(state.data.clients[b.dataset.drill]);
     }
     root.querySelector('.ns-reach').innerHTML = state.data && !state.error ? reach(state.data) : '';
@@ -159,7 +161,10 @@ const netSearch = (() => {
     state.busy = !quiet;
     draw(root);
     let data = null, error = '';
-    try { data = await ask(q) } catch (e) { error = e.message }
+    try {
+      const [found, written] = await Promise.all([ask(q), notesView.matching(q)]);
+      data = found && {...found, written};
+    } catch (e) { error = e.message }
     if (id !== generation) return;
     // A refresh that fails leaves the answer that is on the screen.
     if (!quiet || data) Object.assign(state, {data, error});
@@ -221,6 +226,12 @@ const netSearch = (() => {
     }, 250);
     return true;
   }
-  return {page:show, open, suggest};
+  // One client opened from somewhere else (Operations › Notes), with where it is now.
+  async function client(site, mac, name) {
+    const data = preview() ? null : await ask(mac, 5).catch(() => null);
+    const found = data?.clients?.find(c => c.site === site);
+    return found ? drill(found) : clientDetail.open({site, mac, name, kind:'dhcp'});
+  }
+  return {page:show, open, suggest, client};
 })();
 operationsPages.search = netSearch.page;

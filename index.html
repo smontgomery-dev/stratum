@@ -67,6 +67,7 @@
   <script defer src="./ipam.js"></script>
   <script defer src="./lan_threats.js"></script>
   <script defer src="./netsearch.js"></script>
+  <script defer src="./notes.js"></script>
   <script defer src="./assets.js"></script>
   <script defer src="./flows.js"></script>
   <script defer src="./radius.js"></script>
@@ -227,6 +228,7 @@
           <button data-page="automations" title="Automations"><i data-nav-icon="automations"></i><span>Automations</span></button>
           <button data-page="recommendations" title="Recommendations"><i data-nav-icon="recommendations"></i><span>Recommendations</span></button>
           <button data-page="tasks" title="Scheduled tasks"><i data-nav-icon="tasks"></i><span>Scheduled tasks</span></button>
+          <button data-page="notes" title="Notes on sites, devices, ports, access points, VLANs and clients"><i data-nav-icon="notes"></i><span>Notes</span></button>
           <button data-page="commands" title="Command helper"><i data-nav-icon="commands"></i><span>Command helper</span></button>
           <button data-page="syslog" title="Syslog and traps"><i data-nav-icon="syslog"></i><span>Syslog and traps</span></button>
         </details>
@@ -727,6 +729,7 @@
     <p id="save-state" role="status" hidden></p>
     <div id="task-state" role="status" hidden></div>
     <div id="asset-state" hidden></div>
+    <section id="device-notes" aria-label="Notes on this device" hidden></section>
     <div id="inspection">
       <div id="device-report"></div>
       <div id="terminal-dock" hidden>
@@ -777,6 +780,7 @@
       </div>
       <div id="ap-clients"></div>
     </div>
+    <section id="ap-notes" aria-label="Notes on this access point" hidden></section>
   </dialog>
   <dialog id="client-panel" aria-labelledby="client-title">
     <div class="dialog-head">

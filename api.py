@@ -79,6 +79,7 @@ import maintenance
 import meraki
 import mobile
 import netsearch
+import notes
 import offboard
 import onboarding
 import outages
@@ -578,6 +579,11 @@ def netsearch_script():
 @app.get("/ipam.js", include_in_schema=False)
 def ip_addresses_script():
     return FileResponse(ASSETS / "ipam.js", media_type="application/javascript")
+
+
+@app.get("/notes.js", include_in_schema=False)
+def notes_script():
+    return FileResponse(ASSETS / "notes.js", media_type="application/javascript")
 
 
 @app.get("/lan_threats.js", include_in_schema=False)
@@ -5051,6 +5057,38 @@ def network_search(data: netsearch.Query, user: ScopedUser):
     """Where a MAC, IP address, host name or VLAN is and was. POST keeps what was
     typed out of URLs and logs."""
     return netsearch.search(user, data)
+
+
+# ------------------------------------- Operations › Notes and notes everywhere (notes.py)
+@app.get("/notes/marks")
+def note_marks(user: ScopedUser):
+    return notes.marks(user)
+
+
+@app.post("/notes/about")
+def notes_about(data: notes.About, user: ScopedUser):
+    """The notes on one thing. POST keeps a client's MAC out of URLs and logs."""
+    return notes.about(user, data)
+
+
+@app.post("/notes/search")
+def notes_search(data: notes.Search, user: ScopedUser):
+    return notes.search(user, data)
+
+
+@app.post("/notes")
+def note_add(data: notes.Note, user: ScopedUser):
+    return notes.add(user, data)
+
+
+@app.post("/notes/{uid}")
+def note_change(uid: str, data: notes.Change, user: ScopedUser):
+    return notes.change(user, uid, data)
+
+
+@app.post("/notes/{uid}/remove")
+def note_remove(uid: str, user: ScopedUser):
+    return notes.remove(user, uid)
 
 
 # ------------------------------------- Network › IP addresses (ipam.py)

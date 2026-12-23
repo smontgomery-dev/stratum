@@ -87,6 +87,7 @@ const navigationIcons = {
   lifecycle: '<path class="steel" d="M2 3h12v11H2z"/><path class="gold" d="M2 3h12v3H2zM4 1h2v3H4zm6 0h2v3h-2z"/><path class="leaf" d="m4.2 10 1.2-1.2 1.7 1.7 3.6-3.6 1.2 1.2-4.8 4.8z"/>',
   search: '<path class="steel" d="M9.300 10.700l1.400-1.400L15.500 14 14 15.500z"/><circle class="steel" cx="6.500" cy="6.500" r="6"/><circle class="cut" cx="6.500" cy="6.500" r="4.500"/><circle class="gold" cx="6.500" cy="6.500" r="1.800"/>',
   ipam: '<path class="steel" d="M1 2h4v4H1zm5 0h4v4H6zm5 0h4v4h-4zM1 7h4v4H1zm10 0h4v4h-4zM1 12h4v3H1zm5 0h4v3H6z"/><path class="leaf" d="M6 7h4v4H6z"/><path class="gold" d="M11 12h4v3h-4z"/>',
+  notes: '<path class="gold" d="M1 1h14v9l-5 5H1z"/><path class="steel" d="M10 15v-5h5z"/><path class="wire" d="M4 4.500h8M4 7.500h8M4 10.500h4"/>',
   clients: '<path class="steel" d="M1 3h10v7H1z"/><path class="wire cut" d="M0 12h12"/><path class="leaf" d="M11 6h5v10h-5z"/><circle class="gold" cx="13.5" cy="14" r=".8"/>',
   events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
   suspicious: '<circle class="steel" cx="6.5" cy="4" r="3"/><path class="steel" d="M0 14a6.5 6.5 0 0 1 11-4.7V14z"/><circle class="gold" cx="11.5" cy="11" r="3.2"/><circle class="cut" cx="11.5" cy="11" r="1.7"/><path class="wire" d="m13.8 13.3 2 2"/>',
@@ -138,7 +139,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {'auth-overview':'Authentication','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
+const titles = {'auth-overview':'Authentication','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -146,7 +147,7 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['account','search','setup','reports','organizations','locations','health','synthetics','connector-traffic','inventory','lifecycle','firmware','members','audit','settings','events'];
+const orgPages = ['account','search','notes','setup','reports','organizations','locations','health','synthetics','connector-traffic','inventory','lifecycle','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
@@ -604,8 +605,9 @@ function linkBadge(p,model) {
   const reduced = tone==='slow' ? ' · 10/100' : '';
   return `<span class="port-status">${switchFace.glyph(tone,switchFace.optical(model,p.port))}${escapeText(linkName(p.state))}${reduced}</span>`;
 }
-function deviceLink(d) {
-  return `<button data-device="${escapeText(d.id)}">${objectIcon(isHost(d)?'esxi':isUps(d)?'ups':isFirewall(d)?'firewall':isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span></button>`;
+// A list of ports repeats the device on every row, so it leaves the note sign out.
+function deviceLink(d,noted=true) {
+  return `<button data-device="${escapeText(d.id)}">${objectIcon(isHost(d)?'esxi':isUps(d)?'ups':isFirewall(d)?'firewall':isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span>${noted ? notesView.mark('device',d.id) : ''}</button>`;
 }
 function apState(p) {
   return p.joined===true ? 'joined' : p.joined===false ? 'unjoined' : 'unknown';
@@ -615,7 +617,7 @@ function apLink(d,p) {
   const name = escapeText(p.name || p.address || 'Unnamed AP');
   if (!p.id) return name;
   return `<button class="ap-link" data-ap="${escapeText(p.id)}" data-controller="${escapeText(d.id)}">
-    <span>${name}</span>${icon('right')}</button>`;
+    <span>${name}</span>${notesView.mark('ap',d.id,p.id)}${icon('right')}</button>`;
 }
 function apBadge(p) {
   const state = apState(p);
@@ -707,7 +709,7 @@ function portCells({p,d}) {
     '<button class="port-action" data-device="'+escapeText(d.id)+'" data-interface="'+escapeText(p.port)+'">Details</button>';
   const traffic=p.rx_bps==null&&p.tx_bps==null?'<span class="port-rate">—</span>':
     `<span class="port-rate">↓ ${escapeText(bitRate(p.rx_bps))}</span><small class="port-sub">↑ ${escapeText(bitRate(p.tx_bps))}</small>`;
-  return [portConfig.pickBox(d,p)+portLink(p,d)+detail(p.description),deviceLink(d)+detail(d.site),linkBadge(p,d.latest.model)+detail(p.speed),traffic,
+  return [portConfig.pickBox(d,p)+portLink(p,d)+detail(p.description),deviceLink(d,false)+detail(d.site),linkBadge(p,d.latest.model)+detail(p.speed),traffic,
     escapeText(mode)+network,formatCount(p.mac_count)+detail(p.security_locked?'Locked':p.secure_count?'Secured':null),lastPoll(d),action];
 }
 $('port-switch').onchange=()=>{offset=0;drawTable()};
@@ -820,6 +822,7 @@ function welcome() {
 }
 function render() {
   setupGuide.refresh();
+  notesView.refresh();
   $('port-tools').hidden=page!=='interfaces';
   ++wlanRequest;
   $('ssid-note').hidden=page!=='ssids';
@@ -1112,7 +1115,7 @@ async function sync() {
 function portLink(p,d) {
   const device = d ? ` data-device="${escapeText(d.id)}"` : '';
   return `<button class="ap-link" data-interface="${escapeText(p.port)}"${device}>
-    <span>${escapeText(p.port)}</span>${icon('right')}</button>`;
+    <span>${escapeText(p.port)}</span>${notesView.mark('port',d ? d.id : selected,p.port)}${icon('right')}</button>`;
 }
 
 function portSecurity(p,report,d) {
@@ -1172,6 +1175,7 @@ function portHistory(port,history,model,report,d) {
       d && edit&&!d.parent&&['nxos','iosxe'].includes(d.platform)?'<button id="edit-vlan">VLAN settings</button>':''}
     ${d && edit?'<button id="edit-description">'+icon('configure')+'Edit description</button>':''}</div>
     ${d && report && !isFirewall(d) ? portSecurity(port,report,d) : ''}
+    <section id="port-notes" aria-label="Notes on this port" hidden></section>
     <div id="port-traffic"></div>
     <div class="port-caption"><b>Link history</b><small>${rows.length} polls · Latest on right</small></div>
     <div class="link-ticks" aria-hidden="true">${ticks}</div>
@@ -1225,6 +1229,7 @@ function showPorts(list,history,saved,requested,model,wired) {
     group.dataset.selected = name;
     const p = list[selectedIndex], d = devices.find(row=>row.id===selected);
     info.innerHTML = portHistory(p,history,model,wired,d)+monitor.port(p,wired,d);
+    if (d) notesView.mount($('port-notes'),{kind:'port',device:d.id,ref:p.port});
     if (d) historyView.port($('port-traffic'),d,p.port,p.rx_bps!=null || p.tx_bps!=null);
     if($('port-configure'))$('port-configure').onclick=()=>portConfig.open(d,p.port);
     if($('edit-vlan'))$('edit-vlan').onclick=()=>configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Access VLAN');
@@ -1598,6 +1603,7 @@ async function inspect(id,requested) {
   saveStartup.show(d);
   scheduled.detailStatus(d);
   assetView.detail(d);
+  notesView.mount($('device-notes'),{kind:'device',device:d.id});
   if (d.parent) $('move').hidden = $('switch-config').hidden = true;
   $('poll').dataset.target = timing.id;
   $('schedule').textContent = d.address + ' · ' + d.site + ' · ' + (unifiConsole ? 'Read through '+unifiConsole.name+' · ' : '') +
@@ -1817,7 +1823,7 @@ function accessible(next) {
   // The list of organizations shows when there is more than one to choose from.
   if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;
   if (['locations','inventory','firmware'].includes(next)) return wholeOrg;
-  if (['search','site-clients','vlans','ipam','lan-threats','ssids','wl-overview','wl-rf','wl-air','wl-events'].includes(next) && currentUser.monitor_only) return false;
+  if (['search','notes','site-clients','vlans','ipam','lan-threats','ssids','wl-overview','wl-rf','wl-air','wl-events'].includes(next) && currentUser.monitor_only) return false;
   // The guide sets up a whole organization. The demo has nothing to set up.
   if (next==='setup') return admin && !currentUser.scope && !preview();
   // A report covers every site.
@@ -2118,7 +2124,7 @@ function drawOrgOverview() {
       `<button data-site="${escapeText(s.name)}" data-do="dhcp-agents">DHCP/DNS agents</button>`);
     if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
     return [statusBadge(h.state),
-      `<button class="org-link" data-site="${escapeText(s.name)}" data-do="open">${objectIcon('locations')}<span>${escapeText(s.name)}</span></button>`,
+      `<button class="org-link" data-site="${escapeText(s.name)}" data-do="open">${objectIcon('locations')}<span>${escapeText(s.name)}</span>${notesView.mark('site',s.name)}</button>`,
       escapeText(s.location || '—'), tagChips(s.tags), formatCount(h.local.length), formatCount(h.online), formatCount(h.issues), connector,
       `<span class="row-actions">${actions.join('')}</span>`];
   })) : empty('pin', locations.length ? 'No sites match' : 'No sites yet',
@@ -2176,7 +2182,9 @@ function drawSiteSettings() {
       <dl class="facts">${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
         ${admin && location.protocol!=='file:' ? '<button data-go="site-ai">Local AI'+icon('arrow')+'</button>' : ''}
-        ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div></section>`;
+        ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div>
+      <section id="site-notes" aria-label="Notes on this site" hidden></section></section>`;
+  notesView.mount($('site-notes'),{kind:'site',site:row.name});
   $('directory').onclick = e => {
     const go = e.target.closest('[data-go]')?.dataset.go;
     if (!go) return;

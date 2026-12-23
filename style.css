@@ -3601,3 +3601,35 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .auth-table td small,.auth-table td b {white-space:normal}
 .auth-table td small {max-width:44ch}
 .ops .auth-actions button.primary {color:var(--on-accent)}
+/* Notes on a site, device, port, access point or client (notes.js) */
+.notes:not([hidden]) {display:grid;gap:10px;margin:0 0 14px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+#client-drill .notes {margin-top:20px}
+#site-notes:not([hidden]) {margin:0 18px 18px}
+.note-head {display:flex;align-items:center;gap:8px;min-height:28px}
+.note-head>svg {width:16px;height:16px;flex:none;color:var(--accent)}
+.note-head strong {margin-right:auto;font-size:13.5px;color:var(--text)}
+.note-head strong span {color:var(--muted);font-weight:400}
+.note-head button,.note-form button {font-size:12px;min-height:28px;padding:4px 10px}
+.note-head button svg {width:14px;height:14px}
+.notes>.link {justify-self:start}
+.notes ul li:last-child {padding-bottom:0}
+.notes ul,.notes-page ul {display:grid;gap:0;margin:0;padding:0;list-style:none}
+#port-info .notes ul {margin:0}
+.notes li,#port-info .notes li {display:block;margin:0;padding:10px 0;border:0;border-top:1px solid var(--line)}
+.notes li p,.notes-page li p {margin:0 0 4px;color:var(--text);font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.notes li small,.notes-page li small {color:var(--muted);font-size:12px}
+.note-foot {display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px}
+.note-foot small {margin:0}
+.note-acts {display:inline-flex;gap:12px}
+.note-acts .link {min-height:24px;padding:0;font-size:12px}
+.note-form {display:grid;gap:8px;margin:0}
+.note-form textarea {width:100%;min-height:76px;resize:vertical}
+.note-form div {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.note-form [role=alert],.note-problem {margin:0;color:var(--red);font-size:12px}
+.notes-page li {padding:14px 18px;border-top:1px solid var(--line)}
+.notes-page li>div {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.notes li.pinned,#port-info .notes li.pinned {padding-left:10px;box-shadow:inset 3px 0 0 var(--accent)}
+.note-mark:not([hidden]) {display:inline-flex;flex:none;color:var(--accent)}
+.note-mark svg {width:13px;height:13px}
+.note-form textarea {background:var(--input);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font:inherit}
+.vlan-detail .notes:not([hidden]) {margin:0 18px 14px}

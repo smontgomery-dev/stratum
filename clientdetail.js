@@ -129,6 +129,7 @@ const clientDetail = (() => {
     parts.push(`<p class="drill-sub">${sub || (data ? 'Device type not known yet' : '')}</p>`);
     if (message) parts.push(`<p class="drill-message" role="status">${esc(message)}</p>`);
     parts.push(nicknameSection(row));
+    parts.push('<section data-notes aria-label="Notes on this client" hidden></section>');
 
     // Connection: from the switch or controller report the Clients page already holds.
     const conn = [];
@@ -214,6 +215,8 @@ const clientDetail = (() => {
         `<span class="mono">${esc(l.ip)}</span>`,esc(l.hostname || null),esc(l.firewall || null),ago(l.last_seen)]))));
     }
     body.innerHTML = parts.join('');
+    const known = mayName(row) && fullMac(row), at = row.site || $('site').value;
+    notesView.mount(body.querySelector('[data-notes]'),known && at ? {kind:'client',site:at,ref:flat(known)} : null);
   }
 
   panel.addEventListener('submit',e=>{
