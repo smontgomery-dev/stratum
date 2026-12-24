@@ -375,7 +375,8 @@ const platformRegistry = Object.freeze({
   "capabilities": [
    "check",
    "poll",
-   "wired_clients"
+   "wired_clients",
+   "wireless"
   ],
   "label": "Cisco Meraki Dashboard",
   "name": "Meraki Dashboard",

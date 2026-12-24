@@ -34,8 +34,12 @@ reference (developer.cisco.com/meraki/api-v1) in December 2026:
 | Open alerts | ``/organizations/{id}/assurance/alerts`` (active, not dismissed) |
 
 Paging follows the ``Link`` header. The organization limit is 10 requests a
-second; a 429 is retried once after ``Retry-After`` and otherwise ends the poll
-with what was read. Nothing is ever written to the dashboard.
+second, shared by every application that reads it: ``Pace`` keeps Stratum at half
+of that. A 429 is retried after ``Retry-After`` and otherwise ends the poll with
+what was read. Nothing is ever written to the dashboard.
+
+An address with a network ID, ``<api host>/<organization id>/<network id>``, is one
+network matched to a Stratum site and is read by meraki_networks.py.
 
 Dashboard alerts stand in for Meraki's SNMP traps and webhooks, which the Meraki
 cloud sends to a public address that site connectors do not offer: each open
@@ -54,6 +58,7 @@ import json
 import logging
 import re
 import secrets
+import time
 from urllib.parse import urlsplit
 
 import httpx
@@ -206,6 +211,36 @@ def explain(status):
     }.get(status, f"The Meraki Dashboard API returned HTTP {status}")
 
 
+class Pace:
+    """Spreads requests per organization. Meraki counts all applications together.
+
+    ``wait`` books the next free moment and says how long to sleep until then:
+    BURST requests may go at once, after that RATE a second. ``hold`` stops every
+    reader of the organization after a 429.
+    """
+
+    RATE = 5.0
+    BURST = 8
+
+    def __init__(self):
+        self.next: dict = {}
+
+    def wait(self, bucket):
+        stamp = time.monotonic()
+        if len(self.next) > 2000:
+            self.next = {k: v for k, v in self.next.items() if v > stamp}
+        due = max(self.next.get(bucket, 0), stamp)
+        self.next[bucket] = due + 1 / self.RATE
+        return max(0.0, due - stamp - (self.BURST - 1) / self.RATE)
+
+    def hold(self, bucket, seconds):
+        until = time.monotonic() + seconds + (self.BURST - 1) / self.RATE
+        self.next[bucket] = max(self.next.get(bucket, 0), until)
+
+
+PACE = Pace()
+
+
 # ------------------------------------------------------------------ the reader
 
 
@@ -217,6 +252,12 @@ class Dashboard:
 
     def __init__(self, transport=None):
         self.transport = transport
+        self.bucket = None  # (host, organization) of reads that do not name it.
+
+    def paced(self, url, host):
+        """The organization whose limit a request counts against."""
+        found = re.search(r"/organizations/(\w+)", str(url))
+        return (host, found[1]) if found else self.bucket or (host, "")
 
     def client(self, host, key):
         return httpx.AsyncClient(
@@ -244,6 +285,12 @@ class Dashboard:
     async def request(self, client, url, params=None, *, host, deadline):
         loop = asyncio.get_running_loop()
         for attempt in range(4):
+            bucket = self.paced(url, host)
+            pause = PACE.wait(bucket)
+            if loop.time() + pause > deadline:
+                raise MerakiProblem(explain(429))
+            if pause:
+                await asyncio.sleep(pause)
             response = await client.get(url, params=params)
             if response.status_code in (301, 302, 303, 307, 308):
                 target = response.headers.get("location", "")
@@ -259,10 +306,10 @@ class Dashboard:
                     wait = float(response.headers.get("retry-after", "1"))
                 except ValueError:
                     wait = 1.0
-                wait = min(max(wait, 0.2), 3.0)
+                wait = min(max(wait, 0.2), 60.0)
+                PACE.hold(bucket, wait)
                 if loop.time() + wait > deadline:
                     response.raise_for_status()
-                await asyncio.sleep(wait)
                 continue
             response.raise_for_status()
             return response
@@ -347,6 +394,12 @@ class Dashboard:
         return org
 
     async def collect(self, address, username, password):
+        import meraki_networks  # It builds on this class; resolve at call time.
+
+        if meraki_networks.split(address):
+            return await meraki_networks.Networks(self.transport).collect(
+                address, username, password
+            )
         try:
             return await self.read(address, username, password)
         except httpx.HTTPStatusError as exc:
@@ -405,6 +458,7 @@ class Dashboard:
         async with self.client(host, password) as client:
             org = await self.organization(client, host, username, deadline)
             root = f"/organizations/{org['id']}"
+            self.bucket = (host, str(org["id"]))
             networks = await self.optional(
                 self.pages(client, root + "/networks", {"perPage": 1000}, **args())
             )
@@ -760,7 +814,7 @@ class Dashboard:
                     if ha.get("enabled") is True
                     else None,
                     "clients": counts.get(serial, 0)
-                    if clients is not None and kind == "switch"
+                    if clients is not None and (kind == "switch" or serial in counts)
                     else None,
                 }
             )
@@ -858,7 +912,7 @@ def member_sample(member):
         ]
         if ports is not None and status != "error"
         else None,
-        "neighbors": None,
+        "neighbors": member.get("neighbors") if status != "error" else None,
         "meraki_member": {
             k: member.get(k)
             for k in (
@@ -933,6 +987,29 @@ def device_name(c, tenant, wanted, serial, current=None):
         ).scalar()
         if owner is None or owner == current:
             return name
+    return None
+
+
+def _address(c, org, member, current=None):
+    """What to store as the address of a matched network's switch or appliance.
+
+    Stratum never connects to it. Customers use the same private addresses, so one
+    that is taken, and a device that reports none, is told apart by its serial.
+    """
+    from db import run
+
+    own = member.get("address")
+    for address in (own, f"{own or 'none'}/{member['serial']}"):
+        if not address:
+            continue
+        owner = run(
+            c,
+            "SELECT id FROM devices WHERE collector=:p AND address=:a",
+            p=org["collector"],
+            a=address,
+        ).scalar()
+        if owner is None or owner == current:
+            return address
     return None
 
 
@@ -1026,17 +1103,29 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
     }
     notes: list[str] = []
     seen = set()
+    # One network matched to one site: its devices stay there, whatever its name.
+    matched = str(org["address"]).count("/") == 2
     for m in meraki.get("devices") or []:
         serial = m.get("serial")
         if not isinstance(serial, str) or m.get("role") not in ("switch", "appliance"):
             continue
         seen.add(serial)
         platform = MS if m["role"] == "switch" else MX
-        site = m.get("network") if m.get("network") in sites else org["site"]
+        site = (
+            m.get("network")
+            if m.get("network") in sites and not matched
+            else org["site"]
+        )
         payload = member_sample(m)
         payload["stamp"] = stamp
+        listed = wired is not None and (platform == MS or matched or serial in wired)
+        if listed:
+            # Clients and VLANs list only devices that say they reported a table.
+            payload["learned_count"] = len(wired.get(serial, []))
         address = m.get("address")
         row = existing.get(serial)
+        if matched:
+            address = _address(c, org, m, row.id if row else None)
 
         def taken(value, current=None):
             owner = run(
@@ -1090,7 +1179,7 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
                 i=uid,
             )
         run(c, "DELETE FROM wired_reports WHERE device=:d", d=uid)
-        if wired is not None and platform == MS:
+        if listed:
             entries = [
                 {
                     "port": w.get("port"),
@@ -1116,7 +1205,8 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
     _alert_issues(c, org_id, meraki.get("alerts"), stamp)
     gone = {
         "status": "error",
-        "reason": "No longer in the Meraki organization",
+        "reason": "No longer in the Meraki "
+        + ("network" if matched else "organization"),
         "stamp": stamp,
     }
     for serial, row in existing.items():

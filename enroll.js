@@ -90,9 +90,12 @@ const enroll = (() => {
     'snmp-aruba':{vendor:'aruba',platform:'snmp',name:'HPE Aruba switch',os:'AOS-CX, AOS-S or Instant On',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     'snmp-juniper':{vendor:'juniper',platform:'snmp',name:'Juniper switch',os:'Any Junos release',protocol:'SNMP',port:161,example:'campus-ex-01',requirement:SNMP_SWITCH},
     snmp:{vendor:'other',name:'Any switch',os:'Standard MIBs',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
-    // A Meraki organization: the hub reads its MS switches and MX appliances from the cloud.
-    meraki:{vendor:'meraki',kind:['switch','firewall'],name:'Cisco Meraki',os:'Dashboard · MS and MX',protocol:'Dashboard API',example:'meraki-hq',
-      requirement:'Turn on API access under Organization, Settings, Dashboard API access, then create an API key under My profile, API access. A read-only organization administrator is enough. '+
+    // Opens its own walkthrough (meraki_networks.js): one API key, then match networks to sites.
+    merakinetworks:{vendor:'meraki',kind:['switch','firewall','controller'],guided:true,name:'Match networks to sites',os:'MS, MX, MR, clients and VLANs',protocol:'Guided setup',example:'',steps:'One API key for all customers',
+      requirement:''},
+    // A whole Meraki organization as one entry: the hub reads its MS switches and MX appliances from the cloud.
+    meraki:{vendor:'meraki',kind:['switch','firewall'],name:'One whole organization',os:'MS and MX only, all at one site',protocol:'Dashboard API',example:'meraki-hq',
+      requirement:'For customers with their own Stratum sites, use Match networks to sites instead. Create an API key in the Meraki dashboard under Organization, API & Webhooks, API keys and access. A read-only organization administrator is enough. '+
         'Stratum reads the organization from its own server over HTTPS (allow outbound access to the API host); a site connector is not needed. Every MS switch and MX appliance appears on Devices. Nothing is changed in the dashboard.'},
     c9800:{vendor:'cisco',kind:'controller',name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
       requirement:'Enable read-only access to the controller inventory, WLAN configuration, AP and client statistics.'}
@@ -274,13 +277,13 @@ const enroll = (() => {
     }
     decorate();
     const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p) && !(p.guided && (demo || currentUser.scope)));
-    // Under Firewall, a UniFi console and a Meraki organization bring their gateways.
+    // Under Firewall, a UniFi console brings its gateway.
     const shown=(id,p)=>kind!=='firewall'?p:id==='unifi'?{...p,name:'UniFi gateway',os:'Cloud Gateway, Dream Machine or UXG, through its UniFi console'}:
-      id==='meraki'?{...p,name:'Cisco Meraki MX',os:'Through the Meraki dashboard'}:p;
+      p;
     $('enroll-profiles').innerHTML=options.map(([id,raw])=>[id,shown(id,raw)]).map(([id,p])=>
       `<button type="button" aria-pressed="${id===key}" data-profile="${id}">
         <span class="enroll-radio"></span><span>${e(p.name)} <b>${e(p.os)}</b></span>
-        <small>${p.guided?'Sign in, then match sites':e(p.protocol)+' · '+portOf(id,p)}</small>
+        <small>${p.guided?p.steps||'Sign in, then match sites':e(p.protocol)+' · '+portOf(id,p)}</small>
       </button>`).join('');
     fields.name.placeholder=item.example;
     snmpFields();
@@ -463,7 +466,7 @@ const enroll = (() => {
     if (step===0 && profile().guided) {
       const site=currentSite();
       dialog.close();
-      return unifiHosted.open(site);
+      return (platform()==='merakinetworks'?merakiNetworks:unifiHosted).open(site);
     }
     if (step===0) return show(1);
     if (step===1) {

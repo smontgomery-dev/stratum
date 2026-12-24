@@ -9,6 +9,7 @@
 //    learned on by a switch, else the VLAN whose gateway subnet holds its IP address.
 //  - A subnet is "Gateway" when a switch has a connected route on that VLAN's interface
 //    (Vlan105, vlan105, irb.105) in its routing snapshot (GET /devices/{id}/routing).
+//    A UniFi site and a matched Meraki network list their VLANs and subnets themselves.
 //    Client IPs outside every gateway subnet add a /24 marked "From client addresses".
 // The search term stays in the page: MACs and hostnames never go into the URL.
 const siteVlans = (() => {
@@ -93,6 +94,12 @@ const siteVlans = (() => {
         if (!v.gateways.some(g=>g.prefix===net.prefix && g.device===d.id))
           v.gateways.push({...net,device:d.id,name:d.name,iface:r.interface,vrf:r.vrf && r.vrf!=='default' ? r.vrf : null});
       }
+    }
+    // A UniFi site or a matched Meraki network lists its VLANs with their subnets.
+    for (const d of controllers()) for (const n of d.latest.meraki?.vlans || d.latest.unifi?.networks || []) {
+      const id = Number(n.vlan), net = Number.isInteger(id) && id>0 && id<4095 ? network(n.subnet) : null;
+      if (net && !vlan(id).gateways.some(g=>g.prefix===net.prefix))
+        vlan(id).gateways.push({...net,prefix:dotted(net.start)+'/'+net.len,device:d.id,name:d.name,iface:n.name || '',vrf:null});
     }
     const bySubnet = ip => {
       for (const v of vlans.values()) if (v.gateways.some(g=>inside(g,ip))) return v.id;

@@ -809,7 +809,10 @@ class Directory:
     def refresh(self, c):
         if time.time() - self.loaded > 30:
             rows = run(c, self.sql, **self.params).mappings()
-            self.map = {r["address"]: dict(r) for r in rows}
+            # A Meraki device carries its serial after an address used twice (meraki.py).
+            self.map = {}
+            for r in sorted(rows, key=lambda r: "/" not in r["address"]):
+                self.map[r["address"].partition("/")[0]] = dict(r)
             self.meraki = None
             self.loaded = time.time()
 

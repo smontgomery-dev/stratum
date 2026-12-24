@@ -204,6 +204,9 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
         row = existing.get(key)
         payload = sample(m, names, addresses)
         payload["stamp"] = stamp
+        if wired is not None:
+            # Clients and VLANs list only devices that say they reported a table.
+            payload["learned_count"] = len(wired.get(key, []))
         if row is None:
             if not address or not usable(c, console, address):
                 notes.append(f"{m.get('name') or 'device'} has no permitted address")
