@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.10 · 2026-12-24 · `024aa897b5ae`
+
+### Features and improvements
+
+- Security › Decrypted traffic shows which sites each client uses inside HTTPS, how much they move, and what needs a look: threat-listed sites, passwords in web addresses, downloaded programs, large uploads. It reads the decrypted traffic mirror of a FortiGate or the decryption port mirror of a Palo Alto on a network card of a Linux site connector. It never keeps contents, and it is off until an administrator turns it on.
+
 ## 2026.12.24.9 · 2026-12-24 · `7d16993891c3`
 
 ### Features and improvements

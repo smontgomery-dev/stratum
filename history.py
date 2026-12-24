@@ -165,6 +165,18 @@ KINDS = {
         low=3,
         high=400,
     ),
+    "decrypted": Kind(
+        title="Decrypted traffic",
+        text="Security › Decrypted traffic: who used which site, per 10 minutes, and what was found. Never the contents.",
+        tables=(
+            ("decrypted_usage", "bucket", 0),
+            ("decrypted_findings", "last_seen", 0),
+        ),
+        compact=7,
+        roomy=30,
+        low=1,
+        high=90,
+    ),
     "authentication": Kind(
         title="Network sign-ins",
         text="The Authentication pages: sign-ins that passed or failed per 10 minutes, sessions that ended, and the checks of RADIUS servers.",

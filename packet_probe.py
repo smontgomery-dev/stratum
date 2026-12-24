@@ -1,4 +1,5 @@
-"""Capture packets for a short time, on this host's network card or on a switch port.
+"""Capture packets for a short time, on this host's network card or on a switch port,
+and read the decrypted copy of traffic a firewall sends to a card (Observer below).
 
 Runs in a site connector, and in the Stratum server's worker for switches the server
 polls itself. packet_captures.py on the server starts captures and stores the result.
@@ -27,6 +28,7 @@ protocol is matched there. Address and port are filtered here, for both directio
 import asyncio
 import base64
 import binascii
+import collections
 import contextlib
 import ipaddress
 import json
@@ -370,28 +372,35 @@ def _tagged(frame, extra):
     return frame
 
 
-def record(interface, job, stop=None):
-    """Capture on one interface of this host: (packets, details)."""
+def _listen(interface):
+    """An open packet socket on one interface of this host."""
     if not IFACE.fullmatch(str(interface)):
         raise Problem("interface")
+    s = _open()
+    with contextlib.suppress(OSError):
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 * 1024 * 1024)
+    try:
+        number = socket.if_nametoindex(interface)
+        s.setsockopt(SOL_PACKET, AUXDATA, 1)
+        # Promiscuous, so a card on a mirror port sees traffic that is not its own.
+        # The kernel turns it off again when the socket closes.
+        s.setsockopt(
+            SOL_PACKET,
+            ADD_MEMBERSHIP,
+            struct.pack("iHH8s", number, PROMISCUOUS, 0, b""),
+        )
+        s.bind((interface, 3))  # ETH_P_ALL
+    except OSError:
+        s.close()
+        raise Problem("interface") from None
+    return s
+
+
+def record(interface, job, stop=None):
+    """Capture on one interface of this host: (packets, details)."""
     packets: list[tuple[int, int, bytes]] = []
     kept, why = 0, "time"
-    with _open() as s:
-        with contextlib.suppress(OSError):
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 * 1024 * 1024)
-        try:
-            number = socket.if_nametoindex(interface)
-            s.setsockopt(SOL_PACKET, AUXDATA, 1)
-            # Promiscuous, so a card on a mirror port sees traffic that is not its own.
-            # The kernel turns it off again when the socket closes.
-            s.setsockopt(
-                SOL_PACKET,
-                ADD_MEMBERSHIP,
-                struct.pack("iHH8s", number, PROMISCUOUS, 0, b""),
-            )
-            s.bind((interface, 3))  # ETH_P_ALL
-        except OSError:
-            raise Problem("interface") from None
+    with _listen(interface) as s:
         end = time.monotonic() + job["seconds"]
         while (left := end - time.monotonic()) > 0:
             if stop is not None and stop.is_set():
@@ -423,6 +432,1153 @@ def record(interface, job, stop=None):
     return packets, {"stopped": why, "dropped": dropped}
 
 
+# ------------------------------------------------------------------ decrypted traffic
+#
+# A firewall that inspects TLS can send a decrypted copy of it out of a port (FortiGate
+# "decrypted traffic mirror", Palo Alto "decryption port mirroring"). Observer reads
+# that copy on a network card of its own. The copy is ordinary TCP with the addresses
+# and ports of the real connections and readable HTTP/1 or HTTP/2 inside.
+#
+# What leaves this process is a client, a site's name, counters, and the findings of
+# FINDINGS. reduce() is the only place that looks at a header's value. It turns the
+# value into what is needed before anything is stored, also in the HTTP/2 tables, so
+# no address path, cookie, password or page content is ever held or sent. Bodies are
+# counted and skipped; the first four bytes of a download are compared, not kept.
+#
+# This lives here and not in a module of its own because the capture service and the
+# connector's launcher take new code for this file, but no new files, without a new
+# signed install.
+
+WINDOW = 60  # seconds one report covers
+STATUS = 5  # seconds between two signs of life
+IDLE, IDLE_LONG = 180, 900
+CONNECTIONS = 4000
+ROWS, HELD_ROWS = 400, 20_000
+FOUND, HELD_FOUND = 200, 5000
+STREAMS = 400
+HEAD = 65536
+AHEAD = 256 * 1024  # bytes that arrived before a missing segment, per direction
+FINDINGS = ("password_url", "basic", "program", "script", "dns", "address")
+METHODS = tuple(
+    m + b" "
+    for m in b"GET POST PUT HEAD DELETE OPTIONS PATCH CONNECT TRACE PROPFIND PROPPATCH MKCOL COPY MOVE LOCK UNLOCK REPORT SEARCH".split()
+)
+PREFACE = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+SECRETS = frozenset(
+    [
+        "password",
+        "passwd",
+        "pwd",
+        "passphrase",
+        "secret",
+        "client_secret",
+        "api_key",
+        "apikey",
+        "api-key",
+        "access_token",
+        "auth_token",
+        "private_key",
+    ]
+)
+PROGRAMS = frozenset(
+    [
+        "exe",
+        "msi",
+        "msix",
+        "dll",
+        "scr",
+        "bat",
+        "cmd",
+        "ps1",
+        "psm1",
+        "vbs",
+        "vbe",
+        "hta",
+        "jar",
+        "apk",
+        "dmg",
+        "pkg",
+        "deb",
+        "rpm",
+        "iso",
+    ]
+)
+PROGRAM_TYPES = {
+    "application/x-msdownload": "exe",
+    "application/x-msdos-program": "exe",
+    "application/x-dosexec": "exe",
+    "application/vnd.microsoft.portable-executable": "exe",
+    "application/x-msi": "msi",
+    "application/x-ms-installer": "msi",
+    "application/vnd.android.package-archive": "apk",
+    "application/x-apple-diskimage": "dmg",
+    "application/x-executable": "elf",
+    "application/x-elf": "elf",
+}
+TOOLS = (
+    (b"powershell", "PowerShell"),
+    (b"certutil", "CertUtil"),
+    (b"curl/", "curl"),
+    (b"wget/", "Wget"),
+    (b"python-", "Python"),
+    (b"aiohttp/", "Python"),
+)
+FILE_NAME = re.compile(rb"""(?i)filename\*?\s*=\s*"?([^";]{1,400})""")
+SITE_NAME = re.compile(r"[a-z0-9_](?:[a-z0-9_.-]{0,251}[a-z0-9_])?\.?")
+
+
+def site_name(value):
+    """The host of a Host or :authority header, or "" when it is not one."""
+    text = value.decode("ascii", "replace").strip().lower().rpartition("@")[2]
+    if text.startswith("["):
+        text = text[1:].partition("]")[0]
+    elif text.count(":") == 1:
+        text = text.partition(":")[0]
+    try:
+        return str(ipaddress.ip_address(text))
+    except ValueError:
+        return text.rstrip(".") if SITE_NAME.fullmatch(text) else ""
+
+
+def _ending(path):
+    """The file name ending of a path, only when it is one of PROGRAMS."""
+    _, dot, ending = path.rpartition(b"/")[2].rpartition(b".")
+    text = ending[:8].lower().decode("ascii", "replace") if dot else ""
+    return text if text in PROGRAMS else ""
+
+
+def _path(value):
+    """What an address says about itself: {"secret", "dns", "ending"}, never the text."""
+    path, _, query = value.partition(b"?")
+    found = {"ending": _ending(path), "dns": path.endswith(b"/dns-query"), "secret": ""}
+    for item in query.split(b"&")[:200]:
+        name, _, given = item.partition(b"=")
+        word = name[:40].decode("ascii", "replace").lower()
+        if given and word in SECRETS:
+            found["secret"] = word
+            break
+    return found
+
+
+def reduce(name, value):
+    """What is kept of one header, or None. The value itself never is."""
+    if name in ("host", ":authority"):
+        return site_name(value)
+    if name == ":path":
+        return _path(value)
+    if name == ":method":
+        return value[:16].decode("ascii", "replace")
+    if name in (":status", "content-length"):
+        return int(value) if value.isdigit() and len(value) < 19 else None
+    if name in ("authorization", "proxy-authorization"):
+        return value[:6].lower() == b"basic "
+    if name == "content-type":
+        kind = value.partition(b";")[0].strip().lower().decode("ascii", "replace")
+        if kind in PROGRAM_TYPES or kind.endswith("/dns-message"):
+            return kind
+        # A page or an answer to a script, whatever its address ends in.
+        return "page" if kind in ("text/html", "application/json") else None
+    if name == "content-disposition":
+        named = FILE_NAME.search(value)
+        return _ending(named[1].strip()) if named else ""
+    if name == "content-encoding":
+        return value.strip().lower() not in (b"", b"identity")
+    if name == "transfer-encoding":
+        return b"chunked" in value.lower()
+    if name == "user-agent":
+        low = value[:400].lower()
+        return next((title for word, title in TOOLS if word in low), None)
+    return None
+
+
+# RFC 7541, appendix B. The code is canonical, so the lengths of the symbols say it all.
+HUFFMAN = bytes.fromhex(
+    "0d171c1c1c1c1c1c1c181e1c1c1e1c1c1c1c1c1c1c1c1e1c1c1c1c1c1c1c1c1c060a0a0c0d06080b"
+    "0a0a080b080606060505050606060606060607080f060c0a0d060707070707070707070707070707"
+    "07070707070707070807080d130d0e060f0506050605060606050707060606050607060505060707"
+    "0707070f0b0e0d1c1416141416161617161717171717181718181617181717171715161716171718"
+    "16151416161717151716161815161717151516151716171714161616171616171a1a141316171619"
+    "1a1a1a1b1b1a181913151a1b1b1a1b1815151a1a1c1b1b1b14181415161515171616191918181a17"
+    "1a1b1a1a1b1b1b1b1b1c1b1b1b1b1b1a1e"
+)
+
+
+def _tree():
+    nodes: list[list] = [[None, None]]
+    code, last = 0, 5
+    for symbol in sorted(range(257), key=lambda s: (HUFFMAN[s], s)):
+        size = HUFFMAN[symbol]
+        code <<= size - last
+        last, at = size, 0
+        for bit in range(size - 1, 0, -1):
+            side = code >> bit & 1
+            if nodes[at][side] is None:
+                nodes.append([None, None])
+                nodes[at][side] = len(nodes) - 1
+            at = nodes[at][side]
+        nodes[at][code & 1] = -1 - symbol
+        code += 1
+    return nodes
+
+
+TREE = _tree()
+_steps: dict[int, tuple[int, bytes]] = {}
+
+
+def _step(state, nibble):
+    """Four more bits: (the new place in the tree, the characters they completed)."""
+    at, out = state, bytearray()
+    for bit in (8, 4, 2, 1):
+        at = TREE[at][1 if nibble & bit else 0]
+        if at is None or at == -257:
+            raise ValueError("huffman")
+        if at < 0:
+            out.append(-1 - at)
+            at = 0
+    found = _steps[state << 4 | nibble] = (at, bytes(out))
+    return found
+
+
+def huffman(data):
+    state, out = 0, bytearray()
+    for byte in data:
+        for nibble in (byte >> 4, byte & 15):
+            state, more = _steps.get(state << 4 | nibble) or _step(state, nibble)
+            out += more
+    return bytes(out)
+
+
+# RFC 7541, appendix A.
+STATIC = tuple(
+    (name, reduce(name, value.encode()))
+    for name, _, value in (
+        line.partition("=")
+        for line in [
+            ":authority",
+            ":method=GET",
+            ":method=POST",
+            ":path=/",
+            ":path=/index.html",
+            ":scheme=http",
+            ":scheme=https",
+            ":status=200",
+            ":status=204",
+            ":status=206",
+            ":status=304",
+            ":status=400",
+            ":status=404",
+            ":status=500",
+            "accept-charset",
+            "accept-encoding=gzip, deflate",
+            "accept-language",
+            "accept-ranges",
+            "accept",
+            "access-control-allow-origin",
+            "age",
+            "allow",
+            "authorization",
+            "cache-control",
+            "content-disposition",
+            "content-encoding",
+            "content-language",
+            "content-length",
+            "content-location",
+            "content-range",
+            "content-type",
+            "cookie",
+            "date",
+            "etag",
+            "expect",
+            "expires",
+            "from",
+            "host",
+            "if-match",
+            "if-modified-since",
+            "if-none-match",
+            "if-range",
+            "if-unmodified-since",
+            "last-modified",
+            "link",
+            "location",
+            "max-forwards",
+            "proxy-authenticate",
+            "proxy-authorization",
+            "range",
+            "referer",
+            "refresh",
+            "retry-after",
+            "server",
+            "set-cookie",
+            "strict-transport-security",
+            "transfer-encoding",
+            "user-agent",
+            "vary",
+            "via",
+            "www-authenticate",
+        ]
+    )
+)
+
+
+class Table:
+    """HTTP/2 header decompression (RFC 7541) for one direction of a connection.
+
+    Entries hold reduce()'s answer and the size the real value had."""
+
+    LIMIT = 65536
+
+    def __init__(self):
+        self.entries: collections.deque = collections.deque()
+        self.size, self.limit = 0, 4096
+
+    def _number(self, data, at, bits):
+        mask = (1 << bits) - 1
+        value = data[at] & mask
+        at += 1
+        if value == mask:
+            shift = 0
+            while True:
+                byte = data[at]
+                at += 1
+                value += (byte & 127) << shift
+                shift += 7
+                if byte < 128:
+                    break
+                if shift > 28:
+                    raise ValueError("number")
+        return value, at
+
+    def _text(self, data, at):
+        packed = data[at] & 128
+        size, at = self._number(data, at, 7)
+        if at + size > len(data):
+            raise ValueError("text")
+        text = bytes(data[at : at + size])
+        return (huffman(text) if packed else text), at + size
+
+    def _entry(self, number):
+        if 0 < number <= len(STATIC):
+            return STATIC[number - 1]
+        if not number:
+            raise ValueError("entry")
+        return self.entries[number - len(STATIC) - 1][:2]
+
+    def _shrink(self):
+        while self.size > self.limit:
+            self.size -= self.entries.pop()[2]
+
+    def decode(self, data):
+        """{name: what is kept}. ValueError or IndexError when it is not a block."""
+        found: dict = {}
+        at = 0
+        while at < len(data):
+            first = data[at]
+            if first & 128:
+                number, at = self._number(data, at, 7)
+                name, kept = self._entry(number)
+            elif first & 0xE0 == 0x20:
+                self.limit, at = self._number(data, at, 5)
+                if self.limit > self.LIMIT:
+                    raise ValueError("table")
+                self._shrink()
+                continue
+            else:
+                store = bool(first & 64)
+                number, at = self._number(data, at, 6 if store else 4)
+                if number:
+                    name = self._entry(number)[0]
+                else:
+                    raw, at = self._text(data, at)
+                    name = raw.decode("latin-1")
+                value, at = self._text(data, at)
+                kept = reduce(name, value)
+                if store:
+                    size = len(name) + len(value) + 32
+                    # Only names that reduce() knows are ever asked for.
+                    self.entries.appendleft((name[:60], kept, size))
+                    self.size += size
+                    self._shrink()
+            if kept is not None:
+                found.setdefault(name, kept)
+        return found
+
+
+class Half:
+    """One direction of a connection: puts segments in order and reads HTTP.
+
+    mode is what comes next: "start" a message or an unknown protocol, "head" headers,
+    "body" and "chunk" `left` bytes to skip, "size" and "tail" the lines around chunks,
+    "frame" an HTTP/2 frame, "skip" the rest of one, "rest" nothing that is read."""
+
+    __slots__ = ("ahead", "block", "buf", "conn", "ended", "held", "left", "mode", "next", "scan", "sniff", "stuck", "table", "up")  # fmt: skip
+
+    def __init__(self, conn, up):
+        self.conn, self.up = conn, up
+        self.next = None
+        self.held: dict[int, bytes] = {}
+        self.ahead = 0
+        self.mode, self.buf, self.left, self.scan = "start", bytearray(), 0, 0
+        self.sniff = self.table = self.block = None
+        self.ended = False
+        self.stuck = None  # `next` at the last sweep while something was missing
+
+    # ------------------------------------------------ segments
+
+    def segment(self, seq, data):
+        if self.next is None:
+            self.next = seq
+        ahead = (seq - self.next + 0x80000000 & 0xFFFFFFFF) - 0x80000000
+        if ahead > 0:
+            if len(data) > len(self.held.get(seq, b"")):
+                self.ahead += len(data) - len(self.held.get(seq, b""))
+                self.held[seq] = data
+            if self.ahead > AHEAD or len(self.held) > 200:
+                self._jump()
+            return
+        self._use(-ahead, data)
+        while self.held:
+            seq = min(self.held, key=lambda s: (s - self.next) + 0x80000000 & 0xFFFFFFFF)  # fmt: skip
+            ahead = (seq - self.next + 0x80000000 & 0xFFFFFFFF) - 0x80000000
+            if ahead > 0:
+                return
+            data = self.held.pop(seq)
+            self.ahead -= len(data)
+            self._use(-ahead, data)
+
+    def _use(self, known, data):
+        """Deliver a segment of which `known` bytes were seen before."""
+        if known >= len(data):
+            return
+        data = data[known:]
+        self.next = self.next + len(data) & 0xFFFFFFFF
+        self.take(data)
+
+    def _jump(self):
+        """The missing segment is not coming: go on behind it."""
+        seq = min(self.held, key=lambda s: s - self.next & 0xFFFFFFFF)
+        self.gap(seq - self.next & 0xFFFFFFFF)
+        self.next = seq
+        data = self.held.pop(seq)
+        self.ahead -= len(data)
+        self._use(0, data)
+        self.segment(self.next, b"")
+
+    def gap(self, size):
+        self.conn.watch.stats["gaps"] += 1
+        if self.mode in ("body", "chunk", "skip") and size <= self.left:
+            self._skipped(size)
+        elif self.mode in ("frame", "skip"):
+            self._lost()
+        elif self.mode != "rest":
+            self.buf.clear()
+            self.mode, self.conn.whole = "start", False
+
+    def _lost(self):
+        # Header compression depends on every header before it.
+        self.mode, self.table, self.block = "rest", None, None
+        self.conn.unread = True
+        self.buf.clear()
+
+    # ------------------------------------------------ messages
+
+    def take(self, data):
+        self.buf += data
+        try:
+            while self.buf and getattr(self, "_" + self.mode)():
+                pass
+        except (ValueError, IndexError):
+            if self.mode == "frame":
+                self._lost()
+            else:
+                self.buf.clear()
+                self.mode, self.conn.whole = "start", False
+        self.conn.count(self, len(data))
+
+    def _rest(self):
+        self.buf.clear()
+        return False
+
+    def _skipped(self, size):
+        self.left -= size
+        if not self.left:
+            self.mode = {"body": "start", "chunk": "size", "skip": "frame"}[self.mode]
+
+    def _pass(self):
+        if self.sniff is not None:
+            if len(self.buf) < min(4, self.left):
+                return False
+            self.conn.sniffed(self.sniff, bytes(self.buf[:4]))
+            self.sniff = None
+        size = min(self.left, len(self.buf))
+        del self.buf[:size]
+        self._skipped(size)
+        return True
+
+    _body = _chunk = _skip = _pass
+
+    def _start(self):
+        conn, head = self.conn, bytes(self.buf[:24])
+        if head[:2] == b"\r\n":
+            del self.buf[:2]
+            return True
+        if PREFACE.startswith(head):
+            if len(head) < 24:
+                return False
+            del self.buf[:24]
+            conn.serves(self)
+            conn.kind = "h2"
+            return self._frames()
+        if conn.kind == "h2":
+            if not conn.whole:
+                self._lost()
+                return False
+            return self._frames()
+        if (
+            len(head) >= 9
+            and head[3] == 4
+            and head[4:9] == bytes(5)
+            and not head[0]
+            and not head[1]
+            and head[2] % 6 == 0
+        ):  # a server's SETTINGS, which may overtake the client's preface
+            conn.serves(self.other())
+            conn.kind = "h2"
+            return self._frames()
+        if head.startswith((*METHODS, b"HTTP/1.")):
+            self.mode, self.scan = "head", 0
+            return True
+        if len(head) < 9 and any(m.startswith(head) for m in (*METHODS, b"HTTP/1.")):
+            return False
+        if head[0] in (0x16, 0x17) and head[1:2] == b"\x03":
+            if conn.kind is None:
+                conn.kind = "encrypted"
+                conn.watch.stats["encrypted"] += 1
+            self.mode = "rest"
+            return True
+        if conn.kind is None and (conn.whole or conn.tries > 20):
+            conn.kind = "other"
+        if conn.kind == "other":
+            self.mode = "rest"
+            return True
+        # In the middle of something: a later segment may begin a message.
+        conn.tries += 1
+        self.buf.clear()
+        return False
+
+    def other(self):
+        return self.conn.halves[not self.up]
+
+    def _frames(self):
+        self.mode, self.table = "frame", Table()
+        return True
+
+    def _head(self):
+        end = self.buf.find(b"\r\n\r\n", max(0, self.scan - 3))
+        if end < 0:
+            self.scan = len(self.buf)
+            if self.scan > HEAD:
+                raise ValueError("head")
+            return False
+        lines = bytes(self.buf[:end]).split(b"\r\n")
+        del self.buf[: end + 4]
+        first = lines[0].split(b" ", 2)
+        given: dict = {}
+        for line in lines[1:]:
+            name, _, value = line.partition(b":")
+            word = name.decode("latin-1").lower()
+            kept = reduce(word, value.strip())
+            if kept is not None:
+                given.setdefault(word, kept)
+        self.mode = "start"
+        if first[0].startswith(b"HTTP/1."):
+            self._answer(int(first[1][:3]), given)
+        else:
+            self._ask(first, given)
+        return True
+
+    def _ask(self, first, given):
+        method, target = first[0].decode("ascii"), first[1]
+        if b"://" in target[:12]:  # a request to a proxy names the whole address
+            place, slash, path = target.partition(b"://")[2].partition(b"/")
+            given["host"] = site_name(place) or given.get("host", "")
+            target = slash + path
+        elif method == "CONNECT":
+            given["host"] = site_name(target)
+        given[":path"], given[":method"] = _path(target), method
+        self.conn.kind = "http"
+        self.conn.serves(self)
+        asked = self.conn.asked(given)
+        self.conn.open.append(asked)
+        self._length(given, given.get("content-length") or 0)
+
+    def _answer(self, status, given):
+        self.conn.kind = "http"
+        self.conn.serves(self.other())
+        if 100 <= status < 200 and status != 101:
+            return
+        asked = self.conn.open.popleft() if self.conn.open else None
+        given[":status"] = status
+        self.conn.answered(asked, given)
+        if status == 101:  # a WebSocket from here on
+            self.mode = self.other().mode = "rest"
+            return
+        if asked and asked["method"] == "CONNECT" and status < 300:
+            return  # what follows in the tunnel is looked at like a new connection
+        if status in (204, 304) or (asked and asked["method"] == "HEAD"):
+            return
+        self._length(given, given.get("content-length"))
+        if self.mode == "body" and not given.get("content-encoding"):
+            self.sniff = self.conn.unsure(asked, given)
+
+    def _length(self, given, size):
+        if given.get("transfer-encoding"):
+            self.mode = "size"
+        elif size is None:
+            self.mode = "rest"  # until the connection closes
+        elif size:
+            self.mode, self.left = "body", size
+
+    def _size(self):
+        end = self.buf.find(b"\r\n")
+        if end < 0:
+            if len(self.buf) > 4096:
+                raise ValueError("chunk")
+            return False
+        size = int(bytes(self.buf[:end]).partition(b";")[0].strip() or b"x", 16)
+        del self.buf[: end + 2]
+        if size:
+            self.mode, self.left = "chunk", size + 2
+        else:
+            self.mode = "tail"
+        return True
+
+    def _tail(self):
+        end = self.buf.find(b"\r\n")
+        if end < 0:
+            return False
+        del self.buf[: end + 2]
+        if not end:
+            self.mode = "start"
+        return True
+
+    # ------------------------------------------------ HTTP/2 (RFC 9113)
+
+    def _frame(self):
+        buf, conn = self.buf, self.conn
+        if len(buf) < 9:
+            return False
+        size, kind, flags = int.from_bytes(buf[:3], "big"), buf[3], buf[4]
+        stream = int.from_bytes(buf[5:9], "big") & 0x7FFFFFFF
+        if kind in (1, 5, 9):
+            if size > HEAD:
+                raise ValueError("frame")
+            if len(buf) < 9 + size:
+                return False
+            body = bytes(buf[9 : 9 + size])
+            del buf[: 9 + size]
+            if kind == 9:
+                if self.block is None or self.block[0] != stream:
+                    raise ValueError("frame")
+                self.block[1] += body
+                if len(self.block[1]) > 4 * HEAD:
+                    raise ValueError("frame")
+            else:
+                if flags & 8:
+                    body = body[1 : len(body) - body[0]]
+                if kind == 5:
+                    body = body[4:]
+                elif flags & 32:
+                    body = body[5:]
+                self.block = [stream, bytearray(body), kind, flags & 1]
+            if flags & 4:
+                _, block, kind, last = self.block
+                self.block = None
+                given = self.table.decode(block)
+                if kind == 1:
+                    self._headers(stream, given, last)
+            return True
+        if kind == 0:
+            asked = conn.streams.get(stream)
+            if asked and self.up is False and asked.get("sniff"):
+                if len(buf) < 9 + min(size, 5):
+                    return False
+                at = 10 if flags & 8 else 9
+                if size:
+                    conn.sniffed(asked, bytes(buf[at : at + 4]))
+                    asked["sniff"] = False
+            conn.add(asked["host"] if asked else conn.host, self.up, size)
+            if flags & 1 and self.up is False:
+                conn.streams.pop(stream, None)
+        del buf[:9]
+        if size:
+            self.mode, self.left = "skip", size
+        return True
+
+    def _headers(self, stream, given, last):
+        conn = self.conn
+        if ":method" in given and self.up:
+            given.setdefault("host", given.get(":authority", ""))
+            if given.get(":authority"):
+                given["host"] = given[":authority"]
+            while len(conn.streams) >= STREAMS:
+                conn.streams.pop(next(iter(conn.streams)))
+            conn.streams[stream] = conn.asked(given)
+        elif ":status" in given and given[":status"] >= 200:
+            asked = conn.streams.get(stream)
+            conn.answered(asked, given)
+            if asked and not given.get("content-encoding"):
+                asked["sniff"] = conn.unsure(asked, given) is not None
+            if last:
+                conn.streams.pop(stream, None)
+
+
+class Connection:
+    __slots__ = ("ends", "halves", "host", "kind", "open", "port", "seen", "streams", "tries", "unread", "waiting", "watch", "whole")  # fmt: skip
+
+    def __init__(self, watch, source, target, whole):
+        """source and target: (address, port), first guess of client and server."""
+        self.watch, self.ends = watch, (source, target)
+        self.halves = {True: Half(self, True), False: Half(self, False)}
+        self.kind, self.host = None, ""
+        self.whole = whole  # seen from its first packet on
+        self.tries, self.unread = 0, False
+        self.waiting = [0, 0]
+        self.open: collections.deque = collections.deque(maxlen=100)
+        self.streams: dict[int, dict] = {}
+        self.seen = 0.0
+
+    def serves(self, half):
+        """`half` turned out to come from the client."""
+        if half.up:
+            return
+        self.ends = self.ends[::-1]
+        self.halves = {True: half, False: self.halves[True]}
+        half.up, self.halves[False].up = True, False
+        self.waiting.reverse()
+
+    def add(self, host, up, size, asked=0, errors=0):
+        kind = "other" if self.kind == "other" else "web"
+        client, server = self.ends[0][0], self.ends[1]
+        self.watch.add((client, host or server[0], server[1], kind), asked, size if up else 0, 0 if up else size, errors)  # fmt: skip
+
+    def count(self, half, size):
+        if self.kind in (None, "encrypted"):
+            self.waiting[not half.up] += size
+            return
+        if self.waiting != [0, 0]:
+            sent, got = self.waiting
+            self.waiting = [0, 0]
+            if self.kind != "h2":
+                self.add(self.host, True, sent)
+                self.add(self.host, False, got)
+        if self.kind != "h2" or half.mode == "rest":
+            self.add(self.host, half.up, size)
+
+    def asked(self, given):
+        watch, client = self.watch, self.ends[0][0]
+        host = self.host = given.get("host") or ""
+        shown = host or self.ends[1][0]
+        path = given.get(":path") or {}
+        watch.stats["requests"] += 1
+        self.add(host, True, 0, asked=1)
+        if path.get("secret"):
+            watch.find("password_url", client, shown, path["secret"])
+        if given.get("authorization") or given.get("proxy-authorization"):
+            watch.find("basic", client, shown)
+        if given.get("user-agent"):
+            watch.find("script", client, shown, given["user-agent"])
+        if path.get("dns") or given.get("content-type", "").endswith("/dns-message"):
+            watch.find("dns", client, shown)
+        with contextlib.suppress(ValueError):
+            if ipaddress.ip_address(host).is_global:
+                watch.find("address", client, shown)
+        return {
+            "host": host,
+            "method": given.get(":method", ""),
+            "ending": path.get("ending", ""),
+        }
+
+    def _program(self, asked, given):
+        if given.get(":status") not in (200, 206):
+            return ""
+        return (
+            given.get("content-disposition")
+            or PROGRAM_TYPES.get(given.get("content-type"), "")
+            or (
+                asked["ending"] if asked and given.get("content-type") != "page" else ""
+            )
+        )
+
+    def answered(self, asked, given):
+        host = asked["host"] if asked else self.host
+        if given[":status"] >= 400:
+            self.add(host, False, 0, errors=1)
+        ending = self._program(asked, given)
+        if ending and not (asked and asked["method"] == "HEAD"):
+            self.program(host, ending, again=given[":status"] == 200)
+
+    def unsure(self, asked, given):
+        """The request whose download is worth a look at its first bytes, or None."""
+        if given.get(":status") != 200 or self._program(asked, given):
+            return None
+        return asked or {"host": self.host}
+
+    def sniffed(self, asked, start):
+        ending = {b"MZ": "exe", b"\x7fE": "elf"}.get(start[:2])
+        if ending:
+            self.program(asked["host"], ending)
+
+    def program(self, host, ending, again=True):
+        client = self.ends[0][0]
+        # A download in pieces (206) is one download.
+        self.watch.find("program", client, host or self.ends[1][0], ending, again)
+
+
+class Observer:
+    """Adds up a decrypted copy of traffic, frame by frame."""
+
+    def __init__(self):
+        self.connections: dict[tuple, Connection] = {}
+        self.rows: dict[tuple, list[int]] = {}
+        self.found: dict[tuple, list[int]] = {}
+        self.stats = dict.fromkeys(("frames", "bytes", "connections", "requests", "encrypted", "gaps"), 0)  # fmt: skip
+        self.at = 0.0
+        self.swept = 0.0
+
+    def add(self, key, *counts):
+        row = self.rows.get(key)
+        if row is None:
+            if len(self.rows) >= HELD_ROWS:
+                key = ("", "", 0, key[3])
+            row = self.rows.setdefault(key, [0, 0, 0, 0])
+        asked, sent, got, errors = counts
+        row[0] += asked
+        row[1] += sent
+        row[2] += got
+        row[3] += errors
+
+    def find(self, kind, client, host, detail="", again=True):
+        entry = self.found.get(key := (kind, client, host, detail))
+        if entry is None:
+            if len(self.found) >= HELD_FOUND:
+                return
+            self.found[key] = [1, int(self.at)]
+        else:
+            entry[0] += again
+            entry[1] = int(self.at)
+
+    def frame(self, data, moment):
+        self.stats["frames"] += 1
+        self.stats["bytes"] += len(data)
+        self.at = moment
+        with contextlib.suppress(struct.error, IndexError, ValueError):
+            self._packet(data)
+        if moment - self.swept > 10 or moment < self.swept:
+            self.sweep(moment)
+
+    def _packet(self, data):
+        at = 14
+        kind = data[12] << 8 | data[13]
+        while kind in (0x8100, 0x88A8):
+            kind = data[at + 2] << 8 | data[at + 3]
+            at += 4
+        if kind == 0x0800:
+            if data[at + 9] != 6 or (data[at + 6] << 8 | data[at + 7]) & 0x3FFF:
+                return  # not TCP, or a fragment: TCP does not send those
+            ends = data[at + 12 : at + 16], data[at + 16 : at + 20]
+            # 0: a segment the network card put together from many.
+            end = at + (data[at + 2] << 8 | data[at + 3]) if data[at + 2 : at + 4] != b"\0\0" else len(data)  # fmt: skip
+            at += (data[at] & 15) * 4
+        elif kind == 0x86DD:
+            following, size = data[at + 6], data[at + 4] << 8 | data[at + 5]
+            ends = data[at + 8 : at + 24], data[at + 24 : at + 40]
+            at += 40
+            end = at + size if size else len(data)
+            while following in (0, 43, 60):
+                following, at = data[at], at + (data[at + 1] + 1) * 8
+            if following != 6:
+                return
+        else:
+            return
+        source, target, seq, _, offset, flags = struct.unpack_from("!HHIIBB", data, at)
+        body = data[at + (offset >> 4) * 4 : end]
+        self._segment((ends[0], source), (ends[1], target), seq, flags, body)
+
+    def _segment(self, source, target, seq, flags, body):
+        key = (source, target) if source < target else (target, source)
+        conn = self.connections.pop(key, None)
+        opening = flags & 0x12
+        if opening == 0x02 and conn is not None:
+            half = conn.halves[self._up(conn, source)]
+            if half.next is not None and half.next != seq + 1 & 0xFFFFFFFF:
+                self._close(conn)
+                conn = None  # the ports are in use again
+        if conn is None:
+            if not body and not flags & 0x02:
+                return
+            # Without a handshake the lower port is the server's, for now.
+            back = opening == 0x12 or (not flags & 0x02 and source[1] < target[1])
+            ends = (target, source) if back else (source, target)
+            one, other = ((self._address(a), p) for a, p in ends)
+            conn = Connection(self, one, other, bool(flags & 0x02))
+            self.stats["connections"] += 1
+            while len(self.connections) >= CONNECTIONS:
+                self._close(self.connections.pop(next(iter(self.connections))))
+        conn.seen = self.at
+        half = conn.halves[self._up(conn, source)]
+        if flags & 0x02:
+            if half.next is None:
+                half.next = seq + 1 & 0xFFFFFFFF
+        elif body:
+            half.segment(seq, body)
+        if flags & 0x01:
+            half.ended = True
+        if flags & 0x04 or all(h.ended and not h.held for h in conn.halves.values()):
+            self._close(conn)
+            return
+        self.connections[key] = conn  # the newest last
+
+    @staticmethod
+    def _address(raw):
+        return str(ipaddress.ip_address(raw))
+
+    def _up(self, conn, source):
+        return conn.ends[0] == (self._address(source[0]), source[1])
+
+    def _close(self, conn):
+        for half in list(conn.halves.values()):
+            while half.held:
+                half._jump()
+        if conn.kind is None and any(conn.waiting):
+            conn.kind = "other"
+        if conn.kind == "other" and any(conn.waiting):
+            conn.add("", True, conn.waiting[0])
+            conn.add("", False, conn.waiting[1])
+
+    def sweep(self, moment):
+        self.swept = moment
+        for key, conn in list(self.connections.items()):
+            limit = IDLE_LONG if conn.kind == "h2" else IDLE
+            if not 0 <= moment - conn.seen <= limit:
+                self._close(self.connections.pop(key))
+                continue
+            for half in list(conn.halves.values()):
+                # Nothing repeats a packet that the copy itself lost.
+                if half.held and half.stuck == half.next:
+                    half._jump()
+                half.stuck = half.next if half.held else None
+
+    def harvest(self, moment):
+        """What was added up since the last time, or None."""
+        if not self.rows and not self.found:
+            return None
+        rows, found, self.rows, self.found = self.rows, self.found, {}, {}
+        # The busiest by requests and by traffic; the rest is summed.
+        order = sorted(rows, key=lambda k: (-(rows[k][1] + rows[k][2]), k))
+        keep = set(order[: ROWS // 2])
+        keep.update(sorted(rows, key=lambda k: (-rows[k][0], k))[: ROWS // 2])
+        out, rest = [], {}  # type: list, dict
+        for key in order:
+            if key in keep and key[0]:
+                out.append([*key, *rows[key]])
+            else:
+                held = rest.setdefault(key[3], [0, 0, 0, 0])
+                for i, n in enumerate(rows[key]):
+                    held[i] += n
+        out += [["", "", 0, kind, *counts] for kind, counts in rest.items()]
+        listed = sorted(found, key=lambda k: (FINDINGS.index(k[0]), -found[k][0], k))
+        return {
+            "id": os.urandom(8).hex(),
+            "at": int(moment),
+            "rows": out,
+            "found": [[*key, *found[key]] for key in listed[:FOUND]],
+        }
+
+
+def observe(interface, emit, stop):
+    """Read the copy on one card until told to stop. emit() takes each report."""
+    watch, dropped = Observer(), 0
+    with _listen(interface) as s:
+        s.settimeout(1)
+        told = sent = time.monotonic()
+        emit({"status": {**watch.stats, "dropped": 0}})
+        while not stop.is_set():
+            try:
+                frame, _, _, place = s.recvmsg(WHOLE + 1)
+                # 4: sent by this host itself (PACKET_OUTGOING).
+                if place[2] != 4:
+                    watch.frame(frame, time.time())
+            except TimeoutError:
+                watch.sweep(time.time())
+            except OSError:
+                raise Problem("interface") from None
+            tick = time.monotonic()
+            if tick - told < STATUS:
+                continue
+            told = tick
+            with contextlib.suppress(OSError):
+                dropped += struct.unpack("II", s.getsockopt(SOL_PACKET, STATISTICS, 8))[1]  # fmt: skip
+            emit({"status": {**watch.stats, "dropped": dropped}})
+            if tick - sent >= WINDOW:
+                sent = tick
+                if batch := watch.harvest(time.time()):
+                    emit({"batch": batch})
+
+
+def _framed(write):
+    """An emit() that writes each report with its length in front."""
+
+    def emit(report):
+        body = json.dumps(report).encode()
+        write(struct.pack("!I", len(body)) + body)
+
+    return emit
+
+
+def child(interface):
+    """`python packet_probe.py observe CARD`: reports on standard output. A process of
+    its own, so a busy mirror never holds up the connector's other work."""
+    emit = _framed(lambda data: (sys.stdout.buffer.write(data), sys.stdout.flush()))
+    try:
+        observe(interface, emit, threading.Event())
+    except Problem as problem:
+        emit({"code": problem.code})
+    except (BrokenPipeError, KeyboardInterrupt):
+        sys.stdout = None  # type: ignore[assignment]
+
+
+class Mirror:
+    """The connector's side: keeps a reader running and hands its reports to the hub."""
+
+    QUEUE = 180
+    EVERY = 15
+    RETRY = 30
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.wanted = None
+        self.queue: collections.deque = collections.deque(maxlen=self.QUEUE)
+        self.state: dict = {}
+        self.told = 0.0
+        self.stop = threading.Event()
+
+    @staticmethod
+    def settings(value):
+        """The card the hub names, or None for off. ValueError for anything else."""
+        if value is None:
+            return None
+        name = value.get("interface") if isinstance(value, dict) else None
+        if not isinstance(name, str) or not IFACE.fullmatch(name):
+            raise ValueError("decrypted")
+        return name
+
+    def configure(self, interface):
+        with self.lock:
+            if interface == self.wanted:
+                return
+            self.stop.set()
+            self.wanted, self.told = interface, 0.0
+            self.state = {"code": "starting"}
+            if interface is None:
+                self.queue.clear()
+                return
+            self.stop = threading.Event()
+            threading.Thread(target=self._run, args=(interface, self.stop), daemon=True).start()  # fmt: skip
+
+    def _run(self, interface, stop):
+        while not stop.is_set():
+            try:
+                self._session(interface, stop)
+                code = "failed"
+            except Problem as problem:
+                code = problem.code
+            except Exception:  # noqa: BLE001 - said as "failed", tried again
+                code = "failed"
+            with self.lock:
+                if stop.is_set():
+                    return
+                if self.state.get("code") != code:
+                    self.told = 0.0
+                self.state = {"code": code}
+            stop.wait(self.RETRY)
+
+    def _session(self, interface, stop):
+        if not sys.platform.startswith("linux"):
+            raise Problem("windows" if sys.platform == "win32" else "system")
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(STATUS * 6)
+                s.connect(os.getenv("CONNECTOR_CAPTURE_SOCKET", SOCKET))
+                ask = {"op": "observe", "interface": interface}
+                s.sendall(json.dumps(ask).encode() + b"\n")
+                head, _ = struct.unpack("!II", _receive(s, 8))
+                answer = json.loads(_receive(s, min(head, 65536)))
+                if "code" in answer:
+                    # A helper from before this feature does not know the request.
+                    raise Problem("old" if answer["code"] == "failed" else answer["code"])  # fmt: skip
+                self._follow(lambda n: _receive(s, n), stop)
+                return
+        except (FileNotFoundError, ConnectionRefusedError, PermissionError):
+            pass
+        except (OSError, ValueError):
+            raise Problem("failed") from None
+        self._child(interface, stop)
+
+    def _child(self, interface, stop):
+        import subprocess
+
+        command = [sys.executable, "-I", os.path.abspath(__file__), "observe", interface]  # fmt: skip
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as p:  # fmt: skip
+
+            def read(count):
+                data = p.stdout.read(count)
+                if len(data) < count:
+                    raise Problem("failed")
+                return data
+
+            try:
+                self._follow(read, stop)
+            finally:
+                p.kill()
+
+    def _follow(self, read, stop):
+        while not stop.is_set():
+            (size,) = struct.unpack("!I", read(4))
+            if size > TOTAL:
+                raise Problem("failed")
+            report = json.loads(read(size))
+            if "code" in report:
+                raise Problem(str(report["code"]))
+            with self.lock:
+                if stop.is_set():
+                    return
+                if "batch" in report:
+                    self.queue.append(report["batch"])
+                if "status" in report:
+                    if self.state.get("code") != "reading":
+                        self.told = 0.0
+                    self.state = {"code": "reading", **report["status"]}
+
+    def message(self):
+        """What the next exchange carries, or None. A batch stays until delivered()."""
+        with self.lock:
+            if self.wanted is None:
+                return None
+            out: dict = {}
+            if self.queue:
+                out = {"batch": self.queue[0], "clock": int(time.time())}
+            if not self.told or time.monotonic() - self.told >= self.EVERY:
+                out["status"] = {**self.state, "interface": self.wanted}
+            return out or None
+
+    def delivered(self, sent):
+        with self.lock:
+            if "batch" in sent and self.queue and self.queue[0] is sent["batch"]:
+                self.queue.popleft()
+            if "status" in sent:
+                self.told = time.monotonic()
+
+
 # ------------------------------------------------------------------ capture helper
 
 
@@ -448,8 +1604,9 @@ def _ask(request, timeout, path=None):
         return json.loads(_receive(s, head)), _receive(s, size)
 
 
-def _answer(s, busy, path=None):
-    """Serve one request in the helper. It takes nothing but settings() fields."""
+def _answer(s, busy, reading):
+    """Serve one request in the helper. It takes nothing but settings() fields and
+    the name of a card."""
     pid_uid_gid = s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
     if struct.unpack("3i", pid_uid_gid)[1] not in CLIENTS:
         return
@@ -474,6 +1631,9 @@ def _answer(s, busy, path=None):
             finally:
                 busy.release()
             body = pcap(packets, job["length"])
+        elif request.get("op") == "observe":
+            _observed(s, request.get("interface"), reading)
+            return
         else:
             raise Problem("failed")
     except Problem as problem:
@@ -485,11 +1645,28 @@ def _answer(s, busy, path=None):
     s.sendall(struct.pack("!II", len(head), len(body)) + head + body)
 
 
+def _observed(s, interface, reading):
+    """Read a decrypted copy for as long as the connector stays on the line."""
+    if not reading.acquire(blocking=False):
+        raise Problem("running")
+    try:
+        _listen(interface).close()  # a wrong card is an answer, not a broken line
+        head = json.dumps({}).encode()
+        s.settimeout(30)
+        s.sendall(struct.pack("!II", len(head), 0) + head)
+        try:
+            observe(interface, _framed(s.sendall), threading.Event())
+        except Problem as problem:
+            _framed(s.sendall)({"code": problem.code})
+    finally:
+        reading.release()
+
+
 def helper(path=SOCKET, ready=None):
     """Serve captures to the connector on this host until stopped."""
     with contextlib.suppress(FileNotFoundError):
         os.unlink(path)
-    busy = threading.Lock()
+    busy, reading = threading.Lock(), threading.Lock()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
         server.bind(path)
         # Any user may connect; _answer reads who it is from the kernel.
@@ -500,7 +1677,7 @@ def helper(path=SOCKET, ready=None):
 
         def one(s):
             with s, contextlib.suppress(OSError):
-                _answer(s, busy)
+                _answer(s, busy, reading)
 
         while True:
             s, _ = server.accept()
@@ -797,6 +1974,9 @@ def unpack(text):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] != ["helper"]:
-        sys.exit("Usage: python packet_probe.py helper")
-    helper()
+    if sys.argv[1:] == ["helper"]:
+        helper()
+    elif sys.argv[1:2] == ["observe"] and len(sys.argv) == 3:
+        child(sys.argv[2])
+    else:
+        sys.exit("Usage: python packet_probe.py helper | observe CARD")

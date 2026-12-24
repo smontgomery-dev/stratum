@@ -94,6 +94,7 @@
 !install-site.ps1
 !workflows.js
 !flows.js
+!decrypted.js
 !mobile.html
 !mobile.js
 !mobile.css
