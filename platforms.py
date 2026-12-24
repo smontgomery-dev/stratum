@@ -60,7 +60,7 @@ CAPABILITIES = {
     SAVE_CONFIG: "Save running config to startup",
     PORT_CONFIG: "Port configuration from the console",
     VRFS: "VRFs: list and add",
-    SWITCH_CONFIG: "VLANs, IP interfaces, routes and port-channels from the console",
+    SWITCH_CONFIG: "VLANs, IP interfaces and routes from the console",
 }
 
 
@@ -193,7 +193,7 @@ REGISTRY: dict[str, Platform] = {
             "sonic",
             None,
             443,
-            _caps(*_SWITCH, ROUTING, DISCOVERY),
+            _caps(*_SWITCH, ROUTING, DISCOVERY, SWITCH_CONFIG),
             ("ipv4", "ipv6"),
             ("port",),
             "config acl and acl-loader by hand",
@@ -226,7 +226,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             22,
-            _caps(POLL, DISCOVERY, BACKUP, CHECK, SAVE_CONFIG, PORT_CONFIG),
+            _caps(
+                POLL, DISCOVERY, BACKUP, CHECK, SAVE_CONFIG, PORT_CONFIG, SWITCH_CONFIG
+            ),
             label="Cisco Business 250 / 350",
             api="SSH",
         ),
@@ -239,7 +241,7 @@ REGISTRY: dict[str, Platform] = {
             "junos",
             None,
             3443,
-            _caps(*_SWITCH, DISCOVERY),
+            _caps(*_SWITCH, DISCOVERY, SWITCH_CONFIG),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "set commands by hand",
@@ -255,7 +257,7 @@ REGISTRY: dict[str, Platform] = {
             "os10",
             None,
             443,
-            _caps(*_SWITCH, DISCOVERY),
+            _caps(*_SWITCH, DISCOVERY, SWITCH_CONFIG),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",
@@ -287,7 +289,7 @@ REGISTRY: dict[str, Platform] = {
             "aoss",
             None,
             443,
-            _caps(*_SWITCH, DISCOVERY, SAVE_CONFIG),
+            _caps(*_SWITCH, DISCOVERY, SAVE_CONFIG, SWITCH_CONFIG),
             ("ipv4", "ipv6"),
             ("port", "vlan"),
             "CLI by hand",

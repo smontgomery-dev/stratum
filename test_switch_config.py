@@ -18,7 +18,8 @@ from test_approvals import answer, requests, team  # noqa: F401
 from test_port_config import ACCOUNT, ADDRESS, fast  # noqa: F401
 from test_workflows import enroll
 
-ALL = tuple(drivers.SWITCH_TOPICS)
+# The others are in test_switch_vendors.py.
+ALL = tuple(p for p in drivers.SWITCH_TOPICS if p not in drivers.SWITCH_GAPS)
 KEY = asyncssh.generate_private_key("ssh-ed25519")
 HOST_KEY = drivers.ssh_key_line(KEY.export_public_key("openssh").decode())
 PORTS = {
@@ -1200,7 +1201,7 @@ def test_a_second_administrator(team, shell):  # noqa: F811
 def test_other_organizations_viewers_and_devices(client):
     login(client)
     uid = enroll(client, "nxos")
-    other = enroll(client, "junos", "old", "192.0.2.21")
+    other = enroll(client, "snmp", "old", "192.0.2.21")
     view = client.get(f"/devices/{other}/switch-config").json()
     assert not view["supported"] and view["topics"] == []
     assert client.post(f"/devices/{other}/switch-config/read").status_code == 409

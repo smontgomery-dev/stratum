@@ -524,7 +524,7 @@ def _push(c, row):
 
         why = quarantine.refused(c, user, device, payload)
     else:
-        why = port_config._blocked(c, user, device)
+        why = port_config._blocked(c, user, device, row["kind"] == "switch")
     if why:
         return fail(why)
     if not _move(c, row, "approved", "sent", finished=t):

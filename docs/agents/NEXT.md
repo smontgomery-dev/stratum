@@ -62,7 +62,7 @@ Hardening pass — `claude/hardening-pass` (no migration): encrypted off-box cop
 
 Replace a failed switch — `claude/replace-switch` (migration **126**): **Replace** puts VLANs and ports back from the last backup and checks the links, `replacement.py`, see [replace-switch.md](../replace-switch.md). Open: the first replacement of a real switch, in the lab, per platform.
 
-Configure a switch — `claude/switch-gui-config` (no migration): **Configure** on one switch, `switch_config.py`, `switchsetup.js`, `drivers.switch_job`, see [switch-config.md](../switch-config.md). Waits for sam's merge. Open: Junos, OS10, SONiC, AOS-S, Cisco Business, FortiSwitch, UniFi and Meraki; spanning tree and access lists on AOS-CX; one change of each kind on a spare real switch per platform.
+Configure a switch — `claude/switch-gui-config` (no migration): **Configure** on one switch, `switch_config.py`, `switchsetup.js`, `drivers.switch_job`, see [switch-config.md](../switch-config.md). Waits for sam's merge. `claude/switch-gui-vendors` on top adds Junos, OS10, SONiC, ArubaOS-Switch and Cisco Business. Open: port-channels, spanning tree and access lists on those five; FortiSwitch, UniFi and Meraki; spanning tree and access lists on AOS-CX; one change of each kind on a spare real switch per platform.
 
 VRFs — `claude/vrf-management` (no migration): `vrfs.py`, `drivers.vrf_job`, see [vrfs.md](../vrfs.md). Open PR into main, waits for sam. Open: one VRF on a spare real switch of each platform; moving routed interfaces into a VRF with their addresses kept; removing a VRF.
 

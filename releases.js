@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.50",
+    "date": "2026-12-23",
+    "id": "0fe1b4cc850c",
+    "features": [
+      "Configure also works on Juniper Junos, Dell OS10, SONiC, ArubaOS-Switch and Cisco Business 250 and 350 switches, for VLANs, IP interfaces and static routes.",
+      "A Juniper switch takes a change back by itself when it cuts Stratum off. For switches that cannot, the review says so first."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.49",
     "date": "2026-12-23",
     "id": "a50c6d825ed5",

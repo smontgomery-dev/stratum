@@ -193,7 +193,7 @@ SWITCH_MESSAGES = {
     "reverted": "The switch did not take the whole change, so Stratum put the previous settings back.",
     "partial": "The change was only partly applied and the previous settings could not be fully restored. Check the switch.",
     "unconfirmed": "The change was sent but Stratum could not read the switch afterwards. Read it again to see what it has.",
-    "unreachable": "The switch could not be reached on the connection this needs. Nothing was sent. Cisco IOS, IOS XE and AOS-CX need SSH open from Stratum, or from the site connector.",
+    "unreachable": "The switch could not be reached on the connection this needs. Nothing was sent. Cisco IOS, IOS XE, Cisco Business, AOS-CX, Junos, OS10 and SONiC need SSH open from Stratum, or from the site connector.",
     "unreadable": "Stratum could not read this switch's configuration.",
     "unsupported": "Stratum could not do this here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
     "lost": "The poller did not report back. Read the switch again to see what it has.",
@@ -413,9 +413,11 @@ def _port(row, port, known=False):
     raise HTTPException(404, "Port not found on this switch")
 
 
-def _blocked(c, user, row):
+def _blocked(c, user, row, switch=False):
+    """Why nothing can be sent now. switch: about the whole switch, which more
+    platforms take than ports."""
     ok, why = support(row["platform"])
-    if not ok:
+    if not ok and not switch:
         return why
     if user["role"] != "admin":
         return "Administrator access is required to change a port."
@@ -640,7 +642,14 @@ def claim(c, uid, platform, *, ride=True):
             stop = "off"
         elif run(c, "SELECT 1 FROM reserved_devices WHERE device=:i", i=uid).first():
             stop = "busy"
-    if stop or platform not in (drivers.BLOCKERS if block else FEATURES):
+    known = (
+        drivers.BLOCKERS
+        if block
+        else drivers.SWITCH_TOPICS
+        if row["port"] == SWITCH
+        else FEATURES
+    )
+    if stop or platform not in known:
         run(
             c,
             "UPDATE port_jobs SET state='failed',code=:code,finished=:t WHERE id=:id",
@@ -671,7 +680,7 @@ def claim(c, uid, platform, *, ride=True):
     if row["port"] == SWITCH:
         import routing
 
-        # IOS, IOS XE and AOS-CX take these lines over SSH.
+        # These lines go over SSH on most platforms.
         job["host_key"] = routing.host_key(c, uid)
     return {
         "id": row["id"],

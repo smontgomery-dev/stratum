@@ -15110,6 +15110,11 @@ SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
     "nxos": (*_LAYER3, "lags", "stp", "acls"),
     "eos": (*_LAYER3, "lags", "stp", "acls", "routing"),
     "aoscx": (*_LAYER3, "lags"),
+    "junos": _LAYER3,
+    "os10": _LAYER3,
+    "cbs": (*_LAYER3, "routing"),
+    "aoss": (*_LAYER3, "routing"),
+    "sonic": _LAYER3,
 }
 SWITCH_SHOWS = {
     "ios": ("show running-config", "show vlan brief", "show ip access-lists"),
@@ -15181,6 +15186,8 @@ def _net(address, mask):
 
 def switch_kind(platform, name):
     """vlan, loopback, lag, management or port. None for anything else."""
+    if platform in SWITCH_GAPS:
+        return _other_kind(platform, name)
     for kind, pattern in _IFACE_KINDS:
         if re.fullmatch(pattern, name.lower()):
             return kind
@@ -15189,6 +15196,8 @@ def switch_kind(platform, name):
 
 def switch_name(platform, kind, number):
     """The name of an interface as this platform writes it in its configuration."""
+    if platform in SWITCH_GAPS:
+        return _OTHER_NAMES[platform][kind].format(number)
     if platform == "aoscx":
         return f"{kind} {number}"
     word = {
@@ -15439,6 +15448,8 @@ def _natural(text):
 def switch_state(platform, replies):
     """The items of a switch, and the lines of its interfaces for an undo."""
     platform = _syntax(platform)
+    if platform in SWITCH_GAPS:
+        return _other_state(platform, replies[0]), {}
     parts = _sections(replies[0])
     if not any(
         re.match(r"(?:hostname|version|interface|!?Current configuration)\b", head)
@@ -15947,6 +15958,8 @@ _SWITCH_LINES = {
 
 def switch_lines(platform, topic, before, after):
     """The configuration lines that turn `before` into `after`. {} is no item."""
+    if platform in SWITCH_GAPS:
+        return _other_lines(platform, topic, before, after)
     return _SWITCH_LINES[topic](_syntax(platform), before, after)
 
 
@@ -15954,6 +15967,8 @@ def switch_undo(platform, topic, before, after, raw):
     """The lines that put `before` back, from the interface sections read before the
     change where the items do not say everything. None when Stratum has none."""
     platform = _syntax(platform)
+    if platform in SWITCH_GAPS:
+        return _other_lines(platform, topic, after, before) or None
     lines: list[str] = []
 
     def section(name, *reset):
@@ -16206,6 +16221,13 @@ def switch_valid(platform, topic, before, after):
         if before and not after:
             if topic in ("stp", "routing"):
                 return False
+            if platform in SWITCH_GAPS and topic == "interfaces":
+                # Its addresses and relays are part of the lines that take them away.
+                return _other_ok(platform, topic, before) and _item_ok(
+                    platform, topic, {**before, **plain}
+                )
+            if platform == "junos" and topic == "vlans":
+                return _other_ok(platform, topic, before)
             if topic == "interfaces" and before["kind"] != "port":
                 # Removed by its name. What it holds is not sent.
                 return before["kind"] in ("vlan", "loopback") and (
@@ -16223,6 +16245,10 @@ def switch_valid(platform, topic, before, after):
         kept = plain if before and all(before[k] == after[k] for k in plain) else {}
         if not _item_ok(platform, topic, {**after, **kept}):
             return False
+        if platform in SWITCH_GAPS and not _other_ok(
+            platform, topic, {**after, **kept}
+        ):
+            return False
         if not before:
             return topic not in ("stp", "routing")
         same = {
@@ -16239,6 +16265,774 @@ def switch_valid(platform, topic, before, after):
         return topic == "routing" or _item_ok(platform, topic, {**before, **plain})
     except (KeyError, TypeError, ValueError, AttributeError):
         return False
+
+
+# ---- Junos, OS10, Cisco Business, ArubaOS-Switch and SONiC
+# These have VLANs, IP interfaces and static routes here. Only Junos can undo a change by
+# itself; on the others the review says so before anything is sent.
+#
+# Vendor references (checked 2026-12-24):
+# - Junos: CLI user guide, "Commit the Configuration" (commit confirmed <minutes>, then
+#   commit) and "Overview of the Configure Command" (configure private); routing options
+#   static route next-hop and preference (default 5); vlans l3-interface irb.<unit> (ELS).
+# - OS10: templates of the dellemc.os10 Ansible roles os10_vlan, os10_interface and
+#   os10_vrf. A VLAN is "interface vlan<id>", named by its description.
+# - Cisco Business: 350 series CLI guide, VLAN, IP Addressing and IP Routing
+#   Protocol-Independent Commands (ip route <prefix> /<length> <hop> metric <1-255>,
+#   default 4). DHCP relay servers are one list for the whole switch there.
+# - ArubaOS-Switch: "vlan <id>" with name, ip address and ip helper-address. The AnyCLI
+#   resource /cli keeps the context between calls (REST API guide 16.09, AnyCLI RestAPIs).
+# - SONiC: sonic-utilities doc/Command-Reference.md (config vlan, interface ip, interface
+#   vrf, loopback, route) and config/main.py for the STATIC_ROUTE entries.
+
+SWITCH_GAPS: dict[str, dict[str, tuple[str, ...]]] = {
+    # The fields a platform does not take, by topic.
+    "junos": {"interfaces": ("relays",), "routes": ("name",)},
+    "os10": {"interfaces": ("description",), "routes": ("name",)},
+    "cbs": {
+        "interfaces": ("description", "relays", "vrf", "enabled"),
+        "routes": ("name", "vrf"),
+    },
+    "aoss": {
+        "interfaces": ("description", "vrf", "enabled"),
+        "routes": ("name", "vrf"),
+    },
+    "sonic": {
+        "vlans": ("name",),
+        "interfaces": ("description", "relays", "enabled"),
+        "routes": ("name", "distance"),
+    },
+}
+SWITCH_KINDS = {
+    "junos": ("vlan", "loopback"),
+    "os10": ("vlan", "loopback"),
+    "cbs": ("vlan",),
+    "aoss": ("vlan",),
+    "sonic": ("vlan", "loopback"),
+}
+# What a route without a distance gets. The others use 1.
+ROUTE_DEFAULT = {"junos": 5, "cbs": 4}
+# The switch keeps a change through a restart only after this. config_save.py has the rest.
+SWITCH_SAVES = {"os10": "write memory", "sonic": "sudo config save -y"}
+SWITCH_UNDOES = ("iosxe", "ios", "nxos", "eos", "aoscx", "junos")
+JUNOS_CONFIRM = 3  # Minutes, as UNDO_SECONDS.
+_OTHER_NAMES = {
+    "junos": {"vlan": "irb.{}", "loopback": "lo0.{}"},
+    "os10": {"vlan": "vlan{}", "loopback": "loopback{}"},
+    "cbs": {"vlan": "vlan {}"},
+    "aoss": {"vlan": "vlan {}"},
+    "sonic": {"vlan": "Vlan{}", "loopback": "Loopback{}"},
+}
+_OTHER_MANAGEMENT = {
+    "junos": r"(?:fxp0|me0|vme|em\d+)\.\d+",
+    "os10": r"mgmt\d+(?:/\d+)*",
+    "sonic": r"eth0",
+}
+
+
+def _other_kind(platform, name):
+    for kind, form in _OTHER_NAMES[platform].items():
+        if re.fullmatch(re.escape(form).replace(r"\{\}", r"\d+"), name):
+            return kind
+    if re.fullmatch(_OTHER_MANAGEMENT.get(platform, r"(?!)"), name):
+        return "management"
+    return "port"
+
+
+def _plain_row(platform, name, **values):
+    return {
+        "name": name,
+        "kind": _other_kind(platform, name),
+        "enabled": True,
+        "description": "",
+        "vrf": "",
+        "address": "",
+        "secondary": [],
+        "relays": [],
+        "acl_in": "",
+        "acl_out": "",
+        "other": [],
+        **values,
+    }
+
+
+def _plain_state(vlans, interfaces, routes, vrfs, routing=None, gateway=False):
+    return {
+        "vlans": sorted(vlans, key=lambda v: v["id"]),
+        "interfaces": sorted(interfaces, key=lambda r: _natural(r["name"])),
+        "routes": sorted(
+            routes, key=lambda r: (r["vrf"], ipaddress.ip_network(r["prefix"]))
+        ),
+        "lags": [],
+        "ports": [],
+        "stp": None,
+        "acls": [],
+        "vrfs": sorted(set(vrfs)),
+        "routing": routing,
+        "gateway": gateway,
+    }
+
+
+def _add_address(row, text):
+    text = str(ipaddress.IPv4Interface(text))
+    if row["address"]:
+        row["secondary"].append(text)
+    else:
+        row["address"] = text
+
+
+def _route_row(platform, vrf, prefix, hop, distance=None, locked=False):
+    try:
+        hop = _ip(hop)
+    except ValueError:
+        locked = True
+    if distance == ROUTE_DEFAULT.get(platform, 1):
+        distance = None
+    return {
+        "vrf": vrf,
+        "prefix": str(ipaddress.IPv4Network(prefix)),
+        "next_hop": hop,
+        "name": "",
+        "distance": distance,
+        "locked": locked,
+    }
+
+
+def _state_junos(text):
+    """From "show configuration | display set"."""
+    vlans: dict[str, dict] = {}
+    rows: dict[str, dict] = {}
+    routes: dict[tuple[str, str], dict] = {}
+    vrfs: list[str] = []
+    off: set[str] = set()
+    seen = False
+    for raw in text.replace("\r", "").splitlines():
+        line = raw.strip()
+        if not line.startswith(("set ", "deactivate ")):
+            continue
+        verb, *w = (
+            found[1] if found[1] is not None else found[2]
+            for found in re.finditer(r'"((?:[^"\\]|\\.)*)"|([^\s"]+)', line)
+        )
+        seen = True
+        vrf = ""
+        if w[:1] == ["routing-instances"] and len(w) > 2:
+            vrf, w = w[1], w[2:]
+            vrfs.append(vrf)
+            if w[:1] == ["interface"] and len(w) == 2:
+                rows.setdefault(w[1], _plain_row("junos", w[1]))["vrf"] = vrf
+                continue
+        if w[:1] == ["vlans"] and len(w) >= 4 and verb == "set":
+            if w[2] == "vlan-id" and w[3].isdecimal():
+                vlans.setdefault(w[1], {})["id"] = int(w[3])
+            elif w[2] == "l3-interface":
+                vlans.setdefault(w[1], {})["l3"] = w[3]
+        elif w[:1] == ["interfaces"] and len(w) >= 4 and w[2] == "unit":
+            name, rest = f"{w[1]}.{w[3]}", w[4:]
+            row = rows.setdefault(name, _plain_row("junos", name))
+            if verb == "deactivate":
+                off.add(name)
+            elif rest[:1] == ["description"] and len(rest) == 2:
+                row["description"] = rest[1][:240]
+            elif rest == ["disable"]:
+                row["enabled"] = False
+            elif rest[:3] == ["family", "inet", "address"] and len(rest) >= 4:
+                if rest[3] not in (row["address"], *row["secondary"]):
+                    _add_address(row, rest[3])
+                if len(rest) > 4:
+                    row["other"].append(rest[4][:40])
+            elif rest and rest != ["family", "inet"]:
+                row["other"].append(" ".join(rest[:2])[:40])
+        elif w[:3] == ["routing-options", "static", "route"] and len(w) >= 4:
+            if ":" in w[3]:
+                continue
+            route = routes.setdefault((vrf, w[3]), {"hops": [], "locked": False})
+            if verb == "set" and w[4:5] == ["next-hop"] and len(w) == 6:
+                route["hops"].append(w[5])
+            elif verb == "set" and w[4:5] == ["preference"] and len(w) == 6:
+                route["distance"] = int(w[5])
+            elif len(w) > 4 or verb != "set":
+                route["locked"] = True
+    if not seen:
+        raise PortProblem("unreadable")
+    for name, vlan in vlans.items():
+        if row := rows.get(vlan.get("l3", "")):
+            row["other"].append(f"VLAN {name}"[:40])
+    for name in off:
+        rows[name]["other"].append("inactive")
+    for row in rows.values():
+        row["other"] = sorted(set(row["other"]))[:20]
+    found = []
+    for (vrf, prefix), route in routes.items():
+        for hop in route["hops"] or ["discard"]:
+            found.append(
+                _route_row(
+                    "junos",
+                    vrf,
+                    prefix,
+                    hop,
+                    route.get("distance"),
+                    route["locked"] or len(route["hops"]) != 1,
+                )
+            )
+    return _plain_state(
+        [{"id": v["id"], "name": name} for name, v in vlans.items() if "id" in v],
+        [
+            r
+            for r in rows.values()
+            if r["address"] or r["vrf"] or r["kind"] in ("vlan", "loopback")
+        ],
+        found,
+        vrfs,
+    )
+
+
+def _state_cli(platform, text):
+    """From the running configuration of OS10, Cisco Business or ArubaOS-Switch."""
+    parts = _sections(text)
+    if not any(
+        re.match(r"(?:hostname|version|interface|vlan|config-file-header)\b", head)
+        for head, _ in parts
+    ):
+        raise PortProblem("unreadable")
+    vlans: dict[int, str] = {}
+    rows: list[dict] = []
+    routes, vrfs = [], []
+    routing = {"cbs": True, "aoss": False}.get(platform)
+    gateway = False
+    if platform == "cbs":
+        vlans[1] = ""
+    for head, lines in parts:
+        if found := re.fullmatch(r"(?:interface )?vlan ?(\d+)", head):
+            name = _OTHER_NAMES[platform]["vlan"].format(found[1])
+            if platform != "cbs" or head.startswith("interface"):
+                vlans.setdefault(int(found[1]), "")
+        elif platform == "cbs" and (found := re.fullmatch(r"vlan ([\d,-]+)", head)):
+            for number in vlan_members(found[1]):
+                vlans.setdefault(number, "")
+            continue
+        elif found := re.fullmatch(r"interface (\S.*)", head):
+            name = found[1]
+        else:
+            if found := re.fullmatch(r"ip vrf (\S+)", head):
+                vrfs.append(found[1])
+            elif head in ("ip routing", "no ip routing"):
+                routing = None if platform == "os10" else head == "ip routing"
+            elif head.startswith("ip default-gateway "):
+                gateway = True
+            elif head.startswith("ip route "):
+                with contextlib.suppress(ValueError, IndexError):
+                    routes.append(_cli_route(platform, head.split()[2:]))
+            continue
+        row = _plain_row(platform, name)
+        for line in lines:
+            if found := re.fullmatch(
+                r"ip address (\d[\d.]+)(?: ?/| )(\d[\d.]*)( secondary)?", line
+            ):
+                _add_address(row, f"{found[1]}/{found[2]}")
+            elif found := re.fullmatch(r"ip helper-address (\d[\d.]+)", line):
+                row["relays"].append(found[1])
+            elif found := re.fullmatch(r"ip vrf forwarding (\S+)", line):
+                row["vrf"] = found[1]
+            elif found := re.fullmatch(r"(name|description) (.*)", line):
+                if row["kind"] == "vlan":
+                    vlans[int(name.removeprefix("vlan"))] = found[2].strip('"')[:128]
+            elif line == "shutdown":
+                row["enabled"] = False
+            elif re.match(r"(?:ip|ipv6|vrrp|vrrp-group) ", line):
+                row["other"].append(" ".join(line.split()[:2])[:40])
+        row["other"] = sorted(set(row["other"]))[:20]
+        if row["address"] or row["vrf"] or row["relays"] or row["kind"] == "loopback":
+            rows.append(row)
+    if platform in ("cbs", "aoss"):
+        for row in rows:
+            row["enabled"] = True
+    return _plain_state(
+        [{"id": n, "name": name} for n, name in vlans.items()],
+        rows,
+        routes,
+        vrfs,
+        routing,
+        gateway,
+    )
+
+
+def _cli_route(platform, words):
+    """One "ip route" line, after those two words."""
+    words, vrf = list(words), ""
+    if words[0] == "vrf":
+        vrf, words = words[1], words[2:]
+    first = words.pop(0)
+    if "/" not in first:
+        # "10.0.0.0 255.0.0.0", or "10.0.0.0 /8" on Cisco Business.
+        first += "/" + words.pop(0).lstrip("/")
+    hop, distance, locked = words.pop(0), None, False
+    while words:
+        word = words.pop(0)
+        if word in ("metric", "distance") and words and platform != "os10":
+            # On ArubaOS-Switch the metric is another setting.
+            if word == ("distance" if platform == "aoss" else "metric"):
+                distance = int(words.pop(0))
+                continue
+            locked = True
+            words.pop(0)
+        elif platform == "os10" and word.isdecimal():
+            distance = int(word)
+        else:
+            locked = True
+    return _route_row(platform, vrf, first, hop, distance, locked)
+
+
+def _state_sonic(text):
+    """From the JSON of "show runningconfiguration all"."""
+    data = json.loads(text)
+    if not isinstance(data, dict) or "DEVICE_METADATA" not in data:
+        raise PortProblem("unreadable")
+    table = lambda name: data[name] if isinstance(data.get(name), dict) else {}
+    rows: dict[str, dict] = {}
+    for name in (
+        "VLAN_INTERFACE",
+        "LOOPBACK_INTERFACE",
+        "INTERFACE",
+        "PORTCHANNEL_INTERFACE",
+        "MGMT_INTERFACE",
+    ):
+        for key, value in table(name).items():
+            port, _, address = key.partition("|")
+            row = rows.setdefault(port, _plain_row("sonic", port))
+            if address and ":" not in address:
+                _add_address(row, address)
+            elif isinstance(value, dict) and value.get("vrf_name"):
+                row["vrf"] = str(value["vrf_name"])
+    routes = []
+    for key, value in table("STATIC_ROUTE").items():
+        vrf, _, prefix = key.rpartition("|")
+        vrf = "" if vrf == "default" else vrf
+        if ":" in prefix or not isinstance(value, dict):
+            continue
+        hop = str(value.get("nexthop", ""))
+        locked = (
+            str(value.get("ifname") or "") != ""
+            or "true" in str(value.get("blackhole", "")).lower()
+            or str(value.get("nexthop-vrf") or vrf) not in (vrf, "default")
+            or str(value.get("distance") or "0") not in ("0", "1")
+        )
+        routes.append(_route_row("sonic", vrf, prefix, hop or "none", None, locked))
+    return _plain_state(
+        [
+            {"id": int(name[4:]), "name": ""}
+            for name in table("VLAN")
+            if re.fullmatch(r"Vlan\d+", name)
+        ],
+        [
+            r
+            for r in rows.values()
+            if r["address"] or r["vrf"] or r["kind"] == "loopback"
+        ],
+        routes,
+        list(table("VRF")),
+    )
+
+
+def _junos_lines(topic, before, after):
+    if topic == "vlans":
+        if not after:
+            return [f"delete vlans {before['name']}"]
+        return [f"set vlans {after['name']} vlan-id {after['id']}"]
+    if topic == "routes":
+        path = lambda r: (
+            (f"routing-instances {r['vrf']} " if r["vrf"] else "")
+            + f"routing-options static route {r['prefix']}"
+        )
+        out = [f"delete {path(before)}"] if before else []
+        if after:
+            out.append(f"set {path(after)} next-hop {after['next_hop']}")
+            if after["distance"]:
+                out.append(f"set {path(after)} preference {after['distance']}")
+        return out
+    item = after or before
+    port, unit = item["name"].split(".")
+    base = f"interfaces {port} unit {unit}"
+    vlan = next((x[5:] for x in item["other"] if x.startswith("VLAN ")), "")
+    bind = lambda vrf: f"routing-instances {vrf} interface {item['name']}"
+    out = []
+    if not after:
+        out.append(f"delete {base}")
+        if vlan:
+            out.append(f"delete vlans {vlan} l3-interface")
+        return out + ([f"delete {bind(before['vrf'])}"] if before["vrf"] else [])
+    was = before or _plain_row("junos", item["name"])
+    if was["address"] != after["address"]:
+        if was["address"]:
+            out.append(f"delete {base} family inet address {was['address']}")
+        if after["address"]:
+            out.append(f"set {base} family inet address {after['address']}")
+    if was["description"] != after["description"]:
+        out.append(
+            f'set {base} description "{after["description"]}"'
+            if after["description"]
+            else f"delete {base} description"
+        )
+    if was["enabled"] != after["enabled"]:
+        out.append(f"{'delete' if after['enabled'] else 'set'} {base} disable")
+    if was["vrf"] != after["vrf"]:
+        out += [f"delete {bind(was['vrf'])}"] if was["vrf"] else []
+        out += [f"set {bind(after['vrf'])}"] if after["vrf"] else []
+    if vlan and not before:
+        out.append(f"set vlans {vlan} l3-interface {item['name']}")
+    return out
+
+
+def _sonic_lines(topic, before, after):
+    if topic == "vlans":
+        return [
+            f"sudo config vlan {'add' if after else 'del'} {(after or before)['id']}"
+        ]
+    if topic == "routes":
+        line = lambda verb, r: (
+            f"sudo config route {verb} prefix"
+            + (f" vrf {r['vrf']}" if r["vrf"] else "")
+            + f" {r['prefix']} nexthop {r['next_hop']}"
+        )
+        return ([line("del", before)] if before else []) + (
+            [line("add", after)] if after else []
+        )
+    name = (after or before)["name"]
+    was, new = before or _plain_row("sonic", name), after or _plain_row("sonic", name)
+    if before and after and all(was[k] == new[k] for k in ("address", "vrf")):
+        return []
+    config = "sudo config interface"
+    if new["kind"] == "loopback":
+        # Taking the last address off one removes it. It is made again.
+        out = [f"sudo config loopback del {name}"] if before else []
+        if after:
+            out.append(f"sudo config loopback add {name}")
+        was = _plain_row("sonic", name)
+    else:
+        out = []
+        if was["address"]:
+            out.append(f"{config} ip remove {name} {was['address']}")
+    # Moving it to another VRF takes the addresses off.
+    if was["vrf"] and was["vrf"] != new["vrf"]:
+        out.append(f"{config} vrf unbind {name}")
+    if new["vrf"] and was["vrf"] != new["vrf"]:
+        out.append(f"{config} vrf bind {name} {new['vrf']}")
+    if new["address"]:
+        out.append(f"{config} ip add {name} {new['address']}")
+    return out
+
+
+def _cli_lines(platform, topic, before, after):
+    """OS10, Cisco Business and ArubaOS-Switch."""
+    item = after or before
+    if topic == "routing":
+        return ["ip routing" if after["enabled"] else "no ip routing"]
+    if topic == "routes":
+        return [
+            line
+            for line in (
+                before and "no " + _cli_route_line(platform, before, False),
+                after and _cli_route_line(platform, after),
+            )
+            if line
+        ]
+    if topic == "vlans":
+        number = item["id"]
+        word = {"os10": f"interface vlan{number}", "cbs": f"interface vlan {number}"}
+        section = word.get(platform, f"vlan {number}")
+        name = item["name"]
+        if platform != "cbs":
+            if not after:
+                return ["no " + section]
+        elif not after or not before:
+            verb = "vlan" if after else "no vlan"
+            base = ["vlan database", f" {verb} {number}", "exit"]
+            if not after or not name:
+                return base
+        else:
+            base = []
+        label = "description" if platform == "os10" else "name"
+        quoted = f'"{name}"' if platform == "aoss" or " " in name else name
+        inner = [f" {label} {quoted}"] if name else [f" no {label}"] * bool(before)
+        return [*(base if platform == "cbs" else ()), section, *inner, "exit"]
+    was = before or _plain_row(platform, item["name"])
+    new = after or _plain_row(platform, item["name"])
+    if platform == "os10" and item["kind"] == "loopback" and not after:
+        return [f"no interface {item['name']}"]
+    out = [f"no ip helper-address {x}" for x in was["relays"] if x not in new["relays"]]
+    moved = was["vrf"] != new["vrf"]
+
+    def address(text):
+        if platform == "os10":
+            return "ip address " + text
+        found = ipaddress.IPv4Interface(text)
+        return f"ip address {found.ip} {found.netmask}"
+
+    if was["address"] and (moved or was["address"] != new["address"]):
+        if platform == "aoss":
+            out.append("no " + address(was["address"]))
+        elif moved or not new["address"]:
+            out.append("no ip address")
+    if moved:
+        # OS10 wants the address gone before the VRF changes.
+        out.append(
+            f"ip vrf forwarding {new['vrf']}" if new["vrf"] else "no ip vrf forwarding"
+        )
+    if new["address"] and (moved or was["address"] != new["address"]):
+        out.append(address(new["address"]))
+    out += [f"ip helper-address {x}" for x in new["relays"] if x not in was["relays"]]
+    if (
+        platform == "os10"
+        and after
+        and (not before or was["enabled"] != new["enabled"])
+    ):
+        out.append("no shutdown" if new["enabled"] else "shutdown")
+    if not out:
+        return []
+    head = item["name"] if platform == "aoss" else f"interface {item['name']}"
+    return [head, *(" " + x for x in out), "exit"]
+
+
+def _cli_route_line(platform, r, whole=True):
+    net = ipaddress.IPv4Network(r["prefix"])
+    where = str(net) if platform == "os10" else f"{net.network_address} {net.netmask}"
+    vrf = f"vrf {r['vrf']} " if r["vrf"] else ""
+    word = {"cbs": "metric ", "aoss": "distance "}.get(platform, "")
+    distance = f" {word}{r['distance']}" if r["distance"] and whole else ""
+    return f"ip route {vrf}{where} {r['next_hop']}{distance}"
+
+
+def _other_lines(platform, topic, before, after):
+    if platform == "junos":
+        return _junos_lines(topic, before, after)
+    if platform == "sonic":
+        return _sonic_lines(topic, before, after)
+    return _cli_lines(platform, topic, before, after)
+
+
+def _other_state(platform, text):
+    if platform == "junos":
+        return _state_junos(text)
+    return _state_sonic(text) if platform == "sonic" else _state_cli(platform, text)
+
+
+def _other_ok(platform, topic, x):
+    """What these platforms ask of an item beyond _item_ok."""
+    empty = {"enabled": True, "relays": [], "distance": None}
+    if any(
+        x[f] != empty.get(f, "") for f in SWITCH_GAPS[platform].get(topic, ()) if f in x
+    ):
+        return False
+    if topic == "vlans" and platform == "junos":
+        # Names its VLANs, and only by a word that is no number.
+        return bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,31}", x["name"]))
+    if topic == "interfaces":
+        if x["kind"] not in SWITCH_KINDS[platform] or x["secondary"]:
+            return False
+        if platform == "junos":
+            return all(
+                re.fullmatch(r"VLAN [A-Za-z][A-Za-z0-9_-]*", o) for o in x["other"]
+            )
+    return True
+
+
+class _Shell:
+    """Shows and sends lines for _SwitchAdapter on one of these platforms."""
+
+    async def show(self, line) -> str:
+        raise NotImplementedError
+
+    async def send(self, lines):
+        raise NotImplementedError
+
+    async def confirm(self):
+        """The change is already in effect."""
+
+    async def save(self):
+        """Keep the change through a restart, where that is a command of its own."""
+
+
+class _JunosShell(_Shell):
+    PROMPT = re.compile(r"(?:^|\n)[\w.@:-]*[\w-][>#%] ?$")
+    REFUSED = re.compile(
+        r"(?im)^\s*(?:error:|syntax error|unknown command|missing argument|invalid )"
+        r"|^\s+\^\s*$"
+    )
+    ROOM = 8 * 1024 * 1024
+
+    def __init__(self, proc):
+        self.proc = proc
+        self.ready = False
+
+    async def _until(self, seconds):
+        parts, size, tail = [], 0, ""
+        async with asyncio.timeout(seconds):
+            while not self.PROMPT.search(tail):
+                block = await self.proc.stdout.read(65536)
+                size += len(block)
+                if not block or size > self.ROOM:
+                    raise ConnectionError()
+                block = _SwitchShell.ANSI.sub("", block).replace("\r", "")
+                parts.append(block)
+                tail = (tail + block)[-400:]
+        return "".join(parts)
+
+    async def _line(self, line, seconds=20):
+        self.proc.stdin.write(line + "\n")
+        text = (await self._until(seconds)).partition("\n")[2]
+        if PORT_DENIED.search(text):
+            raise PortProblem("refused")
+        return text
+
+    async def _open(self):
+        if self.ready:
+            return
+        if (await self._until(20)).rstrip().endswith("%"):
+            await self._line("cli")  # root starts in the UNIX shell.
+        # Otherwise a space completes the word before it.
+        await self._line("set cli complete-on-space off")
+        await self._line("set cli screen-width 0")
+        await self._line("set cli screen-length 0")
+        self.ready = True
+
+    async def show(self, line):
+        await self._open()
+        self.proc.stdin.write(line + "\n")
+        return (await self._until(45)).partition("\n")[2]
+
+    async def _commit(self, lines, commit):
+        """Lines in a private candidate, so nobody else's unfinished work goes along."""
+        await self._open()
+        if self.REFUSED.search(await self._line("configure private")):
+            raise PortProblem("refused")
+        done = False
+        try:
+            for line in lines:
+                if self.REFUSED.search(await self._line(line)):
+                    raise PortProblem("rejected")
+            text = await self._line(commit, 60)
+            done = "commit complete" in text
+            if not done:
+                raise PortProblem("rejected")
+        finally:
+            if not done:
+                with contextlib.suppress(PortProblem):
+                    await self._line("rollback 0")
+            await self._line("exit")
+
+    async def send(self, lines):
+        await self._commit(lines, "commit")
+
+    async def hold(self, lines):
+        await self._commit(lines, f"commit confirmed {JUNOS_CONFIRM}")
+
+    async def confirm(self):
+        await self._commit([], "commit")
+        # Its first line is the newest commit, with the time left when it is not final.
+        if "rollback in" in await self.show("show system commit"):
+            raise PortProblem("no_undo")
+
+
+class _Os10Shell(_Shell):
+    def __init__(self, proc):
+        self.shell = _SwitchShell("os10", proc)
+
+    async def show(self, line):
+        return await self.shell.show(line)
+
+    async def send(self, lines):
+        await self.shell.send(lines)
+
+    async def save(self):
+        text = await self.shell.show("write memory")
+        if PORT_REFUSED.search(text):
+            raise ValueError("Not saved")
+
+
+class _BusinessLines(_Shell):
+    # An address change asks whether the port in use belongs to the interface.
+    SURE = re.compile(r"(?i)\(y/n\)[^\n]*$")
+
+    def __init__(self, shell):
+        self.shell = shell
+
+    async def show(self, line):
+        if not self.shell.privileged:
+            raise PortProblem("refused")
+        return await self.shell.show(line, 45)
+
+    async def send(self, lines):
+        shell = self.shell
+        await shell.run("configure terminal")
+        try:
+            for line in lines:
+                shell.proc.stdin.write(line.strip() + "\n")
+                text, found = await shell.until(self.SURE, shell.PROMPT, seconds=20)
+                if found is self.SURE:
+                    shell.proc.stdin.write("Y\n")
+                    more, _ = await shell.until(shell.PROMPT, seconds=20)
+                    text += more
+                if shell.REFUSED.search(text):
+                    raise PortProblem("rejected")
+        finally:
+            await shell.run("end")
+
+
+class _ArubaLines(_Shell):
+    """ArubaOS-Switch over its REST API, which keeps the context between commands."""
+
+    def __init__(self, driver, client):
+        self.driver, self.client = driver, client
+
+    async def show(self, line):
+        return await self.driver.cli(self.client, line)
+
+    async def send(self, lines):
+        for line in lines:
+            try:
+                text = await self.driver.cli(self.client, line.strip())
+            except ValueError:
+                raise PortProblem("rejected") from None
+            if re.search(
+                r"(?im)^\s*(?:invalid input|incomplete input|ambiguous|error)", text
+            ):
+                raise PortProblem("rejected")
+
+
+class _SonicShell(_Shell):
+    def __init__(self, session):
+        self.session = session
+
+    async def _run(self, line, seconds):
+        # Every value was checked. This is a shell, so nothing but plain words gets there.
+        if not re.fullmatch(r"[\w./: -]+", line, re.ASCII):
+            raise PortProblem("unsupported")
+        return await self.session.run(
+            line, check=False, timeout=seconds, encoding="utf-8"
+        )
+
+    async def show(self, line):
+        found = await self._run(line, 45)
+        if found.exit_status != 0:
+            raise PortProblem("refused")
+        return found.stdout
+
+    async def send(self, lines):
+        for line in lines:
+            if (await self._run(line, 30)).exit_status != 0:
+                raise PortProblem("rejected")
+
+    async def save(self):
+        await self.send([SWITCH_SAVES["sonic"]])
+
+
+OTHER_SHOW = {
+    "junos": "show configuration | display set | no-more",
+    "os10": "show running-configuration",
+    "cbs": "show running-config",
+    "aoss": "show running-config",
+    "sonic": "show runningconfiguration all",
+}
 
 
 # ---- the connection
@@ -16309,7 +17103,9 @@ class _SwitchAdapter(_Undo):
 
     async def load(self):
         syntax = _syntax(self.platform)
-        shows = SWITCH_SHOWS.get(syntax, ("show running-config",))
+        shows = SWITCH_SHOWS.get(
+            syntax, (OTHER_SHOW.get(self.platform, "show running-config"),)
+        )
         replies = [await self.shell.show(line) for line in shows]
         self.state, self.now = switch_state(syntax, replies)
         self.raw = self.raw or self.now
@@ -16339,7 +17135,7 @@ class _SwitchAdapter(_Undo):
                 ):
                     raise PortProblem("changed")
         lines = switch_lines(self.platform, self.topic, before, after)
-        if self.platform == "eos":
+        if self.platform in ("eos", "junos"):
             await self.shell.hold(lines)
         else:
             await self.shell.send(lines)
@@ -16348,19 +17144,25 @@ class _SwitchAdapter(_Undo):
         return switch_undo(self.platform, self.topic, before, after, self.raw)
 
     async def arm(self, before, after):
+        if self.platform == "junos":
+            return  # Every change is committed with a timer.
         if self.rest:
             return await self.rest.arm(before, after)
         self.shell.undo = self.undo
         await self.shell.arm(before, after)
 
     async def disarm(self):
-        await (self.rest or self.shell).disarm()
+        if self.platform not in SWITCH_GAPS:
+            await (self.rest or self.shell).disarm()
 
     async def tidy(self):
-        await (self.rest or self.shell).tidy()
+        if self.platform not in SWITCH_GAPS:
+            await (self.rest or self.shell).tidy()
 
     def follow(self, earlier):
         self.raw = earlier.raw
+        if self.platform in SWITCH_GAPS:
+            return
         if self.rest:
             self.rest.armed = earlier.rest.armed
         else:
@@ -16381,6 +17183,15 @@ class _SwitchAdapter(_Undo):
 
 @contextlib.asynccontextmanager
 async def _switch_adapter(platform, address, account, job, transport):
+    if platform == "cbs":
+        async with business_shell(address, *account) as shell:
+            yield _SwitchAdapter(platform, job, _BusinessLines(shell))
+        return
+    if platform == "aoss":
+        driver = ArubaOS(transport)
+        async with driver.client(address, *account) as client:
+            yield _SwitchAdapter(platform, job, _ArubaLines(driver, client))
+        return
     if platform in ("nxos", "eos"):
         async with _port_adapter(
             platform, address, account, "", None, transport
@@ -16394,31 +17205,47 @@ async def _switch_adapter(platform, address, account, job, transport):
         trusted = hosts if hosts and Path(hosts).is_file() else None
     if trusted is None:
         raise PortProblem("ssh_key")
-    async with (
-        ssh_connect(
-            address,
-            username=username,
-            password=password,
-            known_hosts=trusted,
-            config=None,
-            agent_path=None,
-            client_keys=None,
-            preferred_auth="password",
-            connect_timeout=8,
-            login_timeout=8,
-        ) as session,
-        session.create_process(
-            term_type="vt100", term_size=(250, 48), encoding="utf-8"
-        ) as proc,
-    ):
-        shell = _SwitchShell(_syntax(platform), proc)
-        if platform != "aoscx":
-            yield _SwitchAdapter(platform, job, shell)
+    async with ssh_connect(
+        address,
+        # Junos, OS10 and SONiC are polled over HTTPS, where a pin may follow the name.
+        username=ACCOUNT_PIN.sub("", username),
+        password=password,
+        known_hosts=trusted,
+        config=None,
+        agent_path=None,
+        client_keys=None,
+        preferred_auth="password,keyboard-interactive",
+        connect_timeout=8,
+        login_timeout=8,
+    ) as session:
+        if platform == "sonic":
+            yield _SwitchAdapter(platform, job, _SonicShell(session))
             return
-        # The undo of AOS-CX, "checkpoint auto", belongs to the session that set it on
-        # the command line. Over REST it does not.
-        async with ArubaCX(transport).client(address, username, password) as client:
-            yield _SwitchAdapter(platform, job, shell, _PortAruba("", client))
+        async with session.create_process(
+            term_type="vt100", term_size=(250, 48), encoding="utf-8"
+        ) as proc:
+            if platform in ("junos", "os10"):
+                kind = _JunosShell if platform == "junos" else _Os10Shell
+                yield _SwitchAdapter(platform, job, kind(proc))
+                return
+            async with _switch_shell(
+                platform, address, account, job, proc, transport
+            ) as at:
+                yield at
+
+
+@contextlib.asynccontextmanager
+async def _switch_shell(platform, address, account, job, proc, transport):
+    """IOS, IOS XE and AOS-CX, in a shell that is open."""
+    username, password = account
+    shell = _SwitchShell(_syntax(platform), proc)
+    if platform != "aoscx":
+        yield _SwitchAdapter(platform, job, shell)
+        return
+    # The undo of AOS-CX, "checkpoint auto", belongs to the session that set it on the
+    # command line. Over REST it does not.
+    async with ArubaCX(transport).client(address, username, password) as client:
+        yield _SwitchAdapter(platform, job, shell, _PortAruba("", client))
 
 
 async def switch_job(platform, address, account, job, transport=None, alive=None):
@@ -16464,7 +17291,7 @@ async def switch_job(platform, address, account, job, transport=None, alive=None
                 after,
                 alive,
                 valid=switch_valid_item(job["topic"]),
-                whole=platform == "eos",
+                whole=platform in ("eos", "junos"),
             )
         )
     try:
@@ -16476,6 +17303,19 @@ async def switch_job(platform, address, account, job, transport=None, alive=None
             return await finish({"code": "read"})
     except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
         return await finish({"code": _port_failure(exc)})
+
+
+async def switch_save(platform, address, account, job):
+    """Save to startup where only the shell of the Configure page can do it."""
+    try:
+        async with (
+            asyncio.timeout(SAVE_TIMEOUT),
+            _switch_adapter(platform, address, account, job, None) as at,
+        ):
+            await at.shell.save()
+        return "saved"
+    except Exception:  # noqa: BLE001 - outcome codes only, no device replies
+        return "unconfirmed"
 
 
 def switch_valid_item(topic):
@@ -16695,7 +17535,10 @@ async def port_run(platform, address, account, job, transport=None, alive=None):
     except TimeoutError:
         return {"code": "unconfirmed", "config": None}
     if result["code"] == "applied" and job.get("save") is True:
-        result["saved"] = await save_startup(platform, address, account, transport)
+        if job.get("port") == SWITCH and platform in SWITCH_SAVES:
+            result["saved"] = await switch_save(platform, address, account, job)
+        else:
+            result["saved"] = await save_startup(platform, address, account, transport)
     return result
 
 
