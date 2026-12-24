@@ -1168,6 +1168,36 @@ class Controller:
                     vlan=30 if n % 4 == 0 else 1,
                 )
             stations.append(row)
+        # What a real controller adds to stat/device: serial numbers, LLDP neighbors
+        # and the MAC table of every port, the uplink's included.
+        gear = [d for d in devices if d["type"] in ("usw", "ugw")]
+        for d in devices:
+            d["serial"] = d["mac"].replace(":", "").upper()
+        first = next((d for d in devices if d["type"] == "usw"), None)
+        for d in gear:
+            if d["type"] != "usw":
+                continue
+            d["port_table"][0]["is_uplink"] = True
+            d["lldp_table"] = [
+                {"local_port_idx": 1, "local_port_name": "eth0", "chassis_id": d["uplink"]["uplink_mac"], "port_id": "Port 2" if d is first else f"Port {8 + devices.index(d)}", "is_wired": True},
+            ]
+            # Everything behind the uplink is learned there too.
+            d["port_table"][0]["mac_table"] = [
+                {"mac": row["mac"], "vlan": 1, "age": 5, "uptime": 900} for row in stations[:40]
+            ]
+        if first is not None:
+            for n, ap in enumerate(d for d in devices if d["type"] == "uap" and d["state"] == 1):
+                first["lldp_table"].append({"local_port_idx": 17 + n, "chassis_id": ap["mac"], "port_id": "eth0", "is_wired": True})
+            # A switch from another vendor, and what is plugged into it.
+            first["lldp_table"].append({"local_port_idx": 23, "chassis_id": "00:1b:54:aa:10:01", "chassis_name": "legacy-c2960", "port_id": "Gi0/24", "is_wired": True})
+            by_idx = {p["port_idx"]: p for p in first["port_table"]}
+            for row in stations:
+                if row.get("sw_mac") == first["mac"] and row["sw_port"] in by_idx:
+                    by_idx[row["sw_port"]].setdefault("mac_table", []).append(
+                        {"mac": row["mac"], "vlan": row["vlan"], "age": 12, "uptime": 86400, "ip": row["ip"], "hostname": row["hostname"]}
+                    )
+            # Learned on a port, but not a client the controller lists.
+            by_idx[22].setdefault("mac_table", []).append({"mac": self.mac(octet, 8, 1), "vlan": 20, "age": 40, "uptime": 300, "ip": f"{net}.20.250"})
         word = name.split()[0]
         return {
             "site": {"_id": f"site{octet:02d}000000000000000000"[:24], "name": ref, "desc": name, "role": "readonly" if self.read_only_role else "admin"},

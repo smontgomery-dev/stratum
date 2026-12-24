@@ -1,18 +1,6 @@
 const stratumReleases = [
   {
-    "version": "2026.12.24.6",
-    "date": "2026-12-24",
-    "id": "cf268e852c84",
-    "features": [
-      "A UniFi controller that is hosted elsewhere can be added without anything at the customer's site: **Add device → Ubiquiti → UniFi hosted or cloud controller** opens a guided setup that signs in, lists the controller's sites and lets you match each one to a site in Stratum, or create the sites in one click.",
-      "Three ways to sign in, each with instructions next to the fields: an API key from unifi.ui.com, a user name and password on the controller, or the controller's own API key. Paste the controller's address as it is in your browser; Stratum finds the port.",
-      "Each matched UniFi site brings in its switches, gateways, access points, wired and wireless clients, and its networks and VLANs. The first read runs at once and the setup shows the counts as they arrive.",
-      "**Update sign-in** on a hosted UniFi console changes the password or key for every site of that controller at once."
-    ],
-    "fixes": []
-  },
-  {
-    "version": "2026.12.24.5",
+    "version": "2026.12.24.8",
     "date": "2026-12-24",
     "id": "c9f5276e3855",
     "features": [
@@ -22,12 +10,43 @@ const stratumReleases = [
     "fixes": []
   },
   {
-    "version": "2026.12.24.4",
+    "version": "2026.12.24.7",
     "date": "2026-12-24",
     "id": "9e0314cf099c",
     "features": [
       "An administrator can add, change, move and remove rules, addresses and services of a FortiGate in Stratum, with a review first and the old settings back when it goes wrong. It is off until it is allowed for that firewall.",
       "The web page of a firewall opens through Stratum and the site connector, for the administrators you choose. It is off until it is allowed for that firewall."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.24.6",
+    "date": "2026-12-24",
+    "id": "f7ca85ee145f",
+    "features": [
+      "Maintenance update · Service"
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.24.5",
+    "date": "2026-12-24",
+    "id": "345ddd1484dd",
+    "features": [
+      "Add device asks one question for Ubiquiti: is the UniFi equipment managed through Ubiquiti's cloud, by a controller hosted somewhere else, or by a console on the site's own network. Each answer opens the right setup. **Something else, or I am not sure** explains how to tell, and what to do with a switch that has no controller.",
+      "A UniFi switch now shows what a Cisco switch shows: every address learned on each port with its VLAN, IP address and name, neighbors with the port on both ends (other vendors' switches included), its serial number, and the traffic of each client over time. This needs a sign-in at the controller (user name and password, or its API key); Ubiquiti's cloud does not report switch ports or VLANs of clients."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.24.4",
+    "date": "2026-12-24",
+    "id": "cf268e852c84",
+    "features": [
+      "A UniFi controller that is hosted elsewhere can be added without anything at the customer's site: **Add device → Ubiquiti → UniFi hosted or cloud controller** opens a guided setup that signs in, lists the controller's sites and lets you match each one to a site in Stratum, or create the sites in one click.",
+      "Three ways to sign in, each with instructions next to the fields: an API key from unifi.ui.com, a user name and password on the controller, or the controller's own API key. Paste the controller's address as it is in your browser; Stratum finds the port.",
+      "Each matched UniFi site brings in its switches, gateways, access points, wired and wireless clients, and its networks and VLANs. The first read runs at once and the setup shows the counts as they arrive.",
+      "**Update sign-in** on a hosted UniFi console changes the password or key for every site of that controller at once."
     ],
     "fixes": []
   },

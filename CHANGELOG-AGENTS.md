@@ -17,6 +17,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Not tried on a real firewall. `SecureChannel.recv` in `connector_link.py` decodes everything as UTF-8, so the binary frames of a software image (`connector_hub.software_stream`) cannot arrive at a site that uses the tunnel transport; seen while reading, not changed here.
 - Next — Try it on a spare FortiGate, then add Palo Alto.
 
+## 2026-12-24 · Claude · UniFi: one question in Add device, and the client detail of a Cisco switch
+
+- Branch `claude/unifi-add-choice` · base `ff0be72` (`claude/unifi-hosted`) · tip is the commit adding this entry. Not merged: waiting for sam's review.
+- Feature — Add device asks one question for Ubiquiti: is the UniFi equipment managed through Ubiquiti's cloud, by a controller hosted somewhere else, or by a console on the site's own network. Each answer opens the right setup. **Something else, or I am not sure** explains how to tell, and what to do with a switch that has no controller.
+- Feature — A UniFi switch now shows what a Cisco switch shows: every address learned on each port with its VLAN, IP address and name, neighbors with the port on both ends (other vendors' switches included), its serial number, and the traffic of each client over time. This needs a sign-in at the controller (user name and password, or its API key); Ubiquiti's cloud does not report switch ports or VLANs of clients.
+- How — `drivers.UniFi.legacy_devices` reads serial, port names and rates, `lldp_table` and each port's `mac_table` from legacy `stat/device`; `assemble(legacy=)` merges them, `neighbors()` shapes LLDP like every switch, and `wired()` fills a missing port or VLAN from the port MAC table and adds addresses that are not listed clients (never from an uplink or a port with an LLDP neighbor, never a wireless client, never an address seen on two edge ports). The key path now reads `stat/device` whenever the legacy reads answer, not only with wireless clients. `unifi_members.sync` sets `learned_count` and `mac_count` and calls `talkers.store` for each member (`traffic`). `enroll.js`: `unifiQuestion`, `unifiWay`; `unifiHosted.open(site, where)` skips its first step when Add device already asked.
+- API and data — `unifi.devices[]` may carry `serial` and `neighbors`; UniFi ports may carry `name`, `vlan`, `rx_bps`, `tx_bps` (all optional in `remote_results`, so older connectors still validate). `UniFi.legacy`, `Classic.retried`, `Classic.rows`, `UniFi.client` and `UniFiHosted` keep their signatures. `unifi_lab.Controller` rows gain `serial`, `lldp_table`, `is_uplink` and `mac_table`.
+- Migrations: none.
+- Checks — `test_unifi_hosted.py` (the setup test now checks neighbors, serial, MAC counts, the port MAC table, that nothing from an uplink is attributed, and top talkers); the whole suite and `ruff check .`; the question in Chromium, desktop and phone widths. Not run: a real controller. The `mac_table` and `lldp_table` field names follow what UniFi controllers return in `stat/device`; confirm them on the first real read.
+- Watch — A hub older than this release rejects a newer connector's UniFi result because of the new optional fields: the hub is updated first, as always.
+- Next — Read tagged VLANs per port (port profiles), spanning tree state and port error counters from `stat/device`.
+
 ## 2026-12-24 · Claude · UniFi hosted and cloud controllers, with a guided setup
 
 - Branch `claude/unifi-hosted` · base `d5f64cf` (main) · tip is the commit adding this entry. Not merged: waiting for sam's review, and for release 2026.12.24.7 to be in first.

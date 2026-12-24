@@ -129,6 +129,30 @@ Stratum handles these automatically:
 - 10.0 adds networks, Wi-Fi broadcasts and WANs. Older consoles are not asked for them.
 - 11.0 adds radio TX power mode and switch LAGs, and a 0.9 GHz band. Stratum reads bands it knows.
 
+## What an imported UniFi site shows, next to a Cisco site
+
+Stratum stores what it reads from UniFi in the same records as for a Cisco switch, so Clients, client profiles, search, Interfaces, the switch face, the Network diagram, top talkers and history work the same way. How much UniFi reports depends on the way in.
+
+| | Cisco switch | UniFi: user name and password, or API key at the controller | UniFi: Ubiquiti cloud key |
+|---|---|---|---|
+| Client MAC, IP address and name | MAC table, ARP, LLDP | Yes | Yes |
+| Client's switch **and port** | Yes | Yes | Switch only |
+| Client's VLAN | Yes | Yes | No |
+| Addresses a port learned that are not listed as clients | Yes | Yes (port MAC table) | No |
+| Wireless client's access point, SSID, band, signal | From a wireless controller | Yes | Access point only |
+| Port state, speed, PoE | Yes | Yes | Yes |
+| Port name, traffic rate | Yes | Yes | No |
+| Port's native VLAN | Yes | With a user name. Not with an API key. | No |
+| Neighbors with both ports, other vendors included | LLDP and CDP | LLDP | Uplink device only, no ports |
+| Serial number | Yes | Yes | No |
+| VLANs of the site with subnets | Yes | Yes (API key: UniFi Network 10.0 or later) | Yes (10.0 or later) |
+| Traffic per client over time | Yes | Yes | No |
+| Port flaps, outages, firmware, uptime, CPU and memory | Yes | Yes | Yes |
+
+With an API key at the controller, the detail in the middle column comes from the controller's classic reads (`stat/device`, `stat/sta`). UniFi OS accepts the key there on current releases; where it does not, that console reads like the cloud column.
+
+Not read from UniFi yet, by any way in: the tagged VLANs of each port, spanning tree state, port error counters and optic light levels. UniFi has no CDP and no running configuration to back up (Stratum keeps a settings snapshot instead). A UniFi switch has no login for Stratum, so the remote console and per-switch commands are not available on a hosted controller.
+
 ## Clients
 
 - **Wireless clients** appear under **Clients** (Wireless) with name, IP, MAC, access point, and (when the legacy read works) SSID, channel, band and signal. Encrypted at rest like Catalyst 9800 clients.

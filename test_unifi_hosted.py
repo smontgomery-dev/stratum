@@ -479,6 +479,10 @@ def test_setup_from_sign_in_to_first_poll(client, monkeypatch):
     )
     assert asyncio.run(poll.once())
     assert asyncio.run(poll.once())
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET due=0 WHERE platform='unifi'")
+    assert asyncio.run(poll.once())
+    assert asyncio.run(poll.once())
     devices = client.get("/inventory").json()["devices"]
     by_name = {d["name"]: d for d in devices}
     console = by_name["unifi-Harbor-Dental"]
@@ -502,13 +506,51 @@ def test_setup_from_sign_in_to_first_poll(client, monkeypatch):
         and port["vlan"] == 20
         and port["state"] == "connected"
     )
-    assert switch["latest"]["neighbors"][0]["remote_name"] == "harbor-gateway"
+    # Like a Cisco switch: LLDP neighbors with both ports (another vendor's switch
+    # too), the serial number, and how many addresses each port has learned.
+    neighbors = {n["port"]: n for n in switch["latest"]["neighbors"]}
+    assert neighbors["Port 1"] == {
+        "port": "Port 1",
+        "remote_name": "harbor-gateway",
+        "remote_address": "10.10.1.1",
+        "remote_port": "Port 2",
+        "protocol": "LLDP",
+        "platform": "UniFi",
+        "capabilities": ["router"],
+    }
+    assert neighbors["Port 17"]["capabilities"] == ["access-point"]
+    assert neighbors["Port 23"]["remote_name"] == "legacy-c2960"
+    assert neighbors["Port 23"]["remote_port"] == "Gi0/24"
+    assert switch["latest"]["serial"] == "020A02000001"
+    assert switch["latest"]["learned_count"] >= 9
+    assert switch["latest"]["ports"][1]["mac_count"] == 1
+    assert switch["latest"]["ports"][1]["rx_bps"] == 400000
     other = [
         d for d in devices if d["parent"] == by_name["unifi-Lakeside-Veterinary"]["id"]
     ]
     assert {m["site"] for m in other} == {"Lakeside Vet"} and len(other) == 2
     wired = client.get("/wired").json()
-    assert any(e["port"] and e["vlan"] for e in wired[switch["id"]]["entries"])
+    entries = wired[switch["id"]]["entries"]
+    assert all(e["port"] and e["vlan"] and e["ip"] and e["mac"] for e in entries)
+    assert any(
+        e["name"] == "front-desk-pc-1" and e["port"] == "Port 2" for e in entries
+    )
+    # An address the switch learned that the controller does not list as a client.
+    assert {
+        "port": "Port 22",
+        "mac": "02:0a:08:00:00:01",
+        "vlan": 20,
+        "ip": "10.10.20.250",
+        "name": None,
+    } in entries
+    # Nothing from the uplink's table, and no wireless client, is put on a port.
+    macs = [e["mac"] for e in entries]
+    assert len(macs) == len(set(macs)) and not any(
+        e["port"] == "Port 1" for e in entries
+    )
+    # Traffic of the clients on edge ports is kept, as for any switch.
+    talkers = client.get("/talkers?site=Harbor%20Dental").json()
+    assert any(t.get("mac") == "02:0a:09:00:00:01" for t in talkers["clients"]), talkers
     wireless = client.get("/wireless/clients?site=Harbor%20Dental").json()
     assert wireless["total"] == 14
     # Both sites were read with a single sign-in.
