@@ -167,10 +167,11 @@ KINDS = {
     ),
     "decrypted": Kind(
         title="Decrypted traffic",
-        text="Security › Decrypted traffic: who used which site, per 10 minutes, and what was found. Never the contents.",
+        text="Security › Decrypted traffic and Intrusion detection: who used which site, per 10 minutes, and what was found. Never the contents.",
         tables=(
             ("decrypted_usage", "bucket", 0),
             ("decrypted_findings", "last_seen", 0),
+            ("intrusion_matches", "last_seen", 0),
         ),
         compact=7,
         roomy=30,

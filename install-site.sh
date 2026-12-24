@@ -45,6 +45,11 @@
 # container that may read network traffic; the Linux service gets that one right
 # itself. STRATUM_CAPTURE=0 takes it back. The choice is kept for later runs.
 #
+# STRATUM_IDS=1 adds intrusion detection with Suricata (Security > Intrusion detection).
+# Docker only. It starts one more container, without a network, and turns packet capture
+# on, because that service reads the traffic. It needs about 2 GB of free memory.
+# STRATUM_IDS=0 removes it and leaves packet capture on.
+#
 # Behind a Cloudflare Access policy, pass a service token:
 #   sudo CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... sh install.sh
 set -eu
@@ -744,17 +749,43 @@ fi
 # Packet captures on this host's network cards: off until someone asks for them here.
 case ${STRATUM_CAPTURE:-} in
     '') ;;
-    1) store COMPOSE_PROFILES capture ;;
+    1) case ,$(setting COMPOSE_PROFILES), in *,capture,*) ;; *) store COMPOSE_PROFILES capture ;; esac ;;
     0)
         old=$(umask); umask 077
         grep -v '^COMPOSE_PROFILES=' .env > .env.next || true
         mv .env.next .env
         umask "$old"
-        [ "$MODE" != docker ] || compose --profile capture rm -sf capture >/dev/null 2>&1 || true
+        [ "$MODE" != docker ] || compose --profile capture --profile ids rm -sf capture ids >/dev/null 2>&1 || true
         ;;
     *) fail "STRATUM_CAPTURE must be 1 or 0" ;;
 esac
-[ "$(setting COMPOSE_PROFILES)" != capture ] || say "Packet capture is on: Stratum administrators can capture traffic this host sees."
+# Intrusion detection on the traffic that the capture service reads.
+case ${STRATUM_IDS:-} in
+    '') ;;
+    1)
+        [ "$MODE" = docker ] || fail "Intrusion detection needs the connector in Docker. This one is a system service."
+        [ "${STRATUM_CAPTURE:-1}" = 1 ] || fail "Intrusion detection needs packet capture: leave out STRATUM_CAPTURE=0"
+        case $(uname -m) in
+            x86_64|amd64|aarch64|arm64) ;;
+            *) fail "Intrusion detection needs a 64-bit computer (x86-64 or arm64)." ;;
+        esac
+        memory=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null || echo)
+        [ -z "$memory" ] || [ "$memory" -ge 1500 ] ||
+            say "Only $memory MB of memory is free. Intrusion detection needs about 2 GB and may stop again and again."
+        store COMPOSE_PROFILES capture,ids
+        ;;
+    0)
+        case ,$(setting COMPOSE_PROFILES), in *,ids,*) store COMPOSE_PROFILES capture ;; esac
+        [ "$MODE" != docker ] || compose --profile ids rm -sf ids >/dev/null 2>&1 || true
+        ;;
+    *) fail "STRATUM_IDS must be 1 or 0" ;;
+esac
+case ,$(setting COMPOSE_PROFILES), in
+    *,capture,*) say "Packet capture is on: Stratum administrators can capture traffic this host sees." ;;
+esac
+case ,$(setting COMPOSE_PROFILES), in
+    *,ids,*) say "Intrusion detection is installed. Turn it on in Stratum under Security > Intrusion detection." ;;
+esac
 
 # Syslog senders other than the site's management networks, kept for later runs.
 if [ -n "${STRATUM_SYSLOG_FROM:-}" ]; then
@@ -966,7 +997,7 @@ uninstall() {
         if id "$RUN_USER" >/dev/null 2>&1 && have userdel; then userdel "$RUN_USER" >/dev/null 2>&1 || true; fi
     else
         [ ! -f "$DIR/site-update.sh" ] || sh "$DIR/site-update.sh" remove >/dev/null 2>&1 || true
-        compose --profile capture down -v --rmi local >/dev/null 2>&1 || compose down -v >/dev/null 2>&1 || true
+        compose --profile capture --profile ids down -v --rmi local >/dev/null 2>&1 || compose down -v >/dev/null 2>&1 || true
     fi
     # Only a folder this installer made: it holds the connector's compose file.
     if [ -f "$DIR/compose.connector.yaml" ] && [ -f "$DIR/install.sh" ]; then

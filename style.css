@@ -4238,6 +4238,10 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .dec-kind summary small {color:var(--muted)}
 .dec-kind .table-scroll {margin:0}
 .ops .dec-kind>p {margin:8px 0;font-size:13px;max-width:90ch}
+/* Security › Intrusion detection (intrusion.js) */
+.ops td small.ids-refused {color:var(--red)}
+.ids-found td:nth-child(2) {min-width:220px;white-space:normal;overflow-wrap:anywhere}
+.ids-own {margin-top:12px}
 .dec-guide>summary {cursor:pointer;font-weight:600}
 .dec-guide>.op-row {margin-top:12px}
 .dec-guide ol {margin:14px 0;padding-left:20px;display:grid;gap:8px;max-width:90ch;font-size:13.5px}

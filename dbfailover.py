@@ -171,6 +171,13 @@ HISTORY: tuple[History, ...] = (
         key=("tenant", "site", "kind", "client", "host", "detail"),
     ),
     History(
+        "intrusion_matches",
+        ("last_seen", "tenant", "site", "sid", "client", "host", "port"),
+        column="last_seen",
+        counters=("last_seen", "hits"),
+        key=("tenant", "site", "sid", "client", "host", "port"),
+    ),
+    History(
         "wan_history",
         ("bucket", "device", "name"),
         column="bucket",
@@ -343,6 +350,8 @@ NOT_MIRRORED = HISTORY_TABLES | {
     "ha_nodes",
     "ha_events",
     "threat_intel",
+    # Downloaded again.
+    "intrusion_rules",
     "fallback_replays",
     "history_progress",
     "report_files",

@@ -35,6 +35,7 @@ import events
 import firewall_logs
 import flow_analysis
 import guard_remote
+import intrusion
 import listeners
 import outer_release
 import packet_captures
@@ -686,6 +687,21 @@ async def outer_stream(ws, certificate: bytes, hello: str):
     await ws.send(json.dumps({"done": True}))
 
 
+async def rules_stream(ws, certificate: bytes, hello: str):
+    """Send the detection rules (intrusion.py). The site settings name their checksum."""
+    sha = hello.partition(":")[2]
+    allowed = await asyncio.to_thread(
+        connectors.known, hashlib.sha256(certificate).hexdigest()
+    )
+    data = await asyncio.to_thread(intrusion.file, sha) if allowed else None
+    if data is None:
+        raise PermissionError()
+    await ws.send(json.dumps({"size": len(data), "sha256": sha}))
+    for start in range(0, len(data), SOFTWARE_FRAME):
+        await ws.send(data[start : start + SOFTWARE_FRAME])
+    await ws.send(json.dumps({"done": True}))
+
+
 async def software_stream(ws, certificate: bytes, hello: str):
     """Send an image to the connector holding its stage step, from an offset so an
     interrupted download resumes. Header frame first, then binary frames."""
@@ -746,6 +762,10 @@ async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
         if hello.startswith("outer:"):
             # The install around the connector (outer_release.py).
             await outer_stream(ws, certificate, hello)
+            return
+        if hello.startswith("rules:"):
+            # Detection rules for the engine beside the connector.
+            await rules_stream(ws, certificate, hello)
             return
         identity = await asyncio.to_thread(
             connectors.authenticate,

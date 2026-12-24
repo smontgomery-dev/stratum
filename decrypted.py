@@ -133,7 +133,12 @@ def config(c, remote):
         s=remote["site"],
         i=remote.get("id"),
     ).scalar()
-    return {"interface": name} if name else None
+    if not name:
+        return None
+    import intrusion
+
+    rules = intrusion.config(c, remote["tenant"], remote["site"])
+    return {"interface": name, "intrusion": rules} if rules else {"interface": name}
 
 
 def _connectors(c, where):
@@ -218,6 +223,9 @@ def clear(user, data: Clear):
         where = _site(c, user, data.site)
         run(c, "DELETE FROM decrypted_usage WHERE tenant=:t AND site=:s", **where)
         run(c, "DELETE FROM decrypted_findings WHERE tenant=:t AND site=:s", **where)
+        import intrusion
+
+        intrusion.clear(c, where)
         audit(c, user, "delete decrypted traffic history", data.site, data.site)
     return {"ok": True}
 
@@ -263,6 +271,10 @@ def _state(c, where, held, status):
         for k in COUNTERS
         if type(status.get(k)) is int and 0 <= status[k] < 2**63
     }
+    import intrusion
+
+    if engine := intrusion._engine(status.get("engine")):
+        shown["engine"] = engine
     before = json.loads(held.status or "{}").get("connections", 0)
     # Counted from when the reader started, so any other number is news.
     moved = shown.get("connections", 0) not in (0, before)
@@ -375,6 +387,10 @@ def store(c, where, before, batch, skew=0):
             for key, (hits, last) in sorted(kept.items())
         ],
     )
+    if "matches" in batch:
+        import intrusion
+
+        intrusion.store(c, where, batch["matches"], skew)
     run(
         c,
         "UPDATE decrypted_sites SET last_batch=:b WHERE tenant=:t AND site=:s",
@@ -385,6 +401,9 @@ def store(c, where, before, batch, skew=0):
 
 
 def prune(c):
+    import intrusion
+
+    intrusion.prune(c)
     cut = now() - history.seconds("decrypted")
     run(c, "DELETE FROM decrypted_usage WHERE bucket<:cut", cut=cut)
     run(c, "DELETE FROM decrypted_findings WHERE last_seen<:cut", cut=cut)

@@ -72,6 +72,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [cable-health.md](cable-health.md) — Troubleshooting › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
 - [ping-test.md](ping-test.md) — ping a device from a site connector and read the result.
 - [packet-capture.md](packet-capture.md) — capture packets on a connector's network card or a Catalyst port and download the pcap.
+- [intrusion-detection.md](intrusion-detection.md) — Suricata with Emerging Threats Open and your own rules on that copy: matches, alerts and quarantine recommendations.
 - [decrypted-traffic.md](decrypted-traffic.md) — read the decrypted traffic mirror of a FortiGate or Palo Alto: sites, clients and findings, never contents.
 - [device-testing.md](device-testing.md) — test Stratum against a real device, what is kept, the lab checklist and replaying captures.
 - [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.
