@@ -20,6 +20,7 @@ sudo ./stratumctl approvals-off "Organization name"
 | **Configure port** | Sent at once. |
 | Several ports at once ([bulk change](port-config.md#several-ports-at-once)) | One request for all of them, approved or rejected together. Sent at once, one port after another on each switch. |
 | A new VLAN on a FortiSwitch's FortiGate | Sent at once. |
+| A new [VRF](vrfs.md) | Sent at once. |
 | A [client quarantine](client-quarantine.md), and releasing it before its timer | Sent at once. The timer is approved with the quarantine. |
 | A [password rotation](credential-rotation.md) | Started at once. The request names the switches, never the passwords. |
 | **Apply with ChangeGuard**, and a vPC deployment | The requester selects **Start change** within 24 hours, because somebody has to confirm it before the 60 second rollback timer ends. |

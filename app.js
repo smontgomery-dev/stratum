@@ -1582,6 +1582,8 @@ async function inspect(id,requested) {
   $('switch-routes').hidden=fortiManaged;
   $('switch-vlans').hidden=!fortiManaged;
   $('switch-vlans').onclick=()=>portConfig.vlans(d);
+  $('switch-vrfs').hidden=!portConfig.vrfCapable(d);
+  $('switch-vrfs').onclick=()=>portConfig.vrfs(d);
   $('switch-ports').hidden=!(admin||preview())||!portConfig.capable(d)||!d.latest.ports?.length;
   $('switch-ports').onclick=()=>portConfig.several(d);
   $('switch-config').hidden=$('switch-console').hidden=fortiManaged||!(admin || location.protocol==='file:');

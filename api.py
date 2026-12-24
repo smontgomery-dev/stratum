@@ -120,6 +120,7 @@ import virtual
 import vpc
 import vpn_clients
 import vpn_tunnels
+import vrfs
 import wan
 import wan_quality
 import wireless
@@ -4173,6 +4174,21 @@ def switch_vlans(uid: str, user: ScopedUser):
 @app.post("/devices/{uid}/switch-vlans")
 def switch_vlan_add(uid: str, data: port_config.NewVlan, user: ScopedUser):
     return port_config.add_vlan(user, uid, data)
+
+
+@app.get("/devices/{uid}/vrfs")
+def switch_vrfs(uid: str, user: ScopedUser):
+    return vrfs.view(user, uid)
+
+
+@app.post("/devices/{uid}/vrfs/read")
+def switch_vrfs_read(uid: str, user: ScopedUser):
+    return vrfs.read(user, uid)
+
+
+@app.post("/devices/{uid}/vrfs")
+def switch_vrf_add(uid: str, data: vrfs.NewVrf, user: ScopedUser):
+    return vrfs.add(user, uid, data)
 
 
 @app.get("/devices/{uid}/backups/{vid}/acls")

@@ -3185,6 +3185,8 @@ button.danger.primary {background:var(--red);color:var(--text)}
 }
 .device-links {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
 #pc-form .pc-vlans {max-height:min(38dvh,320px);overflow:auto;margin-bottom:18px}
+#pc-form .pc-vlans td small {display:block;color:var(--muted)}
+#port-config .pc-plan {border:0;margin:0;padding:0}
 /* Overview › Getting started (setup_guide.js) and its strip on other pages */
 .guide {max-width:880px}
 .guide-head {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:start;margin-bottom:20px}
