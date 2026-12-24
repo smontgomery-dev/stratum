@@ -9,6 +9,10 @@ kept, only the counts.
 The console's Connector traffic page ranks sites and connectors by this, so an
 operator can see which site is making the most noise: a switch logging at debug, a
 trap storm, or a firewall sending every allowed connection.
+
+The same exchange is added to one row per day (``connector_days``, migration 135), with
+the size of the reply and the size of each type of content (``TYPES``). Those rows are
+kept for much longer, and traffic_forecast.py projects them.
 """
 
 from __future__ import annotations
@@ -23,7 +27,27 @@ import history
 from db import now, run
 
 BUCKET = 600
+DAY = 86400
 RESULT_KINDS = ("check", "poll", "scan", "action")
+
+# What a connector sends, by the top-level key of its message. What is not listed
+# (check-ins, versions, listener status) is the rest of the day's total. Syslog is
+# split by who sent the lines. A new kind of content needs one line here and a name
+# in ``projectionView`` of traffic.js.
+TYPES = {
+    "poll": "devices",
+    "check": "devices",
+    "scan": "devices",
+    "action": "devices",
+    "port": "devices",
+    "test": "devices",
+    "syslog": "logs",
+    "flows": "flows",
+    "decrypted": "decrypted",
+    "radius": "signins",
+    "dhcp": "dhcp",
+    "capture": "captures",
+}
 
 
 def counts(message: dict, firewall_lines: int = 0) -> dict:
@@ -36,23 +60,39 @@ def counts(message: dict, firewall_lines: int = 0) -> dict:
         for kind in RESULT_KINDS
         if message.get(kind) is not None and message.get(kind) != "busy"
     )
-    try:
-        size = len(json.dumps(message, separators=(",", ":"), default=str))
-    except (TypeError, ValueError):
-        size = 0
+    size, types = 0, {}
+    for key, value in message.items():
+        try:
+            length = len(json.dumps(value, separators=(",", ":"), default=str))
+        except (TypeError, ValueError):
+            continue
+        size += len(key) + 4 + length
+        if value is not None and value != "busy" and key in TYPES:
+            types[TYPES[key]] = types.get(TYPES[key], 0) + length
+    if firewall_lines > 0 and records:
+        # By their share of the lines: weighing each line would cost more than it tells.
+        part = types["logs"] * min(firewall_lines, len(records)) // len(records)
+        types["firewall"] = part
+        types["logs"] -= part
     return {
-        "bytes": size,
+        "bytes": size + 1 if size else 2,
         "syslog": max(0, len(records) - traps - firewall_lines),
         "traps": traps,
         "firewall": max(0, firewall_lines),
         "results": results,
+        "types": {k: v for k, v in types.items() if v},
     }
 
 
-def record(c, remote: dict, measured: dict, stamp: int | None = None) -> None:
-    """Add one exchange to the connector's current bucket (inside the exchange's transaction)."""
+def record(
+    c, remote: dict, measured: dict, reply=None, stamp: int | None = None
+) -> None:
+    """Add one exchange to the connector's current bucket and day (inside the
+    exchange's transaction). reply: what the hub answers, as it will be sent."""
     stamp = now() if stamp is None else stamp
     bucket = stamp - stamp % BUCKET
+    measured = dict(measured)
+    types = measured.pop("types", {})
     run(
         c,
         """INSERT INTO connector_traffic(tenant,site,connector,bucket,exchanges,bytes,syslog,traps,firewall,results)
@@ -67,8 +107,56 @@ def record(c, remote: dict, measured: dict, stamp: int | None = None) -> None:
         b=bucket,
         **measured,
     )
+    sent = 0 if reply is None else len(json.dumps(reply, default=str))
+    _add_day(c, remote, stamp, "all", measured["bytes"], sent, 1, int(sent > 0))
+    for kind, size in types.items():
+        _add_day(c, remote, stamp, kind, size)
     if secrets.randbelow(500) == 0:
         prune(c)
+
+
+def _add_day(c, remote, stamp, kind, size, sent=0, exchanges=0, replies=0):
+    # spans: the ten-minute buckets of the day with a check-in, so that a day the
+    # connector was away for hours is not taken for a quiet one.
+    run(
+        c,
+        """INSERT INTO connector_days(tenant,site,connector,bucket,kind,bytes,sent,exchanges,replies,spans,seen)
+        VALUES(:t,:s,:conn,:day,:kind,:bytes,:sent,:exchanges,:replies,1,:b)
+        ON CONFLICT(connector,bucket,kind) DO UPDATE SET bytes=connector_days.bytes+excluded.bytes,
+        sent=connector_days.sent+excluded.sent,exchanges=connector_days.exchanges+excluded.exchanges,
+        replies=connector_days.replies+excluded.replies,
+        spans=connector_days.spans+CASE WHEN connector_days.seen<excluded.seen THEN 1 ELSE 0 END,
+        seen=CASE WHEN connector_days.seen<excluded.seen THEN excluded.seen ELSE connector_days.seen END""",
+        t=remote["tenant"],
+        s=remote["site"],
+        conn=remote["id"],
+        day=stamp - stamp % DAY,
+        kind=kind,
+        bytes=size,
+        sent=sent,
+        exchanges=exchanges,
+        replies=replies,
+        b=stamp - stamp % BUCKET,
+    )
+
+
+def download(fingerprint: str, size: int) -> None:
+    """A file the hub sent a connector outside its check-ins: a switch software image
+    or a new version of the install. Counted on its own, because it comes once."""
+    if size <= 0:
+        return
+    with db.engine.begin() as c:
+        remote = (
+            run(
+                c,
+                "SELECT id,tenant,site FROM site_connectors WHERE certificate=:f",
+                f=fingerprint,
+            )
+            .mappings()
+            .first()
+        )
+        if remote:
+            _add_day(c, remote, now(), "software", 0, size)
 
 
 def prune(c) -> None:
@@ -76,6 +164,11 @@ def prune(c) -> None:
         c,
         "DELETE FROM connector_traffic WHERE bucket<:cut",
         cut=now() - history.seconds("connectors"),
+    )
+    run(
+        c,
+        "DELETE FROM connector_days WHERE bucket<:cut",
+        cut=now() - history.seconds("connector_days"),
     )
 
 

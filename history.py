@@ -195,6 +195,15 @@ KINDS = {
         low=8,
         high=1830,
     ),
+    "connector_days": Kind(
+        title="Connector traffic, daily",
+        text="What each site connector sent and received per day, by type. The projected traffic of a site is based on it.",
+        tables=(("connector_days", "bucket", 0),),
+        compact=400,
+        roomy=1830,
+        low=35,
+        high=3660,
+    ),
     "synthetics": Kind(
         title="Synthetic monitoring",
         text="Every check at every site per hour, and each slow or failed run. All runs are kept for three days.",

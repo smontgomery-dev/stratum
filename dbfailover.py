@@ -137,6 +137,13 @@ HISTORY: tuple[History, ...] = (
         key=("connector", "bucket"),
     ),
     History(
+        "connector_days",
+        ("bucket", "connector", "kind"),
+        column="bucket",
+        counters=("bytes", "sent", "exchanges", "replies", "spans", "seen"),
+        key=("connector", "bucket", "kind"),
+    ),
+    History(
         "flow_usage",
         ("bucket", "exporter", "step", "client", "server", "port"),
         column="bucket",
