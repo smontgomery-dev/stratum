@@ -37,6 +37,7 @@ WIRED_CLIENTS = "wired_clients"  # Wired client list from the device.
 PORT_SECURITY = "port_security"  # Secure MAC counts and lock state.
 SAVE_CONFIG = "save_config"  # Save running to startup on request (config_save.py).
 PORT_CONFIG = "port_config"  # Configure a port from the console (port_config.py).
+VRFS = "vrfs"  # List and add VRFs from the console (vrfs.py).
 
 CAPABILITIES = {
     POLL: "Inventory and port polling",
@@ -56,6 +57,7 @@ CAPABILITIES = {
     PORT_SECURITY: "Port security",
     SAVE_CONFIG: "Save running config to startup",
     PORT_CONFIG: "Port configuration from the console",
+    VRFS: "VRFs: list and add",
 }
 
 
@@ -120,6 +122,7 @@ REGISTRY: dict[str, Platform] = {
                 PORT_SECURITY,
                 SAVE_CONFIG,
                 PORT_CONFIG,
+                VRFS,
             ),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
@@ -136,7 +139,7 @@ REGISTRY: dict[str, Platform] = {
             "eos",
             None,
             443,
-            _caps(*_SWITCH, ROUTING, DISCOVERY, SAVE_CONFIG, PORT_CONFIG),
+            _caps(*_SWITCH, ROUTING, DISCOVERY, SAVE_CONFIG, PORT_CONFIG, VRFS),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",
@@ -160,6 +163,7 @@ REGISTRY: dict[str, Platform] = {
                 PORT_SECURITY,
                 SAVE_CONFIG,
                 PORT_CONFIG,
+                VRFS,
             ),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
@@ -192,7 +196,7 @@ REGISTRY: dict[str, Platform] = {
             "ios",
             None,
             22,
-            _caps(*_SWITCH, ROUTING, SAVE_CONFIG, PORT_CONFIG),
+            _caps(*_SWITCH, ROUTING, SAVE_CONFIG, PORT_CONFIG, VRFS),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",
@@ -254,7 +258,7 @@ REGISTRY: dict[str, Platform] = {
             "aoscx",
             None,
             443,
-            _caps(*_SWITCH, DISCOVERY, SAVE_CONFIG, PORT_CONFIG),
+            _caps(*_SWITCH, DISCOVERY, SAVE_CONFIG, PORT_CONFIG, VRFS),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",

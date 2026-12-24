@@ -56,6 +56,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 Hardening pass — `claude/hardening-pass` (no migration): encrypted off-box copies of system backups with a weekly restore check (`backup_offsite.py`, [system-backups.md](../system-backups.md)), firmware rollouts and single updates held for a second administrator, five new lab checklist items. Merged to main 2026-12-23. Open: a real bucket and a real NAS; the full restore check on PostgreSQL from the scheduler; restarts and Save to startup under approvals if sam wants them; the same route sweep for `claude/authentication` once merged; sam's three lab rounds on real gear.
 
+VRFs — `claude/vrf-management` (no migration): `vrfs.py`, `drivers.vrf_job`, see [vrfs.md](../vrfs.md). Open PR into main, waits for sam. Open: one VRF on a spare real switch of each platform; moving routed interfaces into a VRF with their addresses kept; removing a VRF.
+
 Notes — `claude/notes` (migration **117**): notes on sites, devices, ports, access points, VLANs and clients, Operations › Notes, see [notes.md](../notes.md). Merged to main 2026-12-23. Open: nothing known; notes in the phone app if sam wants them.
 
 Bulk port changes — `claude/bulk-port-changes` (migration **119**): one approval for many ports, trunk VLAN add and remove, undo, see [port-config.md](../port-config.md#several-ports-at-once). Merged to main 2026-12-23. Open: a bulk VLAN and PoE change on spare ports of a real switch.

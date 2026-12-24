@@ -11721,6 +11721,7 @@ PORT_CODES = (
     "unsupported",
     "vlan_exists",
     "vlan_name",
+    "vrf_exists",
     "already_blocked",
     "quarantine_off",
     "no_undo",
@@ -13757,6 +13758,422 @@ async def _port_guarded(platform, connect, job, before, after, alive):
         return result(_port_failure(exc))
 
 
+# ---------------------------------------------------------------- VRFs of a switch
+# Lists the VRFs of a switch and adds one an administrator reviewed (vrfs.py). A new VRF
+# has no interfaces, so adding it moves no traffic. An existing VRF is never changed: the
+# name is looked up first, and only a VRF this job created is taken away again when the
+# switch did not take all of it.
+#
+# Vendor references (checked 2026-12-23):
+# - IOS XE: RESTCONF native/vrf/definition=<name> {name, description, rd, address-family
+#   {ipv4, ipv6}} and native/ip/vrf (the older "ip vrf"), Cisco-IOS-XE-native and -ip in
+#   YangModels vendor/cisco/xe 1691, 17121 and 2621. Interfaces from Cisco-IOS-XE-vrf-oper,
+#   which 16.9 does not have.
+# - IOS and NX-OS: "show running-config | section ^vrf ..." as cisco.ios and cisco.nxos
+#   (ios_vrf_global, nxos_vrf_global) read it; "vrf definition" and "vrf context".
+# - EOS: "vrf instance", "ip routing vrf" and "ipv6 unicast-routing vrf" (as netlab's
+#   eos.vrf.j2). The route distinguisher belongs to router bgp there and is left alone.
+# - AOS-CX: REST v10.08 system/vrfs, POST {name, rd} (as pyaoscx).
+# - Junos, OS10 and SONiC: lines for an administrator to paste. "config vrf add" of
+#   sonic-utilities takes names that begin with Vrf, up to 15 characters.
+VRF_FIELDS: dict[str, tuple[str, ...]] = {
+    "iosxe": ("description", "rd", "ipv4", "ipv6"),
+    "ios": ("description", "rd", "ipv4", "ipv6"),
+    "nxos": ("description", "rd"),
+    "eos": ("description", "ipv4", "ipv6"),
+    "aoscx": ("rd",),
+    "junos": ("description",),
+    "os10": (),
+    "sonic": (),
+}
+# Added by Stratum. The others get lines to paste.
+VRF_PLATFORMS = ("iosxe", "ios", "nxos", "eos", "aoscx")
+VRF_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
+# Built in on one platform or another, or a keyword where a VRF name is expected.
+VRF_RESERVED = ("default", "management", "mgmt", "mgmt-vrf", "mgmtvrf", "global", "all")
+VRF_TEXT = 63
+VRF_SHOW = {
+    "ios": (
+        "show running-config | section ^vrf definition |^ip vrf ",
+        "show running-config | include ^interface |vrf forwarding ",
+    ),
+    "nxos": ("show running-config | section ^vrf", "show vrf interface"),
+    "eos": ("show running-config section vrf",),
+}
+VRF_HEAD = {
+    "ios": re.compile(r"(?:vrf definition|(ip) vrf) (\S+)"),
+    "nxos": re.compile(r"(vrf) context (\S+)"),
+    "eos": re.compile(r"(vrf) instance (\S+)"),
+}
+
+
+def rd_valid(platform, rd):
+    """65000:10, 4200000000:10 or 192.0.2.1:10. NX-OS also takes auto."""
+    if rd == "auto":
+        return platform == "nxos"
+    found = re.fullmatch(r"(\d{1,10}|\d{1,3}(?:\.\d{1,3}){3}):(\d{1,10})", str(rd))
+    if not found:
+        return False
+    number = int(found[2])
+    if "." in found[1]:
+        with contextlib.suppress(ValueError):
+            return bool(ipaddress.ip_address(found[1])) and number <= 65535
+        return False
+    asn = int(found[1])
+    return 0 < asn <= 4294967295 and number <= (65535 if asn > 65535 else 4294967295)
+
+
+def vrf_valid(platform, vrf):
+    """True when every value is one Stratum sends to this platform."""
+    fields = VRF_FIELDS.get(platform)
+    if (
+        fields is None
+        or not isinstance(vrf, dict)
+        or set(vrf) != {"name", "description", "rd", "ipv4", "ipv6"}
+    ):
+        return False
+    name, about, rd = vrf["name"], vrf["description"], vrf["rd"]
+    if (
+        not isinstance(name, str)
+        or not VRF_NAME.fullmatch(name)
+        or name.lower() in VRF_RESERVED
+        or platform == "sonic"
+        and not (name.startswith("Vrf") and 3 < len(name) <= 15)
+    ):
+        return False
+    if (
+        not isinstance(about, str)
+        or len(about) > VRF_TEXT
+        or about != about.strip()
+        or not PORT_TEXT.fullmatch(about)
+        or about
+        and "description" not in fields
+    ):
+        return False
+    if rd != "" and ("rd" not in fields or not rd_valid(platform, rd)):
+        return False
+    families = (vrf["ipv4"], vrf["ipv6"])
+    if "ipv4" in fields:
+        return all(type(x) is bool for x in families) and any(families)
+    return families == (None, None)
+
+
+def vrf_lines(platform, vrf):
+    """The configuration that adds a VRF, as an administrator would type it."""
+    name, about, rd = vrf["name"], vrf["description"], vrf["rd"]
+    inside = [f" description {about}"] if about else []
+    if rd:
+        inside.append(f" rd {rd}")
+    if platform in ("iosxe", "ios"):
+        for family in ("ipv4", "ipv6"):
+            if vrf[family]:
+                inside += [f" address-family {family}", " exit-address-family"]
+        return [f"vrf definition {name}", *inside]
+    if platform == "nxos":
+        return [f"vrf context {name}", *inside]
+    if platform == "eos":
+        out = [f"vrf instance {name}", *inside, "exit"]
+        if vrf["ipv4"]:
+            out.append(f"ip routing vrf {name}")
+        if vrf["ipv6"]:
+            out.append(f"ipv6 unicast-routing vrf {name}")
+        return out
+    if platform == "aoscx":
+        return [f"vrf {name}", *inside]
+    if platform == "os10":
+        return [f"ip vrf {name}"]
+    if platform == "junos":
+        # A virtual router keeps a table of its own and needs no route distinguisher.
+        out = [f"set routing-instances {name} instance-type virtual-router"]
+        if about:
+            out.append(f'set routing-instances {name} description "{about}"')
+        return [*out, "commit"]
+    return [f"sudo config vrf add {name}", "sudo config save -y"]
+
+
+def vrf_row(platform, name):
+    families = False if "ipv4" in VRF_FIELDS[platform] else None
+    return {
+        "name": name,
+        "description": "",
+        "rd": "",
+        "ipv4": families,
+        "ipv6": families,
+        "interfaces": None,
+    }
+
+
+def vrf_parse(platform, text, members=None):
+    """The VRFs in a configuration. members is the second reply of IOS and NX-OS."""
+    head = VRF_HEAD[platform]
+    rows: dict[str, dict] = {}
+    routed = set()
+    row = None
+    for raw in str(text).replace("\r", "").splitlines():
+        line = raw.strip()
+        if not raw[:1].isspace():
+            found = head.fullmatch(line)
+            row = None
+            if found:
+                row = rows.setdefault(found[2], vrf_row(platform, found[2]))
+                if found[1] == "ip":
+                    # The older form is for IPv4 only and names no address family.
+                    row["ipv4"] = True
+            found = re.fullmatch(r"(ip routing|ipv6 unicast-routing) vrf (\S+)", line)
+            if found and platform == "eos":
+                routed.add((found[2], "ipv4" if found[1] == "ip routing" else "ipv6"))
+        elif row and line.startswith("description "):
+            row["description"] = line[12:].strip()[:240]
+        elif row and re.fullmatch(r"rd \S{1,40}", line):
+            row["rd"] = line[3:]
+        elif (
+            row
+            and platform == "ios"
+            and line in ("address-family ipv4", "address-family ipv6")
+        ):
+            row[line[-4:]] = True
+    for name, family in routed:
+        if name in rows:
+            rows[name][family] = True
+    source = text if platform == "eos" else members
+    if source is not None:
+        for name, ports in _vrf_members(platform, source).items():
+            if name in rows:
+                rows[name]["interfaces"] = ports
+        for item in rows.values():
+            item["interfaces"] = item["interfaces"] or []
+    return list(rows.values())
+
+
+def _vrf_members(platform, text):
+    found: dict[str, list[str]] = {}
+    port = ""
+    for raw in str(text).replace("\r", "").splitlines():
+        line = raw.strip()
+        if platform == "nxos":
+            # Interface  VRF-Name  VRF-ID  Site-of-Origin
+            row = re.match(r"(\S+)\s+(\S+)\s+\d+(?:\s|$)", line)
+            if row:
+                found.setdefault(row[2], []).append(row[1])
+            continue
+        if not raw[:1].isspace():
+            name = re.fullmatch(r"interface (\S.*)", line)
+            port = name[1].replace(" ", "") if name else ""
+            continue
+        row = re.fullmatch(r"(?:(?:ip )?vrf forwarding|vrf) (\S+)", line)
+        if row and port:
+            found.setdefault(row[1], []).append(port)
+    return found
+
+
+class _VrfCli:
+    """VRFs over the command line of IOS, NX-OS and EOS."""
+
+    def __init__(self, platform, shell):
+        self.platform, self.shell = platform, shell
+
+    async def read(self):
+        replies = [await self.shell.show(line) for line in VRF_SHOW[self.platform]]
+        if any(PORT_REFUSED.search(text) for text in replies):
+            raise PortProblem("unreadable")
+        return vrf_parse(self.platform, *replies)
+
+    async def apply(self, vrf):
+        lines = vrf_lines(self.platform, vrf)
+        if self.platform == "eos":
+            await self.shell.hold(lines)
+        else:
+            await self.shell.send(lines)
+
+    async def remove(self, name):
+        if self.platform == "eos":
+            # Still held open by the commit timer.
+            await self.shell.restore(None, None)
+        else:
+            word = "context" if self.platform == "nxos" else "definition"
+            await self.shell.send([f"no vrf {word} {name}"])
+
+    async def confirm(self):
+        await self.shell.confirm()
+
+
+class _VrfCatalyst:
+    BASE = "/restconf/data/Cisco-IOS-XE-native:native/"
+    MEMBERS = "/restconf/data/Cisco-IOS-XE-vrf-oper:vrf-oper-data"
+
+    def __init__(self, client):
+        self.client = client
+
+    async def _get(self, path):
+        r = await self.client.get(path, headers=YANG_JSON, timeout=15)
+        if r.status_code in (204, 404):
+            return None  # Nothing configured there.
+        r.raise_for_status()
+        return next(iter(r.json().values()))
+
+    async def read(self):
+        rows = {}
+        found = await self._get(self.BASE + "vrf") or {}
+        for item in found.get("definition", []):
+            row = rows[item["name"]] = vrf_row("iosxe", str(item["name"]))
+            row["description"] = str(item.get("description") or "")[:240]
+            row["rd"] = str(item.get("rd") or "")[:40]
+            for family in ("ipv4", "ipv6"):
+                row[family] = family in _child(item, "address-family")
+        older = await self._get(self.BASE + "ip/vrf")
+        for item in older if isinstance(older, list) else [older] if older else []:
+            row = rows.setdefault(item["name"], vrf_row("iosxe", str(item["name"])))
+            row["ipv4"] = True
+            row["rd"] = row["rd"] or str(item.get("rd") or "")[:40]
+        # Which interfaces use them is shown when the release reports it.
+        with contextlib.suppress(httpx.HTTPStatusError, ValueError, StopIteration):
+            found = await self._get(self.MEMBERS) or {}
+            for item in found.get("vrf-entry", []):
+                row = rows.get(item.get("vrf-name"))
+                if row:
+                    row["interfaces"] = [str(x) for x in item.get("interface") or []]
+        return list(rows.values())
+
+    def _path(self, name):
+        return f"{self.BASE}vrf/definition={quote(name, safe='')}"
+
+    async def apply(self, vrf):
+        entry = {"name": vrf["name"]}
+        for field in ("description", "rd"):
+            if vrf[field]:
+                entry[field] = vrf[field]
+        entry["address-family"] = {f: {} for f in ("ipv4", "ipv6") if vrf[f]}
+        _http_port_problem(
+            await self.client.put(
+                self._path(vrf["name"]),
+                headers=YANG_JSON,
+                json={"Cisco-IOS-XE-native:definition": entry},
+                timeout=30,
+            )
+        )
+
+    async def remove(self, name):
+        _http_port_problem(
+            await self.client.delete(self._path(name), headers=YANG_JSON, timeout=30)
+        )
+
+    async def confirm(self):
+        """The change is already in the running configuration."""
+
+
+class _VrfAruba:
+    PATH = ArubaCX.API + "/system/vrfs"
+
+    def __init__(self, client):
+        self.client = client
+
+    async def read(self):
+        r = await self.client.get(
+            self.PATH, params={"selector": "writable", "depth": "2"}, timeout=15
+        )
+        r.raise_for_status()
+        rows = {}
+        for name, item in r.json().items():
+            row = rows[name] = vrf_row("aoscx", name)
+            row["rd"] = str(item.get("rd") or "")[:40]
+        r = await self.client.get(
+            ArubaCX.API + "/system/interfaces",
+            params={"attributes": "name,vrf", "depth": "2"},
+            timeout=15,
+        )
+        if r.status_code == 200:
+            for row in rows.values():
+                row["interfaces"] = []
+            for port, item in r.json().items():
+                row = rows.get(aruba_ref(item.get("vrf")))
+                if row:
+                    row["interfaces"].append(port)
+        return list(rows.values())
+
+    async def apply(self, vrf):
+        body = {"name": vrf["name"]}
+        if vrf["rd"]:
+            body["rd"] = vrf["rd"]
+        _http_port_problem(await self.client.post(self.PATH, json=body, timeout=30))
+
+    async def remove(self, name):
+        _http_port_problem(
+            await self.client.delete(f"{self.PATH}/{quote(name, safe='')}", timeout=30)
+        )
+
+    async def confirm(self):
+        """The change is already in the running configuration."""
+
+
+@contextlib.asynccontextmanager
+async def _vrf_adapter(platform, address, account, transport):
+    if platform in VRF_SHOW:
+        async with _port_adapter(
+            platform, address, account, "", None, transport
+        ) as shell:
+            yield _VrfCli(platform, shell)
+        return
+    driver = ArubaCX(transport) if platform == "aoscx" else HttpsMonitor(transport)
+    async with driver.client(address, *account) as client:
+        yield _VrfAruba(client) if platform == "aoscx" else _VrfCatalyst(client)
+
+
+async def vrf_job(platform, address, account, job, transport=None):
+    """List a switch's VRFs, or add one.
+
+    job: {"kind": "vrfs"|"vrf", "vrf": {name, description, rd, ipv4, ipv6}}. Returns the
+    shape of port_job with "vrfs" beside it, and never raises."""
+
+    def result(code, rows=None):
+        rows = (
+            sorted(rows, key=lambda r: r["name"].lower()) if rows is not None else None
+        )
+        return {"code": code, "config": None, "vrfs": rows}
+
+    if platform not in VRF_PLATFORMS:
+        return result("unsupported")
+    if not permitted(address):
+        return result("outside")
+    adding, wanted = job.get("kind") == "vrf", job.get("vrf")
+    if adding and not vrf_valid(platform, wanted):
+        return result("unsupported")
+    sent = False
+    try:
+        async with (
+            asyncio.timeout(PORT_TIMEOUT),
+            _vrf_adapter(platform, address, account, transport) as switch,
+        ):
+            rows = await switch.read()
+            if not adding:
+                return result("read", rows)
+            name = wanted["name"]
+            if any(r["name"].lower() == name.lower() for r in rows):
+                return result("vrf_exists", rows)
+            sent, problem = True, None
+            try:
+                await switch.apply(wanted)
+            except PortProblem as exc:
+                problem = exc.code
+            rows = await switch.read()
+            found = next((r for r in rows if r["name"] == name), None)
+            if not problem and found and all(found[k] == wanted[k] for k in wanted):
+                await switch.confirm()
+                return result("applied", rows)
+            if problem and not found:
+                return result(problem, rows)
+            with contextlib.suppress(PortProblem):
+                await switch.remove(name)
+            for wait in PORT_RETRY:
+                rows = await switch.read()
+                if not any(r["name"] == name for r in rows):
+                    return result(problem or "reverted", rows)
+                # IOS removes a VRF in the background.
+                await asyncio.sleep(wait)
+            return result("partial", rows)
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        return result("unconfirmed" if sent else _port_failure(exc))
+
+
 async def port_job(platform, address, account, job, transport=None, alive=None):
     """Read a port, or apply reviewed settings to it.
 
@@ -13768,6 +14185,8 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
     FortiGate's and job["member"] is the switch's serial number."""
     if job.get("kind") == "block":
         return await client_block(platform, address, account, job, transport)
+    if job.get("kind") in ("vrfs", "vrf"):
+        return await vrf_job(platform, address, account, job, transport)
     if platform not in PORT_FEATURES:
         return {"code": "unsupported", "config": None}
     if job.get("kind") == "vlan":

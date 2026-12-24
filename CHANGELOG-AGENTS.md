@@ -17,6 +17,17 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — `test_safe_undo.py`, `test_port_config.py` and `tests/safe_undo.cjs` pass on simulated switches. Full suite follows after merging main.
 - Next — Try it on one spare switch per platform (docs/safe-undo.md, Limits).
 - Watch — AOS-CX reverts the whole configuration, the others only the port or the plan. Names on the switch: `STRATUM-UNDO` (ports), `STRATUM-PLAN` (Apply to switch). Port job kinds without an `undo` key get no undo.
+## 2026-12-23 · Claude · See and add VRFs
+
+- Branch `claude/vrf-management` · base `8072e80` (main) · tip is the commit adding this entry. Waits for sam's approval to merge.
+- Feature — VRFs on a switch and on Network › Routing: see a switch's VRFs with their interfaces, and add one on Cisco IOS XE, IOS and NX-OS, Arista EOS and HPE Aruba AOS-CX. Stratum shows the configuration first, checks the result and removes the VRF again if the switch did not take all of it.
+- Feature — For Juniper Junos, Dell OS10 and SONiC, Stratum writes the VRF commands to paste.
+- How — `drivers.vrf_job` (job kinds `vrfs` and `vrf` inside `port_job`), `vrfs.py` for the plan and requests, `portConfig.vrfs` in `portconfig.js`. Jobs use `port_jobs` with the port name `(VRFs)`. `_PortNexus`, `_PortArista` and `_PortIos` gained `show(line)`, and `_PortArista.hold(lines)` is the commit-timer part of `apply`.
+- API and data — `GET` and `POST /devices/{id}/vrfs`, `POST /devices/{id}/vrfs/read`. A poller's outcome may carry `vrfs`. Approval kind `vrf`. Platform capability `vrfs`. An older connector answers `unsupported` and the dialog says it is still updating.
+- Migrations: none.
+- Checks — Full suite on SQLite (2,217 passed, 39 skipped); `test_vrfs.py` on PostgreSQL 16; ruff, `node --check`; clicked through in Chromium against simulated switches, desktop and phone. Not run: image build, `tests/browser.cjs`, real switches.
+- Next — One VRF on a spare real switch of each platform, then moving routed interfaces into a VRF with their addresses kept, and removing a VRF.
+- Watch — Follows the Port changes switch in Settings › Device writes, which is on by default. See [docs/vrfs.md](docs/vrfs.md).
 
 ## 2026-12-23 · Claude · DHCP/DNS agent hardening
 
