@@ -1644,9 +1644,15 @@ async function inspect(id,requested) {
   $('firewall-web').onclick=()=>firewallSetup.open(d,'web');
   $('wireless-actions').hidden=!admin||!wirelessSetup.capable(d);
   $('wireless-config').onclick=()=>wirelessSetup.open(d);
+  // UniFi devices are configured in their controller: what is typed on them is lost.
+  const unifiMember=d.platform==='unifi-device';
+  $('unifi-actions').hidden=!admin||d.platform!=='unifi'||!unifiSetup.capable(d);
+  $('unifi-config').onclick=()=>unifiSetup.open(d);
+  $('terminal-lost').hidden=!unifiMember;
+  $('switch-console').classList.toggle('primary',!unifiMember);
   $('switch-routes').hidden=fortiManaged;
-  $('switch-vlans').hidden=!fortiManaged;
-  $('switch-vlans').onclick=()=>portConfig.vlans(d);
+  $('switch-vlans').hidden=!fortiManaged&&!(admin&&unifiMember&&unifiSetup.capable(d));
+  $('switch-vlans').onclick=()=>unifiMember?unifiSetup.open(d):portConfig.vlans(d);
   // Configure opens everything of one switch where Stratum can write it, VRFs included.
   const setup=admin&&switchSetup.capable(d);
   $('switch-vrfs').hidden=setup||!portConfig.vrfCapable(d);

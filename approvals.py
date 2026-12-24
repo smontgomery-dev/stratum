@@ -58,7 +58,7 @@ START = 24 * 3600  # An approved change that was not started or could not be sen
 KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
 BULK = 200  # Ports in one bulk change.
-SENT_ON_APPROVAL = ("port", "vlan", "vrf", "switch", "firewall", "wireless", "client", "replace")
+SENT_ON_APPROVAL = ("port", "vlan", "vrf", "switch", "firewall", "wireless", "unifi", "client", "replace")
 STARTED = ("guard", "vpc")
 # Put on the schedule as the requester the moment they are approved.
 SCHEDULED = ("rollout", "firmware")
@@ -69,6 +69,7 @@ KINDS = {
     "switch": "Switch configuration",
     "firewall": "Firewall configuration",
     "wireless": "Wi-Fi configuration",
+    "unifi": "UniFi networks and Wi-Fi",
     "client": "Client quarantine",
     "rotation": "Password rotation",
     "replace": "Ports of a replaced switch",
@@ -535,6 +536,10 @@ def _push(c, row):
         import wireless_config
 
         why = wireless_config.refused(c, user, device)
+    elif row["kind"] == "unifi":
+        import unifi_settings
+
+        why = unifi_settings.blocked(c, user, device, True)
     else:
         why = port_config._blocked(c, user, device, row["kind"] == "switch")
     if why:

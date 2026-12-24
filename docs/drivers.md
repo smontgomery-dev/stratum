@@ -45,33 +45,33 @@ Site connectors run `drivers.py`, `config_reader.py`, `routing.py` and `wireless
 Generated from `platforms.REGISTRY`. A ✓ means Stratum has code for it on that platform and tests with sanitized fixtures; it does not mean it was tried on hardware. ACL syntax references are in [ACLs](acls.md).
 
 <!-- capability-matrix:start -->
-| Capability | NX-OS | EOS | IOS XE | SONiC | Catalyst IOS | Cisco Business | Junos | OS10 | AOS-CX | AOS-S | Catalyst 9800 | ArubaOS 8 | UniFi | SNMP | FortiOS | FortiSwitch | FortiAP | Meraki Dashboard | ASA | FTD | PAN-OS | Fireware | SonicOS | SFOS | pfSense | OPNsense | Gaia | Junos OS | RouterOS | CloudGen | Firewall | UPS | ESXi | Proxmox VE | Hyper-V |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Inventory and port polling | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Routing table, BGP and ARP reads | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| LLDP / CDP neighbors and MAC tables | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Configuration backups | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| ACLs read from backups | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| ACL wizard (create and edit) | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| ChangeGuard apply with rollback | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Reference wizards (VXLAN, static, NTP/syslog, setup) | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Offboarding undo lines | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Discovery scans | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Test connection | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | ✓ | ✓ | ✓ |
-| Wireless APs, SSIDs and clients | — | — | — | — | — | — | — | — | — | — | ✓ | ✓ | ✓ | — | — | — | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Wireless setup wizard | — | — | — | — | — | — | — | — | — | — | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Wired client list from the controller | — | — | — | — | — | — | — | — | — | — | — | — | ✓ | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Port security | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Save running config to startup | ✓ | ✓ | ✓ | — | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Port configuration from the console | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| VRFs: list and add | ✓ | ✓ | ✓ | — | ✓ | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| VLANs, IP interfaces and routes from the console | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Wi-Fi networks, tags and access points from the console | — | — | — | — | — | — | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Capability | NX-OS | EOS | IOS XE | SONiC | Catalyst IOS | Cisco Business | Junos | OS10 | AOS-CX | AOS-S | Catalyst 9800 | ArubaOS 8 | UniFi | SNMP | FortiOS | FortiSwitch | FortiAP | Meraki Dashboard | ASA | FTD | PAN-OS | Fireware | SonicOS | SFOS | pfSense | OPNsense | Gaia | Junos OS | RouterOS | CloudGen | Firewall | UPS | ESXi | Proxmox VE | Hyper-V | UniFi |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Inventory and port polling | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Routing table, BGP and ARP reads | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| LLDP / CDP neighbors and MAC tables | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Configuration backups | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| ACLs read from backups | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| ACL wizard (create and edit) | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | ✓ |
+| ChangeGuard apply with rollback | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Reference wizards (VXLAN, static, NTP/syslog, setup) | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Offboarding undo lines | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Discovery scans | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Test connection | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | ✓ | ✓ | ✓ | — |
+| Wireless APs, SSIDs and clients | — | — | — | — | — | — | — | — | — | — | ✓ | ✓ | ✓ | — | — | — | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Wireless setup wizard | — | — | — | — | — | — | — | — | — | — | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Wired client list from the controller | — | — | — | — | — | — | — | — | — | — | — | — | ✓ | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Port security | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Save running config to startup | ✓ | ✓ | ✓ | — | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Port configuration from the console | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | ✓ |
+| VRFs: list and add | ✓ | ✓ | ✓ | — | ✓ | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| VLANs, IP interfaces and routes from the console | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Wi-Fi networks, tags and access points from the console | — | — | — | — | — | — | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 
-| ACL support | NX-OS | EOS | IOS XE | SONiC | Catalyst IOS | Cisco Business | Junos | OS10 | AOS-CX | AOS-S | Catalyst 9800 | ArubaOS 8 | UniFi | SNMP | FortiOS | FortiSwitch | FortiAP | Meraki Dashboard | ASA | FTD | PAN-OS | Fireware | SonicOS | SFOS | pfSense | OPNsense | Gaia | Junos OS | RouterOS | CloudGen | Firewall | UPS | ESXi | Proxmox VE | Hyper-V |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Dialect | nxos | eos | iosxe | sonic | ios | — | junos | os10 | aoscx | aoss | — | — | unifi | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Families | ipv4, ipv6, mac | ipv4, ipv6, mac | ipv4, ipv6, mac | ipv4, ipv6 | ipv4, ipv6, mac | — | ipv4, ipv6, mac | ipv4, ipv6, mac | ipv4, ipv6, mac | ipv4, ipv6 | — | — | ipv4, mac | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Attach to | port, vlan, routed | port, vlan, routed | port, vlan, routed | port | port, vlan, routed | — | port, vlan, routed | port, vlan, routed | port, vlan, routed | port, vlan | — | — | switch | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Apply | CLI by hand | CLI by hand | CLI by hand | config acl and acl-loader by hand | CLI by hand | — | set commands by hand | CLI by hand | CLI by hand | CLI by hand | — | — | Network API request bodies | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| ACL support | NX-OS | EOS | IOS XE | SONiC | Catalyst IOS | Cisco Business | Junos | OS10 | AOS-CX | AOS-S | Catalyst 9800 | ArubaOS 8 | UniFi | SNMP | FortiOS | FortiSwitch | FortiAP | Meraki Dashboard | ASA | FTD | PAN-OS | Fireware | SonicOS | SFOS | pfSense | OPNsense | Gaia | Junos OS | RouterOS | CloudGen | Firewall | UPS | ESXi | Proxmox VE | Hyper-V | UniFi |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Dialect | nxos | eos | iosxe | sonic | ios | — | junos | os10 | aoscx | aoss | — | — | unifi | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | unifi |
+| Families | ipv4, ipv6, mac | ipv4, ipv6, mac | ipv4, ipv6, mac | ipv4, ipv6 | ipv4, ipv6, mac | — | ipv4, ipv6, mac | ipv4, ipv6, mac | ipv4, ipv6, mac | ipv4, ipv6 | — | — | ipv4, mac | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | ipv4, mac |
+| Attach to | port, vlan, routed | port, vlan, routed | port, vlan, routed | port | port, vlan, routed | — | port, vlan, routed | port, vlan, routed | port, vlan, routed | port, vlan | — | — | switch | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | switch |
+| Apply | CLI by hand | CLI by hand | CLI by hand | config acl and acl-loader by hand | CLI by hand | — | set commands by hand | CLI by hand | CLI by hand | CLI by hand | — | — | Network API request bodies | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Network API request bodies |
 <!-- capability-matrix:end -->

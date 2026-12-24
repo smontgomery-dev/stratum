@@ -260,6 +260,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await page.innerText('#enroll-profiles'),/SmartFabric OS10[\s\S]*RESTCONF · 443/);
     // UniFi consoles take a UniFi site and an API key, and skip the switch identity test.
     await page.click('[data-vendor=ubiquiti]');
+    await page.click('[data-way=local]');
     assert.equal(await page.inputValue('#platform'),'unifi');
     await page.click('#save');
     assert.equal(await page.innerText('#enroll-title'),'Add UniFi console');

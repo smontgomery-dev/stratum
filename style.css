@@ -1279,14 +1279,14 @@ input[readonly] {color:var(--muted)}
 }
 
 /* Shared switch actions and routing workspace */
-.switch-bar,#switch-actions,#firewall-actions,#wireless-actions,#route-tools,#route-tabs,#route-find,#route-pages,#route-lookup,.terminal-head {
+.switch-bar,#switch-actions,#firewall-actions,#wireless-actions,#unifi-actions,#route-tools,#route-tabs,#route-find,#route-pages,#route-lookup,.terminal-head {
   display:flex;gap:10px;align-items:center;flex-wrap:wrap
 }
 .switch-bar {margin:14px 0 20px;justify-content:space-between}
 .switch-bar #schedule {margin:0;overflow-wrap:anywhere}
-#switch-actions,#firewall-actions,#wireless-actions {gap:7px}
-#switch-actions button,#firewall-actions button,#wireless-actions button,#route-tools button,#route-lookup button,#terminal-panel .actions button {font-size:12.5px;padding:0 12px;min-height:35px;gap:7px}
-#switch-actions svg,#firewall-actions svg,#wireless-actions svg,#route-tools svg {width:16px;height:16px}
+#switch-actions,#firewall-actions,#wireless-actions,#unifi-actions {gap:7px}
+#switch-actions button,#firewall-actions button,#wireless-actions button,#unifi-actions button,#route-tools button,#route-lookup button,#terminal-panel .actions button {font-size:12.5px;padding:0 12px;min-height:35px;gap:7px}
+#switch-actions svg,#firewall-actions svg,#wireless-actions svg,#unifi-actions svg,#route-tools svg {width:16px;height:16px}
 #routing-view {min-width:0}
 #route-tools {align-items:end;gap:12px}
 #route-tools label {font-size:12px;color:var(--secondary);min-width:125px;flex:1}
@@ -1377,8 +1377,8 @@ input[readonly] {color:var(--muted)}
 #terminal-plan pre {max-height:16dvh;overflow:auto;margin-bottom:0}
 #terminal-step {margin-right:auto;color:var(--accent)}
 @media(max-width:760px) {
-  #switch-actions,#firewall-actions,#wireless-actions,#route-tools .actions {margin:0;width:100%}
-  #switch-actions button,#firewall-actions button,#wireless-actions button,#route-tools button {flex:1;font-size:12px;padding:0 6px}
+  #switch-actions,#firewall-actions,#wireless-actions,#unifi-actions,#route-tools .actions {margin:0;width:100%}
+  #switch-actions button,#firewall-actions button,#wireless-actions button,#unifi-actions button,#route-tools button {flex:1;font-size:12px;padding:0 6px}
   #route-tools label:first-child {flex-basis:100%}
   #route-metrics {grid-template-columns:1fr 1fr;row-gap:16px;padding:13px 0}
   #route-metrics div:nth-child(3) {border-left:0}
@@ -1408,8 +1408,8 @@ input[readonly] {color:var(--muted)}
   #terminal .xterm {padding:5px}
 }
 @media(max-width:460px) {
-  #switch-actions button,#firewall-actions button,#wireless-actions button {font-size:11.5px;padding:0 5px;gap:4px}
-  #switch-actions svg,#firewall-actions svg,#wireless-actions svg {display:none}
+  #switch-actions button,#firewall-actions button,#wireless-actions button,#unifi-actions button {font-size:11.5px;padding:0 5px;gap:4px}
+  #switch-actions svg,#firewall-actions svg,#wireless-actions svg,#unifi-actions svg {display:none}
   #terminal-step {flex-basis:100%}
 }
 
@@ -3081,6 +3081,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #ss-pane .ss-acts button {display:inline-flex;width:auto;min-height:29px;padding:0 10px;font-size:12px;margin:0 0 0 6px;border:1px solid var(--border);background:var(--raised)}
 .ss-none,.ss-empty {color:var(--muted);font-size:13px}
 .ss-empty {padding:26px 0}
+.ss-limit {margin-bottom:10px}
 .ss-switch {display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:12px!important}
 .ss-switch button {margin-left:8px;min-height:29px;padding:0 10px;font-size:12px}
 #switch-setup .pc-hint {color:var(--muted);font-size:12px;margin-top:10px}

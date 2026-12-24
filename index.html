@@ -26,6 +26,7 @@
   <script defer src="./switchsetup.js"></script>
   <script defer src="./firewallsetup.js"></script>
   <script defer src="./wirelesssetup.js"></script>
+  <script defer src="./unifisetup.js"></script>
   <script defer src="./operations.js"></script>
   <script defer src="./diagram.js"></script>
   <script defer src="./issues.js"></script>
@@ -780,6 +781,9 @@
         <button id="switch-save" hidden title="Copy the running configuration to the startup configuration"><i data-icon="archive"></i>Save to startup</button>
         <button id="switch-console" class="primary" aria-controls="terminal-panel" aria-expanded="false"><i data-icon="console"></i>Remote console</button>
       </div>
+      <div id="unifi-actions" hidden>
+        <button id="unifi-config" class="primary" title="Networks, Wi-Fi and who may change them, through the UniFi controller"><i data-icon="configure"></i>Networks and Wi-Fi</button>
+      </div>
       <div id="firewall-actions" hidden>
         <button id="firewall-config" title="Rules, addresses, services and who may change them"><i data-icon="configure"></i>Configure</button>
         <button id="firewall-web" class="primary" title="Open the firewall's own web page through Stratum"><i data-icon="desktop"></i>Web page</button>
@@ -797,6 +801,7 @@
     <div id="inspection">
       <div id="device-report"></div>
       <div id="terminal-dock" hidden>
+        <p id="terminal-lost" class="pc-note warn" hidden>UniFi devices take their settings from their controller. Anything you set in this console is lost at the next update or restart. Use Configure on a port, or VLANs, instead.</p>
         <button id="terminal-open" aria-expanded="false" aria-controls="terminal-panel">
           <i data-icon="console"></i><strong>Terminal</strong><span id="terminal-host"></span>
           <span class="open-label">Open terminal</span><i data-icon="down"></i>

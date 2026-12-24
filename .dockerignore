@@ -20,6 +20,7 @@
 !switchsetup.js
 !firewallsetup.js
 !wirelesssetup.js
+!unifisetup.js
 !operations.js
 !diagram.js
 !monitor.js

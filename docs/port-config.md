@@ -21,7 +21,9 @@ An administrator can configure a switch port from the console without a CLI. Ope
 
 **Cisco Business 250 and 350** offer description, enable or shut down, access or trunk, access, native and allowed VLANs, edge port, PoE and broadcast storm control (whole percentages). BPDU guard, voice VLAN, speed and duplex work differently on them and stay in their own web page or CLI. See [Cisco Business switches](cisco-business.md).
 
-Physical ports and port-channels are supported. A port that belongs to a port-channel only offers its description and enable or shut down, because the rest comes from the port-channel. Routed ports keep their description, state and link settings; for routed ports, SVIs and VXLAN the dialog links to the existing plan editor. UniFi, Meraki and SNMP-polled switches are not supported yet, and the dialog says so.
+Physical ports and port-channels are supported. A port that belongs to a port-channel only offers its description and enable or shut down, because the rest comes from the port-channel. Routed ports keep their description, state and link settings; for routed ports, SVIs and VXLAN the dialog links to the existing plan editor. Meraki and SNMP-polled switches are not supported yet, and the dialog says so.
+
+**UniFi** switches are changed through their controller, never over SSH: description, enable or shut down, access or trunk, VLANs, speed and duplex, PoE and storm control (whole percentages). An administrator allows it once for each console. See [Changing UniFi from Stratum](unifi.md#changing-unifi-from-stratum).
 
 **Juniper Junos, Dell OS10 and ArubaOS-Switch** offer description, enable or shut down, access or trunk, and the access, native and allowed VLANs. Junos, OS10 and SONiC also take the MTU. **SONiC** offers the same without a description, and access or trunk only from release 202311, which has `config switchport mode`; on an older release only enable and shut down are offered. These four keep the VLANs of a trunk as a list, so the allowed VLANs are typed out (Junos also takes all), up to 128 of them outside OS10. A Junos port that takes its settings from a group or an interface range, or names a VLAN the switch does not define, keeps its VLANs and only offers description and state.
 
@@ -80,6 +82,7 @@ Port changes are **on by default**. A platform administrator can turn them off, 
 | IOS | SSH with the pinned host key, `show running-config interface <port>` | `configure terminal` in the same session | The reverse lines |
 | Cisco Business 250/350 | SSH with the confirmed key, `show running-config interface <port>` | `configure terminal` in the same session | The reverse lines |
 | FortiSwitch | FortiOS REST GET of the managed switch on its FortiGate | PUT of the port with only the changed fields; VLANs are checked to exist first | PUT of the original fields |
+| UniFi | Controller API `stat/device` of the switch | PUT of the switch's `port_overrides` on the controller with only that port changed | PUT of the original entry |
 | AOS-CX | REST v10.08 GET `/system/interfaces/<port>?selector=writable` | PUT of the same entry; VLANs are checked to exist first | PUT of the original entry |
 | Junos | SSH with the confirmed key, `show configuration \| display set` | `set` and `delete` of `interface-mode`, `vlan members`, `native-vlan-id`, `description` and `disable`, committed with `commit confirmed 3` | Junos rolls back by itself unless Stratum confirms |
 | Dell OS10 | SSH, `show running-configuration` | `switchport mode`, `switchport access vlan`, `switchport trunk allowed vlan`, `description`, `shutdown` in the interface | The reverse lines |

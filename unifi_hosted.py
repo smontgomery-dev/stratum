@@ -30,9 +30,8 @@ controller produce the same sample. Passphrases are never kept: only the name an
 state of a Wi-Fi network are read. The only POST is the sign-in itself. A session
 is kept in memory and reused, so a controller sees one sign-in, not one a poll.
 
-Nothing is written to a hosted controller that is read with a user name. One
-read with an API key takes the same approved restart and PoE power-cycle as a
-local console.
+Changes (ports, networks, Wi-Fi, restart, PoE) go through unifi_config.py, which
+signs in with ``Classic`` too. This module itself only reads.
 """
 
 from __future__ import annotations

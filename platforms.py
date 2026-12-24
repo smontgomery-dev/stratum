@@ -684,7 +684,7 @@ REGISTRY: dict[str, Platform] = {
             "unifi",
             None,
             None,
-            _caps(POLL, ACL_PLAN),
+            _caps(POLL, ACL_PLAN, PORT_CONFIG),
             ("ipv4", "mac"),
             ("switch",),
             "Network API request bodies",
