@@ -102,6 +102,13 @@ HISTORY: tuple[History, ...] = (
     History("issue_changes", ("stamp", "device", "topic", "subject")),
     History("alert_events", ("stamp", "id")),
     History(
+        "device_restarts",
+        ("seen", "device"),
+        column="seen",
+        counters=("seen",),
+        key=("device", "booted"),
+    ),
+    History(
         "firewall_flows",
         ("bucket", "firewall", "src", "dst", "dport", "proto", "action"),
         column="bucket",
