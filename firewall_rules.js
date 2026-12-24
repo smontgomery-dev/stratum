@@ -118,7 +118,7 @@ const firewallRulesView = (() => {
 
   function draw(root, data, all) {
     const none = !data.firewalls.length;
-    root.innerHTML = `<div class="ipam lan-threats fwr">${none ? `<section class="panel">${empty('firewall', 'No FortiGate here yet', 'Add a FortiGate on Devices with a REST API token. Stratum then finds rules nothing uses, rules hidden behind others and rules that are too open.')}</section>`
+    root.innerHTML = `<div class="ipam lan-threats fwr">${none ? `<section class="panel">${empty('shield', 'No FortiGate here yet', 'Add a FortiGate on Devices with a REST API token. Stratum then finds rules nothing uses, rules hidden behind others and rules that are too open.')}</section>`
       : `<div class="fwr-bar">${segmented([['clean', 'To clean up'], ['all', 'All rules']], state.show, 'show', 'View')}${period(data)}</div>${state.show === 'all' && all ? every(data, all) : clean(data)}${firewalls(data)}
       <p class="fwr-foot">Stratum only reads the rules. It never changes a firewall. “Hidden” means one earlier rule covers a rule completely. Objects such as countries and domain names are compared by name.</p>`}</div>`;
     const rule = b => [...data.rules, ...(all?.rules || [])].find(r => r.key === (b.dataset.off || b.dataset.keep) && r.device === b.dataset.on);

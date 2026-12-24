@@ -28,6 +28,7 @@ one organization or every organization the account can see. An account can have 
 | Action | Who | Notes |
 |---|---|---|
 | Acknowledge an alert | Accounts that can make changes at the site | From the app or from the notification. Others then see who is on it. It does not stop later alerts |
+| Quarantine a client, release it, or dismiss the threat | Administrators | For clients that [Stratum recommends](auto-quarantine.md). Shows why, then the exact change, before it is sent |
 | Mute a device for 1 or 4 hours | Administrators who can add maintenance windows | Adds a [maintenance window](alert-channels.md) |
 | Bounce a port | Accounts that can change ports at the site | See below |
 

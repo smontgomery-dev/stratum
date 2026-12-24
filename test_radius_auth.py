@@ -584,7 +584,7 @@ def events(*items, at=None, site=SITE):
     t = radius_auth.now()
     with radius_auth.db.engine.begin() as c:
         radius_auth._events(
-            c, "default", site, [{"at": at or t - 660, **e} for e in items], t
+            c, "default", site, [{"at": at or t - 600, **e} for e in items], t
         )
 
 

@@ -92,7 +92,7 @@ async function show(quiet) {
 }
 function message(text) { $('offline').textContent = text; $('offline').hidden = !text }
 function count() {
-  const n = home.problems.filter(p => !p.acknowledged && !p.muted).length;
+  const n = home.problems.filter(p => !p.acknowledged && !p.muted && !shown(p)).length + home.threats.filter(waits).length;
   $('count').textContent = n > 99 ? '99+' : n;
   $('count').hidden = !n;
   if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
@@ -118,14 +118,31 @@ const problemCard = (p, linked) => `<article class="card problem ${p.acknowledge
   <div class="actions">${!p.acknowledged && !home.user.monitor_only ? `<button type="button" class="primary" data-do="acknowledge" data-ref="${esc(p.ref)}">Acknowledge</button>` : ''}
   ${p.device && route().page !== 'device' ? `<button type="button" data-do="device" data-id="${esc(p.device)}" data-port="${esc(p.port || '')}">Open ${p.port ? 'port' : 'device'}</button>` : ''}</div></article>`;
 
+// A client Stratum recommends to quarantine (auto_quarantine.py). Its card replaces the alert.
+const waits = x => x.state !== 'held';
+const shown = p => p.advice && home.threats.some(x => x.id === p.advice);
+const threatName = x => x.name || x.ip || x.mac;
+const spot = x => x.place ? [x.place.device_name, x.place.port].filter(Boolean).join(' · ') : '';
+const threatCard = (x, linked) => `<article class="card problem ${x.state === 'held' ? 'seen' : x.severity === 'high' ? '' : 'warn'} ${linked ? 'linked' : ''}" ${linked ? 'id="linked"' : ''}>
+  <h3>${esc(x.title)}: ${esc(threatName(x))}</h3><p>${esc(x.summary)}</p>
+  <small>${[x.site, spot(x), ago(x.last_seen)].filter(Boolean).map(esc).join(' · ')}</small>
+  ${x.state === 'held' ? `<p><small>${x.auto ? 'Stratum quarantined it by itself. ' : ''}${esc(heldText(x.quarantine))}</small></p>` : x.state === 'acting' ? '<p><small>Stratum is quarantining it now.</small></p>' : ''}
+  <div class="actions">${x.state === 'open' && x.method ? `<button type="button" class="danger" data-do="hold" data-id="${esc(x.id)}">Quarantine</button>` : ''}
+  ${x.quarantine?.can_release ? `<button type="button" data-do="release" data-id="${esc(x.id)}">Release</button>` : ''}
+  <button type="button" data-do="why" data-id="${esc(x.id)}">Why?</button></div></article>`;
+const heldText = q => !q ? '' : q.state === 'waiting' ? 'Waits for a second administrator.' : q.state === 'applying' ? 'Being quarantined.' : q.state === 'releasing' ? 'Being released.'
+  : `In quarantine${q.ends ? ' until ' + new Date(q.ends * 1000).toLocaleString(undefined, {dateStyle:'short', timeStyle:'short'}) : ''}${q.actor && q.actor !== 'stratum' ? ', by ' + q.actor : ''}.`;
+
 async function alertsPage(r) {
   title('Alerts');
   const ref = r.q.get('ref');
-  const open = [...home.problems].sort((a, b) => !!(a.acknowledged || a.muted) - !!(b.acknowledged || b.muted));
+  const linked = home.problems.find(p => p.ref === ref)?.advice;
+  const open = home.problems.filter(p => !shown(p)).sort((a, b) => !!(a.acknowledged || a.muted) - !!(b.acknowledged || b.muted));
   const covered = Object.keys(KINDS).some(k => home.covered[k]);
   $('view').innerHTML = `<div id="ask"></div>
-    ${ref && !open.some(p => p.ref === ref) ? '<div class="card note"><p>The problem you opened is already over.</p></div>' : ''}
-    ${open.map(p => problemCard(p, p.ref === ref)).join('') || `<div class="card good">${icon('check')}<div><h3>No open alerts</h3><small>${covered ? 'Everything your alert rules watch is up.' : 'No alert rule sends to phones yet.'}</small></div></div>`}
+    ${ref && !home.problems.some(p => p.ref === ref) ? '<div class="card note"><p>The problem you opened is already over.</p></div>' : ''}
+    ${home.threats.length ? `<h2>Recommended for quarantine</h2>${home.threats.map(x => threatCard(x, x.id === linked)).join('')}${open.length ? '<h2>Open alerts</h2>' : ''}` : ''}
+    ${open.length || home.threats.some(waits) ? open.map(p => problemCard(p, p.ref === ref)).join('') : `<div class="card good">${icon('check')}<div><h3>No open alerts</h3><small>${covered ? 'Everything your alert rules watch is up.' : 'No alert rule sends to phones yet.'}</small></div></div>`}
     ${home.recent.length ? `<h2>Last 7 days</h2><ul class="list">${home.recent.map(e => `<li><div><i class="dot ${e.state === 'down' ? 'down' : e.state === 'up' ? 'up' : ''}"></i><span class="text"><b>${esc(e.message)}</b><small>${esc(e.site)} · ${ago(e.stamp)}</small></span></div></li>`).join('')}</ul>` : ''}`;
   $('linked')?.scrollIntoView({block:'center'});
   ask(covered);
@@ -215,6 +232,7 @@ actions.mute = async b => {
 function sheet(html) {
   $('sheet-body').innerHTML = html + '<p class="error" role="alert" id="sheet-error"></p>';
   if (!$('sheet').open) $('sheet').showModal();
+  $('sheet').scrollTop = 0;
 }
 const sheetError = text => { if ($('sheet-error')) $('sheet-error').textContent = text };
 const close = '<button type="button" class="wide" data-do="close">Close</button>';
@@ -269,6 +287,97 @@ actions.confirm = async b => {
   }
   sheetError('Still waiting for the switch. The result is on the port in the console.');
 };
+
+// ------------------------------------------------------------------ quarantine
+
+const threat = id => home.threats.find(x => x.id === id);
+const pause = ms => new Promise(done => setTimeout(done, ms));
+const rows = list => `<dl>${list.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
+actions.why = async b => {
+  const x = await api('quarantine/advice/' + encodeURIComponent(b.dataset.id));
+  const names = x.listed.flatMap(l => l.lists.map(h => [l.value, `${h.name}: ${h.category}`]));
+  sheet(`<h2 id="sheet-title">${esc(x.title)}: ${esc(threatName(x))}</h2><p>${esc(x.summary)}</p>
+    ${rows([['MAC address', x.mac], ...(x.ip ? [['IP address', x.ip]] : []), ...(spot(x) ? [['Connected to', spot(x)]] : []), ['Site', x.site], ['Last seen', ago(x.last_seen)]])}
+    <h3>What Stratum saw</h3>${rows([...x.reasons, ...names])}
+    ${x.traffic.length ? `<h3>Last 24 hours</h3><ul>${x.traffic.slice(0, 8).map(t => `<li>${ago(t.at)}: ${esc(t.to)}, ${esc(t.port)}, ${t.hits} times${t.blocked ? ', blocked' : ''}</li>`).join('')}</ul>` : ''}
+    ${x.messages.length ? `<h3>Switch messages</h3><ul>${x.messages.slice(0, 5).map(m => `<li>${ago(m.at)}: <small>${esc(m.text)}</small></li>`).join('')}</ul>` : ''}
+    <h3>Why it matters</h3><p>${esc(x.danger)}</p><h3>When it is harmless</h3><p>${esc(x.harmless)}</p>
+    ${x.refused ? `<h3>It cannot be quarantined here</h3><p>${esc(x.refused)}</p>` : ''}${x.alone ? `<p><small>${esc(x.alone)}</small></p>` : ''}
+    ${x.state === 'open' && x.method ? `<button type="button" class="danger wide" data-do="hold" data-id="${esc(x.id)}">Quarantine</button>` : ''}
+    ${x.state === 'open' ? `<button type="button" class="wide" data-do="dismiss" data-id="${esc(x.id)}">Not a threat</button>` : ''}${close}`);
+};
+actions.dismiss = async b => { await api(`quarantine/advice/${encodeURIComponent(b.dataset.id)}/dismiss`, {}); $('sheet').close(); await show(true) };
+
+// The switch port is read first, then the exact change is shown. The next tap sends it.
+let holding = null;
+const about = x => api('clients/quarantine/about', {site:x.site, mac:x.mac});
+const still = marker => $('sheet').open && $('sheet-error') === marker;
+actions.hold = async b => {
+  const x = threat(b.dataset.id);
+  if (!x) throw Error('This is already dealt with.');
+  if (x.method === 'vlan' && !x.vlan) throw Error('Set the quarantine VLAN of this site in the console first, under Security › Quarantine.');
+  sheet(`<h2 id="sheet-title">Quarantine ${esc(threatName(x))}?</h2><p role="status">${x.method === 'block' ? 'Preparing the change…' : 'Reading the switch port. Nothing is changed yet.'}</p>${close}`);
+  const marker = $('sheet-error');
+  const known = await about(x), place = known.place;
+  if (!place || known.methods[x.method]) throw Error(known.methods[x.method] || 'Stratum does not know where this client is now.');
+  const port = x.method === 'block' ? '' : place.port;
+  let revision = '';
+  if (port) {
+    const base = `devices/${encodeURIComponent(place.device)}/port-config`, view = `${base}?port=${encodeURIComponent(port)}`;
+    await api(base + '/read', {port}).catch(e => { if (!e.message.includes('on its way')) throw e });
+    let job;
+    for (let i = 0; i < 90; i++) {
+      await pause(1500);
+      if (!still(marker)) return;
+      try { job = (await api(view)).job } catch (e) { if (e.status) throw e; continue }
+      if (job && !['queued', 'sending'].includes(job.state)) break;
+    }
+    if (job?.code !== 'read') throw Error(job?.message || 'The switch did not answer. Try again.');
+    revision = job.id;
+  }
+  if (!still(marker)) return;
+  holding = {x, request:{site:x.site, mac:x.mac, method:x.method, device:place.device, port, vlan:x.method === 'vlan' ? x.vlan : null, revision, hours:24,
+    save:!!known.can_save && x.method !== 'block', restart_link:x.method === 'vlan', reason:x.title}};
+  await review();
+};
+async function review() {
+  const {x, request} = holding, {plan} = await api('clients/quarantine', request);
+  holding.digest = plan.digest;
+  const what = {vlan:`Its port moves to VLAN ${request.vlan}.`, shut:'Its switch port is shut down.', block:'Its controller refuses it.'}[request.method];
+  sheet(`<h2 id="sheet-title">Quarantine ${esc(threatName(x))}?</h2><p>${esc(what)}</p>
+    ${rows([['On', [plan.device_name, request.port].filter(Boolean).join(' · ')], ...plan.changes.map(c => [c.label, `${c.before} → ${c.after}`])])}
+    ${plan.warnings.length ? `<ul>${plan.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+    <label class="setting">Release it<select id="hold-hours">${[['4', 'After 4 hours'], ['24', 'After 1 day'], ['168', 'After 1 week'], ['', 'When someone releases it']].map(([k, v]) => `<option value="${k}" ${String(request.hours ?? '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    ${plan.approval ? '<p>Your organization asks a second administrator to approve this first.</p>' : ''}
+    <button type="button" class="danger wide" data-do="holdnow">${plan.approval ? 'Ask for approval' : 'Quarantine now'}</button><button type="button" class="wide" data-do="close">Cancel</button>`);
+  $('hold-hours').onchange = e => { request.hours = e.target.value ? Number(e.target.value) : null; review().catch(err => sheetError(err.message)) };
+}
+actions.holdnow = async () => {
+  const {x, request, digest} = holding;
+  const {quarantine:q} = await api('clients/quarantine', {...request, approve:digest, confirm:true});
+  await follow(x, q.id, 'Quarantining');
+};
+actions.release = async b => {
+  const x = threat(b.dataset.id);
+  if (!x?.quarantine) throw Error('This client is not in quarantine any more.');
+  await api(`quarantine/${encodeURIComponent(x.quarantine.id)}/release`, {});
+  await follow(x, x.quarantine.id, 'Releasing');
+};
+async function follow(x, id, doing) {
+  sheet(`<h2 id="sheet-title">${doing} ${esc(threatName(x))}…</h2><p role="status">This goes on if you close it.</p>${close}`);
+  const marker = $('sheet-error');
+  let q;
+  for (let i = 0; i < 90; i++) {
+    await pause(1500);
+    try { q = (await about(x)).quarantines.find(v => v.id === id) } catch (e) { if (e.status) throw e; continue }
+    if (!still(marker)) return show(true);
+    if (q && !['applying', 'releasing'].includes(q.state)) break;
+  }
+  const [head, text] = q?.state === 'active' && !q.stuck && !q.asked ? [`${threatName(x)} is in quarantine`, ''] : q?.state === 'released' ? [`${threatName(x)} is released`, '']
+    : q?.state === 'waiting' || q?.asked ? ['Sent for approval', 'Nothing changes until a second administrator approves it.'] : q?.state === 'failed' || q?.stuck ? ['It did not work', q.result] : ['Still on its way', 'The result shows on the alert.'];
+  sheet(`<h2 id="sheet-title">${esc(head)}</h2><p>${esc(text)}</p>${close}`);
+  await show(true);
+}
 
 // ------------------------------------------------------------------ this phone
 

@@ -40,6 +40,7 @@ import alerts
 import approvals
 import assets
 import audit_log
+import auto_quarantine
 import automation_catalog
 import automations
 import backups
@@ -640,6 +641,13 @@ def lifecycle_script():
 @app.get("/replacement.js", include_in_schema=False)
 def replacement_script():
     return FileResponse(ASSETS / "replacement.js", media_type="application/javascript")
+
+
+@app.get("/auto_quarantine.js", include_in_schema=False)
+def auto_quarantine_script():
+    return FileResponse(
+        ASSETS / "auto_quarantine.js", media_type="application/javascript"
+    )
 
 
 @app.get("/quarantine.js", include_in_schema=False)
@@ -5576,6 +5584,35 @@ def quarantine_list(user: ScopedUser, site: str = ""):
 @app.post("/quarantine/settings")
 def quarantine_settings(data: quarantine.Settings, user: ScopedUser):
     return quarantine.save_settings(user, data)
+
+
+@app.get("/quarantine/advice")
+def quarantine_advice(user: ScopedUser, site: str = ""):
+    """Clients that Stratum recommends to quarantine."""
+    return auto_quarantine.listing(user, site)
+
+
+@app.get("/quarantine/advice/{aid}")
+def quarantine_advice_why(aid: str, user: ScopedUser):
+    return auto_quarantine.explain(user, aid)
+
+
+@app.post("/quarantine/advice/{aid}/dismiss")
+def quarantine_advice_dismiss(
+    aid: str, data: auto_quarantine.Dismiss, user: ScopedUser
+):
+    return auto_quarantine.dismiss(user, aid, data)
+
+
+@app.post("/quarantine/advice/{aid}/watch")
+def quarantine_advice_watch(aid: str, user: ScopedUser):
+    return auto_quarantine.watch(user, aid)
+
+
+@app.post("/quarantine/auto")
+def quarantine_auto(data: auto_quarantine.Auto, user: ScopedUser):
+    """Let Stratum quarantine clear cases at a site by itself, or stop it."""
+    return auto_quarantine.save_settings(user, data)
 
 
 @app.post("/quarantine/{qid}/release")

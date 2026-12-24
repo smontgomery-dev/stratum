@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import alert_channels
 import alerts
+import auto_quarantine
 import db
 import drivers
 import maintenance
@@ -46,6 +47,8 @@ WATCHED = (
     "lan",
     "synthetic",
     "authentication",
+    "quarantine",
+    "threat",
 )
 TITLES = {
     "device": ("Device down", "Device recovered"),
@@ -62,6 +65,8 @@ TITLES = {
     "synthetic": ("Synthetic check problem", "Synthetic check recovered"),
     "lifecycle": ("Support or cover ending", "Support or cover ending"),
     "authentication": ("Sign-in problem", "Sign-in problem over"),
+    "quarantine": ("Quarantine problem", "Quarantine in order"),
+    "threat": ("Client is a threat", "Threat dealt with"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works
@@ -475,6 +480,8 @@ def _open(c, tenant, site, kinds, ref=None):
                 "stamp": r["stamp"],
                 "muted": r["outcome"] == "muted",
                 "device": uid if uid in devices else None,
+                # The recommendation this alert is about (auto_quarantine.py).
+                "advice": uid if r["kind"] == "threat" else None,
                 "port": key.partition("/")[2] if r["kind"] == "port" else None,
                 "acknowledged": {"by": ack.actor, "stamp": ack.stamp}
                 if ack and ack.stamp >= r["stamp"]
@@ -520,6 +527,13 @@ def home(user):
         ):
             if CHANNEL in json.loads(r.channels):
                 covered[r.kind] = covered.get(r.kind, 0) + 1
+    threats = []
+    if user["role"] == "admin" and not user.get("monitor_only"):
+        threats = [
+            x
+            for x in auto_quarantine.listing(user)["items"]
+            if x["state"] != "dismissed"
+        ]
     return {
         "now": now(),
         "user": {
@@ -534,6 +548,8 @@ def home(user):
         },
         "sites": sites,
         "problems": problems,
+        # Clients to quarantine, for those who may (auto_quarantine.py).
+        "threats": threats,
         "recent": recent,
         # Rules that send to phones: {kind: number of sites}.
         "covered": covered,

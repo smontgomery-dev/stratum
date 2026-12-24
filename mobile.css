@@ -72,6 +72,8 @@ ol {margin:8px 0 0;padding-left:22px}
 dialog {border:1px solid var(--line);border-radius:18px 18px 0 0;background:var(--panel);color:var(--text);width:100%;max-width:720px;margin:auto auto 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:85dvh;overflow:auto}
 dialog::backdrop {background:#000a}
 dialog h2 {font-size:19px;color:var(--text);margin:0 0 4px}
+dialog h3 {font-size:15px;margin:16px 0 2px}
+dialog li,dialog p {overflow-wrap:anywhere}
 dialog ul {padding-left:20px;margin:12px 0}
 dialog li {margin:6px 0}
 dialog dl {display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:14px 0}

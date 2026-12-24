@@ -28,6 +28,7 @@
 !timeline.js
 !wifi_health.js
 !quarantine.js
+!auto_quarantine.js
 !replacement.js
 !netsearch.js
 !impact.js

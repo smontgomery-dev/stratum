@@ -7,6 +7,9 @@ held now and what ended. The same button is on findings in **Suspicious clients*
 
 ![A client in quarantine](quarantine-profile.png)
 
+Stratum also recommends clients to quarantine, and can act by itself if you allow it: see
+[Automatic quarantine](auto-quarantine.md).
+
 ## Three ways to hold a client
 
 | Choice | What happens | Where it works |
