@@ -936,6 +936,7 @@ class Classic:
             busy=reader.airtime(devices),
             vlans=reader.networks(nets) if extra.get("networks") is not None else None,
             notes=notes,
+            legacy=reader.legacy_devices(devices),
         )
 
 

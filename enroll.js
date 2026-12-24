@@ -254,6 +254,30 @@ const enroll = (() => {
     for (const b of $('enroll-vendors').querySelectorAll('button'))
       b.innerHTML=firewallVendors.vendor(b.dataset.vendor)+`<span>${e(b.textContent)}</span>`;
   }
+  // Ubiquiti: one question first. How the UniFi equipment is managed decides the setup.
+  let unifiWay='';
+  const unifiAsks=()=>!demo && !currentUser.scope;
+  const UNIFI_WAYS=[
+    ['cloud','unifihosted','wifi','Through Ubiquiti\'s cloud','You open it at unifi.ui.com or in the UniFi app, signed in with a UI account.','An API key from unifi.ui.com'],
+    ['hosted','unifihosted','topology','By a controller hosted somewhere else','A hosting provider or your own server runs the controller, at an address like unifi.example.com:8443.','The address, and a user name and password or an API key'],
+    ['local','unifi','switch','By a console or controller on this site\'s network','A Dream Machine, Cloud Gateway, Cloud Key or UniFi OS Server that Stratum or the site connector reaches by its IP address.','The console\'s IP address and an API key'],
+    ['other','unifi','guide','Something else, or I am not sure','For example a switch that was never adopted, or a site you have not seen yet.','']];
+  function unifiQuestion(firewall) {
+    const card=([way,,glyph,title,text,needs])=>`<button type="button" class="enroll-way" aria-pressed="${unifiWay===way}" data-way="${way}">
+        ${icon(glyph)}<span><b>${title}</b><small>${text}</small>${needs?`<em>You will need: ${needs}</em>`:''}</span></button>`;
+    const help=unifiWay!=='other'?'':`<div class="enroll-way-help" id="enroll-way-help">
+        <b>How to tell</b>
+        <ul>
+          <li><b>How do you open UniFi today?</b> At <b>unifi.ui.com</b> or in the UniFi app: choose Ubiquiti's cloud. At a web address from a provider or your own server: choose hosted somewhere else. At an IP address on the site's own network, such as https://192.168.1.1: choose on this site's network.</li>
+          <li><b>A console at the site, but Stratum has no connector there.</b> Choose Ubiquiti's cloud. The console must be linked to your UI account (Remote Access on). Nothing is installed at the site.</li>
+          <li><b>A UniFi switch or access point with no controller.</b> Stratum reads UniFi equipment through its controller. Adopt the device into a console, a hosted controller or the free UniFi OS Server first, then come back here.</li>
+          <li><b>Not sure a controller exists.</b> Open the UniFi app on a phone at the site, or ask whoever installed the network.</li>
+          <li><b>EdgeSwitch, EdgeRouter or UISP equipment</b> is not UniFi and is not read by this setup.</li>
+        </ul>
+        <p>Pick one of the three choices above once you know.</p>
+      </div>`;
+    return `<p class="enroll-way-ask">How is ${firewall?'this UniFi gateway':'this UniFi equipment'} managed?</p>`+UNIFI_WAYS.map(card).join('')+help;
+  }
   function selectPlatform(key) {
     if (key!==platform()) {
       clearTest();
@@ -265,6 +289,7 @@ const enroll = (() => {
     $('platform').value=key;
     const item=profile();
     if (step===0) $('save').innerHTML=(item.guided?'Start guided setup':'Continue')+icon('right');
+    if (item.vendor!=='ubiquiti') unifiWay='';
     if (!fits(item)) kind=item.kind||'switch';
     for (const b of $('enroll-kinds').querySelectorAll('button')) {
       b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
@@ -280,7 +305,8 @@ const enroll = (() => {
     // Under Firewall, a UniFi console brings its gateway.
     const shown=(id,p)=>kind!=='firewall'?p:id==='unifi'?{...p,name:'UniFi gateway',os:'Cloud Gateway, Dream Machine or UXG, through its UniFi console'}:
       p;
-    $('enroll-profiles').innerHTML=options.map(([id,raw])=>[id,shown(id,raw)]).map(([id,p])=>
+    if (item.vendor==='ubiquiti' && unifiAsks()) $('enroll-profiles').innerHTML=unifiQuestion(kind==='firewall');
+    else $('enroll-profiles').innerHTML=options.map(([id,raw])=>[id,shown(id,raw)]).map(([id,p])=>
       `<button type="button" aria-pressed="${id===key}" data-profile="${id}">
         <span class="enroll-radio"></span><span>${e(p.name)} <b>${e(p.os)}</b></span>
         <small>${p.guided?p.steps||'Sign in, then match sites':e(p.protocol)+' · '+portOf(id,p)}</small>
@@ -430,6 +456,16 @@ const enroll = (() => {
       selectPlatform(Object.keys(profiles).find(k=>profiles[k].vendor===b.dataset.vendor && fits(profiles[k])));
   };
   $('enroll-profiles').onclick=event=>{
+    const way=event.target.closest('[data-way]');
+    if (way) {
+      unifiWay=way.dataset.way;
+      message('enroll-error');
+      selectPlatform(UNIFI_WAYS.find(w=>w[0]===unifiWay)[1]);
+      const pressed=$('enroll-profiles').querySelector('[aria-pressed=true]');
+      pressed.focus({preventScroll:true});
+      if (unifiWay==='other') $('enroll-way-help').scrollIntoView({block:'nearest'});
+      return;
+    }
     const b=event.target.closest('[data-profile]');
     if (!b) return;
     selectPlatform(b.dataset.profile);
@@ -463,10 +499,12 @@ const enroll = (() => {
   wizard.onsubmit=async event=>{
     event.preventDefault();
     if (busy || testing) return;
+    if (step===0 && profile().vendor==='ubiquiti' && unifiAsks() && (!unifiWay || unifiWay==='other'))
+      return message('enroll-error',unifiWay?'Choose one of the first three once you know how the equipment is managed.':'Choose how this UniFi equipment is managed.');
     if (step===0 && profile().guided) {
-      const site=currentSite();
+      const site=currentSite(), where=unifiWay==='cloud'?'cloud':unifiWay==='hosted'?'address':'';
       dialog.close();
-      return (platform()==='merakinetworks'?merakiNetworks:unifiHosted).open(site);
+      return platform()==='merakinetworks'?merakiNetworks.open(site):unifiHosted.open(site,where);
     }
     if (step===0) return show(1);
     if (step===1) {
@@ -512,6 +550,7 @@ const enroll = (() => {
     fields.site.value=currentUser.scope || found?.site || $('site').value || '';
     fields.site.readOnly=!!currentUser.scope;
     $('enroll-auth').hidden=fields.username.disabled=fields.password.disabled=demo;
+    unifiWay=found?.platform==='unifi'?'local':'';
     selectPlatform(kind==='controller'?'c9800':profiles[found?.platform]?.vendor?found.platform:'nxos');
     if (found) {
       fields.name.value=found.name || '';

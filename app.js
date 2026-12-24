@@ -486,6 +486,8 @@ function setDevices(data) {
   if (typeof unifiHosted!=='undefined') for (const d of devices) {
     const hosted = unifiHosted.describe(d);
     if (hosted) { d.hosted = hosted; d.address = hosted.where }
+    // Its switch whose private address another customer uses too carries its UniFi id behind it (unifi_members.py).
+    else if (d.parent && d.platform==='unifi-device') d.address = String(d.address).split('/')[0].replace(/^none$/,'No address');
   }
   // So does a matched Meraki network's (meraki_networks.js). A switch whose private
   // address another customer uses too carries its serial behind it (meraki.py).

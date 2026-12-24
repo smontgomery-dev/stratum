@@ -744,6 +744,11 @@ class UniFiPort(Record):
     speed_mbps: int | None
     max_mbps: int | None
     poe: UniFiPoE | None
+    # From legacy stat/device, where the console allows it. Newer connectors only.
+    name: str | None = Field(default=None, max_length=64)
+    vlan: int | None = Field(default=None, ge=1, le=4094)
+    rx_bps: int | None = Field(default=None, ge=0, le=10**13)
+    tx_bps: int | None = Field(default=None, ge=0, le=10**13)
 
 
 class UniFiRadio(Record):
@@ -773,6 +778,8 @@ class UniFiDevice(Record):
     ports: list[UniFiPort] | None = Field(max_length=128)
     radios: list[UniFiRadio] | None = Field(max_length=8)
     clients: int | None
+    serial: str | None = Field(default=None, max_length=40)
+    neighbors: list[Neighbor] | None = Field(default=None, max_length=128)
 
 
 class UniFiWan(Record):

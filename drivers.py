@@ -4701,6 +4701,91 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
         except ValueError:
             return None
 
+    def legacy_devices(self, rows):
+        """Per device MAC, what only legacy stat/device reports: the serial number, port
+        names and traffic, LLDP neighbors with both ports, and the MAC table of each port."""
+        out: dict = {}
+        for row in rows or []:
+            address = wireless.mac(row.get("mac"))
+            if not address:
+                continue
+            ports: dict = {}
+            learned: list = []
+            uplinks = set()
+            table = row.get("port_table")
+            for p in table[:128] if isinstance(table, list) else []:
+                idx = self.number(p.get("port_idx"), 1, 512) if isinstance(p, dict) else None
+                if not isinstance(idx, int):
+                    continue
+                rx = self.number(p.get("rx_bytes-r"), 0, 10**11)
+                tx = self.number(p.get("tx_bytes-r"), 0, 10**11)
+                ports[idx] = {
+                    "name": self.text(p.get("name"), 64),
+                    "rx_bps": None if rx is None else round(rx * 8),
+                    "tx_bps": None if tx is None else round(tx * 8),
+                }
+                if p.get("is_uplink") is True:
+                    uplinks.add(f"Port {idx}")
+                macs = p.get("mac_table")
+                for m in macs[:512] if isinstance(macs, list) else []:
+                    mac = wireless.mac(m.get("mac")) if isinstance(m, dict) else None
+                    if mac and len(learned) < 4000:
+                        learned.append(
+                            {
+                                "port": f"Port {idx}",
+                                "mac": mac,
+                                "vlan": wireless.number(m.get("vlan"), 1, 4094),
+                                "ip": self.address(m.get("ip")),
+                                "name": self.text(m.get("hostname"), 64),
+                            }
+                        )
+            neighbors = []
+            lldp = row.get("lldp_table")
+            for n in lldp[:128] if isinstance(lldp, list) else []:
+                idx = (
+                    self.number(n.get("local_port_idx"), 1, 512)
+                    if isinstance(n, dict)
+                    else None
+                )
+                if not isinstance(idx, int):
+                    continue
+                neighbors.append(
+                    {
+                        "port": f"Port {idx}",
+                        "mac": wireless.mac(n.get("chassis_id")),
+                        "name": self.text(n.get("chassis_name"), 64)
+                        or self.text(n.get("chassis_id"), 64),
+                        "remote_port": self.text(n.get("port_id"), 64),
+                    }
+                )
+            out[address] = {
+                "serial": self.text(row.get("serial"), 40),
+                "ports": ports,
+                "neighbors": neighbors,
+                "learned": learned,
+                "uplinks": uplinks,
+            }
+        return out
+
+    def neighbors(self, extra, by_mac):
+        """LLDP neighbors of one device in the shape every switch reports them."""
+        kinds = {"ap": ["access-point"], "switch": ["bridge"], "gateway": ["router"]}
+        out = []
+        for n in extra["neighbors"]:
+            peer = by_mac.get(n["mac"])
+            out.append(
+                {
+                    "port": n["port"],
+                    "remote_name": peer["name"] if peer else n["name"],
+                    "remote_address": peer["address"] if peer else None,
+                    "remote_port": n["remote_port"],
+                    "protocol": "LLDP",
+                    "platform": "UniFi" if peer else None,
+                    "capabilities": kinds.get(peer["role"], []) if peer else [],
+                }
+            )
+        return out
+
     def stations(self, rows):
         """Per-MAC extras from legacy stat/sta: switch port, VLAN, SSID, channel, signal."""
         out: dict = {}
@@ -4796,11 +4881,38 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
                 links.append({"name": label, "status": "unknown"})
         return links[:8] or None
 
-    def wired(self, devices, clients, extras):
-        """Wired clients per UniFi switch or gateway, with the port when known."""
+    def wired(self, devices, clients, extras, legacy=None):
+        """Wired clients per UniFi switch or gateway, with the port when known.
+
+        The client list comes first. The MAC table of each edge port (legacy
+        stat/device) fills in a missing port or VLAN and adds addresses that the
+        controller does not list as clients, as a switch's own MAC table would.
+        """
         if clients is None:
             return None
         owners = {d["id"] for d in devices if d["role"] in ("switch", "gateway")}
+        legacy = legacy or {}
+        known = {wireless.mac(c.get("macAddress")) for c in clients}
+        wireless_clients = {
+            wireless.mac(c.get("macAddress"))
+            for c in clients
+            if c.get("type") == "WIRELESS"
+        }
+        tables: dict = {}  # MAC to (device, entry), from ports with no switch behind them
+        for uid in owners:
+            extra = legacy.get(self.macs.get(uid))
+            if not extra:
+                continue
+            trunks = extra["uplinks"] | {n["port"] for n in extra["neighbors"]}
+            for entry in extra["learned"]:
+                if entry["port"] in trunks or entry["mac"] in legacy:
+                    continue
+                if entry["mac"] in wireless_clients:
+                    continue
+                # A MAC seen on two edge ports is behind an unmanaged switch somewhere.
+                tables[entry["mac"]] = (
+                    None if entry["mac"] in tables else (uid, entry)
+                )
         out: dict = {}
         seen = set()
         for c in clients:
@@ -4814,15 +4926,24 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
             extra = extras.get(address) or {}
             if extra.get("switch") not in (None, self.macs.get(owner)):
                 extra = {}
+            table = tables.get(address)
+            table = table[1] if table and table[0] == owner else {}
             out.setdefault(owner, []).append(
                 {
                     "mac": address,
-                    "name": self.text(c.get("name"), 64),
-                    "ip": self.address(c.get("ipAddress")),
-                    "port": extra.get("port"),
-                    "vlan": extra.get("vlan"),
+                    "name": self.text(c.get("name"), 64) or table.get("name"),
+                    "ip": self.address(c.get("ipAddress")) or table.get("ip"),
+                    "port": extra.get("port") or table.get("port"),
+                    "vlan": extra.get("vlan") or table.get("vlan"),
                 }
             )
+        for address, found in tables.items():
+            if found is None or address in known or address in seen:
+                continue
+            owner, entry = found
+            if len(out.get(owner, ())) < 2000:
+                seen.add(address)
+                out.setdefault(owner, []).append(dict(entry))
         return out
 
     def reports(self, overview, devices, clients, extras, busy=None):
@@ -4992,6 +5113,7 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
         complete = True
         clients_failed = False
         legacy_seen = False
+        legacy_rows: dict = {}
         busy: dict = {}
         vlans: list | None = []
         self.macs: dict = {}
@@ -5085,14 +5207,16 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
                     health = await self.legacy(client, reference, "health")
                     if health is not None:
                         stations = await self.legacy(client, reference, "sta")
-                    if stations and any(r.get("essid") for r in stations):
-                        # How busy each radio's channel is. The largest of the extras,
-                        # so it is the first to go when the time runs out.
+                    if stations is not None:
+                        # Serial numbers, port names, LLDP neighbors, MAC tables and how
+                        # busy each radio's channel is. The largest of the extras, so
+                        # it is the first to go when the time runs out.
                         with contextlib.suppress(TimeoutError):
                             async with asyncio.timeout_at(deadline - 1):
                                 air = await self.legacy(client, reference, "device")
                 legacy_seen = legacy_seen or health is not None
                 busy.update(self.airtime(air))
+                legacy_rows.update(self.legacy_devices(air))
                 reads.append((site, overview, clients, wans, health, stations))
         return self.assemble(
             version,
@@ -5106,6 +5230,7 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
             legacy_seen=legacy_seen,
             busy=busy,
             vlans=vlans if self.hosted is not None and modern else None,
+            legacy=legacy_rows,
         )
 
     def networks(self, rows):
@@ -5144,8 +5269,13 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
         busy=None,
         vlans=None,
         notes=(),
+        legacy=None,
     ):
-        """One console sample from what was read: Network API rows, whoever fetched them."""
+        """One console sample from what was read: Network API rows, whoever fetched them.
+
+        ``legacy`` is legacy_devices(): what the Network API leaves out of a device.
+        """
+        legacy = legacy or {}
         complete = broadcasts is not None
         broadcasts = broadcasts or []
         busy = busy or {}
@@ -5216,9 +5346,23 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
                         else None,
                     }
                 )
+        by_mac = {self.macs.get(d["id"]): d for d in devices}
+        for d in devices:
+            extra = legacy.get(self.macs.get(d["id"]))
+            if not extra:
+                continue
+            d["serial"] = extra["serial"]
+            d["neighbors"] = self.neighbors(extra, by_mac)
+            for port in d["ports"] or []:
+                more = extra["ports"].get(int(port["port"].split()[-1]))
+                if more:
+                    port.setdefault("vlan", None)
+                    for key, value in more.items():
+                        if port.get(key) is None:
+                            port[key] = value
         aps = [d for d in devices if d["role"] == "ap"]
         reports = self.reports(all_rows, devices, all_clients, extras, busy)
-        wired_by_device = self.wired(devices, all_clients, extras)
+        wired_by_device = self.wired(devices, all_clients, extras, legacy)
         missing = []
         if skipped:
             missing.append(f"details for {skipped} devices")

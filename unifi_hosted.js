@@ -21,7 +21,7 @@ const unifiHosted = (() => {
         'Open <b>Settings</b>, then <b>API Keys</b> (on some accounts: the <b>API</b> entry in the left menu).',
         'Choose <b>Create API Key</b>, name it <b>Stratum</b> and copy the key. It is shown once.',
         'Paste it here.'],
-      note:'Stratum reads each console through Ubiquiti\'s cloud. A console needs UniFi OS 5.0.3 or later and UniFi Network 9.0 or later.'},
+      note:'Stratum reads each console through Ubiquiti\'s cloud. A console needs UniFi OS 5.0.3 or later and UniFi Network 9.0 or later. Ubiquiti\'s cloud names the switch or access point of each client, but not its switch port or VLAN. A sign-in at the controller\'s own address reads those too.'},
     login:{title:'User name and password',secret:'Password',
       needs:'The controller\'s address and a local administrator',
       steps:['Open the controller and go to <b>Settings</b>, then <b>Admins &amp; Users</b> (on older versions: <b>Admins</b>).',
@@ -345,10 +345,12 @@ const unifiHosted = (() => {
   });
   const wizard = {
     // From Add device. ``site`` is the site the administrator was looking at.
-    open(site='') {
+    // ``where`` ('cloud' or 'address') is already answered when Add device asked it.
+    open(site='',where='') {
       if (!admin) return;
       mount();
       state = {...fresh(),site};
+      if (where) Object.assign(state,{where,mode:where==='cloud'?'cloud':'login',step:1});
       draw(true);
       dialog().showModal();
     },

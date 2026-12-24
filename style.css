@@ -4392,3 +4392,19 @@ button.danger.primary {background:var(--red);color:var(--text)}
   :is(#uh-body,#mk-body) .actions {margin:16px -16px 0;padding:13px 16px 0;flex-wrap:wrap;gap:6px}
 }
 :is(#uh-body,#mk-body) .uh-meta+h3 {margin-top:18px}
+/* Add device, Ubiquiti: how the UniFi equipment is managed. */
+#enroll-profiles .enroll-way-ask {margin:2px 0 2px;font-size:14px;font-weight:610;color:var(--text)}
+#enroll-profiles .enroll-way {align-items:flex-start;gap:14px;padding:13px 15px;height:auto}
+#enroll-profiles .enroll-way>svg {width:22px;height:22px;flex:none;color:var(--muted);margin-top:2px}
+#enroll-profiles .enroll-way span {display:grid;gap:3px}
+#enroll-profiles .enroll-way b {display:block;margin:0;font-size:13.5px;font-weight:610;color:var(--text)}
+#enroll-profiles .enroll-way small {margin:0;font-size:12px;line-height:1.5;white-space:normal;color:var(--secondary)}
+#enroll-profiles .enroll-way em {font-style:normal;font-size:11.5px;color:var(--muted)}
+#enroll-profiles .enroll-way[aria-pressed=true] {background:var(--tint);border-color:var(--orange)}
+#enroll-profiles .enroll-way[aria-pressed=true]>svg,#enroll-profiles .enroll-way[aria-pressed=true] b {color:var(--accent)}
+.enroll-way-help {border:1px solid var(--stroke);border-radius:10px;padding:13px 16px;font-size:12.5px;line-height:1.55;color:var(--secondary)}
+.enroll-way-help>b {font-size:13px;color:var(--text)}
+.enroll-way-help ul {margin:8px 0;padding-left:18px;display:grid;gap:7px}
+.enroll-way-help li b {color:var(--text);font-weight:560}
+.enroll-way-help p {margin:0;color:var(--muted)}
+#enroll-profiles .enroll-way-help b {display:inline;margin:0;color:var(--text);font-weight:560}
