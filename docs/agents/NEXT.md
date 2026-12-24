@@ -53,6 +53,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+What-if check — `claude/change-impact` (no migration): the box **What loses its connection** in every restart and port dialog, `impact.py`, `impact.js`, see [what-if.md](../what-if.md). Waits for sam's approval to merge. Open: compare with a real site, first a site with a known second path; port-channel members, which no poll reports yet; approvals of a whole rollout show no box.
+
 Hardening pass — `claude/hardening-pass` (no migration): encrypted off-box copies of system backups with a weekly restore check (`backup_offsite.py`, [system-backups.md](../system-backups.md)), firmware rollouts and single updates held for a second administrator, five new lab checklist items. Merged to main 2026-12-23. Open: a real bucket and a real NAS; the full restore check on PostgreSQL from the scheduler; restarts and Save to startup under approvals if sam wants them; the same route sweep for `claude/authentication` once merged; sam's three lab rounds on real gear.
 
 Replace a failed switch — `claude/replace-switch` (migration **126**): **Replace** puts VLANs and ports back from the last backup and checks the links, `replacement.py`, see [replace-switch.md](../replace-switch.md). Open: the first replacement of a real switch, in the lab, per platform.
