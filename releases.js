@@ -1,6 +1,6 @@
 const stratumReleases = [
   {
-    "version": "2026.12.24.4",
+    "version": "2026.12.24.6",
     "date": "2026-12-24",
     "id": "cf268e852c84",
     "features": [
@@ -8,6 +8,26 @@ const stratumReleases = [
       "Three ways to sign in, each with instructions next to the fields: an API key from unifi.ui.com, a user name and password on the controller, or the controller's own API key. Paste the controller's address as it is in your browser; Stratum finds the port.",
       "Each matched UniFi site brings in its switches, gateways, access points, wired and wireless clients, and its networks and VLANs. The first read runs at once and the setup shows the counts as they arrive.",
       "**Update sign-in** on a hosted UniFi console changes the password or key for every site of that controller at once."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.24.5",
+    "date": "2026-12-24",
+    "id": "c9f5276e3855",
+    "features": [
+      "An administrator can add, change, move and remove rules, addresses and services of a FortiGate in Stratum, with a review first and the old settings back when it goes wrong. It is off until it is allowed for that firewall.",
+      "The web page of a firewall opens through Stratum and the site connector, for the administrators you choose. It is off until it is allowed for that firewall."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.24.4",
+    "date": "2026-12-24",
+    "id": "9e0314cf099c",
+    "features": [
+      "An administrator can add, change, move and remove rules, addresses and services of a FortiGate in Stratum, with a review first and the old settings back when it goes wrong. It is off until it is allowed for that firewall.",
+      "The web page of a firewall opens through Stratum and the site connector, for the administrators you choose. It is off until it is allowed for that firewall."
     ],
     "fixes": []
   },

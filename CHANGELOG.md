@@ -2,7 +2,7 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.24.4 · 2026-12-24 · `cf268e852c84`
+## 2026.12.24.6 · 2026-12-24 · `cf268e852c84`
 
 ### Features and improvements
 
@@ -10,6 +10,20 @@ Generated from public release entries. Newest first.
 - Three ways to sign in, each with instructions next to the fields: an API key from unifi.ui.com, a user name and password on the controller, or the controller's own API key. Paste the controller's address as it is in your browser; Stratum finds the port.
 - Each matched UniFi site brings in its switches, gateways, access points, wired and wireless clients, and its networks and VLANs. The first read runs at once and the setup shows the counts as they arrive.
 - **Update sign-in** on a hosted UniFi console changes the password or key for every site of that controller at once.
+
+## 2026.12.24.5 · 2026-12-24 · `c9f5276e3855`
+
+### Features and improvements
+
+- An administrator can add, change, move and remove rules, addresses and services of a FortiGate in Stratum, with a review first and the old settings back when it goes wrong. It is off until it is allowed for that firewall.
+- The web page of a firewall opens through Stratum and the site connector, for the administrators you choose. It is off until it is allowed for that firewall.
+
+## 2026.12.24.4 · 2026-12-24 · `9e0314cf099c`
+
+### Features and improvements
+
+- An administrator can add, change, move and remove rules, addresses and services of a FortiGate in Stratum, with a review first and the old settings back when it goes wrong. It is off until it is allowed for that firewall.
+- The web page of a firewall opens through Stratum and the site connector, for the administrators you choose. It is off until it is allowed for that firewall.
 
 ## 2026.12.24.3 · 2026-12-24 · `f38bf7b11b0e`
 

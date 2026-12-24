@@ -1,6 +1,6 @@
 # Firewall rules to clean up
 
-**Security › Firewall rules** shows which FortiGate policies you can tidy, and why. It is for administrators. Stratum only reads the rules and never changes a firewall: for a rule you can switch off, the page gives the lines to paste into the FortiGate.
+**Security › Firewall rules** shows which FortiGate policies you can tidy, and why. It is for administrators. This page only reads the rules: for a rule you can switch off, it gives the lines to paste into the FortiGate. On a firewall where [changes are allowed](firewall-config.md), **Change this rule** opens the rule in Stratum instead.
 
 ## What it finds
 

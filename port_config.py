@@ -202,6 +202,26 @@ SWITCH_MESSAGES = {
     "undo_unknown": "Stratum lost contact after the change and could not read the switch since. It was set to put the previous settings back by itself. Check that you can reach it.",
     "old": "The site connector is too old for this. It updates itself to this server's version; try again after it has.",
 }
+# Reading and changing a firewall's rules, addresses and services (firewall_config.py).
+FIREWALL_MESSAGES = {
+    "read": "Read from the firewall.",
+    "applied": "Applied and confirmed on the firewall.",
+    "unchanged": "The firewall already has these settings. Nothing was sent.",
+    "changed": "This was changed on the firewall in the meantime. Nothing was sent. Look at the current settings and try again.",
+    "rejected": "The firewall did not accept the change, and it has its previous settings.",
+    "reverted": "The firewall did not take the whole change, so Stratum put the previous settings back.",
+    "undone": "After this change the site could not reach Stratum, so the previous settings were put back.",
+    "partial": "The change was only partly applied and the previous settings could not be fully restored. Check the firewall.",
+    "unconfirmed": "The change was sent but Stratum could not read the firewall afterwards. Read it again to see what it has.",
+    "refused": "The firewall refused. The profile of the API token needs Read/Write on Firewall to change this, and Read on Network. Check its trusted hosts too.",
+    "unreachable": "The firewall could not be reached on its HTTPS port, or its certificate is not trusted yet. Its device page says which. Nothing was sent.",
+    "outside": "The firewall is outside the permitted management networks.",
+    "unreadable": "Stratum could not read this firewall's configuration.",
+    "unsupported": "Stratum could not do this here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "off": "Changes were turned off for this firewall before this was sent.",
+    "lost": "The poller did not report back. Read the firewall again to see what it has.",
+    "old": "The site connector is too old for this. It updates itself to this server's version; try again after it has.",
+}
 # Blocking one client happens on its wireless controller, console or FortiGate.
 BLOCK_MESSAGES = {
     "applied": "Done and confirmed on the controller.",
@@ -234,6 +254,8 @@ VLANSET = "(VLAN list)"
 VRFS = "(VRFs)"
 # The port_jobs.port of reading or changing the switch's configuration (switch_config.py).
 SWITCH = drivers.SWITCH
+# The port_jobs.port of reading or changing a firewall (firewall_config.py).
+FIREWALL = "(Firewall)"
 # Requests about the whole switch, as the audit log names them.
 WHOLE = {
     VLANS: "VLAN change",
@@ -241,6 +263,7 @@ WHOLE = {
     VRFS: "VRF change",
     VLANSET: "VLAN change",
     SWITCH: "Switch change",
+    FIREWALL: "Firewall change",
 }
 
 
@@ -513,6 +536,8 @@ def _job(platform, row):
             words = {**MESSAGES, **VRF_MESSAGES}
         elif row["port"] == SWITCH:
             words = {**MESSAGES, **SWITCH_MESSAGES}
+        elif row["port"] == FIREWALL:
+            words = {**MESSAGES, **FIREWALL_MESSAGES}
         elif _bounces(row["job"]):
             words = {**MESSAGES, **BOUNCE_MESSAGES}
         shown = "undo_unknown" if code == "undoing" and row["finished"] else code
@@ -646,11 +671,18 @@ def claim(c, uid, platform, *, ride=True):
             stop = "off"
         elif run(c, "SELECT 1 FROM reserved_devices WHERE device=:i", i=uid).first():
             stop = "busy"
+        elif row["port"] == FIREWALL:
+            import firewall_access
+
+            if not firewall_access.of(c, uid)["config"]:
+                stop = "off"
     known = (
         drivers.BLOCKERS
         if block
         else drivers.SWITCH_TOPICS
         if row["port"] == SWITCH
+        else ("fortigate",)
+        if row["port"] == FIREWALL
         else FEATURES
     )
     if stop or platform not in known:
@@ -916,6 +948,10 @@ def record(c, uid, outcome, *, error=False):
                 import switch_config
 
                 config = switch_config.clean(parsed)
+            if row["port"] == FIREWALL:
+                import firewall_config
+
+                config = firewall_config.clean(parsed)
             if row["port"] in (VLANS, CLIENTS, VLANSET):
                 config = None
             elif code in ("read", "applied") and config is None:
@@ -962,14 +998,14 @@ def record(c, uid, outcome, *, error=False):
         t=now(),
         id=row["id"],
     )
-    if row["port"] == SWITCH and config and "settings" in config:
+    if row["port"] in (SWITCH, FIREWALL) and config and "settings" in config:
         # Only the newest configuration is kept.
         run(
             c,
             """UPDATE port_jobs SET result=NULL WHERE device=:i AND port=:p
             AND id<>:id AND result IS NOT NULL""",
             i=uid,
-            p=SWITCH,
+            p=row["port"],
             id=row["id"],
         )
     if row["kind"] == "apply":
@@ -1713,6 +1749,10 @@ def send_approved(c, user, row, payload):
         import switch_config
 
         return switch_config.send(c, user, row, payload)
+    if "firewall" in payload:
+        import firewall_config
+
+        return firewall_config.send(c, user, row, payload)
     if "vlan" in payload:
         return _send_vlan(c, user, row, payload["vlan"])
     return _send(c, user, row, payload["port"], payload["job"], payload["fields"])

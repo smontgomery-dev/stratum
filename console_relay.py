@@ -97,6 +97,14 @@ def claim(c, remote, allowed):
             i=row["id"],
         )
         return None
+    if row["kind"] == "session" and payload.get("web"):
+        # A firewall's web page (firewall_web.py): bytes to one address and port. It
+        # carries no sign-in, and an older connector ignores the kind.
+        return {
+            "id": row["id"],
+            "kind": "web",
+            **{k: payload[k] for k in ("address", "port", "token", "limit")},
+        }
     job = {
         "id": row["id"],
         "kind": row["kind"],
