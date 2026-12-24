@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.43",
+    "date": "2026-12-23",
+    "id": "a9b9ffb945e6",
+    "features": [
+      "New Troubleshooting › Cables and optics: ports with damaged frames, half duplex or a lower speed than before, and fiber optics that lose light, with the reason, what to do and 90 days of history.",
+      "A fiber whose light fades is reported before it reaches its limit, with an estimate of the days left.",
+      "These problems also show in Monitoring and on the NOC dashboard, and end by themselves when the port is healthy. Administrators can mark a cable or optic as fixed."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.42",
     "date": "2026-12-23",
     "id": "12022b7ed5c9",

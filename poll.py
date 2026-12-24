@@ -26,6 +26,7 @@ import history
 import ipam
 import issues
 import lan_threats
+import link_health
 import meraki
 import netsearch
 import outages
@@ -136,7 +137,7 @@ def sample_retention():
     return history.seconds("polls")
 
 
-def store_sample(c, device, stamp, payload, status):
+def store_sample(c, device, stamp, payload, status, links=None):
     run(
         c,
         "INSERT INTO samples(device,stamp,payload,status) VALUES(:i,:t,:p,:s)",
@@ -148,6 +149,7 @@ def store_sample(c, device, stamp, payload, status):
     )
     # The same poll in the 5-minute, hourly and daily history that is kept for years.
     history.poll(c, device, stamp, payload, status)
+    link_health.poll(c, device, stamp, payload, status, links)
     # Trim only this device's most recently expired hour inside the poll. Older
     # rows (a shortened retention, devices no longer polled) go in prune_samples.
     cut = stamp - sample_retention()
@@ -307,6 +309,7 @@ def record(d, result, *, connection=None):
     vpn = result.pop("_vpn", None)
     remote_users = result.pop("_vpn_clients", None)
     host = result.pop("_esxi", None)
+    links = result.pop("_links", None)
     if host is not None:
         # Inventory and poll history keep counts. The report has its own table.
         result["esxi"] = virtual.summary(host)
@@ -570,7 +573,7 @@ def record(d, result, *, connection=None):
                 payload = json.dumps(
                     {k: v for k, v in result.items() if k != "access_points"}
                 )
-            store_sample(c, d["id"], t, payload, result.get("status"))
+            store_sample(c, d["id"], t, payload, result.get("status"), links)
 
 
 def monitor(c, d, prior, result, t, learned, details, routing_report):

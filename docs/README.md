@@ -63,6 +63,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [system-backups.md](system-backups.md) — backups of Stratum itself: encrypted copies off the server, the restore check, bringing Stratum back on a new server.
 - [config-backups.md](config-backups.md) — configuration backups: schedules by site, versions, comparison, restore plans.
 - [compliance.md](compliance.md) — baselines for configurations, drift, exceptions and alerts.
+- [cable-health.md](cable-health.md) — Troubleshooting › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
 - [ping-test.md](ping-test.md) — ping a device from a site connector and read the result.
 - [packet-capture.md](packet-capture.md) — capture packets on a connector's network card or a Catalyst port and download the pcap.
 - [device-testing.md](device-testing.md) — test Stratum against a real device, what is kept, the lab checklist and replaying captures.

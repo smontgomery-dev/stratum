@@ -168,6 +168,13 @@ HISTORY: tuple[History, ...] = (
         key=("device", "name", "bucket"),
     ),
     History(
+        "link_history",
+        ("bucket", "device", "step"),
+        column="bucket",
+        counters=("readings",),
+        key=("device", "step", "bucket"),
+    ),
+    History(
         "esxi_traffic",
         ("stamp", "device"),
         counters=("seconds",),

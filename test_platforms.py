@@ -52,7 +52,12 @@ def test_classic_ios(client, monkeypatch, tmp_path):
     monkeypatch.setattr(drivers.asyncssh, "connect", open_session)
     assert asyncio.run(poll.once())
     latest = client.get("/inventory").json()["devices"][0]["latest"]
-    assert calls == ["show version", "show interfaces status"]
+    # The last one is the first of the cable readings; it fails here without harm.
+    assert calls == [
+        "show version",
+        "show interfaces status",
+        "show interfaces counters errors",
+    ]
     assert (
         latest["release"] == "15.2(7)E"
         and latest["ports"][0]["description"] == "Server lab"
@@ -218,7 +223,8 @@ def test_driver(client, monkeypatch, platform, rate):
     assert (
         p["speed"] == rate and p["description"] == "Lab" and p["state"] == "connected"
     )
-    assert len(calls) == {"eos": 2, "iosxe": 12, "sonic": 5}[platform]
+    # With the reads of cables and optics: three, two and one (drivers.LinkMonitor).
+    assert len(calls) == {"eos": 5, "iosxe": 14, "sonic": 6}[platform]
     assert (
         d["latest"]["model"]
         == {"eos": "DCS-LAB", "iosxe": "C9300", "sonic": "LAB-48"}[platform]
@@ -530,6 +536,7 @@ def test_os10_driver(client, monkeypatch):
         "dell-system-software:system-sw-state/sw-version",
         "dell-system:system/hostname",
         "ietf-interfaces:interfaces-state",
+        "ietf-interfaces:interfaces-state",  # error counters (drivers.LinkMonitor)
     ]
     assert [(p["port"], p["state"], p["speed"]) for p in latest["ports"]] == [
         ("ethernet1/1/1", "connected", "25G"),

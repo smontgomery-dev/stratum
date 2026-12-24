@@ -74,6 +74,39 @@ class PoeUnit(Record):
     budget: float | int = Field(gt=0, le=100000)
 
 
+Level = Annotated[float | int, Field(ge=-60, le=20)]
+Heat = Annotated[float | int, Field(ge=-60, le=200)]
+
+
+class Lane(Record):
+    lane: int = Field(ge=1, le=16)
+    rx: Level | None
+    tx: Level | None
+
+
+class Optic(Record):
+    """Light levels of a transceiver in dBm, and its own limits (drivers.link_optic)."""
+
+    type: str | None = Field(max_length=64)
+    temp: Heat | None
+    temp_high: Heat | None
+    rx_low_alarm: Level | None
+    rx_low_warn: Level | None
+    rx_high_alarm: Level | None
+    tx_low_alarm: Level | None
+    lanes: list[Lane] = Field(min_length=1, max_length=16)
+
+
+class Link(Record):
+    """Damaged frames, duplex and light of one port (drivers.link_row)."""
+
+    port: str
+    crc: int | None = Field(ge=0, lt=2**64)
+    errors: int | None = Field(ge=0, lt=2**64)
+    duplex: Literal["full", "half"] | None
+    optic: Optic | None
+
+
 class Learned(Record):
     port: str
     mac: str = Field(pattern=r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
@@ -432,6 +465,8 @@ class Switch(Identity):
     )
     ports: list[Port] | None = None
     poe: list[PoeUnit] | None = Field(default=None, max_length=32)
+    # Cables and optics. Not with every poll, and older connectors send none.
+    links: list[Link] | None = Field(default=None, alias="_links", max_length=2000)
     neighbors: list[Neighbor] | None = None
     learned: list[Learned] | None = Field(
         default=None, alias="_learned", max_length=30000

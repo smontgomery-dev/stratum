@@ -33,6 +33,10 @@ KINDS = {
     "route_flap": ("critical", "Routing neighbor flapping"),
     "hardware": ("critical", "Hardware fault"),
     "mac_flap": ("warning", "MAC address flapping"),
+    # Rising errors, wrong speeds and weak light (link_health.py).
+    "cable_errors": ("warning", "Damaged frames on a port"),
+    "link_slow": ("warning", "Link slower than it should be"),
+    "optic_weak": ("warning", "Fiber optic weakening"),
     # Open alerts the Meraki dashboard reports for an MS, an MX or the organization.
     "meraki_alert": ("warning", "Meraki dashboard alert"),
     # UPS units read over SNMP (drivers.SnmpUps): Infrastructure › UPS.

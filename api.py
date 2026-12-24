@@ -75,6 +75,7 @@ import isp
 import issues
 import lan_ai
 import lan_threats
+import link_health
 import listeners
 import log_destinations
 import mail
@@ -602,6 +603,11 @@ def ip_addresses_script():
 @app.get("/notes.js", include_in_schema=False)
 def notes_script():
     return FileResponse(ASSETS / "notes.js", media_type="application/javascript")
+
+
+@app.get("/cables.js", include_in_schema=False)
+def cables_script():
+    return FileResponse(ASSETS / "cables.js", media_type="application/javascript")
 
 
 @app.get("/lan_threats.js", include_in_schema=False)
@@ -5278,6 +5284,22 @@ def ip_address_save(data: ipam.Address, user: ScopedUser):
 @app.post("/ipam/conflicts")
 def ip_conflict_ignore(data: ipam.Ignore, user: ScopedUser):
     return ipam.ignore(user, data)
+
+
+# ------------------------- Troubleshooting › Cables and optics (link_health.py)
+@app.get("/links")
+def link_overview(user: ScopedUser, site: str = ""):
+    return link_health.overview(user, site)
+
+
+@app.get("/devices/{uid}/links")
+def link_port(uid: str, user: ScopedUser, port: str = Query(max_length=80)):
+    return link_health.port_history(user, uid, port)
+
+
+@app.post("/devices/{uid}/links/fixed")
+def link_fixed(uid: str, data: link_health.Fixed, user: ScopedUser):
+    return link_health.fixed(user, uid, data)
 
 
 # ------------------------------------- Security › DHCP and ARP (lan_threats.py)

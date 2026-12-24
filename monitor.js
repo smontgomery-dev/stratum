@@ -565,11 +565,12 @@ const monitor = (() => {
     const open=`<button class="link" data-page="monitoring">All issues</button>`;
     if (failed(x)) return section('issues','Active issues',quiet(x?.error||'Loading issues…'),open);
     const names={device_down:'Device unreachable',link_down:'Link down',port_flap:'Port flapping',err_disabled:'Port error-disabled',
-      neighbor_down:'Routing neighbor down',route_flap:'Routing neighbor flapping',hardware:'Hardware fault',mac_flap:'MAC address flapping'};
+      neighbor_down:'Routing neighbor down',route_flap:'Routing neighbor flapping',hardware:'Hardware fault',mac_flap:'MAC address flapping',
+      cable_errors:'Damaged frames on a port',link_slow:'Link slower than it should be',optic_weak:'Fiber optic weakening'};
     const active=x.issues.filter(i=>i.closed==null).sort((a,b)=>(a.severity==='critical'?0:1)-(b.severity==='critical'?0:1) || b.opened-a.opened);
     const rows=active.slice(0,8).map(i=>`<li class="${i.severity==='critical'?'error':'partial'}"><span class="health-dot" aria-hidden="true"></span>
       <div><b>${esc(names[i.kind]||i.title||i.kind)}</b>${i.subject?` <code>${esc(i.subject)}</code>`:''}<small>${esc('Since '+ago(i.opened)+' ago'+(i.detail?' · '+i.detail:''))}</small></div>
-      <button class="talker-where" data-device="${esc(i.device)}"${['link_down','port_flap','err_disabled'].includes(i.kind)?` data-interface="${esc(i.subject)}"`:''}><span>${esc(i.device_name)}</span><small>${esc(i.site)}</small></button></li>`).join('');
+      <button class="talker-where" data-device="${esc(i.device)}"${['link_down','port_flap','err_disabled','cable_errors','link_slow','optic_weak'].includes(i.kind)?` data-interface="${esc(i.subject)}"`:''}><span>${esc(i.device_name)}</span><small>${esc(i.site)}</small></button></li>`).join('');
     const more=active.length>8?`<p class="noc-sub">${formatCount(active.length-8)} more in Monitoring</p>`:'';
     return section('issues','Active issues',rows?`<ul class="noc-list">${rows}</ul>${more}`:quiet('No active issues. Flaps, links down and hardware faults appear here.'),open);
   }

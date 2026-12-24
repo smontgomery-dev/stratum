@@ -72,6 +72,9 @@ def client(monkeypatch, request):
         import security
 
         security.reset_throttle()
+        import drivers
+
+        drivers._links_read.clear()
         import cf_access
 
         cf_access.reset()

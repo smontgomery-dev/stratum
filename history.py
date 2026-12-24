@@ -788,6 +788,14 @@ def prune(t=None):
             where=f"AND step={step}",
             batch=max(6 * HOUR, 7 * step),
         )
+    for name, step in (("hourly", HOUR), ("daily", DAY)):
+        removed += _prune(
+            "link_history",
+            "bucket",
+            t - seconds(name),
+            where=f"AND step={step}",
+            batch=7 * step,
+        )
     removed += _prune(
         "client_traffic", "bucket", t - CLIENT_HOURS, where=f"AND step={HOUR}"
     )
