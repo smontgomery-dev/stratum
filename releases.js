@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.21",
+    "date": "2026-12-24",
+    "id": "3c337e0a8d26",
+    "features": [],
+    "fixes": [
+      "The Connectors page shows its icon when there are no connectors yet."
+    ]
+  },
+  {
     "version": "2026.12.24.20",
     "date": "2026-12-24",
     "id": "b201033fed7c",

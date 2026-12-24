@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.21 · 2026-12-24 · `3c337e0a8d26`
+
+### Bug fixes
+
+- The Connectors page shows its icon when there are no connectors yet.
+
 ## 2026.12.24.20 · 2026-12-24 · `b201033fed7c`
 
 ### Features and improvements

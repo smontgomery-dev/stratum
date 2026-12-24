@@ -33,7 +33,7 @@ const connectorsView = (() => {
       const behind = c.update && !['current','unknown'].includes(c.update) ? '<br><small class="muted">Update pending</small>' : '';
       return [`<span class="badge ${tone}">${label}</span>`, `<b>${esc(c.name)}</b>${c.address ? `<br><small class="muted mono">${esc(c.address)}</small>` : ''}`,
         esc(c.site), c.runtime ? esc(runtimes[c.runtime] || c.runtime) : '—', c.version ? esc(c.version) + behind : '—', seen, manage(c)];
-    })) : empty('server','No connectors yet','Add one for each site this server cannot reach by itself.');
+    })) : empty('desktop','No connectors yet','Add one for each site this server cannot reach by itself.');
     const sites = rest.length ? `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Sites without a connector</h2><span>${formatCount(rest.length)}</span></div></div>
       ${table(['Site','Location','Watched by',''], rest.map(s => [esc(s.name), esc(s.location || '—'),
         s.remote ? '<span class="badge error">Nothing: its connector was removed</span>' : devices.some(d => d.site === s.name) ? 'This server' : '<span class="muted">No devices yet</span>',
