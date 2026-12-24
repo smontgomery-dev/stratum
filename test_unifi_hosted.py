@@ -726,3 +726,52 @@ def test_a_self_signed_controller_is_confirmed_before_anything_is_sent(monkeypat
             assert wrong["status"] == "error" and len(console.requests) == before
 
     run(scenario())
+
+
+def test_two_customers_with_the_same_private_addresses(client, monkeypatch):
+    """Every customer has a 10.x or 192.168.x network. Both sets of switches are kept."""
+    import db
+    import poll
+    from test_app import login
+
+    login(client)
+    controller = unifi_lab.Controller()
+    monkeypatch.setattr(unifi_hosted, "TRANSPORT", controller.transport())
+    unifi_hosted.SESSIONS.clear()
+    consoles = []
+    for host, site in (("unifi.one.example", "First"), ("unifi.two.example", "Second")):
+        sign_in = {
+            "mode": "login",
+            "address": host + ":8443",
+            "username": "stratum",
+            "password": "lab-password",
+        }
+        found = client.post("/unifi/hosted/discover", json=sign_in).json()
+        saved = client.post(
+            "/unifi/hosted/sites",
+            json=sign_in
+            | {"sites": [{"address": found["sites"][0]["address"], "site": site}]},
+        )
+        assert saved.status_code == 201, saved.text
+        consoles.append(saved.json()["added"][0]["id"])
+    implementation = poll.DRIVERS["unifi"]
+    monkeypatch.setitem(
+        poll.DRIVERS, "unifi", lambda: implementation(controller.transport())
+    )
+    for _ in range(2):
+        while asyncio.run(poll.once()):
+            pass
+        with db.engine.begin() as c:
+            db.run(c, "UPDATE devices SET due=0 WHERE platform='unifi'")
+    devices = client.get("/inventory").json()["devices"]
+    first, second = (
+        sorted(d["address"] for d in devices if d["parent"] == uid) for uid in consoles
+    )
+    assert first == ["10.10.1.1", "10.10.1.2", "10.10.1.3"]
+    assert [a.split("/")[0] for a in second] == first
+    assert all("/dev10" in a for a in second)
+    # Nothing was skipped, and the stored addresses stay put from poll to poll.
+    for uid in consoles:
+        latest = next(d for d in devices if d["id"] == uid)["latest"]
+        assert "already registered" not in (latest.get("reason") or "")
+    assert len(devices) == len({d["address"] for d in devices})

@@ -139,6 +139,31 @@ def usable(c, console, address):
     )
 
 
+def hosted_address(c, console, member, current=None):
+    """What to store as the address of a hosted controller's switch or gateway.
+
+    Stratum never connects to it. Customers use the same private addresses, so one
+    that is taken, and a device that reports none, is told apart by its UniFi id.
+    """
+    own = member.get("address")
+    try:
+        own = str(ipaddress.IPv4Address(own))
+    except (ValueError, TypeError):
+        own = None
+    for address in (own, f"{own or 'none'}/{member['id'][:40]}"):
+        if not address:
+            continue
+        taken = run(
+            c,
+            "SELECT id FROM devices WHERE collector=:p AND address=:a",
+            p=console["collector"],
+            a=address,
+        ).scalar()
+        if taken is None or taken == current:
+            return address
+    return None
+
+
 def device_name(c, tenant, wanted, member, current=None):
     base = re.sub(r"[^\w.-]+", "-", wanted or "unifi").strip("-")[:56] or "unifi"
     for name in (base, f"{base}-{member[:6]}"):
@@ -257,11 +282,17 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
                 payload["ports"] = [
                     dict(p, mac_count=on_port.get(p["port"], 0)) for p in payload["ports"]
                 ]
+        hosted = "/" in console["address"]
+        if hosted:
+            # Shown, never contacted: any address will do, and two customers may share it.
+            address = hosted_address(c, console, m, row.id if row else None)
         if row is None:
-            if not address or not usable(c, console, address):
+            if hosted and address:
+                pass
+            elif not address or not usable(c, console, address):
                 notes.append(f"{m.get('name') or 'device'} has no permitted address")
                 continue
-            if run(
+            elif run(
                 c,
                 "SELECT 1 FROM devices WHERE collector=:p AND address=:a",
                 p=console["collector"],
@@ -294,8 +325,9 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
             uid = row.id
             watch(c, uid, row.latest, payload, stamp)
             traffic(c, uid, console["tenant"], row.latest, payload, stamp, entries)
-            moved = (
-                address
+            moved = bool(hosted and address and address != row.address) or (
+                not hosted
+                and address
                 and address != row.address
                 and usable(c, console, address)
                 and not run(
