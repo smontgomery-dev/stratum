@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.4 · 2026-12-24 · `e1d0539a4f2e`
+
+### Features and improvements
+
+- An administrator can change the Wi-Fi of a Catalyst 9800 in Stratum: networks and their security, policy, site and RF tags, their profiles, and the name, location, tags, channels, power and restart of access points. The review says how many devices lose Wi-Fi, and the old settings go back when a change goes wrong. It is off until it is allowed for that controller.
+
 ## 2026.12.24.3 · 2026-12-24 · `f38bf7b11b0e`
 
 ### Features and improvements

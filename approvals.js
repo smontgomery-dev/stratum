@@ -131,7 +131,7 @@ const approvalsView = (() => {
   }
 
   function ask(r, what) {
-    const sends = ['port','vlan','vrf','switch','client','replace'].includes(r.kind);
+    const sends = ['port','vlan','vrf','switch','wireless','client','replace'].includes(r.kind);
     const text = what === 'reject' ? 'Nothing is sent to the device.'
       : r.kind === 'console' ? `${r.actor} can open a configure-mode console on ${r.device_name || 'this switch'}. ${r.title}, starting now.`
       : r.kind === 'policy' ? 'Administrators can push changes on their own again. Changes already waiting still need approval.'

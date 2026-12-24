@@ -87,6 +87,7 @@ HINTS = {
     "os10": "the sysadmin role",
     "sonic": "a user that may run sudo config",
     "aoss": "manager access",
+    "c9800": "privilege 15",
 }
 # Where the others are configured today.
 ELSEWHERE = {
@@ -202,6 +203,32 @@ SWITCH_MESSAGES = {
     "undo_unknown": "Stratum lost contact after the change and could not read the switch since. It was set to put the previous settings back by itself. Check that you can reach it.",
     "old": "The site connector is too old for this. It updates itself to this server's version; try again after it has.",
 }
+# Reading and changing the Wi-Fi of a controller (wireless_config.py).
+WIFI_MESSAGES = {
+    "read": "Read from the controller.",
+    "applied": "Applied and confirmed on the controller.",
+    "unchanged": "The controller already has these settings. Nothing was sent.",
+    "changed": "This was changed on the controller in the meantime. Nothing was sent. Look at the current settings and try again.",
+    "rejected": "The controller did not accept the change, and it has its previous settings. Its release, country or another setting may not allow it.",
+    "reverted": "The controller did not take the whole change, so Stratum put the previous settings back.",
+    "partial": "The change was only partly applied and the previous settings could not be fully restored. Check the controller.",
+    "unconfirmed": "The change was sent but Stratum could not read the controller afterwards. Read it again to see what it has.",
+    "refused": "The controller refused. The stored login needs write access ({hint}).",
+    "unreachable": "The controller could not be reached over HTTPS. Nothing was sent.",
+    "outside": "The controller is outside the permitted management networks.",
+    "unreadable": "Stratum could not read this controller's Wi-Fi configuration. RESTCONF has to be on, and the login needs {hint}.",
+    "unsupported": "Stratum could not do this here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "off": "Changes were turned off for this controller before this was sent.",
+    "busy": "A guided change started on this controller first. Nothing was sent.",
+    "lost": "The poller did not report back. Read the controller again to see what it has.",
+    "old": "The site connector is too old for this. It updates itself to this server's version; try again after it has.",
+}
+RESTART_MESSAGES = {
+    "applied": "The controller took the restart. The access point is back in about 5 minutes.",
+    "changed": "The access point left the controller or got another name in the meantime. Nothing was sent.",
+    "rejected": "The controller did not accept the restart.",
+    "unconfirmed": "The restart was sent but the controller did not answer. Check the access point.",
+}
 # Blocking one client happens on its wireless controller, console or FortiGate.
 BLOCK_MESSAGES = {
     "applied": "Done and confirmed on the controller.",
@@ -234,6 +261,8 @@ VLANSET = "(VLAN list)"
 VRFS = "(VRFs)"
 # The port_jobs.port of reading or changing the switch's configuration (switch_config.py).
 SWITCH = drivers.SWITCH
+# The port_jobs.port of reading or changing a controller's Wi-Fi (wireless_config.py).
+WIFI = drivers.WIFI
 # Requests about the whole switch, as the audit log names them.
 WHOLE = {
     VLANS: "VLAN change",
@@ -241,6 +270,7 @@ WHOLE = {
     VRFS: "VRF change",
     VLANSET: "VLAN change",
     SWITCH: "Switch change",
+    WIFI: "Wi-Fi change",
 }
 
 
@@ -513,6 +543,10 @@ def _job(platform, row):
             words = {**MESSAGES, **VRF_MESSAGES}
         elif row["port"] == SWITCH:
             words = {**MESSAGES, **SWITCH_MESSAGES}
+        elif row["port"] == WIFI:
+            words = {**MESSAGES, **WIFI_MESSAGES}
+            if json.loads(row["job"] or "{}").get("op") == "restart":
+                words |= RESTART_MESSAGES
         elif _bounces(row["job"]):
             words = {**MESSAGES, **BOUNCE_MESSAGES}
         shown = "undo_unknown" if code == "undoing" and row["finished"] else code
@@ -646,11 +680,18 @@ def claim(c, uid, platform, *, ride=True):
             stop = "off"
         elif run(c, "SELECT 1 FROM reserved_devices WHERE device=:i", i=uid).first():
             stop = "busy"
+        elif row["port"] == WIFI:
+            import wireless_config
+
+            if not wireless_config.allowed(c, uid):
+                stop = "off"
     known = (
         drivers.BLOCKERS
         if block
         else drivers.SWITCH_TOPICS
         if row["port"] == SWITCH
+        else drivers.WIFI_PLATFORMS
+        if row["port"] == WIFI
         else FEATURES
     )
     if stop or platform not in known:
@@ -686,6 +727,10 @@ def claim(c, uid, platform, *, ride=True):
 
         # These lines go over SSH on most platforms.
         job["host_key"] = routing.host_key(c, uid)
+    if row["port"] == WIFI:
+        import wireless_config
+
+        job = wireless_config.unseal(job)
     return {
         "id": row["id"],
         "kind": row["kind"],
@@ -916,8 +961,14 @@ def record(c, uid, outcome, *, error=False):
                 import switch_config
 
                 config = switch_config.clean(parsed)
+            if row["port"] == WIFI:
+                import wireless_config
+
+                config = wireless_config.clean(parsed)
             if row["port"] in (VLANS, CLIENTS, VLANSET):
                 config = None
+            elif row["port"] == WIFI and code == "applied":
+                pass  # Confirmed, though the rest could not be read again.
             elif code in ("read", "applied") and config is None:
                 code = "unreadable" if code == "read" else "unconfirmed"
         except (ValidationError, ValueError, TypeError):
@@ -962,14 +1013,18 @@ def record(c, uid, outcome, *, error=False):
         t=now(),
         id=row["id"],
     )
-    if row["port"] == SWITCH and config and "settings" in config:
+    if row["port"] == WIFI:
+        import wireless_config
+
+        wireless_config.scrub(c, row)
+    if row["port"] in (SWITCH, WIFI) and config and "settings" in config:
         # Only the newest configuration is kept.
         run(
             c,
             """UPDATE port_jobs SET result=NULL WHERE device=:i AND port=:p
             AND id<>:id AND result IS NOT NULL""",
             i=uid,
-            p=SWITCH,
+            p=row["port"],
             id=row["id"],
         )
     if row["kind"] == "apply":
@@ -1713,6 +1768,10 @@ def send_approved(c, user, row, payload):
         import switch_config
 
         return switch_config.send(c, user, row, payload)
+    if "wifi" in payload:
+        import wireless_config
+
+        return wireless_config.send(c, user, row, payload)
     if "vlan" in payload:
         return _send_vlan(c, user, row, payload["vlan"])
     return _send(c, user, row, payload["port"], payload["job"], payload["fields"])

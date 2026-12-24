@@ -24,6 +24,7 @@
   <script defer src="./impact.js"></script>
   <script defer src="./portconfig.js"></script>
   <script defer src="./switchsetup.js"></script>
+  <script defer src="./wirelesssetup.js"></script>
   <script defer src="./operations.js"></script>
   <script defer src="./diagram.js"></script>
   <script defer src="./issues.js"></script>
@@ -768,6 +769,9 @@
         <button id="switch-save" hidden title="Copy the running configuration to the startup configuration"><i data-icon="archive"></i>Save to startup</button>
         <button id="switch-console" class="primary" aria-controls="terminal-panel" aria-expanded="false"><i data-icon="console"></i>Remote console</button>
       </div>
+      <div id="wireless-actions" hidden>
+        <button id="wireless-config" class="primary" title="Wi-Fi networks, tags and access points, and who may change them"><i data-icon="configure"></i>Configure</button>
+      </div>
     </div>
     <div class="alert" id="detail-error" role="alert" hidden></div>
     <p id="save-state" role="status" hidden></p>
@@ -813,6 +817,7 @@
       <button class="icon" aria-label="Close access point" data-close><i data-icon="close"></i></button>
     </div>
     <div id="ap-meta"></div>
+    <div class="switch-bar" id="ap-actions" hidden><button type="button" id="ap-config"><i data-icon="configure"></i>Configure</button></div>
     <p id="ap-message" role="status"></p>
     <div id="ap-content" hidden>
       <h3>Channel utilization</h3>
@@ -917,7 +922,7 @@
     <div id="port-config-body"></div>
   </dialog>
   <dialog id="switch-setup" aria-labelledby="switch-setup-title">
-    <div class="dialog-head"><i data-icon="configure"></i><h2 id="switch-setup-title"></h2><button class="icon" data-close aria-label="Close switch configuration"><i data-icon="close"></i></button></div>
+    <div class="dialog-head"><i data-icon="configure"></i><h2 id="switch-setup-title"></h2><button class="icon" data-close aria-label="Close configuration"><i data-icon="close"></i></button></div>
     <p id="switch-setup-context"></p>
     <div id="switch-setup-body"></div>
   </dialog>
