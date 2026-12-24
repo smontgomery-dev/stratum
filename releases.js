@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.1",
+    "date": "2026-12-24",
+    "id": "65ad73bb7294",
+    "features": [
+      "Clients to quarantine are listed on top of Monitoring and Alerts: rogue DHCP servers, ARP spoofing, and clients that talk to a known bad address. Why? shows the evidence.",
+      "The phone app shows them first, explains why, and quarantines or releases a client.",
+      "Stratum can quarantine the clearest cases by itself. This is off until an administrator turns it on for a site under Security › Quarantine."
+    ],
+    "fixes": [
+      "Alerts about a client that got out of quarantine now show in the phone app.",
+      "A quarantine that would also cut off access points or other devices behind the port is refused."
+    ]
+  },
+  {
     "version": "2026.12.23.50",
     "date": "2026-12-23",
     "id": "0fe1b4cc850c",

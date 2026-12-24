@@ -2,7 +2,7 @@
 // (alert_channels.py), notification rules, and maintenance windows (maintenance.py).
 (() => {
   const {esc, panel, field, action, options} = opUI;
-  const RULES = {device:'Device down', port:'Port down', connector:'Connector down', config:'Configuration changed', backup:'Configuration backup failing', compliance:'Configuration drifted from its baseline', scope:'DHCP scope almost full', address:'IP address conflict', agent:'DHCP/DNS agent stopped reporting or cannot read its server', lan:'Rogue DHCP server or ARP spoofing', synthetic:'Synthetic check failing or slow', lifecycle:'Support, warranty or contract ending', quarantine:'Client got out of quarantine or could not be released', capacity:'Uplink, PoE or DHCP range runs out within 30 days', authentication:'Sign-in failures, password guessing, RADIUS servers and certificates'};
+  const RULES = {device:'Device down', port:'Port down', connector:'Connector down', config:'Configuration changed', backup:'Configuration backup failing', compliance:'Configuration drifted from its baseline', scope:'DHCP scope almost full', address:'IP address conflict', agent:'DHCP/DNS agent stopped reporting or cannot read its server', lan:'Rogue DHCP server or ARP spoofing', synthetic:'Synthetic check failing or slow', lifecycle:'Support, warranty or contract ending', threat:'Quarantine recommended, or done by Stratum', quarantine:'Client got out of quarantine or could not be released', capacity:'Uplink, PoE or DHCP range runs out within 30 days', authentication:'Sign-in failures, password guessing, RADIUS servers and certificates'};
   const KINDS = {
     teams:{name:'Microsoft Teams', button:'Add Teams', label:'Workflow webhook address', hint:'https://…powerplatform.com/…',
       steps:`<ol><li>In Teams, open the channel's <b>⋯</b> menu and choose <b>Workflows</b>.</li>
@@ -39,7 +39,7 @@
       : data.channels.find(c => 'ch:' + c.id === token)?.name || 'Removed channel';
     const events = data.events.filter(r => !site || site === r.site);
     const active = windows.filter(w => w.state === 'active');
-    root.innerHTML = `<div id="alerts-page">
+    root.innerHTML = `<div id="alerts-page">${adviceView.slot('always')}
       ${active.map(w => `<div class="mute-now" role="status"><b>${esc(w.name)}</b><span>Alerts for ${esc(covers(w))} are muted until ${date(w.end)}</span></div>`).join('')}
       ${mail ? mailSection(mail, site) : ''}
       <div class="op-row mail-head"><h2>Alert channels</h2></div>
@@ -57,6 +57,7 @@
       ${windows.map(windowRow).join('') || '<p>None planned.</p>'}
       <h2>Delivery history</h2>${events.map(r => `<article class="op-row"><b>${esc(r.site)} · ${esc(r.message)}</b><span>${date(r.stamp)} · ${esc(outcome(r, named))}</span>${r.problem && r.outcome !== 'sent' ? `<small class="removed">${esc(r.problem)}</small>` : ''}</article>`).join('') || '<p>No alerts yet.</p>'}</div>`;
     for (const b of root.querySelectorAll('[data-rule]')) b.onclick = () => rulePanel(b.dataset.rule, data, sites, site);
+    adviceView.mount();
     root.querySelector('[data-phone-app]').onclick = () => navigate('account');
     const find = b => data.channels.find(c => c.id === b.closest('[data-channel]').dataset.channel);
     for (const b of root.querySelectorAll('[data-channel-add]')) b.onclick = () => channelPanel(b.dataset.channelAdd, null, sites);

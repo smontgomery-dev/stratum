@@ -24,7 +24,8 @@ follow Settings › Device writes › Port changes; blocks have their own switch
 is off until a platform administrator turns it on.
 
 What Stratum does not do: check that the quarantine VLAN is isolated, or follow a client to
-another port on its own.
+another port on its own. Which clients it recommends to hold, and when it may do that without
+a person, is in auto_quarantine.py.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ import client_identity
 import config_save
 import db
 import drivers
+import impact
 import port_config
 from db import now, run
 from netsearch import BEYOND, LIVE, RANK, WRITE
@@ -192,8 +194,27 @@ def _others(c, place):
     ]
 
 
+def _borrowed(c, tenant, site, mac):
+    """Addresses of other devices that this client answers for (lan_threats.py): they
+    make it an attacker, not the gateway. Only a client that also has an address of its
+    own counts, because the new hardware of a replaced gateway has none."""
+    return {
+        r.ip
+        for r in run(
+            c,
+            """SELECT ip,detail FROM arp_threats WHERE tenant=:t AND site=:s AND mac=:m
+            AND kind='claim' AND closed IS NULL AND ignored IS NULL""",
+            t=tenant,
+            s=site,
+            m=mac,
+        )
+        if json.loads(r.detail).get("own")
+    }
+
+
 def _infrastructure(c, tenant, site, mac, ips):
     """What this client is when it is part of the network itself, or ''."""
+    ips = ips - _borrowed(c, tenant, site, mac)
     for d in run(
         c,
         "SELECT name,address,latest FROM devices WHERE tenant=:t AND site=:s",
@@ -283,6 +304,18 @@ def _port_problem(place, item, latest):
     return ""
 
 
+def _cut_off(c, user, place):
+    """What else would lose the network with this port, or ''. A link is not always
+    reported by a neighbor: a cable drawn in the network diagram, a firewall that sends
+    no LLDP, or the way Stratum itself reaches the site (impact.py)."""
+    found = impact.assess(c, user, [(place["device"], place["port"])], "shut")
+    if found["alerts"]:
+        return " ".join(found["alerts"])
+    if found["devices"]["total"] or found["access_points"]["total"]:
+        return "More than this client is behind the port. " + found["summary"]
+    return ""
+
+
 def _methods(c, user, place, item, latest):
     """What can be done to this client where it is now: {method: why not, or ''}."""
     why = dict.fromkeys(METHODS, "")
@@ -295,6 +328,7 @@ def _methods(c, user, place, item, latest):
         )
         if not problem and not drivers.port_name(place["platform"], place["port"]):
             problem = "Stratum cannot configure this port."
+        problem = problem or _cut_off(c, user, place)
         why["vlan"] = why["shut"] = problem
     elif place["kind"] == "virtual":
         only = (
@@ -425,6 +459,51 @@ def _rows(c, sql, **values):
     return run(c, "SELECT * FROM quarantines WHERE " + sql, **values).mappings().all()
 
 
+def options(c, user, site, mac):
+    """Where a client is, and what can be done to it there: {method: why not, or ''}."""
+    tenant = user["tenant"]
+    place = _place(c, tenant, mac, site)
+    name, host, ip = _about(c, tenant, site, mac, place)
+    out = {
+        "place": place,
+        "name": name,
+        "host": host,
+        "ip": ip,
+        "latest": {},
+        "item": {},
+        "current": False,
+        "special": "",
+        "methods": dict.fromkeys(
+            METHODS,
+            "Stratum has not seen this client on a managed switch, controller or "
+            "virtual host.",
+        ),
+    }
+    if not place:
+        return out
+    latest = _latest(place)
+    item = _port_item(latest, place["port"])
+    current = place["last_seen"] >= now() - LIVE
+    methods = _methods(c, user, place, item, latest)
+    if not current and place["kind"] == "wired":
+        # Another device can be on that port by now.
+        gone = "The client is not on this port any more. Quarantine it when it is back."
+        methods["vlan"] = methods["shut"] = gone
+    special = _infrastructure(c, tenant, site, mac, {ip} - {None})
+    if special:
+        methods = dict.fromkeys(
+            METHODS, f"This is {special}. It cannot be quarantined."
+        )
+    return {
+        **out,
+        "latest": latest,
+        "item": item,
+        "current": current,
+        "special": special,
+        "methods": methods,
+    }
+
+
 def client(user, data):
     """Where a client is, how it can be held there, and its quarantines so far."""
     require_admin(user)
@@ -438,19 +517,15 @@ def client(user, data):
             t=tenant, s=data.site, m=mac,
         ):  # fmt: skip
             _sync(c, q)
-        place = _place(c, tenant, mac, data.site)
-        name, _, ip = _about(c, tenant, data.site, mac, place)
+        at = options(c, user, data.site, mac)
+        place, name, ip = at["place"], at["name"], at["ip"]
         out = {
             "site": data.site,
             "mac": mac,
             "name": name,
             "ip": ip,
             "place": None,
-            "methods": dict.fromkeys(
-                METHODS,
-                "Stratum has not seen this client on a managed switch, controller or "
-                "virtual host.",
-            ),
+            "methods": at["methods"],
             "others": [],
             "vlan": _vlan(c, tenant, data.site),
             "vlans": [],
@@ -472,19 +547,7 @@ def client(user, data):
         }
         if not place:
             return out
-        latest = _latest(place)
-        item = _port_item(latest, place["port"])
-        current = place["last_seen"] >= now() - LIVE
-        methods = _methods(c, user, place, item, latest)
-        if not current and place["kind"] == "wired":
-            # Another device can be on that port by now.
-            gone = "The client is not on this port any more. Quarantine it when it is back."
-            methods["vlan"] = methods["shut"] = gone
-        special = _infrastructure(c, tenant, data.site, mac, {ip} - {None})
-        if special:
-            methods = dict.fromkeys(
-                METHODS, f"This is {special}. It cannot be quarantined."
-            )
+        latest, current = at["latest"], at["current"]
         platform = place["platform"]
         out.update(
             place={
@@ -502,7 +565,6 @@ def client(user, data):
                 },
                 "current": current,
             },
-            methods=methods,
             others=_others(c, place) if place["kind"] == "wired" else [],
             vlans=port_config._vlans(latest) if place["kind"] == "wired" else [],
             can_save=bool(
@@ -511,7 +573,7 @@ def client(user, data):
                 and config_save.enabled(c)
             ),
             can_enable_block=bool(
-                not special
+                not at["special"]
                 and _blocker(c, place)
                 and not config_save.enabled(c, SETTING)
                 and user.get("platform_admin")
@@ -805,152 +867,155 @@ def _slot(device, port, mac):
 
 def start(user, data):
     """Return the plan for a quarantine, or send it once the plan is approved."""
+    with db.engine.begin() as c:
+        return begin(c, user, data)
+
+
+def begin(c, user, data):
+    """start() inside the caller's transaction (auto_quarantine.py)."""
     require_admin(user)
     require_clients(user)
     mac = _mac(data.mac)
-    with db.engine.begin() as c:
-        _site(c, user, data.site)
-        tenant = user["tenant"]
-        place = _place(c, tenant, mac, data.site)
-        block = data.method == "block"
-        if (
-            not place
-            or place["device"] != data.device
-            or (not block and place["port"] != data.port)
-            or (not block and place["last_seen"] < now() - LIVE)
-        ):
-            raise HTTPException(
-                409, "The client is somewhere else now. Open the quarantine again."
-            )
-        latest = _latest(place)
-        item = _port_item(latest, place["port"])
-        name, host, ip = _about(c, tenant, data.site, mac, place)
-        special = _infrastructure(c, tenant, data.site, mac, {ip} - {None})
-        if special:
-            raise HTTPException(409, f"This is {special}. It cannot be quarantined.")
-        why = _methods(c, user, place, item, latest)[data.method]
-        if why:
-            raise HTTPException(409, why)
-        at = _blocker(c, place) if block else None
-        device = at or {**place, "id": place["device"], "name": place["device_name"]}
-        port = "" if block else place["port"]
-        slot = _slot(device["id"], port, mac)
-        held = run(
-            c, f"SELECT name,mac FROM quarantines WHERE slot=:s AND {OPEN_SQL}", s=slot
-        ).first()
-        if held:
-            raise HTTPException(
-                409,
-                "This client is already in quarantine there."
-                if held.mac == mac
-                else f"This port already holds {held.name or held.mac} in quarantine.",
-            )
-        warnings: list[str] = []
-        if block:
-            job = {
-                "kind": "block",
-                "mac": mac,
-                "blocked": True,
-                "member": place["member"],
-            }
-            changes = [{"label": "Client", "before": "Allowed", "after": "Blocked"}]
-            lines, risky = _block_lines(device["platform"], mac), False
-            warnings.append(
-                "The block follows the MAC address. A phone or laptop that switches to "
-                "another private address gets past it."
-            )
-            if device["platform"] == "c9800":
-                warnings.append(
-                    "The controller refuses the client when it next connects. A client "
-                    "that is connected now can stay on until then."
-                )
-            if device["platform"] == "fortigate" and place["kind"] == "wireless":
-                warnings.append(
-                    "The FortiGate only holds Wi-Fi clients on tunnel-mode SSIDs that "
-                    "have quarantine turned on."
-                )
-        else:
-            job, changes, lines, risky = _port_plan(
-                c, user, data, place, item, latest, warnings
-            )
-        restart = bool(data.restart_link and data.method == "vlan")
-        digest = hashlib.sha256(
-            json.dumps(
-                [slot, mac, data.method, job, data.hours, restart, warnings],
-                sort_keys=True,
-            ).encode()
-        ).hexdigest()
-        approval = approvals.required(c, tenant)
-        plan = {
-            "changes": changes,
-            "lines": lines,
-            "warnings": warnings,
-            "needs_confirm": risky,
-            "digest": digest,
-            "approval": approval,
-            "device_name": device["name"],
-        }
-        if data.approve is None:
-            return {"plan": plan}
-        if not secrets.compare_digest(data.approve, digest):
-            raise HTTPException(
-                409, "The change differs from the one you reviewed. Review it again."
-            )
-        if risky and not data.confirm:
-            raise HTTPException(409, "Confirm that you read the warnings first.")
-        q = {
-            "id": secrets.token_hex(12),
-            "tenant": tenant,
-            "site": data.site,
-            "mac": mac,
-            "name": name[:120],
-            "hostname": host,
-            "ip": ip,
-            "device": device["id"],
-            "device_name": device["name"],
-            "port": port,
-            "member": place["member"] if block else None,
-            "method": data.method,
-            "vlan": data.vlan if data.method == "vlan" else None,
-            "slot": slot,
-            "state": "waiting" if approval else "applying",
-            "reason": data.reason.strip(),
-            "actor": user["name"],
-            "created": now(),
-            "hours": data.hours,
-            "save": int(bool(job.get("save"))),
-            "restart_link": int(restart),
-            "undo": "{}"
-            if block
-            else json.dumps({k: job[k] for k in ("before", "after")}),
-        }
-        try:
-            with c.begin_nested():
-                run(
-                    c,
-                    f"""INSERT INTO quarantines({",".join(q)})
-                    VALUES({",".join(":" + k for k in q)})""",
-                    **q,
-                )
-        except IntegrityError:
-            raise HTTPException(409, "A quarantine was just started there.") from None
-        if approval:
-            _ask(
-                c, user, q, device, "start", job, data.reason,
-                changes=changes, lines=lines, warnings=warnings,
-            )  # fmt: skip
-        else:
-            _dispatch(c, user, device, q, job)
-        log(
-            c,
-            user["name"],
-            "Client quarantine requested",
-            _subject(q),
-            tenant,
-            data.site,
-            {"method": data.method, "hours": data.hours, "device": device["name"]},
+    _site(c, user, data.site)
+    tenant = user["tenant"]
+    place = _place(c, tenant, mac, data.site)
+    block = data.method == "block"
+    if (
+        not place
+        or place["device"] != data.device
+        or (not block and place["port"] != data.port)
+        or (not block and place["last_seen"] < now() - LIVE)
+    ):
+        raise HTTPException(
+            409, "The client is somewhere else now. Open the quarantine again."
         )
-        return {"quarantine": _view(c, user, _row(c, q["id"]))}
+    latest = _latest(place)
+    item = _port_item(latest, place["port"])
+    name, host, ip = _about(c, tenant, data.site, mac, place)
+    special = _infrastructure(c, tenant, data.site, mac, {ip} - {None})
+    if special:
+        raise HTTPException(409, f"This is {special}. It cannot be quarantined.")
+    why = _methods(c, user, place, item, latest)[data.method]
+    if why:
+        raise HTTPException(409, why)
+    at = _blocker(c, place) if block else None
+    device = at or {**place, "id": place["device"], "name": place["device_name"]}
+    port = "" if block else place["port"]
+    slot = _slot(device["id"], port, mac)
+    held = run(
+        c, f"SELECT name,mac FROM quarantines WHERE slot=:s AND {OPEN_SQL}", s=slot
+    ).first()
+    if held:
+        raise HTTPException(
+            409,
+            "This client is already in quarantine there."
+            if held.mac == mac
+            else f"This port already holds {held.name or held.mac} in quarantine.",
+        )
+    warnings: list[str] = []
+    if block:
+        job = {
+            "kind": "block",
+            "mac": mac,
+            "blocked": True,
+            "member": place["member"],
+        }
+        changes = [{"label": "Client", "before": "Allowed", "after": "Blocked"}]
+        lines, risky = _block_lines(device["platform"], mac), False
+        warnings.append(
+            "The block follows the MAC address. A phone or laptop that switches to "
+            "another private address gets past it."
+        )
+        if device["platform"] == "c9800":
+            warnings.append(
+                "The controller refuses the client when it next connects. A client "
+                "that is connected now can stay on until then."
+            )
+        if device["platform"] == "fortigate" and place["kind"] == "wireless":
+            warnings.append(
+                "The FortiGate only holds Wi-Fi clients on tunnel-mode SSIDs that "
+                "have quarantine turned on."
+            )
+    else:
+        job, changes, lines, risky = _port_plan(
+            c, user, data, place, item, latest, warnings
+        )
+    restart = bool(data.restart_link and data.method == "vlan")
+    digest = hashlib.sha256(
+        json.dumps(
+            [slot, mac, data.method, job, data.hours, restart, warnings],
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+    approval = approvals.required(c, tenant)
+    plan = {
+        "changes": changes,
+        "lines": lines,
+        "warnings": warnings,
+        "needs_confirm": risky,
+        "digest": digest,
+        "approval": approval,
+        "device_name": device["name"],
+    }
+    if data.approve is None:
+        return {"plan": plan}
+    if not secrets.compare_digest(data.approve, digest):
+        raise HTTPException(
+            409, "The change differs from the one you reviewed. Review it again."
+        )
+    if risky and not data.confirm:
+        raise HTTPException(409, "Confirm that you read the warnings first.")
+    q = {
+        "id": secrets.token_hex(12),
+        "tenant": tenant,
+        "site": data.site,
+        "mac": mac,
+        "name": name[:120],
+        "hostname": host,
+        "ip": ip,
+        "device": device["id"],
+        "device_name": device["name"],
+        "port": port,
+        "member": place["member"] if block else None,
+        "method": data.method,
+        "vlan": data.vlan if data.method == "vlan" else None,
+        "slot": slot,
+        "state": "waiting" if approval else "applying",
+        "reason": data.reason.strip(),
+        "actor": user["name"],
+        "created": now(),
+        "hours": data.hours,
+        "save": int(bool(job.get("save"))),
+        "restart_link": int(restart),
+        "undo": "{}" if block else json.dumps({k: job[k] for k in ("before", "after")}),
+    }
+    try:
+        with c.begin_nested():
+            run(
+                c,
+                f"""INSERT INTO quarantines({",".join(q)})
+                VALUES({",".join(":" + k for k in q)})""",
+                **q,
+            )
+    except IntegrityError:
+        raise HTTPException(409, "A quarantine was just started there.") from None
+    if approval:
+        _ask(
+            c, user, q, device, "start", job, data.reason,
+            changes=changes, lines=lines, warnings=warnings,
+        )  # fmt: skip
+    else:
+        _dispatch(c, user, device, q, job)
+    log(
+        c,
+        user["name"],
+        "Client quarantine requested",
+        _subject(q),
+        tenant,
+        data.site,
+        {"method": data.method, "hours": data.hours, "device": device["name"]},
+    )
+    return {"quarantine": _view(c, user, _row(c, q["id"]))}
 
 
 def _block_lines(platform, mac):

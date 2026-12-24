@@ -3555,6 +3555,47 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .drill-hold {margin-top:12px}
 .client-held {display:inline-flex;margin-top:3px}
 
+/* Recommended for quarantine (auto_quarantine.js): Monitoring, Alerts and Quarantine */
+[data-advice]:empty {display:none}
+.advice-panel .panel-title .count {margin:0 auto 0 0}
+.advice-panel .panel-title {justify-content:flex-start}
+.ops [data-advice] {margin-bottom:22px}
+.advice-panel.waiting {border-color:color-mix(in srgb,var(--red) 45%,var(--line))}
+.advice-panel .panel-title h2,#alerts-page .advice-panel .panel-title h2 {margin:0;display:flex;align-items:center;gap:9px}
+.advice-panel .panel-title h2 svg {width:17px;height:17px;color:var(--muted)}
+.advice-panel.waiting .panel-title h2 svg {color:var(--red)}
+.advice-list {list-style:none;margin:0;padding:0}
+.advice {--tone:var(--yellow);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 18px;align-items:center;margin:0;padding:13px 19px;border-top:1px solid var(--line);box-shadow:inset 3px 0 var(--tone);font-size:13px}
+.advice.high {--tone:var(--red)}
+.advice:is(.held,.gone) {--tone:var(--stroke)}
+.advice-main {display:grid;gap:4px;min-width:0}
+.advice-main>b {display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:600;font-size:14px}
+.advice-main>b svg {width:16px;height:16px;flex:none;color:var(--tone)}
+.ops .advice-main p,.advice-main p {margin:0;color:var(--secondary);line-height:1.5;overflow-wrap:anywhere}
+.advice-main .link {font-weight:600}
+.advice-main small {color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.advice-actions {display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.ops .advice-none,.advice-none {display:flex;gap:10px;align-items:flex-start;margin:0;padding:0 19px 16px;color:var(--secondary);font-size:13px}
+.advice-none svg {flex:none;width:18px;height:18px;color:var(--green)}
+.ops .advice-gone,.advice-gone {margin:0;padding:11px 19px;border-top:1px solid var(--line);font-size:12.5px}
+#guide .advice-why h3 {margin:22px 0 6px;font-size:14px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--text)}
+#guide .advice-why p {margin:0 0 4px;font-size:13.5px;line-height:1.55}
+#guide .advice-why .advice-lead {font-size:15px;color:var(--text)}
+.advice-facts {display:grid;grid-template-columns:minmax(120px,max-content) minmax(0,1fr);gap:5px 18px;margin:10px 0 0;font-size:13px}
+.advice-facts dt {color:var(--muted)}
+.advice-facts dd {margin:0;overflow-wrap:anywhere}
+.advice-log {list-style:none;margin:0;padding:0;display:grid;gap:8px;max-height:260px;overflow:auto}
+.advice-log small {display:block;color:var(--muted);font-size:12px}
+.advice-log code {font:12px/1.5 var(--mono);overflow-wrap:anywhere}
+.advice-why label {margin-top:18px}
+#guide .advice-foot {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+#guide-form .advice-kinds label.inline {align-items:flex-start}
+.advice-kinds small {display:block;color:var(--muted);font-weight:400}
+@media(max-width:740px) {
+  .advice {grid-template-columns:minmax(0,1fr);padding:13px 14px}
+  .advice-actions {justify-content:flex-start}
+}
+
 /* Administration › Lifecycle (assets.js) */
 .assets .panel-title {flex-wrap:wrap;gap:10px}
 .asset-files {display:flex;gap:8px;margin-left:auto}

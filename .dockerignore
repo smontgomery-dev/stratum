@@ -26,6 +26,7 @@
 !lan_threats.js
 !cables.js
 !quarantine.js
+!auto_quarantine.js
 !replacement.js
 !netsearch.js
 !impact.js

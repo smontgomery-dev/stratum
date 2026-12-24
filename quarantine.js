@@ -286,24 +286,27 @@ const quarantineView = (() => {
   async function page(root,current) {
     clearTimeout(timer);
     if (preview()) { root.innerHTML = `<section class="panel">${empty('lock','Quarantine needs the Stratum server','The demo changes no device.')}</section>`; return }
-    const site = $('site').value, data = await api('quarantine?site='+encodeURIComponent(site));
+    const site = $('site').value, [data,advice] = await Promise.all([api('quarantine?site='+encodeURIComponent(site)),api('quarantine/advice?site='+encodeURIComponent(site))]);
     if (!data || !current()) return;
     count(data);
     if (data.open.some(moving)) timer = setTimeout(()=>{ if (readRoute().page==='quarantine' && !$('guide').open) showOperation() },2000);
-    const key = JSON.stringify([site,past,{...data,now:Math.floor(data.now/60)}]);
-    if (root.quarantineKey===key && root.children.length) return;
+    const key = JSON.stringify([site,past,{...data,now:Math.floor(data.now/60)},advice.sites]);
+    if (root.quarantineKey===key && root.children.length) { adviceView.mount(); return }
     root.quarantineKey = key;
     const off = [data.ports ? '' : 'Port changes are turned off, so clients cannot be moved or shut off at their port.',data.block ? '' : 'Blocking clients on wireless controllers, UniFi consoles and FortiGates is off.'].filter(Boolean);
     const rows = past ? data.past : data.past.slice(0,10);
-    root.innerHTML = `<div class="ipam quarantine-page"><section class="panel"><div class="panel-title"><h2>${objectIcon('quarantine')} In quarantine${data.open.length ? ` · ${formatCount(data.open.length)}` : ''}</h2><button type="button" data-q-go="site-clients">${icon('plus')}Choose a client</button></div>
+    root.innerHTML = `<div class="ipam quarantine-page">${adviceView.slot('open')}<section class="panel"><div class="panel-title"><h2>${objectIcon('quarantine')} In quarantine${data.open.length ? ` · ${formatCount(data.open.length)}` : ''}</h2><button type="button" data-q-go="site-clients">${icon('plus')}Choose a client</button></div>
         ${data.open.length ? `<div class="q-cards">${data.open.map(card).join('')}</div>` : empty('shield','No client is in quarantine','Open a client in Network › Clients and choose Quarantine.')}
         ${off.length ? `<p class="wclient-meta">${off.map(esc).join(' ')} ${platformAdmin ? '<button type="button" class="link" data-q-writes>Open Device writes</button>' : 'A platform administrator can change this in Settings › Device writes.'}</p>` : ''}</section>
       <section class="panel"><div class="panel-title"><h2>Quarantine VLAN</h2></div><p class="wclient-meta">Each site can have one. Stratum moves ports into it, and your firewall decides what it can reach. Give it no route to the rest of the network.</p>
         ${table(['Site','VLAN','Set by',''],data.sites.map((s,i)=>[esc(s.site),s.vlan ? `VLAN ${s.vlan}` : '<span class="muted">Not set</span>',esc(s.vlan ? s.actor : '—'),`<button type="button" data-q-vlan="${i}">${s.vlan ? 'Change' : 'Set'}</button>`]))}</section>
+      ${adviceView.settings(advice)}
       ${data.past.length ? `<section class="panel"><div class="panel-title"><h2>Ended</h2></div>${table(['Client','Where',...(site ? [] : ['Site']),'What','Started','Ended','By'],rows.map(q=>[
         `<button type="button" class="link" data-q-client="${esc(q.id)}">${esc(q.name || q.mac)}</button><small class="port-sub mono">${esc(q.mac)}</small>`,esc(spot(q)),...(site ? [] : [esc(q.site)]),
         `${badge(q)}<small class="port-sub">${esc(q.state==='released' ? how(q) : q.result || how(q))}</small>`,q.started ? esc(date(q.started)) : '—',q.released ? esc(date(q.released)) : '—',
         esc(q.released_by==='timer' ? 'Its timer' : q.released_by || q.actor)]))}${data.past.length>rows.length ? `<p class="wclient-meta"><button type="button" class="link" data-q-past>Show all ${formatCount(data.past.length)}</button></p>` : ''}</section>` : ''}</div>`;
+    adviceView.mount();
+    adviceView.wireSettings(root,advice,again);
     wire(root,data.open,again);
     const on = (query,run) => root.querySelectorAll(query).forEach(b=>b.onclick=()=>run(b));
     on('[data-q-client]',b=>{ const q = [...data.open,...data.past].find(x=>x.id===b.dataset.qClient); clientDetail.openFor({site:q.site,mac:q.mac,ip:q.ip,name:q.name}) });

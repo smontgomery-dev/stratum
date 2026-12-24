@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 import ai_review
 import alerts
+import auto_quarantine
 import automations
 import backups
 import capacity as capacity_forecast
@@ -877,6 +878,7 @@ async def main():
         capacity_forecast.worker(),
         lan_threats.worker(),
         quarantine.worker(),
+        auto_quarantine.worker(),
         credential_rotation.worker(),
         netsearch.worker(),
         dbfailover.worker(),

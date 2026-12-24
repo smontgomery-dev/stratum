@@ -811,7 +811,7 @@ def _chunks(values, size=400):
         yield values[i : i + size]
 
 
-def scan(c, user, site=""):
+def scan(c, user, site="", window=WINDOW):
     """Flows and DNS lookups in scope that touch a listed address or domain.
 
     Returns {"flows": [...], "dns": [...]}. Each flow has the internal and external
@@ -822,7 +822,7 @@ def scan(c, user, site=""):
     index = load(c)
     if not index.size:
         return {"flows": [], "dns": []}
-    since = db.now() - WINDOW
+    since = db.now() - window
     params = {"site": site or "", "since": since, **scope(user)}
     where = "tenant=:tenant AND (:scope='' OR site=:scope) AND (:site='' OR site=:site) AND bucket>=:since"
     listed_dst, listed_src = {}, {}

@@ -123,7 +123,7 @@ const issuesView = (() => {
       : empty('check','No issues in this window','Port flaps, links and neighbors going down, and hardware faults appear here.');
     const syslogHint = data.syslog_seen ? `Syslog last reported ${ago(data.syslog_seen)} ago.` :
       'No syslog received yet. Hardware faults, and flaps shorter than the poll interval, need switches to send syslog to their site connector.';
-    view.innerHTML = `<div class="panel issue-summary ${tone}">
+    view.innerHTML = `${adviceView.slot()}<div class="panel issue-summary ${tone}">
         <div class="health-state"><span class="health-pulse" aria-hidden="true"></span>
           <div><small>Issues${$('site').value ? ' · '+escapeText($('site').value) : ''}</small><strong>${headline}</strong><p>${detail}</p></div></div>
         <div class="health-metrics issue-metrics">
@@ -149,6 +149,7 @@ const issuesView = (() => {
           <p class="view-note issue-note">${icon('shield')}<span>Wired traffic is the rate of the client’s switch port (IOS XE today); ports to other switches, routers and access points are left out. Wireless traffic comes from Catalyst 9800 client counters. Download is toward the client.${admin ? '' : ' Viewers see shortened MAC addresses.'}</span></p>
         </section>
       </div>`;
+    adviceView.mount();
     if (state.open) changes(state.open);
   }
   async function changes(id) {
