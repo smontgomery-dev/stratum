@@ -442,8 +442,14 @@ def test_the_agent_is_named_as_the_source(hq):
 
     # Paired and one that still has to be set up.
     assert c.post("/dhcp-servers", json={"site": SITE, "name": "dc02"}).is_success
-    assert servers()["dc01"]["state"] == "quiet"
+    # Just paired: its first report is on its way. It has not stopped reporting.
+    assert servers()["dc01"]["state"] == "starting"
     assert servers()["dc02"]["state"] == "waiting"
+    listed = {s["name"]: s for s in c.get("/dhcp-servers").json()["servers"]}
+    assert listed["dc01"]["state"] == "starting"
+    with db.engine.begin() as x:
+        db.run(x, "UPDATE dhcp_servers SET paired=paired-1000 WHERE name='dc01'")
+    assert servers()["dc01"]["state"] == "quiet"
     hq.report()
     hq.rounds(0)
     with db.engine.begin() as x:

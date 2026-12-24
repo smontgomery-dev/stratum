@@ -162,6 +162,8 @@ const directoryPages = ['organizations','locations','members','site'];
 const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','synthetics','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
+// Manages the whole organization: a platform administrator, or Full organization access.
+let organizationAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
 // return to the same view. The hash leaves relative asset and API paths intact behind a proxy prefix.
 const routeKeys = ['org','site','q','state','sort','dir','device','port','wall','platform'];
@@ -271,6 +273,14 @@ async function connect() {
     $('credentials').disabled = false;
     signInOptions();
   } catch (e) {
+    if (e.status === 403 && !e.body?.access) {
+      // Signed in, but nothing to open. The server works: say why, and let another account sign in.
+      connection('ready','Server connected');
+      $('credentials').disabled = false;
+      message('login-error',e.message);
+      signInOptions();
+      return;
+    }
     connection('offline','Server unavailable');
     message('login-error',e.message);
     setTimeout(() => {message('login-error');connect()}, 10000);
@@ -396,6 +406,7 @@ function showConsole(result) {
   tenant = currentUser.tenant || '';
   locations = result.sites || [];
   admin = result.user.role === 'admin';
+  organizationAdmin = admin && !currentUser.scope;
   document.querySelectorAll('.platform').forEach(el=>el.hidden=!platformAdmin);
   $('vpc-open').hidden = !admin && location.protocol!=='file:';
   enrollmentEnabled = result.enrollment_enabled;
@@ -471,6 +482,12 @@ function roleName() {
 }
 function setDevices(data) {
   devices = data;
+  // A hosted UniFi controller's address names the controller and the UniFi site
+  // (unifi_hosted.js). Lists show where it is instead.
+  if (typeof unifiHosted!=='undefined') for (const d of devices) {
+    const hosted = unifiHosted.describe(d);
+    if (hosted) { d.hosted = hosted; d.address = hosted.where }
+  }
   $('tenant').replaceChildren(...currentUser.organizations.map(o=>new Option(o.name,o.id)));
   $('tenant').value = currentUser.tenant;
   const sites = locations.map(s=>s.name);
@@ -1385,7 +1402,8 @@ function controllerReport(d,history,networks) {
     aps.map(p=>[apLink(d,p),escapeText(p.address),apBadge(p)]))
     : '<p>'+(!v.stamp ? 'APs will appear after the controller reports.' : aps ? 'No AP join records reported.' : 'AP join records unavailable.')+'</p>';
 
-  if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
+  const hostedNote = d.hosted ? `<p class="report-note hosted-note">${icon('wifi')}<span>Hosted controller at <b>${escapeText(d.hosted.where)}</b>, UniFi site <b>${escapeText(v.hostname||d.hosted.site)}</b>. The Stratum server reads it over HTTPS with ${v.unifi?.sign_in==='user'?'a user name':'an API key'}.</span>${admin ? `<button type="button" data-uh-resign="${escapeText(d.id)}">Update sign-in</button>` : ''}</p>` : '';
+  if (v.unifi) return hostedNote + (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
   if (d.platform==='meraki') return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') +
     (v.meraki ? merakiReport(v) : '') + '<h3>Recent polls</h3>'+log;
@@ -1446,7 +1464,9 @@ function unifiReport(v) {
     (wans.length ? '<h3>WAN</h3>'+table(['Link','Status','ISP','Public IP','Latency','Availability','Speed test ↓ / ↑'],wans) : '') +
     '<h3>UniFi devices</h3>' + (rows.length ? table(['Device','Role','Model','Status','Firmware','Clients','CPU / memory','Uplink'],rows) : '<p>No UniFi devices reported.</p>') +
     (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+`</div><p class="uports-legend"><span class="uport up">${switchFace.glyph('live')}</span>Up<span class="uport down">${switchFace.glyph('down')}</span>Down<span class="uport up poe">${switchFace.glyph('live')}</span>Up with PoE</p>` : '') +
-    (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
+    (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '') +
+    (Array.isArray(u.networks) && u.networks.length ? '<h3>Networks</h3>'+table(['VLAN','Name','Subnet','Use'],u.networks.map(n=>[
+      formatCount(n.vlan),escapeText(n.name),escapeText(n.subnet||'—'),escapeText({corporate:'LAN',guest:'Guest','vlan-only':'VLAN only'}[n.purpose]||'—')])) : '');
 }
 // A Meraki organization: its MS switches and MX appliances from the Dashboard API.
 function merakiReport(v) {
@@ -1591,6 +1611,9 @@ async function inspect(id,requested) {
   // A FortiSwitch is configured through its FortiGate: ports and VLANs here, no CLI.
   const fortiManaged=d.platform==='fortiswitch';
   $('switch-actions').hidden=isController(d)||isFirewall(d)||isUps(d)||isHost(d)||merakiManaged||(fortiManaged&&!admin);
+  $('firewall-actions').hidden=!admin||!firewallSetup.capable(d);
+  $('firewall-config').onclick=()=>firewallSetup.open(d);
+  $('firewall-web').onclick=()=>firewallSetup.open(d,'web');
   $('switch-routes').hidden=fortiManaged;
   $('switch-vlans').hidden=!fortiManaged;
   $('switch-vlans').onclick=()=>portConfig.vlans(d);
@@ -2175,7 +2198,7 @@ function drawOrgOverview() {
     if (accessible('vlans')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="vlans">VLANs</button>`);
     if (admin && location.protocol!=='file:') actions.push(`<button data-site="${escapeText(s.name)}" data-do="document" title="Site documentation as a PDF" ${siteDocument.label(s.name) ? 'disabled' : ''}>${siteDocument.label(s.name) || 'PDF'}</button>`);
     if (canEdit) actions.push(`<button data-site="${escapeText(s.name)}" data-do="edit">Edit</button>`);
-    if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`,
+    if (organizationAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`,
       `<button data-site="${escapeText(s.name)}" data-do="dhcp-agents">DHCP/DNS agents</button>`);
     if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
     return [statusBadge(h.state),
@@ -2239,7 +2262,7 @@ function drawSiteSettings() {
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
         ${admin && location.protocol!=='file:' ? `<button data-document ${siteDocument.label(row.name) ? 'disabled' : ''} title="Diagram, devices, cables, VLANs, IP ranges and ports in one PDF">${icon('download')}${siteDocument.label(row.name) || 'Site documentation (PDF)'}</button>` : ''}
         ${admin && location.protocol!=='file:' ? '<button data-go="site-ai">Local AI'+icon('arrow')+'</button>' : ''}
-        ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div>
+        ${organizationAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div>
       ${siteDocument.line(row.name)}
       <section id="site-notes" aria-label="Notes on this site" hidden></section></section>`;
   notesView.mount($('site-notes'),{kind:'site',site:row.name});
@@ -2399,17 +2422,21 @@ function manageConnectors(site) {
     };
     mark('site', network, network ? site.networks
       : 'The IPv4 network of the switches this connector will poll, such as 10.42.50.0/24.'
-        + (setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''));
+        + (platformAdmin ? setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''
+          : setup.organization_networks ? ' It must be inside your organization’s networks: ' + setup.organization_networks + '.'
+          : ' Your organization has no networks yet. Ask a platform administrator to add them, then come back here.'));
     mark('hub', hub, {
       ready: 'Connectors dial this server on TCP 443.',
       manual: 'Runs with your own certificates. Save the code in the site’s pairing-code file; the Windows app needs the built-in certificates.',
       starting: 'Starting. This takes a few seconds after Stratum starts.',
       down: 'It is set up but not running, so connectors cannot pair. Run the command below on the server; it restarts the hub and says what is wrong.',
-      off: 'Connectors have no address to reach this server. Run the command below on the server; it asks for the address.'
+      off: 'Connectors have no address to reach this server. Run the command below on the server; it asks for the address.',
+      ...(platformAdmin ? {} : {down:'It is not running, so connectors cannot pair. Ask a platform administrator to start it.',
+        off:'This server has no address for connectors yet. Ask a platform administrator to set it up.'})
     }[setup.hub] || '', setup.hub === 'down' ? 'error' : 'pending');
     const networkForm = $('site-network');
-    networkForm.hidden = network;
-    box.querySelector('.setup-command').hidden = hub || setup.hub === 'starting';
+    networkForm.hidden = network || (!platformAdmin && !setup.organization_networks);
+    box.querySelector('.setup-command').hidden = hub || setup.hub === 'starting' || !platformAdmin;
     box.hidden = network && hub && (setup.hub === 'ready' || remote);
     return network && hub;
   }
@@ -2995,7 +3022,7 @@ function moveDevice(d) {
 
 // Change an enrolled device in place. An empty sign-in field keeps what is stored.
 function editDevice(d) {
-  const snmp = snmpPolled(d), unifi = d.platform==='unifi', cloud = d.platform==='meraki';
+  const snmp = snmpPolled(d), unifi = d.platform==='unifi', cloud = d.platform==='meraki' || !!d.hosted;
   const secret = (label,key,hint) => `<label>${label}<input type="password" name="${key}" maxlength="500" autocomplete="new-password" placeholder="Unchanged"><small>${hint}</small></label>`;
   const login = snmp ?
     dropdown('SNMP version','snmp',[['3','SNMPv3 (encrypted)'],['2c','SNMPv2c (community)']],'3')+
@@ -3003,6 +3030,7 @@ function editDevice(d) {
     dropdown('Authentication protocol','auth',[['','Unchanged'],['sha256','SHA-256'],['sha','SHA-1'],['sha224','SHA-224'],['sha384','SHA-384'],['sha512','SHA-512']],'')+
     secret('Authentication password, or v2c community','password','Leave empty to keep the stored one.')+
     secret('Privacy password (AES)','privacy','Leave empty if it is the same as the authentication password.')
+    : d.hosted ? '<p class="report-note">For a new API key or password, open the report and choose Update sign-in. It reaches every site of this controller.</p>'
     : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
       secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
   // FortiGate: an optional REST API token for routing, FortiSwitches and FortiAPs.

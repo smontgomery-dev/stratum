@@ -78,7 +78,7 @@ const intakePorts = (() => {
       box.innerHTML = (data.connectors.length > 1 && !kinds.includes('traps') ? `<label>Connector that receives the messages<select data-connector>${
           data.connectors.map(x => `<option value="${esc(x.id)}" ${x.id === c.id ? 'selected' : ''}>${esc(x.name)}${x.address ? ' · '+esc(x.address) : ''}</option>`).join('')}</select></label>` : '') +
         kinds.map(k => `<label>${esc(names[k])} port (UDP) on connector ${esc(c.name)}<input data-port="${k}" inputmode="numeric" maxlength="5" autocomplete="off" value="${esc(target(c[k]))}" ${locked ? 'disabled' : ''}></label>`).join('') +
-        (locked ? '<p><small>A platform administrator can change this port.</small></p>' : '') +
+        (locked ? '<p><small>An organization administrator can change this port.</small></p>' : '') +
         '<div data-warn role="status"></div><div data-state></div>' +
         (locked ? '' : `<p><button type="button" data-save-port hidden>Change port</button> <button type="button" data-clear-port hidden>Use the connector's own setting</button></p>`);
       const choose = box.querySelector('[data-connector]');

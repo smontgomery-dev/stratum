@@ -57,6 +57,10 @@ try:
 except ImportError:  # installs from before packet capture
     packet_probe = None  # type: ignore[assignment]
 try:
+    import firewall_tunnel
+except ImportError:  # installs from before firewall web pages
+    firewall_tunnel = None  # type: ignore[assignment]
+try:
     import ping_probe
 except ImportError:  # installs from before ping tests
     ping_probe = None  # type: ignore[assignment]
@@ -411,6 +415,20 @@ async def console_session(host, port, context, folder, job):
             shell.exception()  # retrieved: a refused session's error is not logged
 
 
+async def web_session(host, port, context, folder, job):
+    """A firewall's web page for an administrator: bytes between the hub and one
+    address and port inside this site's networks. TLS runs from the server to the
+    firewall, so nothing on the page can be read here."""
+    if not permitted(job["address"]) or not 1 <= int(job["port"]) <= 65535:
+        return
+    async with outbound(host, port, context, folder) as ws:
+        await ws.send(f"console:{job['id']}:{job['token']}")
+        if await asyncio.wait_for(ws.recv(), 8) != "console":
+            return
+        async with asyncio.timeout(console_limit(job) + 60):
+            await firewall_tunnel.serve(ws, job["address"], int(job["port"]))
+
+
 async def relay(ws, shell, job):
     """Pass the terminal between the hub and the switch once SSH is open."""
     opened = False
@@ -477,6 +495,8 @@ def console_work(host, port, context, folder, job):
         work = console_key(job)
     elif job.get("kind") == "session":
         work = console_session(host, port, context, folder, job)
+    elif job.get("kind") == "web" and firewall_tunnel is not None:
+        work = web_session(host, port, context, folder, job)
     else:
         return
 

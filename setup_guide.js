@@ -20,9 +20,10 @@ const setupGuide = (() => {
       facts:() => locations.length ? [['Sites', names(locations.map(s => s.name))]] : [],
       actions:() => [{label:locations.length ? 'Create another site' : 'Create a site', run:() => editSite()},
         ...(locations.length ? [{label:'See all sites', page:'locations'}] : [])]},
-    connector:{title:'Connect remote sites', brief:'For devices this server cannot reach directly.',
-      text:'A site connector is a small program on a Windows or Linux computer at the site. It polls the devices there and sends the results here over an outbound connection. If this server reaches all your devices itself, mark this step as not needed.',
-      needs:() => locations.length ? '' : 'sites',
+    connector:{title:'Set up site connectors', brief:'Connects a site’s devices to Stratum.',
+      text:'A site connector is a small program on a Windows or Linux computer at the site. It polls the devices there and sends the results here over an outbound connection. Install one at each site this server cannot reach directly. If it reaches all your devices itself, mark this step as not needed.',
+      // A connector needs its site's network, inside the organization's.
+      needs:() => !locations.length ? 'sites' : platformAdmin || data.networks ? '' : 'networks',
       facts:() => locations.filter(s => s.remote).map(s => [s.name, s.connected ? `${s.connected} connected` : 'Waiting for its connector']),
       actions:() => [{label:'Set up a connector', sites:true, run:() => manageConnectors(locations.find(s => s.name === site) || locations[0])}]},
     devices:{title:'Add your first device', brief:'A switch, firewall, wireless controller, VMware host or UPS.',

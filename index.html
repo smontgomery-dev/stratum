@@ -24,6 +24,7 @@
   <script defer src="./impact.js"></script>
   <script defer src="./portconfig.js"></script>
   <script defer src="./switchsetup.js"></script>
+  <script defer src="./firewallsetup.js"></script>
   <script defer src="./operations.js"></script>
   <script defer src="./diagram.js"></script>
   <script defer src="./issues.js"></script>
@@ -96,6 +97,7 @@
   <script defer src="./packet_captures.js"></script>
   <script defer src="./pings.js"></script>
   <script defer src="./offboard.js"></script>
+  <script defer src="./unifi_hosted.js"></script>
   <link rel="stylesheet" href="./appearance.css">
   <link rel="stylesheet" href="./local_ai.css">
 </head>
@@ -557,6 +559,7 @@
       </div>
     </form>
   </dialog>
+  <dialog id="unifi-hosted" aria-labelledby="uh-title"><form id="uh-body" method="dialog" novalidate></form></dialog>
   <dialog id="scope-picker" aria-label="Organizations and sites">
     <div class="scope-tabs" role="tablist" aria-label="Switch scope">
       <button role="tab" id="org-tab" aria-controls="scope-panel"><i data-nav-icon="organizations"></i>Organizations</button>
@@ -772,6 +775,10 @@
         <button id="switch-save" hidden title="Copy the running configuration to the startup configuration"><i data-icon="archive"></i>Save to startup</button>
         <button id="switch-console" class="primary" aria-controls="terminal-panel" aria-expanded="false"><i data-icon="console"></i>Remote console</button>
       </div>
+      <div id="firewall-actions" hidden>
+        <button id="firewall-config" title="Rules, addresses, services and who may change them"><i data-icon="configure"></i>Configure</button>
+        <button id="firewall-web" class="primary" title="Open the firewall's own web page through Stratum"><i data-icon="desktop"></i>Web page</button>
+      </div>
     </div>
     <div class="alert" id="detail-error" role="alert" hidden></div>
     <p id="save-state" role="status" hidden></p>
@@ -921,7 +928,7 @@
     <div id="port-config-body"></div>
   </dialog>
   <dialog id="switch-setup" aria-labelledby="switch-setup-title">
-    <div class="dialog-head"><i data-icon="configure"></i><h2 id="switch-setup-title"></h2><button class="icon" data-close aria-label="Close switch configuration"><i data-icon="close"></i></button></div>
+    <div class="dialog-head"><i data-icon="configure"></i><h2 id="switch-setup-title"></h2><button class="icon" data-close aria-label="Close configuration"><i data-icon="close"></i></button></div>
     <p id="switch-setup-context"></p>
     <div id="switch-setup-body"></div>
   </dialog>

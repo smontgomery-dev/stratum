@@ -251,6 +251,89 @@ def test_channel_rejects_foreign_site_certificate(client, monkeypatch, tmp_path)
     assert isinstance(results[1], link.TunnelRefused)
 
 
+async def large_downloads(monkeypatch, tmp_path, site, port):
+    """Switch software and installer packages are binary: they cross the signed
+    channel as they are, whether or not a part happens to be readable text."""
+    import hashlib
+    import os
+
+    import connector
+    import connector_hub
+    import outer_update
+
+    context = connector.context_for(site)
+    monkeypatch.setitem(connector.STATE, "path", None)
+    for name, data in {
+        "noise": os.urandom(2 * 1024 * 1024 + 11),
+        "text": b"7" * (1024 * 1024 + 5),  # valid UTF-8 and valid JSON
+        "mixed": b"\0" * 1024 * 1024 + os.urandom(700_000),
+    }.items():
+        source = tmp_path / f"{name}.image"
+        source.write_bytes(data)
+        sha = hashlib.sha256(data).hexdigest()
+        image = {"size": len(data), "sha256": sha}
+        monkeypatch.setattr(
+            connector_hub.software_updates,
+            "stream_check",
+            lambda *_, image=image: image,
+        )
+        monkeypatch.setattr(
+            connector_hub.software_updates, "path_of", lambda _, source=source: source
+        )
+        job = {"id": "lease", "filename": "cat9k.bin", **image}
+        # A download that was cut off goes on where it stopped.
+        partial = site / "software" / sha / "cat9k.bin.part"
+        partial.parent.mkdir(parents=True)
+        partial.write_bytes(data[:1000])
+        steps = []
+        got = await connector.download_image(
+            HOST,
+            port,
+            context,
+            site,
+            job,
+            lambda *step, steps=steps: steps.append(step),
+        )
+        assert got is not None and got.read_bytes() == data, name
+        assert steps[-1] == ("download", len(data), len(data))
+
+        monkeypatch.setattr(
+            connector_hub.outer_release,
+            "file",
+            lambda _, source=source, data=data: (source, len(data)),
+        )
+        courier = outer_update.Courier(tmp_path / f"state-{name}", "docker")
+        (tmp_path / f"state-{name}").mkdir()
+        offer = {"manifest": {"files": {"outer.tar.gz": image}}}
+        assert courier.apply(offer, "outer.tar.gz")
+        await connector.outer_fetch(HOST, port, context, site, courier)
+        assert courier.ready, courier.trouble
+        assert (courier.folder / sha).read_bytes() == data
+
+    # A site that leaves in the middle of a download is no fault of the hub.
+    told = []
+    monkeypatch.setattr(connector_hub.events, "emit", lambda *a, **k: told.append(a[0]))
+    ended = asyncio.Event()
+    stream = connector_hub.software_stream
+
+    async def watched(*args):
+        try:
+            await stream(*args)
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(connector_hub, "software_stream", watched)
+    source.write_bytes(bytes(24 * 1024 * 1024))
+    image = {"size": source.stat().st_size, "sha256": sha}
+    async with connector.outbound(HOST, port, context, site) as ws:
+        await ws.send("software:lease:0")
+        assert json.loads(await ws.recv())["offset"] == 0
+        ws.link.transport.abort()
+    await ended.wait()
+    await asyncio.sleep(0.2)
+    assert "connector.exchange.failed" not in told
+
+
 def test_sites_pair_and_connect_through_tunnel(client, monkeypatch, tmp_path):
     import uvicorn
 
@@ -398,6 +481,8 @@ def test_sites_pair_and_connect_through_tunnel(client, monkeypatch, tmp_path):
             finally:
                 agent.cancel()
                 await asyncio.gather(agent, return_exceptions=True)
+            async with asyncio.timeout(30):
+                await large_downloads(monkeypatch, tmp_path, site, port)
         finally:
             server.should_exit = True
             await task

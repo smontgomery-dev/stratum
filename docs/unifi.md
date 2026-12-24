@@ -41,6 +41,45 @@ Advanced: the UniFi site field stores the settings as `site;pin=<sha256>;port=<n
 
 At a remote site, the site connector polls the console like any other device. Only the normalized result crosses the connector link.
 
+## Hosted or cloud controller
+
+Use this when the UniFi controller is **not on a network Stratum reaches**: a console you open at unifi.ui.com, Official UniFi Hosting, a controller at a hosting provider, or a UniFi Network Application on your own server. The Stratum server signs in over HTTPS, lists the controller's sites, and you match each one to a Stratum site. Nothing is installed on the customer's network and no site connector is involved.
+
+Open **Devices → Add device → Ubiquiti → UniFi hosted or cloud controller** and choose **Start guided setup**. Only an administrator who sees every site can run it. The walkthrough has four steps and shows where to find each thing it asks for.
+
+1. **Where it runs.** Choose **At unifi.ui.com** or **At its own address**.
+2. **Sign in.** One of three ways:
+
+   | Way in | You need | Works with |
+   |---|---|---|
+   | **Ubiquiti cloud** | A **Site Manager API key**: unifi.ui.com → Settings → API Keys → Create API Key. | Consoles on the UI account with UniFi OS 5.0.3 or later and UniFi Network 9.0 or later. Read through `api.ui.com`. |
+   | **User name and password** | The controller's address and a **local** administrator (View Only is enough) without multi-factor sign-in. | Every controller: the UniFi Network Application (hosted or self-hosted) and UniFi OS. |
+   | **API key** | The controller's address and a **Network API key** (UniFi Network → Settings → Control Plane → Integrations). | UniFi OS Server and UniFi OS consoles with UniFi Network 9.0 or later. |
+
+   Paste the address as it is in your browser (`https://unifi.example.com:8443/manage/...` is fine). Without a port Stratum tries 443, 8443 and 11443. If the controller's certificate is self-signed, Stratum shows its SHA-256 fingerprint **before it sends the password or key** and asks you to confirm it.
+3. **Match sites.** Every UniFi site is listed with its device and client counts. Sites whose name matches a Stratum site are matched for you. For the others pick a Stratum site, choose **New site** (Stratum creates it with the UniFi name), or leave it out. **Import all as new sites** fills the rest in one click.
+4. **First read.** Stratum reads each site at once and shows switches, access points, clients and networks as they arrive.
+
+Each matched UniFi site becomes one **UniFi console** device at its Stratum site, named `unifi-<site>`. Its switches and gateways become devices under it, exactly as for a local console; access points, wireless clients, wired clients (with their switch port where the controller reports it) and the site's **networks and VLANs** are on the console's page. The Stratum server polls hosted consoles itself on the normal schedule, also at sites that have a site connector.
+
+**Changing the password or key:** open the console, choose **Update sign-in**. One change covers every site imported from the same controller. **Adding more sites later:** run the guided setup again; sites that are already imported are marked.
+
+What differs from a local console:
+
+- The devices' addresses are the customer's LAN addresses. Stratum does not connect to them: SSH, the remote console and per-device polls are not available, and `MANAGEMENT_CIDRS` does not apply to them.
+- With a **user name and password** Stratum reads the controller's classic API (`/api/s/<site>/stat/device`, `stat/sta`, `stat/health`, `rest/networkconf`, `rest/wlanconf`) and keeps the session between polls. Restart and PoE power-cycle are not offered.
+- Through the **Ubiquiti cloud**, requests are limited by Ubiquiti to 100 a minute per console. Stratum's poll of one site is well under that.
+- Stratum only connects to a controller whose address is public or inside `MANAGEMENT_CIDRS`, only over HTTPS, and never follows a redirect with the credentials.
+
+| The walkthrough says | Do this |
+|---|---|
+| The controller rejected that user name or password | Use a local administrator of the controller, not a UI.com account, and check the password. |
+| This account asks for a second sign-in step | Create a local administrator without multi-factor sign-in for Stratum. |
+| This API key sees no UniFi consoles | Create the Site Manager API key with the account that owns the consoles. A Network API key from a console is a different key: choose **At its own address** for that. |
+| No UniFi sign-in was found at this address | Check the address and port (8443 for a UniFi Network Application, 11443 for UniFi OS Server), and that the hosting provider's firewall lets the Stratum server in. |
+| Confirm the controller's certificate | Compare the fingerprint with the one your browser shows for the controller, then confirm. |
+| The controller's certificate changed | Open the console, choose **Update sign-in** and confirm the new certificate. |
+
 ## Switches and gateways as devices
 
 After each console poll, Stratum creates or updates one device per UniFi switch and gateway:
@@ -127,11 +166,13 @@ UniFi switches and gateways can be opened in the remote console like other switc
 
 - Per-port traffic rates and LLDP neighbors from UniFi switches to non-UniFi switches. The Network API names a device's uplink device, not the ports.
 - Creating networks, Wi-Fi broadcasts or port profiles on the console.
-- The cloud Site Manager API (`api.ui.com`).
+- Controller accounts that require multi-factor sign-in, and UI.com single sign-on to a hosted controller.
+- Restart and PoE power-cycle on a hosted controller reached with a user name and password.
 
 ## Validation
 
 - `test_unifi_api.py` runs the driver against `unifi_lab.Console` for eight published releases (9.0.120, 9.1.119, 9.5.21, 10.0.162, 10.1.84, 10.3.58, 11.0.104, 11.1.61): roles, firmware, string and numeric bands, PoE, version-gated reads, paging past 200 rows, a 429 mid-poll, a rejected key, the standalone application, `all` sites, port 11443, legacy WAN and client extras on and off, the connector result contract, and the restart and power-cycle flow (central worker and site connector, once only, failures reported). A real-TLS test serves the simulated console with a self-signed certificate on loopback: the first test returns the fingerprint and sends no request, a pinned client reads normally, and a wrong pin is refused before any request.
 - `test_unifi.py` keeps the earlier coverage: member devices through a poll, encrypted wired clients, wizards, snapshot redaction and the connection test.
 - Lab: a real self-hosted UniFi Network Application 10.0.162 (Docker) was used to confirm the error body shape, that `/integration/v1` refuses API keys and session cookies there (`api.forbidden`), that its certificate names only `UniFi` (so pinning is required), and that legacy reads without a session answer `api.err.LoginRequired`. Stratum's Test connection against it returns the fingerprint first, then the standalone-application message.
+- `test_unifi_hosted.py` runs the hosted setup against a simulated Ubiquiti cloud (`unifi_lab.Cloud`) and simulated hosted controllers (`unifi_lab.Controller`, classic and UniFi OS): the three ways in, pasted addresses, port search, wrong password, multi-factor accounts, the address guard, certificate confirmation over real TLS, the whole setup through the API to the first poll, session reuse, sign-in rotation and connector exclusion. **Not yet run against a real hosted controller or the real `api.ui.com`.**
 - Still to do: one pass against a physical UniFi OS console (Sam's residential gateway is ideal) to confirm the legacy reads accept the key on that release, and one restart and one PoE power-cycle on a lab device.

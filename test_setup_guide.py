@@ -157,7 +157,7 @@ def test_only_organization_administrators_see_their_own(client, access):
         assert client.post("/setup-guide", json={"hidden": True}).status_code == 403
     else:
         found = steps(client)
-        assert "connector" not in found and found["logs"]["skipped"]
+        assert tuple(found) == setup_guide.STEPS and found["logs"]["skipped"]
     sign_in(client, "viewer")
     assert client.get("/setup-guide").status_code == 403
     assert client.post("/setup-guide", json={"hidden": True}).status_code == 403

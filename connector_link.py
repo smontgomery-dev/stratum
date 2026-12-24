@@ -327,16 +327,25 @@ def _keys(shared: bytes, transcript: bytes):
 # Through Cloudflare a single WebSocket message stays at or below this size: the
 # channel splits larger ones into records and joins them again on the other side.
 # Both sides announce support ("frag") in the handshake; older peers send whole
-# messages as before.
+# messages as before. A message of bytes (switch software, an installer package) ends
+# with BINARY instead of LAST, so it arrives as bytes and never as text. Only a peer
+# that announced "bin" gets that mark: an older one would refuse it.
 RECORD = 512 * 1024
-MORE, LAST = b"\x01", b"\x00"
+MORE, LAST, BINARY = b"\x01", b"\x00", b"\x02"
 
 
 class SecureChannel:
-    """send/recv/close over an established tunnel, like a WebSocket of text frames."""
+    """send/recv/close over an established tunnel, like a WebSocket: text arrives
+    as str and bytes as bytes."""
 
     def __init__(
-        self, link, send_key: bytes, recv_key: bytes, label: bytes, frag=False
+        self,
+        link,
+        send_key: bytes,
+        recv_key: bytes,
+        label: bytes,
+        frag=False,
+        binary=False,
     ):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -347,6 +356,7 @@ class SecureChannel:
         self._in = 0
         self._label = label  # direction of this side's own frames
         self.frag = frag
+        self.binary = binary and frag  # the mark sits in the record header
         self.limit = MAX_RESULT + 65536
 
     @staticmethod
@@ -365,9 +375,10 @@ class SecureChannel:
         if not self.frag:
             await self._seal(data)
             return
+        last = BINARY if self.binary and not isinstance(text, str) else LAST
         for start in range(0, max(len(data), 1), RECORD):
             part = data[start : start + RECORD]
-            await self._seal((MORE if start + RECORD < len(data) else LAST) + part)
+            await self._seal((MORE if start + RECORD < len(data) else last) + part)
 
     async def _open(self) -> bytes:
         from cryptography.exceptions import InvalidTag
@@ -389,12 +400,14 @@ class SecureChannel:
         parts, size = [], 0
         while True:
             record = await self._open()
-            if not record or record[:1] not in (MORE, LAST):
+            if not record or record[:1] not in (MORE, LAST, BINARY):
                 raise TunnelRefused()
             size += len(record) - 1
             if size > self.limit:
                 raise TunnelRefused()
             parts.append(record[1:])
+            if record[:1] == BINARY:
+                return b"".join(parts)
             if record[:1] == LAST:
                 return b"".join(parts).decode("utf-8")
 
@@ -422,6 +435,7 @@ async def tunnel_client(ws, host, mode, *, folder=None, pin=None, timeout=10):
             "v": TUNNEL_VERSION,
             "mode": mode,
             "frag": 1,
+            "bin": 1,
             "nonce": _b64(secrets.token_bytes(32)),
             "eph": _b64(
                 ephemeral.public_key().public_bytes(
@@ -470,7 +484,14 @@ async def tunnel_client(ws, host, mode, *, folder=None, pin=None, timeout=10):
         raise TunnelRefused("hub")
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(hub_eph))
     outbound, inbound = _keys(shared, transcript)
-    channel = SecureChannel(ws, outbound, inbound, b"site", reply.get("frag") == 1)
+    channel = SecureChannel(
+        ws,
+        outbound,
+        inbound,
+        b"site",
+        reply.get("frag") == 1,
+        reply.get("bin") == 1,
+    )
     if mode == "site":
         folder = Path(folder)
         # A TPM takes a moment to sign: never hold the event loop for it.
@@ -556,7 +577,7 @@ async def tunnel_server(ws, identity: HubIdentity, *, enrollment=True, timeout=1
     transcript = _digest(b"hub", hello.encode(), hub_nonce, hub_eph)
     signature = _sign(identity.key, transcript)
     frag = request.get("frag") == 1
-    reply = {
+    reply: dict = {
         "nonce": _b64(hub_nonce),
         "eph": _b64(hub_eph),
         "chain": [identity.leaf_pem],
@@ -565,10 +586,13 @@ async def tunnel_server(ws, identity: HubIdentity, *, enrollment=True, timeout=1
     }
     if frag:
         reply["frag"] = 1
+        reply["bin"] = 1
     await ws.send(json.dumps(reply))
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(site_eph))
     inbound, outbound = _keys(shared, transcript)
-    channel = SecureChannel(ws, outbound, inbound, b"hub", frag)
+    channel = SecureChannel(
+        ws, outbound, inbound, b"hub", frag, request.get("bin") == 1
+    )
     if mode == "enroll":
         return channel, mode, None
     proof = json.loads(await asyncio.wait_for(channel.recv(), timeout))

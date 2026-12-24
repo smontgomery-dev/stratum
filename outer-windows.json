@@ -1,10 +1,10 @@
 {
  "inputs": {
-  "connector_enroll.py": "5bf1e30cbe6b26644747dc8f10c77a4c06db8741693a53960dbdb0d8dbb98c8a",
+  "connector_enroll.py": "477d94bfce5818c86348bd7546af3a677906077f165aba1eb334d517e0b24968",
   "connector_runtime.py": "72ad20ee7af52800d82af4bc74a18cc42dcf12aa1b9403ccc041d3d0f6396cfc",
   "events.py": "9d6fb4fb93985969037a4d2a8e3c36e9a8423da694900a458d0af8c94d08dbee",
   "outer_update.py": "28ba8dc2db0e6dea4b9ebe2db2e5310c0729dec3ea521a5730349297cb624bd2",
-  "outer_version.py": "12b96a75c0874cac7cd3bde6e03a4b58456ec04987ae9cae69340245b660cd14",
+  "outer_version.py": "96e2fe64e9e8077761df6424ec09eacd022b77aacf966e9a4a8bac6c9dd41bbd",
   "requirements-connector.txt": "8608fd51cff096c525fefdd9b74dacf4f230f28bdc0a859db7fea87e7d9cb04f",
   "windows/build.py": "2fadb7b07f9b032080e139fd696f6ca5ae99ab632c0ef356002353752d3ef7a6",
   "windows/installer.py": "c852064682a0b6ba07a8b8af7102e6297c88dea07e06eaf89a14a0ba0c65fbf3",
@@ -23,17 +23,17 @@
  "manifest": {
   "files": {
    "agent.msi": {
-    "sha256": "8a20a6c0a680bb8fa40fa01057bc36488af3dbe604326b875002bd03ffe92cf8",
-    "size": 22777856
+    "sha256": "ca686859e70053e43e7b8edf90884b2831fe88525cf8c155e1f89f3342a0a3f8",
+    "size": 23293952
    },
    "connector.msi": {
-    "sha256": "ee0f08ca79ee6a3ae3978c1032bcca710b51e032ed54761bb6d22c9baf90152e",
-    "size": 22773760
+    "sha256": "33bb7fe3082dc8af7a4614fa3d18dd4caa37abcc7e67659f2e4dda267d009eb2",
+    "size": 23289856
    }
   },
   "format": 1,
   "kind": "windows",
-  "version": "2026.12.24.1"
+  "version": "2026.12.24.7"
  },
- "signature": "MEUCIQD2/cAHumnJdYelkidmiJWk7lFVN7Skk1osLyPEfznwWAIgYc5deSFnG0tpUMX5hAhVeRI+NqY8SNFihXTg71sNVXc="
+ "signature": "MEUCIQCdZLnd/kCglufj6juYRA2obUAeI1zccC5wVeLeIT0RSAIgMvZWQXEvpZUcZGVyVA8LSNhOuLzDoMOZmR+3/RHCzm4="
 }

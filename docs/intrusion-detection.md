@@ -88,7 +88,7 @@ A match is a rule number, a client address, a site name, a port, a count and two
 
 | Part | Where |
 |---|---|
-| Rules download, matches, page | `intrusion.py`, `intrusion.js`, migration 137 |
+| Rules download, matches, page | `intrusion.py`, `intrusion.js`, migration 138 |
 | The connector's side | `packet_probe.py` (`Engine`), `connector.rules_fetch`, `connector_hub.rules_stream` |
 | The engine | service `ids` in `compose.connector.yaml`, pinned by digest |
 

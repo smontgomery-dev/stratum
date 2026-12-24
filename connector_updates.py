@@ -244,7 +244,7 @@ def central():
 
 
 def set_policy(user, data):
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         connectors.lock_site(c, user["tenant"], data.site)
         if not run(
@@ -310,7 +310,7 @@ class Patch(BaseModel):
 
 def patch_site(user, data):
     """Ask every connector at a site that is behind central to update now."""
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         connectors.lock_site(c, user["tenant"], data.site)
         count = run(
@@ -329,7 +329,7 @@ def patch_site(user, data):
 
 
 def request(user, uid):
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         row = run(
             c,
