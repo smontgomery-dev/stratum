@@ -68,6 +68,7 @@ import flow_analysis
 import gateway
 import history
 import hub_traffic
+import impact
 import ipam
 import isp
 import issues
@@ -119,6 +120,7 @@ import virtual
 import vpc
 import vpn_clients
 import vpn_tunnels
+import vrfs
 import wan
 import wan_quality
 import wireless
@@ -574,6 +576,11 @@ def discovery_script():
 @app.get("/siteclients.js", include_in_schema=False)
 def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
+@app.get("/impact.js", include_in_schema=False)
+def impact_script():
+    return FileResponse(ASSETS / "impact.js", media_type="application/javascript")
 
 
 @app.get("/netsearch.js", include_in_schema=False)
@@ -4077,6 +4084,13 @@ def port_changes_ask(data: port_config.Bulk, user: ScopedUser):
     return port_config.bulk(user, data)
 
 
+# ---------------------------------------------------------------- what a change disconnects (impact.py)
+@app.post("/impact")
+def change_impact(data: impact.Question, user: ScopedUser):
+    """Reads the inventory only. POST carries the list of ports."""
+    return impact.check(user, data)
+
+
 # ---------------------------------------------------------------- change approvals
 
 
@@ -4133,6 +4147,21 @@ def switch_vlans(uid: str, user: ScopedUser):
 @app.post("/devices/{uid}/switch-vlans")
 def switch_vlan_add(uid: str, data: port_config.NewVlan, user: ScopedUser):
     return port_config.add_vlan(user, uid, data)
+
+
+@app.get("/devices/{uid}/vrfs")
+def switch_vrfs(uid: str, user: ScopedUser):
+    return vrfs.view(user, uid)
+
+
+@app.post("/devices/{uid}/vrfs/read")
+def switch_vrfs_read(uid: str, user: ScopedUser):
+    return vrfs.read(user, uid)
+
+
+@app.post("/devices/{uid}/vrfs")
+def switch_vrf_add(uid: str, data: vrfs.NewVrf, user: ScopedUser):
+    return vrfs.add(user, uid, data)
 
 
 @app.get("/devices/{uid}/backups/{vid}/acls")
@@ -4297,6 +4326,16 @@ def mail_apps(request: Request, user: ScopedUser):
 @app.post("/mail/apps")
 def save_mail_apps(data: mail.Apps, request: Request, user: ScopedUser):
     return mail.save_apps(user, data, request)
+
+
+@app.post("/mail/apps/microsoft/setup")
+def mail_app_setup(request: Request, user: ScopedUser):
+    return mail.setup_start(user, request)
+
+
+@app.post("/mail/apps/microsoft/setup/check")
+def mail_app_setup_check(data: mail.Setup, request: Request, user: ScopedUser):
+    return mail.setup_poll(user, data, request)
 
 
 @app.get("/mail/oauth/callback", include_in_schema=False)

@@ -300,6 +300,7 @@ def view(user, request=None):
     return {
         "can_organization": _can_org(user),
         "can_platform": bool(user.get("platform_admin")),
+        "notice": secret_notice() if user.get("platform_admin") else "",
         # One-click sign-in is offered for each provider whose app is registered.
         "signin": {k: bool(v.get("client_id")) for k, v in configured.items()},
         "redirect_uri": (sso.base_url(request) if request else "")
@@ -1278,6 +1279,9 @@ def callback(params) -> tuple[bool, str]:
     if not code:
         return False, "The provider sent no sign-in code. Start again."
     stored = _open(flow["verifier"])
+    if stored.get("setup"):
+        # An automatic app setup (setup_start) is not a mailbox sign-in.
+        return False, "This sign-in link is not valid. Start again from Alerts › Email."
     shared = stored.get("shared")
     row = None
     if shared:
@@ -1456,6 +1460,10 @@ def apps_view(user, request=None):
                 "secret_set": bool(item.get("client_secret")),
                 "directory": item.get("directory", ""),
                 "from_environment": bool(item.get("from_environment")),
+                # Set when Stratum registered the app itself (setup_start).
+                "automatic": bool(item.get("object_id")),
+                "secret_expires": item.get("secret_expires"),
+                "consented": item.get("consented"),
             }
             for provider, item in apps().items()
         },
@@ -1489,16 +1497,443 @@ def save_apps(user, data: Apps, request=None):
             directory = keys.directory or ""
             if directory and not DIRECTORY.match(directory):
                 raise HTTPException(422, "Enter a directory (tenant) ID or domain")
+            # Keep what the automatic setup recorded while the app stays the same.
+            kept = {
+                k: old[k]
+                for k in ("object_id", "key_id", "secret_expires", "consented")
+                if k in old
+                and old.get("client_id") == keys.client_id
+                and not keys.client_secret
+            }
             saved[provider] = {
                 "client_id": keys.client_id,
                 "client_secret": client_secret,
                 "directory": directory if provider == "microsoft" else "",
-            }
+            } | kept
         automations.put_setting(c, "", "mail_apps", _seal(saved) if saved else None)
         tenancy.audit(
             c, user, "Email sign-in apps saved", ", ".join(sorted(saved)) or "removed"
         )
     return apps_view(user, request)
+
+
+# ================================================================ automatic Microsoft app setup
+#
+# The platform administrator presses one button and signs in to Microsoft as an
+# administrator. Stratum then registers its own multitenant app (redirect URI,
+# delegated Mail.Send, User.Read and offline_access), adds a client secret, grants
+# consent in that directory and saves the result like save_apps does.
+#
+# Before that app exists Stratum has no app of its own to sign in with, so the
+# administrator signs in with the device code flow through Microsoft's own public
+# client "Microsoft Graph Command Line Tools" (the client Microsoft Graph PowerShell
+# uses), which is present in every Microsoft Entra tenant. The access token asks
+# only for what the setup needs, no refresh token, and lives in memory for the one
+# request that uses it; nothing of the administrator's sign-in is saved.
+# Tenants that block the device code flow or this client get a clear message and
+# the manual steps, which keep working as before.
+
+SETUP_CLIENT = "14d82eec-204b-4c2f-b7e8-296a70dab67e"
+SETUP_SCOPE = (
+    "https://graph.microsoft.com/Application.ReadWrite.All "
+    "https://graph.microsoft.com/DelegatedPermissionGrant.ReadWrite.All"
+)
+SETUP_SECONDS = 900
+GRAPH_APP = "00000003-0000-0000-c000-000000000000"
+# Microsoft Graph delegated permission IDs (Microsoft Graph permissions reference).
+GRAPH_SCOPES = {
+    "Mail.Send": "e383f46e-2787-4529-855e-0e479a3ffac0",
+    "User.Read": "e1fe6dd8-ba31-4d61-89e7-88639da4683d",
+    "offline_access": "7427e0e9-2fba-42fe-b0c0-848c9e6a8182",
+    "openid": "37f7f235-527c-4136-accd-4a02d197296e",
+    "email": "64a6cdd6-aab1-4aaf-94b8-3cc8405e90d0",
+}
+APP_NAME = "Stratum email"
+# Longest first; a tenant's app management policy can require a shorter secret.
+SECRET_DAYS = (730, 365, 180, 90)
+RENEW_DAYS = 30
+# Tests make this instant.
+sleep = time.sleep
+
+SETUP_ERRORS = {
+    "53003": "Your organization's Conditional Access blocks this sign-in. Use the manual steps instead.",
+    "530033": "Your organization's Conditional Access blocks this sign-in. Use the manual steps instead.",
+    "50105": "Your account is not allowed to use Microsoft Graph Command Line Tools in this directory. Use the manual steps instead.",
+    "65001": "An administrator has to approve this setup first. Sign in as a Global Administrator, Application Administrator or Cloud Application Administrator.",
+    "90094": "An administrator has to approve this setup first. Sign in as a Global Administrator, Application Administrator or Cloud Application Administrator.",
+    "90095": "Your directory needs an administrator's approval for this setup. Sign in as an administrator, or use the manual steps.",
+    "700016": "Microsoft Graph Command Line Tools is not available in this directory. Use the manual steps instead.",
+}
+
+
+class Setup(BaseModel):
+    id: str = Field(min_length=20, max_length=100)
+
+
+def _setup_problem(response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    code = str(body.get("error") or "")
+    text = str(body.get("error_description") or "")
+    aadsts = re.search(r"AADSTS(\d+)", text)
+    if aadsts and aadsts.group(1) in SETUP_ERRORS:
+        return SETUP_ERRORS[aadsts.group(1)]
+    if code == "authorization_declined":
+        return "The sign-in was cancelled. Start again when you are ready."
+    if code in ("expired_token", "bad_verification_code"):
+        return "The code expired before the sign-in finished. Start again."
+    suffix = f"AADSTS{aadsts.group(1)}" if aadsts else code or response.status_code
+    return f"Microsoft refused the sign-in ({suffix}). Use the manual steps instead."
+
+
+def _https_redirect(request) -> str:
+    import sso
+
+    redirect = sso.base_url(request) + "/mail/oauth/callback"
+    host = re.sub(r"^https?://", "", redirect).split("/")[0].split(":")[0]
+    if not redirect.startswith("https://") and host not in ("localhost", "127.0.0.1"):
+        raise HTTPException(
+            409,
+            "Microsoft accepts only https:// sign-in addresses. Open Stratum over "
+            "https (or set STRATUM_PUBLIC_URL) and start again.",
+        )
+    return redirect
+
+
+def setup_start(user, request):
+    """Ask Microsoft for a device code the administrator enters at microsoft.com/devicelogin."""
+    tenancy.require_admin(user, platform=True)
+    if apps().get("microsoft", {}).get("from_environment"):
+        raise HTTPException(
+            409,
+            "The Microsoft app is set by STRATUM_MICROSOFT_CLIENT_ID; change it there.",
+        )
+    redirect = _https_redirect(request)
+    try:
+        with _client() as http:
+            response = http.post(
+                f"{MS_LOGIN}/organizations/oauth2/v2.0/devicecode",
+                data={"client_id": SETUP_CLIENT, "scope": SETUP_SCOPE},
+                headers={"accept": "application/json"},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            502, f"Could not reach Microsoft ({type(exc).__name__})"
+        ) from None
+    if response.status_code != 200:
+        raise HTTPException(502, _setup_problem(response))
+    data = response.json()
+    handle = secrets.token_urlsafe(32)
+    expires = int(data.get("expires_in") or SETUP_SECONDS)
+    with db.engine.begin() as c:
+        run(c, "DELETE FROM mail_oauth_flows WHERE expires<:n", n=now())
+        run(
+            c,
+            """INSERT INTO mail_oauth_flows(handle,tenant,site,actor,verifier,redirect,expires)
+            VALUES(:h,:t,'',:a,:v,:r,:e)""",
+            h=_hash(handle),
+            t=user["tenant"],
+            a=user["name"],
+            v=_seal({"setup": "microsoft", "device_code": data["device_code"]}),
+            r=redirect,
+            e=now() + min(expires, SETUP_SECONDS),
+        )
+    return {
+        "id": handle,
+        "user_code": data.get("user_code", ""),
+        "verification_uri": data.get("verification_uri")
+        or "https://microsoft.com/devicelogin",
+        "interval": max(int(data.get("interval") or 5), 2),
+        "expires_in": expires,
+    }
+
+
+def setup_poll(user, data: Setup, request=None):
+    """Check once whether the administrator finished signing in; if so, register
+    the app right away with that token and forget the token."""
+    tenancy.require_admin(user, platform=True)
+    with db.engine.connect() as c:
+        flow = (
+            run(c, "SELECT * FROM mail_oauth_flows WHERE handle=:h", h=_hash(data.id))
+            .mappings()
+            .first()
+        )
+    stored = _open(flow["verifier"]) if flow else {}
+    if (
+        not flow
+        or stored.get("setup") != "microsoft"
+        or flow["actor"] != user["name"]
+        or flow["tenant"] != user["tenant"]
+    ):
+        return {
+            "status": "failed",
+            "problem": "This setup is no longer open. Start again.",
+        }
+    if flow["expires"] < now():
+        _end_setup(data.id)
+        return {
+            "status": "failed",
+            "problem": "The code expired before the sign-in finished. Start again.",
+        }
+    try:
+        with _client() as http:
+            response = http.post(
+                f"{MS_LOGIN}/organizations/oauth2/v2.0/token",
+                data={
+                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                    "client_id": SETUP_CLIENT,
+                    "device_code": stored["device_code"],
+                },
+                headers={"accept": "application/json"},
+            )
+    except httpx.HTTPError:
+        return {"status": "waiting"}
+    if response.status_code != 200:
+        try:
+            code = response.json().get("error")
+        except ValueError:
+            code = ""
+        if code in ("authorization_pending", "slow_down"):
+            return {"status": "waiting", "slow": code == "slow_down"}
+        _end_setup(data.id)
+        return {"status": "failed", "problem": _setup_problem(response)}
+    if not _end_setup(data.id):
+        # Another check of the same setup got the token first.
+        return {"status": "waiting"}
+    token = response.json().get("access_token") or ""
+    try:
+        result = _register(token, flow["redirect"])
+    except MailError as exc:
+        return {"status": "failed", "problem": str(exc)}
+    with db.engine.begin() as c:
+        import automations
+
+        saved = automations.setting(c, "", "mail_apps")
+        saved = _open(saved) if isinstance(saved, str) else {}
+        saved["microsoft"] = result
+        automations.put_setting(c, "", "mail_apps", _seal(saved))
+        tenancy.audit(
+            c,
+            user,
+            "Email sign-in app registered with Microsoft",
+            f"{APP_NAME} {result['client_id']}",
+        )
+    return {"status": "done", "apps": apps_view(user, request)}
+
+
+def _end_setup(handle) -> bool:
+    with db.engine.begin() as c:
+        return bool(
+            run(
+                c, "DELETE FROM mail_oauth_flows WHERE handle=:h", h=_hash(handle)
+            ).rowcount
+        )
+
+
+def _graph(http, method, path, token, body=None, retry_missing=False):
+    """One Microsoft Graph call. A new app can take a few seconds to appear
+    everywhere in Microsoft Entra, so calls about it retry a missing object."""
+    for attempt in range(6):
+        try:
+            response = http.request(
+                method,
+                GRAPH + path,
+                json=body,
+                headers={
+                    "authorization": f"Bearer {token}",
+                    "accept": "application/json",
+                },
+            )
+        except httpx.HTTPError as exc:
+            raise MailError(
+                f"Could not reach Microsoft Graph ({type(exc).__name__})"
+            ) from None
+        missing = response.status_code == 404 or (
+            response.status_code == 400
+            and (
+                "does not exist" in response.text
+                or "valid application" in response.text
+            )
+        )
+        if retry_missing and missing and attempt < 5:
+            sleep(2 + attempt * 2)
+            continue
+        return response
+    return response
+
+
+def _setup_graph_error(response, step) -> MailError:
+    try:
+        error = response.json().get("error") or {}
+    except ValueError:
+        error = {}
+    code = str(error.get("code") or response.status_code)
+    if response.status_code == 403 or code == "Authorization_RequestDenied":
+        return MailError(
+            "Your account may not create app registrations. Sign in as a Global "
+            "Administrator, Application Administrator or Cloud Application "
+            "Administrator, or use the manual steps."
+        )
+    return MailError(
+        f"Microsoft refused to {step} ({code}). Use the manual steps instead."
+    )
+
+
+def _register(token, redirect) -> dict:
+    """Create (or renew) Stratum's multitenant app with the administrator's token."""
+    old = apps().get("microsoft") or {}
+    with _client() as http:
+        app = None
+        if old.get("object_id"):
+            response = _graph(http, "GET", f"/applications/{old['object_id']}", token)
+            if response.status_code == 200:
+                app = response.json()
+        created = app is None
+        if created:
+            response = _graph(
+                http,
+                "POST",
+                "/applications",
+                token,
+                {
+                    "displayName": APP_NAME,
+                    "signInAudience": "AzureADMultipleOrgs",
+                    "web": {"redirectUris": [redirect]},
+                    "requiredResourceAccess": [
+                        {
+                            "resourceAppId": GRAPH_APP,
+                            "resourceAccess": [
+                                {"id": i, "type": "Scope"}
+                                for i in GRAPH_SCOPES.values()
+                            ],
+                        }
+                    ],
+                },
+            )
+            if response.status_code not in (200, 201):
+                raise _setup_graph_error(response, "create the app registration")
+            app = response.json()
+        else:
+            uris = list((app.get("web") or {}).get("redirectUris") or [])
+            if redirect not in uris:
+                response = _graph(
+                    http,
+                    "PATCH",
+                    f"/applications/{app['id']}",
+                    token,
+                    {"web": {"redirectUris": [*uris, redirect]}},
+                )
+                if response.status_code >= 300:
+                    raise _setup_graph_error(response, "add the redirect address")
+        try:
+            secret = _add_secret(http, token, app["id"])
+        except MailError:
+            if created:
+                # Leave nothing half made behind.
+                _graph(http, "DELETE", f"/applications/{app['id']}", token)
+            raise
+        if not created and old.get("key_id") and old.get("key_id") != secret["keyId"]:
+            _graph(
+                http,
+                "POST",
+                f"/applications/{app['id']}/removePassword",
+                token,
+                {"keyId": old["key_id"]},
+            )
+        consented = _grant_consent(http, token, app["appId"])
+    expires = secret.get("endDateTime") or ""
+    return {
+        "client_id": app["appId"],
+        "client_secret": secret["secretText"],
+        "directory": old.get("directory") or "organizations",
+        "object_id": app["id"],
+        "key_id": secret["keyId"],
+        "secret_expires": _epoch(expires),
+        "consented": consented,
+    }
+
+
+def _add_secret(http, token, object_id) -> dict:
+    problem = None
+    for days in SECRET_DAYS:
+        end = time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + days * 86400)
+        )
+        response = _graph(
+            http,
+            "POST",
+            f"/applications/{object_id}/addPassword",
+            token,
+            {"passwordCredential": {"displayName": "Stratum", "endDateTime": end}},
+            retry_missing=True,
+        )
+        if response.status_code in (200, 201) and response.json().get("secretText"):
+            return response.json()
+        problem = response
+        if response.status_code != 400:
+            break
+    raise _setup_graph_error(problem, "add a client secret")
+
+
+def _grant_consent(http, token, app_id) -> bool:
+    """Approve the delegated permissions for everyone in the administrator's own
+    directory, so its mailboxes sign in without a consent prompt. Other
+    directories consent at their first sign-in. A refusal is not fatal."""
+    sp = _graph(
+        http, "POST", "/servicePrincipals", token, {"appId": app_id}, retry_missing=True
+    )
+    if sp.status_code not in (200, 201):
+        sp = _graph(
+            http, "GET", f"/servicePrincipals(appId='{app_id}')?$select=id", token
+        )
+        if sp.status_code != 200:
+            return False
+    graph = _graph(
+        http, "GET", f"/servicePrincipals(appId='{GRAPH_APP}')?$select=id", token
+    )
+    if graph.status_code != 200:
+        return False
+    response = _graph(
+        http,
+        "POST",
+        "/oauth2PermissionGrants",
+        token,
+        {
+            "clientId": sp.json()["id"],
+            "consentType": "AllPrincipals",
+            "resourceId": graph.json()["id"],
+            "scope": " ".join(GRAPH_SCOPES),
+        },
+        retry_missing=True,
+    )
+    return response.status_code in (200, 201, 409)
+
+
+def _epoch(text) -> int | None:
+    """Graph's UTC time ("2028-12-23T19:30:00Z", any fraction) as epoch seconds."""
+    import calendar
+
+    try:
+        return calendar.timegm(time.strptime(str(text)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+
+
+def secret_notice() -> str:
+    """A warning for the platform administrator before the Microsoft app's secret expires."""
+    item = apps().get("microsoft") or {}
+    expires = item.get("secret_expires")
+    if not item.get("client_id") or not expires or item.get("from_environment"):
+        return ""
+    left = expires - now()
+    if left > RENEW_DAYS * 86400:
+        return ""
+    day = time.strftime("%Y-%m-%d", time.gmtime(expires))
+    if left <= 0:
+        return f"The Microsoft sign-in app's secret expired on {day}. Renew it under Sign-in apps."
+    return f"The Microsoft sign-in app's secret expires on {day}. Renew it under Sign-in apps."
 
 
 def keep_alive():

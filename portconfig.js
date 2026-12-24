@@ -89,6 +89,15 @@ const portConfig = (() => {
     };
   }
 
+  // What loses its connection (impact.js), for the settings that can cut something off.
+  function showImpact(list, changed, collect, on = true) {
+    let s = {}, html = '';
+    try { s = changed(collect()) } catch { /* said on Apply */ }
+    const effect = s.enabled === false ? 'shut' : on && s.enabled !== true && ['mode','access_vlan','native_vlan','allowed_vlans','poe'].some(k => k in s && s[k] !== 'auto') ? 'change' : '';
+    if (effect) html = impact.slot(list.map(t => ({device:t.d.id, port:t.port})), effect);
+    if ($('pc-impact').shown !== html) { $('pc-impact').shown = html; $('pc-impact').innerHTML = html }
+  }
+
   // ---------------------------------------------------------------- one screen
   const show = (f, x) => x == null ? 'Not managed' : f === 'enabled' ? (x ? 'On' : 'Off') : f === 'edge' ? (x ? 'On' : 'Off')
     : f === 'description' ? (x || 'None') : f === 'mode' ? ({access:'Access', trunk:'Trunk', routed:'Routed', dynamic:'Automatic'}[x] || x)
@@ -144,6 +153,7 @@ const portConfig = (() => {
       </div>${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}</details>` : ''}
       <datalist id="pc-vlans">${view.vlans.map(id => `<option value="${id}">`).join('')}</datalist>
       <div id="pc-summary" class="pc-summary" aria-live="polite"></div>
+      <div id="pc-impact"></div>
       ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       <div id="pc-warning" class="pc-note warn" role="alert" hidden></div>
       <div id="pc-error" class="alert" role="alert" hidden></div>
@@ -203,6 +213,7 @@ const portConfig = (() => {
       $('pc-vlan-hint').hidden = !unknown.length;
       $('pc-vlan-hint').textContent = unknown.length ? `VLAN ${unknown.join(', ')} is not in use on this switch yet. Make sure it exists.` : '';
       $('pc-summary').innerHTML = changes?.length ? `<ul>${changes.join('')}</ul>` : '';
+      showImpact([ctx], settings => Object.fromEntries(Object.entries(settings).filter(([k, x]) => x !== config[k])), collect, config.enabled !== false);
       $('pc-apply').disabled = busy || (changes !== null && !changes.length);
     }
     for (const group of f.querySelectorAll('.pc-seg')) group.onclick = e => {
@@ -319,6 +330,119 @@ const portConfig = (() => {
         $('pc-apply').disabled = false;
         $('pc-apply').textContent = view.approval ? 'Send for approval' : 'Create VLAN';
         fail(err.message);
+      }
+    };
+  }
+
+  // ---------------------------------------------------------------- VRFs of a switch
+  // The VRFs the switch has, and a form that adds one (vrfs.py). The lines are reviewed
+  // before anything is sent. Junos, OS10 and SONiC get the lines to paste.
+  const PASTE_VRFS = ['junos','os10','sonic'];
+  const vrfCapable = d => !!d && !d.parent && !preview()
+    && ((platformRegistry[d.platform]?.capabilities || []).includes('vrfs') || PASTE_VRFS.includes(d.platform));
+  async function vrfs(d) {
+    clearTimeout(timer);
+    const mine = ++run, base = 'devices/'+d.id+'/vrfs';
+    ctx = null;
+    $('port-config-title').textContent = 'VRFs';
+    $('port-config-context').textContent = d.name+' · '+d.site;
+    if (!$('port-config').open) $('port-config').showModal();
+    waiting('Reading VRFs…', 'Getting the VRFs of '+d.name+'.');
+    try {
+      let view = await api(base), note;
+      if (view.sends && admin && !pending(view.job)) view = await api(base+'/read', {});
+      view = await follow(view, mine, base, '');
+      if (!view) return;
+      if (view.sends && view.job?.state === 'failed') note = {text:view.job.message};
+      vrfForm(d, base, view, note);
+    } catch (err) { if (mine === run) problem('Could not load the VRFs', err.message) }
+  }
+  function vrfTable(view) {
+    if (!view.vrfs) return view.sends ? '<p>The VRFs of this switch have not been read yet.</p>' : '';
+    if (!view.vrfs.length) return '<p>This switch has no VRFs besides the default one.</p>';
+    const families = view.fields.includes('ipv4'), rd = view.fields.includes('rd');
+    const ports = list => !list ? '—' : !list.length ? 'None'
+      : `<span title="${escapeText(list.join(', '))}">${escapeText(list.slice(0,3).join(', '))}${list.length>3 ? ` and ${list.length-3} more` : ''}</span>`;
+    return '<div class="pc-vlans">'+table(['VRF', ...(rd ? ['Route distinguisher'] : []), ...(families ? ['Routes'] : []), 'Interfaces'],
+      view.vrfs.map(v => [`<strong>${escapeText(v.name)}</strong>${v.description ? `<small>${escapeText(v.description)}</small>` : ''}`,
+        ...(rd ? [escapeText(v.rd || '—')] : []),
+        ...(families ? [[v.ipv4 && 'IPv4', v.ipv6 && 'IPv6'].filter(Boolean).join(', ') || '—'] : []), ports(v.interfaces)]))+'</div>';
+  }
+  function vrfForm(d, base, view, note, values = {}) {
+    const has = f => view.fields.includes(f);
+    draw(`<form id="pc-form" novalidate>
+      ${note ? `<div class="pc-note ${note.ok ? 'ok' : 'failed'}" role="${note.ok ? 'status' : 'alert'}">${escapeText(note.text)}</div>` : ''}
+      ${vrfTable(view)}
+      ${view.blocked ? `<p class="pc-hint">${escapeText(view.blocked)}</p>` : `<h3>Add a VRF</h3><div class="pc-grid">
+        <label>Name<input name="name" maxlength="32" autocomplete="off" spellcheck="false" value="${escapeText(values.name ?? '')}" placeholder="${d.platform === 'sonic' ? 'VrfGuest' : 'GUEST'}"></label>
+        ${has('rd') ? `<label>Route distinguisher<input name="rd" maxlength="32" autocomplete="off" spellcheck="false" value="${escapeText(values.rd ?? '')}" placeholder="Optional, 65000:10${d.platform === 'nxos' ? ' or auto' : ''}"></label>` : ''}
+        ${has('description') ? `<label>Description<input name="description" maxlength="63" autocomplete="off" value="${escapeText(values.description ?? '')}" placeholder="Optional"></label>` : ''}
+        ${has('ipv4') ? `<label class="pc-check"><input type="checkbox" name="ipv4"${values.ipv4 === false ? '' : ' checked'}><span>IPv4 routing</span></label>
+        <label class="pc-check"><input type="checkbox" name="ipv6"${values.ipv6 ? ' checked' : ''}><span>IPv6 routing</span></label>` : ''}
+        ${view.can_save ? `<label class="pc-check"><input type="checkbox" name="save"${values.save === false ? '' : ' checked'}><span>Save to startup, so the VRF survives a restart</span></label>` : ''}</div>
+      <p class="pc-hint">${view.sends ? 'A new VRF has no interfaces, so adding it interrupts nothing.' : `Stratum does not send VRFs to ${escapeText(view.platform)} yet. It writes the commands for you to paste.`}</p>`}
+      <div id="pc-error" class="alert" role="alert" hidden></div>
+      <div class="actions"><button type="button" data-pc-close>Close</button>${view.can_enable ? '<button type="button" id="pc-enable">Turn on port changes</button>' : ''}${view.blocked ? '' : `<button class="primary" id="pc-apply">${view.sends ? 'Review' : 'Show commands'}</button>`}</div>
+    </form>`);
+    const f = $('pc-form'), fail = text => { $('pc-error').textContent = text; $('pc-error').hidden = false };
+    if ($('pc-enable')) $('pc-enable').onclick = async () => {
+      try { await api('settings/device-writes', {enabled:true, name:'ports'}); vrfs(d) } catch (err) { fail(err.message) }
+    };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      if (view.blocked) return;
+      const el = f.elements, wanted = {name:el.name.value.trim(), save:!!el.save?.checked};
+      for (const k of ['rd','description']) if (el[k]) wanted[k] = el[k].value.trim();
+      for (const k of ['ipv4','ipv6']) if (el[k]) wanted[k] = el[k].checked;
+      if (!wanted.name) return fail('Enter a name.');
+      const mine = ++run;
+      $('pc-apply').disabled = true;
+      try {
+        const {plan} = await api(base, wanted);
+        if (mine === run) vrfReview(d, base, view, wanted, plan);
+      } catch (err) {
+        if (mine !== run) return;
+        $('pc-apply').disabled = false;
+        fail(err.message);
+      }
+    };
+  }
+  function vrfReview(d, base, view, wanted, plan) {
+    draw(`<form id="pc-form" novalidate>
+      <h3>${view.sends ? 'Add' : 'Commands for'} VRF ${escapeText(wanted.name)}</h3>
+      <div class="pc-more pc-plan"><pre>${escapeText(plan.lines.join('\n'))}</pre></div>
+      <p class="pc-hint">${!view.sends ? 'Paste these on the switch. Stratum sends nothing.'
+        : `Stratum checks that the name is free, adds the VRF and reads it back.${plan.save ? ' Then it saves the configuration to startup.' : ''}`}</p>
+      ${view.sends && view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
+      <div id="pc-error" class="alert" role="alert" hidden></div>
+      <div class="actions"><button type="button" id="pc-back">Back</button>${view.sends ? `<button class="primary" id="pc-apply">${view.approval ? 'Send for approval' : 'Add VRF'}</button>` : '<button type="button" class="primary" id="pc-copy">Copy</button>'}</div>
+    </form>`);
+    const f = $('pc-form');
+    $('pc-back').onclick = () => { run++; vrfForm(d, base, view, null, wanted) };
+    if ($('pc-copy')) $('pc-copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(plan.lines.join('\n')); $('pc-copy').textContent = 'Copied' }
+      catch { $('pc-copy').textContent = 'Select the text to copy it' }
+    };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      if (!view.sends) return;
+      const mine = ++run;
+      $('pc-apply').disabled = $('pc-back').disabled = true;
+      $('pc-apply').innerHTML = `<i class="pc-spinner" aria-hidden="true"></i>${view.approval ? 'Sending…' : 'Adding…'}`;
+      try {
+        const sent = await api(base, {...wanted, approve:plan.digest, reason:f.elements.reason?.value.trim() || ''});
+        if (sent.asked) { approvalsView.refresh(); return vrfForm(d, base, sent, {ok:true, text:sent.asked.message}) }
+        const result = await follow(sent, mine, base, '');
+        if (!result) return;
+        const ok = result.job.state === 'done';
+        if (ok) sync().catch(() => {});
+        vrfForm(d, base, result, {ok, text:result.job.message}, ok ? {} : wanted);
+      } catch (err) {
+        if (mine !== run) return;
+        $('pc-apply').disabled = $('pc-back').disabled = false;
+        $('pc-apply').textContent = view.approval ? 'Send for approval' : 'Add VRF';
+        $('pc-error').textContent = err.message;
+        $('pc-error').hidden = false;
       }
     };
   }
@@ -519,6 +643,7 @@ const portConfig = (() => {
         <label>Duplex${select('duplex', [['auto','Automatic'], ['full','Full'], ['half','Half']])}</label>
         <label>Storm control %<input name="storm" autocomplete="off" placeholder="Leave as is, or 5 or off"></label>
       </div></details>
+      <div id="pc-impact"></div>
       ${approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       <div id="pc-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>${approval ? 'Send '+list.length+' ports for approval' : 'Apply to '+list.length+' ports'}</button></div>
@@ -569,6 +694,7 @@ const portConfig = (() => {
       $('pc-error').hidden = true;
       let any = true;
       try { any = edits().some(Boolean) || Object.keys(collect()).length > 0 } catch { /* said on Apply */ }
+      showImpact(list, s => f.remove_vlans.value.trim() && mode !== 'access' ? {allowed_vlans:'', ...s} : s, collect);
       $('pc-apply').disabled = !any;
     };
     for (const group of f.querySelectorAll('.pc-seg')) group.onclick = e => {
@@ -756,5 +882,5 @@ const portConfig = (() => {
     drawTable();
   }
   $('port-config').addEventListener('close', () => { run++; clearTimeout(timer) });
-  return {open, several, vlans, capable, pickBox, drawBar};
+  return {open, several, vlans, vrfs, vrfCapable, capable, pickBox, drawBar};
 })();
