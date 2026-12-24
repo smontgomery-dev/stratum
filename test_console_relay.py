@@ -1,6 +1,7 @@
 """Remote console for switches at connector sites (console_relay.py, connector.py)."""
 
 import asyncio
+import contextlib
 import json
 from contextlib import asynccontextmanager
 
@@ -520,3 +521,75 @@ def test_console_shell_opens_old_and_prompting_switches(monkeypatch):
     # A current switch never uses the old set, also when its login is a prompt.
     current = {"server_host_keys": [KEY], "server_factory": Prompted}
     assert asyncio.run(scenario(**current)) == (False, "switch# ")
+
+
+def test_console_answers_a_login_the_shell_asks_for(monkeypatch):
+    """Cisco Business lets SSH in without a login and asks in the shell instead."""
+    import drivers
+
+    real = drivers.ssh_connect
+
+    class Open(asyncssh.SSHServer):
+        def begin_auth(self, username):
+            return False
+
+    async def scenario(first, accepts=True):
+        typed = []
+
+        async def shell(process):
+            async def line(question):
+                process.stdout.write(question)
+                text = ""
+                while not text.endswith("\n"):
+                    char = await process.stdin.read(1)
+                    if not char:
+                        raise EOFError
+                    text += char
+                typed.append(text)
+                return text
+
+            if first:
+                process.stdout.write(first)
+            name = await line("\r\nUser Name:")
+            process.stdout.write(name.strip() + "\r\n")
+            await line("Password:")
+            process.stdout.write("\r\nswitch#" if accepts else "\r\nUser Name:")
+            await process.stdin.read(1)
+
+        listener = await asyncssh.listen(
+            "127.0.0.1",
+            0,
+            server_host_keys=[KEY],
+            server_factory=Open,
+            process_factory=shell,
+            line_editor=False,
+        )
+        port = listener.sockets[0].getsockname()[1]
+        monkeypatch.setattr(
+            drivers,
+            "ssh_connect",
+            lambda address, **kw: real(address, **{**kw, "port": port}),
+        )
+        try:
+            async with drivers.console_shell(
+                "127.0.0.1", "netops", "console-only", None
+            ) as (proc, _):
+                seen = ""
+                with contextlib.suppress(TimeoutError):
+                    while not seen.endswith("switch#"):
+                        seen += await asyncio.wait_for(proc.stdout.read(8192), 1)
+                return typed, seen
+        finally:
+            listener.close()
+
+    typed, seen = asyncio.run(scenario(""))
+    assert typed == ["netops\n", "console-only\n"]
+    assert seen.endswith("switch#") and "console-only" not in seen
+    # Refused: the question shows on the screen and nothing is sent again.
+    typed, seen = asyncio.run(scenario("", accepts=False))
+    assert len(typed) == 2 and seen.endswith("User Name:")
+    # The same words later in the output are not a login.
+    typed, seen = asyncio.run(
+        scenario("A long line of ordinary output from the switch\r\n")
+    )
+    assert typed == []

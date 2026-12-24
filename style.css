@@ -2965,6 +2965,62 @@ button.danger.primary {background:var(--red);color:var(--text)}
   #port-config .pc-link {flex-basis:100%;justify-content:flex-start;margin-bottom:6px}
 }
 
+/* Configure switch dialog (switchsetup.js) */
+#switch-setup {width:min(940px,96vw)}
+#switch-setup .dialog-head>svg {color:var(--accent);width:21px;height:21px}
+#switch-setup #switch-setup-context {margin:4px 0 18px;color:var(--muted)}
+#switch-setup p {margin:0}
+#switch-setup h3 {margin:0;font-size:16px;text-transform:none;letter-spacing:0;color:var(--text)}
+#switch-setup label {display:block;font-size:13px;font-weight:550;margin-top:14px;min-width:0}
+#switch-setup select {padding:10px 13px}
+.ss-frame {display:grid;grid-template-columns:176px minmax(0,1fr);gap:24px;min-height:440px}
+.ss-nav {display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--border);padding-right:14px}
+.ss-nav button {display:flex;justify-content:space-between;align-items:center;border:0;background:none;color:var(--secondary);padding:0 11px;min-height:36px;font-size:13px;text-align:left}
+.ss-nav button:hover {background:var(--tint)}
+.ss-nav button[aria-current] {background:var(--tint);color:var(--accent);font-weight:600}
+.ss-nav small {margin:0;color:var(--muted);font-variant-numeric:tabular-nums}
+#ss-more {margin-top:auto;color:var(--muted)}
+.ss-head {display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.ss-head h3 {margin-right:auto!important}
+#ss-pane {min-width:0}
+#ss-pane td {vertical-align:top}
+#ss-pane td small {display:block;margin:2px 0 0;color:var(--muted);overflow-wrap:anywhere}
+#ss-pane td:last-child {text-align:right}
+.ss-acts {white-space:nowrap}
+#ss-pane .ss-acts button {display:inline-flex;width:auto;min-height:29px;padding:0 10px;font-size:12px;margin:0 0 0 6px;border:1px solid var(--border);background:var(--raised)}
+.ss-none,.ss-empty {color:var(--muted);font-size:13px}
+.ss-empty {padding:26px 0}
+.ss-switch {display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:12px!important}
+.ss-switch button {margin-left:8px;min-height:29px;padding:0 10px;font-size:12px}
+#switch-setup .pc-hint {color:var(--muted);font-size:12px;margin-top:10px}
+#switch-setup .pc-note {font-size:13px;line-height:1.5;padding:10px 13px;border:1px solid var(--border);border-radius:9px;background:var(--base);margin:0 0 10px}
+#switch-setup .pc-note.warn {border-color:var(--yellow)}
+#switch-setup .pc-note.failed {border-color:var(--red)}
+#switch-setup .pc-note.ok {border-color:var(--green)}
+#switch-setup label.pc-check {display:flex;gap:11px;align-items:flex-start;font-weight:400;line-height:1.5;cursor:pointer}
+#switch-setup .pc-changes {margin-top:12px}
+#switch-setup .pc-changes td {color:var(--text);text-align:left}
+#switch-setup .pc-changes s {color:var(--muted);margin-right:8px}
+.ss-ports {display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:0 10px;max-height:168px;overflow:auto}
+#switch-setup .ss-ports label {margin-top:8px}
+.ss-rules {margin-top:14px;min-width:560px}
+#switch-setup .ss-rules td {padding:4px 6px 4px 0}
+#switch-setup .ss-rules input,#switch-setup .ss-rules select {margin:0;padding:8px 9px;font-size:13px;width:100%}
+#switch-setup .ss-rules input:disabled {opacity:.45}
+.ss-rules td:first-child {width:96px}
+.ss-rules td:nth-child(5) {width:92px}
+.ss-stp {display:grid;grid-template-columns:1fr 1fr auto;gap:14px;align-items:end}
+#ss-rule {margin-top:12px}
+.ss-print {display:grid;gap:4px;margin:16px 0!important}
+.ss-print code {overflow-wrap:anywhere;font:13px/1.6 var(--mono)}
+@media (max-width:700px) {
+  #switch-setup {padding:16px}
+  .ss-frame {grid-template-columns:minmax(0,1fr);gap:14px;min-height:0}
+  .ss-nav {flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border);padding:0 0 8px}
+  .ss-nav button {flex:none;gap:6px}
+  #ss-more {margin-top:0}
+}
+
 /* Network › Internet (internet.js) and Overview › Outages (outages.js) */
 #internet-view,#outages-view {display:grid;gap:16px;min-width:0}
 #internet-view>*,#outages-view>* {min-width:0}

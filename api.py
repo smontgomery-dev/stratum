@@ -112,6 +112,7 @@ import software_updates
 import speedtests
 import sso
 import suspicious
+import switch_config
 import synthetics
 import syslog_intake
 import talkers
@@ -816,6 +817,11 @@ def sso_script():
 @app.get("/switch.js", include_in_schema=False)
 def switch_script():
     return FileResponse(ASSETS / "switch.js", media_type="application/javascript")
+
+
+@app.get("/switchsetup.js", include_in_schema=False)
+def switchsetup_js():
+    return FileResponse(ASSETS / "switchsetup.js", media_type="application/javascript")
 
 
 @app.get("/portconfig.js", include_in_schema=False)
@@ -4245,6 +4251,26 @@ def switch_vrfs_read(uid: str, user: ScopedUser):
 @app.post("/devices/{uid}/vrfs")
 def switch_vrf_add(uid: str, data: vrfs.NewVrf, user: ScopedUser):
     return vrfs.add(user, uid, data)
+
+
+@app.get("/devices/{uid}/switch-config")
+def switch_config_view(uid: str, user: ScopedUser):
+    return switch_config.view(user, uid)
+
+
+@app.post("/devices/{uid}/switch-config/read")
+def switch_config_read(uid: str, user: ScopedUser):
+    return switch_config.read(user, uid)
+
+
+@app.post("/devices/{uid}/switch-config/trust")
+def switch_config_trust(uid: str, data: switch_config.Trust, user: ScopedUser):
+    return switch_config.trust(user, uid, data)
+
+
+@app.post("/devices/{uid}/switch-config")
+def switch_config_change(uid: str, data: switch_config.Change, user: ScopedUser):
+    return switch_config.change(user, uid, data)
 
 
 @app.get("/devices/{uid}/backups/{vid}/acls")
