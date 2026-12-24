@@ -1715,11 +1715,17 @@ class Junos(StructuredMonitor):
         session.base_url = httpx.URL(f"https://{address}:{self.PORT}")
         return session
 
-    async def _rpc(self, client, name):
+    async def _rpc(self, client, name, body=None):
         # Bound the decoded reply. A large chassis returns several megabytes.
         data = bytearray()
+        headers = {"Accept": "application/json"}
+        if body:
+            headers["Content-Type"] = "application/xml"
         async with client.stream(
-            "GET", "/rpc/" + name, headers={"Accept": "application/json"}
+            "POST" if body else "GET",
+            "/rpc/" + name if name else "/rpc",
+            headers=headers,
+            content=body,
         ) as response:
             response.raise_for_status()
             async for chunk in response.aiter_bytes(chunk_size=65536):
@@ -2390,6 +2396,9 @@ class ArubaOS(ArubaSession):
 class ClassicCatalyst:
     """IOS SSH exec only. Do not open an interactive terminal or enter enable mode."""
 
+    # When to stop reading cables (loop time). 0: not with this poll (observe).
+    links_until = 0.0
+
     @staticmethod
     def identity(output):
         # Several patterns per field, first match wins. IOS XE 16+ adds a train name
@@ -2498,6 +2507,104 @@ class ClassicCatalyst:
             raise ValueError("No interface table")
         return rows
 
+    async def links(self, session, ports):
+        """Damaged frames and light levels, in the time the poll leaves for them."""
+        tables = {}
+        for command in (
+            "show interfaces counters errors",
+            "show interfaces transceiver detail",
+        ):
+            left = self.links_until - asyncio.get_running_loop().time()
+            if left < 1:
+                break
+            try:
+                reply = await session.run(
+                    command, check=True, timeout=min(left, 6), encoding="utf-8"
+                )
+            except (asyncssh.Error, OSError, TimeoutError):
+                break
+            noted(command, reply.stdout)
+            tables[command.split()[2]] = str(reply.stdout)
+        names = {xe_port(p["port"]): p["port"] for p in ports}
+        found = {}
+        for name, crc in self.damaged(tables.get("counters", "")).items():
+            if xe_port(name) in names:
+                found[xe_port(name)] = link_row(names[xe_port(name)], crc=crc)
+        for name, optic in self.optics(tables.get("transceiver", "")).items():
+            if xe_port(name) in names:
+                row = found.setdefault(xe_port(name), link_row(names[xe_port(name)]))
+                row["optic"] = optic
+        return list(found.values())
+
+    @staticmethod
+    def damaged(output):
+        """{port: Align-Err + FCS-Err}. Xmit-Err and OutDiscards mean full buffers."""
+        found: dict = {}
+        header: list = []
+        for line in output.splitlines():
+            cells = line.split()
+            if cells[:1] == ["Port"]:
+                header = cells
+            elif len(header) == len(cells) and "FCS-Err" in header:
+                row = dict(zip(header, cells, strict=True))
+                total = link_total(row.get("Align-Err"), row["FCS-Err"])
+                if total is not None:
+                    found[row["Port"]] = total
+        return found
+
+    @staticmethod
+    def optics(output):
+        """Light levels and limits from show interfaces transceiver detail: a table each
+        for temperature, transmit and receive power, with the limits in the order high
+        alarm, high warning, low warning, low alarm. Newer releases add a Lane column."""
+        kinds = (
+            ("temp", r"Temperature"),
+            ("volts", r"Voltage"),
+            ("amps", r"Current"),
+            ("tx", r"Transmit Power|Tx Power"),
+            ("rx", r"Receive Power|Rx Power"),
+        )
+        tables: dict = {}
+        kind = None
+        for line in output.splitlines():
+            named = [k for k, words in kinds if re.search(words, line)]
+            if named:
+                # The short summary has every reading in one line and no limits.
+                kind = named[0] if len(named) == 1 else None
+                continue
+            cells = line.split()
+            if kind is None or not cells or not re.match(r"[A-Za-z]+\d", cells[0]):
+                continue
+            # A flag (++, +, -, --) can stand between the reading and its limits.
+            values = [x for x in cells[1:] if x not in ("++", "+", "-", "--")]
+            if len(values) == 6:
+                values = values[1:]
+            if len(values) == 5:
+                tables.setdefault(cells[0], {}).setdefault(kind, []).append(values)
+        found = {}
+        for name, table in tables.items():
+            rx, tx = table.get("rx") or [], table.get("tx") or []
+            heat = (table.get("temp") or [[None] * 5])[0]
+            limits = rx[0] if rx else [None] * 5
+            optic = link_optic(
+                [
+                    (
+                        rx[n][0] if n < len(rx) else None,
+                        tx[n][0] if n < len(tx) else None,
+                    )
+                    for n in range(max(len(rx), len(tx)))
+                ],
+                temp=heat[0],
+                temp_high=heat[1],
+                rx_high_alarm=limits[1],
+                rx_low_warn=limits[3],
+                rx_low_alarm=limits[4],
+                tx_low_alarm=tx[0][4] if tx else None,
+            )
+            if optic:
+                found[name] = optic
+        return found
+
     async def collect(
         self, address: str, username: str, password: str, *, identity_only=False
     ) -> dict:
@@ -2546,6 +2653,12 @@ class ClassicCatalyst:
                         ports=None,
                         reason="IOS port table unavailable",
                     )
+                if result.get("ports"):
+                    # Whatever goes wrong here must not cost the port table.
+                    with contextlib.suppress(Exception):
+                        links = await self.links(session, result["ports"])
+                        if links:
+                            result["_links"] = links
                 return result
         except asyncssh.PermissionDenied:
             return {
@@ -7704,6 +7817,10 @@ class SnmpSwitch(SnmpFirewall):
         "station",
     )
     LEARNED_LIMIT = 8192
+    # EtherLike-MIB dot3StatsTable: alignment errors 2, FCS errors 3, duplex status 19.
+    DOT3 = "1.3.6.1.2.1.10.7.2.1."
+    # When to stop reading cables (loop time). 0: not with this poll (observe).
+    links_until = 0.0
 
     async def read(self, session):
         system = await session.get(self.SYSTEM + n for n in ("1.0", "3.0", "5.0"))
@@ -7743,7 +7860,28 @@ class SnmpSwitch(SnmpFirewall):
         result["_learned"] = await self.optional(
             self.learned, session, bridge.get("ports", {}), by_index
         )
+        if by_index and self.links_until > asyncio.get_running_loop().time() + 1:
+            # Last, so that nothing else waits for it. Its own time limit.
+            with contextlib.suppress(Exception):
+                async with asyncio.timeout_at(self.links_until):
+                    result["_links"] = await self.links(session, by_index)
         return result
+
+    async def links(self, session, by_index):
+        """Damaged frames and duplex of each port, from IF-MIB and EtherLike-MIB."""
+        total = await session.walk(self.IF + "14", 1024)
+        align = await session.walk(self.DOT3 + "2", 1024)
+        fcs = await session.walk(self.DOT3 + "3", 1024)
+        duplex = await session.walk(self.DOT3 + "19", 1024)
+        return [
+            link_row(
+                row["port"],
+                crc=link_total(align.get(i), fcs.get(i)),
+                errors=link_count(total.get(i)),
+                duplex={2: "half", 3: "full"}.get(duplex.get(i)),
+            )
+            for i, row in by_index.items()
+        ]
 
     async def optional(self, method, *args):
         try:
@@ -10950,6 +11088,380 @@ DRIVERS: dict[str, type[Monitor]] = {
 }
 
 
+# ---------------------------------------------------------------- cables and optics
+# What tells a failing cable or optic: frames that arrived damaged, the duplex mode and
+# the light levels of transceivers. Read beside a poll every LINK_EVERY seconds, since
+# the counters add up by themselves. link_health.py keeps the history and judges it.
+#
+# Sources, all read only:
+# - IOS XE: Cisco-IOS-XE-interfaces-oper statistics and ether-state, and
+#   Cisco-IOS-XE-transceiver-oper (16.12 and later; it carries no thresholds).
+# - NX-OS: show interface, show interface transceiver details.
+# - EOS: show interfaces counters errors, show interfaces status,
+#   show interfaces transceiver dom thresholds.
+# - Junos: get-interface-information extensive, get-interface-optics-diagnostics-information.
+# - IOS: show interfaces counters errors, show interfaces transceiver detail.
+# - SONiC: openconfig-interfaces counters. OS10: ietf-interfaces statistics (RFC 8343).
+# - SNMP switches: ifInErrors, dot3StatsAlignmentErrors, FCSErrors and DuplexStatus.
+# Transmit errors stay out: on Catalyst switches they mean a full buffer, not a bad link.
+
+LINK_EVERY = 900
+LINK_ROWS = 2000
+_links_read: dict = {}
+
+
+def links_due(platform, address):
+    """Whether to read cables and optics with this poll. Always in a real device test."""
+    if RECORDER.get() is not None:
+        return True
+    t = time.monotonic()
+    last = _links_read.get((platform, address))
+    if last is not None and t - last < LINK_EVERY - 30:
+        return False
+    if len(_links_read) > 20000:
+        _links_read.clear()
+    _links_read[platform, address] = t
+    return True
+
+
+def link_count(value):
+    """A counter as a whole number, or None."""
+    if isinstance(value, bool) or not re.fullmatch(r"[0-9]{1,20}", str(value).strip()):
+        return None
+    return int(value) if int(value) < 2**64 else None
+
+
+def link_total(*values):
+    """The sum of the counters a device reports, None when it reports none of them."""
+    known = [n for n in map(link_count, values) if n is not None]
+    return min(sum(known), 2**64 - 1) if known else None
+
+
+def link_level(value, low=-60, high=20):
+    """A reading such as -2.33, "-2.33 dBm" or "- Inf" (no light, given as -40)."""
+    if isinstance(value, bool) or value is None:
+        return None
+    text = str(value).strip()
+    if re.match(r"(?i)-\s*inf", text):
+        return -40.0 if low < 0 else None
+    found = re.match(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", text)
+    number = float(found[0]) if found else None
+    return round(number, 2) if number is not None and low <= number <= high else None
+
+
+def link_duplex(value):
+    text = str(value or "").lower()
+    return "half" if "half" in text else "full" if "full" in text else None
+
+
+def link_optic(lanes, *, kind=None, temp=None, **limits):
+    """Light levels of one transceiver, or None for copper and modules without them."""
+    rows = [
+        {"lane": n, "rx": link_level(rx), "tx": link_level(tx)}
+        for n, (rx, tx) in enumerate(lanes[:16], 1)
+    ]
+    if not any(r["rx"] is not None or r["tx"] is not None for r in rows):
+        return None
+    keys = ("rx_low_alarm", "rx_low_warn", "rx_high_alarm", "tx_low_alarm")
+    kind = xe_label(kind)
+    return {
+        "type": kind[:64] if kind else None,
+        "temp": link_level(temp, -60, 200),
+        "temp_high": link_level(limits.get("temp_high"), 1, 200),
+        **{k: link_level(limits.get(k)) for k in keys},
+        "lanes": rows,
+    }
+
+
+def link_row(port, *, crc=None, errors=None, duplex=None, optic=None):
+    return {
+        "port": port,
+        "crc": crc,
+        "errors": errors,
+        "duplex": link_duplex(duplex),
+        "optic": optic,
+    }
+
+
+class LinkMonitor(HttpsMonitor):
+    """Error counters, duplex and light levels of the platforms read over HTTPS."""
+
+    PLATFORMS = ("iosxe", "nxos", "eos", "junos", "sonic", "os10")
+    BUDGET = 8
+
+    def __init__(self, platform, ports, transport=None):
+        super().__init__(transport)
+        self.platform = platform
+        self.names = {xe_port(p["port"]): p["port"] for p in ports or []}
+        self.found: dict = {}
+
+    def note(self, name, **values):
+        """Add what one table says about a port that the poll also reported."""
+        name = self.names.get(xe_port(name))
+        if name is None or len(self.found) >= LINK_ROWS:
+            return
+        row = self.found.setdefault(name, link_row(name))
+        row.update({k: v for k, v in values.items() if v is not None})
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        if not permitted(address) or not self.names:
+            return {}
+        driver = {
+            "iosxe": Catalyst,
+            "nxos": Nexus,
+            "eos": Arista,
+            "junos": Junos,
+            "sonic": Sonic,
+            "os10": DellOS10,
+        }[self.platform](self.transport)
+        with contextlib.suppress(TimeoutError, httpx.HTTPError, OSError):
+            async with asyncio.timeout(self.BUDGET):
+                async with driver.client(address, username, password) as client:
+                    for step in getattr(self, self.platform)(driver, client):
+                        try:
+                            await step()
+                        except httpx.HTTPStatusError as exc:
+                            if exc.response.status_code in (401, 429):
+                                break
+                        except (
+                            KeyError,
+                            IndexError,
+                            TypeError,
+                            ValueError,
+                            AttributeError,
+                        ):
+                            continue
+        return {"_links": list(self.found.values())} if self.found else {}
+
+    # Each platform gives its reads in order. One that fails leaves the others.
+
+    def iosxe(self, driver, client):
+        async def counters():
+            path = "Cisco-IOS-XE-interfaces-oper:interfaces"
+            for r in (await driver.table(client, path))["interface"]:
+                stats = r.get("statistics") or {}
+                state = r.get("ether-state") or {}
+                self.note(
+                    r["name"],
+                    crc=link_count(stats.get("in-crc-errors")),
+                    errors=link_total(
+                        stats["in-errors-64"]
+                        if "in-errors-64" in stats
+                        else stats.get("in-errors")
+                    ),
+                    duplex=link_duplex(state.get("negotiated-duplex-mode")),
+                )
+
+        async def optics():
+            path = "Cisco-IOS-XE-transceiver-oper:transceiver-oper-data"
+
+            def level(row, key):
+                return (row.get(key) or {}).get("instant")
+
+            for r in (await driver.table(client, path))["transceiver"]:
+                if r.get("present") is False:
+                    continue
+                lanes = r.get("xcvr-physical-channel") or []
+                self.note(
+                    r["name"],
+                    optic=link_optic(
+                        [
+                            (level(x, "input-power"), level(x, "output-power"))
+                            for x in (lanes if len(lanes) > 1 else [r])
+                        ],
+                        kind=r.get("ethernet-pmd"),
+                        temp=r.get("internal-temp"),
+                    ),
+                )
+
+        return counters, optics
+
+    def nxos(self, driver, client):
+        async def counters():
+            reply = await driver._show(client, "show interface")
+            for r in DiscoveryMonitor.rows(reply, {"ROW_interface"}):
+                self.note(
+                    r["interface"],
+                    crc=link_count(r.get("eth_crc")),
+                    errors=link_count(r.get("eth_inerr")),
+                    duplex=link_duplex(r.get("eth_duplex")),
+                )
+
+        async def optics():
+            reply = await driver._show(client, "show interface transceiver details")
+            for r in DiscoveryMonitor.rows(reply, {"ROW_interface"}):
+                lanes = list(DiscoveryMonitor.rows(r, {"ROW_lane"})) or [r]
+                first = lanes[0]
+                self.note(
+                    r["interface"],
+                    optic=link_optic(
+                        [(x.get("rx_pwr"), x.get("tx_pwr")) for x in lanes],
+                        kind=r.get("type"),
+                        temp=first.get("temperature"),
+                        temp_high=first.get("temp_alrm_hi"),
+                        rx_low_alarm=first.get("rx_pwr_alrm_lo"),
+                        rx_low_warn=first.get("rx_pwr_warn_lo"),
+                        rx_high_alarm=first.get("rx_pwr_alrm_hi"),
+                        tx_low_alarm=first.get("tx_pwr_alrm_lo"),
+                    ),
+                )
+
+        return counters, optics
+
+    def eos(self, driver, client):
+        async def counters():
+            reply = await driver._show(client, "show interfaces counters errors")
+            for name, r in reply["interfaceErrorCounters"].items():
+                self.note(
+                    name,
+                    crc=link_total(
+                        r.get("fcsErrors"),
+                        r.get("alignmentErrors"),
+                        r.get("symbolErrors"),
+                    ),
+                    errors=link_count(r.get("inErrors")),
+                )
+
+        async def duplex():
+            reply = await driver._show(client, "show interfaces status")
+            for name, r in reply["interfaceStatuses"].items():
+                self.note(name, duplex=link_duplex(r.get("duplex")))
+
+        async def optics():
+            reply = await driver._show(
+                client, "show interfaces transceiver dom thresholds"
+            )
+            for name, r in reply["interfaces"].items():
+                shown = r.get("parameters") or {}
+                rx, tx, heat = (
+                    shown.get(k) or {} for k in ("rxPower", "txPower", "temperature")
+                )
+                into, out = rx.get("channels") or {}, tx.get("channels") or {}
+                lanes = sorted(
+                    into.keys() | out.keys(), key=lambda k: (len(str(k)), str(k))
+                )
+                limit = rx.get("threshold") or {}
+                self.note(
+                    name,
+                    optic=link_optic(
+                        [(into.get(k), out.get(k)) for k in lanes],
+                        kind=r.get("mediaType"),
+                        temp=next(iter((heat.get("channels") or {}).values()), None),
+                        temp_high=(heat.get("threshold") or {}).get("highAlarm"),
+                        rx_low_alarm=limit.get("lowAlarm"),
+                        rx_low_warn=limit.get("lowWarn"),
+                        rx_high_alarm=limit.get("highAlarm"),
+                        tx_low_alarm=(tx.get("threshold") or {}).get("lowAlarm"),
+                    ),
+                )
+
+        return counters, duplex, optics
+
+    def junos(self, driver, client):
+        def first(node, key):
+            found = node.get(key)
+            return found[0] if isinstance(found, list) and found else {}
+
+        def level(node, key):
+            # "- Inf" arrives as text, a number as text or as a number.
+            return first(node, key).get("data")
+
+        async def counters():
+            # A flag needs the body form: "Submitting a POST Request to the REST API".
+            reply = await driver._rpc(
+                client,
+                "",
+                body="<get-interface-information><extensive/></get-interface-information>",
+            )
+            for r in reply["interface-information"][0]["physical-interface"]:
+                mac = first(r, "ethernet-mac-statistics")
+                self.note(
+                    junos_value(r, "name"),
+                    crc=link_total(level(mac, "input-crc-errors")),
+                    errors=link_count(
+                        level(first(r, "input-error-list"), "input-errors")
+                    ),
+                    duplex=link_duplex(junos_value(r, "link-mode")),
+                )
+
+        async def optics():
+            reply = await driver._rpc(
+                client, "get-interface-optics-diagnostics-information"
+            )
+            for r in reply["interface-information"][0]["physical-interface"]:
+                seen = first(r, "optics-diagnostics")
+                lanes = seen.get("optics-diagnostics-lane-values") or [seen]
+
+                def power(x):
+                    rx = level(x, "laser-rx-optical-power-dbm")
+                    return (
+                        level(x, "rx-signal-avg-optical-power-dbm")
+                        if rx is None
+                        else rx,
+                        level(x, "laser-output-power-dbm"),
+                    )
+
+                self.note(
+                    junos_value(r, "name"),
+                    optic=link_optic(
+                        [power(x) for x in lanes],
+                        temp=level(seen, "module-temperature"),
+                        temp_high=level(
+                            seen, "module-temperature-high-alarm-threshold"
+                        ),
+                        rx_low_alarm=level(
+                            seen, "laser-rx-power-low-alarm-threshold-dbm"
+                        ),
+                        rx_low_warn=level(
+                            seen, "laser-rx-power-low-warn-threshold-dbm"
+                        ),
+                        rx_high_alarm=level(
+                            seen, "laser-rx-power-high-alarm-threshold-dbm"
+                        ),
+                        tx_low_alarm=level(
+                            seen, "laser-tx-power-low-alarm-threshold-dbm"
+                        ),
+                    ),
+                )
+
+        return counters, optics
+
+    def sonic(self, driver, client):
+        async def counters():
+            path = "openconfig-interfaces:interfaces"
+            for r in (await yang(client, path, path))["interface"]:
+                stats = (r.get("state") or {}).get("counters") or {}
+                ethernet = (r.get("openconfig-if-ethernet:ethernet") or {}).get(
+                    "state"
+                ) or {}
+                self.note(
+                    r["name"],
+                    crc=link_count(stats.get("in-fcs-errors")),
+                    errors=link_count(stats.get("in-errors")),
+                    duplex=link_duplex(ethernet.get("negotiated-duplex-mode")),
+                )
+
+        return (counters,)
+
+    def os10(self, driver, client):
+        async def counters():
+            for path in (
+                "ietf-interfaces:interfaces-state",
+                "ietf-interfaces:interfaces",
+            ):
+                reply = await driver._optional(client, path) or {}
+                found = reply.get(path) or reply.get(path.split(":")[1]) or {}
+                for r in found.get("interface") or []:
+                    self.note(
+                        r["name"],
+                        errors=link_count((r.get("statistics") or {}).get("in-errors")),
+                    )
+                if self.found:
+                    return
+
+        return (counters,)
+
+
 async def observe(
     platform,
     address,
@@ -10959,12 +11471,17 @@ async def observe(
     host_key=None,
 ):
     """The same bounded monitoring path runs on either side of the WAN."""
+    links = False
     try:
         if driver is None:
             driver = DRIVERS[platform]()
         if type(driver) is SnmpFirewall:
             # Firewalls read routes over SNMP in the same session as the poll.
             driver.routing_wanted = bool(with_routing)
+        links = links_due(platform, address)
+        if links and isinstance(driver, (SnmpSwitch, ClassicCatalyst)):
+            # Read in the session of the poll, in the time it leaves.
+            driver.links_until = asyncio.get_running_loop().time() + 22
         result = await asyncio.wait_for(driver.collect(address, *credentials), 25)
     except UniFiProblem as e:
         result = {"status": "error", "reason": e.reason}
@@ -10993,6 +11510,17 @@ async def observe(
             result.update(await supplement.collect(address, *credentials))
         except Exception:  # noqa: BLE001 - optional tables cannot invalidate the port poll
             result.update(neighbors=None, _learned=None)
+    if (
+        links
+        and platform in LinkMonitor.PLATFORMS
+        and result.get("ports")
+        and isinstance(driver, HttpsMonitor)
+    ):
+        try:
+            monitor = LinkMonitor(platform, result["ports"], driver.transport)
+            result.update(await monitor.collect(address, *credentials))
+        except Exception:  # noqa: BLE001 - cable and optic readings are optional
+            logging.getLogger(__name__).warning("Cable and optic readings unavailable")
     if (
         with_routing
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:

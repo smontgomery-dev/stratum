@@ -74,7 +74,19 @@ def test_poll(client, mode):
     assert not asyncio.run(poll.once(driver))
     assert calls == [
         ("https://192.0.2.20/ins", s)
-        for s in ["show version", "show interface status"][: len(calls)]
+        for s in {
+            "timeout": ["show version"],
+            "partial": ["show version", "show interface status"],
+        }.get(
+            mode,
+            # Cables and optics are read beside the first poll (drivers.LinkMonitor).
+            [
+                "show version",
+                "show interface status",
+                "show interface",
+                "show interface transceiver details",
+            ],
+        )
     ]
     inv = client.get("/inventory")
     assert "fixture-secret" not in inv.text
@@ -213,6 +225,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./vlans.js",
         "./ipam.js",
         "./lan_threats.js",
+        "./cables.js",
         "./quarantine.js",
         "./netsearch.js",
         "./notes.js",

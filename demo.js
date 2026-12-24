@@ -578,6 +578,8 @@ Two findings look deliberate rather than accidental. The rest are most likely do
           ['dc1-spine-01','neighbor_down','BGP 192.0.2.5','critical','Adjacency down','syslog',3300,3300,null,1],
           ['dc1-leaf-01','hardware','Power supply 2','critical','PLATFORM-2-PS_FAIL','syslog',7200,7200,null,0],
           ['dc1-leaf-04','hardware','Temperature','warning','ENVMON-3-TEMP_HIGH','syslog',900,300,null,0],
+          ['dc1-leaf-01','cable_errors','Ethernet1/49','warning','2314 damaged frames in 24 hours up from about 190 a day','poll',50000,600,null,0],
+          ['dc2-core-01','optic_weak','Te1/1/3','warning','Received light fell by 3.4 dB to -8.9 dBm. At this pace it reaches the warning level in about 21 days','poll',90000,600,null,0],
           ['dc2-edge-02','err_disabled','Gi1/0/14','critical','bpduguard','syslog',4100,4100,null,0],
           ['dc2-core-02','port_flap','Gi1/0/7','warning','4 changes in 30 minutes','poll',14400,12600,10800,4],
           ['dc1-leaf-04','route_flap','OSPF 192.0.2.4','critical','5 changes in 30 minutes','syslog',30000,28800,27000,5],
@@ -594,7 +596,7 @@ Two findings look deliberate rather than accidental. The rest are most likely do
         const hours=Number(params.get('hours'))||24;
         const listed=raised.filter(i=>i.closed==null||i.closed>=end-hours*3600);
         const active=listed.filter(i=>i.closed==null);
-        const kinds=['device_down','link_down','port_flap','err_disabled','neighbor_down','route_flap','hardware','mac_flap'];
+        const kinds=['device_down','link_down','port_flap','err_disabled','neighbor_down','route_flap','hardware','mac_flap','cable_errors','link_slow','optic_weak'];
         return {issues:listed,hours,window:1800,changes:4,syslog_seen:end-45,summary:{active:active.length,
           critical:active.filter(i=>i.severity==='critical').length,warning:active.filter(i=>i.severity==='warning').length,
           devices:new Set(active.map(i=>i.device)).size,kinds:Object.fromEntries(kinds.map(k=>[k,active.filter(i=>i.kind===k).length]))}};
@@ -620,6 +622,42 @@ Two findings look deliberate rather than accidental. The rest are most likely do
     }
     // Simulated CVE matches and scheduled tasks for the NOC dashboard. The CVEs and
     // Scheduled tasks pages say they need the server and do not read these.
+    if (route==='links' || /^devices\/[^/]+\/links$/.test(route)) {
+      const params=new URLSearchParams(query), DAY=86400;
+      const rows=window.previewData('inventory',tenant).devices.filter(d=>!params.get('site')||params.get('site')===d.site);
+      const errors=(text,severity='warning')=>({kind:'errors',severity,text,rising:true,action:'Clean the fiber connectors, then try another fiber or transceiver.'});
+      // device, port, neighbor, type, received light now and 90 days ago, damaged frames a day now, problems
+      const list=[
+        ['dc2-core-01','Te1/1/3','dc2-core-02','SFP-10G-LR',-8.9,-5.5,0,[{kind:'optic',severity:'warning',text:'Received light fell by 3.4 dB to -8.9 dBm. At this pace it reaches the warning level in about 21 days',days:21,
+          action:'Clean the connectors and check the fiber for sharp bends. If the light stays low, replace the transceiver at the other end.'}]],
+        ['dc1-leaf-01','Ethernet1/49','dc1-spine-01','QSFP-100G-SR4',-3.2,-3,2314,[errors('2,314 damaged frames in 24 hours, up from about 190 a day')]],
+        ['dc2-core-01','Te1/1/2','dc2-edge-02','GLC-TE',null,null,0,[{kind:'slow',severity:'warning',text:'Runs at 100 Mb/s, it was 1 Gb/s before',since:end-3*3600,
+          action:'Replace the cable: one broken pair makes a gigabit link fall back to 100 Mb/s. If another device was connected on purpose, choose Mark as fixed.'}],'100 Mb/s'],
+        ['dc2-core-02','Te1/1/3','dc2-core-01','SFP-10G-LR',-5.6,-5.5,0,[]],['dc2-core-02','Te1/1/1','dc2-edge-01','SFP-10G-SR',-2.8,-2.8,0,[]],
+        ['dc1-spine-01','Ethernet1/1','dc1-leaf-01','QSFP-100G-SR4',-2.4,-2.3,0,[]],['dc1-spine-01','Ethernet1/2','dc1-leaf-02','QSFP-100G-SR4',-3.6,-3.6,0,[]],
+        ['north-sw-01','Te1/1/1','north-cx-01','SFP-10G-SR',-4.1,-4,0,[]]
+      ].flatMap(([name,port,peer,type,rx,before,frames,problems,speed])=>{
+        const d=rows.find(x=>x.name===name);
+        const four=type.includes('SR4');
+        return d?[{device:d.id,device_name:name,site:d.site,stamp:end-300,port,description:null,peer,up:true,speed:speed||(four?'100 Gb/s':'10 Gb/s'),duplex:'full',problems,before,frames,
+          margin:rx==null?null:Math.round((rx+11)*10)/10,optic:rx==null?null:{type,temp:34,temp_high:75,rx_low_alarm:-14,rx_low_warn:-11,rx_high_alarm:2,tx_low_alarm:-9,
+            lanes:Array.from({length:four?4:1},(_,i)=>({lane:i+1,rx:Math.round((rx+i*.3)*10)/10,tx:-2.1}))}}]:[];
+      });
+      if (route==='links') {
+        const problems=list.filter(x=>x.problems.length), optics=list.filter(x=>x.optic).sort((a,b)=>a.margin-b.margin);
+        return {problems,optics,optic_count:optics.length,counts:Object.fromEntries(['errors','slow','optic'].map(k=>[k,problems.filter(x=>x.problems.some(p=>p.kind===k)).length])),
+          coverage:{devices:rows.filter(d=>d.latest.ports).length,errors:new Set(list.map(x=>x.device)).size,light:new Set(optics.map(x=>x.device)).size,waiting:0}};
+      }
+      const x=list.find(x=>x.device===route.split('/')[1]&&x.port===params.get('port'));
+      if (!x) throw Error('No readings of this port yet');
+      const series=(step,length)=>Array.from({length},(_,i)=>{
+        const age=(length-1-i)*step/DAY, at=end-end%step-(length-1-i)*step;
+        const noise=Math.sin(i*2.3)*.08, fade=Math.max(0,1-age/45);
+        return {at,errors:Math.round(x.frames*(age<1.5?1:.08+.02*Math.sin(i*1.7))*step/DAY),
+          rx:x.optic?Math.round((x.before+(x.optic.lanes[0].rx-x.before)*fade+noise)*100)/100:null,tx:x.optic?-2.1:null,temp:x.optic?34:null};
+      });
+      return {...x,counts_errors:true,days:series(DAY,90),hours:series(3600,48),reset:null};
+    }
     if (route==='cves' || route==='restarts' || route==='software/jobs') {
       const params=new URLSearchParams(query);
       const rows=window.previewData('inventory',tenant).devices.filter(d=>!params.get('site')||params.get('site')===d.site);

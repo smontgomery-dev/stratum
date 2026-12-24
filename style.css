@@ -3787,3 +3787,40 @@ button.danger.primary {background:var(--red);color:var(--text)}
  .vpnc .auth-seek input[type=search] {flex-basis:100%}
  .vpnc .auth-seek select {flex:1}
 }
+
+/* Troubleshooting › Cables and optics (cables.js) */
+.cables {display:grid;gap:18px}
+.cables .panel {margin:0}
+.cables .wclient-stats .metric[aria-pressed=true] {background:var(--raised)}
+.cables .panel-title input {width:min(260px,50%);margin-left:auto}
+.ops .cables .cable-card {margin:0;padding:14px 18px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;box-shadow:none}
+.ops .cables .cable-card:last-child {border-bottom:0}
+.cable-head {display:flex;align-items:flex-start;justify-content:space-between;gap:10px 16px}
+.cable-head>div {min-width:0}
+.cable-head .link {font-size:14.5px;font-weight:620;text-align:left;white-space:normal}
+.cable-head small {display:block;margin-top:2px;color:var(--muted);overflow-wrap:anywhere}
+.cable-actions {display:flex;flex:none;flex-wrap:wrap;gap:8px}
+.cable-problem {display:flex;gap:11px;margin-top:10px}
+.cable-problem svg {width:17px;height:17px;margin-top:2px;color:var(--yellow)}
+.cable-problem.critical svg {color:var(--red)}
+.cable-problem p {margin:2px 0;max-width:80ch;color:var(--secondary)}
+.cable-room {display:inline-flex;align-items:center;gap:9px;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--text)}
+.cable-room i {width:64px;height:6px;border-radius:3px;overflow:hidden;background:var(--line)}
+.cable-room b {display:block;height:100%;border-radius:3px;background:var(--green)}
+.cable-room.low b {background:var(--yellow)}
+.cable-room.bad b {background:var(--red)}
+.cable-detail {display:grid;gap:14px;min-width:0}
+.cable-detail .net-facts {padding:14px 0;border-bottom:1px solid var(--line)}
+.cable-detail .net-facts dd {font-size:16px;overflow-wrap:anywhere}
+.cable-detail .segmented {justify-self:start}
+.cable-detail>p,.cable-detail .cable-problem {margin:0}
+.cable-detail .wclient-meta {padding:0;border:0}
+.cable-detail .cable-actions {justify-content:flex-end}
+.cable-detail .cable-chart {padding:4px 0 14px}
+.cable-title {margin:6px 0;font-size:12.5px;letter-spacing:0;text-transform:none;color:var(--text)}
+.cable-bar {fill:var(--blue)}
+.cable-limit {stroke:var(--yellow);stroke-width:1.5;stroke-dasharray:6 5;fill:none}
+.cable-limit-name {position:absolute;right:0;transform:translateY(3px);font-size:11px;color:var(--muted);background:color-mix(in srgb,var(--panel) 80%,transparent);padding:0 0 0 5px;pointer-events:none}
+@media (max-width:700px) {
+ .cable-head {flex-wrap:wrap}
+}
