@@ -89,6 +89,7 @@ import log_destinations
 import mail
 import maintenance
 import meraki
+import meraki_networks
 import mobile
 import netsearch
 import notes
@@ -759,6 +760,13 @@ def packet_captures_js():
 @app.get("/unifi_hosted.js", include_in_schema=False)
 def unifi_hosted_script():
     return FileResponse(ASSETS / "unifi_hosted.js", media_type="application/javascript")
+
+
+@app.get("/meraki_networks.js", include_in_schema=False)
+def meraki_networks_script():
+    return FileResponse(
+        ASSETS / "meraki_networks.js", media_type="application/javascript"
+    )
 
 
 @app.get("/pings.js", include_in_schema=False)
@@ -2432,7 +2440,8 @@ class HostedSites(HostedSignIn):
     sites: list[HostedChoice] = Field(min_length=1, max_length=50)
 
 
-def hosted_allowed(user, subject):
+def hosted_allowed(user, subject, listing=unifi_hosted.mapped):
+    """Who may run a guided setup, how often. Returns what is already read."""
     access.require_admin(user)
     if user["scope"]:
         raise HTTPException(403, "Hosted controllers are added by organization administrators")
@@ -2451,7 +2460,7 @@ def hosted_allowed(user, subject):
                 429, "Too many connection tests. Wait a minute before retrying."
             )
         audit(c, user, "test connection", subject[:120])
-        return unifi_hosted.mapped(c, user["tenant"])
+        return listing(c, user["tenant"])
 
 
 @app.post("/unifi/hosted/discover")
@@ -2535,6 +2544,91 @@ async def hosted_resign(uid: str, data: HostedSignIn, user: ScopedUser):
             c, user, uid, data.mode, data.username, secret, data.pin, audit
         )
     return {"status": "online", "updated": count}
+
+
+class MerakiKey(BaseModel):
+    """A Dashboard API key and the Meraki dashboard it belongs to (meraki_networks.py)."""
+
+    host: Literal[meraki.HOSTS] = meraki.HOSTS[0]  # type: ignore[valid-type]
+    password: SecretStr = Field(min_length=1, max_length=512)
+
+    @property
+    def key(self):
+        return self.password.get_secret_value().strip()
+
+
+class MerakiChoice(BaseModel):
+    address: str = Field(min_length=3, max_length=120)
+    site: str = Field(min_length=1, max_length=80)
+    label: str = Field(default="", max_length=120)
+
+
+class MerakiChoices(MerakiKey):
+    networks: list[MerakiChoice] = Field(min_length=1, max_length=500)
+
+
+@app.post("/meraki/networks/discover")
+async def meraki_discover(data: MerakiKey, user: ScopedUser):
+    """List every organization and network a Dashboard API key reaches. Nothing is saved."""
+    have = await asyncio.to_thread(
+        hosted_allowed, user, data.host, meraki_networks.mapped
+    )
+    found = await meraki_networks.discover(data.host, data.key)
+    return meraki_networks.mark_mapped(found, have)
+
+
+@app.post("/meraki/networks", status_code=201)
+def meraki_enroll(data: MerakiChoices, user: ScopedUser):
+    """Start reading the chosen Meraki networks, each at its Stratum site."""
+    access.require_admin(user)
+    if user["scope"]:
+        raise HTTPException(
+            403, "Meraki networks are added by organization administrators"
+        )
+    try:
+        with engine.begin() as c:
+            added = meraki_networks.enroll(
+                c,
+                user,
+                data.host,
+                data.key,
+                [choice.model_dump() for choice in data.networks],
+                access.enrollment_target,
+                audit,
+            )
+    except IntegrityError as exc:
+        raise HTTPException(409, "A name or Meraki network is already in use") from exc
+    return {"added": added}
+
+
+@app.post("/meraki/networks/{uid}/key")
+async def meraki_new_key(uid: str, data: MerakiKey, user: ScopedUser):
+    """A new API key for this network and every other one that used the old key."""
+    await asyncio.to_thread(hosted_allowed, user, "Meraki API key")
+
+    def current():
+        with engine.connect() as c:
+            return meraki_networks.sharing(c, user["tenant"], uid)
+
+    host, rows = await asyncio.to_thread(current)
+    if host is None:
+        raise HTTPException(404, "Unknown Meraki network")
+    found = await meraki_networks.discover(host, data.key)
+    if found.get("status") != "online":
+        return found
+    reached = {n["address"] for n in found["networks"]}
+    if rows[uid].address not in reached:
+        return {
+            "status": "error",
+            "reason": "That key works, but it does not see this Meraki network.",
+        }
+
+    def save():
+        with engine.begin() as c:
+            return meraki_networks.rekey(c, user, uid, data.key, reached, audit)
+
+    updated, left = await asyncio.to_thread(save)
+    return {"status": "online", "updated": updated, "left": left}
 
 
 @app.post("/devices", status_code=201)
@@ -2685,7 +2779,7 @@ def access_point(uid: str, ap_id: str, user: ScopedUser):
                 c,
                 """SELECT r.encrypted,r.stamp,d.due FROM ap_reports r
             JOIN devices d ON d.id=r.device WHERE d.id=:uid AND r.ap_id=:ap
-            AND d.platform IN ('c9800','unifi','fortiap') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
+            AND d.platform IN ('c9800','unifi','fortiap','meraki') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
                 uid=uid,
                 ap=ap_id,
                 **scope(user),
@@ -2731,7 +2825,7 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
             SELECT r.encrypted,r.stamp,r.ap_id,d.due,d.latest,d.name
             FROM client_observations o JOIN devices d ON d.id=o.device
             JOIN ap_reports r ON r.device=o.device AND r.ap_id=o.ap_id AND r.stamp=o.stamp
-            WHERE d.id=:uid AND o.station=:station AND d.platform IN ('c9800','unifi','fortiap')
+            WHERE d.id=:uid AND o.station=:station AND d.platform IN ('c9800','unifi','fortiap','meraki')
             AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
                 uid=uid,
                 station=client_id,
@@ -3094,7 +3188,7 @@ def configured_ssids(user: ScopedUser, site: str = "", device: str = ""):
             FROM wlan_reports r JOIN devices d ON d.id=r.device
             WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope)
             AND (:site='' OR d.site=:site) AND (:uid='' OR d.id=:uid)
-            AND r.expires>=:stamp AND d.platform IN ('c9800','unifi','aos8','fortiap')""",
+            AND r.expires>=:stamp AND d.platform IN ('c9800','unifi','aos8','fortiap','meraki')""",
                 **scope(user),
                 site=site,
                 uid=device,
@@ -3126,7 +3220,8 @@ def wireless_insight(user: ScopedUser, site: str = ""):
                 """SELECT d.id,d.name,d.site,d.platform,d.due,d.latest,w.stamp,w.encrypted
             FROM devices d LEFT JOIN wireless_insights w ON w.device=d.id
             WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope)
-            AND (:site='' OR d.site=:site) AND d.platform IN ('c9800','unifi','aos8','fortiap')
+            AND (:site='' OR d.site=:site) AND (d.platform IN ('c9800','unifi','aos8','fortiap')
+            OR (d.platform='meraki' AND d.address LIKE '%/%/%'))
             ORDER BY d.name""",
                 **scope(user),
                 site=site,
@@ -3202,7 +3297,7 @@ def wireless_clients(user: ScopedUser, site: str = ""):
                 c,
                 """SELECT d.id,d.name,d.site,d.latest,d.due,r.ap_id,r.stamp,r.encrypted
                 FROM ap_reports r JOIN devices d ON d.id=r.device
-                WHERE d.platform IN ('c9800','unifi','fortiap') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+                WHERE d.platform IN ('c9800','unifi','fortiap','meraki') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
                 AND (:site='' OR d.site=:site) ORDER BY d.name,r.ap_id""",
                 site=site,
                 **scope(user),

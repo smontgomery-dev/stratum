@@ -29,7 +29,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [cisco-business.md](cisco-business.md) — Cisco Business 250 and 350 over SSH, and the 220 series over SNMP.
 - [snmp-switches.md](snmp-switches.md) — any switch polled over SNMPv3 from standard MIBs, next to the vendor APIs.
 - [unifi.md](unifi.md) — Ubiquiti UniFi consoles.
-- [meraki.md](meraki.md) — Cisco Meraki organizations: MS switches and MX appliances through the Dashboard API, Meraki syslog and SNMP traps.
+- [meraki.md](meraki.md) — Cisco Meraki: match the networks of every customer to sites with one API key; MS switches and MX appliances through the Dashboard API, Meraki syslog and SNMP traps.
 - [switch-face.md](switch-face.md) — how the switch face is drawn per model, and how to add a model.
 - [discovery.md](discovery.md) — passive discovery, switch settings and scans.
 

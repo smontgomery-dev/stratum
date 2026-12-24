@@ -487,6 +487,13 @@ function setDevices(data) {
     const hosted = unifiHosted.describe(d);
     if (hosted) { d.hosted = hosted; d.address = hosted.where }
   }
+  // So does a matched Meraki network's (meraki_networks.js). A switch whose private
+  // address another customer uses too carries its serial behind it (meraki.py).
+  if (typeof merakiNetworks!=='undefined') for (const d of devices) {
+    const network = merakiNetworks.describe(d);
+    if (network) { d.merakiNetwork = network; d.address = 'Meraki dashboard' }
+    else if (d.parent && /^meraki-/.test(d.platform)) d.address = String(d.address).split('/')[0].replace(/^none$/,'No address');
+  }
   $('tenant').replaceChildren(...currentUser.organizations.map(o=>new Option(o.name,o.id)));
   $('tenant').value = currentUser.tenant;
   const sites = locations.map(s=>s.name);
@@ -1404,6 +1411,8 @@ function controllerReport(d,history,networks) {
   const hostedNote = d.hosted ? `<p class="report-note hosted-note">${icon('wifi')}<span>Hosted controller at <b>${escapeText(d.hosted.where)}</b>, UniFi site <b>${escapeText(v.hostname||d.hosted.site)}</b>. The Stratum server reads it over HTTPS with ${v.unifi?.sign_in==='user'?'a user name':'an API key'}.</span>${admin ? `<button type="button" data-uh-resign="${escapeText(d.id)}">Update sign-in</button>` : ''}</p>` : '';
   if (v.unifi) return hostedNote + (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
+  if (d.merakiNetwork) return `<p class="report-note hosted-note">${icon('topology')}<span>Meraki network <b>${escapeText(v.meraki?.network||v.hostname||d.name)}</b>${v.meraki?.organization && v.meraki.organization!==v.meraki.network ? ' of <b>'+escapeText(v.meraki.organization)+'</b>' : ''}. The Stratum server reads it from the Meraki dashboard over HTTPS with an API key.</span>${admin ? `<button type="button" data-mk-resign="${escapeText(d.id)}">Update API key</button>` : ''}</p>` +
+    (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + (v.meraki ? merakiReport(v) + merakiWireless(v,config) : '') + '<h3>Recent polls</h3>'+log;
   if (d.platform==='meraki') return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') +
     (v.meraki ? merakiReport(v) : '') + '<h3>Recent polls</h3>'+log;
   return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + (d.platform==='aos8'?config:summary + config +
@@ -1479,11 +1488,13 @@ function merakiReport(v) {
     const label = `${icon(d.role==='switch'?'switch':'shield')}<b>${escapeText(d.name)}</b>`;
     return child ? `<button class="link unifi-name" data-device="${escapeText(child.id)}">${label}</button>` : `<span class="unifi-name">${label}</span>`;
   };
+  const network = m.scope==='network', known = [m.online,m.alerting,m.offline].reduce((n,x)=>n+(x||0),0);
   const cards = `<div class="radio-summary unifi-summary">
-    <div>Devices online<strong>${formatCount(m.online)} of ${formatCount(all.length)}</strong></div>
+    <div>Devices online<strong>${formatCount(m.online)} of ${formatCount(network ? Math.max(known,all.length+(m.aps||[]).length) : all.length)}</strong></div>
     <div>Alerting / offline<strong>${formatCount(m.alerting)} / ${formatCount(m.offline)}</strong></div>
     <div>MS switches / MX<strong>${formatCount(m.switches)} / ${formatCount(m.appliances)}</strong></div>
-    <div>Wired clients (1 h)<strong>${formatCount(m.wired_clients)}</strong></div></div>`;
+    ${network ? `<div>Clients wired / Wi-Fi<strong>${formatCount(m.wired_clients)} / ${formatCount(m.wireless_clients)}</strong></div>` :
+      `<div>Wired clients (1 h)<strong>${formatCount(m.wired_clients)}</strong></div>`}</div>`;
   const rows = [...all].sort((a,b)=>(a.role===b.role?0:a.role==='appliance'?-1:1) || String(a.network||'').localeCompare(String(b.network||'')) ||
     String(a.name).localeCompare(String(b.name))).map(d=>{
     const ports = Array.isArray(d.ports) ? d.ports.filter(p=>p.state==='connected').length+' / '+d.ports.length : '—';
@@ -1494,13 +1505,27 @@ function merakiReport(v) {
     u.status==='down' ? '<span class="badge error">Failed</span>' : `<span class="badge pending">${escapeText(u.status||'Unknown')}</span>`;
   const uplinks = all.filter(d=>Array.isArray(d.uplinks)).flatMap(d=>d.uplinks.map(u=>[escapeText(d.name+(d.warm_spare?' ('+d.warm_spare+')':'')),
     escapeText(u.name),uplinkState(u),escapeText(u.ip||'—'),escapeText(u.public_ip||'—'),escapeText(u.gateway||'—')]));
-  const alerts = all.flatMap(d=>(d.alerts||[]).map(a=>({...a,device:d.name}))).concat((m.alerts||[]).map(a=>({...a,device:'Organization'})));
+  const alerts = all.flatMap(d=>(d.alerts||[]).map(a=>({...a,device:d.name}))).concat((m.alerts||[]).map(a=>({...a,device:network?'Network':'Organization'})));
   const alertRows = alerts.map(a=>[a.severity==='critical'?'<span class="badge error">Critical</span>':'<span class="badge partial">Warning</span>',
     escapeText(a.title),escapeText(a.device),escapeText(a.network||'—'),a.started?date(Date.parse(a.started)/1000):'—']);
   return cards + (alertRows.length ? '<h3>Open dashboard alerts</h3>'+table(['Severity','Alert','Device','Network','Since'],alertRows) : '') +
     (uplinks.length ? '<h3>MX uplinks</h3>'+table(['Appliance','Uplink','Status','IP','Public IP','Gateway'],uplinks) : '') +
-    '<h3>Meraki devices</h3>' + (rows.length ? table(['Device','Type','Model','Status','Network','LAN IP','Firmware','Ports up','Clients'],rows) :
+    (network && !rows.length ? '' : '<h3>'+(network?'Switches and appliances':'Meraki devices')+'</h3>') + (network && !rows.length ? '' : rows.length ? table(['Device','Type','Model','Status','Network','LAN IP','Firmware','Ports up','Clients'],rows) :
     '<p>No MS switches or MX appliances in this organization.</p>');
+}
+// The Wi-Fi, VLANs and other devices of one matched Meraki network.
+function merakiWireless(v,config) {
+  const m = v.meraki, aps = Array.isArray(m.aps) ? m.aps : [], others = Array.isArray(m.others) ? m.others : [];
+  const state = d => d.state==='online' ? '<span class="badge online">Online</span>' : d.state==='alerting' ? '<span class="badge partial">Alerting</span>' :
+    ['offline','dormant'].includes(d.state) ? '<span class="badge error">Offline</span>' : '<span class="badge pending">Unknown</span>';
+  const radio = r => `${escapeText(r.band)} · channel ${formatCount(r.channel)}${Number.isFinite(r.utilization) ? ' · '+r.utilization+'% used' : ''}`;
+  return (aps.length ? config+'<h3>Access points</h3>'+table(['Access point','Model','Status','LAN IP','Firmware','Clients','Radios'],aps.map(a=>[
+      `<span class="unifi-name">${icon('wifi')}<b>${escapeText(a.name)}</b></span>`,escapeText(a.model||'—'),state(a),escapeText(a.address||'—'),
+      escapeText(a.release||'—'),formatCount(a.clients),(a.radios||[]).map(radio).join('<br>')||'—'])) : '') +
+    (Array.isArray(m.vlans) && m.vlans.length ? '<h3>VLANs</h3>'+table(['VLAN','Name','Subnet','Gateway','DHCP'],m.vlans.map(n=>[
+      formatCount(n.vlan),escapeText(n.name||'—'),escapeText(n.subnet||'—'),escapeText(n.gateway||'—'),escapeText(n.source==='ports'?'Seen on switch ports':n.dhcp||'—')])) : '') +
+    (others.length ? '<h3>Other devices</h3>'+table(['Device','Type','Model','Status','Firmware'],others.map(o=>[
+      '<b>'+escapeText(o.name)+'</b>',escapeText(o.kind||'—'),escapeText(o.model||'—'),state(o),escapeText(o.release||'—')])) : '');
 }
 // The Meraki facts of one MS switch or MX appliance, read through its organization.
 function fortiMember(d) {
@@ -3030,6 +3055,7 @@ function editDevice(d) {
     secret('Authentication password, or v2c community','password','Leave empty to keep the stored one.')+
     secret('Privacy password (AES)','privacy','Leave empty if it is the same as the authentication password.')
     : d.hosted ? '<p class="report-note">For a new API key or password, open the report and choose Update sign-in. It reaches every site of this controller.</p>'
+    : d.merakiNetwork ? '<p class="report-note">For a new API key, open the report and choose Update API key. It reaches every network that uses the old one.</p>'
     : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
       secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
   // FortiGate: an optional REST API token for routing, FortiSwitches and FortiAPs.

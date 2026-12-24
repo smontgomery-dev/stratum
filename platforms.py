@@ -414,7 +414,7 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             443,
-            _caps(POLL, CHECK, WIRED_CLIENTS),
+            _caps(POLL, CHECK, WIRED_CLIENTS, WIRELESS),
             label="Cisco Meraki Dashboard",
             api="Meraki Dashboard API",
         ),

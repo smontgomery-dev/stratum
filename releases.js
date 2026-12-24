@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.15",
+    "date": "2026-12-24",
+    "id": "f281b47b2fad",
+    "features": [
+      "Meraki customers can be added with one API key: Add device, Cisco Meraki, Match networks to sites opens a guided setup that lists every network of every organization the key reaches and lets you match each one to a site, or create the sites in one click.",
+      "Each matched Meraki network brings in its switches, MX appliances, access points, SSIDs, wired and wireless clients, and its VLANs with their subnets. The first read runs at once and the setup shows the counts as they arrive.",
+      "Update API key on a Meraki network changes the key for every network that used the old one.",
+      "The VLANs page shows the names and subnets that UniFi and Meraki report for their VLANs."
+    ],
+    "fixes": [
+      "Wired clients of UniFi and Meraki switches appear on Clients and VLANs."
+    ]
+  },
+  {
     "version": "2026.12.24.14",
     "date": "2026-12-24",
     "id": "6f87d17479df",

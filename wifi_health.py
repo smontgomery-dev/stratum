@@ -40,7 +40,7 @@ REJOINS = 4  # times a client joined the same access point again in an hour
 QUIET_POWER = 8  # dBm. A radio this quiet covers little.
 SETTLED = 3  # polls after which a client must have an address
 LIMIT = 5000  # clients in one answer
-PLATFORMS = ("c9800", "unifi", "fortiap")
+PLATFORMS = ("c9800", "unifi", "fortiap", "meraki")
 # In the order they are worth fixing when several are equally bad.
 ORDER = (
     "address",
@@ -71,6 +71,14 @@ MISSING = {
     "fortiap": {
         "roaming": "FortiGate does not report how long a move takes. Moves are counted from the polls.",
         "uplink": "The FortiGate reports this only for some access points.",
+    },
+    "meraki": {
+        "signal": "Meraki does not give the signal of a client with its client list.",
+        "snr": "Meraki does not give the noise level with its client list.",
+        "crowd": "Meraki does not say which radio a client uses. It is known only for an SSID on one band.",
+        "band": "Meraki does not say which band a client uses. It is known only for an SSID on one band.",
+        "roaming": "Meraki does not report how long a move takes. Moves are counted from the polls.",
+        "uplink": "Meraki does not report it with the wireless data. See the access point's switch port.",
     },
     "c9800": {
         "roaming": "The controller has no timed move for this client in the last day.",
@@ -518,7 +526,8 @@ def _reports(c, where, params):
         c,
         f"""SELECT d.id,d.name,d.site,d.platform,d.due,d.latest,w.stamp AS rf_stamp,w.encrypted
         FROM devices d LEFT JOIN wireless_insights w ON w.device=d.id
-        WHERE {where} AND d.platform IN ('c9800','unifi','aos8','fortiap') ORDER BY d.name""",
+        WHERE {where} AND (d.platform IN ('c9800','unifi','aos8','fortiap')
+        OR (d.platform='meraki' AND d.address LIKE '%/%/%')) ORDER BY d.name""",
         **params,
     ).mappings():
         latest = json.loads(d["latest"] or "{}")

@@ -21,7 +21,7 @@ COPY packet_probe.py packet_captures.py packet_captures.js ./
 COPY firewall_access.py firewall_config.py firewall_device.py firewall_tunnel.py firewall_web.py firewallsetup.js ./
 COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY ping_probe.py pings.py pings.js ./
-COPY unifi_hosted.py unifi_hosted.js ./
+COPY unifi_hosted.py unifi_hosted.js meraki_networks.py meraki_networks.js ./
 COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connector_keys.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
