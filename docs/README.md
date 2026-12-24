@@ -85,6 +85,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [email-alerts.md](email-alerts.md) — Alerts › Email delivery: alert and automation email from each organization's Google Workspace or Microsoft 365 mailbox over OAuth, with per-site mailboxes and recipients.
 - [threat-intel.md](threat-intel.md) — open threat feeds (Spamhaus DROP, abuse.ch, Emerging Threats, optional VirusTotal) matched against firewall traffic and DNS.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
+- [replace-switch.md](replace-switch.md) — replace a failed switch: VLANs and ports back from the last backup, and a check of every link.
 - [approvals.md](approvals.md) — Configuration › Approvals: a second administrator signs off port and configuration changes.
 - [vrfs.md](vrfs.md) — see a switch's VRFs and add one, per platform.
 - [what-if.md](what-if.md) — what a restart or port change would disconnect, shown before it is sent.

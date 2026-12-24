@@ -102,6 +102,7 @@ import read_api
 import reboots
 import receiver_ports
 import recommendations
+import replacement
 import reports
 import routing
 import security
@@ -619,6 +620,11 @@ def lan_threats_script():
 @app.get("/assets.js", include_in_schema=False)
 def lifecycle_script():
     return FileResponse(ASSETS / "assets.js", media_type="application/javascript")
+
+
+@app.get("/replacement.js", include_in_schema=False)
+def replacement_script():
+    return FileResponse(ASSETS / "replacement.js", media_type="application/javascript")
 
 
 @app.get("/quarantine.js", include_in_schema=False)
@@ -3839,6 +3845,31 @@ def offboard_device(uid: str, data: offboard.Offboard, user: ScopedUser):
 @app.post("/devices/{uid}/replace")
 def replace_device(uid: str, data: offboard.Replace, user: ScopedUser):
     return offboard.replace(user, uid, data)
+
+
+@app.get("/devices/{uid}/replacement")
+def replacement_view(uid: str, user: ScopedUser):
+    return replacement.view(user, uid)
+
+
+@app.get("/devices/{uid}/replacement/rest")
+def replacement_rest(uid: str, user: ScopedUser):
+    return replacement.rest(user, uid)
+
+
+@app.post("/devices/{uid}/replacement/start")
+def replacement_start(uid: str, data: replacement.Start, user: ScopedUser):
+    return replacement.start(user, uid, data)
+
+
+@app.post("/devices/{uid}/replacement/pause")
+def replacement_pause(uid: str, user: ScopedUser):
+    return replacement.stop(user, uid)
+
+
+@app.post("/devices/{uid}/replacement/finish")
+def replacement_finish(uid: str, user: ScopedUser):
+    return replacement.close(user, uid)
 
 
 @app.get("/archives")

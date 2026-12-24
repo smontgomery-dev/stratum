@@ -49,6 +49,8 @@ A version belongs to the site where it was taken. After a move to another site, 
 
 The plans were checked against simulated configurations, not on hardware. Try the first one on a lab switch.
 
+To put the ports of a failed switch back on its replacement, see [replace-switch.md](replace-switch.md).
+
 ## When a backup fails
 
 The page says why: no answer, too slow, no rights, unsupported release, untrusted certificate, incomplete or too large (4 MB or 60,000 lines). A failed backup is tried again after 5 minutes, then at doubling intervals up to 6 hours or the schedule, whichever is shorter. **Alerts › Configuration backup failing** sends one message after the third failure in a row and one when it works again. A device that does not answer is left to the Device down alert.

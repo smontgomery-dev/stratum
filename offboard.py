@@ -10,8 +10,9 @@ unplugged can be offboarded too.
 
 Replacement keeps the device record (name, site, config backups and issue history)
 and points it at the new unit's address and credentials. The old unit's identity is
-archived, and the port descriptions it last reported are turned into configuration
-for the new unit.
+archived, and its VLANs and port settings are kept for the new unit: replacement.py
+puts them back. For platforms it cannot write to, the port descriptions the old unit
+last reported are turned into lines to paste.
 """
 
 import json
@@ -27,6 +28,7 @@ import backups
 import db
 import platforms
 import receiver_ports
+import replacement
 from db import now, run, vault
 from tenancy import audit, enrollment_target, require_admin, scope
 from wizard_reference import NAMES
@@ -449,6 +451,7 @@ def purge(c, uid):
         "device_assets",
         "contract_devices",
         "notes",
+        "replacements",
         "issue_changes",
         "issues",
         "talker_usage",
@@ -622,17 +625,11 @@ def replace(user, uid, data: Replace):
             raise HTTPException(
                 422, "A UniFi console and a switch cannot replace each other."
             )
-        latest = json.loads(d["latest"] or "{}")
-        restore = descriptions(platform, latest.get("ports"), rename)
-        backup = (
-            run(
-                c,
-                "SELECT id,stamp FROM config_versions WHERE device=:i ORDER BY stamp DESC LIMIT 1",
-                i=uid,
-            )
-            .mappings()
-            .first()
-        )
+        # A switch that failed has no ports in its newest poll: use the last good one.
+        known = replacement.last_good(c, uid, d["latest"])
+        d["latest"] = json.dumps(known)
+        restore = descriptions(platform, known.get("ports"), rename)
+        backup = replacement.capture(c, user, d, known, rename)
         archive = _archive(
             c,
             user,
@@ -643,7 +640,7 @@ def replace(user, uid, data: Replace):
                 "replaced_by": address,
                 "restore": restore,
                 "rename": rename,
-                "backup": dict(backup) if backup else None,
+                "backup": backup,
             },
         )
         _clear_alert_state(c, user["tenant"], d["site"], uid)
@@ -694,7 +691,7 @@ def replace(user, uid, data: Replace):
     return {
         "archive": archive,
         "restore": restore,
-        "backup": dict(backup) if backup else None,
+        "backup": backup,
         "address": address,
         "platform": platform,
     }

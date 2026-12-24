@@ -139,7 +139,11 @@ def test_assignment(client, caplog):
     # log names the failing field, never its value.
     with caplog.at_level(logging.WARNING, logger="stratum.event"):
         assert isinstance(hub.exchange(identity, invalid), dict)
-    dropped = [r for r in caplog.records if r.event == "connector.result.rejected"]
+    dropped = [
+        r
+        for r in caplog.records
+        if getattr(r, "event", "") == "connector.result.rejected"
+    ]
     assert len(dropped) == 1 and "raw:extra_forbidden" in dropped[0].fields["where"]
     assert "vendor-output" not in caplog.text
     with db.engine.begin() as c:

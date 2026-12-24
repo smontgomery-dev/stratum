@@ -861,7 +861,7 @@ def test_connector_site_gets_the_job_and_only_codes_come_back(client, monkeypatc
     row = sql("SELECT site,tenant,collector FROM devices")[0]
     remote = {"id": "c1", **row}
     monkeypatch.setattr(connector_hub, "allowed", lambda *_: True)
-    start(client, switches, password=NEW)
+    first = start(client, switches, password=NEW)["id"]
     with db.engine.begin() as c:
         if not c.exec_driver_sql("SELECT 1 FROM remote_sites").first():
             db.run(
@@ -882,11 +882,14 @@ def test_connector_site_gets_the_job_and_only_codes_come_back(client, monkeypatc
     assert item["state"] == "skipped" and "updating itself" in item["message"]
     assert stored(uid) == ["admin", OLD]
     start(client, switches, password=NEW)
+    # Both can start in the same second, so neither is surely listed first.
+    both = {r["id"] for r in client.get("/credentials").json()["rotations"]}
+    (rid,) = both - {first}
     with db.engine.begin() as c:
         job = connector_hub.claim_port(c, remote)
         lie = {"code": "applied, trust me", "leftover": "x", "saved": 1}
         connector_hub.accept_port(c, remote, {"id": job["id"], "result": lie})
-    assert view(client)["items"][0]["state"] == "unsure"
+    assert view(client, rid)["items"][0]["state"] == "unsure"
 
 
 def test_kinds_are_known():

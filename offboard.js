@@ -1,8 +1,8 @@
 'use strict';
 
 // Offboard a switch (remove it with its credentials, optionally keeping an encrypted
-// archive) or replace its hardware (RMA swap). Stratum never pushes configuration:
-// the undo and port description lines are shown for the administrator to paste.
+// archive) or replace its hardware (RMA swap). The undo lines are shown for
+// the administrator to paste. After a swap, replacement.js puts the ports back.
 const offboardView = (() => {
   const esc = escapeText;
   const dialog = () => $('offboard-dialog');
@@ -124,7 +124,8 @@ const offboardView = (() => {
     const sameSite = devices.filter(x => x.id!==d.id && x.site===d.site && !x.parent);
     const choices = Object.entries(platforms).filter(([k])=>!['unifi-device','meraki','meraki-ms','meraki-mx','fortiswitch','fortiap'].includes(k) && (k==='unifi')===(d.platform==='unifi'));
     open('Replace '+d.name, `
-      <p>Swap ${esc(d.name)} for new hardware, for example after an RMA. The name, site, config backups and issue history stay. The old unit's model and serial are archived, open issues close, and the next poll reads the new unit.</p>
+      <p>Swap ${esc(d.name)} for new hardware, for example after an RMA. The name, site, config backups and issue history stay. Next, Stratum puts the VLANs and port settings back from the last backup and checks that every link returns.</p>
+      <p>Give the new switch a management address and a login first, so Stratum can reach it.</p>
       <form id="replace-form" class="offboard-form" autocomplete="off">
         <fieldset><legend>New switch</legend>
           <label class="inline"><input type="radio" name="source" value="new" checked> Enter its address and credentials</label>
@@ -142,7 +143,7 @@ const offboardView = (() => {
           <small>Its entry is merged into ${esc(d.name)}: Stratum keeps its address, platform and credentials and drops its short history.</small>
         </div>
         <fieldset><legend>Port names</legend>
-          <small>Only if the new model names ports differently. Each old prefix is replaced in the port description lines.</small>
+          <small>Only if the new model names ports differently. Ports with the same number are matched without this.</small>
           <div class="offboard-pair"><input name="old" maxlength="40" placeholder="Old prefix, e.g. GigabitEthernet1/0/"><input name="new" maxlength="40" placeholder="New prefix, e.g. GigabitEthernet2/0/"></div>
         </fieldset>
         <label>Type <b>${esc(d.name)}</b> to confirm <input name="confirm" required maxlength="64"></label>
@@ -174,15 +175,13 @@ const offboardView = (() => {
         const r = await api('devices/'+d.id+'/replace',data);
         form.password.value = '';
         $('detail').close();
-        open(d.name+' replaced', `<p>${esc(d.name)} now points at ${esc(r.address)} (${esc(platforms[r.platform]||r.platform)}). The next poll reads the new unit; the old unit's identity is under Operations › Offboarded switches.</p>
-          <h3>Port descriptions</h3><p>Paste on the new switch to carry over the descriptions the old unit last reported.</p>${code(r.restore)}
-          <h3>Config backup</h3>${r.backup ? `<p>The latest backup is from ${esc(date(r.backup.stamp))}. Open Config backups for ${esc(d.name)} to read or compare it before restoring parts of it.</p>
-            <button type="button" id="replace-backup">Show latest backup</button><div id="replace-backup-text"></div>` : '<p>No config backup was taken of the old unit.</p>'}
-          <div class="actions"><button type="button" class="primary" data-close-offboard>Done</button></div>`);
-        if (r.backup) $('replace-backup').onclick = async () => {
-          try { $('replace-backup-text').innerHTML = code((await api('devices/'+d.id+'/backups/'+r.backup.id)).config.split('\n')) }
-          catch (err) { fail(err.message) }
-        };
+        // Platforms Stratum cannot write to get the descriptions to paste.
+        if (r.restore.length && !['iosxe','ios','nxos','eos','aoscx','cbs'].includes(r.platform)) {
+          open(d.name+' replaced', `<p>${esc(d.name)} now points at ${esc(r.address)} (${esc(platforms[r.platform]||r.platform)}).</p>
+            <h3>Port descriptions</h3><p>Paste on the new switch to carry over the descriptions the old unit last reported.</p>${code(r.restore)}
+            <div class="actions"><button type="button" class="primary" id="replace-next">Next: check the links</button></div>`);
+          $('replace-next').onclick = () => replacementView.open(d);
+        } else replacementView.open(d);
         sync();
       } catch (err) { fail(err.message); $('replace-go').disabled = false }
     };
@@ -267,6 +266,6 @@ const offboardView = (() => {
   }
 
   document.addEventListener('click', e => { if (e.target.closest('[data-close-offboard]')) dialog().close() });
-  return {offboard, replace, remove, page};
+  return {offboard, replace, remove, page, open};
 })();
 operationsPages.offboarded = offboardView.page;

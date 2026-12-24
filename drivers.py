@@ -14388,6 +14388,220 @@ async def _port_guarded(platform, connect, job, before, after, alive):
         return result(_port_failure(exc))
 
 
+# ---------------------------------------------------------------- missing VLANs of a switch
+# Creates the VLANs a replaced switch had (replacement.py). VLANs are only added: the
+# switch is read first, and a VLAN it already has keeps its name and settings.
+#
+# Vendor references (checked 2026-12-23):
+# - IOS XE: RESTCONF PATCH of native/vlan/vlan-list {id, name}, and the VLANs in use from
+#   Cisco-IOS-XE-vlan-oper (YangModels vendor/cisco/xe 1691, 17121 and 1791).
+# - IOS, NX-OS and EOS: "vlan <id>", "name <text>" and "show vlan brief" ("show vlan" on
+#   EOS). Cisco Business: "vlan database", and the name under "interface vlan <id>".
+# - AOS-CX: REST v10.08 POST system/vlans {id, name} (as pyaoscx).
+VLAN_SETS = ("iosxe", "ios", "nxos", "eos", "aoscx", "cbs")
+VLAN_SET_MAX = 64  # In one job, to stay inside PORT_TIMEOUT.
+VLAN_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
+VLAN_SHOWN = re.compile(r"(?m)^\s{0,8}(\d{1,4})\*?(?=\s)")
+
+
+def vlan_set_valid(vlans):
+    return (
+        isinstance(vlans, list)
+        and 0 < len(vlans) <= VLAN_SET_MAX
+        and all(
+            isinstance(v, dict)
+            and set(v) == {"id", "name"}
+            and type(v["id"]) is int
+            # 1 always exists, and Cisco keeps 1002 to 1005 for itself.
+            and 1 < v["id"] <= 4094
+            and v["id"] not in range(1002, 1006)
+            and (
+                v["name"] == ""
+                or isinstance(v["name"], str)
+                and VLAN_LABEL.fullmatch(v["name"])
+            )
+            for v in vlans
+        )
+    )
+
+
+def vlan_set_lines(platform, vlans):
+    """The lines that create VLANs, as an administrator would type them."""
+    if platform == "cbs":
+        out = ["vlan database", f"vlan {vlan_text({v['id'] for v in vlans})}", "exit"]
+        for v in vlans:
+            if v["name"]:
+                out += [f"interface vlan {v['id']}", f" name {v['name']}", "exit"]
+        return out
+    out = []
+    for v in vlans:
+        out.append(f"vlan {v['id']}")
+        if v["name"]:
+            out.append(f" name {v['name']}")
+        out.append("exit")
+    return out
+
+
+class _VlansCli:
+    def __init__(self, platform, shell):
+        self.platform, self.shell = platform, shell
+
+    async def read(self):
+        if self.platform == "cbs":
+            if not self.shell.shell.privileged:
+                raise PortProblem("refused")
+            text = await self.shell.shell.show("show vlan", 15)
+        else:
+            text = await self.shell.show(
+                "show vlan" if self.platform == "eos" else "show vlan brief"
+            )
+        found = {int(n) for n in VLAN_SHOWN.findall(text)}
+        # Every switch has VLAN 1: without it this was not the VLAN table.
+        if 1 not in found:
+            raise PortProblem("unreadable")
+        return found
+
+    async def add(self, vlans):
+        lines = vlan_set_lines(self.platform, vlans)
+        if self.platform == "eos":
+            await self.shell.hold(lines)
+        else:
+            await self.shell.send(lines)
+
+    async def confirm(self):
+        await self.shell.confirm()
+
+
+class _VlansCatalyst:
+    NATIVE = "/restconf/data/Cisco-IOS-XE-native:native"
+
+    def __init__(self, client):
+        self.client = client
+
+    async def read(self):
+        found = {1}
+        answered = False
+        for path in (
+            self.NATIVE + "/vlan",
+            "/restconf/data/Cisco-IOS-XE-vlan-oper:vlans",
+        ):
+            r = await self.client.get(path, headers=YANG_JSON, timeout=15)
+            if r.status_code in (401, 403):
+                raise PortProblem("refused")
+            if r.status_code in (204, 404):
+                continue
+            r.raise_for_status()
+            answered = True
+            body = next(iter(r.json().values()))
+            for key in ("Cisco-IOS-XE-vlan:vlan-list", "vlan-list", "vlan"):
+                for row in body.get(key) or []:
+                    # Older releases keep a range in one entry.
+                    found |= vlan_members(row["id"])
+        if not answered:
+            raise PortProblem("unreadable")
+        return found
+
+    async def add(self, vlans):
+        rows = [
+            {"id": v["id"], **({"name": v["name"]} if v["name"] else {})} for v in vlans
+        ]
+        # PATCH on the parent: a new switch may have no VLAN container yet.
+        _http_port_problem(
+            await self.client.patch(
+                self.NATIVE,
+                headers=YANG_JSON,
+                json={
+                    "Cisco-IOS-XE-native:native": {
+                        "vlan": {"Cisco-IOS-XE-vlan:vlan-list": rows}
+                    }
+                },
+                timeout=30,
+            )
+        )
+
+    async def confirm(self):
+        """The change is already in the running configuration."""
+
+
+class _VlansAruba:
+    PATH = ArubaCX.API + "/system/vlans"
+
+    def __init__(self, client):
+        self.client = client
+
+    async def read(self):
+        r = await self.client.get(self.PATH, timeout=15)
+        r.raise_for_status()
+        return set(_PortAruba._ids(r.json()))
+
+    async def add(self, vlans):
+        for v in vlans:
+            _http_port_problem(
+                await self.client.post(
+                    self.PATH,
+                    json={"id": v["id"], "name": v["name"] or f"VLAN{v['id']}"},
+                    timeout=15,
+                )
+            )
+
+    async def confirm(self):
+        """The change is already in the running configuration."""
+
+
+@contextlib.asynccontextmanager
+async def _vlans_adapter(platform, address, account, transport):
+    if platform in ("ios", "nxos", "eos", "cbs"):
+        async with _port_adapter(
+            platform, address, account, "", None, transport
+        ) as shell:
+            yield _VlansCli(platform, shell)
+        return
+    driver = ArubaCX(transport) if platform == "aoscx" else HttpsMonitor(transport)
+    async with driver.client(address, *account) as client:
+        yield _VlansAruba(client) if platform == "aoscx" else _VlansCatalyst(client)
+
+
+async def vlans_job(platform, address, account, job, transport=None):
+    """Create the VLANs of job["vlans"] that the switch does not have. Returns the
+    shape of port_job and never raises."""
+
+    def result(code):
+        return {"code": code, "config": None}
+
+    vlans = job.get("vlans")
+    if platform not in VLAN_SETS or not vlan_set_valid(vlans):
+        return result("unsupported")
+    if not permitted(address):
+        return result("outside")
+    wanted = {v["id"] for v in vlans}
+    sent = False
+    try:
+        async with (
+            asyncio.timeout(PORT_TIMEOUT),
+            _vlans_adapter(platform, address, account, transport) as switch,
+        ):
+            before = await switch.read()
+            missing = [v for v in vlans if v["id"] not in before]
+            if not missing:
+                return result("unchanged")
+            sent, problem = True, None
+            try:
+                await switch.add(missing)
+            except PortProblem as exc:
+                problem = exc.code
+            for wait in PORT_RETRY:
+                found = await switch.read()
+                if problem or wanted <= found:
+                    break
+                await asyncio.sleep(wait)
+            if wanted <= found:
+                await switch.confirm()
+                return result("applied")
+            return result("partial" if found - before else problem or "rejected")
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        return result("unconfirmed" if sent else _port_failure(exc))
+
+
 # ---------------------------------------------------------------- VRFs of a switch
 # Lists the VRFs of a switch and adds one an administrator reviewed (vrfs.py). A new VRF
 # has no interfaces, so adding it moves no traffic. An existing VRF is never changed: the
@@ -14815,6 +15029,8 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
     FortiGate's and job["member"] is the switch's serial number."""
     if job.get("kind") == "block":
         return await client_block(platform, address, account, job, transport)
+    if job.get("kind") == "vlans":
+        return await vlans_job(platform, address, account, job, transport)
     if job.get("kind") in ("vrfs", "vrf"):
         return await vrf_job(platform, address, account, job, transport)
     if platform not in PORT_FEATURES:

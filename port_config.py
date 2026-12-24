@@ -157,6 +157,17 @@ VLAN_MESSAGES = {
     "unsupported": "Stratum could not find this switch's FortiLink on the FortiGate. Nothing was sent.",
     "lost": "The poller did not report back. Check the FortiGate before trying again.",
 }
+# Creating the VLANs a replaced switch had (replacement.py).
+VLANSET_MESSAGES = {
+    "applied": "VLANs created and confirmed on the switch.",
+    "unchanged": "The switch already has these VLANs.",
+    "rejected": "The switch did not accept the VLANs.",
+    "partial": "The switch created only some of the VLANs. Check its VLAN list.",
+    "unconfirmed": "The VLANs were sent but Stratum could not read the list afterwards.",
+    "unreadable": "Stratum could not read the switch's VLAN list. Nothing was sent.",
+    "unsupported": "The site connector is too old to create VLANs. It updates itself to this server's version; try again after it has.",
+    "lost": "The poller did not report back. Try again: VLANs that exist are left alone.",
+}
 # Listing and adding VRFs (vrfs.py).
 VRF_MESSAGES = {
     "read": "VRFs read from the switch.",
@@ -197,10 +208,17 @@ VLANS = "(VLANs)"
 CLIENTS = "(Client)"
 # The port_jobs.port of changing the switch's login or SNMP user (credential_rotation.py).
 LOGINS = "(Login)"
+# The port_jobs.port of creating the VLANs a replaced switch had (replacement.py).
+VLANSET = "(VLAN list)"
 # The port_jobs.port of listing or adding VRFs (vrfs.py).
 VRFS = "(VRFs)"
 # Requests about the whole switch, as the audit log names them.
-WHOLE = {VLANS: "VLAN change", CLIENTS: "Client block", VRFS: "VRF change"}
+WHOLE = {
+    VLANS: "VLAN change",
+    CLIENTS: "Client block",
+    VRFS: "VRF change",
+    VLANSET: "VLAN change",
+}
 
 
 class Settings(BaseModel):
@@ -458,6 +476,8 @@ def _job(platform, row):
             words = {**MESSAGES, **VLAN_MESSAGES}
         elif row["port"] == CLIENTS:
             words = {**MESSAGES, **BLOCK_MESSAGES}
+        elif row["port"] == VLANSET:
+            words = {**MESSAGES, **VLANSET_MESSAGES}
         elif row["port"] == VRFS:
             words = {**MESSAGES, **VRF_MESSAGES}
         elif _bounces(row["job"]):
@@ -847,7 +867,7 @@ def record(c, uid, outcome, *, error=False):
                 config = None
                 if parsed.vrfs is not None:
                     config = {"vrfs": [v.model_dump() for v in parsed.vrfs]}
-            if row["port"] in (VLANS, CLIENTS):
+            if row["port"] in (VLANS, CLIENTS, VLANSET):
                 config = None
             elif code in ("read", "applied") and config is None:
                 code = "unreadable" if code == "read" else "unconfirmed"
@@ -884,12 +904,14 @@ def record(c, uid, outcome, *, error=False):
         t=now(),
         id=row["id"],
     )
-    if row["kind"] != "apply":
-        return
-    _audit(c, uid, row, code, held)
-    import quarantine
+    if row["kind"] == "apply":
+        _audit(c, uid, row, code, held)
+        import quarantine
 
-    quarantine.job_done(c, row["id"])
+        quarantine.job_done(c, row["id"])
+    import replacement
+
+    replacement.job_done(c, row["id"])
 
 
 def _put_back(before, config):
@@ -1557,6 +1579,10 @@ def _send_vlan(c, user, row, wanted):
 def send_approved(c, user, row, payload):
     """Queue exactly the change a second administrator approved (approvals.py). The
     driver reads the port again first and stops when it is not as it was reviewed."""
+    if "replacement" in payload:
+        import replacement
+
+        return replacement.send_approved(c, user, row, payload)
     if payload.get("bounce"):
         return _send_bounce(c, user, row, payload["port"])
     if "vrf" in payload:
