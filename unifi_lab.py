@@ -13,7 +13,7 @@ version being simulated (9.0.120 through 11.1.61, developer.ui.com/network):
 Lists use the documented envelope (offset, limit, count, totalCount, data) and
 cap ``limit`` at 200. Errors use the documented body (statusCode, statusName,
 code, message, timestamp, requestPath, requestId). The legacy stat/health and
-stat/sta reads answer with the API key only when ``legacy`` is on, and with
+stat/sta and stat/device reads answer with the API key only when ``legacy`` is on, and with
 ``api.err.LoginRequired`` otherwise, as a real console without that support does.
 ``standalone`` mimics the self-hosted UniFi Network Application 10.0.162 as
 observed in a lab: Tomcat 404 under /proxy/network and 403 ``api.forbidden``
@@ -382,6 +382,12 @@ class Console:
             "radio": "na",
             "channel": 36,
             "signal": -58,
+            "noise": -94,
+            "tx_rate": 866700,
+            "nss": 2,
+            "tx_retries": 900,
+            "wifi_tx_attempts": 12000,
+            "latest_assoc_time": 1766500000,
             "rssi": 38,
             "ap_mac": "02:00:00:00:00:02",
         },
@@ -394,6 +400,18 @@ class Console:
             "signal": -71,
             "rssi": 25,
         },
+    ]
+
+    AIR: ClassVar = [
+        {
+            "mac": "02:00:00:00:00:02",
+            "radio_table_stats": [
+                {"radio": "ng", "cu_total": 74, "cu_self_rx": 3, "cu_self_tx": 5},
+                {"radio": "na", "cu_total": 12},
+                {"radio": "unknown", "cu_total": 50},
+            ],
+        },
+        {"mac": "bad", "radio_table_stats": None},
     ]
 
     # ------------------------------------------------------------- responses
@@ -595,7 +613,11 @@ class Console:
                 },
             )
         name = path.rsplit("/", 1)[-1]
-        data = {"health": self.HEALTH, "sta": self.STATIONS}.get(name)
+        data = {
+            "health": self.HEALTH,
+            "sta": self.STATIONS,
+            "device": self.AIR,
+        }.get(name)
         if data is None:
             return httpx.Response(
                 404,

@@ -486,6 +486,9 @@ class AccessPoint(Record):
 class Event(Record):
     stamp: int
     ap_name: str
+    # Older connectors send neither.
+    ms: int | None = Field(default=None, ge=0, le=600_000)
+    how: Literal["full", "okc", "cckm", "11r"] | None = None
 
 
 class Station(Record):
@@ -500,6 +503,12 @@ class Station(Record):
     # Catalyst 9800 byte counters for top talkers. Older connectors send neither.
     bytes_rx: int | None = Field(default=None, ge=0, le=10**18)
     bytes_tx: int | None = Field(default=None, ge=0, le=10**18)
+    # How well the link works (wireless.quality). Only what the controller measured.
+    snr: int | None = Field(default=None, ge=0, le=127)
+    retries_pct: int | None = Field(default=None, ge=0, le=100)
+    rate_mbps: int | None = Field(default=None, ge=0, le=100_000)
+    streams: int | None = Field(default=None, ge=1, le=16)
+    since: int | None = Field(default=None, ge=0, le=2**33)
 
 
 class Radio(Record):
@@ -507,6 +516,8 @@ class Radio(Record):
     band: str | None
     channel: int | None
     utilization: int | None
+    # UniFi only. The others report frame counters in the RF insight.
+    retries_pct: int | None = Field(default=None, ge=0, le=100)
 
 
 class Report(Record):

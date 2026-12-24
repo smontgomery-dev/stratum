@@ -68,6 +68,8 @@ VRFs — `claude/vrf-management` (no migration): `vrfs.py`, `drivers.vrf_job`, s
 
 Cables and optics — `claude/cable-optic-health` (migration **127**): failing cables and weakening optics, see [cable-health.md](../cable-health.md). Waits for sam's merge. Open: read one real switch per platform through Administration › Device testing (NX-OS and EOS light levels first), then error counters and light for Aruba, UniFi, Meraki and FortiSwitch.
 
+Wi-Fi health — `claude/wifi-health` (no migration): why a client's Wi-Fi is bad, `wifi_health.py`, see [wifi-health.md](../wifi-health.md). Local until sam pushes it. Open: compare with a real Catalyst 9800, UniFi console and FortiGate, first the frames sent again and UniFi channel use; single clients of Aruba controllers.
+
 Notes — `claude/notes` (migration **117**): notes on sites, devices, ports, access points, VLANs and clients, Operations › Notes, see [notes.md](../notes.md). Merged to main 2026-12-23. Open: nothing known; notes in the phone app if sam wants them.
 
 Bulk port changes — `claude/bulk-port-changes` (migration **119**): one approval for many ports, trunk VLAN add and remove, undo, see [port-config.md](../port-config.md#several-ports-at-once). Merged to main 2026-12-23. Open: a bulk VLAN and PoE change on spare ports of a real switch.

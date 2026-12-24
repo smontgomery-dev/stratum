@@ -31,6 +31,14 @@ NOT_ASSOCIATED = {
     "client-status-deleted",
 }
 
+# How a client moved to another access point: with a full sign-in or a faster way.
+ROAM_KINDS = {
+    "dot11-roam-type-slow-11i": "full",
+    "dot11-roam-type-fast-okc": "okc",
+    "dot11-roam-type-cckm": "cckm",
+    "dot11-roam-type-fast-11r": "11r",
+}
+
 BANDS = {
     "dot11-2-dot-4-ghz-band": "2.4 GHz",
     "dot11-5-ghz-band": "5 GHz",
@@ -60,6 +68,33 @@ def counter(value):
     if isinstance(value, str) and value.isdigit() and len(value) <= 18:
         return int(value)
     return value if type(value) is int and 0 <= value < 10**18 else None
+
+
+def whole(value, low, high):
+    """A measurement that may arrive as a decimal, rounded. None when out of range."""
+    if type(value) not in (int, float) or not low <= value <= high:
+        return None
+    return round(value)
+
+
+def share(part, total, least=500):
+    """part as a percentage of total, once enough was counted to mean something."""
+    if part is None or total is None or total < least:
+        return None
+    return min(100, round(100 * part / total))
+
+
+def megabits(value, unit):
+    """A link rate in whole Mbps. unit is how many of the reported steps make one."""
+    if type(value) not in (int, float) or not 0 < value / unit <= 100_000:
+        return None
+    return max(1, round(value / unit))
+
+
+def quality(**measured):
+    """How well one station's link works, only what the controller really measured:
+    snr (dB), retries_pct (frames sent again), rate_mbps, streams and since (joined at)."""
+    return {k: v for k, v in measured.items() if v is not None}
 
 
 def ssid(value):
@@ -228,6 +263,18 @@ class Reports:
                 # uint64 leaves arrive as JSON strings. Bytes received from and sent to the client.
                 station["bytes_rx"] = counter(row.get("bytes-rx"))
                 station["bytes_tx"] = counter(row.get("bytes-tx"))
+                # Zero is what the controller sends before it measured anything.
+                station.update(
+                    quality(
+                        snr=number(row.get("most-recent-snr"), 1, 100),
+                        # Counted since the client joined its access point.
+                        retries_pct=share(
+                            counter(row.get("tx-retries")), counter(row.get("pkts-tx"))
+                        ),
+                        rate_mbps=number(row.get("speed"), 1, 100000),
+                        streams=number(row.get("spatial-stream"), 1, 16),
+                    )
+                )
 
     def hostnames(self, rows):
         for row in rows:
@@ -256,7 +303,7 @@ class Reports:
             entries = child(row, "mobility-history").get("entry")
             if not station or not isinstance(entries, list):
                 continue
-            events = set()
+            events = {}
             for entry in entries:
                 if not isinstance(entry, dict):
                     continue
@@ -272,11 +319,17 @@ class Reports:
                 except (ValueError, OverflowError, OSError):
                     continue
                 if now - 86400 <= stamp <= now:
-                    events.add((stamp, name))
-            station["mobility"] = [
-                {"stamp": stamp, "ap_name": name}
-                for stamp, name in sorted(events)[-64:]
-            ]
+                    event = {"stamp": stamp, "ap_name": name}
+                    # How long the client took to work again, and whether it could
+                    # skip the full sign-in. A first association has no roam type.
+                    took = number(entry.get("run-latency"), 1, 600_000)
+                    if took:
+                        event["ms"] = took
+                    how = ROAM_KINDS.get(str(entry.get("dot11-roam-type")))
+                    if how:
+                        event["how"] = how
+                    events[stamp, name] = event
+            station["mobility"] = [events[k] for k in sorted(events)[-64:]]
 
 
 # ---- Controller-wide RF insight: AP health, radios, channel scans, rogues, counters.

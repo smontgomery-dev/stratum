@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.1",
+    "date": "2026-12-24",
+    "id": "147950119586",
+    "features": [
+      "New page Wireless › Wi-Fi health: which wireless clients have bad Wi-Fi, the most likely cause and what to do, such as weak signal, a crowded channel, slow roaming, lost frames or no IP address.",
+      "The profile and the signal panel of a wireless client show the same answer, with every reading that was checked and the ones the controller does not report."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.50",
     "date": "2026-12-23",
     "id": "0fe1b4cc850c",

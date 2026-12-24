@@ -52,6 +52,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [search.md](search.md) — Network → Search and Ctrl+K: where a MAC, IP address, host name or VLAN is and was, at every site.
 - [notes.md](notes.md) — notes on sites, devices, ports, access points, VLANs and clients, and Operations → Notes.
 - [ipam.md](ipam.md) — Network → IP addresses: subnets, DHCP scope use, address conflicts and their alerts.
+- [wifi-health.md](wifi-health.md) — Wireless › Wi-Fi health: why a client's Wi-Fi is bad, the limits, and what each controller reports.
 - [client-profiles.md](client-profiles.md) — Network › Clients, click a client: vendor from the MAC address, every IP address and user of a device, where it has been, its sign-ins, traffic and findings.
 - [client-quarantine.md](client-quarantine.md) — Quarantine a client from its profile: move it to an isolated VLAN, shut its port or block it on the controller, with a timer, release and alerts.
 - [credential-rotation.md](credential-rotation.md) — Configuration › Switch passwords: change the login or the SNMP user on many switches, how each platform is kept from locking you out, and what to do when one switch needs you.

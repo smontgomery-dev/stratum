@@ -284,7 +284,13 @@ def test_console_full_stack(monkeypatch):
         ("02:aa:00:00:00:03", "tablet", None, None),
     ]
     assert living["radios"] == [
-        {"slot": 0, "band": "5 GHz", "channel": 36, "utilization": None}
+        {
+            "slot": 0,
+            "band": "5 GHz",
+            "channel": 36,
+            "utilization": None,
+            "retries_pct": 4,
+        }
     ]
     assert reports[result["access_points"][1]["id"]]["clients"] == []
     # Wired clients travel only in the private _wired table, which is stored encrypted.

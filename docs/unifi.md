@@ -76,7 +76,8 @@ Two **legacy** reads add what the Network API does not publish. UniFi OS accepts
 | Read | Path | Used for |
 |---|---|---|
 | Site health | `GET /proxy/network/api/s/{site}/stat/health` | WAN status, public IP, ISP, latency, availability, last speed test |
-| Clients | `GET /proxy/network/api/s/{site}/stat/sta` | Wired client switch port and VLAN; wireless client SSID, channel, radio and signal (dBm) |
+| Clients | `GET /proxy/network/api/s/{site}/stat/sta` | Wired client switch port and VLAN; wireless client SSID, channel, radio, signal (dBm), noise, frames sent again and link speed |
+| Devices | `GET /proxy/network/api/s/{site}/stat/device` | How busy each access point radio's channel is. Read only when the site has wireless clients |
 
 Details and statistics are read for up to 30 devices per poll across all sites. The local API publishes no request limit; Ubiquiti's cloud proxy allows 100 requests a minute per console, and Stratum stays under that at the default 120-second poll interval. If a console answers **429 Too Many Requests**, the poll keeps what it already read, marks the result partial and tries again next time. Larger sites report the remaining devices as unavailable.
 
