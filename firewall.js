@@ -1,6 +1,6 @@
 'use strict';
 
-// Firewall insight: traffic, DNS, DHCP and security events from firewall syslog.
+// Firewall insight from its syslog: traffic, security events, VPN, sign-ins and changes, DNS and DHCP.
 // The firewall sends syslog to its site connector (UDP 514 unless changed, or TLS 6514); the
 // connector forwards it inside its encrypted hub link and the hub keeps only
 // counts per 10-minute window, DHCP leases and short event lines. Nothing here
@@ -17,7 +17,7 @@ const firewallView = (() => {
   // A firewall that sends logs, as the device platform to poll it with.
   const pollAs = {fortigate:'fortigate', asa:'asa', paloalto:'panos', watchguard:'watchguard', sonicwall:'sonicwall', sophos:'sophos',
     pfsense:'pfsense', opnsense:'opnsense', mikrotik:'mikrotik', checkpoint:'checkpoint', juniper:'srx'};
-  const state = {hours:'24', firewall:'', tab:'traffic'};
+  const state = {hours:'24', firewall:'', tab:'overview'};
   const options = (list, value) => list.map(([k,v]) => `<option value="${esc(k)}" ${String(value)===String(k)?'selected':''}>${esc(v)}</option>`).join('');
   const number = n => Number(n || 0).toLocaleString();
   const bytes = n => {
@@ -44,7 +44,7 @@ const firewallView = (() => {
       pfsense: `Status &gt; System Logs &gt; Settings &gt; Remote Logging Options: tick <b>Send log messages to remote syslog server</b>, enter <code>${ip}:${port}</code> and choose <b>Firewall Events</b>, <b>DHCP service events</b> and <b>General System Events</b> (DNS Resolver). Turn on logging for the rules you want to see.`,
       opnsense: `System &gt; Settings &gt; Logging &gt; Remote: add a destination, transport UDP(4), host <code>${ip}</code>, port ${port}, applications <b>filter (filterlog)</b>, <b>dhcpd</b> and <b>unbound</b>.`,
       unifi: `In UniFi Network, turn on remote syslog (Activity Logging / SIEM server, or Remote Syslog Server on older releases) with <code>${ip}</code> port ${port}, and enable logging on the firewall rules you care about.`,
-      fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port ${port}\nend</code></pre>Set <b>Log Allowed Traffic</b> on the policies you want to see; DNS and DHCP events follow the syslog filter.`,
+      fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port ${port}\nend</code></pre>Set <b>Log Allowed Traffic</b> to <b>All Sessions</b> on the policies you want to see. Security events come from the security profiles on those policies (IPS, antivirus, web filter, application control, DNS filter). VPN, sign-ins and configuration changes are sent as they are.`,
       paloalto: `Device &gt; Server Profiles &gt; Syslog: add <code>${ip}</code>, UDP ${port}, BSD format. Then Objects &gt; Log Forwarding: send Traffic, Threat and GlobalProtect logs to that profile and attach it to your security rules.`,
       asa: `<pre><code>logging enable\nlogging timestamp\nlogging trap informational\nlogging host &lt;interface&gt; ${ip}${port === 514 ? '' : ` udp/${port}`}</code></pre>On Firepower Threat Defense, add the same host with UDP ${port} under Devices &gt; Platform Settings &gt; Syslog in the management center.`,
       watchguard: `Fireware Web UI: System &gt; Logging &gt; Syslog Server: tick <b>Send log messages to these syslog servers</b>, add <code>${ip}</code> port ${port}, format <b>Syslog</b>, with the Traffic and Event types. Turn on <b>Send a log message</b> (Logging) in the policies you want to see.`,
@@ -135,32 +135,123 @@ const firewallView = (() => {
     return rows || `<p>No firewall added yet. ${admin ? 'Add one, then point its remote syslog at the connector of its site.' : 'An administrator can add one.'}</p>`;
   }
 
-  function trafficTab(s) {
-    const names = s.clients_named || {};
-    const who = ip => names[ip] ? `${esc(names[ip])} <small>${esc(ip)}</small>` : esc(ip);
-    const allowed = s.totals.find(t => t.action === 'allow') || {};
-    const blocked = s.totals.find(t => t.action === 'block') || {};
-    const tile = (label, value, tone='') => `<article class="op-box"><small>${label}</small><b class="${tone}" style="font-size:26px;display:block">${value}</b></article>`;
-    const peak = Math.max(1, ...s.timeline.map(t => Number(t.hits)));
-    const buckets = [...new Set(s.timeline.map(t => t.bucket))];
-    const bar = b => {
-      const a = s.timeline.find(t => t.bucket === b && t.action === 'allow')?.hits || 0;
-      const k = s.timeline.find(t => t.bucket === b && t.action === 'block')?.hits || 0;
-      return `<span title="${esc(date(b))}: ${number(a)} allowed, ${number(k)} blocked" style="display:flex;flex-direction:column-reverse;flex:1;min-width:2px;height:60px">
-        <i style="display:block;height:${(a / peak) * 100}%;background:var(--accent,#2f6fde)"></i><i style="display:block;height:${(k / peak) * 100}%;background:var(--danger,#c0392b)"></i></span>`;
+  const count = (n, one, many=one+'s') => `${number(n)} ${n === 1 ? one : many}`;
+  const badge = (tone, text) => `<span class="badge ${tone}">${esc(text)}</span>`;
+  const pills = (list, chosen, name, label) => `<div class="auth-kinds" role="group" aria-label="${esc(label)}">${list.map(([k, text, n]) =>
+    `<button type="button" data-set="${name}" data-value="${esc(k)}" aria-pressed="${k === chosen}">${esc(text)}${n == null ? '' : ` <small>${number(n)}</small>`}</button>`).join('')}</div>`;
+  const search = (view, placeholder) => `<div class="hist-tools"><form class="auth-seek" data-seek role="search"><input name="q" type="search" maxlength="120" aria-label="Search" placeholder="${esc(placeholder)}" value="${esc(view.q)}">
+    <button type="submit">${icon('search')}Search</button></form></div>
+    ${view.q ? `<div class="op-row flow-filters"><span>Showing only</span><button type="button" data-set="q" data-value="">${esc(view.q)} ${icon('close')}</button></div>` : ''}`;
+  const panelOf = (title, sub, body) => `<section class="panel hist auth-panel fwlog-panel"><div class="hist-head"><div class="hist-title"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div></div>${body}</section>`;
+  const total = (d, one, many) => d.capped ? `More than ${number(d.total)} ${many || one+'s'}` : count(d.total, one, many);
+  const more = d => d.next == null ? '' : `<p class="auth-more"><button type="button" data-more>Show more</button> <small>${number(d.rows.length)} shown, newest first.</small></p>`;
+  const quiet = text => `<p class="net-quiet net-note">${esc(text)}</p>`;
+  // An address, with its host name when DHCP or the firewall gave one. A click searches for it.
+  const find = (ip, names, port, tab='') => !ip ? '—' : `<button type="button" class="link${names[ip] ? '' : ' mono'}" data-find="${esc(ip)}" ${tab ? `data-in="${tab}"` : ''} title="Show only ${esc(ip)}">${esc(names[ip] || ip)}</button>${names[ip] || port ? `<small class="mono">${names[ip] ? esc(ip) : ''}${port ? (names[ip] ? ' ' : '')+'port '+esc(port) : ''}</small>` : ''}`;
+  const severityTone = {critical:'error', high:'error', medium:'partial', low:'muted', info:'muted'};
+  const severityName = {critical:'Critical', high:'High', medium:'Medium', low:'Low', info:'Information'};
+  const typeName = {ips:'Intrusion', virus:'Malware', webfilter:'Blocked website', app:'Blocked application', botnet:'Botnet and command servers', anomaly:'Scans and floods',
+    file:'File and data', email:'Email', waf:'Web server protection', ssl:'Encrypted traffic', threat:'Threat', other:'Other',
+    'ssl-vpn':'SSL VPN', ipsec:'IPsec', vpn:'VPN', signin:'Sign-in', config:'Configuration', ha:'High availability', routing:'Routing', wireless:'Wireless', system:'System', admin:'Admin', dhcp:'DHCP'};
+  const named = t => typeName[t] || t;
+  const outcome = {block:['online','Blocked'], allow:['partial','Not blocked'], failed:['error','Failed'], ok:['online','OK']};
+  const clock = t => new Date(t * 1000).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'});
+  const dayOf = t => new Date(t * 1000).toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'});
+  function byDay(rows, at, draw) {
+    const days = [];
+    for (const r of rows) { const name = dayOf(at(r)); if (days.at(-1)?.name !== name) days.push({name, rows:[]}); days.at(-1).rows.push(r) }
+    return days.map(d => `<h3 class="auth-day">${esc(d.name)}</h3>${draw(d.rows)}`).join('');
+  }
+
+  function overviewTab(s) {
+    const names = s.clients_named || {}, places = s.destination_names || {};
+    const allowed = s.totals.find(t => t.action === 'allow') || {}, blocked = s.totals.find(t => t.action === 'block') || {};
+    const risk = Object.fromEntries((s.security || []).map(r => [r.severity, Number(r.hits)]));
+    const serious = (risk.critical || 0) + (risk.high || 0), events = Object.values(risk).reduce((a, b) => a + b, 0);
+    const tile = (label, value, sub, tab, set='', tone='') => `<button type="button" class="fwlog-tile" data-open="${tab}" ${set}><small>${label}</small><b class="${tone}">${value}</b><span>${sub}</span></button>`;
+    const times = [...new Set(s.timeline.map(t => Number(t.bucket)))], hits = {};
+    for (const t of s.timeline) hits[t.bucket+t.action] = Number(t.hits);
+    // Long windows hold thousands of ten-minute steps: draw at most 96 bars.
+    const first = Math.min(...times), step = Math.max(600, Math.ceil((Math.max(...times) - first + 600) / 96 / 600) * 600), bars = [];
+    for (const t of times) {
+      const i = Math.floor((t - first) / step);
+      bars[i] ||= {at:first + i * step, allow:0, block:0};
+      bars[i].allow += hits[t+'allow'] || 0; bars[i].block += hits[t+'block'] || 0;
+    }
+    const peak = Math.max(1, ...bars.filter(Boolean).map(b => b.allow + b.block));
+    const chart = times.length > 1 ? `<div class="fwlog-chart" role="img" aria-label="Connections over time, allowed and blocked">${Array.from(bars, b => b
+        ? `<span title="${esc(date(b.at))}: ${number(b.allow)} allowed, ${number(b.block)} blocked"><i class="is-blocked" style="height:${100 * b.block / peak}%"></i><i style="height:${100 * b.allow / peak}%"></i></span>` : '<span></span>').join('')}</div>
+      <p class="fwlog-legend"><span>Allowed</span><span class="is-blocked">Blocked</span></p>` : '';
+    const top = (title, rows, value, label, sub, empty) => {
+      const most = Math.max(1, ...rows.map(r => Number(value(r))));
+      return `<div><h3>${title}</h3>${rows.length ? `<ol class="top-list auth-top">${rows.slice(0, 8).map(r => `<li><span class="top-name">${label(r)}</span><small>${sub(r)}</small><b>${number(value(r))}</b><i style="width:${Math.max(1, Math.round(100 * value(r) / most))}%"></i></li>`).join('')}</ol>` : `<p><small>${esc(empty)}</small></p>`}</div>`;
     };
-    return `<div class="op-grid">${tile('Allowed connections', number(allowed.hits))}${tile('Blocked connections', number(blocked.hits), blocked.hits ? 'partial' : '')}
-        ${tile('Data logged', bytes(allowed.bytes))}${tile('Active clients', number(allowed.sources))}</div>
-      ${buckets.length > 1 ? `<div aria-label="Connections over time, allowed and blocked" style="display:flex;gap:1px;align-items:flex-end;margin:12px 0">${buckets.map(bar).join('')}</div>` : ''}
-      <h2>Top clients</h2>${table(['Client','Connections','Data','Blocked','Destinations'],
-        s.clients.map(c => `<tr><td>${who(c.address)}</td><td>${number(c.hits)}</td><td>${bytes(c.bytes)}</td><td>${number(c.blocked)}</td><td>${number(c.destinations)}</td></tr>`),
-        'No traffic lines in this window. Turn on logging for allowed traffic to see clients here.')}
-      <h2>Top destinations</h2>${table(['Destination','Connections','Data','Clients'],
-        s.destinations.map(d => `<tr><td>${who(d.address)}</td><td>${number(d.hits)}</td><td>${bytes(d.bytes)}</td><td>${number(d.clients)}</td></tr>`), 'Nothing yet.')}
-      <h2>Top services</h2>${table(['Protocol','Port','Connections','Data'],
-        s.ports.map(p => `<tr><td>${esc(p.proto)}</td><td>${esc(p.port || '—')}</td><td>${number(p.hits)}</td><td>${bytes(p.bytes)}</td></tr>`), 'Nothing yet.')}
-      <h2>Most blocked</h2>${table(['Source','Destination','Protocol','Port','Times'],
-        s.blocked.map(b => `<tr><td>${who(b.src)}</td><td>${who(b.dst)}</td><td>${esc(b.proto)}</td><td>${esc(b.port || '—')}</td><td>${number(b.hits)}</td></tr>`), 'Nothing blocked in this window.')}`;
+    const link = (ip, text) => `<button type="button" class="link" data-find="${esc(ip)}" data-in="traffic">${esc(text)}</button>`;
+    const size = r => r.bytes > 0 ? ' · ' + bytes(r.bytes) : '';
+    return `<div class="fwlog-tiles">
+        ${tile('Security events', number(events), events ? serious ? `${number(serious)} critical or high` : 'None critical or high' : 'Nothing reported', 'security', '', serious ? 'error' : '')}
+        ${tile('Blocked connections', number(blocked.hits), 'Stopped by a firewall rule', 'traffic', 'data-with="block"')}
+        ${tile('Allowed connections', number(allowed.hits), `${number(allowed.sources)} active clients`, 'traffic', 'data-with="allow"')}
+        ${tile('Data', bytes(allowed.bytes), 'As the firewall logged it', 'traffic')}</div>
+      <section class="panel fwlog-panel"><div class="panel-title"><h2>Connections</h2></div>${chart || quiet('No traffic lines in this window. Turn on logging for allowed traffic to see it here.')}
+        <div class="top-grid">
+          ${top('Top clients', s.clients, r => r.hits, r => link(r.address, names[r.address] || r.address), r => `${count(Number(r.destinations), 'destination')}${size(r)}`, 'Nothing yet.')}
+          ${top('Top destinations', s.destinations, r => r.hits, r => link(r.address, places[r.address] || names[r.address] || r.address), r => `${count(Number(r.clients), 'client')}${size(r)}`, 'Nothing yet.')}
+          ${top('Top applications', s.applications, r => r.hits, r => `<button type="button" class="link" data-find="${esc(r.name)}" data-in="traffic">${esc(r.name)}</button>`, r => bytes(r.bytes), 'The logs name no applications.')}
+        </div></section>
+      <section class="panel fwlog-panel"><div class="panel-title"><h2>Rules and blocks</h2></div><div class="top-grid">
+          ${top('Busiest rules', s.rules || [], r => r.hits, r => `<button type="button" class="link" data-find="${esc(r.name)}" data-in="traffic">${esc(r.name)}</button>`, r => `${number(r.blocked)} blocked${size(r)}`, 'The logs name no rules yet.')}
+          ${top('Most blocked', s.blocked, r => r.hits, r => link(r.src, names[r.src] || r.src), r => `to ${esc(names[r.dst] || r.dst)}${r.port ? ' port '+esc(r.port) : ''} · ${esc(r.proto)}`, 'Nothing blocked in this window.')}
+          ${top('Top ports', s.ports, r => r.hits, r => `${esc(r.proto.toUpperCase())}${r.port ? ' '+esc(r.port) : ''}`, r => bytes(r.bytes), 'Nothing yet.')}
+        </div></section>`;
+  }
+
+  function trafficTab(d, view) {
+    const many = new Set(d.rows.map(r => r.site)).size > 1;
+    const row = r => `<tr><td><time title="Ten minutes from ${esc(date(r.bucket))}">${esc(new Date(r.bucket * 1000).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}))}</time>${many ? `<small>${esc(r.site)}</small>` : ''}</td>
+      <td>${r.action === 'block' ? badge('error', 'Blocked') : badge('online', 'Allowed')}</td><td>${find(r.src, d.names)}</td><td>${find(r.dst, d.names, r.dport)}</td>
+      <td>${esc(r.app || '—')}<small>${esc(r.proto.toUpperCase())}</small></td><td>${esc(r.rule || '—')}</td><td>${number(r.hits)}</td><td>${bytes(r.bytes)}</td></tr>`;
+    const head = ['From','Result','Source','Destination','Application','Rule','Connections','Data'];
+    return panelOf('Traffic log', total(d, 'entry', 'entries'), `${search(view, 'IP address, host name, port, application or rule')}
+      ${pills([['','All'],['allow','Allowed'],['block','Blocked']], view.action, 'action', 'Which connections')}
+      ${d.rows.length ? byDay(d.rows, r => r.bucket, rows => `<div class="table-scroll"><table class="hist-table auth-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`)
+        : quiet(view.q || view.action ? 'No connection in this window fits.' : 'No traffic lines in this window. Turn on logging for allowed traffic on the firewall to see it here.')}
+      ${more(d)}<p class="net-note">Connections between the same two addresses on the same port are added up per ten minutes. Rule and application are the last ones the firewall named.</p>`);
+  }
+
+  const about = {
+    security:{title:'Security events', hint:'Threat, website, IP address, host name or rule', kinds:'Which kind',
+      empty:'No security events in this window. They come from the firewall\'s security profiles: intrusion prevention, antivirus, web filter and application control.'},
+    vpn:{title:'VPN', hint:'User, IP address, tunnel or message', kinds:'Which VPN',
+      empty:'No VPN messages in this window.', note:'Who is connected now is on Network › Client VPN, and the state of each tunnel on Network › VPN tunnels.'},
+    admin:{title:'Admin and system', hint:'User, IP address, setting or message', kinds:'Which kind',
+      empty:'No sign-ins, configuration changes or system messages in this window.', note:'For a configuration change the log names what was changed. New values are left out because they can hold passwords.'},
+  };
+  function eventLine(r, d, group) {
+    const [tone, word] = outcome[r.action] || [];
+    const place = [r.src && `from ${d.names[r.src] || r.src}`, r.dst && `to ${d.names[r.dst] || r.dst}`].filter(Boolean).join(' ');
+    const sub = [named(r.type), place, r.account && `user ${r.account}`, group === 'security' && r.rule].filter(Boolean).join(' · ');
+    const facts = [['When', esc(date(r.stamp))], ['Severity', esc(severityName[r.severity] || r.severity)], word && ['Result', esc(word)], r.src && ['Source', find(r.src, d.names)],
+      r.dst && ['Destination', find(r.dst, d.names, r.dport)], r.account && ['User', esc(r.account)], r.rule && [group === 'vpn' ? 'Tunnel' : 'Rule', esc(r.rule)],
+      r.hits > 1 && ['Seen', `${number(r.hits)} times`], ['Message', esc(r.message)], ['Site', esc(r.site)]].filter(Boolean);
+    return `<li><details class="auth-line" data-keep="${esc(r.id)}"><summary><time title="${esc(date(r.stamp))}">${esc(clock(r.stamp))}</time>
+      ${badge(severityTone[r.severity] || 'stale', severityName[r.severity] || r.severity)}
+      <span><b>${esc(r.name || r.message)}${r.hits > 1 ? `, ${number(r.hits)} times` : ''}</b>${word ? ` ${badge(tone, word)}` : ''}<small>${esc(sub)}</small></span>${icon('down')}</summary>
+      <div><dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      ${r.src ? `<p class="op-row"><button type="button" data-find="${esc(r.src)}">Only this address</button><button type="button" data-find="${esc(r.src)}" data-in="traffic">Its traffic</button></p>` : ''}</div></details></li>`;
+  }
+  function eventsTab(d, view, group) {
+    const a = about[group], sum = list => list.reduce((n, r) => n + Number(r.hits), 0);
+    const levels = ['critical','high','medium','low','info'].map(k => d.severities.find(r => r.name === k)).filter(Boolean);
+    const list = (title, rows, label) => { const most = Math.max(1, ...rows.map(r => r.hits)); return `<div><h3>${title}</h3><ol class="top-list auth-top">${rows.map(r => `<li><span class="top-name"><button type="button" class="link" data-find="${esc(r.name)}">${esc(label(r))}</button></span><small>${Number(r.blocked) >= Number(r.hits) ? 'All blocked' : Number(r.blocked) ? `${number(r.blocked)} blocked` : 'Not blocked'}</small><b>${number(r.hits)}</b><i style="width:${Math.max(1, Math.round(100 * r.hits / most))}%"></i></li>`).join('')}</ol></div>` };
+    return panelOf(a.title, total(d, 'entry', 'entries'), `${search(view, a.hint)}
+      ${pills([['', 'All', sum(d.types)], ...d.types.map(r => [r.name, named(r.name), r.hits])], view.type, 'type', a.kinds)}
+      <div class="fwlog-filters">${levels.length > 1 || view.severity ? pills([['', 'Any severity'], ...levels.map(r => [r.name, severityName[r.name], r.hits])], view.severity, 'severity', 'Which severity') : ''}
+      ${group === 'security' ? pills([['', 'Any result'], ['block', 'Blocked'], ['allow', 'Not blocked']], view.action, 'action', 'Which result') : group === 'admin' ? pills([['', 'Any result'], ['failed', 'Failed']], view.action, 'action', 'Which result') : ''}</div>
+      ${group === 'security' && d.top?.length ? `<div class="top-grid fwlog-top">${list('Most seen', d.top.slice(0, 5), r => r.name)}${d.sources?.length ? list('Where from', d.sources.slice(0, 5), r => d.names[r.name] || r.name) : ''}</div>` : ''}
+      ${d.rows.length ? byDay(d.rows, r => r.stamp, rows => `<ol class="auth-log-list">${rows.map(r => eventLine(r, d, group)).join('')}</ol>`)
+        : quiet(view.q || view.type || view.severity || view.action ? 'No event in this window fits.' : a.empty)}
+      ${more(d)}${a.note ? `<p class="net-note">${esc(a.note)}</p>` : ''}`);
   }
 
   function dnsTab(s) {
@@ -175,64 +266,108 @@ const firewallView = (() => {
   }
 
   function dhcpTab(s) {
-    return `<p>Leases seen in DHCP log lines. They also name clients on the Traffic and DNS tabs.</p>${table(['Host name','IP address','MAC address','Site','First seen','Last seen','State'],
+    return `<p>Leases seen in DHCP log lines. They also name clients on the other tabs.</p>${table(['Host name','IP address','MAC address','Site','First seen','Last seen','State'],
       s.leases.map(l => `<tr><td>${esc(l.hostname || '—')}</td><td>${esc(l.ip || '—')}</td><td><code>${esc(l.mac)}</code></td><td>${esc(l.site)}</td>
         <td>${esc(date(l.first_seen))}</td><td>${esc(date(l.last_seen))}</td><td>${esc(l.state || '')}</td></tr>`),
       'No DHCP lines yet. Send the firewall\'s DHCP server logs to see leases here.')}`;
   }
 
-  function eventsTab(s) {
-    const tone = {threat:'error', auth:'partial', vpn:'online', admin:'stale', dhcp:'stale', system:'stale'};
-    return table(['Time','Site','Kind','Message'],
-      s.events.map(e => `<tr><td>${esc(date(e.stamp))}</td><td>${esc(e.site)}</td><td><span class="badge ${tone[e.category] || 'stale'}">${esc(e.category)}</span></td><td><code>${esc(e.message)}</code></td></tr>`),
-      'No VPN, sign-in, threat or admin events in this window.');
-  }
+  const tabs = {overview:'Overview', traffic:'Traffic log', security:'Security events', vpn:'VPN', admin:'Admin and system', dns:'DNS', dhcp:'DHCP'};
+  const isLog = tab => ['traffic','security','vpn','admin'].includes(tab);
+  const fresh = () => ({q:'', action:'', type:'', severity:''});
+  const views = {traffic:fresh(), security:fresh(), vpn:fresh(), admin:fresh()};
+  let forced = false, held = null; // held: rows added with Show more, kept until a filter changes
+  const logPath = (tab, extra={}) => {
+    const filled = Object.entries({hours:state.hours, firewall:state.firewall, ...views[tab], ...extra}).filter(([, v]) => v !== '' && v != null);
+    return (tab === 'traffic' ? 'firewalls/traffic?' : `firewalls/events/${tab}?`) + query(Object.fromEntries(filled));
+  };
+  const redraw = () => { forced = true; held = null; return showOperation() };
 
   async function page(root, current) {
     if (preview()) { root.innerHTML = demoOnly('Firewall logs','Firewall logs need a Stratum server and a site connector that receives the firewall\'s syslog.'); return }
-    const [list, summary, ports] = await Promise.all([
+    const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
+    const mine = root.querySelector('.fwlog');
+    // The page refreshes itself: leave it alone while someone types or reads older rows.
+    const scope = [tenant, $('site').value, state.firewall].join('|');
+    if (held && held.scope !== scope) held = null;
+    if (mine && !forced && (typing || held)) return;
+    const tab = state.tab, asked = isLog(tab) ? logPath(tab) : '';
+    const [list, data, ports] = await Promise.all([
       api('firewalls?' + query({})),
-      api('firewalls/summary?' + query({hours:state.hours, firewall:state.firewall})),
+      // Monitor-only accounts may not see clients: say so on the tab, and keep the others.
+      asked ? api(asked).catch(error => ({error:error.message})) : api('firewalls/summary?' + query({hours:state.hours, firewall:state.firewall})),
       admin ? intakePorts.load($('site').value).catch(() => null) : null,
     ]);
-    if (!current()) return;
-    const key = JSON.stringify([list, summary, ports, state]);
-    if (root.key === key && root.children.length) return;
-    root.key = key;
-    if (state.firewall && !list.firewalls.some(f => f.id === state.firewall)) state.firewall = '';
+    if (!current() || tab !== state.tab) return;
+    if (state.firewall && !list.firewalls.some(f => f.id === state.firewall)) { state.firewall = ''; return redraw() }
+    draw(root, {list, data, ports, tab, scope});
+  }
+
+  function draw(root, shown) {
+    const {list, data, ports, tab} = shown;
+    const key = JSON.stringify([list, data, ports, state, views[tab]], (k, v) => k === 'until' ? undefined : v);
+    if (root.key === key && root.querySelector('.fwlog,.fwlog-none') && !forced) return;
+    const typed = root.contains(document.activeElement) && document.activeElement.name === 'q';
+    const open = new Set([...root.querySelectorAll('details[data-keep][open]')].map(e => e.dataset.keep));
+    const folded = root.querySelector('#fwlog-firewalls')?.open;
+    root.key = key; forced = false;
     const maxHours = 24 * (list.days || 7);
     const windows = [['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days'],['2160','90 days'],['8760','1 year']].filter(([h]) => Number(h) <= maxHours);
-    const tabs = {traffic:'Traffic', dns:'DNS', dhcp:'DHCP', events:'Events'};
-    const body = {traffic:trafficTab, dns:dnsTab, dhcp:dhcpTab, events:eventsTab}[state.tab](summary);
+    const body = data.error ? `<p class="error" role="alert">${esc(data.error)}</p>` : tab === 'traffic' ? trafficTab(data, views.traffic)
+      : isLog(tab) ? eventsTab(data, views[tab], tab) : {overview:overviewTab, dns:dnsTab, dhcp:dhcpTab}[tab](data);
     const sites = locations.map(s => s.name).filter(n => !$('site').value || n === $('site').value);
-    // First run: one explanation and one button, not four empty tabs.
+    // First run: one explanation and one button, not empty tabs.
     if (!list.firewalls.length) {
-      root.innerHTML = `<section class="panel">${empty('shield', 'No firewall yet',
-        `Add a firewall and point its syslog at the connector of its site. Stratum then shows client traffic, DNS lookups, DHCP leases and security events, kept for ${list.days} days.`,
+      root.innerHTML = `<section class="panel fwlog-none">${empty('shield', 'No firewall yet',
+        `Add a firewall and point its syslog at the connector of its site. Stratum then shows its traffic, security events, VPN, sign-ins and changes, DNS lookups and DHCP leases, kept for ${list.days} days.`,
         admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : '')}</section>`;
       const first = root.querySelector('#firewall-add');
       if (first) first.onclick = () => addForm(sites, list.vendors);
       return;
     }
-    root.innerHTML = `<p>Point a firewall's syslog at the connector of its site to see client traffic, DNS lookups, DHCP leases and security events.
-        Stratum keeps counts per 10 minutes, not individual packets, for ${list.days} days.</p>
-      <h2>Firewalls</h2>${firewallsBlock(list, ports)}${admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : ''}
-      <div class="op-row" style="justify-content:space-between;margin-top:16px">
-        <div class="segmented" role="group">${Object.entries(tabs).map(([k,v]) => `<button data-tab="${k}" aria-pressed="${state.tab===k}">${v}</button>`).join('')}</div>
-        <span style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap"><label>Firewall <select id="firewall-pick">${options([['','All firewalls'], ...list.firewalls.map(f => [f.id, f.name])], state.firewall)}</select></label>
-        <label>Window <select id="firewall-hours">${options(windows, state.hours)}</select></label></span></div>
-      ${body}`;
-    root.querySelector('#firewall-hours').onchange = e => { state.hours = e.target.value; root.key = null; showOperation() };
-    root.querySelector('#firewall-pick').onchange = e => { state.firewall = e.target.value; root.key = null; showOperation() };
-    for (const b of root.querySelectorAll('[data-tab]')) b.onclick = () => { state.tab = b.dataset.tab; root.key = null; showOperation() };
+    const receiving = list.firewalls.filter(f => recent(f.last_seen)).length, all = list.firewalls.length;
+    const well = receiving === all;
+    root.innerHTML = `<div class="fwlog auth"><details id="fwlog-firewalls" ${(folded ?? !well) ? 'open' : ''}><summary><b>Firewalls</b> ${badge(well ? 'online' : 'partial', `${receiving} of ${all} receiving`)}</summary>
+        ${firewallsBlock(list, ports)}${admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : ''}
+        <p><small>Kept for ${list.days} days. Settings › History changes that.</small></p></details>
+      <div class="fwlog-bar"><div class="segmented" role="group" aria-label="Which log">${Object.entries(tabs).map(([k, v]) => `<button type="button" data-open="${k}" aria-pressed="${tab === k}">${v}</button>`).join('')}</div>
+        <span>${all > 1 ? `<label>Firewall <select id="firewall-pick">${options([['','All firewalls'], ...list.firewalls.map(f => [f.id, f.name])], state.firewall)}</select></label>` : ''}
+        <label>Time <select id="firewall-hours">${options(windows, state.hours)}</select></label></span></div>
+      ${body}</div>`;
+    for (const e of root.querySelectorAll('details[data-keep]')) e.open = open.has(e.dataset.keep);
+    if (typed) root.querySelector('[name=q]')?.focus();
+    const on = (selector, act) => { for (const b of root.querySelectorAll(selector)) b.onclick = () => act(b) };
+    root.querySelector('#firewall-hours').onchange = e => { state.hours = e.target.value; redraw() };
+    const pick = root.querySelector('#firewall-pick');
+    if (pick) pick.onchange = e => { state.firewall = e.target.value; redraw() };
+    on('[data-open]', b => {
+      state.tab = b.dataset.open;
+      // A tile opens its log with that filter; the tab itself keeps the last one.
+      if (b.matches('.fwlog-tile')) views[state.tab] = {...fresh(), action:b.dataset.with || ''};
+      redraw();
+    });
+    on('[data-set]', b => { views[tab][b.dataset.set] = b.dataset.value; redraw() });
+    on('[data-find]', b => { state.tab = b.dataset.in || tab; views[state.tab] = {...fresh(), q:b.dataset.find}; redraw() });
+    on('[data-more]', async b => {
+      b.disabled = true;
+      try {
+        const next = await api(logPath(tab, {offset:data.next, until:data.until}));
+        if (!b.isConnected) return;
+        const grown = {...data, rows:[...data.rows, ...next.rows], names:{...data.names, ...next.names}, next:next.next};
+        held = {scope:shown.scope};
+        draw(root, {...shown, data:grown});
+      } catch (error) { b.disabled = false; b.nextElementSibling.textContent = error.message }
+    });
+    const seek = root.querySelector('[data-seek]');
+    if (seek) seek.onsubmit = e => { e.preventDefault(); views[tab].q = seek.elements.q.value.trim(); redraw() };
     const add = root.querySelector('#firewall-add');
     if (add) add.onclick = () => addForm(sites, list.vendors);
-    for (const b of root.querySelectorAll('[data-logs-for]')) b.onclick = () => setupPanel(list.firewalls.find(f => f.id === b.dataset.logsFor));
-    for (const b of root.querySelectorAll('[data-remove]')) b.onclick = async () => {
+    on('[data-logs-for]', b => setupPanel(list.firewalls.find(f => f.id === b.dataset.logsFor)));
+    on('[data-remove]', async b => {
       b.disabled = true;
-      try { await api(`firewalls/${encodeURIComponent(b.dataset.remove)}/remove`, {}); root.key = null; showOperation() }
+      try { await api(`firewalls/${encodeURIComponent(b.dataset.remove)}/remove`, {}); redraw() }
       finally { b.disabled = false }
-    };
+    });
   }
   // Network-wide: who moved the most traffic, where to and with which applications,
   // over the last day. Hidden until a firewall at the site has sent traffic logs.

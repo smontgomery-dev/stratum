@@ -12,7 +12,8 @@ Each line is parsed into one of:
   protocol, bytes when the firewall reports them);
 - ``dhcp``: a lease (IP, MAC, host name);
 - ``dns``: a query (client, name, type, whether it was blocked);
-- ``event``: threats, VPN and administrator sign-ins, kept as short sanitized text.
+- ``event``: threats, VPN, sign-ins, configuration changes and system messages, kept
+  as short sanitized text with its type, severity, addresses, rule and outcome.
 
 Lines are folded into ten-minute buckets before they are written, so a busy
 firewall costs a few rows per client and destination instead of one per line.
@@ -47,7 +48,16 @@ import vpn_clients
 from db import now, run
 
 BUCKET = 600
-EVENT_LIMIT = 200  # event rows kept per batch, at most
+EVENT_LIMIT = 200  # event rows kept per batch and category, at most
+PAGE = 100  # rows per page of the traffic log and the event tabs
+COUNTED = 10_000  # matching rows are counted up to here
+SEVERITIES = ("critical", "high", "medium", "low", "info")
+# The tabs of Security > Firewall logs, by the category an event is stored with.
+GROUPS = {
+    "security": ("threat",),
+    "vpn": ("vpn",),
+    "admin": ("auth", "admin", "system", "dhcp"),
+}
 VENDORS = (
     "auto",
     "pfsense",
@@ -195,6 +205,68 @@ def _traffic(
     }
 
 
+_SEVERITY = {
+    "critical": ("critical", "emergency", "alert", "elevated"),
+    "high": ("high", "error"),
+    "medium": ("medium", "warning"),
+    "low": ("low",),
+    "info": ("info", "information", "informational", "notice", "debug"),
+}
+_SEVERITY_OF = {word: name for name, words in _SEVERITY.items() for word in words}
+# What firewalls say when they stopped something, beyond the words of _action.
+_STOPPED = re.compile(
+    r"^(?:block|den(?:y|ied)|drop|reset|reject|quarantine|sinkhole|clear_session|random-drop)",
+    re.IGNORECASE,
+)
+
+
+def _severity(*values) -> str | None:
+    """The first severity word a firewall gave, on Stratum's five steps."""
+    for value in values:
+        found = _SEVERITY_OF.get(str(value or "").strip().lower())
+        if found:
+            return found
+    return None
+
+
+def _outcome(value) -> str | None:
+    """ "block" or "allow" for what the firewall did, None when it did not say."""
+    value = str(value or "").strip().strip('"')
+    if not value:
+        return None
+    return "block" if _STOPPED.match(value) else "allow"
+
+
+def _event(
+    category,
+    text,
+    type=None,
+    severity=None,
+    name=None,
+    src=None,
+    dst=None,
+    dport=None,
+    action=None,
+    rule=None,
+    account=None,
+):
+    """A security, VPN, sign-in, configuration or system message."""
+    return {
+        "kind": "event",
+        "category": category,
+        "text": str(text or name or category),
+        "type": type,
+        "severity": severity or "info",
+        "name": _label(name, 160),
+        "src": _ip(src),
+        "dst": _ip(dst),
+        "dport": _port(dport) or None,
+        "action": action,
+        "rule": _label(rule),
+        "account": _label(account, 80),
+    }
+
+
 def _kv(text: str) -> dict:
     """key=value and key="quoted value" pairs (FortiGate, SonicWall, Sophos, Meraki)."""
     out = {}
@@ -333,35 +405,35 @@ def _asa(body: str):
             if record:
                 record["teardown"] = True
             return record
+    severity = "medium" if match[0][5] in "0123" else "info"
+    who = re.search(r"(?:[Uu]ser(?:name)?\s*[=:]?\s*)['\"<]?([^\s'\",>]+)", text)
+    source = re.search(rf"(?:from|IP\s*[=:]?|user IP\s*=)\s*<?({_IP4})", text)
+    about = {"account": who and who[1], "src": source and source[1]}
     if code.startswith(("1130", "6050", "7160", "7220", "7370")):
-        return {
-            "kind": "event",
-            "category": "vpn" if code[:2] in ("71", "72", "73") else "auth",
-            "text": text,
-        }
-    if code.startswith(
-        (
-            "4000",
-            "4001",
-            "4002",
-            "4003",
-            "4004",
-            "4005",
-            "4006",
-            "4007",
-            "4008",
-            "4009",
-            "4300",
+        if code[:2] == "71" or code[:2] == "72" or code[:2] == "73":
+            return _event("vpn", text, "vpn", severity, **about)
+        failed = code in ("113005", "113006", "113015", "113021", "605004")
+        return _event(
+            "auth",
+            text,
+            "signin",
+            "medium" if failed else severity,
+            action="failed" if failed else "ok",
+            **about,
         )
-    ):
-        return {"kind": "event", "category": "threat", "text": text}
+    if code in ("111008", "111010"):  # a user executed a command
+        return _event("admin", text, "config", "info", "Command executed", **about)
+    if code.startswith("7331"):  # threat detection: rates, scanning hosts, shuns
+        return _event("threat", text, "anomaly", "medium", "Threat detection")
+    if re.match(r"400[0-9]|4300", code):
+        return _event("threat", text, "ips", "medium", **about)
     return None
 
 
 def _paloalto(body: str):
-    """PAN-OS TRAFFIC and THREAT CSV (default syslog format)."""
+    """PAN-OS TRAFFIC, THREAT, SYSTEM and CONFIG CSV (default syslog format)."""
     match = re.search(
-        r"(?:^|\s)(\d),(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d),(\w+),(TRAFFIC|THREAT|SYSTEM|GLOBALPROTECT),",
+        r"(?:^|\s)(\d),(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d),(\w+),(TRAFFIC|THREAT|SYSTEM|CONFIG|GLOBALPROTECT),",
         body,
     )
     if not match:
@@ -380,15 +452,77 @@ def _paloalto(body: str):
             rule=f[11],
             app=f[14],
         )
-    if kind == "THREAT" and len(f) > 32:
-        return {
-            "kind": "event",
-            "category": "threat",
-            "text": f"{f[4]} {f[32] if len(f) > 32 else ''} from {f[7]} to {f[8]} action {f[30]}",
-        }
+    if kind in ("THREAT", "SYSTEM"):
+        # A URL or description may hold commas inside quotes.
+        f = next(csv.reader([body[match.start(1) :]]))
+    if kind == "THREAT" and len(f) > 34:
+        sub = f[4].lower()
+        name = f[33] if sub == "url" else re.sub(r"\(\d+\)$", "", f[32])
+        return _event(
+            "threat",
+            f"{f[4]} {name} from {f[7]} to {f[8]} action {f[30]}"
+            + (f" {f[31]}" if f[31] else ""),
+            _PANOS_TYPES.get(sub, "ips"),
+            _severity(f[34]),
+            name,
+            f[7],
+            f[8],
+            f[25],
+            _outcome(f[30]),
+            f[11],
+            f[12],
+        )
+    if kind == "SYSTEM" and len(f) > 14:
+        sub, words = f[4].lower(), f[14]
+        if sub in ("vpn", "globalprotect"):
+            return _event("vpn", words, "vpn", _severity(f[13]), f[8])
+        who = re.search(r"[Uu]ser(?:name)?:?\s+'?([^\s',]+)", words)
+        source = re.search(rf"[Ff]rom:?\s+({_IP})", words)
+        if sub == "auth" or "logged in" in words or "login" in words.lower():
+            failed = bool(re.search(r"fail|denied|invalid", words, re.IGNORECASE))
+            return _event(
+                "auth",
+                words,
+                "signin",
+                "medium" if failed else _severity(f[13]),
+                src=source and source[1],
+                account=who and who[1],
+                action="failed" if failed else "ok",
+            )
+        return _event(
+            "system", words, "ha" if sub == "ha" else "system", _severity(f[13]), f[8]
+        )
+    if kind == "CONFIG" and len(f) > 13:
+        # Host, virtual system, command, administrator, client, result, path. The
+        # values before and after the change are left out: they may hold secrets.
+        return _event(
+            "admin",
+            f"{f[9]} {f[13]} ({f[11]}, {f[12]})",
+            "config",
+            "info",
+            f"Configuration {f[9]}",
+            src=f[7],
+            account=f[10],
+            action="ok" if f[12].lower() in ("succeeded", "submitted") else "failed",
+        )
     if kind == "GLOBALPROTECT":
-        return {"kind": "event", "category": "vpn", "text": ",".join(f[3:12])}
+        return _event("vpn", ",".join(f[3:12]), "vpn")
     return None
+
+
+_PANOS_TYPES = {
+    "url": "webfilter",
+    "virus": "virus",
+    "ml-virus": "virus",
+    "wildfire": "virus",
+    "wildfire-virus": "virus",
+    "spyware": "botnet",
+    "flood": "anomaly",
+    "scan": "anomaly",
+    "packet": "anomaly",
+    "file": "file",
+    "data": "file",
+}
 
 
 _WATCHGUARD = re.compile(
@@ -509,6 +643,8 @@ def _fortigate(kv: dict):
             host=kv.get("hostname") or kv.get("dstinetsvc"),
         )
     if kind == "dns" or sub in ("dns", "dns-query", "dns-response"):
+        if kv.get("botnetdomain") or kv.get("botnetip"):
+            return _forti_threat(kv, "botnet")
         name = _qname(kv.get("qname"))
         client = _ip(kv.get("srcip"))
         if name and client:
@@ -519,43 +655,138 @@ def _fortigate(kv: dict):
                 "qtype": (kv.get("qtype") or "")[:10] or None,
                 "blocked": _action(kv.get("action", "pass")) == "block",
             }
-    if kind == "event" and (
-        "dhcp" in (kv.get("logdesc", "") + kv.get("msg", "")).lower()
+    if (
+        kind == "event"
+        and not kv.get("cfgpath")
+        and ("dhcp" in (kv.get("logdesc", "") + kv.get("msg", "")).lower())
     ):
         return _lease(kv.get("ip"), kv.get("mac"), kv.get("hostname"), "ack")
-    if (
-        kind == "utm" or sub in ("ips", "virus", "webfilter", "anomaly", "app-ctrl")
-    ) and (_action(kv.get("action")) == "block" or sub in ("ips", "virus", "anomaly")):
-        return {
-            "kind": "event",
-            "category": "threat",
-            "text": " ".join(
-                filter(
-                    None,
-                    [
-                        sub,
-                        kv.get("attack") or kv.get("virus") or kv.get("hostname"),
-                        "from",
-                        kv.get("srcip"),
-                        "action",
-                        kv.get("action"),
-                    ],
-                )
-            ),
-        }
-    if kind == "event" and sub == "vpn":
-        return {
-            "kind": "event",
-            "category": "vpn",
-            "text": kv.get("msg") or kv.get("logdesc") or "VPN event",
-        }
-    if kind == "event" and kv.get("logdesc", "").lower().startswith("admin login"):
-        return {
-            "kind": "event",
-            "category": "auth",
-            "text": kv.get("msg") or kv["logdesc"],
-        }
+    if kind == "utm" or sub in ("ips", "virus", "webfilter", "anomaly", "app-ctrl"):
+        if _outcome(kv.get("action")) == "block" or sub in ("ips", "virus", "anomaly"):
+            return _forti_threat(kv, _FORTI_TYPES.get(sub, "other"))
+        return None
+    if kind == "event":
+        return _forti_event(kv, sub)
     return None
+
+
+_FORTI_TYPES = {
+    "ips": "ips",
+    "anomaly": "anomaly",
+    "virus": "virus",
+    "webfilter": "webfilter",
+    "app-ctrl": "app",
+    "file-filter": "file",
+    "dlp": "file",
+    "emailfilter": "email",
+    "waf": "waf",
+    "ssl": "ssl",
+    "ssh": "ssl",
+}
+
+
+def _forti_threat(kv: dict, kind: str):
+    """A FortiGate security profile (UTM) that found or stopped something."""
+    host = kv.get("hostname") or kv.get("qname") or ""
+    name = {
+        "virus": kv.get("virus") or kv.get("filename"),
+        "webfilter": kv.get("catdesc") or "Blocked website",
+        "app": kv.get("app"),
+        "botnet": kv.get("botnetdomain") or kv.get("botnetip"),
+        "file": kv.get("filename") or kv.get("filtername"),
+    }.get(kind) or kv.get("attack")
+    risk = _severity(kv.get("severity"), kv.get("crlevel"))
+    if kind == "botnet":
+        risk = "critical"
+    elif kind == "virus":
+        risk = risk or "high"
+    elif kind == "app":
+        risk = _severity(kv.get("apprisk")) or risk or "low"
+    elif kind == "webfilter":
+        risk = risk or "low"
+    words = [name or kv.get("subtype") or "Threat"]
+    if host and host != name:
+        words.append(f"({host})")
+    if kv.get("filename") and kv["filename"] != name:
+        words.append(f"in {kv['filename']}")
+    if kv.get("srcip"):
+        words.append(f"from {kv['srcip']}")
+    if kv.get("msg"):
+        words.append(f"· {kv['msg']}")
+    return _event(
+        "threat",
+        " ".join(words),
+        kind,
+        risk or _severity(kv.get("level")),
+        name or kv.get("msg"),
+        kv.get("srcip"),
+        kv.get("dstip"),
+        kv.get("dstport"),
+        _outcome(kv.get("action")),
+        kv.get("policyname")
+        or (f"Policy {kv['policyid']}" if kv.get("policyid", "0") != "0" else None),
+        kv.get("user"),
+    )
+
+
+def _forti_event(kv: dict, sub: str):
+    """A FortiGate event log line: VPN, sign-ins, configuration, HA and system."""
+    title = kv.get("logdesc") or ""
+    text = kv.get("msg") or title or f"{sub} event"
+    level = _severity(kv.get("level"))
+    if kv.get("action") in ("perf-stats", "tunnel-stats"):
+        # Sent every few minutes, and nothing happened. The client VPN page still
+        # learns from the tunnel ones that somebody is connected.
+        return dict(_event("vpn", text), quiet=True)
+    # An administrator's address is in srcip, or inside ui="https(192.0.2.5)".
+    ui = re.search(rf"\(({_IP})\)", kv.get("ui", ""))
+    about = {
+        "src": kv.get("remip") or kv.get("srcip") or (ui and ui[1]),
+        "account": kv.get("user"),
+    }
+    failed = (
+        kv.get("status", "").lower() in ("failed", "failure")
+        or "fail" in (title + kv.get("action", "")).lower()
+    )
+    outcome = "failed" if failed else "ok"
+    if sub == "vpn":
+        if about["account"] is None or about["account"].upper() == "N/A":
+            about["account"] = kv.get("xauthuser")
+        return _event(
+            "vpn",
+            text + (f" · {kv['reason']}" if kv.get("reason") else ""),
+            "ssl-vpn" if "ssl" in kv.get("tunneltype", "").lower() else "ipsec",
+            "medium" if failed else level,
+            title,
+            action="failed" if failed else None,
+            rule=kv.get("vpntunnel"),
+            **about,
+        )
+    if kv.get("cfgpath"):
+        # Names of what changed only: the new values can hold passwords and keys.
+        fields = re.findall(r"([\w-]{1,40})\[", kv.get("cfgattr", ""))
+        where = " ".join(filter(None, [kv["cfgpath"], kv.get("cfgobj")]))
+        return _event(
+            "admin",
+            f"{kv.get('action') or 'Changed'} {where}"
+            + (f": {', '.join(fields[:12])}" if fields else ""),
+            "config",
+            level,
+            f"{kv.get('action') or 'Changed'} {where}",
+            **about,
+        )
+    if sub == "user" or title.lower().startswith("admin log"):
+        return _event(
+            "auth",
+            text,
+            "signin",
+            "medium" if failed else level,
+            title,
+            action=outcome,
+            **about,
+        )
+    kinds = {"ha": "ha", "router": "routing", "wireless": "wireless"}
+    return _event("system", text, kinds.get(sub, "system"), level, title, **about)
 
 
 def _sonicwall(kv: dict):
@@ -586,7 +817,61 @@ def _sonicwall(kv: dict):
     )
 
 
+def _sophos_event(kv: dict):
+    """IPS, antivirus, web filter and sign-in lines of a Sophos Firewall."""
+    kind = kv.get("log_type", "").lower()
+    if kind == "event":
+        if "auth" not in kv.get("log_subtype", "").lower() and "auth" not in (
+            kv.get("log_component", "").lower()
+        ):
+            return None
+        failed = "fail" in kv.get("status", "").lower()
+        return _event(
+            "auth",
+            kv.get("message") or "Sign-in",
+            "signin",
+            "medium" if failed else "info",
+            src=kv.get("src_ip"),
+            account=kv.get("user_name") or kv.get("user"),
+            action="failed" if failed else "ok",
+        )
+    type_ = {
+        "idp": "ips",
+        "anti-virus": "virus",
+        "content filtering": "webfilter",
+        "atp": "botnet",
+        "waf": "waf",
+    }.get(kind)
+    done = _outcome(kv.get("log_subtype"))
+    if not type_ or type_ == "webfilter" and done != "block":
+        return None
+    name = (
+        kv.get("signature_msg")
+        or kv.get("virus")
+        or kv.get("threatname")
+        or kv.get("category")
+    )
+    place = kv.get("url") or kv.get("domainname") or ""
+    return _event(
+        "threat",
+        f"{name or kind} from {kv.get('src_ip', '')} {place}".strip(),
+        type_,
+        {"virus": "high", "botnet": "critical", "webfilter": "low"}.get(type_)
+        or _severity(kv.get("severity"))
+        or "medium",
+        name,
+        kv.get("src_ip"),
+        kv.get("dst_ip"),
+        kv.get("dst_port"),
+        done,
+        kv.get("fw_rule_name") or kv.get("fw_rule_id"),
+        kv.get("user_name"),
+    )
+
+
 def _sophos(kv: dict):
+    if kv.get("log_type", "").lower() != "firewall":
+        return _sophos_event(kv)
     if kv.get("log_type", "").lower() != "firewall" or not kv.get("src_ip"):
         return None
     return _traffic(
@@ -602,6 +887,25 @@ def _sophos(kv: dict):
 
 
 def _meraki(body: str, kv: dict):
+    if "security_event" in body and "src" in kv:
+        # security_event ids_alerted signature=1:2:3 priority=1 ... message: Name
+        words = re.search(r"message: (.{1,300})", body)
+        name = words[1] if words else kv.get("name") or kv.get("url")
+        found = {s: kv.get(s, "").rpartition(":") for s in ("src", "dst")}
+        malware = "security_filtering" in body
+        return _event(
+            "threat",
+            name or "Security event",
+            "virus" if malware else "ips",
+            "high"
+            if malware
+            else {"1": "high", "2": "medium", "3": "low"}.get(kv.get("priority", "")),
+            name,
+            found["src"][0] or kv["src"],
+            found["dst"][0] or kv.get("dst"),
+            found["dst"][2] if found["dst"][0] else None,
+            _outcome(kv.get("action") or kv.get("decision")),
+        )
     if (
         re.search(
             r"\b(flows|firewall|ip_flow_start|cellular_firewall|vpn_firewall)\b", body
@@ -745,9 +1049,37 @@ def parse(raw) -> dict | None:
         session = None
     if session:
         # A user connected to the client VPN or left it (Network > Client VPN).
-        record = record or {"kind": "event", "category": "vpn", "text": body}
+        record = record or _event("vpn", body, "vpn")
         record["session"] = session
     return record
+
+
+_PANOS_LINE = re.compile(
+    r",\d{4}/\d\d/\d\d [\d:]{8},\w+,(?:SYSTEM|CONFIG|GLOBALPROTECT),"
+)
+
+
+def _plain_event(category, body, text):
+    """A line no parser knows in full: read what it plainly says."""
+    pri = re.match(r"<(\d{1,3})>", text)
+    level = int(pri[1]) & 7 if pri else 6
+    severity = "critical" if level <= 2 else {3: "high", 4: "medium"}.get(level)
+    source = re.search(rf"\bfrom:? ({_IP})", body)
+    who = re.search(r"\bfor (?:invalid user )?'?([\w.@\\-]{1,64})'? from", body)
+    action = None
+    if category == "auth":
+        failed = re.search(r"fail|error|denied|invalid", body, re.IGNORECASE)
+        action = "failed" if failed else "ok"
+        severity = "medium" if failed else severity
+    return _event(
+        category,
+        body,
+        {"auth": "signin", "threat": "ips"}.get(category, category),
+        severity,
+        src=source and source[1],
+        account=who and who[1],
+        action=action,
+    )
 
 
 def _parse(raw) -> dict | None:
@@ -759,7 +1091,7 @@ def _parse(raw) -> dict | None:
         record = _filterlog(body)
     elif "%ASA-" in body or "%FTD-" in body:
         record = _asa(body)
-    elif ",TRAFFIC," in body or ",THREAT," in body or ",GLOBALPROTECT," in body:
+    elif ",TRAFFIC," in body or ",THREAT," in body or _PANOS_LINE.search(body):
         record = _paloalto(body)
     elif 'msg_id="3000-' in body or 'msg_id="3001-' in body:
         record = _watchguard(body)
@@ -780,7 +1112,7 @@ def _parse(raw) -> dict | None:
             or "logid" in kv
             or kv.get("type") in ("traffic", "dns", "utm", "event")
         ):
-            record = _fortigate(kv)
+            return _fortigate(kv)  # known in full: None says nothing useful
         elif "log_type" in kv:
             record = _sophos(kv)
         elif kv.get("id") == "firewall" or "sn" in kv and "fw" in kv:
@@ -790,7 +1122,7 @@ def _parse(raw) -> dict | None:
     if record is None:
         for category, pattern in _EVENTS:
             if pattern.search(body):
-                record = {"kind": "event", "category": category, "text": body}
+                record = _plain_event(category, body, text)
                 break
     if record is not None and record["kind"] == "dns" and not record.get("name"):
         return None
@@ -950,6 +1282,19 @@ def _stamp(record, t):
     return t
 
 
+_EVENT_COLUMNS = (
+    "type",
+    "severity",
+    "name",
+    "src",
+    "dst",
+    "dport",
+    "action",
+    "rule",
+    "account",
+)
+
+
 def ingest(c, tenant, site, firewall, records):
     """Parse, fold into buckets and store one firewall's lines."""
     from syslog_intake import sanitize
@@ -962,7 +1307,9 @@ def ingest(c, tenant, site, firewall, records):
     app_sizes: Counter = Counter()
     names: dict[str, str] = {}
     leases: dict[str, dict] = {}
-    found: list[dict] = []
+    labels: dict[tuple, dict] = {}  # the rule and application last seen on a flow
+    found: dict[tuple, dict] = {}
+    kept: Counter = Counter()
     sessions: list[dict] = []
     counts: Counter = Counter()
     for record in records:
@@ -988,6 +1335,9 @@ def ingest(c, tenant, site, firewall, records):
             # A teardown only adds the byte count to the connection already counted.
             flows[key] += 0 if parsed.get("teardown") else 1
             sizes[key] += parsed["bytes"]
+            label = labels.setdefault(key, {"rule": None, "app": None})
+            label["rule"] = parsed["rule"] or label["rule"]
+            label["app"] = parsed["app"] or label["app"]
             if parsed.get("app") and parsed["action"] == "allow":
                 used = (bucket, parsed["app"], parsed["app_source"])
                 apps[used] += 0 if parsed.get("teardown") else 1
@@ -1007,14 +1357,24 @@ def ingest(c, tenant, site, firewall, records):
             queries[key] += 1
         elif kind == "dhcp":
             leases[parsed["mac"]] = dict(parsed, stamp=stamp)
-        elif kind == "event" and len(found) < EVENT_LIMIT:
-            found.append(
-                {
-                    "category": parsed["category"],
-                    "text": sanitize(parsed["text"])[:512],
-                    "stamp": stamp,
-                }
-            )
+        elif kind == "event" and not parsed.get("quiet"):
+            text = sanitize(parsed["text"])[:512]
+            event = {k: parsed[k] for k in _EVENT_COLUMNS}
+            # The same threat between the same two addresses is one row with a count.
+            same = (parsed["category"], *event.values())
+            same += (text,) if parsed["category"] != "threat" else ()
+            if same in found:
+                found[same]["hits"] += 1
+                found[same]["stamp"] = max(found[same]["stamp"], stamp)
+            elif kept[parsed["category"]] < EVENT_LIMIT:
+                kept[parsed["category"]] += 1
+                found[same] = dict(
+                    event,
+                    category=parsed["category"],
+                    message=text,
+                    stamp=stamp,
+                    hits=1,
+                )
     for key, hits in flows.items():
         bucket, src, dst, dport, proto, action = key
         _upsert(
@@ -1032,6 +1392,7 @@ def ingest(c, tenant, site, firewall, records):
             {"hits": hits, "bytes": sizes[key]},
             tenant,
             site,
+            labels[key],
         )
     for key, hits in apps.items():
         bucket, app, source = key
@@ -1116,18 +1477,18 @@ def ingest(c, tenant, site, firewall, records):
                 vpn_clients.log(c, tenant, site, firewall, sessions, t)
         except Exception:  # noqa: BLE001 - client VPN must not cost the other lines
             logging.getLogger(__name__).warning("Client VPN sessions skipped")
-    for event in found:
+    for event in found.values():
         run(
             c,
-            """INSERT INTO firewall_events(id,tenant,site,firewall,stamp,category,message)
-            VALUES(:i,:t,:s,:f,:stamp,:k,:m)""",
-            i=secrets.token_hex(10),
-            t=tenant,
-            s=site,
-            f=firewall,
-            stamp=event["stamp"],
-            k=event["category"],
-            m=event["text"],
+            """INSERT INTO firewall_events(id,tenant,site,firewall,stamp,category,message,
+            type,severity,name,src,dst,dport,action,rule,account,hits)
+            VALUES(:id,:tenant,:site,:firewall,:stamp,:category,:message,
+            :type,:severity,:name,:src,:dst,:dport,:action,:rule,:account,:hits)""",
+            id=secrets.token_hex(10),
+            tenant=tenant,
+            site=site,
+            firewall=firewall,
+            **event,
         )
     run(
         c,
@@ -1146,14 +1507,20 @@ def ingest(c, tenant, site, firewall, records):
     return dict(counts)
 
 
-def _upsert(c, table, key, add, tenant, site):
+def _upsert(c, table, key, add, tenant, site, label=None):
+    """Add to a row's counts. A label is replaced when the new lines carry one."""
+    label = label or {}
     where = " AND ".join(f"{k}=:{k}" for k in key)
-    sets = ",".join(f"{k}={k}+:{k}_add" for k in add)
+    sets = ",".join(
+        [f"{k}={k}+:{k}_add" for k in add]
+        + [f"{k}=COALESCE(:{k}_new,{k})" for k in label]
+    )
     extra = {f"{k}_add": v for k, v in add.items()}
+    extra |= {f"{k}_new": v for k, v in label.items()}
     if run(c, f"UPDATE {table} SET {sets} WHERE {where}", **key, **extra).rowcount:
         return
-    columns = ["tenant", "site", *key, *add]
-    values = {"tenant": tenant, "site": site, **key, **add}
+    columns = ["tenant", "site", *key, *add, *label]
+    values = {"tenant": tenant, "site": site, **key, **add, **label}
     run(
         c,
         f"INSERT INTO {table}({','.join(columns)}) VALUES({','.join(':' + k for k in columns)})",
@@ -1288,6 +1655,12 @@ def summary(user, site="", hours=24, firewall=""):
             FROM firewall_flows f WHERE {scope} AND f.action='block' GROUP BY f.src,f.dst,f.proto,f.dport
             ORDER BY SUM(f.hits) DESC LIMIT :limit"""
         )
+        out["rules"] = rows(
+            f"""SELECT f.rule AS name,SUM(f.hits) AS hits,SUM(f.bytes) AS bytes,
+            SUM(CASE WHEN f.action='block' THEN f.hits ELSE 0 END) AS blocked
+            FROM firewall_flows f WHERE {scope} AND f.rule IS NOT NULL GROUP BY f.rule
+            ORDER BY SUM(f.hits) DESC LIMIT :limit"""
+        )
         out["timeline"] = rows(
             f"""SELECT f.bucket,f.action,SUM(f.hits) AS hits FROM firewall_flows f WHERE {scope}
             GROUP BY f.bucket,f.action ORDER BY f.bucket"""
@@ -1317,6 +1690,12 @@ def summary(user, site="", hours=24, firewall=""):
             WHERE {where_e} AND e.stamp>=:since AND (:fw='' OR e.firewall=:fw)
             ORDER BY e.stamp DESC LIMIT 200"""
         )
+        out["security"] = rows(
+            f"""SELECT COALESCE(e.severity,'info') AS severity,SUM(e.hits) AS hits
+            FROM firewall_events e WHERE {where_e} AND e.category='threat'
+            AND e.stamp>=:since AND (:fw='' OR e.firewall=:fw)
+            GROUP BY COALESCE(e.severity,'info')"""
+        )
         out["clients_named"] = _names(c, user, site)
     if user["role"] != "admin":
         from syslog_intake import mask_users
@@ -1328,9 +1707,219 @@ def summary(user, site="", hours=24, firewall=""):
     if user.get("monitor_only"):
         # Monitor-only access shows traffic totals but no client details
         # (tenancy.require_clients), as on every other client view.
-        for key in ("clients", "talkers", "dns_clients", "leases", "blocked"):
+        for key in ("clients", "talkers", "dns_clients", "leases", "blocked", "events"):
             out[key] = []
         out["clients_named"] = {}
+    return out
+
+
+def _window(user, site, alias, hours, firewall):
+    """Site, firewall and time of a log tab as SQL, for people who may see clients."""
+    from tenancy import require_clients
+
+    require_clients(user)
+    where, params = _where(user, site, alias)
+    hours = max(1, min(int(hours), 24 * days()))
+    params.update(since=now() - hours * 3600, fw=firewall or "")
+    return f"{where} AND (:fw='' OR {alias}.firewall=:fw)", params
+
+
+def _like(text) -> str:
+    text = str(text).strip().lower()[:120]
+    return "%" + re.sub(r"([!%_])", r"!\1", text) + "%"
+
+
+def _paged(c, sql, columns, order, params, offset):
+    """One page of rows, how many match (counted up to COUNTED) and the next offset."""
+    offset = max(0, min(int(offset), COUNTED))
+    total = run(
+        c, f"SELECT COUNT(*) FROM (SELECT 1 AS one {sql} LIMIT {COUNTED}) x", **params
+    ).scalar()
+    rows = [
+        dict(r)
+        for r in run(
+            c,
+            f"SELECT {columns} {sql} ORDER BY {order} LIMIT {PAGE + 1} OFFSET {offset}",
+            **params,
+        ).mappings()
+    ]
+    return {
+        "rows": rows[:PAGE],
+        "total": total,
+        "capped": total >= COUNTED,
+        "next": offset + PAGE if len(rows) > PAGE else None,
+    }
+
+
+def _addresses_named(c, user, site, params):
+    """The addresses whose host name holds the words, as SQL parameters. Looked up
+    once, so a search does not go through the leases for every connection."""
+    where, scope = _where(user, site, "n")
+    found = set()
+    for table, column, name in (
+        ("firewall_leases", "ip", "hostname"),
+        ("firewall_names", "address", "name"),
+    ):
+        found |= {
+            r.address
+            for r in run(
+                c,
+                f"""SELECT DISTINCT n.{column} AS address FROM {table} n WHERE {where}
+                AND n.{column} IS NOT NULL AND LOWER(n.{name}) LIKE :words ESCAPE '!'
+                LIMIT 200""",
+                words=params["words"],
+                **scope,
+            )
+        }
+    named = {f"n{i}": address for i, address in enumerate(sorted(found))}
+    params.update(named)
+    return ",".join(f":{k}" for k in named) or "NULL"
+
+
+def _label_addresses(c, user, site, out):
+    """Host names of the addresses on a page: from DHCP, else as the firewall named them."""
+    shown = {r[k] for r in out["rows"] for k in ("src", "dst") if r.get(k)}
+    where, params = _where(user, site, "n")
+    names = {}
+    if shown:
+        marks = ",".join(f":a{i}" for i in range(len(shown)))
+        params.update({f"a{i}": a for i, a in enumerate(sorted(shown))})
+        for r in run(
+            c,
+            f"SELECT n.address,n.name FROM firewall_names n WHERE {where} AND n.address IN ({marks})",
+            **params,
+        ):
+            names[r.address] = r.name
+    names |= {ip: name for ip, name in _names(c, user, site).items() if ip in shown}
+    out["names"] = names
+    return out
+
+
+def traffic(user, site="", hours=24, firewall="", action="", q="", offset=0, until=0):
+    """The traffic log: connections between two addresses, per ten minutes, newest first."""
+    where, params = _window(user, site, "f", hours, firewall)
+    params["since"] -= params["since"] % BUCKET
+    params["until"] = int(until) or now()
+    sql = (
+        f"FROM firewall_flows f WHERE {where} AND f.bucket>=:since AND f.bucket<=:until"
+    )
+    if action:
+        sql += " AND f.action=:action"
+        params["action"] = action
+    if q.strip():
+        params["words"] = _like(q)
+        with db.engine.connect() as c:
+            owned = _addresses_named(c, user, site, params)
+        sql += f""" AND (f.src LIKE :words ESCAPE '!' OR f.dst LIKE :words ESCAPE '!'
+            OR LOWER(f.rule) LIKE :words ESCAPE '!' OR LOWER(f.app) LIKE :words ESCAPE '!'
+            OR f.proto LIKE :words ESCAPE '!' OR f.src IN ({owned}) OR f.dst IN ({owned})"""
+        if q.strip().isdecimal() and int(q) <= 65535:
+            sql += " OR f.dport=:port"
+            params["port"] = int(q)
+        sql += ")"
+    with db.engine.connect() as c:
+        out = _paged(
+            c,
+            sql,
+            "f.bucket,f.site,f.firewall,f.src,f.dst,f.dport,f.proto,f.action,f.rule,f.app,f.hits,f.bytes",
+            "f.bucket DESC,f.hits DESC,f.firewall,f.src,f.dst,f.dport,f.proto,f.action",
+            params,
+            offset,
+        )
+        out["until"] = params["until"]
+        return _label_addresses(c, user, site, out)
+
+
+def events(
+    user,
+    group,
+    site="",
+    hours=24,
+    firewall="",
+    type="",
+    severity="",
+    action="",
+    q="",
+    offset=0,
+    until=0,
+):
+    """Security events, VPN, or sign-ins, changes and system messages, newest first."""
+    from syslog_intake import mask_users
+
+    if group not in GROUPS:
+        raise HTTPException(404, "There is no such log.")
+    where, params = _window(user, site, "e", hours, firewall)
+    params["until"] = int(until) or now()
+    kinds = ",".join(f"'{k}'" for k in GROUPS[group])
+    # Events from before migration 129 have no type: their category stands in.
+    kind = (
+        "COALESCE(e.type,CASE WHEN e.category='auth' THEN 'signin' ELSE e.category END)"
+    )
+    level = "COALESCE(e.severity,'info')"
+    scope = (
+        f"FROM firewall_events e WHERE {where} AND e.category IN ({kinds}) "
+        "AND e.stamp>=:since AND e.stamp<=:until"
+    )
+    sql, chosen = scope, dict(params)
+    for column, value, name in (
+        (kind, type, "type"),
+        (level, severity, "severity"),
+        ("e.action", action, "action"),
+    ):
+        if value:
+            sql += f" AND {column}=:{name}"
+            chosen[name] = value
+    full = user["role"] == "admin"
+    if q.strip():
+        chosen["words"] = _like(q)
+        # Viewers do not see user names, so they cannot search for them either.
+        columns = ["e.name", "e.src", "e.dst", "e.rule"]
+        columns += ["e.message", "e.account"] if full else []
+        words = " OR ".join(f"LOWER({c}) LIKE :words ESCAPE '!'" for c in columns)
+        with db.engine.connect() as c:
+            owned = _addresses_named(c, user, site, chosen)
+        sql += f" AND ({words} OR e.src IN ({owned}) OR e.dst IN ({owned}))"
+    with db.engine.connect() as c:
+
+        def count(column, extra="", limit=20):
+            return [
+                dict(r)
+                for r in run(
+                    c,
+                    f"""SELECT {column} AS name,SUM(e.hits) AS hits,
+                    SUM(CASE WHEN e.action='block' THEN e.hits ELSE 0 END) AS blocked,
+                    SUM(CASE WHEN e.action='failed' THEN e.hits ELSE 0 END) AS failed
+                    {scope} {extra} GROUP BY {column} ORDER BY SUM(e.hits) DESC LIMIT {limit}""",
+                    **params,
+                ).mappings()
+            ]
+
+        out = _paged(
+            c,
+            sql,
+            f"""e.id,e.stamp,e.site,e.firewall,e.category,{kind} AS type,{level} AS severity,
+            e.name,e.src,e.dst,e.dport,e.action,e.rule,e.account,e.hits,e.message""",
+            "e.stamp DESC,e.id",
+            chosen,
+            offset,
+        )
+        out["until"] = params["until"]
+        out["types"], out["severities"] = count(kind), count(level)
+        if group == "security":
+            out["top"] = count("e.name", "AND e.name IS NOT NULL", 8)
+            out["sources"] = count("e.src", "AND e.src IS NOT NULL", 8)
+        _label_addresses(c, user, site, out)
+        if out.get("sources"):
+            leases_ = _names(c, user, site)
+            for r in out["sources"]:
+                if r["name"] in leases_:
+                    out["names"][r["name"]] = leases_[r["name"]]
+    if not full:
+        for row in out["rows"]:
+            if row["account"]:
+                row["message"] = row["message"].replace(row["account"], "***")
+                row["account"] = "***"
+            row["message"] = mask_users(row["message"])
     return out
 
 

@@ -172,7 +172,7 @@ def test_traffic_from_the_server_port(hq):  # noqa: F811
         for src, port in (("198.51.100.66", 68), ("192.0.2.99", 68), ("198.51.100.9", 53)):  # fmt: skip
             db.run(
                 c,
-                """INSERT INTO firewall_flows VALUES('default',:s,'fw',:b,:src,'198.51.100.30',:p,'udp','allow',1,1)""",
+                """INSERT INTO firewall_flows(tenant,site,firewall,bucket,src,dst,dport,proto,action,hits,bytes) VALUES('default',:s,'fw',:b,:src,'198.51.100.30',:p,'udp','allow',1,1)""",
                 s=SITE,
                 b=t,
                 src=src,

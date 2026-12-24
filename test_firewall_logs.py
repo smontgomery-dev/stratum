@@ -458,3 +458,330 @@ def test_edit_a_device_in_place(client):
     )
     # The response and the audit trail never carry the secret.
     assert "new-auth-pw" not in changed.text
+
+
+# ------------------------------------------------ the tabs of the log page
+
+FORTI = '<185>date=2026-12-23 time=20:10:11 devname="FG60F" devid="FGT60FTK00000000" '
+EVENTS = {
+    # name: (line, expected fields)
+    "fortigate ips": (
+        FORTI + 'logid="0419016384" type="utm" subtype="ips" eventtype="signature" '
+        'level="alert" severity="high" srcip=203.0.113.9 dstip=192.0.2.44 srcport=4444 '
+        'dstport=443 action="dropped" proto=6 service="HTTPS" policyid=7 '
+        'attack="Apache.Log4j.Error.Log.Remote.Code.Execution" msg="web_app3: Apache.Log4j"',
+        {
+            "category": "threat",
+            "type": "ips",
+            "severity": "high",
+            "src": "203.0.113.9",
+            "dst": "192.0.2.44",
+            "dport": 443,
+            "action": "block",
+            "rule": "Policy 7",
+            "name": "Apache.Log4j.Error.Log.Remote.Code.Execution",
+        },
+    ),
+    "fortigate ips detected only": (
+        FORTI + 'type="utm" subtype="ips" severity="medium" srcip=203.0.113.9 '
+        'dstip=192.0.2.44 action="detected" attack="Port.Scan"',
+        {"type": "ips", "severity": "medium", "action": "allow"},
+    ),
+    "fortigate virus": (
+        FORTI + 'type="utm" subtype="virus" eventtype="infected" level="warning" '
+        'srcip=192.0.2.44 dstip=203.0.113.9 dstport=80 action="blocked" '
+        'virus="EICAR_TEST_FILE" filename="eicar.com" policyname="LAN out"',
+        {
+            "type": "virus",
+            "severity": "high",
+            "action": "block",
+            "name": "EICAR_TEST_FILE",
+            "rule": "LAN out",
+        },
+    ),
+    "fortigate web filter": (
+        FORTI + 'type="utm" subtype="webfilter" eventtype="ftgd_blk" level="warning" '
+        'srcip=192.0.2.44 dstip=203.0.113.9 dstport=443 action="blocked" '
+        'hostname="bad.example.com" catdesc="Malicious Websites" user="dana" crlevel="high"',
+        {
+            "type": "webfilter",
+            "severity": "high",
+            "name": "Malicious Websites",
+            "account": "dana",
+        },
+    ),
+    "fortigate application": (
+        FORTI + 'type="utm" subtype="app-ctrl" level="warning" srcip=192.0.2.44 '
+        'dstip=203.0.113.9 action="block" app="BitTorrent" appcat="P2P" apprisk="elevated"',
+        {
+            "type": "app",
+            "severity": "critical",
+            "name": "BitTorrent",
+            "action": "block",
+        },
+    ),
+    "fortigate botnet": (
+        FORTI + 'type="utm" subtype="dns" eventtype="dns-response" level="warning" '
+        'srcip=192.0.2.44 qname="c2.example.net" botnetdomain="c2.example.net" action="redirect"',
+        {"type": "botnet", "severity": "critical", "src": "192.0.2.44"},
+    ),
+    "fortigate vpn": (
+        FORTI
+        + 'type="event" subtype="vpn" level="error" logdesc="IPsec phase 1 error" '
+        'msg="IPsec phase 1 error" action="negotiate" remip=203.0.113.9 user="N/A" '
+        'vpntunnel="Branch" status="negotiate_error" reason="peer SA proposal not match"',
+        {
+            "category": "vpn",
+            "type": "ipsec",
+            "severity": "high",
+            "rule": "Branch",
+            "account": None,
+        },
+    ),
+    "fortigate sign-in": (
+        FORTI
+        + 'type="event" subtype="system" level="alert" logdesc="Admin login failed" '
+        'user="admin" ui="https(203.0.113.9)" action="login" status="failed" '
+        'reason="passwd_invalid" msg="Administrator admin login failed from https(203.0.113.9)"',
+        {
+            "category": "auth",
+            "type": "signin",
+            "severity": "medium",
+            "action": "failed",
+            "src": "203.0.113.9",
+            "account": "admin",
+        },
+    ),
+    "fortigate change": (
+        FORTI + 'type="event" subtype="system" level="information" '
+        'logdesc="Object attribute configured" user="admin" ui="GUI(192.0.2.5)" action="Edit" '
+        'cfgpath="system.dhcp.server" cfgobj="3" '
+        'cfgattr="password[hunter2->hunter3]lease-time[1->2]" msg="Edit system.dhcp.server 3"',
+        {
+            "category": "admin",
+            "type": "config",
+            "text": "Edit system.dhcp.server 3: password, lease-time",
+            "account": "admin",
+            "src": "192.0.2.5",
+        },
+    ),
+    "fortigate ha": (
+        FORTI + 'type="event" subtype="ha" level="critical" '
+        'logdesc="HA member state changed" msg="Virtual cluster member state moved"',
+        {"category": "system", "type": "ha", "severity": "critical"},
+    ),
+    "palo alto threat": (
+        (
+            "<14>Dec 23 20:00:00 pa 1,2026/12/23 20:00:00,0001,THREAT,vulnerability,2305,"
+            "2026/12/23 20:00:00,203.0.113.9,192.0.2.44,,,Inbound web,,,web-browsing,vsys1,"
+            "untrust,trust,e1/1,e1/2,fwd,x,1,1,4444,443,0,0,0x0,tcp,reset-both,"
+            '"example.com/a,b",Apache Log4j RCE(91991),any,critical,client-to-server'
+        ),
+        {
+            "type": "ips",
+            "severity": "critical",
+            "name": "Apache Log4j RCE",
+            "action": "block",
+            "rule": "Inbound web",
+            "dport": 443,
+        },
+    ),
+    "palo alto change": (
+        (
+            "<14>Dec 23 20:00:00 pa 1,2026/12/23 20:00:00,0001,CONFIG,0,0,2026/12/23 20:00:00,"
+            "192.0.2.5,,set,admin,Web,Succeeded, vsys vsys1 rulebase security rules Web,secret-before"
+        ),
+        {"category": "admin", "type": "config", "account": "admin", "src": "192.0.2.5"},
+    ),
+    "asa sign-in": (
+        '<164>Dec 23 2026 20:00:00: %ASA-6-605004: Login denied from 203.0.113.9/4444 to outside:192.0.2.1/ssh for user "root"',
+        {
+            "category": "auth",
+            "action": "failed",
+            "account": "root",
+            "src": "203.0.113.9",
+        },
+    ),
+    "sophos ips": (
+        (
+            '<30>device="SFW" log_type="IDP" log_component="Signatures" log_subtype="Drop" '
+            'severity="Critical" src_ip=203.0.113.9 dst_ip=192.0.2.44 dst_port=443 '
+            'signature_msg="SERVER-WEBAPP attempt" fw_rule_id=5'
+        ),
+        {"type": "ips", "severity": "critical", "action": "block", "rule": "5"},
+    ),
+    "meraki ips": (
+        (
+            "<134>1 1766520000.0 MX security_event ids_alerted signature=1:28423:1 priority=1 "
+            "timestamp=1766520000.0 direction=ingress protocol=tcp/ip src=203.0.113.9:80 "
+            "dst=192.0.2.44:56391 message: EXPLOIT-KIT page detected"
+        ),
+        {"type": "ips", "severity": "high", "src": "203.0.113.9", "dst": "192.0.2.44"},
+    ),
+    "plain sign-in": (
+        "<38>sshd[1]: Failed password for invalid user root from 203.0.113.9 port 4444 ssh2",
+        {"type": "signin", "action": "failed", "account": "root", "src": "203.0.113.9"},
+    ),
+}
+
+
+@pytest.mark.parametrize("name", EVENTS)
+def test_event_lines(name):
+    line, expected = EVENTS[name]
+    record = fw.parse(line)
+    assert record["kind"] == "event"
+    assert {k: record[k] for k in expected} == expected
+    assert "hunter" not in str(record) and "secret" not in str(record)
+
+
+def test_quiet_lines_are_not_kept():
+    # Allowed websites and applications are in the traffic log already.
+    for line in (
+        FORTI
+        + 'type="utm" subtype="webfilter" action="passthrough" srcip=192.0.2.44 catdesc="Threat"',
+        FORTI
+        + 'type="utm" subtype="app-ctrl" action="pass" srcip=192.0.2.44 app="IPS"',
+    ):
+        assert fw.parse(line) is None
+    stats = fw.parse(
+        FORTI + 'type="event" subtype="system" action="perf-stats" cpu=3 msg="stats"'
+    )
+    assert stats["quiet"]
+
+
+def filled(client):
+    """A site with one firewall and a line of every kind."""
+    uid = site_with_firewall(client)
+    forti = FORTI + (
+        'type="traffic" subtype="forward" srcip={} dstip=198.51.100.80 dstport={} proto=6 '
+        'action="{}" sentbyte=10 rcvdbyte=20 service="HTTPS" policyname="{}"'
+    )
+    lines = [EVENTS[name][0] for name in EVENTS] + [EVENTS["fortigate ips"][0]] * 4
+    lines += [forti.format("192.0.2.44", 443, "close", "LAN out")] * 2
+    lines += [forti.format("192.0.2.45", 8443, "deny", "100%_deny")]
+    lines += [LEASES["isc dhcpd"][0].replace("192.0.2.33", "192.0.2.44")]
+    with fw.db.engine.begin() as c:
+        fw.ingest(c, "default", SITE, uid, [{"raw": line} for line in lines])
+    return uid
+
+
+def test_traffic_log(client):
+    uid = filled(client)
+
+    def ask(**params):
+        reply = client.get("/firewalls/traffic", params=params)
+        assert reply.is_success, reply.text
+        return reply.json()
+
+    everything = ask()
+    assert everything["total"] == 2 and everything["next"] is None
+    assert everything["rows"][0]["hits"] == 2 and everything["rows"][0]["bytes"] == 60
+    assert everything["rows"][0]["rule"] == "LAN out"
+    assert [r["src"] for r in ask(action="block")["rows"]] == ["192.0.2.45"]
+    assert [r["src"] for r in ask(q="lan OUT")["rows"]] == ["192.0.2.44"]
+    assert [r["src"] for r in ask(q="8443")["rows"]] == ["192.0.2.45"]
+    # A wildcard in the search is just a character.
+    assert [r["src"] for r in ask(q="%_d")["rows"]] == ["192.0.2.45"]
+    assert ask(q="nothing-like-it")["rows"] == []
+    assert ask(firewall=uid)["total"] == 2 and ask(firewall="nope")["total"] == 0
+    assert client.get("/firewalls/traffic?action=evil").status_code == 422
+    summary = client.get("/firewalls/summary").json()
+    assert summary["rules"][0] == {
+        "name": "LAN out",
+        "hits": 2,
+        "bytes": 60,
+        "blocked": 0,
+    }
+    assert {r["severity"] for r in summary["security"]} >= {"critical", "high"}
+
+
+def test_event_logs(client):
+    filled(client)
+
+    def ask(group, **params):
+        reply = client.get(f"/firewalls/events/{group}", params=params)
+        assert reply.is_success, reply.text
+        return reply.json()
+
+    security = ask("security")
+    assert {r["category"] for r in security["rows"]} == {"threat"}
+    # The same threat between the same addresses is one row with a count.
+    ips = [r for r in ask("security", q="log4j.error")["rows"]]
+    assert len(ips) == 1 and ips[0]["hits"] == 5
+    assert security["top"][0]["name"] == ips[0]["name"]
+    assert security["top"][0]["blocked"] == 5
+    assert security["sources"][0]["name"] == "203.0.113.9"
+    assert {r["type"] for r in ask("security", type="virus")["rows"]} == {"virus"}
+    assert all(
+        r["severity"] == "critical"
+        for r in ask("security", severity="critical")["rows"]
+    )
+    assert [r["action"] for r in ask("security", action="allow")["rows"]]
+    assert {r["type"] for r in ask("vpn")["rows"]} == {"ipsec"}
+    admin = ask("admin")
+    assert {r["type"] for r in admin["types"] for r in [{"type": r["name"]}]} == {
+        "signin",
+        "config",
+        "ha",
+    }
+    assert len(ask("admin", action="failed", q="admin")["rows"]) == 1
+    assert client.get("/firewalls/events/other").status_code == 422
+
+
+def test_log_pages_follow_on(client, monkeypatch):
+    uid = site_with_firewall(client)
+    monkeypatch.setattr(fw, "PAGE", 2)
+    line = FORTI + (
+        'type="utm" subtype="ips" severity="low" srcip=203.0.113.{} dstip=192.0.2.44 '
+        'action="dropped" attack="Scan"'
+    )
+    with fw.db.engine.begin() as c:
+        fw.ingest(
+            c, "default", SITE, uid, [{"raw": line.format(i)} for i in range(1, 6)]
+        )
+    seen, offset, until = [], 0, 0
+    while offset is not None:
+        page = client.get(
+            "/firewalls/events/security", params={"offset": offset, "until": until}
+        ).json()
+        assert page["total"] == 5
+        seen += [r["src"] for r in page["rows"]]
+        offset, until = page["next"], page["until"]
+    assert sorted(seen) == [f"203.0.113.{i}" for i in range(1, 6)]
+
+
+def test_events_from_before_the_tabs_still_show(client):
+    uid = site_with_firewall(client)
+    with fw.db.engine.begin() as c:
+        fw.run(
+            c,
+            """INSERT INTO firewall_events(id,tenant,site,firewall,stamp,category,message)
+            VALUES('old','default',:s,:f,:t,'auth','Failed password')""",
+            s=SITE,
+            f=uid,
+            t=fw.now(),
+        )
+    row = client.get("/firewalls/events/admin?type=signin").json()["rows"][0]
+    assert (row["type"], row["severity"], row["hits"]) == ("signin", "info", 1)
+
+
+def test_who_may_read_the_logs(client):
+    """Viewers get no user names, monitor-only access gets no client details and
+    nobody reads another site."""
+    from fastapi import HTTPException
+
+    filled(client)
+    viewer = {"tenant": "default", "scope": "", "role": "viewer", "name": "v"}
+    rows = fw.events(viewer, "admin")["rows"]
+    assert {r["account"] for r in rows if r["type"] == "signin"} == {"***"}
+    assert not any("admin login" in r["message"] for r in rows)
+    assert fw.events(viewer, "admin", q="root")["rows"] == []
+    assert fw.events(viewer, "security", q="dana")["rows"] == []
+    with pytest.raises(HTTPException):
+        fw.events(dict(viewer, monitor_only=True), "security")
+    with pytest.raises(HTTPException):
+        fw.traffic(dict(viewer, monitor_only=True))
+    with pytest.raises(HTTPException):
+        fw.traffic(dict(viewer, scope="Elsewhere"), site=SITE)
+    assert fw.traffic(dict(viewer, scope="Elsewhere"))["rows"] == []
+    assert fw.traffic(dict(viewer, tenant="other"))["total"] == 0

@@ -1,6 +1,21 @@
 # Firewall insight from syslog
 
-Point a firewall's syslog at the site connector and Stratum shows who talks to what, which connections were blocked, DNS lookups, DHCP leases and VPN, sign-in and threat events. Open **Security → Firewall logs**. Migration 055 adds the tables.
+Point a firewall's syslog at the site connector and Stratum shows who talks to what, which connections were blocked, DNS lookups, DHCP leases and VPN, sign-in and threat events. Open **Security → Firewall logs**. Migration 055 adds the tables, 129 the details of each event.
+
+## The tabs
+
+| Tab | What it shows |
+|---|---|
+| Overview | Security events, blocked and allowed connections and data for the window, connections over time, top clients, destinations, applications, ports and rules, most blocked. A tile or name opens the log with that filter |
+| Traffic log | Every pair of addresses per ten minutes: allowed or blocked, host names, port, application, rule, connections and data. Search by address, host name, port, application or rule |
+| Security events | Intrusions, malware, blocked websites and applications, botnet lookups, scans: severity, threat, from and to, blocked or not, rule. The same threat between the same addresses in one batch of lines is one row with a count |
+| VPN | IPsec and SSL VPN messages with tunnel, peer and user |
+| Admin and system | Sign-ins to the firewall (failed ones apart), configuration changes, high availability, routing and system messages. A change names the setting and the fields, never the values |
+| DNS, DHCP | Looked-up and blocked names, busiest clients, leases |
+
+FortiGate fills every tab. Palo Alto fills all but DNS and DHCP. For ASA, Sophos and Meraki the security and sign-in lines are read in detail where the table below names them. For other makes an event keeps its text, with the severity of the syslog line and the source address when the line has one. Viewers see no user names and cannot search for them; monitor-only access sees the totals but no log.
+
+Allowed websites and applications are not security events: they are in the traffic log. FortiGate statistics lines (`perf-stats`, `tunnel-stats`) are left out.
 
 ## How it flows
 
@@ -11,7 +26,7 @@ firewall ──syslog UDP 514 / TLS 6514──▶ site connector ══ encrypte
 - It uses the same receiver as [switch syslog](syslog.md): nothing new listens on the main Stratum server, and the connector only accepts senders inside the site's management networks.
 - The hub sends each connector the addresses of its site's firewalls ([settings from the hub](connectors.md#settings-from-the-hub)). The connector gives those addresses a larger allowance (2,000 messages a second, burst 20,000, batches of 2,000) than switches, with no restart.
 - At the hub, lines from a registered firewall go to the firewall parser; all other lines go to switch syslog as before.
-- **What is kept:** connection counts and bytes per source, destination, protocol, port and action in 10-minute buckets; DNS lookups per client and name; the latest DHCP lease per MAC address (IP, host name); up to 200 event lines per batch, sanitized like switch syslog (passwords and keys redacted, 512 characters). Raw lines are not stored. Data is kept `STRATUM_FIREWALL_DAYS` days (default 7, or 30 with an external PostgreSQL server); Settings › History changes it.
+- **What is kept:** connection counts and bytes per source, destination, protocol, port and action in 10-minute buckets; DNS lookups per client and name; the latest DHCP lease per MAC address (IP, host name); the last rule and application of each count; up to 200 event lines per batch and kind, sanitized like switch syslog (passwords and keys redacted, 512 characters). Raw lines are not stored. Data is kept `STRATUM_FIREWALL_DAYS` days (default 7, or 30 with an external PostgreSQL server); Settings › History changes it.
 - Viewers see user names in event lines masked, as on the Syslog page.
 
 ## Supported formats
@@ -21,14 +36,15 @@ firewall ──syslog UDP 514 / TLS 6514──▶ site connector ══ encrypte
 | pfSense, OPNsense (filterlog, IPv4 and IPv6) | yes | Unbound, dnsmasq | ISC dhcpd, Kea, dnsmasq | sshd and VPN lines |
 | UniFi gateways, Linux iptables or nftables | yes (LOG lines) | dnsmasq | dnsmasq | |
 | MikroTik RouterOS | yes (`log=yes` rules) | | | |
-| Cisco ASA and Firepower (FTD) | 106023, 106100, 302013/14/15/16 with bytes | | | VPN, AAA, threat detection |
-| Palo Alto Networks | TRAFFIC | | | THREAT, GlobalProtect |
-| FortiGate | traffic | DNS filter | DHCP events | IPS, antivirus, web filter, VPN, admin sign-in |
+| Cisco ASA and Firepower (FTD) | 106023, 106100, 302013/14/15/16 with bytes | | | VPN, AAA, 605004/5 sign-in, 111008/10 commands, IPS, threat detection |
+| Palo Alto Networks | TRAFFIC | | | THREAT, SYSTEM, CONFIG, GlobalProtect |
+| FortiGate | traffic | DNS filter | DHCP events | IPS, antivirus, web filter, application control, DNS botnet, DLP, WAF, anomalies, VPN, sign-in, configuration changes, HA and system |
 | WatchGuard Firebox (Fireware) | traffic log, msg_id 3000-xxxx, with bytes when logged | | dhcpd lines | BOVPN / IKE (iked) lines |
 | Juniper SRX (RT_FLOW session create, close and deny; structured-data or plain) | yes, with bytes on close | | | |
 | Check Point (Log Exporter, syslog format) | yes, with bytes when logged | | | |
-| SonicWall, Sophos Firewall | yes | | | |
-| Cisco Meraki MX | flows | | DHCP leases | |
+| SonicWall | yes | | | |
+| Sophos Firewall | yes | | | IPS, antivirus, web filter, ATP, sign-in |
+| Cisco Meraki MX | flows | | DHCP leases | security_event (IDS and malware) |
 
 Other firewalls still show their messages counted on the firewall card; open an issue with a sample line (documentation addresses only) to add a format.
 
@@ -37,7 +53,7 @@ Other firewalls still show their messages counted on the firewall card; open an 
 1. Make sure the site has a connector, and the firewall's sending address is inside the site's management networks (add a /32 for it in **Site settings** if needed).
 2. In **Security → Firewall logs** choose **Add firewall**, pick the site, name it, enter the address it sends from and its make. The form shows where to set remote syslog on that make.
 3. Point the firewall's remote syslog at the connector host on UDP 514, or [the port you choose in the form](syslog.md#in-the-console) (or TCP 6514 with TLS, using the certificate from **Syslog and traps**). Turn on logging for the rules you care about; most firewalls do not log allowed traffic by default.
-4. The firewall card turns to **Receiving** within a minute, and the Traffic, DNS, DHCP and Events tabs fill as lines arrive.
+4. The firewall card turns to **Receiving** within a minute, and the tabs fill as lines arrive.
 
 ## Limits
 
