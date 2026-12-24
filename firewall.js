@@ -284,7 +284,7 @@ const firewallView = (() => {
   const redraw = () => { forced = true; held = null; return showOperation() };
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Firewall logs need a Stratum server and a site connector that receives the firewall\'s syslog.</p></section>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Firewall logs','Firewall logs need a Stratum server and a site connector that receives the firewall\'s syslog.'); return }
     const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
     const mine = root.querySelector('.fwlog');
     // The page refreshes itself: leave it alone while someone types or reads older rows.
@@ -306,7 +306,7 @@ const firewallView = (() => {
   function draw(root, shown) {
     const {list, data, ports, tab} = shown;
     const key = JSON.stringify([list, data, ports, state, views[tab]], (k, v) => k === 'until' ? undefined : v);
-    if (root.key === key && root.querySelector('.fwlog') && !forced) return;
+    if (root.key === key && root.querySelector('.fwlog,.fwlog-none') && !forced) return;
     const typed = root.contains(document.activeElement) && document.activeElement.name === 'q';
     const open = new Set([...root.querySelectorAll('details[data-keep][open]')].map(e => e.dataset.keep));
     const folded = root.querySelector('#fwlog-firewalls')?.open;
@@ -316,10 +316,18 @@ const firewallView = (() => {
     const body = data.error ? `<p class="error" role="alert">${esc(data.error)}</p>` : tab === 'traffic' ? trafficTab(data, views.traffic)
       : isLog(tab) ? eventsTab(data, views[tab], tab) : {overview:overviewTab, dns:dnsTab, dhcp:dhcpTab}[tab](data);
     const sites = locations.map(s => s.name).filter(n => !$('site').value || n === $('site').value);
+    // First run: one explanation and one button, not empty tabs.
+    if (!list.firewalls.length) {
+      root.innerHTML = `<section class="panel fwlog-none">${empty('shield', 'No firewall yet',
+        `Add a firewall and point its syslog at the connector of its site. Stratum then shows its traffic, security events, VPN, sign-ins and changes, DNS lookups and DHCP leases, kept for ${list.days} days.`,
+        admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : '')}</section>`;
+      const first = root.querySelector('#firewall-add');
+      if (first) first.onclick = () => addForm(sites, list.vendors);
+      return;
+    }
     const receiving = list.firewalls.filter(f => recent(f.last_seen)).length, all = list.firewalls.length;
-    const well = all && receiving === all;
-    root.innerHTML = `<div class="fwlog auth"><details id="fwlog-firewalls" ${(folded ?? !well) ? 'open' : ''}><summary><b>Firewalls</b> ${all ? badge(well ? 'online' : 'partial', `${receiving} of ${all} receiving`) : ''}${icon('down')}</summary>
-        ${all ? '' : '<p>Point a firewall\'s syslog at the connector of its site to see its traffic, security events, VPN, sign-ins and changes, DNS lookups and DHCP leases.</p>'}
+    const well = receiving === all;
+    root.innerHTML = `<div class="fwlog auth"><details id="fwlog-firewalls" ${(folded ?? !well) ? 'open' : ''}><summary><b>Firewalls</b> ${badge(well ? 'online' : 'partial', `${receiving} of ${all} receiving`)}${icon('down')}</summary>
         ${firewallsBlock(list, ports)}${admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : ''}
         <p><small>Kept for ${list.days} days. Settings › History changes that.</small></p></details>
       <div class="fwlog-bar"><div class="segmented" role="group" aria-label="Which log">${Object.entries(tabs).map(([k, v]) => `<button type="button" data-open="${k}" aria-pressed="${tab === k}">${v}</button>`).join('')}</div>

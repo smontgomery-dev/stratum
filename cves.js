@@ -50,9 +50,11 @@ const cveView = (() => {
 
   function nextSteps(d) {
     if (!d.next_steps.length) return '';
-    return `<article class="cve-next"><h2>Next steps</h2><ol>${d.next_steps.map(n=>`<li class="${esc(n.tone)}"><span>${esc(n.text)}</span>${
+    // Several steps can end in a refresh. One link is enough.
+    const refresh = d.next_steps.findIndex(n=>n.action==='refresh');
+    return `<article class="cve-next"><h2>Next steps</h2><ol>${d.next_steps.map((n,i)=>`<li class="${esc(n.tone)}"><span>${esc(n.text)}</span>${
       n.page ? ` <button class="link" data-page="${esc(n.page)}">Open ${esc(titles[n.page]||n.page)}</button>` : ''}${
-      n.action==='refresh' && platformAdmin && d.enabled ? ' <button class="link" data-cve-refresh>Refresh now</button>' : ''}</li>`).join('')}</ol></article>`;
+      i===refresh && platformAdmin && d.enabled ? ' <button class="link" data-cve-refresh>Refresh now</button>' : ''}</li>`).join('')}</ol></article>`;
   }
 
   function devicesById(d) { return Object.fromEntries(d.devices.map(x=>[x.id,x])) }

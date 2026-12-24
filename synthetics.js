@@ -208,7 +208,7 @@ const syntheticsView = (() => {
     return held = {key,at:Date.now(),list,data};
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Synthetic monitoring needs a Stratum server and a site connector that runs the checks.</p></section>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Synthetic monitoring','Synthetic monitoring needs a Stratum server and a site connector that runs the checks.'); return }
     let answer;
     try { answer = await load() }
     catch (error) {

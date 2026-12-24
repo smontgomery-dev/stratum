@@ -752,7 +752,8 @@ operationsPages.firmware=async(root,current)=>{
     <p>${rows.filter(r=>r.status==='Compliant').length} compliant · ${rows.filter(r=>r.status==='Mismatch').length} mismatched · ${rows.length} in scope</p>`+
     (Array.from(groups.values()).map(group=>{
       const r=group[0];
-      return `<details><summary>${esc(platforms[r.platform])} · ${esc(r.model)} · ${esc(r.version)} · ${group.length} devices · <strong>${esc(r.status)}</strong> · target ${esc(r.target||'unset')}</summary>
+      const state={Compliant:'online',Mismatch:'partial'}[r.status]||'muted';
+      return `<details class="fw-group"><summary><b>${esc(platforms[r.platform])}${r.model?' '+esc(r.model):''}</b><span>${r.version?'Release '+esc(r.version)+' · ':''}${group.length} ${group.length===1?'device':'devices'}</span><span class="badge ${state}">${r.status==='No target'?'No target set':esc(r.status)}</span>${r.target?`<span>Target ${esc(r.target)}</span>`:''}</summary>
       ${group.map(d=>`<article class="op-row"><b>${esc(d.name)}</b><span>${esc(d.site)}</span>${d.status==='Mismatch'?`<button data-stage="${esc(d.id)}">Plan upgrade</button>`:''}</article>`).join('')}</details>`
     }).join('')||'<p>No devices in this scope.</p>');
   rollouts.mount();

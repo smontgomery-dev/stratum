@@ -20,6 +20,23 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Next — Compare each tab with sam's FortiGate-60F: every sample line here is written from the documented field names.
 - Watch — Events stored before this release have no type or severity and show as Information. Another make's IPS lines (WatchGuard, SonicWall, Check Point, SRX) still show as plain text.
 
+## 2026-12-23 · Claude · Console polish and six more themes
+
+- Branch `claude/gui-polish-themes` · base `8072e80` (main) · tip is the commit adding this entry. Waits for sam's approval to merge.
+- Feature — Six more themes: Graphite, Lagoon, Rosewood and Twilight (dark), Stratum light and Paper (light). The Appearance picker groups all nineteen under Dark, Light and Automatic.
+- Feature — The search box (Ctrl+K) lists pages in menu order with their menu icon and section, starts with the pages you opened last, and finds a page by its menu name as well as its title.
+- Feature — Firewall logs opens with one explanation and one Add firewall button until a firewall exists, instead of four empty tabs.
+- Feature — The sidebar shows your name and Log out on one row, which leaves more room for the menu.
+- Fix — Wide tables on Wireless, Firewall logs, History, Syslog, Authentication and other pages scroll inside their own box on a phone, instead of the whole page moving sideways.
+- Fix — Firmware inventory rows read as a name, a release and a state, and say "1 device" for one device.
+- Fix — CVEs and patching offers Refresh now once under Next steps, not after every step.
+- Fix — Expandable rows on operations pages use one arrow style, and the six Wireless overview tiles no longer leave one alone on a second row.
+- How — Themes are `dark` and `light` in `appearance.js` and blocks in `appearance.css`; a light theme must also join the `:is(...)` list of light themes, a dark one the `.object-icon` list. `ember` (Stratum light) fills with `--orange` and writes with `--accent`. All polish CSS is at the end of `appearance.css`, not `style.css`. `demoOnly(heading,text)` in `app.js` is the one empty state for pages the offline demo cannot show. `matches()` builds pages from the sidebar buttons; `stratum.recent` in localStorage holds the last five pages.
+- API and data — none. No class, id or colour variable was renamed and the menu is unchanged.
+- Migrations: none.
+- Checks — `node --check` on every script; `test_deploy.py`, `test_release_notes.py`, `test_app.py`, `test_setup_guide.py` (80 passed, 2 skipped); all 68 pages walked in Chrome in the offline demo and signed in on a temporary server, at 1440 and 390 wide, with no script error and no sideways page scroll; all 19 themes applied from the picker with 19 distinct headers; text contrast of the six new themes scanned on every demo page (4.5:1 or better). `tests/browser.cjs` stops at line 330 (`#console-key`) on main as well, before the theme step, so its updated theme step was checked by a separate script. Not run: the full Python suite, PostgreSQL, image build.
+- Watch — `.table-scroll` now scrolls sideways everywhere (it had no rule of its own on 8 of 13 pages). `.ops details>summary` draws its own chevron except for `.audit-row` and `.ns-client`; a new disclosure with its own marker must join that exception. `#account-settings` is hidden in the wide sidebar; the name row opens the account page.
+
 ## 2026-12-23 · Claude · DHCP/DNS agent hardening
 
 - Branch `claude/agent-hardening` · base `33ed686` (main) · tip is the commit adding this entry. Waits for sam's approval to merge.

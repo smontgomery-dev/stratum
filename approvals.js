@@ -170,7 +170,7 @@ const approvalsView = (() => {
 
   async function page(root, current) {
     clearTimeout(timer);
-    if (preview()) { root.innerHTML = '<p>Approvals need the Stratum server.</p>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Approvals','Change approvals need the Stratum server, which holds each change for a second administrator.'); return }
     const data = await api('approvals');
     if (!data || !current()) return;
     const p = data.policy, site = $('site').value;

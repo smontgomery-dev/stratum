@@ -207,7 +207,7 @@ const virtualView = (() => {
 
   // ------------------------------------------------------------ the page
   async function show(root,current) {
-    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Virtual switches and machines are read from your virtualization hosts.</p></section>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Virtual hosts','Virtual switches and machines are read from your virtualization hosts.'); return }
     const site = $('site').value;
     const data = await api('virtual'+(site ? '?site='+encodeURIComponent(site) : ''));
     if (!current()) return;
