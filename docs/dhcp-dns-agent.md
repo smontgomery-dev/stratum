@@ -212,7 +212,8 @@ the site connector**, **Restarting**, **Not paired**.
 
 In Stratum, turn on the alert rule **DHCP/DNS agent stopped reporting or cannot read its
 server** under **Alerts**. It fires when a paired agent has been silent for 30 minutes
-(the list shows **Quiet** after 15), and when an agent reports but could not read its
+(the list shows **Quiet** after 15, and **Paired, waiting for its first report** right
+after setup), and when an agent reports but could not read its
 server. Each ends with its own message.
 
 ### What the agent reads

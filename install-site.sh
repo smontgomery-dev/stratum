@@ -830,7 +830,8 @@ doctor() {
     say "Checking the Stratum site connector"
     [ -n "$HUB" ]
     check "The hub address is known (${HUB:-none})" $? "Paste the install line from Sites > Connectors again."
-    if have getent; then
+    case $HUB in *[!0-9.]*) named=1 ;; *) named= ;; esac # an address needs no DNS
+    if [ -n "$named" ] && have getent; then
         getent hosts "$HUB" >/dev/null 2>&1
         check "This computer finds $HUB (DNS)" $? "Check this computer's DNS servers."
     fi

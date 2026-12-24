@@ -40,7 +40,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import db
 import history
-from client_identity import host_text, ip_text, mac_text
+from client_identity import agent_state, host_text, ip_text, mac_text
 from db import now, run, vault
 
 LOG = logging.getLogger(__name__)
@@ -955,9 +955,7 @@ def _servers(c, params, scopes, t):
         # An agent before 2.1.0 names its scopes but not how full they are.
         s["old"] = bool(listed and not s["scopes"])
         s["current"] = bool(s["last_seen"] and s["last_seen"] > t - 900)
-        s["state"] = (
-            ("reporting" if s["current"] else "quiet") if s.pop("paired") else "waiting"
-        )
+        s["state"] = agent_state(s["current"], s.pop("paired"), t) or "waiting"
         out.append(s)
     return out
 

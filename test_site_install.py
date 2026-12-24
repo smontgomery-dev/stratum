@@ -601,6 +601,37 @@ def test_site_script_installs_a_linux_service(tmp_path):
     assert result.returncode == 1 and "as a linux install" in result.stderr
 
 
+def test_doctor_asks_dns_only_for_a_name(tmp_path):
+    """A hub at an address without a reverse name is no DNS problem. A name that
+    this computer cannot find is one."""
+    run, target = site_script(tmp_path)
+    result, _, _ = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    stub = tmp_path / "bin" / "getent"
+    stub.write_text("#!/bin/sh\nexit 2\n", newline="\n")
+    stub.chmod(0o755)
+    env = target / ".env"
+    text = env.read_text()
+
+    def doctor(hub):
+        env.write_text(text.replace("hub.example.net", hub), newline="\n")
+        return subprocess.run(
+            [shutil.which("bash"), tmp_path / "helper" / "stratum-site", "doctor"],
+            env={"PATH": os.pathsep.join(((tmp_path / "bin").as_posix(), "/usr/bin", "/bin"))},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        ).stdout  # fmt: skip
+
+    said = doctor("192.0.2.77")
+    assert "The hub address is known (192.0.2.77)" in said and "DNS" not in said
+    assert "FAIL  This computer finds hub.example.net (DNS)" in doctor(
+        "hub.example.net"
+    )
+
+
 def test_site_script_help(tmp_path):
     run, target = site_script(tmp_path)
     result, _, calls = run(arguments=("--help",))
