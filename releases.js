@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.4",
+    "date": "2026-12-24",
+    "id": "e380114fb5cb",
+    "features": [],
+    "fixes": [
+      "A site connector installed in Docker on Linux now reports its computer's address on the site network. Before, Stratum had no address for it, so adding a DHCP/DNS agent ended in \"No site connector to pair through\" and switch setup had nowhere to aim syslog. Run `sudo stratum-site update` once on such a connector."
+    ]
+  },
+  {
     "version": "2026.12.24.3",
     "date": "2026-12-24",
     "id": "f38bf7b11b0e",

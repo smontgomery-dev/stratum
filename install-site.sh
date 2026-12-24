@@ -36,6 +36,10 @@
 # STRATUM_SYSLOG_PORT=5514 and STRATUM_TRAP_PORT=5162 choose other UDP ports, for
 # a host where another program holds 514 or 162. Devices must send to them.
 #
+# In Docker the script tells Stratum this computer's address on the site network
+# (the one it reaches the hub from), so DHCP/DNS agents and switch setup can aim at
+# the connector. STRATUM_LAN_ADDRESS=192.0.2.10 chooses another.
+#
 # STRATUM_CAPTURE=1 lets Stratum administrators capture packets on this host's network
 # cards (Troubleshooting > Packet capture). In Docker it starts a second, small
 # container that may read network traffic; the Linux service gets that one right
@@ -673,6 +677,39 @@ if ! grep -q '^AGENT_PUBLISH=' .env; then
         line "AGENT_PUBLISH=0.0.0.0:6516" >> .env
     fi
     umask "$old"
+fi
+
+# This computer's address on the site network. A container sees only Docker's own
+# network, so Stratum would not learn where devices and DHCP/DNS agents reach the
+# connector: say it here. It is the address this computer reaches the hub from.
+# STRATUM_LAN_ADDRESS=192.0.2.10 chooses another; an address set by hand in .env stays.
+good_address() {
+    case $1 in ''|*[!0-9.]*|*.*.*.*.*|.*|*.|*..*) return 1 ;; *.*.*.*) return 0 ;; *) return 1 ;; esac
+}
+if [ "$MODE" = docker ]; then
+    lan=${STRATUM_LAN_ADDRESS:-}
+    if [ -n "$lan" ]; then
+        good_address "$lan" || fail "STRATUM_LAN_ADDRESS must be an IPv4 address, like 192.0.2.10"
+        store LAN_ADDRESS_FROM hand
+    elif [ -z "$(setting CONNECTOR_LAN_ADDRESS)" ] || [ "$(setting LAN_ADDRESS_FROM)" = route ]; then
+        if have ip; then
+            to=$(getent ahostsv4 "$HUB" 2>/dev/null | sed -n '1s/ .*//p')
+            good_address "$to" || to=192.0.2.1
+            lan=$(ip -4 route get "$to" 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)
+        fi
+        if good_address "$lan"; then
+            [ "$(setting LAN_ADDRESS_FROM)" = route ] || store LAN_ADDRESS_FROM route
+        else
+            lan=
+            [ -n "$(setting CONNECTOR_LAN_ADDRESS)" ] ||
+                say "This computer's network address was not found. If Stratum shows no address for this connector, run: sudo STRATUM_LAN_ADDRESS=ADDRESS sh $DIR/install.sh"
+        fi
+    fi
+    if [ -n "$lan" ] && [ "$lan" != "$(setting CONNECTOR_LAN_ADDRESS)" ]; then
+        store CONNECTOR_LAN_ADDRESS "$lan"
+    fi
+    lan=$(setting CONNECTOR_LAN_ADDRESS)
+    [ -z "$lan" ] || say "Devices and DHCP/DNS agents reach this connector at $lan."
 fi
 
 # The TPM, when this host has one (see the top of this script).

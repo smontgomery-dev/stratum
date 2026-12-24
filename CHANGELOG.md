@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.4 · 2026-12-24 · `e380114fb5cb`
+
+### Bug fixes
+
+- A site connector installed in Docker on Linux now reports its computer's address on the site network. Before, Stratum had no address for it, so adding a DHCP/DNS agent ended in "No site connector to pair through" and switch setup had nowhere to aim syslog. Run `sudo stratum-site update` once on such a connector.
+
 ## 2026.12.24.3 · 2026-12-24 · `f38bf7b11b0e`
 
 ### Features and improvements

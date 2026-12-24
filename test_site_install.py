@@ -309,6 +309,13 @@ def site_script(tmp_path):
     (stubs / "chown").write_text("#!/bin/sh\nexit 0\n")
     (stubs / "sleep").write_text("#!/bin/sh\nexit 0\n")
     # Lines of "port program" in the file busy are ports other programs hold.
+    # This computer reaches the hub from 192.0.2.10, unless the file route says otherwise.
+    (stubs / "ip").write_text(
+        f'#!/bin/sh\necho "ip $*" >> "{log.as_posix()}"\n'
+        f'src=$(cat "{(tmp_path / "route").as_posix()}" 2>/dev/null || echo 192.0.2.10)\n'
+        '[ -z "$src" ] || echo "198.51.100.7 via 192.0.2.1 dev eth0 src $src uid 0"\n'
+    )
+    (stubs / "getent").write_text("#!/bin/sh\necho '198.51.100.7 STREAM hub'\n")
     (stubs / "ss").write_text(
         '#!/bin/sh\nfor a in "$@"; do want=${a##*:}; done\n'
         'while read -r port by; do [ "$port" != "$want" ] || '
@@ -463,6 +470,44 @@ def test_site_script_piped_into_the_shell(tmp_path):
     assert env["SITE_MODE"] == "docker" and "up -d --force-recreate" in calls
     kept = (target / "install.sh").read_text()
     assert kept == (tmp_path / "stratum-site.sh").read_text()
+
+
+def test_docker_install_tells_stratum_its_lan_address(tmp_path):
+    """A container sees only Docker's network: the script gives the connector this
+    computer's own address, or Stratum has none for agents and switches to aim at."""
+    run, _ = site_script(tmp_path)
+    result, env, calls = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert env["CONNECTOR_LAN_ADDRESS"] == "192.0.2.10"
+    assert "ip -4 route get 198.51.100.7" in calls
+    assert "reach this connector at 192.0.2.10." in result.stdout
+    # The computer got another address: the next run follows.
+    (tmp_path / "route").write_text("192.0.2.44\n")
+    _, env, _ = run()
+    assert env["CONNECTOR_LAN_ADDRESS"] == "192.0.2.44"
+    # One chosen by hand stays, also when the route says something else.
+    result, env, _ = run(STRATUM_LAN_ADDRESS="192.0.2.99")
+    assert result.returncode == 0, result.stdout + result.stderr
+    _, env, _ = run()
+    assert env["CONNECTOR_LAN_ADDRESS"] == "192.0.2.99"
+    result, _, _ = run(STRATUM_LAN_ADDRESS="not-an-address")
+    assert result.returncode == 1 and "STRATUM_LAN_ADDRESS" in result.stderr
+
+
+def test_docker_install_keeps_a_lan_address_set_in_env(tmp_path):
+    """An address someone wrote into .env before this was automatic is not replaced,
+    and no address is invented when the computer's own cannot be found."""
+    run, target = site_script(tmp_path)
+    (tmp_path / "route").write_text("\n")
+    result, env, _ = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "CONNECTOR_LAN_ADDRESS" not in env
+    assert "sudo STRATUM_LAN_ADDRESS=ADDRESS sh" in result.stdout
+    with (target / ".env").open("a") as file:
+        file.write("CONNECTOR_LAN_ADDRESS=192.0.2.5\n")
+    (tmp_path / "route").write_text("192.0.2.44\n")
+    _, env, _ = run()
+    assert env["CONNECTOR_LAN_ADDRESS"] == "192.0.2.5"
 
 
 def test_site_script_says_where_it_stopped(tmp_path):
