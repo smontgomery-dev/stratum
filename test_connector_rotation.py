@@ -219,6 +219,14 @@ def test_channel_splits_large_messages_and_talks_to_old_peers(
         assert len(frames) >= 4 and max(map(len, frames)) <= link.RECORD + 64
         await hub_side.send("")
         assert await site_side.recv() == ""
+        # Bytes stay bytes, also when they would read as text, and in several records.
+        for data in (b"7", b"", b"\xff\x00", b"7" * (2 * link.RECORD + 5)):
+            await hub_side.send(data)
+            assert await site_side.recv() == data
+        await site_side.send(b"up")
+        assert await hub_side.recv() == b"up"
+        await hub_side.send("text again")
+        assert await site_side.recv() == "text again"
 
         # A site from before record splitting sends no "frag": whole messages.
         def old(data):
@@ -255,6 +263,19 @@ def test_channel_splits_large_messages_and_talks_to_old_peers(
         assert not site_old.frag and not hub_old.frag
         await site_old.send("whole")
         assert await hub_old.recv() == "whole"
+
+        # A site from before binary messages never gets the mark it would refuse.
+        def without_bin(value, **options):
+            if isinstance(value, dict) and value.get("bin") == 1 and "mode" in value:
+                value = {k: v for k, v in value.items() if k != "bin"}
+            return original(value, **options)
+
+        monkeypatch.setattr(link.json, "dumps", without_bin)
+        (site_old, _), (hub_old, _, _) = await handshake()
+        monkeypatch.setattr(link.json, "dumps", original)
+        assert hub_old.frag and not hub_old.binary
+        await hub_old.send(b"abc")
+        assert await site_old.recv() == "abc"
 
     asyncio.run(legacy())
 
