@@ -66,8 +66,11 @@ import diagrams
 import discovery_scans
 import drivers
 import events
+import firewall_access
+import firewall_config
 import firewall_logs
 import firewall_rules
+import firewall_web
 import firmware
 import firmware_rollouts
 import flow_analysis
@@ -185,8 +188,13 @@ async def lifespan(app):
     prepare_tunnel()
     # Look up named proxies now, so that no request waits for DNS.
     await asyncio.to_thread(security.unresolved_proxies)
-    async with vpc.guard():
-        yield
+    pages = asyncio.create_task(firewall_web.keep())
+    try:
+        async with vpc.guard():
+            yield
+    finally:
+        pages.cancel()
+        await firewall_web.stop()
 
 
 app = FastAPI(
@@ -358,6 +366,10 @@ async def observe(request: Request, call_next):
     events.emit("http.request", level=level, **fields)
     response.headers["X-Request-ID"] = rid
     return response
+
+
+# Outermost: a request to the address of the firewall pages never gets to the console.
+app.add_middleware(firewall_web.Gate)
 
 
 def _route(request) -> str:
@@ -855,6 +867,13 @@ def sso_script():
 @app.get("/switch.js", include_in_schema=False)
 def switch_script():
     return FileResponse(ASSETS / "switch.js", media_type="application/javascript")
+
+
+@app.get("/firewallsetup.js", include_in_schema=False)
+def firewallsetup_js():
+    return FileResponse(
+        ASSETS / "firewallsetup.js", media_type="application/javascript"
+    )
 
 
 @app.get("/switchsetup.js", include_in_schema=False)
@@ -3709,6 +3728,8 @@ def relocate(uid: str, data: Site, user: ScopedUser):
                 id=uid,
             )
             run(c, "DELETE FROM console_access WHERE device=:id", id=uid)
+            # The other site's administrators decide for themselves.
+            run(c, "DELETE FROM firewall_access WHERE device=:id", id=uid)
         # A new site must wait for its own observations before showing client addresses.
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
         run(c, "DELETE FROM wlan_reports WHERE device=:id", id=uid)
@@ -4333,6 +4354,38 @@ def switch_config_trust(uid: str, data: switch_config.Trust, user: ScopedUser):
 @app.post("/devices/{uid}/switch-config")
 def switch_config_change(uid: str, data: switch_config.Change, user: ScopedUser):
     return switch_config.change(user, uid, data)
+
+
+@app.get("/devices/{uid}/firewall-access")
+def firewall_access_view(uid: str, user: ScopedUser):
+    return firewall_access.view(user, uid)
+
+
+@app.post("/devices/{uid}/firewall-access")
+def firewall_access_change(uid: str, data: firewall_access.Access, user: ScopedUser):
+    return firewall_access.change(user, uid, data)
+
+
+@app.get("/devices/{uid}/firewall-config")
+def firewall_config_view(uid: str, user: ScopedUser):
+    return firewall_config.view(user, uid)
+
+
+@app.post("/devices/{uid}/firewall-config/read")
+def firewall_config_read(uid: str, user: ScopedUser):
+    return firewall_config.read(user, uid)
+
+
+@app.post("/devices/{uid}/firewall-config")
+def firewall_config_change(uid: str, data: firewall_config.Change, user: ScopedUser):
+    return firewall_config.change(user, uid, data)
+
+
+@app.post("/devices/{uid}/firewall-web")
+async def firewall_web_open(
+    uid: str, data: firewall_web.Open, user: ScopedUser, request: Request
+):
+    return await firewall_web.open_page(user, uid, request.cookies["session"], data)
 
 
 @app.get("/devices/{uid}/backups/{vid}/acls")
