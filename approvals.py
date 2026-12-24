@@ -56,7 +56,7 @@ START = 24 * 3600  # An approved change that was not started or could not be sen
 KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
 BULK = 200  # Ports in one bulk change.
-SENT_ON_APPROVAL = ("port", "vlan", "vrf", "switch", "client", "replace")
+SENT_ON_APPROVAL = ("port", "vlan", "vrf", "switch", "firewall", "client", "replace")
 STARTED = ("guard", "vpc")
 # Put on the schedule as the requester the moment they are approved.
 SCHEDULED = ("rollout", "firmware")
@@ -65,6 +65,7 @@ KINDS = {
     "vlan": "New VLAN",
     "vrf": "New VRF",
     "switch": "Switch configuration",
+    "firewall": "Firewall configuration",
     "client": "Client quarantine",
     "rotation": "Password rotation",
     "replace": "Ports of a replaced switch",
@@ -523,6 +524,10 @@ def _push(c, row):
         import quarantine
 
         why = quarantine.refused(c, user, device, payload)
+    elif row["kind"] == "firewall":
+        import firewall_config
+
+        why = firewall_config.blocked(c, user, device, True)
     else:
         why = port_config._blocked(c, user, device, row["kind"] == "switch")
     if why:

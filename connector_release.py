@@ -26,10 +26,15 @@ from connector_runtime import API, FORMAT, canonical, digest, modules
 ROOT = Path(__file__).resolve().parent
 # API 1 launchers (installed before 2026-12-19) take only the six core modules.
 APIS = (1, API)
+# Site-side modules that came after the signed outer installs. An API 2 launcher takes
+# any name a release lists, so these need no new install at a site. connector.py works
+# without them until its first update.
+ADDED = ("firewall_device", "firewall_tunnel")
 
 
 def files(api=API):
-    return tuple(f"{m}.py" for m in modules(min(api, API)))
+    names = modules(min(api, API))
+    return tuple(f"{m}.py" for m in (names if api < 2 else names + ADDED))
 
 
 FILES = files(1)

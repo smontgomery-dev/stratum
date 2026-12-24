@@ -18712,6 +18712,14 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
         return await vlans_job(platform, address, account, job, transport)
     if job.get("kind") in ("vrfs", "vrf"):
         return await vrf_job(platform, address, account, job, transport)
+    if job.get("port") == "(Firewall)":
+        try:
+            import firewall_device
+        except ImportError:  # An install that has not taken this release yet.
+            return {"code": "unsupported", "config": None}
+        return await firewall_device.run_job(
+            platform, address, account, job, transport, alive
+        )
     if job.get("port") == SWITCH:
         return await switch_job(platform, address, account, job, transport, alive)
     if platform not in PORT_FEATURES:

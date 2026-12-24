@@ -1589,6 +1589,9 @@ async function inspect(id,requested) {
   // A FortiSwitch is configured through its FortiGate: ports and VLANs here, no CLI.
   const fortiManaged=d.platform==='fortiswitch';
   $('switch-actions').hidden=isController(d)||isFirewall(d)||isUps(d)||isHost(d)||merakiManaged||(fortiManaged&&!admin);
+  $('firewall-actions').hidden=!admin||!firewallSetup.capable(d);
+  $('firewall-config').onclick=()=>firewallSetup.open(d);
+  $('firewall-web').onclick=()=>firewallSetup.open(d,'web');
   $('switch-routes').hidden=fortiManaged;
   $('switch-vlans').hidden=!fortiManaged;
   $('switch-vlans').onclick=()=>portConfig.vlans(d);
