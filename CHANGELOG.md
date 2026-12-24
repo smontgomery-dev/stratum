@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.45 · 2026-12-23 · `419418c1ae1c`
+
+### Features and improvements
+
+- New page Configuration › Switch passwords: change the password Stratum signs in with on many switches at once, with one password or a random one for each switch.
+- Each switch must accept the new password in a new session before the old one is given up. If it does not, the old one is put back and the other switches wait for you.
+- Change a site's SNMP user on its switches the same way. Traps with the old and the new secrets are accepted until every switch has changed.
+
 ## 2026.12.23.44 · 2026-12-23 · `487b745385f0`
 
 ### Features and improvements

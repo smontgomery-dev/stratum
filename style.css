@@ -3790,6 +3790,37 @@ button.danger.primary {background:var(--red);color:var(--text)}
  .vpnc .auth-seek select {flex:1}
 }
 
+/* Configuration › Switch passwords (rotation.js) */
+.rotation,.rotation [data-part=runs] {display:grid;gap:16px;min-width:0}
+.rotation [data-part=runs]:empty,.rotation section[hidden] {display:none}
+.rotation section.panel {margin:0;min-width:0}
+.rotation .panel-title {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0;padding:14px 18px 4px}
+.rotation .panel-title h2 {margin:0}
+.rotation table {margin:0}
+.rotation section.panel>footer {margin:0;padding:12px 18px 16px;border:0}
+.rotation section.panel>footer:empty {display:none}
+.rotation-run progress {display:block;width:calc(100% - 36px);height:6px;margin:14px 18px 0;accent-color:var(--accent)}
+.rotation-note {margin:0;padding:12px 18px 0;color:var(--text)}
+.rotation-items {list-style:none;margin:8px 0 0;padding:0 18px;max-height:60vh;overflow:auto;font-size:13px}
+.rotation-items li {display:grid;grid-template-columns:minmax(120px,220px) minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.rotation-items li:first-child {border-top:0}
+.rotation-items b {font-weight:600;overflow-wrap:anywhere}
+.rotation-items span:not(.badge) {color:var(--secondary);overflow-wrap:anywhere}
+.rotation-items em {display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;font-style:normal}
+.rotation-find {display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px}
+.rotation-find input {flex:1 1 220px;min-width:0}
+.ops .rotation-pick {display:flex;flex-direction:row;align-items:center;gap:10px;margin:0;color:var(--text);cursor:pointer}
+.ops .rotation-pick input {width:auto;margin:0;flex:none}
+.ops .rotation-pick small,.rotation-why {display:block;color:var(--muted);font-size:12px}
+.rotation-why {max-width:520px;margin:3px 0 0 26px;white-space:normal}
+.rotation-past {padding:12px 18px;border-top:1px solid var(--line)}
+.rotation-past summary {display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;cursor:pointer}
+.rotation-past summary small {margin-left:auto;color:var(--muted);font-size:12px}
+.rotation-past .rotation-items {padding:0}
+.rotation-error {margin:0;padding:10px 18px;color:var(--red)}
+#guide .rotation-how,#guide .rotation-left {margin:4px 0 0;padding-left:20px;color:var(--secondary);font-size:13px;line-height:1.6}
+@media(max-width:700px) {.rotation-items li {grid-template-columns:minmax(0,1fr) auto}.rotation-items span:not(.badge) {grid-column:1/-1;grid-row:2}.rotation-past summary small {margin-left:0;flex-basis:100%}.rotation table :is(th,td):nth-child(3) {display:none}.rotation-why {max-width:200px}}
+
 /* What a change would disconnect (impact.js) */
 .impact {border:1px solid var(--border);border-radius:9px;background:var(--base);padding:11px 13px;margin:12px 0;font-size:13px;line-height:1.5}
 .impact.some {border-color:var(--yellow)}

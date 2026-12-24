@@ -661,9 +661,11 @@ class Intake:
             return
         digest = data.pop("digest", None) if isinstance(data, dict) else None
         try:
+            pair = data.pop("next", None) if data else None
             self.snmp.credentials = snmp_trap.Credentials.load(data or None)
+            self.snmp.next = snmp_trap.Credentials.load(pair and {**data, **pair})
         except (ValueError, KeyError, TypeError):
-            self.snmp.credentials = None
+            self.snmp.credentials = self.snmp.next = None
             self.failed["snmp"] = "Unsupported SNMPv3 settings"
         else:
             self.failed.pop("snmp", None)

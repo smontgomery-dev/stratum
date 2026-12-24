@@ -17,6 +17,7 @@ import capacity as capacity_forecast
 import config_reader
 import config_save
 import connection_checks
+import credential_rotation
 import dbfailover
 import device_tests
 import events
@@ -873,6 +874,7 @@ async def main():
         capacity_forecast.worker(),
         lan_threats.worker(),
         quarantine.worker(),
+        credential_rotation.worker(),
         netsearch.worker(),
         dbfailover.worker(),
         port_worker(),

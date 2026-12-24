@@ -180,6 +180,8 @@ THROUGH_PARENT = ("fortiswitch",)
 VLANS = "(VLANs)"
 # The port_jobs.port of blocking a client, or lifting the block (quarantine.py).
 CLIENTS = "(Client)"
+# The port_jobs.port of changing the switch's login or SNMP user (credential_rotation.py).
+LOGINS = "(Login)"
 # The port_jobs.port of listing or adding VRFs (vrfs.py).
 VRFS = "(VRFs)"
 # Requests about the whole switch, as the audit log names them.
@@ -498,15 +500,19 @@ def claim(c, uid, platform, *, ride=True):
         run(
             c,
             """SELECT id,port,kind,job FROM port_jobs WHERE device=:i AND state='queued'
-            AND requested<=:cut ORDER BY seq LIMIT 1""",
+            AND requested<=:cut AND (:ride=0 OR port<>:login) ORDER BY seq LIMIT 1""",
             i=uid,
             cut=now() - FAST if ride else now(),
+            ride=int(ride),
+            login=LOGINS,
         )
         .mappings()
         .first()
     )
     if not row:
         return None
+    if row["port"] == LOGINS:
+        return _claim_login(c, uid, row)
     stop = None
     block = row["port"] == CLIENTS
     if row["kind"] == "apply":
@@ -551,6 +557,27 @@ def claim(c, uid, platform, *, ride=True):
     }
 
 
+def _claim_login(c, uid, row):
+    """A password change never rides on a poll, and no poll runs beside it. Its secrets
+    are added here, on the way out: port_jobs holds none."""
+    import credential_rotation
+
+    if not credential_rotation.hold(c, uid):
+        return None
+    if not run(
+        c,
+        "UPDATE port_jobs SET state='sending',requested=:t WHERE id=:id AND state='queued'",
+        t=now(),
+        id=row["id"],
+    ).rowcount:
+        return None
+    order = credential_rotation.order(c, uid, json.loads(row["job"]))
+    if not order:
+        record(c, uid, {"code": "off"})
+        return None
+    return {"id": row["id"], "port": row["port"], **order}
+
+
 def next_job(c, pool, remote=None):
     """The oldest queued port job this poller serves, marked as sent: the device row
     with the job under "port", or None. The central worker serves devices outside
@@ -571,8 +598,11 @@ def next_job(c, pool, remote=None):
             JOIN devices d ON d.id=j.device LEFT JOIN devices m ON m.id=d.parent
             WHERE j.state='queued' AND d.collector=:pool
             AND (d.parent IS NULL OR d.platform='fortiswitch') AND {place}
+            AND (j.port<>:login OR d.until_at<=:now)
             ORDER BY j.requested,j.seq LIMIT 1""",
             pool=pool,
+            login=LOGINS,
+            now=now(),
             **({"t": remote["tenant"], "s": remote["site"]} if remote else {}),
         )
         .mappings()
@@ -712,6 +742,19 @@ def record(c, uid, outcome, *, error=False):
         .first()
     )
     if not row:
+        return
+    if row["port"] == LOGINS:
+        import credential_rotation
+
+        code = credential_rotation.outcome(c, row, outcome)
+        run(
+            c,
+            "UPDATE port_jobs SET state=:s,code=:code,finished=:t WHERE id=:id",
+            s="done" if code == "applied" else "failed",
+            code=code,
+            t=now(),
+            id=row["id"],
+        )
         return
     code, config, saved = "unreachable" if error else None, None, None
     if isinstance(outcome, dict):

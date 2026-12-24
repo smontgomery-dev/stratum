@@ -14551,6 +14551,8 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
 async def port_run(platform, address, account, job, transport=None):
     """port_job, then the save to startup the administrator asked for. The save is
     only sent after the change was read back from the switch."""
+    if job.get("kind") in ("login", "snmp"):
+        return await login_job(platform, address, account, job, transport)
     limit = BOUNCE_TIMEOUT if job.get("kind") == "bounce" else PORT_TIMEOUT
     try:
         async with asyncio.timeout(limit + 5):
@@ -14559,6 +14561,594 @@ async def port_run(platform, address, account, job, transport=None):
         return {"code": "unconfirmed", "config": None}
     if result["code"] == "applied" and job.get("save") is True:
         result["saved"] = await save_startup(platform, address, account, transport)
+    return result
+
+
+# ---------------------------------------------------------------- changing a login
+# Stratum's own login on a switch gets a new password, or a site's SNMPv3 user gets new
+# secrets (credential_rotation.py). The way back is proven before the old one is given up:
+#
+# - IOS XE, NX-OS, AOS-CX: every request signs in again, so the old password is of no use
+#   once it is replaced. A temporary administrator account with a random password is added
+#   first and has to sign in. Only then the password changes; if the new one does not
+#   work, the temporary account puts the old one back. It is removed at the end.
+# - EOS: the change is a configuration session with a commit timer, and only a login with
+#   the new password confirms it. Otherwise the switch goes back by itself.
+# - IOS: the SSH session that makes the change stays open until a second one has signed in
+#   with the new password.
+#
+# A switch that sends sign-ins to RADIUS or TACACS+ refuses the temporary account, so it
+# stops before anything changes.
+#
+# References (checked 2026-12-23):
+# - IOS XE: Cisco-IOS-XE-native "username" {name, privilege, password | secret
+#   {encryption 0, ...}} and Cisco-IOS-XE-snmp "snmp-server user names" {username, grpname,
+#   v3 auth-config} (YangModels vendor/cisco/xe 17121 and 2611).
+# - NX-OS: "username NAME password ..." keeps the roles (cisco.nxos nxos_user module). The
+#   CLI password and the SNMP passphrases of a user with the same name follow each other
+#   (Nexus 9000 System Management guide, "CLI and SNMP User Synchronization").
+# - EOS: "username NAME secret ..." keeps role and privilege (arista.eos eos_user module);
+#   "configure session NAME commit timer" (EOS manual, Session Management Commands).
+# - AOS-CX: POST /system/users {name, password, user_group, origin}, PUT and DELETE
+#   /system/users/{name}; current_password is wanted when password complexity is on
+#   (AOS-CX REST v10.13 reference).
+# - Cisco Business is left out: it asks for the current password in a dialog
+#   (CBS350 CLI guide, "username").
+LOGIN_CODES = (
+    "applied",
+    "reverted",
+    "rejected",
+    "refused",
+    "unreachable",
+    "outside",
+    "unreadable",
+    "unsupported",
+    "not_local",
+    "unproven",
+    "unconfirmed",
+    "locked",
+    "snmp_silent",
+    "snmp_missing",
+    "partial",
+    "old_password",
+)
+LOGIN_PLATFORMS = ("iosxe", "ios", "nxos", "eos", "aoscx")
+LOGIN_SPARE = ("iosxe", "nxos", "aoscx")
+LOGIN_SNMP = {
+    "iosxe": {"sha": "sha", "sha256": "256", "sha384": "384", "sha512": "512"},
+    "ios": {"sha": "sha"},
+    "nxos": {"sha": "sha", "sha256": "sha-256"},
+    "eos": {"sha": "sha", "sha224": "sha224", "sha256": "sha256"}
+    | {"sha384": "sha384", "sha512": "sha512"},
+}
+LOGIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}")
+# No spaces, quotes, "?", ";", "$" or "\": a password is one word on every CLI.
+LOGIN_PASSWORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+=@:/!-]{7,127}")
+# With the save after it, inside connector.LIMITS["port"].
+LOGIN_TIMEOUT = 70
+# The password in use now may be typed again on a CLI to put it back.
+LOGIN_OLD = re.compile(r"[!-~]{1,128}")
+LOGIN_UNTYPED = re.compile(r'["?;\\|$]')
+LOGIN_RETRY = (1, 3, 8)
+LOGIN_TIMER = "00:02:00"
+
+
+class _LoginXe:
+    ROOT = "/restconf/data/Cisco-IOS-XE-native:native"
+    USER = "Cisco-IOS-XE-native:username"
+
+    def __init__(self, client):
+        self.client = client
+
+    async def _get(self, path):
+        r = await self.client.get(self.ROOT + path, headers=YANG_JSON, timeout=15)
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        if r.status_code in (204, 404):
+            return None
+        r.raise_for_status()
+        return r.json()
+
+    async def entry(self, name):
+        body = await self._get(f"/username={quote(name, safe='')}")
+        row = body and body[self.USER]
+        row = row[0] if isinstance(row, list) else row
+        if not row:
+            return None
+        return {
+            "admin": row.get("privilege") == 15,
+            "style": "password" if row.get("password") else "secret",
+        }
+
+    async def _patch(self, content):
+        _http_port_problem(
+            await self.client.patch(
+                self.ROOT,
+                headers=YANG_JSON,
+                json={"Cisco-IOS-XE-native:native": content},
+                timeout=20,
+            )
+        )
+
+    async def set(self, name, password, entry):
+        style = entry["style"]
+        word = {"encryption": "0", style: password}
+        await self._patch({"username": [{"name": name, style: word}]})
+
+    async def add(self, name, password):
+        word = {"encryption": "0", "secret": password}
+        await self._patch(
+            {"username": [{"name": name, "privilege": 15, "secret": word}]}
+        )
+
+    async def remove(self, name):
+        r = await self.client.delete(
+            f"{self.ROOT}/username={quote(name, safe='')}",
+            headers=YANG_JSON,
+            timeout=20,
+        )
+        if r.status_code != 404:
+            _http_port_problem(r)
+
+    async def snmp_group(self, name):
+        body = await self._get("/snmp-server") or {}
+        server = body.get("Cisco-IOS-XE-native:snmp-server") or {}
+        users = _child(server, "Cisco-IOS-XE-snmp:user").get("names") or []
+        for row in users:
+            if row.get("username") == name:
+                return row.get("grpname")
+        # IOS keeps users out of the configuration. Switch setup puts them in this group.
+        groups = server.get("Cisco-IOS-XE-snmp:group") or []
+        return "STRATUM" if any(g.get("id") == "STRATUM" for g in groups) else None
+
+    async def snmp_set(self, name, group, auth, secrets):
+        kind = LOGIN_SNMP["iosxe"][auth]
+        config = {
+            **({"algorithm": "sha"} if kind == "sha" else {"sha-2": kind}),
+            "password": secrets["auth_password"],
+            "priv-config": {
+                "aes": {"algorithm": "128", "password": secrets["priv_password"]}
+            },
+        }
+        row = {"username": name, "grpname": group, "v3": {"auth-config": config}}
+        await self._patch({"snmp-server": {"Cisco-IOS-XE-snmp:user": {"names": [row]}}})
+
+
+class _LoginNexus:
+    def __init__(self, client):
+        self.cli = _PortNexus("nxos", "", client)
+
+    async def _show(self, command):
+        rows = await self.cli._call("cli_show_ascii", command)
+        return str(rows[0].get("body") or "")
+
+    async def entry(self, name):
+        text = await self._show("show running-config | section ^username")
+        lines = [x.split() for x in text.splitlines()]
+        mine = [x for x in lines if x[:2] == ["username", name]]
+        if not mine:
+            return None
+        return {"admin": any(x[-2:] == ["role", "network-admin"] for x in mine)}
+
+    async def set(self, name, password, entry):
+        await self.cli.send([f"username {name} password {password}"])
+
+    async def add(self, name, password):
+        await self.cli.send([f"username {name} password {password} role network-admin"])
+
+    async def remove(self, name):
+        await self.cli.send([f"no username {name}"])
+
+    async def snmp_group(self, name):
+        text = await self._show("show running-config | section ^snmp-server")
+        found = re.search(rf"(?m)^\s*snmp-server user {re.escape(name)} (\S+)", text)
+        return found and found[1]
+
+    async def snmp_set(self, name, group, auth, secrets):
+        # Without a group the user keeps the ones it has.
+        await self.cli.send(
+            [
+                (
+                    f"snmp-server user {name} auth {LOGIN_SNMP['nxos'][auth]} "
+                    f"{secrets['auth_password']} priv aes-128 {secrets['priv_password']}"
+                )
+            ]
+        )
+
+
+class _LoginArista:
+    def __init__(self, client):
+        self.cli = _PortArista("eos", "", client)
+
+    async def entry(self, name):
+        result = await self.cli._call("show running-config section username")
+        found = re.search(
+            rf"(?m)^username {re.escape(name)} (.+)$",
+            str(result[-1].get("output") or ""),
+        )
+        if not found:
+            return None
+        words = found[1].split()
+        return {
+            "admin": "network-admin" in words or " ".join(words[:2]) == "privilege 15"
+        }
+
+    async def set(self, name, password, entry):
+        enter = f"configure session {entry['session']}"
+        try:
+            await self.cli._call(enter, f"username {name} secret {password}")
+            await self.cli._call(f"{enter} commit timer {LOGIN_TIMER}")
+        except PortProblem:
+            with contextlib.suppress(PortProblem):
+                await self.cli._call(f"{enter} abort")
+            raise
+
+    async def confirm(self, session):
+        await self.cli._call(f"configure session {session} commit")
+
+    async def snmp_group(self, name):
+        result = await self.cli._call("show running-config section snmp-server")
+        found = re.search(
+            rf"(?m)^snmp-server user {re.escape(name)} (\S+) v3\b",
+            str(result[-1].get("output") or ""),
+        )
+        return found and found[1]
+
+    async def snmp_set(self, name, group, auth, secrets):
+        await self.cli._call(
+            "configure",
+            f"snmp-server user {name} {group} v3 auth {LOGIN_SNMP['eos'][auth]} "
+            f"{secrets['auth_password']} priv aes {secrets['priv_password']}",
+        )
+
+
+class _LoginIos:
+    def __init__(self, proc):
+        self.cli = _PortIos("ios", "", proc)
+
+    async def _show(self, command):
+        if not self.cli.ready:
+            if not (await self.cli._line()).rstrip().endswith("#"):
+                raise PortProblem("refused")
+            await self.cli._line("terminal length 0")
+            # A user name line with its hash is longer than most terminals are wide.
+            await self.cli._line("terminal width 0")
+            self.cli.ready = True
+        return await self.cli._line(command)
+
+    async def entry(self, name):
+        text = await self._show(f"show running-config | include ^username {name} ")
+        found = re.search(rf"(?m)^username {re.escape(name)} (.+)$", text)
+        if not found:
+            return None
+        words = found[1].split()
+        return {
+            # The shell opened in privileged mode, or _show had refused.
+            "admin": True,
+            "style": "password" if "password" in words else "secret",
+        }
+
+    async def set(self, name, password, entry):
+        await self.cli.send([f"username {name} {entry['style']} {password}"])
+
+    async def snmp_group(self, name):
+        text = await self._show(f"show snmp user {name}")
+        found = re.search(r"(?mi)^\s*group-?name:\s*(\S+)", text)
+        return found and found[1]
+
+    async def snmp_set(self, name, group, auth, secrets):
+        await self.cli.send(
+            [
+                (
+                    f"snmp-server user {name} {group} v3 auth sha "
+                    f"{secrets['auth_password']} priv aes 128 {secrets['priv_password']}"
+                )
+            ]
+        )
+
+
+class _LoginAruba:
+    USERS = ArubaCX.API + "/system/users"
+
+    def __init__(self, client, password):
+        self.client, self.password = client, password
+
+    def _path(self, name):
+        return f"{self.USERS}/{quote(name, safe='')}"
+
+    async def _row(self, name, **query):
+        r = await self.client.get(self._path(name), params=query, timeout=15)
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.json()
+
+    async def entry(self, name):
+        row = await self._row(name)
+        if not row:
+            return None
+        return {"admin": "administrators" in json.dumps(row.get("user_group"))}
+
+    async def set(self, name, password, entry):
+        row = dict(await self._row(name, selector="writable") or {})
+        row.pop("current_password", None)
+        row["password"] = password
+        r = await self.client.put(self._path(name), json=row, timeout=20)
+        if r.status_code == 400:
+            # Wanted when password complexity is on, unknown to older releases.
+            row["current_password"] = entry.get("current") or self.password
+            r = await self.client.put(self._path(name), json=row, timeout=20)
+        _http_port_problem(r)
+
+    async def add(self, name, password):
+        group = f"{ArubaCX.API}/system/user_groups/administrators"
+        row = {"name": name, "password": password, "user_group": group}
+        r = await self.client.post(
+            self.USERS, json=row | {"origin": "configuration"}, timeout=20
+        )
+        _http_port_problem(r)
+
+    async def remove(self, name):
+        r = await self.client.delete(self._path(name), timeout=20)
+        if r.status_code != 404:
+            _http_port_problem(r)
+
+
+@contextlib.asynccontextmanager
+async def _login_door(platform, address, account, transport=None):
+    """The switch, signed in with one login."""
+    if platform == "iosxe":
+        async with HttpsMonitor(transport).client(address, *account) as client:
+            yield _LoginXe(client)
+        return
+    async with _port_adapter(platform, address, account, "", None, transport) as port:
+        if platform == "ios":
+            yield _LoginIos(port.proc)
+        elif platform == "nxos":
+            yield _LoginNexus(port.client)
+        elif platform == "eos":
+            yield _LoginArista(port.client)
+        else:
+            yield _LoginAruba(port.client, account[1])
+
+
+def _login_name(username):
+    return account(username)[0]
+
+
+def _login_refused(exc):
+    return _port_failure(exc) == "refused"
+
+
+async def _login_works(door, account, name):
+    """Whether a login signs in and administers the switch. Raises when the switch does
+    not answer. A refusal is asked once more: some switches take a moment."""
+    refused = 0
+    for wait in (0, *LOGIN_RETRY):
+        await asyncio.sleep(wait)
+        try:
+            async with door(account) as at:
+                entry = await at.entry(name)
+                return bool(entry and entry["admin"])
+        except Exception as exc:
+            if _login_refused(exc):
+                refused += 1
+                if refused == 2:
+                    return False
+            elif wait == LOGIN_RETRY[-1] or _port_failure(exc) != "unreachable":
+                raise
+    return False
+
+
+async def _login_tidy(at, spare):
+    """Remove the temporary account. True when it is still there."""
+    try:
+        if await at.entry(spare["name"]):
+            await at.remove(spare["name"])
+            return bool(await at.entry(spare["name"]))
+        return False
+    except Exception:  # noqa: BLE001 - reported as left behind
+        return True
+
+
+async def _login_change(platform, door, account, job, sent):
+    user, old = account
+    name, new, spare = _login_name(user), job["password"], job["spare"]
+    changed, back = [user, new], [spare["name"], spare["password"]]
+    result = lambda code, left=False: {"code": code, "leftover": left}
+    async with door(account) as at:
+        entry = await at.entry(name)
+        if not entry:
+            return result("not_local")
+        if not entry["admin"]:
+            return result("refused")
+        if platform in LOGIN_SPARE:
+            if await at.entry(spare["name"]):
+                return result("unproven", True)
+            sent.append(1)
+            try:
+                await at.add(spare["name"], spare["password"])
+            except PortProblem as exc:
+                return result(exc.code, await _login_tidy(at, spare))
+            if not await _login_works(door, back, spare["name"]):
+                return result("unproven", await _login_tidy(at, spare))
+        elif platform == "eos":
+            import secrets
+
+            entry["session"] = "stratum-" + secrets.token_hex(4)
+        sent.append(1)
+        problem = None
+        try:
+            await at.set(name, new, entry)
+        except PortProblem as exc:
+            problem = exc.code
+            if platform == "eos":
+                # Nothing left the configuration session.
+                return result(problem)
+        if platform == "ios":
+            if not problem and await _login_works(door, changed, name):
+                return result("applied")
+            # This session is still signed in.
+            await at.set(name, old, entry)
+            works = await _login_works(door, account, name)
+            return result((problem or "reverted") if works else "unconfirmed")
+    if platform == "eos":
+        if await _login_works(door, changed, name):
+            async with door(changed) as at:
+                await at.confirm(entry["session"])
+            return result("applied")
+        # The commit timer brings the old password back. Looked at after it ended.
+        return result("unconfirmed")
+    if not problem and await _login_works(door, changed, name):
+        async with door(changed) as at:
+            return result("applied", await _login_tidy(at, spare))
+    if problem and await _login_works(door, account, name):
+        async with door(account) as at:
+            return result(problem, await _login_tidy(at, spare))
+    return await _login_back(door, account, name, new, spare, entry)
+
+
+async def _login_back(door, account, name, current, spare, entry):
+    """Put the old password back with the temporary account."""
+    async with door([spare["name"], spare["password"]]) as at:
+        await at.set(name, account[1], {**entry, "current": current})
+    if not await _login_works(door, account, name):
+        return {"code": "unconfirmed", "leftover": True}
+    async with door(account) as at:
+        return {"code": "reverted", "leftover": await _login_tidy(at, spare)}
+
+
+async def _login_check(platform, door, account, job):
+    """After a change nobody saw the end of: which password works now? The new one is
+    tried first. Neither: the temporary account puts the old one back, if it exists."""
+    user, _ = account
+    name, spare = _login_name(user), job["spare"]
+    for login, code in (([user, job["password"]], "applied"), (account, "reverted")):
+        if await _login_works(door, login, name):
+            left = False
+            if platform in LOGIN_SPARE:
+                async with door(login) as at:
+                    left = await _login_tidy(at, spare)
+            return {"code": code, "leftover": left}
+    if platform in LOGIN_SPARE and await _login_works(
+        door, [spare["name"], spare["password"]], spare["name"]
+    ):
+        async with door([spare["name"], spare["password"]]) as at:
+            entry = await at.entry(name)
+        if entry:
+            return await _login_back(door, account, name, job["password"], spare, entry)
+        return {"code": "locked", "leftover": True}
+    return {"code": "locked", "leftover": False}
+
+
+async def _snmp_answers(address, job, secrets, waits=(0,)):
+    """Whether the switch answers an encrypted SNMPv3 query with these secrets."""
+    credentials = _st.Credentials.load(
+        {"username": job["username"], "auth": job["auth"], "priv": "aes", **secrets}
+    )
+    for wait in waits:
+        await asyncio.sleep(wait)
+        query = await Query.open(address, credentials=credentials)
+        try:
+            if await query.get(["1.3.6.1.2.1.1.3.0"]):
+                return True
+        except (QueryError, OSError):
+            pass
+        finally:
+            query.close()
+    return False
+
+
+async def _snmp_change(platform, address, door, account, job, sent):
+    """New secrets for one SNMPv3 user. Stratum's own login is not touched, so it can
+    always put the old secrets back. job["check"] finishes an interrupted change."""
+    name, old, new = job["username"], job["old"], job["new"]
+    result = lambda code: {"code": code, "leftover": False}
+    if job.get("check"):
+        if await _snmp_answers(address, job, new, (0, 2)):
+            return result("applied")
+        if await _snmp_answers(address, job, old, (0, 2)):
+            return result("reverted")
+    elif not await _snmp_answers(address, job, old, (0, 1)):
+        return result("snmp_silent")
+    async with door(account) as at:
+        group = await at.snmp_group(name)
+        if not group:
+            return result("snmp_missing")
+        sent.append(1)
+        problem = None
+        if not job.get("check"):
+            try:
+                await at.snmp_set(name, group, job["auth"], new)
+            except PortProblem as exc:
+                problem = exc.code
+            if not problem and await _snmp_answers(address, job, new, (1, 3, 8)):
+                return result("applied")
+            if problem and await _snmp_answers(address, job, old):
+                return result(problem)
+        with contextlib.suppress(PortProblem):
+            await at.snmp_set(name, group, job["auth"], old)
+        works = await _snmp_answers(address, job, old, (1, 3, 8))
+        return result("reverted" if works else "partial")
+
+
+async def login_job(platform, address, account, job, transport=None):
+    """Change a switch's login or SNMPv3 user, or find out how an earlier try ended.
+
+    job: {"kind": "login", "password", "spare": {"name", "password"}, "check"} or
+    {"kind": "snmp", "username", "auth", "old", "new", "check"}. Returns {"code": one of
+    LOGIN_CODES, "leftover": the temporary account is still there, "saved"} and never
+    raises. "unconfirmed" means nobody knows which password works."""
+    failed = lambda code: {"code": code, "leftover": False}
+    snmp = job.get("kind") == "snmp"
+    try:
+        if snmp:
+            old = [job["old"][k] for k in ("auth_password", "priv_password")]
+            words = [job["new"][k] for k in ("auth_password", "priv_password")]
+            name = job["username"]
+            known = job["auth"] in LOGIN_SNMP.get(platform, ())
+        else:
+            old = [account[1]]
+            words = [job["password"], job["spare"]["password"]]
+            name = _login_name(account[0])
+            known = platform in LOGIN_PLATFORMS and bool(
+                LOGIN_NAME.fullmatch(job["spare"]["name"])
+            )
+        if (
+            not known
+            or not LOGIN_NAME.fullmatch(name)
+            or not all(LOGIN_PASSWORD.fullmatch(w) for w in words)
+        ):
+            return failed("unsupported")
+        if any(
+            not LOGIN_OLD.fullmatch(w)
+            or (platform in ("ios", "nxos", "eos") and LOGIN_UNTYPED.search(w))
+            for w in old
+        ):
+            return failed("old_password")
+    except (KeyError, TypeError, AttributeError):
+        return failed("unsupported")
+    if not permitted(address):
+        return failed("outside")
+    door = lambda login: _login_door(platform, address, login, transport)
+    sent: list = []
+    try:
+        async with asyncio.timeout(LOGIN_TIMEOUT):
+            if snmp:
+                result = await _snmp_change(platform, address, door, account, job, sent)
+            elif job.get("check"):
+                result = await _login_check(platform, door, account, job)
+            else:
+                result = await _login_change(platform, door, account, job, sent)
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        if sent or job.get("check"):
+            return failed("unconfirmed")
+        return failed(_port_failure(exc))
+    if result["code"] == "applied":
+        login = account if snmp else [account[0], job["password"]]
+        result["saved"] = await save_startup(platform, address, login, transport)
     return result
 
 
