@@ -199,6 +199,46 @@ with tempfile.TemporaryDirectory() as tmp:
     lines = await sent();
     assert(!lines.includes('no event manager applet STRATUM-PLAN') && !lines.includes('write memory'));
     await shot('lost');
+
+    // The port dialog, with the server's answers played back: a switch that holds no
+    // undo, the second choice, and contact lost after the change.
+    const held = {description:'', enabled:true, mode:'trunk', access_vlan:1, voice_vlan:'off', native_vlan:1, allowed_vlans:'all',
+      edge:false, bpdu_guard:'default', speed:'auto', duplex:'auto', poe:null, storm:'off', channel:null};
+    const posts = [];
+    let id = 0, job;
+    const answer = (code, state, config, message = '') => { job = {id:'j'+(++id), code, state, config, message} };
+    const view = () => ({supported:true, detail:'', enabled:true, blocked:'', can_enable:false, features:Object.keys(held).filter(k => k !== 'channel'),
+      editable:['description','enabled','native_vlan','allowed_vlans'], speeds:['1000'], vlans:[1, 30], can_save:true, hint:'', approval:false, job});
+    await page.route('**/devices/cat/port-config**', async route => {
+      const url = route.request().url(), body = route.request().postDataJSON();
+      if (url.endsWith('/read')) answer('read', 'done', held);
+      else if (body && !body.approve) {
+        posts.push(body);
+        return route.fulfill({json:{plan:{digest:'d', changes:[], lines:[], warnings:['This is a trunk.'], needs_confirm:true, undo:'must', undo_note:'the switch puts the previous settings back by itself'}}});
+      } else if (body) {
+        posts.push(body);
+        if (!body.without_undo) answer('no_undo', 'failed', held, 'The switch could not hold an automatic undo.');
+        else {
+          answer('undoing', 'queued', null, 'Stratum lost contact after the change.');
+          setTimeout(() => answer('undone', 'failed', held, 'The previous settings were put back.'), 7000);
+        }
+      }
+      await route.fulfill({json:view()});
+    });
+    await page.evaluate(() => { document.querySelector('#terminal-close').click(); portConfig.open(devices.find(d => d.id === 'cat'), 'Eth1/1') });
+    await page.click('#pc-form [data-name=enabled] [data-value=false]');
+    await page.click('#pc-apply');
+    await page.locator('#pc-warning').getByText('the switch puts the previous settings back by itself').waitFor();
+    await shot('port-warning');
+    await page.click('#pc-apply');
+    await page.waitForSelector('#pc-without');
+    await shot('port-without');
+    await page.click('#pc-without');
+    await page.locator('#pc-warning').getByText('Stratum lost contact').waitFor();
+    await shot('port-undoing');
+    await page.locator('#pc-form .pc-note.failed').getByText('were put back').waitFor({timeout:20000});
+    assert.deepEqual(posts.map(x => x.without_undo), [false, false, false, true, true]);
+    assert.equal(posts.at(-1).settings.enabled, false);
     assert.deepEqual(errors, []);
     console.log('Safe undo in the terminal: ok');
   } finally {

@@ -98,6 +98,15 @@ const portConfig = (() => {
     };
   }
 
+  // What loses its connection (impact.js), for the settings that can cut something off.
+  function showImpact(list, changed, collect, on = true) {
+    let s = {}, html = '';
+    try { s = changed(collect()) } catch { /* said on Apply */ }
+    const effect = s.enabled === false ? 'shut' : on && s.enabled !== true && ['mode','access_vlan','native_vlan','allowed_vlans','poe'].some(k => k in s && s[k] !== 'auto') ? 'change' : '';
+    if (effect) html = impact.slot(list.map(t => ({device:t.d.id, port:t.port})), effect);
+    if ($('pc-impact').shown !== html) { $('pc-impact').shown = html; $('pc-impact').innerHTML = html }
+  }
+
   // ---------------------------------------------------------------- one screen
   const show = (f, x) => x == null ? 'Not managed' : f === 'enabled' ? (x ? 'On' : 'Off') : f === 'edge' ? (x ? 'On' : 'Off')
     : f === 'description' ? (x || 'None') : f === 'mode' ? ({access:'Access', trunk:'Trunk', routed:'Routed', dynamic:'Automatic'}[x] || x)
@@ -153,6 +162,7 @@ const portConfig = (() => {
       </div>${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}</details>` : ''}
       <datalist id="pc-vlans">${view.vlans.map(id => `<option value="${id}">`).join('')}</datalist>
       <div id="pc-summary" class="pc-summary" aria-live="polite"></div>
+      <div id="pc-impact"></div>
       ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       ${ctx.noUndo ? '<label class="pc-check"><input type="checkbox" name="without_undo"><span>Apply without automatic undo. This switch could not hold one for the last change.</span></label>' : ''}
       <div id="pc-warning" class="pc-note warn" role="alert" hidden></div>
@@ -213,6 +223,7 @@ const portConfig = (() => {
       $('pc-vlan-hint').hidden = !unknown.length;
       $('pc-vlan-hint').textContent = unknown.length ? `VLAN ${unknown.join(', ')} is not in use on this switch yet. Make sure it exists.` : '';
       $('pc-summary').innerHTML = changes?.length ? `<ul>${changes.join('')}</ul>` : '';
+      showImpact([ctx], settings => Object.fromEntries(Object.entries(settings).filter(([k, x]) => x !== config[k])), collect, config.enabled !== false);
       $('pc-apply').disabled = busy || (changes !== null && !changes.length);
     }
     for (const group of f.querySelectorAll('.pc-seg')) group.onclick = e => {
@@ -253,7 +264,7 @@ const portConfig = (() => {
         }
         sending = true;
         button.innerHTML = '<i class="pc-spinner" aria-hidden="true"></i>'+(view.approval ? 'Sending…' : 'Applying…');
-        for (const el of f.elements) if (el !== button && !el.dataset.pcClose) el.disabled = true;
+        for (const el of f.elements) if (el !== button && !('pcClose' in el.dataset)) el.disabled = true;
         let result = await api(url(), {...request, approve:plan.digest, confirm:confirmed});
         if (result.asked) { approvalsView.refresh(); return form(config, {ok:true, text:result.asked.message}) }
         result = await follow(result, mine, url(), ctx.port, text => {
@@ -652,6 +663,7 @@ const portConfig = (() => {
         <label>Duplex${select('duplex', [['auto','Automatic'], ['full','Full'], ['half','Half']])}</label>
         <label>Storm control %<input name="storm" autocomplete="off" placeholder="Leave as is, or 5 or off"></label>
       </div></details>
+      <div id="pc-impact"></div>
       ${approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       <div id="pc-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>${approval ? 'Send '+list.length+' ports for approval' : 'Apply to '+list.length+' ports'}</button></div>
@@ -702,6 +714,7 @@ const portConfig = (() => {
       $('pc-error').hidden = true;
       let any = true;
       try { any = edits().some(Boolean) || Object.keys(collect()).length > 0 } catch { /* said on Apply */ }
+      showImpact(list, s => f.remove_vlans.value.trim() && mode !== 'access' ? {allowed_vlans:'', ...s} : s, collect);
       $('pc-apply').disabled = !any;
     };
     for (const group of f.querySelectorAll('.pc-seg')) group.onclick = e => {

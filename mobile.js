@@ -232,9 +232,14 @@ actions.port = b => portSheet(b.dataset.port);
 actions.bounce = async b => {
   const {plan} = await api(`devices/${encodeURIComponent(device.id)}/port-bounce`, {port:b.dataset.port});
   sheet(`<h2 id="sheet-title">Bounce ${esc(b.dataset.port)}?</h2><small>${esc(device.name)} shuts the port down and turns it back on after a few seconds.</small>
-    <ul>${plan.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
+    <ul>${plan.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul><div id="loses" role="status"></div>
     ${plan.approval ? '<p>Your organization asks a second administrator to approve this first.</p><label class="setting">Reason<input id="reason" maxlength="300"></label>' : ''}
     <button type="button" class="danger wide" data-do="confirm" data-port="${esc(b.dataset.port)}">${plan.approval ? 'Ask for approval' : 'Bounce port'}</button><button type="button" class="wide" data-do="close">Cancel</button>`);
+  // What goes with it (impact.py). The bounce does not wait for the answer.
+  const box = $('loses');
+  api('impact', {targets:[{device:device.id, port:b.dataset.port}], effect:'bounce'})
+    .then(r => { box.innerHTML = `<p><b>${esc(r.summary)}</b></p>${r.alerts.map(a => `<p class="error">${esc(a)}</p>`).join('')}` })
+    .catch(() => {});
 };
 actions.confirm = async b => {
   const port = b.dataset.port, uid = device.id;
