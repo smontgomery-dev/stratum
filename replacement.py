@@ -73,6 +73,10 @@ class Start(BaseModel):
 
 # ---------------------------------------------------------------- the old unit
 
+# Where the ports of a replacement are matched by name and can be loaded. Junos,
+# OS10, SONiC and ArubaOS-Switch are only checked, as before.
+MATCHED = frozenset(drivers.PORT_FEATURES) - frozenset(drivers.PORT_OTHERS)
+
 
 def _aruba(name, text):
     """One interface of an AOS-CX backup, which port_parse does not read."""
@@ -279,7 +283,7 @@ def _links(platform, data):
         if not isinstance(p, dict) or not p.get("port"):
             continue
         name = drivers.port_name(platform, p["port"])
-        if platform in drivers.PORT_FEATURES:
+        if platform in MATCHED:
             if not name:
                 continue  # VLAN interfaces, loopbacks and tunnels.
         elif re.match(r"(?i)(vl|lo|tu|nve|irb|me|mgmt|null)", str(p["port"])):
@@ -874,7 +878,7 @@ def check(work, platform, latest):
     rest = [{"old": n} for n in work["links"] if n not in pairs]
     pairs |= (
         match(rest, here.keys() - set(pairs.values()), platform, work["rename"])
-        if platform in drivers.PORT_FEATURES
+        if platform in MATCHED
         else {i["old"]: i["old"] if i["old"] in here else "" for i in rest}
     )
     out = []

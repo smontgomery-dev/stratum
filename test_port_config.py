@@ -230,7 +230,8 @@ def test_names_and_vlan_lists():
     assert name("aoscx", "1/1/1") == "1/1/1"
     for bad in ("Vlan10", "mgmt0", "Gi1/0/1 ; reload", "Loopback0", ""):
         assert name("iosxe", bad) is None and name("nxos", bad) is None
-    assert name("junos", "ge-0/0/1") is None
+    assert name("junos", "ge-0/0/1") == "ge-0/0/1"
+    assert name("snmp", "ge-0/0/1") is None
     assert drivers.vlan_text(drivers.vlan_members("30,1-5, 10,4")) == "1-5,10,30"
     assert drivers.vlan_text(drivers.vlan_members("1-4094")) == "all"
     assert drivers.vlan_text(drivers.vlan_members("none")) == "none"
@@ -395,7 +396,7 @@ def test_nxos_refused_unreachable_and_lost_contact():
     )
     assert out["code"] == "outside"
     assert job("nxos", "Vlan10", down)["code"] == "unsupported"
-    assert job("junos", "ge-0/0/1", down)["code"] == "unsupported"
+    assert job("snmp", "ge-0/0/1", down)["code"] == "unsupported"
 
 
 def test_invalid_values_never_reach_the_switch():
@@ -1220,10 +1221,10 @@ def test_save_after_a_confirmed_change(client, monkeypatch):
 
 def test_unsupported_platforms_say_so(client):
     login(client)
-    uid = ready(client, "junos", [{"port": "ge-0/0/1", "vlan": "10"}])
+    uid = ready(client, "snmp", [{"port": "ge-0/0/1", "vlan": "10"}])
     url = f"/devices/{uid}/port-config"
     view = client.get(url, params={"port": "ge-0/0/1"}).json()
-    assert not view["supported"] and "Junos" in view["detail"]
+    assert not view["supported"] and "SNMP" in view["detail"]
     r = client.post(url + "/read", json={"port": "ge-0/0/1"})
     assert r.status_code == 409 and "Remote console" in r.json()["detail"]
 

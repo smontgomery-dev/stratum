@@ -6,12 +6,12 @@ const portConfig = (() => {
   const FIELDS = {
     description:'Description', enabled:'Port', mode:'Type', access_vlan:'VLAN', voice_vlan:'Voice VLAN',
     native_vlan:'Native VLAN', allowed_vlans:'Allowed VLANs', edge:'Edge port (PortFast)', bpdu_guard:'BPDU guard',
-    speed:'Speed', duplex:'Duplex', poe:'PoE', storm:'Broadcast storm control',
+    speed:'Speed', duplex:'Duplex', poe:'PoE', storm:'Broadcast storm control', mtu:'MTU',
   };
   const DEMO_FEATURES = {
-    iosxe:Object.keys(FIELDS), ios:Object.keys(FIELDS),
+    iosxe:Object.keys(FIELDS), ios:Object.keys(FIELDS).filter(f=>f!=='mtu'),
     nxos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe'].includes(f)),
-    eos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe','speed','duplex'].includes(f)),
+    eos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe','speed','duplex','mtu'].includes(f)),
     aoscx:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans'],
     cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','poe','storm'],
   };
@@ -21,7 +21,17 @@ const portConfig = (() => {
   const SPEEDS = ['10','100','1000','2500','5000','10000','25000','40000','100000']; // drivers.PORT_SPEEDS
   let ctx = null, run = 0, timer = 0;
 
-  const body = () => $('port-config-body');
+  // Where the screens are drawn: the dialog, or a place another page gave (mount).
+  let host = null;
+  const body = () => host?.el || $('port-config-body');
+  const alive = () => host ? host.el.isConnected : $('port-config').open;
+  const shut = () => host ? host.close() : $('port-config').close();
+  const dialog = (title, context) => {
+    host = null;
+    $('port-config-title').textContent = title;
+    $('port-config-context').textContent = context;
+    if (!$('port-config').open) $('port-config').showModal();
+  };
   // A FortiSwitch is configured through the FortiGate that manages it.
   const capable = d => !!d && (!d.parent || d.platform === 'fortiswitch') && (platformRegistry[d.platform]?.capabilities || []).includes('port_config');
   // Ports with settings of their own: not VLAN interfaces, loopbacks and the like.
@@ -33,7 +43,7 @@ const portConfig = (() => {
 
   function draw(html) {
     body().innerHTML = html;
-    for (const b of body().querySelectorAll('[data-pc-close]')) b.onclick = () => $('port-config').close();
+    for (const b of body().querySelectorAll('[data-pc-close]')) b.onclick = shut;
   }
   function waiting(title, text) {
     draw(`<div class="pc-wait" role="status"><i class="pc-spinner" aria-hidden="true"></i><div><b>${escapeText(title)}</b><p>${escapeText(text)}</p></div></div>
@@ -56,7 +66,7 @@ const portConfig = (() => {
       if (Date.now()-started > (undoing ? UNDOING : WAIT)) throw Error('The switch has not answered yet. It is polled every couple of minutes; try again shortly.');
       // Port jobs run at once, so the answer is usually there within a second or two.
       await new Promise(done => { timer = setTimeout(done, undoing ? 5000 : Date.now()-started < 10000 ? 500 : 1500) });
-      if (mine !== run || !$('port-config').open) return null;
+      if (mine !== run || !alive()) return null;
       view = await api(base+'?port='+encodeURIComponent(port));
     }
     return mine === run ? view : null;
@@ -109,10 +119,10 @@ const portConfig = (() => {
   }
 
   // ---------------------------------------------------------------- one screen
-  const show = (f, x) => x == null ? 'Not managed' : f === 'enabled' ? (x ? 'On' : 'Off') : f === 'edge' ? (x ? 'On' : 'Off')
+  const show = (f, x) => x == null ? (['access_vlan','native_vlan'].includes(f) ? 'None' : 'Not managed') : f === 'enabled' ? (x ? 'On' : 'Off') : f === 'edge' ? (x ? 'On' : 'Off')
     : f === 'description' ? (x || 'None') : f === 'mode' ? ({access:'Access', trunk:'Trunk', routed:'Routed', dynamic:'Automatic'}[x] || x)
     : ['access_vlan','native_vlan'].includes(f) || (f === 'voice_vlan' && x !== 'off') ? 'VLAN '+x
-    : f === 'allowed_vlans' ? ({all:'All', none:'None'}[x] || x) : f === 'speed' ? speedName(x) : f === 'storm' && x !== 'off' ? x+'%'
+    : f === 'allowed_vlans' ? ({all:'All', none:'None'}[x] || x) : f === 'speed' ? speedName(x) : f === 'storm' && x !== 'off' ? x+'%' : f === 'mtu' && x !== 'default' ? x+' bytes'
     : ({off:'Off', auto:'Automatic', default:'Switch default', on:'On', full:'Full', half:'Half'}[x] || String(x));
 
   // The whole workflow: edit, see what will change, Apply. The result shows in place.
@@ -125,6 +135,9 @@ const portConfig = (() => {
       `<button type="button" data-value="${k}" aria-pressed="${String(k)===String(value)}"${off?' disabled':''}>${label}</button>`).join('')}</div>`;
     const vlanInput = (name, value, off, hint='') => `<input name="${name}" inputmode="numeric" list="pc-vlans" autocomplete="off" value="${escapeText(value ?? '')}" placeholder="${escapeText(hint || '1 to 4094')}"${off?' disabled':''}>`;
     const fixed = ['routed','other'].includes(config.mode);
+    // Junos, OS10, SONiC and ArubaOS-Switch keep a port's tagged VLANs as a list (drivers.PORT_OTHERS).
+    const listed = ['junos','os10','sonic','aoss'].includes(ctx.d.platform);
+    const mtuDefault = ['iosxe','junos','os10'].includes(ctx.d.platform); // drivers.MTU_DEFAULT
     const member = config.channel != null;
     const modes = [['access','Access'],['trunk','Trunk']];
     if (config.mode === 'dynamic') modes.unshift(['dynamic','Automatic']);
@@ -132,7 +145,7 @@ const portConfig = (() => {
     if (member) hints.push(`Part of port-channel ${escapeText(config.channel)}: VLANs are set on the port-channel.`);
     if (config.mode === 'routed') hints.push('Routed port: VLANs do not apply.');
     if (config.mode === 'other') hints.push('This port uses a special mode set on the switch, so its VLANs are not changed here.');
-    const more = ['voice_vlan','edge','bpdu_guard','speed','duplex','poe','storm'].filter(f => has(f) && !member && !(fixed && ['voice_vlan','edge','bpdu_guard'].includes(f)));
+    const more = ['voice_vlan','edge','bpdu_guard','speed','duplex','poe','storm','mtu'].filter(f => has(f) && !member && !(fixed && ['voice_vlan','edge','bpdu_guard'].includes(f)));
     const speeds = [['auto','Automatic'], ...view.speeds.map(s => [s, speedName(s)])];
     if (config.speed === 'custom') speeds.unshift(['custom','Custom (set on the switch)']);
     const poe = [['auto','On'],['off','Off']];
@@ -140,14 +153,14 @@ const portConfig = (() => {
     const other = ['nxos','iosxe'].includes(ctx.d.platform);
     draw(`<form id="pc-form" novalidate>
       ${note ? `<div class="pc-note ${note.ok ? 'ok' : 'failed'}" role="${note.ok ? 'status' : 'alert'}">${escapeText(note.text)}${note.without ? '<br><button type="button" id="pc-without">Apply without automatic undo</button>' : ''}</div>` : ''}
-      <label>Description<input name="description" maxlength="64" autocomplete="off" value="${escapeText(v.description || '')}" placeholder="What is plugged in here"${can('description')?'':' disabled'}></label>
+      <label${has('description') ? '' : ' hidden'}>Description<input name="description" maxlength="64" autocomplete="off" value="${escapeText(v.description || '')}" placeholder="What is plugged in here"${can('description')?'':' disabled'}></label>
       <div class="pc-row"><span class="pc-label">Port</span>${seg('enabled', [['true','On'],['false','Off']], String(v.enabled), !can('enabled'))}</div>
       ${fixed || member || !has('mode') ? '' : `
       <div class="pc-row"><span class="pc-label">Type</span>${seg('mode', modes, v.mode, !can('mode'))}</div>
       <div class="pc-grid">
         <label data-for="access">VLAN${vlanInput('access_vlan', v.access_vlan, !can('access_vlan'))}</label>
-        <label data-for="trunk">Native VLAN${vlanInput('native_vlan', v.native_vlan, !can('native_vlan'))}</label>
-        <label data-for="trunk">Allowed VLANs<input name="allowed_vlans" autocomplete="off" value="${escapeText(v.allowed_vlans === 'all' ? '' : v.allowed_vlans)}" placeholder="All"${can('allowed_vlans')?'':' disabled'}></label>
+        <label data-for="trunk">Native VLAN${vlanInput('native_vlan', v.native_vlan, !can('native_vlan'), listed && config.native_vlan == null ? 'None' : '')}</label>
+        <label data-for="trunk">Allowed VLANs<input name="allowed_vlans" autocomplete="off" value="${escapeText(v.allowed_vlans === 'all' || (listed && v.allowed_vlans === 'none') ? '' : v.allowed_vlans)}" placeholder="${listed && ctx.d.platform !== 'junos' ? 'Such as 20,30-40' : 'All'}"${can('allowed_vlans')?'':' disabled'}></label>
       </div>`}
       ${hints.map(n => `<p class="pc-hint">${n}</p>`).join('')}
       <p class="pc-hint" id="pc-vlan-hint" hidden></p>
@@ -158,6 +171,7 @@ const portConfig = (() => {
         ${more.includes('duplex') ? `<label>Duplex<select name="duplex">${options([['auto','Automatic'],['full','Full'],['half','Half']], v.duplex)}</select></label>` : ''}
         ${more.includes('bpdu_guard') ? `<label>BPDU guard<select name="bpdu_guard"${can('bpdu_guard')?'':' disabled'}>${options([...(ctx.d.platform === 'fortiswitch' ? [] : [['default','Switch default']]),['on','On'],['off','Off']], v.bpdu_guard)}</select></label>` : ''}
         ${more.includes('storm') ? `<label>Storm control %<input name="storm" inputmode="decimal" autocomplete="off" value="${escapeText(['off','custom'].includes(v.storm) ? '' : v.storm)}" placeholder="${v.storm==='custom' ? 'Custom (set on the switch)' : 'Off'}"></label>` : ''}
+        ${more.includes('mtu') ? `<label>MTU (bytes)<input name="mtu" inputmode="numeric" autocomplete="off" value="${escapeText(v.mtu === 'default' ? '' : v.mtu ?? '')}" placeholder="${mtuDefault ? 'Switch default' : '1280 to 9216'}"></label>` : ''}
         ${more.includes('edge') ? `<label class="pc-check"><input type="checkbox" name="edge"${v.edge?' checked':''}${can('edge')?'':' disabled'}><span>Edge port (PortFast): for end devices only</span></label>` : ''}
         ${view.can_save ? `<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so the change survives a restart</span></label>` : ''}
       </div>${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}</details>` : ''}
@@ -187,7 +201,8 @@ const portConfig = (() => {
       if (mode && can('mode') && mode !== 'dynamic') s.mode = mode;
       if (mode && mode !== 'trunk' && can('access_vlan')) s.access_vlan = vlan('access_vlan', 'VLAN');
       if (mode && mode !== 'access') {
-        if (can('native_vlan')) s.native_vlan = vlan('native_vlan', 'Native VLAN');
+        // A trunk of these may carry no untagged VLAN, and an empty box leaves that as it is.
+        if (can('native_vlan') && !(listed && config.native_vlan == null && !f.native_vlan.value.trim())) s.native_vlan = vlan('native_vlan', 'Native VLAN');
         if (can('allowed_vlans')) {
           const list = f.allowed_vlans.value.replace(/\s+/g, '').toLowerCase() || 'all';
           if (!['all','none'].includes(list) && !/^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(list)) throw Error('Allowed VLANs is a list such as 10,20,30-40. Leave it empty for all.');
@@ -205,6 +220,13 @@ const portConfig = (() => {
         if (text && !(+text > 0 && +text < 100)) throw Error('Storm control is a percentage between 0.01 and 99.99. Leave it empty for off.');
         if (text) s.storm = String(+text);
         else if (config.storm !== 'custom') s.storm = 'off';
+      }
+      if (f.mtu && can('mtu')) {
+        const text = f.mtu.value.trim();
+        if (text && !(/^\d{4}$/.test(text) && +text >= 1280 && +text <= 9216)) throw Error('The MTU is a number from 1280 to 9216.'+(mtuDefault ? ' Leave it empty for the switch default.' : ''));
+        // An empty box is the switch default where the switch can go back to it, and no change elsewhere.
+        if (text) s.mtu = +text;
+        else if (mtuDefault) s.mtu = 'default';
       }
       return s;
     }
@@ -234,7 +256,7 @@ const portConfig = (() => {
     };
     f.oninput = refresh;
     refresh();
-    if ($('pc-other')) $('pc-other').onclick = () => { $('port-config').close(); configureSwitch(ctx.d, ctx.port, portMode(ctx.p) === 'Trunk' ? 'Trunk' : 'Interface') };
+    if ($('pc-other')) $('pc-other').onclick = () => { shut(); configureSwitch(ctx.d, ctx.port, portMode(ctx.p) === 'Trunk' ? 'Trunk' : 'Interface') };
     if (note?.without) $('pc-without').onclick = () => { again = note.without; confirmed = true; f.requestSubmit() };
     f.onsubmit = async e => {
       e.preventDefault();
@@ -300,9 +322,7 @@ const portConfig = (() => {
     clearTimeout(timer);
     const mine = ++run, base = 'devices/'+d.id+'/switch-vlans';
     ctx = null;
-    $('port-config-title').textContent = 'VLANs';
-    $('port-config-context').textContent = d.name+' · '+d.site;
-    if (!$('port-config').open) $('port-config').showModal();
+    dialog('VLANs', d.name+' · '+d.site);
     waiting('Loading…', 'Getting the VLANs of '+d.name+'.');
     try {
       let view = await api(base);
@@ -357,13 +377,11 @@ const portConfig = (() => {
   const PASTE_VRFS = ['junos','os10','sonic'];
   const vrfCapable = d => !!d && !d.parent && !preview()
     && ((platformRegistry[d.platform]?.capabilities || []).includes('vrfs') || PASTE_VRFS.includes(d.platform));
-  async function vrfs(d) {
+  async function vrfs(d, into) {
     clearTimeout(timer);
     const mine = ++run, base = 'devices/'+d.id+'/vrfs';
     ctx = null;
-    $('port-config-title').textContent = 'VRFs';
-    $('port-config-context').textContent = d.name+' · '+d.site;
-    if (!$('port-config').open) $('port-config').showModal();
+    if (into) { host = into; $('port-config-body').innerHTML = '' } else dialog('VRFs', d.name+' · '+d.site);
     waiting('Reading VRFs…', 'Getting the VRFs of '+d.name+'.');
     try {
       let view = await api(base), note;
@@ -403,7 +421,7 @@ const portConfig = (() => {
     </form>`);
     const f = $('pc-form'), fail = text => { $('pc-error').textContent = text; $('pc-error').hidden = false };
     if ($('pc-enable')) $('pc-enable').onclick = async () => {
-      try { await api('settings/device-writes', {enabled:true, name:'ports'}); vrfs(d) } catch (err) { fail(err.message) }
+      try { await api('settings/device-writes', {enabled:true, name:'ports'}); vrfs(d, host) } catch (err) { fail(err.message) }
     };
     f.onsubmit = async e => {
       e.preventDefault();
@@ -472,7 +490,7 @@ const portConfig = (() => {
     const native = +(p.native_vlan ?? p.native) || 1;
     const base = {description:p.description || '', enabled:p.state !== 'disabled', mode, access_vlan:+p.vlan || 1, voice_vlan:'off',
       native_vlan:native, allowed_vlans:p.tagged?.length ? [...new Set([native, ...p.tagged.map(Number)])].sort((a,b)=>a-b).join(',') : 'all',
-      edge:false, bpdu_guard:'default', speed:'auto', duplex:'auto', poe:'auto', storm:'off'};
+      edge:false, bpdu_guard:'default', speed:'auto', duplex:'auto', poe:'auto', storm:'off', mtu:d.platform === 'nxos' ? 1500 : 'default'};
     const config = Object.fromEntries(Object.keys(FIELDS).map(f => [f, features.includes(f) ? base[f] : null]));
     const vlans = [...new Set(d.latest.ports.flatMap(x => [x.vlan, x.native_vlan, ...(x.tagged || [])]).map(Number).filter(n => n > 0 && n < 4095))].sort((a,b)=>a-b);
     const editable = mode === 'routed' ? features.filter(f => !['mode','access_vlan','voice_vlan','native_vlan','allowed_vlans','edge','bpdu_guard'].includes(f)) : features;
@@ -495,11 +513,12 @@ const portConfig = (() => {
       edge:() => after.edge ? (nx ? 'spanning-tree port type edge' : 'spanning-tree portfast')+(trunk && !cbs && d.platform !== 'eos' ? ' trunk' : '') : nx ? 'no spanning-tree port type' : 'no spanning-tree portfast',
       bpdu_guard:() => after.bpdu_guard === 'default' ? 'no spanning-tree bpduguard' : 'spanning-tree bpduguard '+(after.bpdu_guard === 'on' ? 'enable' : 'disable'),
       speed:() => 'speed '+after.speed, duplex:() => 'duplex '+after.duplex,
+      mtu:() => after.mtu === 'default' ? 'no mtu' : 'mtu '+after.mtu,
       poe:() => 'power inline '+(after.poe === 'off' ? 'never' : 'auto'),
       storm:() => after.storm === 'off' ? 'no storm-control broadcast'+(cbs ? '' : ' level') : 'storm-control broadcast level '+(cbs ? after.storm : (+after.storm).toFixed(2)),
       enabled:() => after.enabled ? 'no shutdown' : 'shutdown',
     };
-    const order = ['description','access_vlan','voice_vlan','native_vlan','allowed_vlans','mode','edge','bpdu_guard','speed','duplex','poe','storm','enabled'];
+    const order = ['description','access_vlan','voice_vlan','native_vlan','allowed_vlans','mode','edge','bpdu_guard','speed','duplex','poe','storm','mtu','enabled'];
     const risky = fields.some(f => ['mode','access_vlan','native_vlan','allowed_vlans'].includes(f)) || (fields.includes('enabled') && !after.enabled);
     const uplink = before.mode === 'trunk' && risky;
     const warnings = [];
@@ -577,10 +596,8 @@ const portConfig = (() => {
     run++;
     ctx = null;
     const names = [...new Set(list.map(t => t.d.name))];
-    $('port-config-title').textContent = 'Configure '+list.length+' ports';
-    $('port-config-context').textContent = names.length === 1 ? names[0]+' · '+list.slice(0, 6).map(t => t.port).join(', ')+(list.length > 6 ? ' and '+(list.length-6)+' more' : '')
-      : list.length+' ports on '+names.length+' switches';
-    if (!$('port-config').open) $('port-config').showModal();
+    dialog('Configure '+list.length+' ports', names.length === 1 ? names[0]+' · '+list.slice(0, 6).map(t => t.port).join(', ')+(list.length > 6 ? ' and '+(list.length-6)+' more' : '')
+      : list.length+' ports on '+names.length+' switches');
     manyForm(list);
   }
   // "10,20,30-40" as a set and back. The server checks and shortens the list again.
@@ -734,7 +751,7 @@ const portConfig = (() => {
   }
   async function manyRun(list, wants, reason, without = false) {
     const mine = ++run;
-    const live = () => mine === run && $('port-config').open;
+    const live = () => mine === run && alive();
     const several = new Set(list.map(t => t.d.id)).size > 1;
     draw(`<ul class="pc-progress">${list.map((t, i) => `<li data-row="${i}"><span>${escapeText((several ? t.d.name+' · ' : '')+t.port)}</span><em>Waiting</em></li>`).join('')}</ul>
       <div id="pc-warning" class="pc-note ci-keep warn" role="alert" hidden></div>
@@ -894,14 +911,14 @@ const portConfig = (() => {
     sync().catch(() => {}).finally(() => drawBar());
   }
 
-  function open(d, port) {
+  // into: {el, close} draws the form inside another page, as switchsetup.js does.
+  function open(d, port, into) {
     const p = d.latest.ports?.find(x => x.port === port);
     if (!p) return;
     clearTimeout(timer);
     ctx = {d, port, p};
-    $('port-config-title').textContent = 'Configure '+port;
-    $('port-config-context').textContent = d.name+' · '+(platforms[d.platform] || d.platform)+(d.site ? ' · '+d.site : '');
-    if (!$('port-config').open) $('port-config').showModal();
+    if (into) { host = into; $('port-config-body').innerHTML = '' }
+    else dialog('Configure '+port, d.name+' · '+(platforms[d.platform] || d.platform)+(d.site ? ' · '+d.site : ''));
     read();
   }
   // From a switch's page to its ports, ready to tick.
@@ -912,5 +929,7 @@ const portConfig = (() => {
     drawTable();
   }
   $('port-config').addEventListener('close', () => { run++; clearTimeout(timer) });
-  return {open, several, vlans, vrfs, vrfCapable, capable, pickBox, drawBar};
+  // The page that held a mounted form went away.
+  const release = () => { if (host) { host = null; run++; clearTimeout(timer) } };
+  return {open, several, vlans, vrfs, vrfCapable, capable, physical, release, pickBox, drawBar};
 })();

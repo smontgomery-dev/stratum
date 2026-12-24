@@ -12937,7 +12937,7 @@ UNDO_SECONDS = 180
 UNDO_TIMEOUT = 110
 # How long a change to a link waits before it is checked over a new connection.
 UNDO_SETTLE = 6
-UNDO_PLATFORMS = ("iosxe", "ios", "nxos", "eos", "aoscx")
+UNDO_PLATFORMS = ("iosxe", "ios", "nxos", "eos", "aoscx", "junos")
 # Settings that can cut the path to a switch. A description or a voice VLAN cannot.
 UNDO_FIELDS = (
     "enabled",
@@ -12951,6 +12951,7 @@ UNDO_FIELDS = (
     "duplex",
     "poe",
     "storm",
+    "mtu",
 )
 # Bouncing a port: how long it stays shut (PoE devices lose power), and the longest the
 # whole job may take, inside connector.LIMITS["port"].
@@ -12999,6 +13000,7 @@ PORT_FEATURES = {
         "duplex",
         "poe",
         "storm",
+        "mtu",
     ),
     "ios": (
         *PORT_BASE,
@@ -13010,14 +13012,24 @@ PORT_FEATURES = {
         "poe",
         "storm",
     ),
-    "nxos": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "storm"),
+    "nxos": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "storm", "mtu"),
     "eos": (*PORT_BASE, "edge", "bpdu_guard", "storm"),
     "aoscx": PORT_BASE,
     "cbs": (*PORT_BASE, "edge", "poe", "storm"),
     "fortiswitch": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "poe"),
+    "junos": (*PORT_BASE, "mtu"),
+    "os10": (*PORT_BASE, "mtu"),
+    # SONiC has no command for a description.
+    "sonic": (*PORT_BASE[1:], "mtu"),
+    "aoss": PORT_BASE,
 }
 # One VLAN setting serves as the access VLAN or as the trunk's native VLAN.
-ONE_TAG = ("aoscx", "fortiswitch")
+ONE_TAG = ("aoscx", "fortiswitch", "junos", "os10", "sonic", "aoss")
+# The largest frame of a port, in bytes. "default" is a port without the setting, which
+# IOS XE, Junos and OS10 ("no mtu") can be put back to. NX-OS and SONiC always hold a
+# number.
+PORT_MTU = (1280, 9216)
+MTU_DEFAULT = ("iosxe", "junos", "os10")
 # FortiOS names speed and duplex together (cmdb managed-switch ports "speed").
 FORTI_SPEEDS = (
     "10half",
@@ -13090,6 +13102,8 @@ def port_name(platform, name):
     if platform == "fortiswitch":
         # port1, or a trunk with the name an administrator gave it (15 characters).
         return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,14}", name) else None
+    if platform in _OTHER_PORTS:
+        return name if re.fullmatch(_OTHER_PORTS[platform], name) else None
     return None
 
 
@@ -13150,6 +13164,7 @@ def port_defaults(platform):
         "duplex": "auto",
         "poe": "auto",
         "storm": "off",
+        "mtu": "default",
     }
     return {
         **{k: v if k in features else None for k, v in values.items()},
@@ -13270,6 +13285,9 @@ def port_parse(platform, name, text):
                     if re.fullmatch(r"\d+(?:\.\d+)?", level[0])
                     else "custom"
                 )
+        elif found := re.fullmatch(r"mtu (\d+)", rest):
+            if c["mtu"] is not None and not off:
+                c["mtu"] = int(found[1])
         elif found := re.match(r"channel-group (\d+)", rest):
             c["channel"] = int(found[1])
     if allowed is not None:
@@ -13286,6 +13304,8 @@ def port_settled(platform, config):
         return config
     if platform == "fortiswitch":
         config = forti_settled(config)
+    if platform in PORT_OTHERS:
+        return other_settled(config)
     if config.get("mode") == "trunk":
         return dict(config, access_vlan=1)
     if config.get("mode") == "access":
@@ -13367,6 +13387,10 @@ def port_valid(platform, before, after):
             )
         ),
     }
+    rules["mtu"] = lambda x: (
+        (x == "default" and platform in MTU_DEFAULT)
+        or (type(x) is int and PORT_MTU[0] <= x <= PORT_MTU[1])
+    )
     if platform == "cbs":
         # Whole percentages only.
         rules["storm"] = lambda x: (
@@ -13421,6 +13445,8 @@ def port_lines(platform, name, before, after):
     """
     if platform == "fortiswitch":
         return _forti_lines(name, before, after)
+    if platform in PORT_OTHERS:
+        return other_port_lines(platform, name, before, after)
     changed = port_diff(platform, before, after)
     lines: list[str] = []
     cx = platform == "aoscx"
@@ -13507,6 +13533,10 @@ def port_lines(platform, name, before, after):
                 else f"storm-control broadcast level {after['storm']}"
                 if platform == "cbs"
                 else f"storm-control broadcast level {float(after['storm']):.2f}"
+            )
+        if "mtu" in changed:
+            lines.append(
+                "no mtu" if after["mtu"] == "default" else f"mtu {after['mtu']}"
             )
     if "enabled" in changed:
         lines.append("no shutdown" if after["enabled"] else "shutdown")
@@ -14037,6 +14067,8 @@ def port_from_xe(row):
         c["storm"] = _storm(rising) if rising is not None else "custom"
     number = _child(row, ETH + "channel-group").get("number")
     c["channel"] = int(number) if number is not None else None
+    if str(row.get("mtu", "")).isdecimal():
+        c["mtu"] = int(row["mtu"])
     return c
 
 
@@ -14162,6 +14194,11 @@ def port_to_xe(row, before, after, release):
             del storm["broadcast"]
         if not storm:
             del row["storm-control"]
+    if "mtu" in changed:
+        # Leaf "mtu" of the interface (Cisco-IOS-XE-interfaces, 64 to 18000).
+        row.pop("mtu", None)
+        if after["mtu"] != "default":
+            row["mtu"] = after["mtu"]
     return row
 
 
@@ -14647,7 +14684,7 @@ async def _forti_vlan_job(address, account, job, transport=None):
 
 @contextlib.asynccontextmanager
 async def _port_adapter(
-    platform, address, account, name, release, transport, member=None
+    platform, address, account, name, release, transport, member=None, host_key=None
 ):
     username, password = account
     if platform == "fortiswitch":
@@ -14677,6 +14714,12 @@ async def _port_adapter(
     if platform == "cbs":
         async with business_shell(address, username, password) as shell:
             yield _PortBusiness(platform, name, shell)
+        return
+    if platform in PORT_OTHERS:
+        async with _switch_adapter(
+            platform, address, account, {"host_key": host_key}, transport
+        ) as whole:
+            yield _PortOther(platform, name, whole.shell)
         return
     driver = ArubaCX(transport) if platform == "aoscx" else HttpsMonitor(transport)
     async with driver.client(address, username, password) as client:
@@ -15685,8 +15728,8 @@ SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
     "nxos": (*_LAYER3, "lags", "stp", "acls"),
     "eos": (*_LAYER3, "lags", "stp", "acls", "routing"),
     "aoscx": (*_LAYER3, "lags"),
-    "junos": _LAYER3,
-    "os10": _LAYER3,
+    "junos": (*_LAYER3, "lags"),
+    "os10": (*_LAYER3, "lags", "stp", "acls"),
     "cbs": (*_LAYER3, "routing"),
     "aoss": (*_LAYER3, "routing"),
     "sonic": _LAYER3,
@@ -15698,10 +15741,25 @@ STP_MODES = {
     "ios": ("rapid-pvst", "mst", "pvst"),
     "nxos": ("rapid-pvst", "mst"),
     "eos": ("mstp", "rapid-pvst"),
+    # OS10 runs Rapid PVST+ unless told otherwise.
+    "os10": ("rapid-pvst", "mst", "rstp"),
 }
-STP_WHOLE = ("mst", "mstp")  # One priority for the switch, not one for each VLAN.
+STP_WHOLE = (
+    "mst",
+    "mstp",
+    "rstp",
+)  # One priority for the switch, not one for each VLAN.
 STP_DEFAULT = 32768
-LAG_MAX = {"ios": 128, "nxos": 4096, "eos": 2000, "aoscx": 256}
+LAG_MAX = {
+    "ios": 128,
+    "nxos": 4096,
+    "eos": 2000,
+    "aoscx": 256,
+    "os10": 128,
+    # ae0 to ae127.
+    "junos": 127,
+}
+LAG_FIRST = {"junos": 0}
 LAG_MEMBERS = 8
 RELAYS = 8
 ACL_RULES = 60  # Each is a line of the undo that the switch holds.
@@ -16709,7 +16767,7 @@ def _item_ok(platform, topic, x):
             and all(map(_host_ok, x["relays"]))
             and all(
                 x[k] == ""
-                or platform in STP_MODES
+                or "acls" in SWITCH_TOPICS.get(platform, ())
                 and bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", x[k]))
                 for k in ("acl_in", "acl_out")
             )
@@ -16736,7 +16794,7 @@ def _item_ok(platform, topic, x):
         return (
             set(x) == {"id", "description", "lacp", "members", *LAG_VLANS}
             and type(x["id"]) is int
-            and 1 <= x["id"] <= LAG_MAX[platform]
+            and LAG_FIRST.get(platform, 1) <= x["id"] <= LAG_MAX[platform]
             and _text_ok(x["description"])
             and x["lacp"]
             in (
@@ -16847,11 +16905,22 @@ def switch_valid(platform, topic, before, after):
 # itself; on the others the review says so before anything is sent.
 #
 # Vendor references (checked 2026-12-24):
+# - Junos LAGs: "Configuring Aggregated Ethernet Links (CLI Procedure)" (chassis
+#   aggregated-devices ethernet device-count, interfaces <port> ether-options 802.3ad
+#   aeN) and "Configuring Aggregated Ethernet LACP" (aggregated-ether-options lacp
+#   active|passive; without it the LAG is static).
 # - Junos: CLI user guide, "Commit the Configuration" (commit confirmed <minutes>, then
 #   commit) and "Overview of the Configure Command" (configure private); routing options
 #   static route next-hop and preference (default 5); vlans l3-interface irb.<unit> (ELS).
-# - OS10: templates of the dellemc.os10 Ansible roles os10_vlan, os10_interface and
-#   os10_vrf. A VLAN is "interface vlan<id>", named by its description.
+# - OS10: templates of the dellemc.os10 Ansible roles os10_vlan, os10_interface,
+#   os10_vrf and os10_lag (interface port-channel<id>, channel-group <id> mode
+#   on|active|passive, no channel-group, no interface port-channel <id>; "no mtu").
+#   A VLAN is "interface vlan<id>", named by its description. Spanning tree from the
+#   role os10_xstp (spanning-tree mode, rstp priority, mst <n> priority, vlan <list>
+#   priority and their "no" forms) and Dell KB 000317735 (modes rapid-pvst, rstp and
+#   mst; Rapid PVST+ by default). Access lists from the role os10_acl (ip access-list
+#   <name>, seq <n> permit|deny ..., no seq <n>, no ip access-list <name>, and on an
+#   interface ip access-group <name> in|out).
 # - Cisco Business: 350 series CLI guide, VLAN, IP Addressing and IP Routing
 #   Protocol-Independent Commands (ip route <prefix> /<length> <hop> metric <1-255>,
 #   default 4). DHCP relay servers are one list for the whole switch there.
@@ -16863,7 +16932,12 @@ def switch_valid(platform, topic, before, after):
 SWITCH_GAPS: dict[str, dict[str, tuple[str, ...]]] = {
     # The fields a platform does not take, by topic.
     "junos": {"interfaces": ("relays",), "routes": ("name",)},
-    "os10": {"interfaces": ("description",), "routes": ("name",)},
+    "os10": {
+        "interfaces": ("description",),
+        "routes": ("name",),
+        # No Dell page read here shows the words for these two in a rule.
+        "acls": ("established", "log"),
+    },
     "cbs": {
         "interfaces": ("description", "relays", "vrf", "enabled"),
         "routes": ("name", "vrf"),
@@ -16892,8 +16966,8 @@ SWITCH_SAVES = {"os10": "write memory", "sonic": "sudo config save -y"}
 SWITCH_UNDOES = ("iosxe", "ios", "nxos", "eos", "aoscx", "junos")
 JUNOS_CONFIRM = 3  # Minutes, as UNDO_SECONDS.
 _OTHER_NAMES = {
-    "junos": {"vlan": "irb.{}", "loopback": "lo0.{}"},
-    "os10": {"vlan": "vlan{}", "loopback": "loopback{}"},
+    "junos": {"vlan": "irb.{}", "loopback": "lo0.{}", "lag": "ae{}"},
+    "os10": {"vlan": "vlan{}", "loopback": "loopback{}", "lag": "port-channel{}"},
     "cbs": {"vlan": "vlan {}"},
     "aoss": {"vlan": "vlan {}"},
     "sonic": {"vlan": "Vlan{}", "loopback": "Loopback{}"},
@@ -17050,7 +17124,7 @@ def _state_junos(text):
                     route["locked"] or len(route["hops"]) != 1,
                 )
             )
-    return _plain_state(
+    state = _plain_state(
         [{"id": v["id"], "name": name} for name, v in vlans.items() if "id" in v],
         [
             r
@@ -17060,6 +17134,86 @@ def _state_junos(text):
         found,
         vrfs,
     )
+    state["lags"], state["ports"], state["lag_count"] = _junos_lags(text)
+    return state
+
+
+def _junos_lags(text):
+    """The aggregated interfaces of Junos, its ports, and how many aeN it has room for."""
+    names: list[str] = []
+    lacp: dict[int, str] = {}
+    count = 0
+    for line in text.replace("\r", "").splitlines():
+        w = line.split()
+        if w[:2] == ["set", "interfaces"] and len(w) > 3:
+            if port_name("junos", w[2]) == w[2] and w[2] not in names:
+                names.append(w[2])
+            if (
+                w[3:5] == ["aggregated-ether-options", "lacp"]
+                and len(w) == 6
+                and re.fullmatch(r"ae\d+", w[2])
+                and w[5] in ("active", "passive")
+            ):
+                lacp[int(w[2][2:])] = w[5]
+        elif w[:5] == [
+            "set",
+            "chassis",
+            "aggregated-devices",
+            "ethernet",
+            "device-count",
+        ]:
+            count = int(w[5]) if len(w) == 6 and w[5].isdecimal() else 0
+    ports, lags = [], []
+    read = {name: _port_junos(name, text) for name in names}
+    channel = lambda c: (
+        int(c[2:]) if isinstance(c, str) and re.fullmatch(r"ae\d+", c) else None
+    )
+    for name, port in read.items():
+        if not name.startswith("ae"):
+            ports.append(
+                {
+                    "name": name,
+                    "mode": port["mode"],
+                    "channel": channel(port["channel"]),
+                    "enabled": port["enabled"],
+                }
+            )
+    for name, port in read.items():
+        if not name.startswith("ae"):
+            continue
+        number = int(name[2:])
+        members = [p["name"] for p in ports if p["channel"] == number]
+        lags.append(
+            {
+                "id": number,
+                "description": port["description"][:240],
+                "lacp": lacp.get(number, "on") if members else "",
+                "members": sorted(members, key=_natural),
+                **{k: port[k] for k in LAG_VLANS},
+            }
+        )
+    return (
+        sorted(lags, key=lambda r: r["id"]),
+        sorted(ports, key=lambda r: _natural(r["name"])),
+        count,
+    )
+
+
+def switch_room(platform, state, topic, before, after):
+    """Lines that go first because of what else the switch holds. Junos has only as many
+    aeN as its device-count says, and lowering that number takes others away."""
+    if (
+        platform == "junos"
+        and topic == "lags"
+        and after
+        and not before
+        and after["id"] >= (state.get("lag_count") or 0)
+    ):
+        return [
+            "set chassis aggregated-devices ethernet device-count "
+            + str(after["id"] + 1)
+        ]
+    return []
 
 
 def _state_cli(platform, text):
@@ -17072,7 +17226,7 @@ def _state_cli(platform, text):
         raise PortProblem("unreadable")
     vlans: dict[int, str] = {}
     rows: list[dict] = []
-    routes, vrfs = [], []
+    routes, vrfs, acls = [], [], []
     routing = {"cbs": True, "aoss": False}.get(platform)
     gateway = False
     if platform == "cbs":
@@ -17089,6 +17243,18 @@ def _state_cli(platform, text):
         elif found := re.fullmatch(r"interface (\S.*)", head):
             name = found[1]
         else:
+            if platform == "os10" and (
+                found := re.fullmatch(r"ip access-list (\S+)", head)
+            ):
+                rules = [x.removeprefix("seq ") for x in lines]
+                plain = bool(ACL_NAME.fullmatch(found[1])) and all(
+                    x.startswith("seq ") for x in lines
+                )
+                acls.append(_switch_acl(found[1], rules, plain))
+                if acls[-1]["rules"] is not None and not _other_ok(
+                    "os10", "acls", acls[-1]
+                ):
+                    acls[-1]["rules"] = None
             if found := re.fullmatch(r"ip vrf (\S+)", head):
                 vrfs.append(found[1])
             elif head in ("ip routing", "no ip routing"):
@@ -17109,6 +17275,10 @@ def _state_cli(platform, text):
                 row["relays"].append(found[1])
             elif found := re.fullmatch(r"ip vrf forwarding (\S+)", line):
                 row["vrf"] = found[1]
+            elif platform == "os10" and (
+                found := re.fullmatch(r"ip access-group (\S+) (in|out)", line)
+            ):
+                row["acl_" + found[2]] = found[1]
             elif found := re.fullmatch(r"(name|description) (.*)", line):
                 if row["kind"] == "vlan":
                     vlans[int(name.removeprefix("vlan"))] = found[2].strip('"')[:128]
@@ -17117,12 +17287,18 @@ def _state_cli(platform, text):
             elif re.match(r"(?:ip|ipv6|vrrp|vrrp-group) ", line):
                 row["other"].append(" ".join(line.split()[:2])[:40])
         row["other"] = sorted(set(row["other"]))[:20]
-        if row["address"] or row["vrf"] or row["relays"] or row["kind"] == "loopback":
+        if (
+            row["address"]
+            or row["vrf"]
+            or row["relays"]
+            or row["kind"] == "loopback"
+            or (row["kind"] == "vlan" and (row["acl_in"] or row["acl_out"]))
+        ):
             rows.append(row)
     if platform in ("cbs", "aoss"):
         for row in rows:
             row["enabled"] = True
-    return _plain_state(
+    state = _plain_state(
         [{"id": n, "name": name} for n, name in vlans.items()],
         rows,
         routes,
@@ -17130,6 +17306,131 @@ def _state_cli(platform, text):
         routing,
         gateway,
     )
+    if platform == "os10":
+        state["lags"], state["ports"] = _os10_lags(text)
+        state["stp"] = _os10_stp(parts)
+        state["acls"] = sorted(acls, key=lambda a: a["name"])
+    return state
+
+
+def _os10_stp(parts):
+    """Mode and bridge priorities. The one priority of the switch is that of the mode it
+    runs: "rstp priority" or "mst 0 priority"."""
+    mode, whole, each = "rapid-pvst", {}, {}
+    for head, _ in parts:
+        if found := re.fullmatch(r"spanning-tree mode (\S+)", head):
+            mode = found[1]
+        elif head == "spanning-tree disable":
+            mode = "disabled"  # Not one of STP_MODES: shown and left alone.
+        elif found := re.fullmatch(r"spanning-tree (rstp|mst 0) priority (\d+)", head):
+            whole[found[1].split()[0]] = int(found[2])
+        elif found := re.fullmatch(r"spanning-tree vlan (\S+) priority (\d+)", head):
+            with contextlib.suppress(ValueError):
+                each.update(dict.fromkeys(vlan_members(found[1]), int(found[2])))
+    return {
+        "mode": mode,
+        "priority": whole.get(mode, STP_DEFAULT),
+        "vlans": stp_rows(each),
+    }
+
+
+def _os10_stp_lines(before, after):
+    out = []
+    turned = before["mode"] != after["mode"]
+    if turned:
+        out.append(f"spanning-tree mode {after['mode']}")
+    if after["mode"] in ("rstp", "mst") and (
+        turned or before["priority"] != after["priority"]
+    ):
+        # Each mode keeps its own: said again when the mode changes.
+        word = "rstp" if after["mode"] == "rstp" else "mst 0"
+        value = after["priority"]
+        out.append(
+            f"spanning-tree {word} priority {value}"
+            if value != STP_DEFAULT
+            else f"no spanning-tree {word} priority"
+        )
+    same = {"mode": after["mode"], "priority": after["priority"]}
+    return out + _stp_lines("os10", {**before, **same}, after)
+
+
+def _os10_lags(text):
+    """The port-channels of OS10, and its ports with the one each belongs to."""
+    ports, channels, modes = [], {}, {}
+    for head, lines in _sections(text):
+        found = re.fullmatch(r"interface (ethernet\S+|port-channel ?\d+)", head)
+        if not found:
+            continue
+        name = found[1].replace(" ", "")
+        try:
+            port = _port_os10(name, text)
+        except (ValueError, PortProblem):
+            continue
+        if name.startswith("port-channel"):
+            channels[int(name.removeprefix("port-channel"))] = port
+            continue
+        ports.append(
+            {k: port[k] for k in ("mode", "channel", "enabled")} | {"name": name}
+        )
+        for line in lines:
+            if joined := re.fullmatch(r"channel-group (\d+)(?: mode (\S+))?", line):
+                modes.setdefault(int(joined[1]), set()).add(joined[2] or "on")
+    lags = []
+    for number, port in channels.items():
+        members = [p["name"] for p in ports if p["channel"] == number]
+        found = modes.get(number, set())
+        lags.append(
+            {
+                "id": number,
+                "description": port["description"],
+                "lacp": ""
+                if not members
+                else found.pop()
+                if len(found) == 1
+                else "mixed",
+                "members": sorted(members, key=_natural),
+                **{k: port[k] for k in LAG_VLANS},
+            }
+        )
+    return sorted(lags, key=lambda r: r["id"]), sorted(
+        ports, key=lambda r: _natural(r["name"])
+    )
+
+
+def _os10_lag_lines(before, after):
+    number = (before or after)["id"]
+    old, new = before.get("members", []), after.get("members", [])
+    out = []
+    for port in old:
+        if port not in new:
+            # Shut first: two live cables without a LAG are a loop.
+            out += [f"interface {port}", " shutdown", " no channel-group", "exit"]
+    if not after:
+        return [*out, f"no interface port-channel {number}"]
+    body = []
+    if before.get("description", "") != after["description"]:
+        text = after["description"]
+        body.append(f"description {text}" if text else "no description")
+    if not before:
+        # A new port-channel is an access port in VLAN 1.
+        blank = other_settled(
+            {**port_defaults("os10"), "mode": "access", "access_vlan": 1}
+        )
+        wanted = other_settled({**blank, **{k: after[k] for k in LAG_VLANS}})
+        lines = other_port_lines("os10", f"port-channel{number}", blank, wanted)
+        body += [x.strip() for x in lines[1:]]
+        body.append("no shutdown")
+    if body:
+        out += [f"interface port-channel{number}", *(" " + x for x in body), "exit"]
+    for port in new:
+        if port not in old:
+            out += [
+                f"interface {port}",
+                f" channel-group {number} mode {after['lacp']}",
+                " no shutdown",
+                "exit",
+            ]
+    return out
 
 
 def _cli_route(platform, words):
@@ -17209,7 +17510,51 @@ def _state_sonic(text):
     )
 
 
+def _junos_lag_lines(before, after):
+    number = (before or after)["id"]
+    ae = f"interfaces ae{number}"
+    family = f"{ae} unit 0 family ethernet-switching"
+    old, new = before.get("members", []), after.get("members", [])
+    out = []
+    for port in old:
+        if port not in new:
+            # Off as it leaves: two live cables without a LAG are a loop.
+            out += [
+                f"delete interfaces {port} ether-options 802.3ad",
+                f"set interfaces {port} disable",
+            ]
+    if not after:
+        return [*out, f"delete {ae}"]
+    if before.get("description", "") != after["description"]:
+        text = after["description"]
+        out.append(
+            f'set {ae} description "{text}"' if text else f"delete {ae} description"
+        )
+    if not before:
+        if after["lacp"] in ("active", "passive"):
+            out.append(f"set {ae} aggregated-ether-options lacp {after['lacp']}")
+        out.append(f"set {family} interface-mode {after['mode']}")
+        untagged, tagged = _port_tags(after)
+        if after["mode"] == "trunk" and untagged is not None:
+            out.append(f"set {ae} native-vlan-id {untagged}")
+        if tagged == "all":
+            out.append(f"set {family} vlan members all")
+        else:
+            listed = sorted(tagged | ({untagged} - {None}))
+            out += [f"set {family} vlan members {v}" for v in listed]
+    for port in new:
+        if port not in old:
+            out += [
+                # A member has no unit of its own.
+                f"delete interfaces {port} unit 0",
+                f"set interfaces {port} ether-options 802.3ad ae{number}",
+            ]
+    return out
+
+
 def _junos_lines(topic, before, after):
+    if topic == "lags":
+        return _junos_lag_lines(before, after)
     if topic == "vlans":
         if not after:
             return [f"delete vlans {before['name']}"]
@@ -17300,6 +17645,19 @@ def _sonic_lines(topic, before, after):
 def _cli_lines(platform, topic, before, after):
     """OS10, Cisco Business and ArubaOS-Switch."""
     item = after or before
+    if topic == "lags":
+        return _os10_lag_lines(before, after)
+    if topic == "stp":
+        return _os10_stp_lines(before, after)
+    if topic == "acls":
+        # As the others write a list, with "seq" before each number.
+        lines = _acl_lines("os10", before, after)
+        seq = lambda x: " " + re.sub(r"^(no )?(?=\d)", r"\1seq ", x.strip())
+        return (
+            [lines[0], *map(seq, lines[1:]), *(["exit"] if after else [])]
+            if lines
+            else []
+        )
     if topic == "routing":
         return ["ip routing" if after["enabled"] else "no ip routing"]
     if topic == "routes":
@@ -17356,6 +17714,13 @@ def _cli_lines(platform, topic, before, after):
     if new["address"] and (moved or was["address"] != new["address"]):
         out.append(address(new["address"]))
     out += [f"ip helper-address {x}" for x in new["relays"] if x not in was["relays"]]
+    if platform == "os10":
+        for way in ("in", "out"):
+            old, name = was["acl_" + way], new["acl_" + way]
+            if old and old != name:
+                out.append(f"no ip access-group {old} {way}")
+            if name and old != name:
+                out.append(f"ip access-group {name} {way}")
     if (
         platform == "os10"
         and after
@@ -17401,6 +17766,16 @@ def _other_ok(platform, topic, x):
     if topic == "vlans" and platform == "junos":
         # Names its VLANs, and only by a word that is no number.
         return bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,31}", x["name"]))
+    if topic == "acls":
+        return not any(
+            r[f] for r in x["rules"] for f in SWITCH_GAPS[platform].get("acls", ())
+        )
+    if topic == "lags":
+        # _other_kind calls every other name a port: a member is named as one here.
+        return all(
+            port_name(platform, p) == p and not p.startswith(("port-channel", "ae"))
+            for p in x["members"]
+        )
     if topic == "interfaces":
         if x["kind"] not in SWITCH_KINDS[platform] or x["secondary"]:
             return False
@@ -17510,7 +17885,7 @@ class _JunosShell(_Shell):
 
 class _Os10Shell(_Shell):
     def __init__(self, proc):
-        self.shell = _SwitchShell("os10", proc)
+        self.shell = _Os10Line("os10", proc)
 
     async def show(self, line):
         return await self.shell.show(line)
@@ -17665,6 +18040,12 @@ class _SwitchShell(_PortIos):
         return await self._until(self.host, 45)
 
 
+class _Os10Line(_SwitchShell):
+    # In a port it prompts "OS10(conf-if-eth1/1/5)#", and "1/1/5:1" on a breakout.
+    PROMPT = re.compile(r"(?:^|\n)[\w.:/-]+(?:\([\w/:.-]+\))?[#>] ?$")
+    ANSWER = re.compile(rf"{PROMPT.pattern}|(?i:{_SwitchShell.SURE.pattern})")
+
+
 class _SwitchAdapter(_Undo):
     """One item of a switch, as port_job's guarded change reads and writes it."""
 
@@ -17709,7 +18090,8 @@ class _SwitchAdapter(_Undo):
                     not port or port["channel"] is not None or port["mode"] == "routed"
                 ):
                     raise PortProblem("changed")
-        lines = switch_lines(self.platform, self.topic, before, after)
+        lines = switch_room(self.platform, self.state, self.topic, before, after)
+        lines += switch_lines(self.platform, self.topic, before, after)
         if self.platform in ("eos", "junos"):
             await self.shell.hold(lines)
         else:
@@ -17897,6 +18279,424 @@ def switch_valid_item(topic):
     return lambda platform, before, after: switch_valid(platform, topic, before, after)
 
 
+# ---------------------------------------------------------------- ports of Junos, OS10, SONiC and ArubaOS-Switch
+# These keep, for a port, one untagged VLAN and the VLANs it carries tagged. Stratum
+# shows the untagged one as the access VLAN, or as the native VLAN of a trunk, and
+# the tagged ones as the allowed VLANs. Commands, as the vendors document them:
+# - Junos (Ethernet Switching User Guide): "set interfaces <name> unit 0 family
+#   ethernet-switching interface-mode access|trunk", "... vlan members <id>|all",
+#   "set interfaces <name> native-vlan-id <id>". All in one commit with a timer.
+# - OS10 (User Guide, "Trunk mode"): "switchport mode access|trunk", "switchport access
+#   vlan <id>" for the untagged VLAN in both modes, "[no] switchport trunk allowed vlan".
+# - SONiC (Command Reference): "config interface startup|shutdown", "config switchport
+#   mode access|trunk", "config vlan member add|del [-u] <id> <port>".
+# - ArubaOS-Switch (Advanced Traffic Management Guide): "vlan <id>" with "untagged
+#   <port>", "tagged <port>" and their "no" forms; "interface <port>" with "name",
+#   "enable" and "disable". A port is a trunk here when it carries a tagged VLAN.
+PORT_OTHERS = ("junos", "os10", "sonic", "aoss")
+_OTHER_PORTS = {
+    "junos": r"(?:ge|xe|et|mge|fe)-\d+/\d+/\d+(?::\d+)?|ae\d+",
+    "os10": r"ethernet\d+/\d+/\d+(?::\d+)?|port-channel\d+",
+    "sonic": r"Ethernet\d+",
+    "aoss": r"(?:\d+/)?[A-Za-z]?\d+",
+}
+# The most tagged VLANs written one by one (Junos, SONiC, ArubaOS-Switch).
+PORT_TAGS = 128
+
+
+def _port_tags(config):
+    """(untagged VLAN or None, tagged VLANs, or "all") of normalized settings."""
+    if config.get("mode") != "trunk":
+        return config.get("access_vlan"), set()
+    listed = config.get("allowed_vlans")
+    if listed == "all":
+        return config.get("native_vlan"), "all"
+    return config.get("native_vlan"), vlan_members(listed or "none") - {
+        config.get("native_vlan")
+    }
+
+
+def other_settled(config):
+    """The fields of the mode a port is not in follow the one untagged VLAN."""
+    config = dict(config)
+    if config.get("mode") == "trunk":
+        untagged, tagged = _port_tags(config)
+        config["access_vlan"] = untagged or 1
+        config["allowed_vlans"] = tagged if tagged == "all" else vlan_text(tagged)
+    elif config.get("mode") == "access":
+        config["native_vlan"] = config.get("access_vlan")
+        config["allowed_vlans"] = "none"
+    return config
+
+
+def _other_filled(platform, values, mode, untagged, tagged):
+    """Normalized settings from what a platform keeps."""
+    c = {**port_defaults(platform), **values, "mode": mode}
+    if mode == "trunk":
+        c["native_vlan"] = untagged
+        c["allowed_vlans"] = tagged if tagged == "all" else vlan_text(tagged)
+    elif mode == "access":
+        c["access_vlan"] = untagged
+    else:
+        c["access_vlan"] = c["native_vlan"] = None
+        c["allowed_vlans"] = "none"
+    return other_settled(c)
+
+
+def _port_junos(name, text):
+    """One port from "show configuration | display set"."""
+    names: dict[str, int] = {}
+    mine: list[list[str]] = []
+    other = seen = False
+    for raw in text.replace("\r", "").splitlines():
+        line = raw.strip()
+        if not line.startswith(("set ", "deactivate ")):
+            continue
+        verb, *w = (
+            found[1] if found[1] is not None else found[2]
+            for found in re.finditer(r'"((?:[^"\\]|\\.)*)"|([^\s"]+)', line)
+        )
+        seen = True
+        if w[:1] == ["vlans"] and len(w) == 4 and w[2] == "vlan-id":
+            if w[3].isdecimal():
+                names[w[1]] = int(w[3])
+        elif w[:1] == ["groups"] and "interfaces" in w[2:3]:
+            other = True  # Settings a group gives to ports do not show per port.
+        elif w[:2] == ["interfaces", "interface-range"]:
+            if name in w[3:] and w[3:4] in (["member"], ["member-range"]):
+                other = True
+            elif w[3:4] == ["member-range"] and len(w) == 7:
+                key = lambda x: [int(n) for n in re.findall(r"\d+", x)]
+                same = lambda x: x.split("-")[0] == name.split("-")[0]
+                if same(w[4]) and same(w[6]) and (key(w[4]) <= key(name) <= key(w[6])):
+                    other = True
+        elif w[:2] == ["interfaces", name]:
+            if verb != "set":
+                other = True
+            mine.append(w[2:])
+    if not seen:
+        raise PortProblem("unreadable")
+    values: dict = {"description": "", "enabled": True}
+    switching = routed = False
+    mode, native, members = "access", None, []
+    family = ["unit", "0", "family", "ethernet-switching"]
+    for w in mine:
+        if w[:1] == ["description"] and len(w) == 2:
+            values["description"] = w[1]
+        elif w == ["disable"]:
+            values["enabled"] = False
+        elif w[:1] == ["mtu"] and len(w) == 2 and w[1].isdecimal():
+            values["mtu"] = int(w[1])
+        elif w[:1] == ["native-vlan-id"] and len(w) == 2 and w[1].isdecimal():
+            native = int(w[1])
+        elif w[:1] in (["ether-options"], ["gigether-options"]) and (
+            w[1:2] == ["802.3ad"] and len(w) == 3
+        ):
+            values["channel"] = w[2][:15]
+        elif w[:4] == family:
+            switching = True
+            rest = w[4:]
+            if rest[:1] == ["interface-mode"] and len(rest) == 2:
+                mode = rest[1] if rest[1] in ("access", "trunk") else "other"
+            elif rest[:2] == ["vlan", "members"] and len(rest) == 3:
+                members.append(rest[2])
+            elif rest[:1] in (["port-mode"], ["vlan"]):
+                other = True
+        elif w[:3] == ["unit", "0", "family"]:
+            routed = True
+        elif w[:1] in (
+            ["unit"],
+            ["vlan-tagging"],
+            ["flexible-vlan-tagging"],
+            ["encapsulation"],
+            ["native-vlan-id"],
+        ):
+            other = True
+    tagged: set | str = set()
+    for word in members:
+        if word == "all":
+            tagged = "all"
+        elif tagged == "all":
+            continue
+        elif re.fullmatch(r"\d+(?:-\d+)?", word):
+            try:
+                tagged |= vlan_members(word)
+            except ValueError:
+                other = True
+        elif word in names:
+            tagged.add(names[word])
+        else:
+            other = True
+    if routed and not switching:
+        return _other_filled("junos", values, "routed", None, set())
+    if other or not switching or mode == "other":
+        return _other_filled("junos", values, "other", None, set())
+    if mode == "access":
+        if tagged == "all" or len(tagged) > 1 or native is not None:
+            return _other_filled("junos", values, "other", None, set())
+        return _other_filled(
+            "junos", values, "access", min(tagged, default=None), set()
+        )
+    if tagged != "all":
+        tagged -= {native}
+    return _other_filled("junos", values, "trunk", native, tagged)
+
+
+def _port_os10(name, text):
+    c = port_parse("os10", name, text)
+    mode = c["mode"] if c["mode"] in ("access", "trunk", "routed") else "other"
+    tagged = set() if c["allowed_vlans"] == "all" else vlan_members(c["allowed_vlans"])
+    values = {k: c[k] for k in ("description", "enabled", "channel", "mtu")}
+    return _other_filled("os10", values, mode, c["access_vlan"], tagged)
+
+
+def _port_sonic(name, text):
+    """One port from the JSON of "show runningconfiguration all"."""
+    data = json.loads(text)
+    if not isinstance(data, dict) or "DEVICE_METADATA" not in data:
+        raise PortProblem("unreadable")
+    table = lambda key: data[key] if isinstance(data.get(key), dict) else {}
+    row = table("PORT").get(name)
+    if not isinstance(row, dict):
+        raise PortProblem("unreadable")
+    values: dict = {"enabled": row.get("admin_status") == "up"}
+    if str(row.get("mtu", "")).isdecimal():
+        values["mtu"] = int(row["mtu"])
+    untagged, tagged = None, set()
+    for key, member in table("VLAN_MEMBER").items():
+        found = re.fullmatch(r"Vlan(\d+)\|(.+)", key)
+        if not found or found[2] != name or not isinstance(member, dict):
+            continue
+        if member.get("tagging_mode") == "untagged":
+            untagged = int(found[1])
+        else:
+            tagged.add(int(found[1]))
+    for key in table("PORTCHANNEL_MEMBER"):
+        lag, _, port = key.partition("|")
+        if port == name:
+            values["channel"] = lag[:15]
+    mode = row.get("mode")
+    if any(key.split("|")[0] == name for key in table("INTERFACE")):
+        mode = "routed"
+    if mode == "access" and tagged or mode not in ("access", "trunk", "routed"):
+        # Before "config switchport mode" (202311) a port has no mode to set.
+        mode = "other"
+    return _other_filled("sonic", values, mode, untagged, tagged)
+
+
+def _aoss_lists(name, words):
+    """Whether a port is in "1-24,A1,1/A2-1/A4,Trk1"."""
+    split = lambda x: re.fullmatch(r"(.*?)(\d+)", x)
+    mine = split(name)
+    for item in words.split(","):
+        first, _, last = item.strip().partition("-")
+        a, b = split(first), split(last or first)
+        if not a or not b or not mine:
+            if first == name:
+                return True
+            continue
+        if a[1].lower() == b[1].lower() == mine[1].lower() and int(a[2]) <= int(
+            mine[2]
+        ) <= int(b[2]):
+            return True
+    return False
+
+
+def _port_aoss(name, text):
+    parts = _sections(text)
+    if not any(re.match(r"(?:hostname|vlan|interface)\b", head) for head, _ in parts):
+        raise PortProblem("unreadable")
+    values: dict = {"description": "", "enabled": True}
+    untagged, tagged = None, set()
+    for head, lines in parts:
+        if found := re.fullmatch(r"vlan (\d+)", head):
+            for line in lines:
+                kind, _, words = line.partition(" ")
+                if kind in ("untagged", "tagged") and _aoss_lists(name, words):
+                    if kind == "untagged":
+                        untagged = int(found[1])
+                    else:
+                        tagged.add(int(found[1]))
+        elif head == f"interface {name}":
+            for line in lines:
+                if found := re.fullmatch(r'name "?(.*?)"?', line):
+                    values["description"] = found[1]
+                elif line == "disable":
+                    values["enabled"] = False
+        elif (
+            found := re.fullmatch(r"trunk (\S+) (\S+)(?: .*)?", head)
+        ) and _aoss_lists(name, found[1]):
+            values["channel"] = found[2][:15]
+    return _other_filled(
+        "aoss", values, "trunk" if tagged else "access", untagged, tagged
+    )
+
+
+def other_port(platform, name, text):
+    return {
+        "junos": _port_junos,
+        "os10": _port_os10,
+        "sonic": _port_sonic,
+        "aoss": _port_aoss,
+    }[platform](name, text)
+
+
+def other_port_valid(platform, before, after):
+    """Beyond port_valid: what these platforms can hold."""
+    if not port_valid(platform, before, after):
+        return False
+    plain = ("access", "trunk")
+    if before.get("mode") not in plain or after.get("mode") not in plain:
+        # A port Stratum cannot read in full keeps its VLANs.
+        return not set(port_diff(platform, before, after)) - {
+            "description",
+            "enabled",
+            "mtu",
+        }
+    untagged, tagged = _port_tags(after)
+    if tagged == "all":
+        return platform == "junos"
+    if after["mode"] == "trunk" and not tagged:
+        return False
+    if len(tagged) > PORT_TAGS and platform != "os10":
+        return False
+    # Only SONiC and Junos keep a port without an untagged VLAN.
+    return untagged is not None or platform in ("sonic", "junos")
+
+
+def other_port_lines(platform, name, before, after):
+    """The lines that turn `before` into `after`."""
+    changed = port_diff(platform, before, after)
+    was, new = _port_tags(before), _port_tags(after)
+    moved = was != new or before.get("mode") != after.get("mode")
+    if before.get("mode") not in ("access", "trunk") or after.get("mode") not in (
+        "access",
+        "trunk",
+    ):
+        moved = False
+    text = after.get("description")
+    out: list[str] = []
+    if platform == "junos":
+        base = f"interfaces {name}"
+        family = f"{base} unit 0 family ethernet-switching"
+        if "description" in changed:
+            out.append(
+                f'set {base} description "{text}"'
+                if text
+                else f"delete {base} description"
+            )
+        if moved:
+            # The whole list again, by number: what was there may be written by name.
+            out.append(f"delete {family} vlan members")
+            out.append(f"set {family} interface-mode {after['mode']}")
+            if (
+                before["mode"] == "trunk"
+                and was[0] is not None
+                and (new[0] != was[0] or after["mode"] != "trunk")
+            ):
+                out.append(f"delete {base} native-vlan-id")
+            if after["mode"] == "trunk" and new[0] is not None:
+                out.append(f"set {base} native-vlan-id {new[0]}")
+            if new[1] == "all":
+                out.append(f"set {family} vlan members all")
+            else:
+                listed = sorted(new[1] | ({new[0]} - {None}))
+                out += [f"set {family} vlan members {v}" for v in listed]
+        if "mtu" in changed:
+            out.append(
+                f"delete {base} mtu"
+                if after["mtu"] == "default"
+                else f"set {base} mtu {after['mtu']}"
+            )
+        if "enabled" in changed:
+            out.append(f"{'delete' if after['enabled'] else 'set'} {base} disable")
+        return out
+    gone = set() if not moved else was[1] - new[1]
+    more = set() if not moved else new[1] - was[1]
+    turn = moved and before["mode"] != after["mode"]
+    if platform == "sonic":
+        vlan = "sudo config vlan member"
+        if moved:
+            out += [f"{vlan} del {v} {name}" for v in sorted(gone)]
+            if was[0] != new[0] and was[0] is not None:
+                out.append(f"{vlan} del {was[0]} {name}")
+            if turn:
+                out.append(f"sudo config switchport mode {after['mode']} {name}")
+            if was[0] != new[0] and new[0] is not None:
+                out.append(f"{vlan} add -u {new[0]} {name}")
+            out += [f"{vlan} add {v} {name}" for v in sorted(more)]
+        if "mtu" in changed:
+            out.append(f"sudo config interface mtu {name} {after['mtu']}")
+        if "enabled" in changed:
+            verb = "startup" if after["enabled"] else "shutdown"
+            out.append(f"sudo config interface {verb} {name}")
+        return out
+    if platform == "aoss":
+        if "description" in changed or "enabled" in changed:
+            out.append(f"interface {name}")
+            if "description" in changed:
+                out.append(f' name "{text}"' if text else " no name")
+            if "enabled" in changed:
+                out.append(" enable" if after["enabled"] else " disable")
+            out.append("exit")
+        if moved:
+            steps = []
+            if was[0] != new[0] and new[0] is not None:
+                steps.append((new[0], f"untagged {name}"))
+            steps += [(v, f"no tagged {name}") for v in sorted(gone - {new[0]})]
+            steps += [(v, f"tagged {name}") for v in sorted(more)]
+            for number, line in steps:
+                out += [f"vlan {number}", " " + line, "exit"]
+        return out
+    lines = []
+    if "description" in changed:
+        lines.append(f"description {text}" if text else "no description")
+    if gone:
+        lines.append("no switchport trunk allowed vlan " + vlan_text(gone))
+    if turn:
+        lines.append(f"switchport mode {after['mode']}")
+    if moved and was[0] != new[0]:
+        lines.append(f"switchport access vlan {new[0]}")
+    if more:
+        lines.append("switchport trunk allowed vlan " + vlan_text(more))
+    if "mtu" in changed:
+        lines.append("no mtu" if after["mtu"] == "default" else f"mtu {after['mtu']}")
+    if "enabled" in changed:
+        lines.append("no shutdown" if after["enabled"] else "shutdown")
+    return ["interface " + name, *(" " + x for x in lines)] if lines else []
+
+
+class _PortOther(_Undo):
+    """One port, over the connection that configures the whole switch."""
+
+    def __init__(self, platform, name, shell):
+        self.platform, self.name, self.shell = platform, name, shell
+
+    async def read(self):
+        text = await self.shell.show(OTHER_SHOW[self.platform])
+        return other_port(self.platform, self.name, text)
+
+    async def apply(self, before, after):
+        lines = other_port_lines(self.platform, self.name, before, after)
+        if self.platform == "junos":
+            await self.shell.hold(lines)
+        else:
+            await self.shell.send(lines)
+
+    async def restore(self, before, after):
+        lines = other_port_lines(self.platform, self.name, after, before)
+        if lines:
+            await self.shell.send(lines)
+
+    async def confirm(self):
+        await self.shell.confirm()
+
+    async def arm(self, before, after):
+        if self.platform != "junos":
+            raise PortProblem("no_undo")
+        # Every change is committed with a timer.
+
+
 async def port_job(platform, address, account, job, transport=None, alive=None):
     """Read a port, or apply reviewed settings to it.
 
@@ -17926,6 +18726,9 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
     if job.get("kind") == "bounce":
         return await _port_bounce(platform, address, account, name, job, transport)
     before, after = job.get("before"), port_settled(platform, job.get("after"))
+    valid = other_port_valid if platform in PORT_OTHERS else port_valid
+    # Junos commits all of a change or nothing.
+    whole = platform == "junos"
 
     def connect():
         return _port_adapter(
@@ -17936,6 +18739,7 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
             job.get("release"),
             transport,
             job.get("member"),
+            job.get("host_key"),
         )
 
     if (
@@ -17945,7 +18749,9 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
         and isinstance(after, dict)
         and set(port_diff(platform, before, after)) & set(UNDO_FIELDS)
     ):
-        return await _port_guarded(platform, connect, job, before, after, alive)
+        return await _port_guarded(
+            platform, connect, job, before, after, alive, valid, whole or None
+        )
     sent = False
     config = None
     try:
@@ -17959,7 +18765,7 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
                     return {"code": "read", "config": config}
                 if config != before:
                     return {"code": "changed", "config": config}
-                if not port_valid(platform, before, after):
+                if not valid(platform, before, after):
                     return {"code": "unsupported", "config": config}
                 if not port_diff(platform, before, after):
                     return {"code": "unchanged", "config": config}
@@ -17969,7 +18775,7 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
                     await adapter.apply(before, after)
                 except PortProblem as exc:
                     problem = exc.code
-                    if platform in ("iosxe", "eos", "aoscx", "fortiswitch"):
+                    if whole or platform in ("iosxe", "eos", "aoscx", "fortiswitch"):
                         # The switch checks the whole change before taking any of it.
                         return {"code": problem, "config": config}
                 for wait in PORT_RETRY:
@@ -18014,6 +18820,7 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
             job.get("release"),
             transport,
             job.get("member"),
+            job.get("host_key"),
         )
 
     shut = armed = False

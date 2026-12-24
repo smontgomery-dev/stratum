@@ -3,7 +3,7 @@
 // review with what it does, and Apply. The server plans, checks and reads back each change.
 const switchSetup = (() => {
   const TOPICS = {
-    vlans:['VLANs','VLAN'], interfaces:['IP interfaces','IP interface'], routes:['Static routes','route'],
+    ports:['Ports'], vlans:['VLANs','VLAN'], interfaces:['IP interfaces','IP interface'], routes:['Static routes','route'],
     lags:['Port-channels','port-channel'], stp:['Spanning tree'], acls:['Access lists','access list'], vrfs:['VRFs'],
   };
   const EMPTY = {
@@ -14,7 +14,8 @@ const switchSetup = (() => {
   };
   const FRESH = 120; // Seconds a read is shown again without asking the switch.
   const WAIT = 180000, UNDOING = 25*60000; // As in portconfig.js.
-  let d = null, view = null, topic = 'vlans', run = 0;
+  let d = null, view = null, topic = 'ports', run = 0;
+  let wired = null, shown = '', find = '', wanted = '';
 
   const esc = v => escapeText(v ?? '');
   const base = () => 'devices/'+d.id+'/switch-config';
@@ -26,19 +27,27 @@ const switchSetup = (() => {
   const pane = () => $('ss-pane') || $('switch-setup-body');
 
   // ---------------------------------------------------------------- the frame
+  // The switch as the last poll left it.
+  const device = () => devices.find(x => x.id === d.id) || d;
+  const portList = () => (device().latest.ports || []).filter(portConfig.physical);
   function frame() {
-    const names = Object.keys(TOPICS).filter(t => t === 'vrfs' ? portConfig.vrfCapable(d) : view.topics.includes(t));
+    const has = t => t === 'ports' ? portList().length : t === 'vrfs' ? portConfig.vrfCapable(d) : view.topics.includes(t);
+    const item = t => !has(t) ? '' : `<button type="button" data-topic="${t}"${t === topic ? ' aria-current="true"' : ''}>${TOPICS[t][0]}${t === 'ports' ? `<small>${portList().length}</small>` : ['stp','vrfs'].includes(t) ? '' : `<small>${state()[t].length}</small>`}</button>`;
+    const group = (name, html) => html ? `<span class="ss-group">${name}</span>${html}` : '';
     $('switch-setup-body').innerHTML = `<div class="ss-frame"><nav class="ss-nav" aria-label="What to configure">
-      ${names.map(t => `<button type="button" data-topic="${t}"${t === topic ? ' aria-current="true"' : ''}>${TOPICS[t][0]}${['stp','vrfs'].includes(t) ? '' : `<small>${state()[t].length}</small>`}</button>`).join('')}
-      ${d.latest.ports?.length && (platformRegistry[d.platform]?.capabilities || []).includes('port_config') ? '<button type="button" id="ss-ports">Ports</button>' : ''}
-      ${writesCommands(d) ? '<button type="button" id="ss-more" title="OSPF, BGP and other protocols. Stratum writes the commands and you run them in the console.">Routing protocols</button>' : ''}
+      ${item('ports')}
+      ${group('Network', ['vlans','interfaces','routes','vrfs'].map(item).join(''))}
+      ${group('Links and protection', ['lags','stp','acls'].map(item).join(''))}
+      ${group('More', `${writesCommands(d) ? '<button type="button" id="ss-more" title="OSPF, BGP and other protocols. Stratum writes the commands and you run them in the console.">Routing protocols</button>' : ''}
+        <button type="button" id="ss-console">Command line</button>`)}
       </nav><section id="ss-pane" aria-live="polite"></section></div>`;
-    for (const b of document.querySelectorAll('.ss-nav [data-topic]')) b.onclick = () => {
-      if (b.dataset.topic === 'vrfs') { leave(); return portConfig.vrfs(d) }
-      topic = b.dataset.topic; run++; frame(); list();
-    };
-    if ($('ss-ports')) $('ss-ports').onclick = () => { leave(); portConfig.several(d) };
+    for (const b of document.querySelectorAll('.ss-nav [data-topic]')) b.onclick = () => { go(b.dataset.topic) };
+    $('ss-console').onclick = () => { leave(); openConsole(d) };
     if ($('ss-more')) $('ss-more').onclick = () => { leave(); configureSwitch(d, null, 'OSPF') };
+  }
+  function go(t) {
+    portConfig.release();
+    topic = t; run++; frame(); list();
   }
   const leave = () => $('switch-setup').close();
   const note = n => n ? `<div class="pc-note ${n.ok ? 'ok' : 'failed'}" role="${n.ok ? 'status' : 'alert'}">${esc(n.text)}</div>` : '';
@@ -66,8 +75,9 @@ const switchSetup = (() => {
     }
     return mine === run ? found : null;
   }
-  async function open(device, first = 'vlans') {
-    d = device; topic = first; view = null;
+  // With a port name it opens on that port, as the switch page does for a clicked port.
+  async function open(chosen, first = 'ports', onePort = '') {
+    d = chosen; topic = first; wanted = onePort; view = null; wired = null; shown = find = '';
     $('switch-setup-title').textContent = 'Configure '+d.name;
     $('switch-setup-context').textContent = [platforms[d.platform], d.latest.model, d.site].filter(Boolean).join(' · ');
     $('switch-setup-body').innerHTML = '';
@@ -94,9 +104,12 @@ const switchSetup = (() => {
     const failed = view.job?.state === 'failed';
     if (view.offer) return trust();
     if (!view.state) return stopped('Could not read the switch', view.job?.message || 'The switch did not answer.', 'Try again', () => load(true));
-    if (!view.topics.includes(topic)) topic = 'vlans';
+    if (!['ports','vrfs'].includes(topic) && !view.topics.includes(topic) || topic === 'ports' && !portList().length) topic = 'vlans';
     frame();
-    list(failed ? {text:view.job.message} : null);
+    const first = topic === 'ports' && wanted && portList().some(p => p.port === wanted) ? wanted : '';
+    wanted = '';
+    if (first && !failed) { const mine = ++run; wires(mine, device()).then(ok => ok && mine === run && port(first)) }
+    else list(failed ? {text:view.job.message} : null);
   }
   function blocked(found) {
     stopped('This switch cannot be configured now', found.blocked, found.can_enable ? 'Turn on port changes' : '', async e => {
@@ -127,6 +140,130 @@ const switchSetup = (() => {
     };
   }
 
+  // ---------------------------------------------------------------- the ports
+  // Every port with its state and what is plugged in, from the last poll. One click opens
+  // a port: what it is doing, who is on it, and all of its settings.
+  const STATES = {
+    live:['up','Up'], slow:['up','Up','At 10 or 100 Mb/s only'], down:['down','Down','Nothing connected'],
+    disabled:['admin','Admin down','Turned off in its settings'], fault:['blocked','Blocked','Shut by the switch after an error'],
+    blocked:['blocked','Blocked','By spanning tree, to stop a loop'], warn:['down','Down'], unknown:['down','Unknown','The switch did not say'],
+  };
+  const GROUPS = [['','All'], ['up','Up'], ['down','Down'], ['admin','Admin down'], ['blocked','Blocked']];
+  function portState(p) {
+    const tone = switchFace.state(p), [group, label, why = ''] = STATES[tone] || STATES.unknown;
+    return {tone, group, label, why:p.security_locked ? 'Port security lock: an unknown device was plugged in' : tone === 'warn' ? linkName(p.state) : why};
+  }
+  const badge = (p, model) => { const s = portState(p); return `<span class="port-status ss-state ${s.group}">${switchFace.glyph(s.tone, switchFace.optical(model, p.port))}${s.label}</span>` };
+  // What is on the other end: a neighbor that names itself, else the devices seen here.
+  function attached(p) {
+    const peers = wired.peers.get(p.port) || [], rows = wired.rows.get(p.port) || [];
+    const out = peers.map(n => ({name:n.remote_name || n.remote_address || 'Unnamed neighbor', detail:[n.platform, n.remote_port && 'its port '+n.remote_port, n.remote_name && n.remote_address].filter(Boolean).join(' · '), kind:'topology'}));
+    // Behind a neighbor, the addresses belong to what hangs off it.
+    if (!out.length || rows.length <= 2) for (const e of rows) out.push({name:e.name || e.ip || e.mac, detail:[e.name && e.ip, e.name || e.ip ? e.mac : '', e.vlan && 'VLAN '+e.vlan].filter(Boolean).join(' · '), kind:'desktop'});
+    return {list:out, more:peers.length && rows.length > 2 ? rows.length : 0, known:wired.current || peers.length > 0};
+  }
+  function attachedCell(p) {
+    const a = attached(p);
+    if (!a.list.length) return a.more ? `${a.more} devices behind it` : '<span class="ss-none">—</span>';
+    return `${esc(a.list[0].name)}${small([a.list[0].detail.split(' · ')[0], a.list.length > 1 && `and ${a.list.length-1} more`].filter(Boolean).join(' · '))}`;
+  }
+  // What is plugged in where, read once for each poll of the switch.
+  async function wires(mine, dev) {
+    if (wired && wired.stamp === dev.latest.stamp) return true;
+    const found = await monitor.forDevice(dev);
+    if (mine !== run || topic !== 'ports') return false;
+    wired = Object.assign(found, {stamp:dev.latest.stamp});
+    return true;
+  }
+  async function ports(said) {
+    const mine = ++run, dev = device();
+    if (!await wires(mine, dev)) return;
+    const all = portList(), model = dev.latest.model, count = g => all.filter(p => !g || portState(p).group === g).length;
+    const q = find.trim().toLowerCase();
+    const rows = all.filter(p => (!shown || portState(p).group === shown)
+      && (!q || [p.port, p.description, p.vlan, portState(p).label].join(' ').toLowerCase().includes(q) || monitor.matches(wired.search.get(p.port), q)));
+    const stale = !['online','partial'].includes(status(dev));
+    pane().innerHTML = `${note(said)}<div class="ss-head"><h3>Ports</h3><span class="ss-asof">As the switch reported ${lastPoll(dev)}</span></div>
+      ${stale ? '<div class="pc-note warn">Stratum cannot reach this switch now. This is what it last reported.</div>' : ''}
+      <div class="ss-filter"><div class="segmented" role="group" aria-label="Show ports by state">${GROUPS.map(([g, label]) => `<button type="button" data-group="${g}" aria-pressed="${g === shown}">${label}<small>${count(g)}</small></button>`).join('')}</div>
+        <input type="search" id="ss-find" value="${esc(find)}" placeholder="Port, device or address" aria-label="Find a port or what is connected"></div>
+      ${rows.length ? table(['Port','State','VLAN','Connected to',''], rows.map(p => { const s = portState(p); return [
+        `<button type="button" class="ss-open" data-port="${esc(p.port)}">${esc(brief(p.port))}</button>${small(p.description)}`,
+        `${badge(p, model)}${small(s.group === 'up' ? [p.speed, s.why].filter(Boolean).join(' · ') : s.why)}`,
+        esc(portMode(p).replace(/^VLAN /, '')), attachedCell(p), icon('right')] })) : '<p class="ss-empty">No port fits.</p>'}
+      ${portConfig.capable(dev) ? '<p class="pc-hint">Open a port to change it. <button type="button" class="pc-link" id="ss-several">Change several ports at once</button></p>' : ''}`;
+    for (const b of pane().querySelectorAll('[data-group]')) b.onclick = () => { shown = b.dataset.group; ports() };
+    $('ss-find').oninput = e => { const at = e.target.selectionStart; find = e.target.value; ports().then(() => { $('ss-find')?.focus(); $('ss-find')?.setSelectionRange(at, at) }) };
+    for (const tr of pane().querySelectorAll('tbody tr')) tr.onclick = () => port(tr.querySelector('[data-port]').dataset.port);
+    if ($('ss-several')) $('ss-several').onclick = () => { leave(); portConfig.several(d) };
+  }
+  function port(name, said) {
+    const mine = ++run, dev = device(), all = portList(), at = all.findIndex(p => p.port === name), p = all[at];
+    if (!p) return ports();
+    const s = portState(p), a = attached(p), can = portConfig.capable(dev);
+    const secured = (platformRegistry[dev.platform]?.capabilities || []).includes('port_security') && !/^(po|port-channel|ae|lag|trk)/i.test(p.port);
+    // Shut and turned on again, which also lifts a block the switch put on the port.
+    const again = !can || s.group === 'admin' || /^(po|port-channel)/i.test(p.port) ? '' : s.group === 'blocked' ? 'Turn the port back on' : 'Restart port';
+    const facts = [s.group === 'up' && p.speed, s.why, p.description].filter(Boolean);
+    pane().innerHTML = `${note(said)}<div class="ss-head"><button type="button" class="pc-link" id="ss-back">${icon('left')}Ports</button>
+        <span class="ss-step"><button type="button" class="icon" id="ss-prev" aria-label="Previous port"${at ? '' : ' disabled'}>${icon('left')}</button><button type="button" class="icon" id="ss-following" aria-label="Next port"${at < all.length-1 ? '' : ' disabled'}>${icon('right')}</button></span></div>
+      <div class="ss-port"><h3>${esc(p.port)}</h3>${badge(p, dev.latest.model)}<span>${esc(facts.join(' · '))}</span>${again ? `<button type="button" id="ss-bounce">${again}</button>` : ''}</div>
+      <div id="ss-doing"></div>
+      <section class="ss-conn"><h4>Connected to</h4>${a.list.length ? a.list.slice(0, 6).map(x => `<div>${icon(x.kind)}<b>${esc(x.name)}</b><small>${esc(x.detail)}</small></div>`).join('')
+        +(a.list.length > 6 || a.more ? `<p class="pc-hint">${a.more || a.list.length} devices were seen on this port. All of them are under Clients.</p>` : '')
+        : `<p class="ss-none">${s.group !== 'up' ? 'Nothing: the port has no link.' : a.known ? 'The port is up, but no device has been seen on it yet.' : 'This switch did not report what is on its ports.'}</p>`}</section>
+      <h4 class="ss-sub">Settings</h4>
+      ${can ? '<div class="pc-host" id="ss-host"></div>' : `<p class="ss-none">Stratum does not change port settings on ${esc(platforms[dev.platform] || dev.platform)} yet. Use the command line for this port.</p>`}
+      ${secured ? '<h4 class="ss-sub">Port security</h4><div id="ss-secure">'+portSecurity(p, wired, dev).replace('id="secure-add"', 'data-secure-add')+'</div>' : ''}`;
+    // The same panel and steps as on the switch page (workflow "port_security").
+    const lockStep = (extra) => startWorkflow('port_security', {device:dev, port:p, site:dev.site, ...extra});
+    for (const b of pane().querySelectorAll('#ss-secure [data-secure-add]')) b.onclick = () => lockStep({fields:{action:'add'}});
+    for (const b of pane().querySelectorAll('#ss-secure [data-secure-lock]')) b.onclick = () => lockStep({fields:{action:b.dataset.secureLock}});
+    for (const b of pane().querySelectorAll('#ss-secure [data-secure-remove]'))
+      b.onclick = () => lockStep({entry:(wired.secure.get(p.port) || []).find(e => e.mac === b.dataset.secureRemove)});
+    const leavePort = to => () => { portConfig.release(); to() };
+    $('ss-back').onclick = leavePort(() => ports());
+    $('ss-prev').onclick = leavePort(() => port(all[at-1].port));
+    $('ss-following').onclick = leavePort(() => port(all[at+1].port));
+    if (again) $('ss-bounce').onclick = () => bounce(p, again, mine);
+    if (can) portConfig.open(dev, p.port, {el:$('ss-host'), close:() => { if (mine === run) ports() }});
+  }
+
+  async function bounce(p, label, mine) {
+    const box = $('ss-doing'), url = 'devices/'+d.id+'/port-bounce', lifts = label !== 'Restart port';
+    const fail = text => { if (mine === run) box.innerHTML = `<div class="pc-note failed" role="alert">${esc(text)}</div>` };
+    $('ss-bounce').disabled = true;
+    try {
+      const {plan} = await api(url, {port:p.port});
+      if (mine !== run) return;
+      box.innerHTML = `<div class="pc-note warn"><b>${lifts ? 'Turn '+esc(p.port)+' back on?' : 'Restart '+esc(p.port)+'?'}</b>
+        ${impact.tabs(`<p>Stratum shuts the port and turns it on again. ${plan.warnings.map(esc).join(' ')}${lifts ? ' If what caused the block is still there, the switch blocks the port again.' : ''}</p>`, [{device:d.id, port:p.port}], 'bounce')}
+        ${plan.approval ? '<label>Reason for the approver<input id="ss-reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
+        <div class="actions"><button type="button" id="ss-no">Cancel</button><button type="button" class="primary" id="ss-yes">${plan.approval ? 'Send for approval' : label}</button></div></div>`;
+      $('ss-no').onclick = () => { portConfig.release(); port(p.port) };
+      $('ss-yes').onclick = async () => {
+        try {
+          const sent = await api(url, {port:p.port, confirm:true, reason:$('ss-reason')?.value.trim() || ''});
+          if (mine !== run) return;
+          if (sent.asked) { approvalsView.refresh(); portConfig.release(); return port(p.port, {ok:true, text:sent.asked.message}) }
+          box.innerHTML = '<div class="pc-wait" role="status"><i class="pc-spinner" aria-hidden="true"></i><div><b>Restarting the port…</b><p>This takes about 15 seconds.</p></div></div>';
+          const started = Date.now();
+          let job = sent.job;
+          while (pending(job)) {
+            if (Date.now()-started > (job.code === 'undoing' ? UNDOING : WAIT)) throw Error('The switch has not answered yet. Look at the port again shortly.');
+            await new Promise(done => setTimeout(done, 1500));
+            if (mine !== run || !$('switch-setup').open) return;
+            job = (await api('devices/'+d.id+'/port-config?port='+encodeURIComponent(p.port))).job;
+          }
+          await sync().catch(() => {});
+          if (mine !== run) return;
+          portConfig.release();
+          port(p.port, {ok:job.state === 'done', text:job.message});
+        } catch (err) { fail(err.message) }
+      };
+    } catch (err) { fail(err.message); if ($('ss-bounce')) $('ss-bounce').disabled = false }
+  }
+
   // ---------------------------------------------------------------- the lists
   const keyOf = (t, x) => t === 'routes' ? [x.vrf, x.prefix, x.next_hop].join('|') : String(['vlans','lags'].includes(t) ? x.id : x.name);
   const few = (names, n = 4) => names.length > n ? names.slice(0, n).join(', ')+` and ${names.length-n} more` : names.join(', ');
@@ -153,6 +290,11 @@ const switchSetup = (() => {
       () => ''],
   };
   function list(said) {
+    if (topic === 'ports') return ports(said);
+    if (topic === 'vrfs') {
+      pane().innerHTML = '<div class="ss-head"><h3>VRFs</h3></div><div class="pc-host ss-whole" id="ss-host"></div>';
+      return portConfig.vrfs(d, {el:$('ss-host'), close:() => go('ports')});
+    }
     if (topic === 'stp') return stpForm(said);
     const [heads, cells, fixed] = ROWS[topic](), items = state()[topic];
     // An access list Stratum cannot rewrite can still be removed.
@@ -252,14 +394,15 @@ const switchSetup = (() => {
     },
     lags(x) {
       const s = state(), free = s.ports.filter(p => x?.members.includes(p.name) || p.channel === null && p.mode !== 'routed');
-      const next = [...Array(99).keys()].map(n => n+1).find(n => !s.lags.some(l => l.id === n));
+      const first = d.platform === 'junos' ? 0 : 1; // Junos counts ae0, ae1, …
+      const next = [...Array(99).keys()].map(n => n+first).find(n => !s.lags.some(l => l.id === n));
       form('lags', x ? 'Port-channel '+x.id : 'Add a port-channel', `
         ${x ? '' : `<div class="pc-grid">${input('id', 'Number', next, '1', 'inputmode="numeric"')}
         ${select('lacp', 'Agree with the other end', [['active','With LACP (recommended)'], ['on','No, always on']], 'active')}</div>`}
         <fieldset class="pc-group"><legend>Ports</legend><div class="ss-ports">${free.map(p => `<label class="pc-check" title="${esc(p.name)}"><input type="checkbox" name="members" value="${esc(p.name)}"${x?.members.includes(p.name) ? ' checked' : ''}><span>${esc(brief(p.name))}</span></label>`).join('') || '<p>No free ports.</p>'}</div></fieldset>
         ${x ? '' : `<div class="pc-grid">${select('mode', 'Carries', [['trunk','Several VLANs (trunk)'], ['access','One VLAN']], 'trunk')}
         <span data-mode="access" hidden>${select('access_vlan', 'VLAN', s.vlans.map(v => [v.id, 'VLAN '+vlanName(v.id)]), 1)}</span>
-        <span data-mode="trunk">${input('allowed_vlans', 'Allowed VLANs', 'all', '10,20,30-40, or all')}</span>
+        <span data-mode="trunk">${['os10','sonic','aoss'].includes(d.platform) ? input('allowed_vlans', 'Allowed VLANs', '', '10,20,30-40') : input('allowed_vlans', 'Allowed VLANs', 'all', '10,20,30-40, or all')}</span>
         <span data-mode="trunk">${input('native_vlan', 'Native VLAN (untagged)', '1', '1', 'inputmode="numeric"')}</span></div>`}
         ${input('description', 'Description', x?.description, 'Optional', 'maxlength="64"')}
         ${x ? '<p class="pc-hint">To change its VLANs, open this port-channel under Ports.</p>' : ''}`,
@@ -274,7 +417,7 @@ const switchSetup = (() => {
       const start = x ? x.rules : [blank, {...blank, action:'permit'}];
       const host = v => v.replace(/\/32$/, '');
       const row = r => `<tr><td><select name="action" aria-label="Action">${options([['permit','Allow'], ['deny','Block']], r.action)}</select></td>
-        <td><select name="protocol" aria-label="Traffic">${options([['ip','All'], ['tcp','TCP'], ['tcp+','TCP replies'], ['udp','UDP'], ['icmp','Ping']], r.established ? 'tcp+' : r.protocol)}</select></td>
+        <td><select name="protocol" aria-label="Traffic">${options([['ip','All'], ['tcp','TCP'], ['tcp+','TCP replies'], ['udp','UDP'], ['icmp','Ping']].filter(o => o[0] !== 'tcp+' || takes('acls', 'established')), r.established ? 'tcp+' : r.protocol)}</select></td>
         <td><input name="source" aria-label="From" autocomplete="off" spellcheck="false" value="${esc(host(r.source))}"></td>
         <td><input name="destination" aria-label="To" autocomplete="off" spellcheck="false" value="${esc(host(r.destination))}"></td>
         <td><input name="port" aria-label="Port" autocomplete="off" spellcheck="false" value="${esc(r.port)}" placeholder="Any" maxlength="11"></td>
@@ -307,12 +450,12 @@ const switchSetup = (() => {
   };
   const PRIORITY = [[4096,'Root (4096)'], [8192,'Backup root (8192)'], [32768,'Normal (32768)']];
   function stpForm(said) {
-    const s = state().stp, whole = mode => ['mst','mstp'].includes(mode);
+    const s = state().stp, whole = mode => ['mst','mstp','rstp'].includes(mode); // drivers.STP_WHOLE
     const priorities = value => PRIORITY.some(p => p[0] === value) ? PRIORITY : [[value, String(value)], ...PRIORITY];
     if (!view.stp_modes.includes(s.mode)) return pane().innerHTML = `${note(said)}<h3>Spanning tree</h3><p class="ss-empty">This switch uses mode ${esc(s.mode)}, which Stratum leaves alone.</p>`;
     const row = r => `<div class="ss-stp">${input('vlans', 'VLANs', r.vlans, '10,20,30-40')}${select('each', 'This switch is', priorities(r.priority), r.priority)}<button type="button" class="icon" data-drop aria-label="Remove">${icon('close')}</button></div>`;
     form('stp', 'Spanning tree', `<p class="pc-hint">Spanning tree stops loops between switches. The switch in the middle of the network should be the root, and all switches should use the same mode.</p>
-      <div class="pc-grid">${select('mode', 'Mode', view.stp_modes.map(m => [m, ({'rapid-pvst':'Rapid PVST+ (per VLAN)', pvst:'PVST+ (per VLAN, slower)', mst:'MST (all VLANs together)', mstp:'MST (all VLANs together)'})[m]]), s.mode)}
+      <div class="pc-grid">${select('mode', 'Mode', view.stp_modes.map(m => [m, ({'rapid-pvst':'Rapid PVST+ (per VLAN)', pvst:'PVST+ (per VLAN, slower)', mst:'MST (all VLANs together)', mstp:'MST (all VLANs together)', rstp:'RSTP (all VLANs together)'})[m]]), s.mode)}
       <span data-whole>${select('priority', 'This switch is', priorities(s.priority), s.priority)}</span></div>
       <div data-each><div id="ss-each">${s.vlans.map(row).join('')}</div><button type="button" id="ss-rule">Choose the role for VLANs</button>
       <p class="pc-hint">VLANs you do not list keep the normal role.</p></div>`,
@@ -388,5 +531,6 @@ const switchSetup = (() => {
     $('ss-act').onclick = () => review(change, () => list(), true);
   }
 
+  $('switch-setup').addEventListener('close', () => { run++; portConfig.release() });
   return {open, capable};
 })();

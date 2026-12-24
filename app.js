@@ -1247,7 +1247,7 @@ function showPorts(list,history,saved,requested,model,wired) {
     info.innerHTML = portHistory(p,history,model,wired,d)+monitor.port(p,wired,d);
     if (d) notesView.mount($('port-notes'),{kind:'port',device:d.id,ref:p.port});
     if (d) historyView.port($('port-traffic'),d,p.port,p.rx_bps!=null || p.tx_bps!=null);
-    if($('port-configure'))$('port-configure').onclick=()=>portConfig.open(d,p.port);
+    if($('port-configure'))$('port-configure').onclick=()=>admin&&switchSetup.capable(d)?switchSetup.open(d,'ports',p.port):portConfig.open(d,p.port);
     if($('edit-vlan'))$('edit-vlan').onclick=()=>configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Access VLAN');
     const edit=$('edit-description');
     if(edit)edit.onclick=()=>startWorkflow('description',{device:d,port:p,site:d.site});
@@ -1596,7 +1596,8 @@ async function inspect(id,requested) {
   const setup=admin&&switchSetup.capable(d);
   $('switch-vrfs').hidden=setup||!portConfig.vrfCapable(d);
   $('switch-vrfs').onclick=()=>portConfig.vrfs(d);
-  $('switch-ports').hidden=!(admin||preview())||!portConfig.capable(d)||!d.latest.ports?.length;
+  // Where Configure opens on the ports, changing several is offered there.
+  $('switch-ports').hidden=setup||!(admin||preview())||!portConfig.capable(d)||!d.latest.ports?.length;
   $('switch-ports').onclick=()=>portConfig.several(d);
   $('switch-config').hidden=$('switch-console').hidden=fortiManaged||!(admin || location.protocol==='file:');
   $('switch-backups').hidden=!admin||!can(d.platform,'backup')||preview();

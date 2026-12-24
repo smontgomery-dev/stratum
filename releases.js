@@ -1,5 +1,23 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.58",
+    "date": "2026-12-23",
+    "id": "574f024b6dd3",
+    "features": [
+      "Configure on a switch opens on its ports. Each port shows whether it is up, down, turned off or blocked and why, its VLAN and what is connected to it. Open a port to change its settings, restart it, or turn a blocked port back on.",
+      "One way in: Configure holds the ports, several ports at once, VLANs, VRFs and the command line, grouped by what they are for.",
+      "Port settings also work on Juniper Junos, Dell OS10, SONiC and ArubaOS-Switch: description, on or off, access or trunk and the VLANs.",
+      "A port's MTU can be set from its settings on Cisco IOS XE, Nexus, Juniper, Dell OS10 and SONiC.",
+      "The port view on the Configure page shows port security with its lock, sticky lock and allowed addresses.",
+      "Port-channels can be added, changed and removed on Juniper and Dell OS10 switches from the Configure page.",
+      "Spanning tree and IPv4 access lists can be set on Dell OS10 switches from the Configure page."
+    ],
+    "fixes": [
+      "A new port-channel on SONiC and ArubaOS-Switch no longer starts with \"all\" VLANs in its form, which those switches do not take.",
+      "The name of a port that joins a port-channel is checked as a port name on Junos, OS10, SONiC, ArubaOS-Switch and Cisco Business."
+    ]
+  },
+  {
     "version": "2026.12.23.57",
     "date": "2026-12-23",
     "id": "6bd860a83cee",
