@@ -4,10 +4,10 @@
   "connector_runtime.py": "72ad20ee7af52800d82af4bc74a18cc42dcf12aa1b9403ccc041d3d0f6396cfc",
   "events.py": "9d6fb4fb93985969037a4d2a8e3c36e9a8423da694900a458d0af8c94d08dbee",
   "outer_update.py": "28ba8dc2db0e6dea4b9ebe2db2e5310c0729dec3ea521a5730349297cb624bd2",
-  "outer_version.py": "91386a63c306513cd196772a3c427bb35d8af4dd7ccbe05719cfb4d4b782b4f3",
+  "outer_version.py": "12b96a75c0874cac7cd3bde6e03a4b58456ec04987ae9cae69340245b660cd14",
   "requirements-connector.txt": "8608fd51cff096c525fefdd9b74dacf4f230f28bdc0a859db7fea87e7d9cb04f",
   "windows/build.py": "2fadb7b07f9b032080e139fd696f6ca5ae99ab632c0ef356002353752d3ef7a6",
-  "windows/installer.py": "9cef7cc4f9dc8b1daa860542f395088e28b0b7deedae12223f8cd32617d622d8",
+  "windows/installer.py": "c852064682a0b6ba07a8b8af7102e6297c88dea07e06eaf89a14a0ba0c65fbf3",
   "windows/installer_names.py": "45208d086968acaa68a816d584a06221147e07991609eee3238284f792993e8b",
   "windows/requirements-build.txt": "c07f1f7708cf8df7daaffde978526e71a93698d77bab0f2ea4b5242cb8b612f5",
   "windows/site_firewall.py": "89bf5da3f53e824ed23eee5024bfca3039752c0493279f1577c92567801304c8",
@@ -15,7 +15,7 @@
   "windows/site_menu.py": "08677469df954ac52df213b219c24811f54fd16bcba3ae3e092ec8f3df78b22d",
   "windows/site_pairing.py": "09cd02fdde0e22c144bcdb5f39da1eedecc5de1212c516914da831c1786b17d1",
   "windows/site_service.py": "6f202e5713af9e3ca40c9e99364579e77d255c177b06b2653082271b914378e8",
-  "windows/site_setup.py": "0c7663302ec2feb62d4885867c44faddb81904c6936aef0b0ddc02730351ba4b",
+  "windows/site_setup.py": "44beadf411d1b2eb91f08ffce96fd5bde072ce2f49c6655fc883335dfd54f16e",
   "windows/site_status.py": "711ec2cc59df22ae11f86a6ae64b0551be229ba67f0b5b5c761509c1cf0497fe",
   "windows/site_tray.py": "ddb7a31d98eea353089ddc0effc67fad1af5f77571bfd95144b6bda08c17aca0",
   "windows/site_updater.py": "1100f5ff0b6e512a9b080b6fd1eef31e89624a30391fa44b5a8cc7b35f4b4dfc"
@@ -23,17 +23,17 @@
  "manifest": {
   "files": {
    "agent.msi": {
-    "sha256": "b6cd7da2803e46554476c78a57d164e90fc5b16c6ba4eb1c7d67ee67f415aa22",
-    "size": 48214016
+    "sha256": "8a20a6c0a680bb8fa40fa01057bc36488af3dbe604326b875002bd03ffe92cf8",
+    "size": 22777856
    },
    "connector.msi": {
-    "sha256": "1556011018a8238df38d48d5ac79a458bbcd35f00f575e08c93cf218f2960a6a",
-    "size": 48214016
+    "sha256": "ee0f08ca79ee6a3ae3978c1032bcca710b51e032ed54761bb6d22c9baf90152e",
+    "size": 22773760
    }
   },
   "format": 1,
   "kind": "windows",
-  "version": "2026.12.23.35"
+  "version": "2026.12.24.1"
  },
- "signature": "MEUCIA1BCgTmjhCTC0hDcBTOemuh2MQaxj+0/RpOdVL+aeUjAiEAkowXZRvB97pZEQGrztv2dYJ28SXEBpS05AGVlgol1Qc="
+ "signature": "MEUCIQD2/cAHumnJdYelkidmiJWk7lFVN7Skk1osLyPEfznwWAIgYc5deSFnG0tpUMX5hAhVeRI+NqY8SNFihXTg71sNVXc="
 }
