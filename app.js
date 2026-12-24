@@ -469,6 +469,12 @@ function roleName() {
 }
 function setDevices(data) {
   devices = data;
+  // A hosted UniFi controller's address names the controller and the UniFi site
+  // (unifi_hosted.js). Lists show where it is instead.
+  if (typeof unifiHosted!=='undefined') for (const d of devices) {
+    const hosted = unifiHosted.describe(d);
+    if (hosted) { d.hosted = hosted; d.address = hosted.where }
+  }
   $('tenant').replaceChildren(...currentUser.organizations.map(o=>new Option(o.name,o.id)));
   $('tenant').value = currentUser.tenant;
   const sites = locations.map(s=>s.name);
@@ -1383,7 +1389,8 @@ function controllerReport(d,history,networks) {
     aps.map(p=>[apLink(d,p),escapeText(p.address),apBadge(p)]))
     : '<p>'+(!v.stamp ? 'APs will appear after the controller reports.' : aps ? 'No AP join records reported.' : 'AP join records unavailable.')+'</p>';
 
-  if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
+  const hostedNote = d.hosted ? `<p class="report-note hosted-note">${icon('wifi')}<span>Hosted controller at <b>${escapeText(d.hosted.where)}</b>, UniFi site <b>${escapeText(v.hostname||d.hosted.site)}</b>. The Stratum server reads it over HTTPS with ${v.unifi?.sign_in==='user'?'a user name':'an API key'}.</span>${admin ? `<button type="button" data-uh-resign="${escapeText(d.id)}">Update sign-in</button>` : ''}</p>` : '';
+  if (v.unifi) return hostedNote + (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
   if (d.platform==='meraki') return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') +
     (v.meraki ? merakiReport(v) : '') + '<h3>Recent polls</h3>'+log;
@@ -1444,7 +1451,9 @@ function unifiReport(v) {
     (wans.length ? '<h3>WAN</h3>'+table(['Link','Status','ISP','Public IP','Latency','Availability','Speed test ↓ / ↑'],wans) : '') +
     '<h3>UniFi devices</h3>' + (rows.length ? table(['Device','Role','Model','Status','Firmware','Clients','CPU / memory','Uplink'],rows) : '<p>No UniFi devices reported.</p>') +
     (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+`</div><p class="uports-legend"><span class="uport up">${switchFace.glyph('live')}</span>Up<span class="uport down">${switchFace.glyph('down')}</span>Down<span class="uport up poe">${switchFace.glyph('live')}</span>Up with PoE</p>` : '') +
-    (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
+    (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '') +
+    (Array.isArray(u.networks) && u.networks.length ? '<h3>Networks</h3>'+table(['VLAN','Name','Subnet','Use'],u.networks.map(n=>[
+      formatCount(n.vlan),escapeText(n.name),escapeText(n.subnet||'—'),escapeText({corporate:'LAN',guest:'Guest','vlan-only':'VLAN only'}[n.purpose]||'—')])) : '');
 }
 // A Meraki organization: its MS switches and MX appliances from the Dashboard API.
 function merakiReport(v) {
@@ -2992,7 +3001,7 @@ function moveDevice(d) {
 
 // Change an enrolled device in place. An empty sign-in field keeps what is stored.
 function editDevice(d) {
-  const snmp = snmpPolled(d), unifi = d.platform==='unifi', cloud = d.platform==='meraki';
+  const snmp = snmpPolled(d), unifi = d.platform==='unifi', cloud = d.platform==='meraki' || !!d.hosted;
   const secret = (label,key,hint) => `<label>${label}<input type="password" name="${key}" maxlength="500" autocomplete="new-password" placeholder="Unchanged"><small>${hint}</small></label>`;
   const login = snmp ?
     dropdown('SNMP version','snmp',[['3','SNMPv3 (encrypted)'],['2c','SNMPv2c (community)']],'3')+
@@ -3000,6 +3009,7 @@ function editDevice(d) {
     dropdown('Authentication protocol','auth',[['','Unchanged'],['sha256','SHA-256'],['sha','SHA-1'],['sha224','SHA-224'],['sha384','SHA-384'],['sha512','SHA-512']],'')+
     secret('Authentication password, or v2c community','password','Leave empty to keep the stored one.')+
     secret('Privacy password (AES)','privacy','Leave empty if it is the same as the authentication password.')
+    : d.hosted ? '<p class="report-note">For a new API key or password, open the report and choose Update sign-in. It reaches every site of this controller.</p>'
     : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
       secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
   // FortiGate: an optional REST API token for routing, FortiSwitches and FortiAPs.

@@ -1246,7 +1246,13 @@ def revoke(c, user, username):
 
 
 # FortiSwitches and FortiAPs are reached through their FortiGate (see fortinet.py).
-NOT_CLOUD = "platform NOT IN ('meraki','meraki-ms','meraki-mx','fortiswitch','fortiap')"
+# Hosted UniFi controllers (unifi_hosted.py) have an address with a slash, and their
+# switches keep an address on the customer's network that Stratum never contacts.
+NOT_CLOUD = (
+    "platform NOT IN ('meraki','meraki-ms','meraki-mx','fortiswitch','fortiap')"
+    " AND address NOT LIKE '%/%' AND (parent IS NULL OR parent NOT IN"
+    " (SELECT id FROM devices WHERE address LIKE '%/%'))"
+)
 
 
 def enrollment_target(c, user, site, address, *, create_site=True, cloud=False):
