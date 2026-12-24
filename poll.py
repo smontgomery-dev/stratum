@@ -26,6 +26,7 @@ import firewall_rules
 import firmware_rollouts
 import fortinet
 import history
+import intrusion
 import ipam
 import issues
 import lan_threats
@@ -913,6 +914,7 @@ async def main():
         wan_quality.worker(),
         ipam.worker(),
         capacity_forecast.worker(),
+        intrusion.worker(),
         lan_threats.worker(),
         quarantine.worker(),
         auto_quarantine.worker(),
