@@ -59,11 +59,11 @@ const ipamView = (() => {
   // ------------------------------------------------------------ every subnet
 
   // The DHCP/DNS agents are where leases, reservations, scope use and DNS names come from.
-  const agentStates = {reporting:['online', 'Reporting'], quiet:['error', 'Not reporting'], waiting:['pending', 'Waiting for setup']};
+  const agentStates = {reporting:['online', 'Reporting'], starting:['pending', 'Paired, waiting for its first report'], quiet:['error', 'Not reporting'], waiting:['pending', 'Waiting for setup']};
   const listed = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
   const agentButton = (site, words) => admin ? ` <button type="button" class="link" data-agents="${esc(site)}">${words}</button>` : '';
   function agentNote(servers, site) {
-    const paired = servers.filter(s => s.state !== 'waiting'), quiet = paired.filter(s => !s.current), old = paired.filter(s => s.old && s.current);
+    const paired = servers.filter(s => s.state !== 'waiting'), quiet = paired.filter(s => s.state === 'quiet'), old = paired.filter(s => s.old && s.current);
     if (!paired.length) return servers.length
       ? `<p class="wclient-meta">${icon('warning')} The DHCP/DNS agent ${esc(listed(servers.map(s => s.name)))} is not set up yet, so leases, scope use and DNS names are missing.${agentButton(site, 'Finish setup')}</p>`
       : `<p class="wclient-meta">${icon('warning')} No DHCP/DNS agent reports ${site ? `at ${esc(site)}` : 'yet'}, so leases, reservations, scope use and DNS names are missing.${agentButton(site, 'Add a DHCP/DNS agent')}</p>`;

@@ -24,6 +24,7 @@ from fastapi import (
     Request,
     Response,
     WebSocket,
+    WebSocketDisconnect,
 )
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -2153,10 +2154,16 @@ class TunnelLink:
         self.ws = ws
 
     async def send(self, data):
-        if isinstance(data, str):
-            await self.ws.send_text(data)
-        else:
-            await self.ws.send_bytes(bytes(data))
+        import connector_hub
+
+        try:
+            if isinstance(data, str):
+                await self.ws.send_text(data)
+            else:
+                await self.ws.send_bytes(bytes(data))
+        except WebSocketDisconnect:
+            # The site left while it was being answered, not a fault of this server.
+            raise connector_hub.Closed() from None
 
     async def recv(self):
         import connector_hub

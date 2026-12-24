@@ -542,6 +542,16 @@ def _where(user, site, alias):
     )
 
 
+def agent_state(current, paired, t) -> str | None:
+    """What a paired agent does. One that just paired has not gone quiet: its first
+    report follows after it read its server. None for an agent that is not paired."""
+    if not paired:
+        return None
+    if current:
+        return "reporting"
+    return "starting" if paired > t - QUIET else "quiet"
+
+
 def listing(user, site=""):
     from tenancy import require_admin
 
@@ -565,12 +575,8 @@ def listing(user, site=""):
             item = dict(r)
             item["scopes"] = json.loads(item["scopes"] or "[]")
             item["current"] = bool(r["last_seen"] and r["last_seen"] > t - QUIET)
-            item["state"] = (
-                ("reporting" if item["current"] else "quiet")
-                if r["paired"]
-                else "waiting"
-                if (r["pair_expires"] or 0) > t
-                else "expired"
+            item["state"] = agent_state(item["current"], r["paired"], t) or (
+                "waiting" if (r["pair_expires"] or 0) > t else "expired"
             )
             servers.append(item)
         import connector_release

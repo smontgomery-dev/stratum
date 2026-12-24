@@ -474,15 +474,18 @@ const clientDetail = (() => {
 
   const dialog = $('dhcp-servers');
   const area = $('dhcp-servers-body');
-  let servers = null, issued = null, chosen = '', downloads = null;
+  let servers = null, issued = null, chosen = '', downloads = null, joinedName = '', timer = 0, reading = 0, busy = false;
+  const FOLLOW = 5000; // an agent that pairs or reports shows within this time
   const AGENT_MSI = 'Stratum-DHCP-DNS-Agent-x64.msi', CONNECTOR_MSI = 'Stratum-Site-Connector-x64.msi';
   const sites = () => locations.map(s=>s.name).filter(Boolean).sort(collator.compare);
   const appStates = {queued:'Windows app update queued',available:'Windows app update available',requested:'Windows app update requested',rolled_back:'Windows app update rolled back',blocked:'Windows app cannot update'};
-  const states = {reporting:['online','Reporting'],quiet:['pending','Quiet'],waiting:['pending','Waiting for setup'],expired:['error','Setup code expired']};
+  const states = {reporting:['online','Reporting'],starting:['pending','Paired, waiting for its first report'],quiet:['pending','Quiet'],waiting:['pending','Waiting for setup'],expired:['error','Setup code expired']};
 
   // site: the site whose connectors screen opened this (else the selected site).
   async function manage(site) {
     issued = null;
+    joinedName = '';
+    busy = false;
     chosen = site || $('site').value || '';
     dialog.showModal();
     area.innerHTML = '<p role="status">Reading DHCP/DNS agents…</p>';
@@ -503,20 +506,51 @@ const clientDetail = (() => {
       return true;
     } catch { return false }
   }
+  const path = () => 'dhcp-servers'+(chosen ? '?site='+encodeURIComponent(chosen) : '');
   async function reload() {
+    const ticket = ++reading;
     try {
-      servers = await api('dhcp-servers'+(chosen ? '?site='+encodeURIComponent(chosen) : ''));
+      const next = await api(path());
+      if (ticket===reading) servers = next;
     } catch(e) {
-      area.innerHTML = `<p class="drill-message" role="alert">${esc(e.message)}</p>`;
+      if (ticket===reading) area.innerHTML = `<p class="drill-message" role="alert">${esc(e.message)}</p>`;
       return;
+    } finally {
+      if (ticket===reading) follow();
     }
-    drawServers();
+    if (ticket===reading) await drawServers();
   }
-  async function drawServers() {
-    const list = servers?.servers || [];
-    const choices = chosen ? [chosen] : sites();
-    const msi = await installer();
-    const rows = list.map(s=>{
+  // While the window is open the list follows what the agents do. Only the list is
+  // drawn again: a name being typed and the open setup code stay as they are.
+  function follow() {
+    clearTimeout(timer);
+    if (dialog.open) timer = setTimeout(again,FOLLOW);
+  }
+  async function again() {
+    if (!dialog.open) return;
+    if (busy || document.hidden) return follow();
+    const ticket = ++reading;
+    try {
+      const next = await api(path());
+      if (ticket!==reading || !dialog.open) return;
+      const first = !$('dhcp-list');
+      servers = next;
+      const joined = issued?.setup && next.servers.find(s=>s.id===issued.id && ['starting','reporting'].includes(s.state));
+      if (joined) { joinedName = joined.name; issued = null }
+      if (first || joined) await drawServers();
+      else drawList();
+    } catch { /* the list stays; the next read tries again */ }
+    finally { if (ticket===reading) follow() }
+  }
+  function drawList() {
+    const box = $('dhcp-list');
+    const held = box.contains(document.activeElement) ? document.activeElement.closest('[data-dhcp-code],[data-dhcp-remove]') : null;
+    const {dhcpCode,dhcpRemove} = held?.dataset || {};
+    box.innerHTML = listing();
+    if (held) [...box.querySelectorAll('button')].find(b=>dhcpCode ? b.dataset.dhcpCode===dhcpCode : b.dataset.dhcpRemove===dhcpRemove)?.focus();
+  }
+  function listing() {
+    const rows = (servers?.servers || []).map(s=>{
       const [tone,label] = states[s.state] || states.waiting;
       const where = [s.hostname,s.address,s.connector ? 'through '+s.connector : null].filter(Boolean).join(' · ');
       return [
@@ -527,6 +561,12 @@ const clientDetail = (() => {
         `<div class="drill-row-actions"><button data-dhcp-code="${esc(s.id)}">New setup code</button><button class="danger" data-dhcp-remove="${esc(s.id)}">Remove</button></div>`
       ];
     });
+    return rows.length ? table(['Agent','Site','Status','Reported',''],rows) : '<p class="drill-empty">No DHCP/DNS agents yet.</p>';
+  }
+  async function drawServers() {
+    const choices = chosen ? [chosen] : sites();
+    const msi = await installer();
+    const joined = joinedName ? `<div class="dhcp-issued" role="status"><b>${esc(joinedName)} is paired</b><p>The setup code is used. Its figures appear in the list below after its first report.</p></div>` : '';
     const tokenBox = issued ? (issued.setup ? `<div class="dhcp-issued" role="status"><b>Set up ${esc(issued.name)} on the DHCP or DNS server</b>
         <ol class="dhcp-steps">
           <li><b>${issued.copied ? 'The setup code is copied.' : 'Copy the setup code.'}</b> <button type="button" data-dhcp-copy>${issued.copied ? 'Copy again' : 'Copy setup code'}</button>
@@ -539,7 +579,7 @@ const clientDetail = (() => {
         <small>The agent sends to ${esc(issued.connectors.map(c=>c.name+' ('+c.address+')').join(', '))} on TCP ${esc(servers?.port || 6516)}. Nothing goes from the server to Stratum directly.</small></div>` :
       `<div class="dhcp-issued" role="alert"><b>No site connector to pair through</b>
         <p>${esc(issued.name)} was added, but this site has no connected site connector with a known LAN address. Install and pair a site connector first, then choose New setup code.</p></div>`) : '';
-    area.innerHTML = `${tokenBox}
+    area.innerHTML = `${tokenBox || joined}
       ${issued ? '' : `<form id="dhcp-add" class="dhcp-add">
         <p>Put a DHCP/DNS agent on each Windows DHCP or DNS server. It sends leases, client vendor classes and DNS names to this site's connector, so Clients shows every client's IP address, host name and likely device type, and IP addresses shows how full each DHCP scope is. It only reads, and updates with the connector. The server can be the same computer as the site connector.</p>
         <div class="dhcp-add-row">
@@ -549,7 +589,7 @@ const clientDetail = (() => {
         </div>
         <p class="drill-message" id="dhcp-add-error" role="alert" hidden></p>
       </form>`}
-      ${rows.length ? table(['Agent','Site','Status','Reported',''],rows) : '<p class="drill-empty">No DHCP/DNS agents yet.</p>'}
+      <div id="dhcp-list">${listing()}</div>
       ${issued ? '<div class="actions"><button type="button" data-dhcp-another>Add another agent</button></div>' : ''}`;
   }
   dialog.addEventListener('submit',async e=>{
@@ -559,11 +599,12 @@ const clientDetail = (() => {
     const data = {name:String(form.get('name')).trim(),site:String(form.get('site') || '')};
     const error = $('dhcp-add-error');
     const button = e.target.querySelector('button[type=submit]');
-    button.disabled = true;
+    button.disabled = busy = true;
     try {
       if (!data.site) throw Error('Choose a site first.');
       const answer = await api('dhcp-servers',data);
       issued = {...data,...answer};
+      joinedName = '';
       // Copy at once (still the same click): setup on the server fills it in.
       if (issued.setup) await copyCode();
       await reload();
@@ -571,6 +612,7 @@ const clientDetail = (() => {
       error.hidden = false;
       error.textContent = err.message;
     } finally {
+      busy = false;
       button.disabled = false;
     }
   });
@@ -586,11 +628,13 @@ const clientDetail = (() => {
     const drop = e.target.closest('[data-dhcp-remove]')?.dataset.dhcpRemove;
     const server = (servers?.servers || []).find(s=>s.id===(renew || drop));
     if (!server) return;
-    e.target.closest('button').disabled = true;
+    const button = e.target.closest('button');
+    button.disabled = busy = true;
     try {
       if (renew) {
         const answer = await api('dhcp-servers/'+encodeURIComponent(renew)+'/code',{});
         issued = {...server,...answer};
+        joinedName = '';
         if (issued.setup) await copyCode();
       } else {
         await api('dhcp-servers/'+encodeURIComponent(drop)+'/remove',{});
@@ -599,9 +643,14 @@ const clientDetail = (() => {
       await reload();
       siteClients.refresh?.();
     } catch(err) {
+      button.disabled = false;
       area.insertAdjacentHTML('afterbegin',`<p class="drill-message" role="alert">${esc(err.message)}</p>`);
+    } finally {
+      busy = false;
     }
   });
+
+  dialog.addEventListener('close',()=>{ clearTimeout(timer); reading++ });
 
   return {open,openFor,manage,flat};
 })();

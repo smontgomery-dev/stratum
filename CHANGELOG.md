@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.8 · 2026-12-24 · `7323061e702d`
+
+### Bug fixes
+
+- Switch software and installer updates reach a site connector that connects through Cloudflare Tunnel, or that keeps its key in a TPM or Windows key storage. Before, every download failed and the switch was not changed.
+- The DHCP/DNS agents window follows an agent by itself while it is set up: it shows when the agent paired and when it first reported.
+- A DHCP/DNS agent that just paired shows as waiting for its first report. Before, it showed as quiet or as no longer reporting.
+- `stratum-site doctor` no longer reports a DNS problem when Stratum is reached at an IP address.
+- A site connector that disconnects while Stratum answers it is no longer logged as a failure of the hub.
+
 ## 2026.12.24.7 · 2026-12-24 · `554ddb4e6129`
 
 ### Bug fixes
