@@ -1851,7 +1851,7 @@ def events(
     where, params = _window(user, site, "e", hours, firewall)
     params["until"] = int(until) or now()
     kinds = ",".join(f"'{k}'" for k in GROUPS[group])
-    # Events from before migration 125 have no type: their category stands in.
+    # Events from before migration 129 have no type: their category stands in.
     kind = (
         "COALESCE(e.type,CASE WHEN e.category='auth' THEN 'signin' ELSE e.category END)"
     )

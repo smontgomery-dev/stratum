@@ -128,6 +128,7 @@ class Setting(BaseModel):
         "ports",
         "capture",
         "quarantine",
+        "logins",
     ] = "save_startup"
 
 
@@ -139,6 +140,7 @@ WRITE_NAMES = {
     "ports": "Port changes",
     "capture": "Packet capture on switches",
     "quarantine": "Block clients on controllers",
+    "logins": "Password changes on switches",
 }
 # On until a platform administrator turns them off: port changes (port_config.py),
 # and the remote console, which is how administrators work on their switches.
@@ -226,8 +228,23 @@ def save_setting(user, data):
 # ---------------------------------------------------------------- queue
 
 
+def holding(c, uid):
+    """Whether a port change is on its way or being undone. The running configuration
+    may then hold the switch's undo timer, which must not be saved or backed up."""
+    return bool(
+        run(
+            c,
+            """SELECT 1 FROM port_jobs WHERE device=:i AND kind='apply'
+            AND (state='sending' OR (state='queued' AND code='undoing'))""",
+            i=uid,
+        ).first()
+    )
+
+
 def claim(c, uid):
     """True when a queued save rides on this poll. Marks it as sent."""
+    if holding(c, uid):
+        return False
     if not enabled(c):
         # Turned off after it was queued: never send it.
         run(

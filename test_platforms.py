@@ -52,7 +52,12 @@ def test_classic_ios(client, monkeypatch, tmp_path):
     monkeypatch.setattr(drivers.asyncssh, "connect", open_session)
     assert asyncio.run(poll.once())
     latest = client.get("/inventory").json()["devices"][0]["latest"]
-    assert calls == ["show version", "show interfaces status"]
+    # The last one is the first of the cable readings; it fails here without harm.
+    assert calls == [
+        "show version",
+        "show interfaces status",
+        "show interfaces counters errors",
+    ]
     assert (
         latest["release"] == "15.2(7)E"
         and latest["ports"][0]["description"] == "Server lab"
@@ -84,6 +89,11 @@ def test_upgrade(client):
 
 def rest_fixtures():
     return {
+        "Cisco-IOS-XE-poe-oper:poe-oper-data/poe-module": {
+            "Cisco-IOS-XE-poe-oper:poe-module": [
+                {"module": 1, "available-power": "740.0", "used-power": "412.5"}
+            ]
+        },
         "Cisco-IOS-XE-native:native/hostname": {
             "Cisco-IOS-XE-native:hostname": "campus-lab"
         },
@@ -213,10 +223,14 @@ def test_driver(client, monkeypatch, platform, rate):
     assert (
         p["speed"] == rate and p["description"] == "Lab" and p["state"] == "connected"
     )
-    assert len(calls) == {"eos": 2, "iosxe": 11, "sonic": 5}[platform]
+    # With the reads of cables and optics: three, two and one (drivers.LinkMonitor).
+    assert len(calls) == {"eos": 5, "iosxe": 14, "sonic": 6}[platform]
     assert (
         d["latest"]["model"]
         == {"eos": "DCS-LAB", "iosxe": "C9300", "sonic": "LAB-48"}[platform]
+    )
+    assert d["latest"].get("poe") == (
+        [{"unit": "1", "used": 412.5, "budget": 740.0}] if platform == "iosxe" else None
     )
     # IOS XE reads uptime from device-system-data on the device clock.
     assert d["latest"]["uptime_seconds"] == (7 * 86400 if platform == "iosxe" else None)
@@ -522,6 +536,7 @@ def test_os10_driver(client, monkeypatch):
         "dell-system-software:system-sw-state/sw-version",
         "dell-system:system/hostname",
         "ietf-interfaces:interfaces-state",
+        "ietf-interfaces:interfaces-state",  # error counters (drivers.LinkMonitor)
     ]
     assert [(p["port"], p["state"], p["speed"]) for p in latest["ports"]] == [
         ("ethernet1/1/1", "connected", "25G"),

@@ -27,7 +27,7 @@ const historyView = (() => {
     cpu:['Processor','%',100],memory:['Memory','%',100],disk:['Disk','%',100],sessions:['Sessions',''],tunnels:['VPN tunnels',''],
     remote_users:['Remote users',''],clients:['Clients',''],aps:['Access points',''],learned:['Learned addresses',''],
     machines:['Running virtual machines',''],ports_up:['Ports up',''],load:['UPS load','%',100],charge:['Battery charge','%',100],
-    watts:['Power',' W'],runtime:['Battery runtime',' min',0,1/60],battery_temp:['Battery temperature',' °C'],in_volts:['Input voltage',' V']
+    watts:['Power',' W'],runtime:['Battery runtime',' min',0,1/60],battery_temp:['Battery temperature',' °C'],in_volts:['Input voltage',' V'],poe:['Power over Ethernet',' W']
   };
   const reading = name => plain(figures[name][1],figures[name][3]);
   // A daily row is a UTC day, so its date must not shift with the reader's time zone.

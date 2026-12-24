@@ -360,6 +360,7 @@ FIGURES = {
     "runtime": (("ups", "runtime"),),
     "battery_temp": (("ups", "battery_temp"),),
     "in_volts": (("ups", "in_volts"),),
+    "poe": (),  # watts of all stack members together, see figures()
     "device_rx": (("unifi_member", "rx_bps"),),
     "device_tx": (("unifi_member", "tx_bps"),),
 }
@@ -390,6 +391,14 @@ def figures(result):
     if isinstance(ports, list) and ports:
         up = sum(_up(p) for p in ports)
         found["ports_up"] = [1, up, up, up]
+    units = [u for u in result.get("poe") or [] if isinstance(u, dict)]
+    used = {str(u.get("unit")): _number(u.get("used")) for u in units}
+    if used and None not in used.values():
+        total = round(sum(used.values()), 1)
+        found["poe"] = [1, total, total, total]
+        if len(used) > 1:  # each member has a budget of its own (capacity.py)
+            for unit, watts in used.items():
+                found["poe/" + unit] = [1, watts, watts, watts]
     return found
 
 
@@ -778,6 +787,14 @@ def prune(t=None):
             t - seconds(name),
             where=f"AND step={step}",
             batch=max(6 * HOUR, 7 * step),
+        )
+    for name, step in (("hourly", HOUR), ("daily", DAY)):
+        removed += _prune(
+            "link_history",
+            "bucket",
+            t - seconds(name),
+            where=f"AND step={step}",
+            batch=7 * step,
         )
     removed += _prune(
         "client_traffic", "bucket", t - CLIENT_HOURS, where=f"AND step={HOUR}"

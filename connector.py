@@ -117,7 +117,7 @@ SCAN_PORTS = {
 }
 SCAN_WIDTH = 32
 SCAN_SECONDS = 840
-# "port": a port read or change, run at once (drivers.PORT_TIMEOUT plus a save).
+# "port": a port read or change, run at once (drivers.UNDO_TIMEOUT plus a save).
 # "test": a real device test (device_capture.TIMEOUT plus cleaning what was read).
 # "capture": a packet capture (packet_probe.TIMEOUT plus packing the file).
 LIMITS = {
@@ -125,7 +125,7 @@ LIMITS = {
     "check": 22,
     "scan": 900,
     "action": 30,
-    "port": 100,
+    "port": 145,
     "test": 200,
     "capture": 230,
 }
@@ -152,6 +152,30 @@ CONFIRM_AFTER = 3
 REJECTED = ("Authentication failed", "Access denied")
 
 
+# When the last exchange that the hub answered began. A change that can cut the site off
+# is only kept once an exchange that began after it was answered (drivers "Safe undo").
+CONTACT = {"at": 0.0}
+CONTACT_WAIT = 40
+
+
+async def in_contact(since):
+    """Whether the hub answered an exchange that began after `since`."""
+    until = time.monotonic() + CONTACT_WAIT
+    while CONTACT["at"] <= since:
+        if time.monotonic() > until:
+            return False
+        await asyncio.sleep(0.2)
+    return True
+
+
+async def change_port(job, account):
+    """drivers.port_run, with word from the hub for a change that can cut the site off."""
+    guard = {"alive": in_contact} if job["port"].get("undo") else {}
+    return await port_run(
+        job["platform"], job["address"], account, job["port"], **guard
+    )
+
+
 async def execute(kind, job):
     received = time.time()
     try:
@@ -167,7 +191,7 @@ async def execute(kind, job):
         changed = None
         if isinstance(job.get("port"), dict):
             # Before the poll, so the poll shows the port as it now is.
-            changed = await port_run(job["platform"], address, account, job["port"])
+            changed = await change_port(job, account)
         result = await observe(
             job["platform"],
             address,
@@ -267,7 +291,7 @@ async def perform(kind, job):
         # A port read or change (port_config.py on the hub). port_run checks the
         # address against the permitted networks and returns outcome codes only.
         account = [job["username"], job["password"]]
-        result = await port_run(job["platform"], job["address"], account, job["port"])
+        result = await change_port(job, account)
         return {"id": job["id"], "result": result}
     if kind == "test":
         # A real device test (device_tests.py on the hub). Private data is replaced
@@ -1192,10 +1216,12 @@ async def _channel(
             accounted = RADIUS.message() if RADIUS and not leaving else None
             if accounted:
                 message["radius"] = accounted
+            began = time.monotonic()
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
             if not isinstance(jobs, dict):
                 raise TypeError()
+            CONTACT["at"] = began
             if "config" in jobs:
                 apply_config(jobs.pop("config"), intake)
             if jobs.pop("rotate", None) is True and rotation.writable:

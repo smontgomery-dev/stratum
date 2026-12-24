@@ -16,6 +16,7 @@
 | Routing neighbor flapping | Critical | A neighbor changes state 4 times within 30 minutes | 30 minutes without a change |
 | Hardware fault | Critical or warning | Syslog reports a fan, power supply, temperature, module, FPC or transceiver fault | A recovery message for the same part, or 24 hours without a repeat |
 | MAC address flapping | Warning | Syslog reports a MAC moving between two ports in one VLAN | 30 minutes without a repeat |
+| Damaged frames on a port, Link slower than it should be, Fiber optic weakening | Warning, critical when severe | A cable or transceiver shows signs of failing, see [cable-health.md](cable-health.md) | The port is healthy again, loses its link, or is marked as fixed |
 
 `STRATUM_FLAP_WINDOW` (seconds, default 1800) and `STRATUM_FLAP_CHANGES` (default 4) tune flap detection. Ended issues and the changes behind them are kept for 90 days, or 400 with an external PostgreSQL server ([history.md](history.md)).
 

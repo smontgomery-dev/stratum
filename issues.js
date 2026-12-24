@@ -6,11 +6,12 @@ const issuesView = (() => {
     device_down:['Device unreachable','device'],link_down:['Link down','port'],port_flap:['Port flapping','port'],
     err_disabled:['Port error-disabled','port'],neighbor_down:['Routing neighbor down','link'],
     route_flap:['Routing neighbor flapping','link'],hardware:['Hardware fault','hardware'],mac_flap:['MAC address flapping','sync'],
+    cable_errors:['Damaged frames on a port','port'],link_slow:['Link slower than it should be','port'],optic_weak:['Fiber optic weakening','port'],
     meraki_alert:['Meraki dashboard alert','warning'],
     ups_on_battery:['UPS on battery','power'],ups_battery:['UPS battery problem','power'],
     ups_bypass:['UPS not protecting its load','power'],ups_overload:['UPS load high','power']
   };
-  const groups = {links:['link_down','port_flap','err_disabled','mac_flap'],routing:['neighbor_down','route_flap'],
+  const groups = {links:['link_down','port_flap','err_disabled','mac_flap','cable_errors','link_slow','optic_weak'],routing:['neighbor_down','route_flap'],
     hardware:['hardware'],devices:['device_down','meraki_alert'],power:['ups_on_battery','ups_battery','ups_bypass','ups_overload']};
   const state = {range:'active',group:'',talkers:1,issues:null,traffic:null,at:0,key:'',error:'',open:''};
   const bytes = n => {
@@ -55,7 +56,7 @@ const issuesView = (() => {
     const [title,glyph] = kinds[i.kind] || [i.title || i.kind,'warning'];
     const ended = i.closed != null;
     const tone = ended ? 'ended' : i.severity;
-    const port = ['link_down','port_flap','err_disabled'].includes(i.kind) ? ` data-interface="${escapeText(i.subject)}"` : '';
+    const port = ['link_down','port_flap','err_disabled','cable_errors','link_slow','optic_weak'].includes(i.kind) ? ` data-interface="${escapeText(i.subject)}"` : '';
     const when = ended ? `Ended ${ago(i.closed)} ago` : i.opened===i.seen ? `Since ${ago(i.opened)} ago` : `Since ${ago(i.opened)} ago · last ${ago(i.seen)} ago`;
     const extra = i.detail || (i.changes > 1 ? `${formatCount(i.changes)} changes` : '');
     const open = state.open===i.id;

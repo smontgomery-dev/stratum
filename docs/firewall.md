@@ -1,6 +1,6 @@
 # Firewall insight from syslog
 
-Point a firewall's syslog at the site connector and Stratum shows who talks to what, which connections were blocked, DNS lookups, DHCP leases and VPN, sign-in and threat events. Open **Security → Firewall logs**. Migration 055 adds the tables, 125 the details of each event.
+Point a firewall's syslog at the site connector and Stratum shows who talks to what, which connections were blocked, DNS lookups, DHCP leases and VPN, sign-in and threat events. Open **Security → Firewall logs**. Migration 055 adds the tables, 129 the details of each event.
 
 ## The tabs
 

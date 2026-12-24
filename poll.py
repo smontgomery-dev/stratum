@@ -13,9 +13,11 @@ import ai_review
 import alerts
 import automations
 import backups
+import capacity as capacity_forecast
 import config_reader
 import config_save
 import connection_checks
+import credential_rotation
 import dbfailover
 import device_tests
 import events
@@ -25,6 +27,7 @@ import history
 import ipam
 import issues
 import lan_threats
+import link_health
 import meraki
 import netsearch
 import outages
@@ -35,6 +38,7 @@ import port_config
 import quarantine
 import read_api
 import reboots
+import replacement
 import reports
 import routing
 import software_updates
@@ -135,7 +139,7 @@ def sample_retention():
     return history.seconds("polls")
 
 
-def store_sample(c, device, stamp, payload, status):
+def store_sample(c, device, stamp, payload, status, links=None):
     run(
         c,
         "INSERT INTO samples(device,stamp,payload,status) VALUES(:i,:t,:p,:s)",
@@ -147,6 +151,7 @@ def store_sample(c, device, stamp, payload, status):
     )
     # The same poll in the 5-minute, hourly and daily history that is kept for years.
     history.poll(c, device, stamp, payload, status)
+    link_health.poll(c, device, stamp, payload, status, links)
     # Trim only this device's most recently expired hour inside the poll. Older
     # rows (a shortened retention, devices no longer polled) go in prune_samples.
     cut = stamp - sample_retention()
@@ -306,6 +311,7 @@ def record(d, result, *, connection=None):
     vpn = result.pop("_vpn", None)
     remote_users = result.pop("_vpn_clients", None)
     host = result.pop("_esxi", None)
+    links = result.pop("_links", None)
     if host is not None:
         # Inventory and poll history keep counts. The report has its own table.
         result["esxi"] = virtual.summary(host)
@@ -569,7 +575,7 @@ def record(d, result, *, connection=None):
                 payload = json.dumps(
                     {k: v for k, v in result.items() if k != "access_points"}
                 )
-            store_sample(c, d["id"], t, payload, result.get("status"))
+            store_sample(c, d["id"], t, payload, result.get("status"), links)
 
 
 def monitor(c, d, prior, result, t, learned, details, routing_report):
@@ -833,6 +839,8 @@ async def schedule_worker():
                 software_updates.expire(c)
             with engine.begin() as c:
                 firmware_rollouts.advance(c)
+            with engine.begin() as c:
+                replacement.advance(c)
         except Exception:  # noqa: BLE001 - retried on the next turn
             logging.getLogger(__name__).warning("Scheduled task check skipped")
         await asyncio.sleep(20)
@@ -866,8 +874,10 @@ async def main():
         outages.worker(),
         wan_quality.worker(),
         ipam.worker(),
+        capacity_forecast.worker(),
         lan_threats.worker(),
         quarantine.worker(),
+        credential_rotation.worker(),
         netsearch.worker(),
         dbfailover.worker(),
         port_worker(),

@@ -23,7 +23,9 @@
 !vlans.js
 !ipam.js
 !lan_threats.js
+!cables.js
 !quarantine.js
+!replacement.js
 !netsearch.js
 !impact.js
 !notes.js
@@ -56,6 +58,7 @@
 !ups.js
 !virtual.js
 !history.js
+!capacity.js
 !reports.js
 !setup_guide.js
 !account.js
@@ -93,6 +96,7 @@
 !alerts.js
 !compliance.js
 !approvals.js
+!rotation.js
 !audit_log.js
 !workflows.css
 !vendor/

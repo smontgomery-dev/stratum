@@ -55,6 +55,7 @@ SEVERITY = {
     "compliance": "warning",
     "scope": "warning",
     "address": "warning",
+    "capacity": "warning",
     "agent": "error",
     "lan": "critical",
     "config": "info",

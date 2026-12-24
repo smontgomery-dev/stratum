@@ -46,6 +46,7 @@
   <script defer src="./compliance.js"></script>
   <script defer src="./device_tests.js"></script>
   <script defer src="./approvals.js"></script>
+  <script defer src="./rotation.js"></script>
   <script defer src="./audit_log.js"></script>
   <script defer src="./commands.js"></script>
   <script defer src="./syslog.js"></script>
@@ -65,10 +66,13 @@
   <script defer src="./ups.js"></script>
   <script defer src="./virtual.js"></script>
   <script defer src="./history.js"></script>
+  <script defer src="./capacity.js"></script>
   <script defer src="./reports.js"></script>
   <script defer src="./ipam.js"></script>
   <script defer src="./lan_threats.js"></script>
+  <script defer src="./cables.js"></script>
   <script defer src="./quarantine.js"></script>
+  <script defer src="./replacement.js"></script>
   <script defer src="./netsearch.js"></script>
   <script defer src="./notes.js"></script>
   <script defer src="./assets.js"></script>
@@ -173,6 +177,7 @@
           <button data-page="outages" title="Outages in the area"><i data-nav-icon="outages"></i><span>Outages</span></button>
           <button data-page="synthetics" title="Synthetic monitoring: DNS, web, apps and calls checked from each site"><i data-nav-icon="synthetics"></i><span>Synthetic monitoring</span></button>
           <button data-page="history" title="History of ports, devices and clients"><i data-nav-icon="history"></i><span>History</span></button>
+          <button data-page="capacity" title="Capacity: when uplinks, PoE power and DHCP ranges run out"><i data-nav-icon="capacity"></i><span>Capacity</span></button>
           <button class="admin" data-page="reports" title="Weekly reports"><i data-nav-icon="reports"></i><span>Reports</span></button>
           <button data-page="flows" title="Flow analysis: talkers, applications and conversations per interface"><i data-nav-icon="flows"></i><span>Flow analysis</span></button>
         </details>
@@ -226,6 +231,7 @@
         </details>
         <details class="nav-group nav-more" data-more="troubleshooting" open>
           <summary title="Troubleshooting"><span>Troubleshooting</span><i data-icon="down"></i></summary>
+          <button data-page="cables" title="Cables and optics: ports with damaged frames, wrong speeds or weakening light"><i data-nav-icon="cables"></i><span>Cables and optics</span></button>
           <button data-page="speedtest" title="Internet speed test"><i data-nav-icon="speedtest"></i><span>Speed test</span></button>
           <button class="admin" data-page="ping" title="Ping a device from a site connector"><i data-nav-icon="ping"></i><span>Ping test</span></button>
           <button class="admin" data-page="packet-captures" title="Packet capture"><i data-nav-icon="packet-captures"></i><span>Packet capture</span></button>
@@ -243,6 +249,7 @@
         <details class="nav-group nav-more" data-more="ops">
           <summary title="Configuration"><span>Configuration</span><i data-icon="down"></i></summary>
           <button class="admin" data-page="approvals" title="Approvals"><i data-nav-icon="approvals"></i><span>Approvals</span><small id="approval-count" hidden></small></button>
+          <button class="admin" data-page="switch-passwords" title="Switch passwords"><i data-nav-icon="switch-passwords"></i><span>Switch passwords</span></button>
           <button class="admin" data-page="backups" title="Config backups"><i data-nav-icon="backups"></i><span>Config backups</span></button>
           <button class="admin" data-page="alerts" title="Alerts"><i data-nav-icon="alerts"></i><span>Alerts</span></button>
           <button class="admin" data-page="compliance" title="Compliance"><i data-nav-icon="compliance"></i><span>Compliance</span></button>
@@ -739,6 +746,7 @@
     <div class="alert" id="detail-error" role="alert" hidden></div>
     <p id="save-state" role="status" hidden></p>
     <div id="task-state" role="status" hidden></div>
+    <p id="replace-state" class="replace-state" role="status" hidden></p>
     <div id="asset-state" hidden></div>
     <section id="device-notes" aria-label="Notes on this device" hidden></section>
     <div id="inspection">

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import alerts
 import config_restore
+import config_save
 import db
 import platforms
 from config_reader import KEY_NUMBER, REASONS, REDACTED, sanitize
@@ -286,6 +287,8 @@ def claim(c, uid):
     """Whether the poll that starts now reads the configuration. Marks it as asked, so
     a capture that becomes due during the poll is left for the next one."""
     adopt(c, uid)
+    if config_save.holding(c, uid):
+        return False
     return bool(
         run(
             c,
@@ -319,10 +322,12 @@ def text_of(encrypted):
 def same(old, new):
     """Whether two versions are the same configuration. Versions stored before redacted
     lines kept their command words, or before NTP servers with a key number were kept,
-    match those lines."""
+    match those lines. So do structured ones from before empty containers were kept."""
     if old == new:
         return True
     a, b = old.split("\n"), new.split("\n")
+    if old.startswith("/") and not any(x.endswith(" = {}") for x in a):
+        b = [x for x in b if not x.endswith(" = {}")]
     return len(a) == len(b) and all(
         x == y or (x == REDACTED and (y.endswith(REDACTED) or KEY_NUMBER.match(y)))
         for x, y in zip(a, b, strict=True)

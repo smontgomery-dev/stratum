@@ -173,7 +173,10 @@ def business(text):
 
 
 def flatten(node, path=""):
-    if isinstance(node, dict):
+    if node == {} and path:
+        # An empty container is a setting too: "switchport mode access" is one.
+        yield path + " = {}"
+    elif isinstance(node, dict):
         for k, v in sorted(node.items()):
             yield from flatten(v, path + "/" + k)
     elif isinstance(node, list):

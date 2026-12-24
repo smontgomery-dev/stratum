@@ -195,6 +195,8 @@ class Receiver:
 
     def __init__(self, credentials: Credentials | None = None):
         self.credentials = credentials
+        # The same user's new secrets while its switches change to them one by one.
+        self.next: Credentials | None = None
         self.clocks: dict[bytes, tuple[int, int, float]] = {}
 
     def timely(self, engine: bytes, boots: int, engine_time: int) -> bool:
@@ -261,11 +263,17 @@ class Receiver:
         hash_fn, mac_len = AUTH[creds.auth]
         if auth_end - auth_start != mac_len:
             raise Refused("wrong auth protocol")
-        key = localized_key(creds.auth_password, creds.auth, engine)
         whole = data[:auth_start] + b"\x00" * mac_len + data[auth_end:]
-        expected = hmac.new(key, whole, hash_fn).digest()[:mac_len]
-        if not hmac.compare_digest(expected, data[auth_start:auth_end]):
-            raise Refused("authentication failed")
+
+        def signed(by):
+            key = localized_key(by.auth_password, by.auth, engine)
+            expected = hmac.new(key, whole, hash_fn).digest()[:mac_len]
+            return hmac.compare_digest(expected, data[auth_start:auth_end])
+
+        if not signed(creds):
+            if self.next is None or not signed(self.next):
+                raise Refused("authentication failed")
+            creds = self.next
         if not self.timely(engine, boots, engine_time):
             raise Refused("outside time window")
         if parts[3][0] != 0x04 or len(salt) != 8:

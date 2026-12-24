@@ -1,14 +1,17 @@
--- Firewall logs by type: what an event was, how serious, who and which rule.
-ALTER TABLE firewall_events ADD COLUMN type TEXT;
-ALTER TABLE firewall_events ADD COLUMN severity TEXT;
-ALTER TABLE firewall_events ADD COLUMN name TEXT;
-ALTER TABLE firewall_events ADD COLUMN src TEXT;
-ALTER TABLE firewall_events ADD COLUMN dst TEXT;
-ALTER TABLE firewall_events ADD COLUMN dport INTEGER;
-ALTER TABLE firewall_events ADD COLUMN action TEXT;
-ALTER TABLE firewall_events ADD COLUMN rule TEXT;
-ALTER TABLE firewall_events ADD COLUMN account TEXT;
-ALTER TABLE firewall_events ADD COLUMN hits BIGINT NOT NULL DEFAULT 1;
-CREATE INDEX firewall_events_category ON firewall_events(tenant,category,stamp);
-ALTER TABLE firewall_flows ADD COLUMN rule TEXT;
-ALTER TABLE firewall_flows ADD COLUMN app TEXT;
+CREATE TABLE capacity_days (
+ device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL CHECK(kind IN ('uplink','poe')),
+ subject TEXT NOT NULL, day BIGINT NOT NULL,
+ used DOUBLE PRECISION NOT NULL, size DOUBLE PRECISION,
+ PRIMARY KEY (device,kind,subject,day)
+);
+CREATE TABLE capacity_forecasts (
+ source TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('uplink','poe','dhcp')),
+ subject TEXT NOT NULL, detail TEXT,
+ state TEXT NOT NULL CHECK(state IN ('full','filling','growing','steady','learning')),
+ used DOUBLE PRECISION NOT NULL, size DOUBLE PRECISION NOT NULL, full_level DOUBLE PRECISION NOT NULL,
+ per_day DOUBLE PRECISION NOT NULL DEFAULT 0,
+ full_at BIGINT, early BIGINT, late BIGINT,
+ since BIGINT NOT NULL, days INTEGER NOT NULL, changed BIGINT, updated BIGINT NOT NULL,
+ PRIMARY KEY (source,kind,subject)
+)

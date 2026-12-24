@@ -36,6 +36,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 ## Monitoring
 - [monitoring.md](monitoring.md) — issues and top talkers.
 - [history.md](history.md) — Overview › History: ports, devices and clients over months and years, and how long every kind of history is kept.
+- [capacity.md](capacity.md) — Overview › Capacity: when uplinks, PoE budgets and DHCP ranges run out.
 - [reports.md](reports.md) — Overview › Reports: a weekly PDF per organization about uptime, capacity and risks, by email.
 - [site-map.md](site-map.md) — Network-wide: site map with health, where sites are placed, and each site's WAN address and connection stability.
 - [internet.md](internet.md) — Network › Internet and Overview › Outages: pings every second, uptime, jitter, loss, the provider, and power, internet and weather outages around each site.
@@ -53,6 +54,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [ipam.md](ipam.md) — Network → IP addresses: subnets, DHCP scope use, address conflicts and their alerts.
 - [client-profiles.md](client-profiles.md) — Network › Clients, click a client: vendor from the MAC address, every IP address and user of a device, where it has been, its sign-ins, traffic and findings.
 - [client-quarantine.md](client-quarantine.md) — Quarantine a client from its profile: move it to an isolated VLAN, shut its port or block it on the controller, with a timer, release and alerts.
+- [credential-rotation.md](credential-rotation.md) — Configuration › Switch passwords: change the login or the SNMP user on many switches, how each platform is kept from locking you out, and what to do when one switch needs you.
 - [dhcp-dns-agent.md](dhcp-dns-agent.md) — DHCP/DNS agent (connector MSI role, pushes to the on-site connector), client IPs, names and device types, and the client drill-down.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
 - [recommendations.md](recommendations.md) — rules engine and optional AI review (checked by test_recommendations).
@@ -62,6 +64,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [system-backups.md](system-backups.md) — backups of Stratum itself: encrypted copies off the server, the restore check, bringing Stratum back on a new server.
 - [config-backups.md](config-backups.md) — configuration backups: schedules by site, versions, comparison, restore plans.
 - [compliance.md](compliance.md) — baselines for configurations, drift, exceptions and alerts.
+- [cable-health.md](cable-health.md) — Troubleshooting › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
 - [ping-test.md](ping-test.md) — ping a device from a site connector and read the result.
 - [packet-capture.md](packet-capture.md) — capture packets on a connector's network card or a Catalyst port and download the pcap.
 - [device-testing.md](device-testing.md) — test Stratum against a real device, what is kept, the lab checklist and replaying captures.
@@ -82,9 +85,11 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [email-alerts.md](email-alerts.md) — Alerts › Email delivery: alert and automation email from each organization's Google Workspace or Microsoft 365 mailbox over OAuth, with per-site mailboxes and recipients.
 - [threat-intel.md](threat-intel.md) — open threat feeds (Spamhaus DROP, abuse.ch, Emerging Threats, optional VirusTotal) matched against firewall traffic and DNS.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
+- [replace-switch.md](replace-switch.md) — replace a failed switch: VLANs and ports back from the last backup, and a check of every link.
 - [approvals.md](approvals.md) — Configuration › Approvals: a second administrator signs off port and configuration changes.
 - [vrfs.md](vrfs.md) — see a switch's VRFs and add one, per platform.
 - [what-if.md](what-if.md) — what a restart or port change would disconnect, shown before it is sent.
+- [safe-undo.md](safe-undo.md) — the switch puts a change back by itself when it cut Stratum off: which switches, what it needs, limits.
 - [port-config.md](port-config.md) — configure a switch port from the console: mode, VLANs, description, shut down and more, with review and read-back.
 - [fortinet.md](fortinet.md) — FortiSwitches and FortiAPs managed by a FortiGate: setup, port configuration and VLANs.
 - [save-config.md](save-config.md) — save a switch's running configuration to startup from its device page.

@@ -15,6 +15,10 @@ Safety:
   the old settings when the result is not what was asked for.
 - Changes that can cut off a trunk, an uplink or a neighbouring switch need a second
   confirmation.
+- Safe undo: the switch holds the old settings and puts them back by itself unless
+  Stratum, which must still reach it, calls that off (drivers "Safe undo"). When
+  Stratum lost the switch, the job stays open as "undoing" and the port is read again
+  once the switch's timer has ended.
 - Port changes are on unless a platform administrator turns them off in
   Settings › Device writes.
 """
@@ -48,6 +52,11 @@ KEEP = 30 * 86400
 # Matches connector.LONG_POLL: room for the change, its read-back and the poll.
 LEASE = 150
 PENDING = ("queued", "sending")
+# Safe undo: when to read a port again after contact was lost (the longest timer, on
+# NX-OS, ends 210 seconds after it was set), how often to try, and until when.
+UNDO_WAIT = 210
+UNDO_AGAIN = 45
+UNDO_UNTIL = 20 * 60
 FEATURES = drivers.PORT_FEATURES
 LABELS = {
     "description": "Description",
@@ -111,6 +120,10 @@ MESSAGES = {
     "vlan_name": "The FortiGate already has an interface with this name. Nothing was sent.",
     "busy": "A guided change started on this switch first. Nothing was sent.",
     "already_blocked": "The client was already blocked on the controller, outside Stratum. Nothing was sent.",
+    "no_undo": "The switch could not hold an automatic undo, and this change can cut Stratum off from it. Nothing was changed. You can apply it without automatic undo.",
+    "undoing": "Stratum lost contact after the change. The switch puts the previous settings back by itself within about 4 minutes. Stratum then reads the port again and shows the result here.",
+    "undone": "The change cut Stratum off, so the previous settings were put back.",
+    "undo_unknown": "Stratum lost contact after the change and could not read the port since. The switch was set to put the previous settings back by itself. Check that you can reach it.",
     "quarantine_off": "Quarantine is off on the FortiGate. Turn it on there (config user quarantine, set quarantine enable) and try again. Nothing was sent.",
 }
 assert set(drivers.PORT_CODES) <= set(MESSAGES)
@@ -129,6 +142,8 @@ BOUNCE_MESSAGES = {
     "expired": "No poll picked this up in 15 minutes. The port was not bounced.",
     "lost": "The poller did not report back. Check that the port is on.",
     "busy": "A guided change started on this switch first. The port was not bounced.",
+    "undoing": "The port was shut down and Stratum lost contact. The switch turns it back on by itself within about 4 minutes. Stratum then reads the port again.",
+    "undo_unknown": "The port was shut down and Stratum could not read it since. The switch was set to turn it back on by itself. Check it now.",
     "old": "The site connector is too old to bounce ports. It updates itself to this server's version; try again after it has.",
 }
 # A VLAN is created on the FortiGate, so its outcomes read differently.
@@ -141,6 +156,17 @@ VLAN_MESSAGES = {
     "unreadable": "Stratum could not read this switch from the FortiGate. Nothing was sent.",
     "unsupported": "Stratum could not find this switch's FortiLink on the FortiGate. Nothing was sent.",
     "lost": "The poller did not report back. Check the FortiGate before trying again.",
+}
+# Creating the VLANs a replaced switch had (replacement.py).
+VLANSET_MESSAGES = {
+    "applied": "VLANs created and confirmed on the switch.",
+    "unchanged": "The switch already has these VLANs.",
+    "rejected": "The switch did not accept the VLANs.",
+    "partial": "The switch created only some of the VLANs. Check its VLAN list.",
+    "unconfirmed": "The VLANs were sent but Stratum could not read the list afterwards.",
+    "unreadable": "Stratum could not read the switch's VLAN list. Nothing was sent.",
+    "unsupported": "The site connector is too old to create VLANs. It updates itself to this server's version; try again after it has.",
+    "lost": "The poller did not report back. Try again: VLANs that exist are left alone.",
 }
 # Listing and adding VRFs (vrfs.py).
 VRF_MESSAGES = {
@@ -180,10 +206,19 @@ THROUGH_PARENT = ("fortiswitch",)
 VLANS = "(VLANs)"
 # The port_jobs.port of blocking a client, or lifting the block (quarantine.py).
 CLIENTS = "(Client)"
+# The port_jobs.port of changing the switch's login or SNMP user (credential_rotation.py).
+LOGINS = "(Login)"
+# The port_jobs.port of creating the VLANs a replaced switch had (replacement.py).
+VLANSET = "(VLAN list)"
 # The port_jobs.port of listing or adding VRFs (vrfs.py).
 VRFS = "(VRFs)"
 # Requests about the whole switch, as the audit log names them.
-WHOLE = {VLANS: "VLAN change", CLIENTS: "Client block", VRFS: "VRF change"}
+WHOLE = {
+    VLANS: "VLAN change",
+    CLIENTS: "Client block",
+    VRFS: "VRF change",
+    VLANSET: "VLAN change",
+}
 
 
 class Settings(BaseModel):
@@ -218,6 +253,8 @@ class Change(BaseModel):
     confirm: bool = False
     # The digest of the reviewed plan. Without it the plan is returned, nothing is sent.
     approve: str | None = Field(None, max_length=64)
+    # Send it even when the switch cannot hold an automatic undo.
+    without_undo: bool = False
     # For the second administrator, when the organization requires approvals.
     reason: str = Field("", max_length=300)
 
@@ -292,6 +329,7 @@ class Outcome(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(max_length=20)
     config: Stored | None = None
+    undo: Literal["armed", "none"] | None = None
     vrfs: list[Vrf] | None = Field(None, max_length=4096)
     saved: str | None = Field(None, max_length=20)
 
@@ -373,15 +411,46 @@ def _blocked(c, user, row):
 # ---------------------------------------------------------------- jobs
 
 
+def _recheck(c, row, wait):
+    """Keep a change open whose end nobody saw, and read the port again after `wait`
+    seconds. By then the switch has put the old settings back, or never had to."""
+    job = json.loads(row["job"])
+    if job.get("kind") != "check":
+        job.update(
+            kind="check", bounce=job.get("kind") == "bounce", until=now() + UNDO_UNTIL
+        )
+    run(
+        c,
+        """UPDATE port_jobs SET state='queued',code='undoing',requested=:t,job=:j
+        WHERE id=:id""",
+        t=now() + wait,
+        j=json.dumps(job, sort_keys=True),
+        id=row["id"],
+    )
+
+
 def _expire(c, uid):
     t = now()
+    silent = run(
+        c,
+        """SELECT id,job FROM port_jobs WHERE device=:i AND state='sending'
+        AND kind='apply' AND requested<=:cut""",
+        i=uid,
+        cut=t - LOST,
+    ).mappings()
+    for row in silent.all():
+        # A poller that lost the server cannot say what became of a guarded change.
+        job = json.loads(row["job"])
+        if job.get("undo") and t < job.get("until", t + 1):
+            _recheck(c, row, 0)
     for code, state, limit in (
         ("expired", "queued", EXPIRY),
         ("lost", "sending", LOST),
     ):
         run(
             c,
-            """UPDATE port_jobs SET state='failed',code=:code,finished=:t
+            """UPDATE port_jobs SET state='failed',finished=:t,
+            code=CASE WHEN code='undoing' THEN code ELSE :code END
             WHERE device=:i AND state=:s AND requested<=:cut""",
             code=code,
             t=t,
@@ -392,7 +461,8 @@ def _expire(c, uid):
 
 
 def _bounces(job):
-    return json.loads(job or "{}").get("kind") == "bounce"
+    job = json.loads(job or "{}")
+    return job.get("kind") == "bounce" or bool(job.get("bounce"))
 
 
 def _job(platform, row):
@@ -406,11 +476,14 @@ def _job(platform, row):
             words = {**MESSAGES, **VLAN_MESSAGES}
         elif row["port"] == CLIENTS:
             words = {**MESSAGES, **BLOCK_MESSAGES}
+        elif row["port"] == VLANSET:
+            words = {**MESSAGES, **VLANSET_MESSAGES}
         elif row["port"] == VRFS:
             words = {**MESSAGES, **VRF_MESSAGES}
         elif _bounces(row["job"]):
             words = {**MESSAGES, **BOUNCE_MESSAGES}
-        message = words.get(code, words["unconfirmed"]).format(
+        shown = "undo_unknown" if code == "undoing" and row["finished"] else code
+        message = words.get(shown, words["unconfirmed"]).format(
             hint=HINTS.get(platform, "write access")
         )
         if code == "applied" and row["saved"]:
@@ -454,8 +527,26 @@ def busy(c, uid):
     )
 
 
+def undoing(c, uid):
+    """Whether a change is open because Stratum lost the switch after sending it."""
+    return bool(
+        run(
+            c,
+            """SELECT 1 FROM port_jobs WHERE device=:i AND code='undoing'
+            AND state IN ('queued','sending')""",
+            i=uid,
+        ).first()
+    )
+
+
 def _queue(c, user, row, port, kind, job):
     if busy(c, row["id"]):
+        if undoing(c, row["id"]):
+            raise HTTPException(
+                409,
+                "The switch is putting back the settings of an earlier change. Try "
+                "again in a few minutes.",
+            )
         raise HTTPException(
             409, "Another port request is on its way to this switch. Try again shortly."
         )
@@ -498,18 +589,26 @@ def claim(c, uid, platform, *, ride=True):
         run(
             c,
             """SELECT id,port,kind,job FROM port_jobs WHERE device=:i AND state='queued'
-            AND requested<=:cut ORDER BY seq LIMIT 1""",
+            AND requested<=:cut AND (:ride=0 OR port<>:login) ORDER BY seq LIMIT 1""",
             i=uid,
             cut=now() - FAST if ride else now(),
+            ride=int(ride),
+            login=LOGINS,
         )
         .mappings()
         .first()
     )
     if not row:
         return None
+    if row["port"] == LOGINS:
+        return _claim_login(c, uid, row)
     stop = None
     block = row["port"] == CLIENTS
-    if row["kind"] == "apply":
+    job = json.loads(row["job"])
+    if row["kind"] == "apply" and job.get("kind") != "check":
+        if job.get("undo") and not ride and config_save.sending(c, uid):
+            # The undo a switch holds must not end up in its startup configuration.
+            return None
         if not (config_save.enabled(c, "quarantine") if block else enabled(c)):
             stop = "off"
         elif run(c, "SELECT 1 FROM reserved_devices WHERE device=:i", i=uid).first():
@@ -547,8 +646,29 @@ def claim(c, uid, platform, *, ride=True):
         "kind": row["kind"],
         "port": row["port"],
         "release": release if isinstance(release, str) else None,
-        **json.loads(row["job"]),
+        **job,
     }
+
+
+def _claim_login(c, uid, row):
+    """A password change never rides on a poll, and no poll runs beside it. Its secrets
+    are added here, on the way out: port_jobs holds none."""
+    import credential_rotation
+
+    if not credential_rotation.hold(c, uid):
+        return None
+    if not run(
+        c,
+        "UPDATE port_jobs SET state='sending',requested=:t WHERE id=:id AND state='queued'",
+        t=now(),
+        id=row["id"],
+    ).rowcount:
+        return None
+    order = credential_rotation.order(c, uid, json.loads(row["job"]))
+    if not order:
+        record(c, uid, {"code": "off"})
+        return None
+    return {"id": row["id"], "port": row["port"], **order}
 
 
 def next_job(c, pool, remote=None):
@@ -569,10 +689,15 @@ def next_job(c, pool, remote=None):
             f"""SELECT d.id,COALESCE(m.address,d.address) AS address,
             COALESCE(m.secret,d.secret) AS secret,d.platform,d.member FROM port_jobs j
             JOIN devices d ON d.id=j.device LEFT JOIN devices m ON m.id=d.parent
-            WHERE j.state='queued' AND d.collector=:pool
+            WHERE j.state='queued' AND j.requested<=:now AND d.collector=:pool
+            AND NOT EXISTS (SELECT 1 FROM config_saves s WHERE s.device=j.device
+             AND s.state='sending' AND j.kind='apply')
             AND (d.parent IS NULL OR d.platform='fortiswitch') AND {place}
+            AND (j.port<>:login OR d.until_at<=:now)
             ORDER BY j.requested,j.seq LIMIT 1""",
             pool=pool,
+            login=LOGINS,
+            now=now(),
             **({"t": remote["tenant"], "s": remote["site"]} if remote else {}),
         )
         .mappings()
@@ -705,7 +830,8 @@ def record(c, uid, outcome, *, error=False):
     row = (
         run(
             c,
-            "SELECT id,port,kind,job FROM port_jobs WHERE device=:i AND state='sending'",
+            """SELECT id,port,kind,code,job FROM port_jobs
+            WHERE device=:i AND state='sending'""",
             i=uid,
         )
         .mappings()
@@ -713,25 +839,55 @@ def record(c, uid, outcome, *, error=False):
     )
     if not row:
         return
+    if row["port"] == LOGINS:
+        import credential_rotation
+
+        code = credential_rotation.outcome(c, row, outcome)
+        run(
+            c,
+            "UPDATE port_jobs SET state=:s,code=:code,finished=:t WHERE id=:id",
+            s="done" if code == "applied" else "failed",
+            code=code,
+            t=now(),
+            id=row["id"],
+        )
+        return
+    job = json.loads(row["job"])
     code, config, saved = "unreachable" if error else None, None, None
+    held = None
     if isinstance(outcome, dict):
         try:
             parsed = Outcome.model_validate(outcome)
             if parsed.code not in drivers.PORT_CODES:
                 raise ValueError("code")
-            code = parsed.code
+            code, held = parsed.code, parsed.undo
             saved = parsed.saved if parsed.saved in drivers.SAVE_CODES else None
             config = parsed.config.model_dump() if parsed.config else None
             if row["port"] == VRFS:
                 config = None
                 if parsed.vrfs is not None:
                     config = {"vrfs": [v.model_dump() for v in parsed.vrfs]}
-            if row["port"] in (VLANS, CLIENTS):
+            if row["port"] in (VLANS, CLIENTS, VLANSET):
                 config = None
             elif code in ("read", "applied") and config is None:
                 code = "unreadable" if code == "read" else "unconfirmed"
         except (ValidationError, ValueError, TypeError):
             code = "unreadable" if row["kind"] == "read" else "unconfirmed"
+    if job.get("kind") == "check":
+        if code != "read":
+            if now() < job["until"]:
+                return _recheck(c, row, UNDO_AGAIN)
+            code, config = "undoing", None
+        elif job["bounce"]:
+            code = "applied" if config and config["enabled"] else "partial"
+        elif config == job["after"]:
+            # The change arrived and stayed. Only the answer was lost.
+            code, saved = "applied", "unconfirmed" if job.get("save") else None
+        else:
+            code = "undone" if _put_back(job["before"], config) else "partial"
+    elif code == "undoing" and job.get("undo"):
+        _audit(c, uid, row, code, held)
+        return _recheck(c, row, UNDO_WAIT)
     bounced = _bounces(row["job"])
     if bounced and code == "read":
         # A connector from before bounces only read the port.
@@ -748,8 +904,26 @@ def record(c, uid, outcome, *, error=False):
         t=now(),
         id=row["id"],
     )
-    if row["kind"] != "apply":
-        return
+    if row["kind"] == "apply":
+        _audit(c, uid, row, code, held)
+        import quarantine
+
+        quarantine.job_done(c, row["id"])
+    import replacement
+
+    replacement.job_done(c, row["id"])
+
+
+def _put_back(before, config):
+    """Whether the switch undid the change. A description may stay when it held
+    characters a command cannot carry."""
+    differ = {k for k in before if before[k] != config.get(k)}
+    return not differ & set(drivers.UNDO_FIELDS)
+
+
+def _audit(c, uid, row, code, held):
+    """held: whether the switch held an undo, "armed" or "none", when it was asked."""
+    bounced = _bounces(row["job"])
     device = run(c, "SELECT tenant,site FROM devices WHERE id=:i", i=uid).first()
     what = WHOLE.get(row["port"]) or ("Port bounce" if bounced else "Port change")
     if device:
@@ -760,10 +934,8 @@ def record(c, uid, outcome, *, error=False):
             uid if row["port"] in WHOLE else f"{uid} {row['port']}",
             device[0],
             device[1],
+            {"undo_on_switch": held == "armed"} if held else None,
         )
-    import quarantine
-
-    quarantine.job_done(c, row["id"])
 
 
 MESSAGES["old"] = OLD_CONNECTOR
@@ -1008,6 +1180,7 @@ def plan(
         warnings.append(
             "The port negotiates its mode. Choose Access or Trunk to fix it."
         )
+    undo = undo_mode(platform, fields, needs_confirm)
     digest = hashlib.sha256(
         json.dumps([port, revision, after, bool(save)], sort_keys=True).encode()
     ).hexdigest()
@@ -1017,8 +1190,34 @@ def plan(
         "lines": drivers.port_lines(platform, name, before, after),
         "warnings": warnings,
         "needs_confirm": needs_confirm,
+        "undo": undo,
+        "undo_note": undo_note(platform, undo, needs_confirm),
         "digest": digest,
     }
+
+
+def undo_mode(platform, fields, link, without=False):
+    """How a change is guarded (drivers "Safe undo"), or None when it cannot cut
+    anything off. Links need the undo on the switch; other ports go on without it."""
+    if not set(fields) & set(drivers.UNDO_FIELDS):
+        return None
+    if without or platform not in drivers.UNDO_PLATFORMS:
+        return "skip" if link else "try"
+    return "must" if link else "try"
+
+
+def undo_note(platform, mode, link):
+    if not mode or not link:
+        return ""
+    if mode == "must":
+        return (
+            "If this cuts Stratum off, the switch puts the previous settings back by "
+            "itself within about 4 minutes."
+        )
+    return (
+        "This switch cannot undo a change by itself. If this cuts Stratum off, you "
+        "need another way to reach it."
+    )
 
 
 # ---------------------------------------------------------------- routes
@@ -1200,6 +1399,16 @@ def _change(c, user, uid, data, reason=None, batch=None, position=0):
         raise HTTPException(409, "Confirm that you understand the risk to this link.")
     job = {"before": before, "after": after, "save": save}
     fields = [x["field"] for x in result["changes"]]
+    undo = undo_mode(
+        row["platform"], fields, result["needs_confirm"], data.without_undo
+    )
+    if undo:
+        job["undo"] = undo
+    if undo == "skip" and result["undo"] == "must":
+        result["warnings"].append(
+            "Without automatic undo: if this cuts Stratum off, somebody has to put the "
+            "settings back at the switch."
+        )
     if approvals.required(c, row["tenant"]):
         asked = approvals.ask(
             c,
@@ -1241,7 +1450,7 @@ def _send(c, user, row, port, job, fields):
 
 
 def _send_bounce(c, user, row, port):
-    ref = _queue(c, user, row, port, "apply", {"kind": "bounce"})
+    ref = _queue(c, user, row, port, "apply", {"kind": "bounce", "undo": "try"})
     log(
         c,
         user["name"],
@@ -1370,6 +1579,10 @@ def _send_vlan(c, user, row, wanted):
 def send_approved(c, user, row, payload):
     """Queue exactly the change a second administrator approved (approvals.py). The
     driver reads the port again first and stops when it is not as it was reviewed."""
+    if "replacement" in payload:
+        import replacement
+
+        return replacement.send_approved(c, user, row, payload)
     if payload.get("bounce"):
         return _send_bounce(c, user, row, payload["port"])
     if "vrf" in payload:

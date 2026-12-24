@@ -43,6 +43,7 @@ import audit_log
 import automation_catalog
 import automations
 import backups
+import capacity
 import cf_access
 import changeguard
 import client_identity
@@ -54,6 +55,7 @@ import connector_address
 import connector_updates
 import connectors
 import console_relay
+import credential_rotation
 import dbfailover
 import device_pages
 import device_tests
@@ -74,6 +76,7 @@ import isp
 import issues
 import lan_ai
 import lan_threats
+import link_health
 import listeners
 import log_destinations
 import mail
@@ -99,6 +102,7 @@ import read_api
 import reboots
 import receiver_ports
 import recommendations
+import replacement
 import reports
 import routing
 import security
@@ -588,6 +592,11 @@ def netsearch_script():
     return FileResponse(ASSETS / "netsearch.js", media_type="application/javascript")
 
 
+@app.get("/capacity.js", include_in_schema=False)
+def capacity_script():
+    return FileResponse(ASSETS / "capacity.js", media_type="application/javascript")
+
+
 @app.get("/ipam.js", include_in_schema=False)
 def ip_addresses_script():
     return FileResponse(ASSETS / "ipam.js", media_type="application/javascript")
@@ -598,6 +607,11 @@ def notes_script():
     return FileResponse(ASSETS / "notes.js", media_type="application/javascript")
 
 
+@app.get("/cables.js", include_in_schema=False)
+def cables_script():
+    return FileResponse(ASSETS / "cables.js", media_type="application/javascript")
+
+
 @app.get("/lan_threats.js", include_in_schema=False)
 def lan_threats_script():
     return FileResponse(ASSETS / "lan_threats.js", media_type="application/javascript")
@@ -606,6 +620,11 @@ def lan_threats_script():
 @app.get("/assets.js", include_in_schema=False)
 def lifecycle_script():
     return FileResponse(ASSETS / "assets.js", media_type="application/javascript")
+
+
+@app.get("/replacement.js", include_in_schema=False)
+def replacement_script():
+    return FileResponse(ASSETS / "replacement.js", media_type="application/javascript")
 
 
 @app.get("/quarantine.js", include_in_schema=False)
@@ -641,6 +660,11 @@ def operations_script():
 @app.get("/diagram.js", include_in_schema=False)
 def diagram_script():
     return FileResponse(ASSETS / "diagram.js", media_type="application/javascript")
+
+
+@app.get("/rotation.js", include_in_schema=False)
+def rotation_script():
+    return FileResponse(ASSETS / "rotation.js", media_type="application/javascript")
 
 
 @app.get("/approvals.js", include_in_schema=False)
@@ -3730,6 +3754,12 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
             access.enrollment_target(c, user, d["site"], address, create_site=False)
         secret = d["secret"]
         if username or password or token is not None or data.api_port:
+            if credential_rotation.open_item(c, uid):
+                raise HTTPException(
+                    409,
+                    "The password of this switch is being changed. See Configuration › "
+                    "Switch passwords.",
+                )
             try:
                 old_user, old_password = json.loads(vault().decrypt(secret.encode()))
             except (ValueError, TypeError, InvalidToken):
@@ -3815,6 +3845,31 @@ def offboard_device(uid: str, data: offboard.Offboard, user: ScopedUser):
 @app.post("/devices/{uid}/replace")
 def replace_device(uid: str, data: offboard.Replace, user: ScopedUser):
     return offboard.replace(user, uid, data)
+
+
+@app.get("/devices/{uid}/replacement")
+def replacement_view(uid: str, user: ScopedUser):
+    return replacement.view(user, uid)
+
+
+@app.get("/devices/{uid}/replacement/rest")
+def replacement_rest(uid: str, user: ScopedUser):
+    return replacement.rest(user, uid)
+
+
+@app.post("/devices/{uid}/replacement/start")
+def replacement_start(uid: str, data: replacement.Start, user: ScopedUser):
+    return replacement.start(user, uid, data)
+
+
+@app.post("/devices/{uid}/replacement/pause")
+def replacement_pause(uid: str, user: ScopedUser):
+    return replacement.stop(user, uid)
+
+
+@app.post("/devices/{uid}/replacement/finish")
+def replacement_finish(uid: str, user: ScopedUser):
+    return replacement.close(user, uid)
 
 
 @app.get("/archives")
@@ -4082,6 +4137,34 @@ def port_config_change(uid: str, data: port_config.Change, user: ScopedUser):
 @app.post("/port-changes")
 def port_changes_ask(data: port_config.Bulk, user: ScopedUser):
     return port_config.bulk(user, data)
+
+
+# ---------------------------------------------------------------- switch passwords
+
+
+@app.get("/credentials")
+def credentials_page(user: ScopedUser):
+    return credential_rotation.listing(user)
+
+
+@app.post("/credentials/logins")
+def credentials_logins(data: credential_rotation.Logins, user: ScopedUser):
+    return credential_rotation.rotate_logins(user, data)
+
+
+@app.post("/credentials/snmp")
+def credentials_snmp(data: credential_rotation.Snmp, user: ScopedUser):
+    return credential_rotation.rotate_snmp(user, data)
+
+
+@app.post("/credentials/{rid}/step")
+def credentials_step(rid: str, data: credential_rotation.Step, user: ScopedUser):
+    return credential_rotation.step(user, rid, data)
+
+
+@app.post("/credentials/{rid}/show")
+def credentials_show(rid: str, data: credential_rotation.Reveal, user: ScopedUser):
+    return credential_rotation.reveal(user, rid, data)
 
 
 # ---------------------------------------------------------------- what a change disconnects (impact.py)
@@ -5260,6 +5343,17 @@ def note_remove(uid: str, user: ScopedUser):
     return notes.remove(user, uid)
 
 
+# ------------------------------------- Overview › Capacity (capacity.py)
+@app.get("/capacity")
+def capacity_overview(user: ScopedUser, site: str = ""):
+    return capacity.overview(user, site)
+
+
+@app.get("/capacity/days")
+def capacity_days(user: ScopedUser, source: str, kind: str, subject: str):
+    return capacity.series(user, source, kind, subject)
+
+
 # ------------------------------------- Network › IP addresses (ipam.py)
 @app.get("/ipam")
 def ip_overview(user: ScopedUser, site: str = ""):
@@ -5294,6 +5388,22 @@ def ip_address_save(data: ipam.Address, user: ScopedUser):
 @app.post("/ipam/conflicts")
 def ip_conflict_ignore(data: ipam.Ignore, user: ScopedUser):
     return ipam.ignore(user, data)
+
+
+# ------------------------- Troubleshooting › Cables and optics (link_health.py)
+@app.get("/links")
+def link_overview(user: ScopedUser, site: str = ""):
+    return link_health.overview(user, site)
+
+
+@app.get("/devices/{uid}/links")
+def link_port(uid: str, user: ScopedUser, port: str = Query(max_length=80)):
+    return link_health.port_history(user, uid, port)
+
+
+@app.post("/devices/{uid}/links/fixed")
+def link_fixed(uid: str, data: link_health.Fixed, user: ScopedUser):
+    return link_health.fixed(user, uid, data)
 
 
 # ------------------------------------- Security › DHCP and ARP (lan_threats.py)

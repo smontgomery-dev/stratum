@@ -17,6 +17,10 @@ that send configuration to a device call required() and, instead of sending, ask
            few hours.
 - client:  a client quarantine, or its early release (quarantine.py). Sent as soon as
            it is approved.
+- rotation: new passwords or SNMP secrets on many switches (credential_rotation.py).
+           Starts as soon as it is approved.
+- replace: the VLANs and ports of a replaced switch (replacement.py). Starts as soon as
+           it is approved.
 - policy:  turning approvals off again. One person cannot switch the rule off.
 
 Rules that hold for every kind:
@@ -50,7 +54,7 @@ START = 24 * 3600  # An approved change that was not started or could not be sen
 KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
 BULK = 200  # Ports in one bulk change.
-SENT_ON_APPROVAL = ("port", "vlan", "vrf", "client")
+SENT_ON_APPROVAL = ("port", "vlan", "vrf", "client", "replace")
 STARTED = ("guard", "vpc")
 # Put on the schedule as the requester the moment they are approved.
 SCHEDULED = ("rollout", "firmware")
@@ -59,6 +63,8 @@ KINDS = {
     "vlan": "New VLAN",
     "vrf": "New VRF",
     "client": "Client quarantine",
+    "rotation": "Password rotation",
+    "replace": "Ports of a replaced switch",
     "guard": "Configuration change",
     "vpc": "vPC setup",
     "rollout": "Firmware rollout",
@@ -438,6 +444,19 @@ def _decide(c, user, rid, approve, note):
         _push(c, _lookup(c, user, rid))
     elif approve and kind in SCHEDULED:
         _schedule(c, _lookup(c, user, rid))
+    elif approve and kind == "rotation":
+        import credential_rotation
+
+        row = _lookup(c, user, rid)
+        why = credential_rotation.approved(c, row, _open(row))
+        _move(
+            c,
+            row,
+            "approved",
+            "failed" if why else "done",
+            result=why or "Started. Follow it under Configuration, Switch passwords.",
+            finished=now(),
+        )
 
 
 def cancel(user, rid):
@@ -550,7 +569,7 @@ def advance(c, device=None):
         run(
             c,
             """SELECT * FROM change_requests r WHERE state='approved'
-            AND kind IN ('port','vlan','vrf','client') AND expires>:t AND (:d='' OR device=:d)
+            AND kind IN ('port','vlan','vrf','client','replace') AND expires>:t AND (:d='' OR device=:d)
             AND NOT EXISTS (SELECT 1 FROM port_jobs j WHERE j.device=r.device
              AND j.state IN ('queued','sending'))
             AND NOT EXISTS (SELECT 1 FROM reserved_devices g WHERE g.device=r.device)
@@ -730,6 +749,10 @@ def ask_console(user, uid, data):
 
 def _outcome(c, row, jobs):
     """What became of a change that was sent: (state, sentence, still running)."""
+    if row["kind"] == "replace":
+        import replacement
+
+        return replacement.outcome(c, row["ref"])
     if row["kind"] in SENT_ON_APPROVAL:
         import port_config
 

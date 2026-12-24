@@ -11,7 +11,7 @@ import os
 import re
 import ssl
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Protocol
 from urllib.parse import quote, unquote
@@ -860,6 +860,28 @@ def secure_entries(table, ports, *, nexus=False):
         return None
 
 
+def poe_unit(unit, used, budget):
+    """Power over Ethernet of one switch or stack member, in watts. A unit without a
+    budget delivers no power and is left out."""
+    try:
+        used, budget = float(used), float(budget)
+    except (TypeError, ValueError):
+        return None
+    if not (0 < budget <= 100000 and 0 <= used <= 100000):
+        return None
+    return {
+        "unit": str(unit)[:20],
+        "used": round(used, 1),
+        "budget": round(budget, 1),
+    }
+
+
+def poe_units(rows):
+    """What a poll reports as "poe": every unit that delivers power, or nothing."""
+    found = [r for r in rows if r][:32]
+    return {"poe": found} if found else {}
+
+
 def xe_security_error(row):
     ext = row.get("intf-ext-state")
     if not isinstance(ext, dict) or ext.get("error-type") != "port-error-disable":
@@ -926,6 +948,9 @@ class Catalyst(StructuredMonitor):
     LLDP = "Cisco-IOS-XE-lldp-oper:lldp-entries"
     CDP = "Cisco-IOS-XE-cdp-oper:cdp-neighbor-details"
     ARP = "Cisco-IOS-XE-arp-oper:arp-data"
+    # The switch's own power budget per stack member or module, as `show power inline`
+    # has it. A switch without PoE answers 404.
+    POE = "Cisco-IOS-XE-poe-oper:poe-oper-data/poe-module"
     # Interface configuration, of which only the switchport mode and access VLAN are kept.
     SWITCHPORT = "Cisco-IOS-XE-native:native/interface"
 
@@ -1146,6 +1171,28 @@ class Catalyst(StructuredMonitor):
         except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
             config = None
         switchports(config, result["ports"])
+        try:
+            async with asyncio.timeout_at(
+                min(deadline, asyncio.get_running_loop().time() + 4)
+            ):
+                rows = await yang(client, self.POE, "Cisco-IOS-XE-poe-oper:poe-module")
+            result.update(
+                poe_units(
+                    poe_unit(
+                        r.get("module"), r.get("used-power"), r.get("available-power")
+                    )
+                    for r in rows
+                )
+            )
+        except (
+            TimeoutError,
+            httpx.HTTPError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ):
+            pass
 
     async def config_table(self, client):
         async with client.stream(
@@ -1715,11 +1762,17 @@ class Junos(StructuredMonitor):
         session.base_url = httpx.URL(f"https://{address}:{self.PORT}")
         return session
 
-    async def _rpc(self, client, name):
+    async def _rpc(self, client, name, body=None):
         # Bound the decoded reply. A large chassis returns several megabytes.
         data = bytearray()
+        headers = {"Accept": "application/json"}
+        if body:
+            headers["Content-Type"] = "application/xml"
         async with client.stream(
-            "GET", "/rpc/" + name, headers={"Accept": "application/json"}
+            "POST" if body else "GET",
+            "/rpc/" + name if name else "/rpc",
+            headers=headers,
+            content=body,
         ) as response:
             response.raise_for_status()
             async for chunk in response.aiter_bytes(chunk_size=65536):
@@ -2213,7 +2266,34 @@ class ArubaCX(ArubaSession):
                     for row, _ in self.rows(reply, {"mac", "ip_address"})
                     if str(row.get("state", "")).lower() not in ("failed", "incomplete")
                 ]
-        return aruba_tables(result["ports"], found["lldp"], found["mac"], found["arp"])
+        power = {}
+        if loop.time() <= deadline:
+            # An extra: whatever goes wrong with it must not cost the tables above.
+            with contextlib.suppress(httpx.HTTPError, ValueError, TypeError):
+                power = await self.power(client)
+        return {
+            **aruba_tables(result["ports"], found["lldp"], found["mac"], found["arp"]),
+            **power,
+        }
+
+    async def power(self, client):
+        """PoE drawn and available per chassis, which is a stack member."""
+        reply = await self._optional(
+            client, "/system/subsystems", depth="2", attributes="poe_power"
+        )
+        if not isinstance(reply, dict):
+            return {}
+        return poe_units(
+            poe_unit(
+                name.split(",", 1)[1],
+                poe.get("drawn_power"),
+                poe.get("available_power"),
+            )
+            for key, row in sorted(reply.items())
+            for name in [unquote(str(key))]
+            for poe in [row.get("poe_power") if isinstance(row, dict) else None]
+            if name.startswith("chassis,") and isinstance(poe, dict)
+        )
 
     async def configuration(self, client):
         raw = await self._read(
@@ -2390,6 +2470,9 @@ class ArubaOS(ArubaSession):
 class ClassicCatalyst:
     """IOS SSH exec only. Do not open an interactive terminal or enter enable mode."""
 
+    # When to stop reading cables (loop time). 0: not with this poll (observe).
+    links_until = 0.0
+
     @staticmethod
     def identity(output):
         # Several patterns per field, first match wins. IOS XE 16+ adds a train name
@@ -2498,6 +2581,104 @@ class ClassicCatalyst:
             raise ValueError("No interface table")
         return rows
 
+    async def links(self, session, ports):
+        """Damaged frames and light levels, in the time the poll leaves for them."""
+        tables = {}
+        for command in (
+            "show interfaces counters errors",
+            "show interfaces transceiver detail",
+        ):
+            left = self.links_until - asyncio.get_running_loop().time()
+            if left < 1:
+                break
+            try:
+                reply = await session.run(
+                    command, check=True, timeout=min(left, 6), encoding="utf-8"
+                )
+            except (asyncssh.Error, OSError, TimeoutError):
+                break
+            noted(command, reply.stdout)
+            tables[command.split()[2]] = str(reply.stdout)
+        names = {xe_port(p["port"]): p["port"] for p in ports}
+        found = {}
+        for name, crc in self.damaged(tables.get("counters", "")).items():
+            if xe_port(name) in names:
+                found[xe_port(name)] = link_row(names[xe_port(name)], crc=crc)
+        for name, optic in self.optics(tables.get("transceiver", "")).items():
+            if xe_port(name) in names:
+                row = found.setdefault(xe_port(name), link_row(names[xe_port(name)]))
+                row["optic"] = optic
+        return list(found.values())
+
+    @staticmethod
+    def damaged(output):
+        """{port: Align-Err + FCS-Err}. Xmit-Err and OutDiscards mean full buffers."""
+        found: dict = {}
+        header: list = []
+        for line in output.splitlines():
+            cells = line.split()
+            if cells[:1] == ["Port"]:
+                header = cells
+            elif len(header) == len(cells) and "FCS-Err" in header:
+                row = dict(zip(header, cells, strict=True))
+                total = link_total(row.get("Align-Err"), row["FCS-Err"])
+                if total is not None:
+                    found[row["Port"]] = total
+        return found
+
+    @staticmethod
+    def optics(output):
+        """Light levels and limits from show interfaces transceiver detail: a table each
+        for temperature, transmit and receive power, with the limits in the order high
+        alarm, high warning, low warning, low alarm. Newer releases add a Lane column."""
+        kinds = (
+            ("temp", r"Temperature"),
+            ("volts", r"Voltage"),
+            ("amps", r"Current"),
+            ("tx", r"Transmit Power|Tx Power"),
+            ("rx", r"Receive Power|Rx Power"),
+        )
+        tables: dict = {}
+        kind = None
+        for line in output.splitlines():
+            named = [k for k, words in kinds if re.search(words, line)]
+            if named:
+                # The short summary has every reading in one line and no limits.
+                kind = named[0] if len(named) == 1 else None
+                continue
+            cells = line.split()
+            if kind is None or not cells or not re.match(r"[A-Za-z]+\d", cells[0]):
+                continue
+            # A flag (++, +, -, --) can stand between the reading and its limits.
+            values = [x for x in cells[1:] if x not in ("++", "+", "-", "--")]
+            if len(values) == 6:
+                values = values[1:]
+            if len(values) == 5:
+                tables.setdefault(cells[0], {}).setdefault(kind, []).append(values)
+        found = {}
+        for name, table in tables.items():
+            rx, tx = table.get("rx") or [], table.get("tx") or []
+            heat = (table.get("temp") or [[None] * 5])[0]
+            limits = rx[0] if rx else [None] * 5
+            optic = link_optic(
+                [
+                    (
+                        rx[n][0] if n < len(rx) else None,
+                        tx[n][0] if n < len(tx) else None,
+                    )
+                    for n in range(max(len(rx), len(tx)))
+                ],
+                temp=heat[0],
+                temp_high=heat[1],
+                rx_high_alarm=limits[1],
+                rx_low_warn=limits[3],
+                rx_low_alarm=limits[4],
+                tx_low_alarm=tx[0][4] if tx else None,
+            )
+            if optic:
+                found[name] = optic
+        return found
+
     async def collect(
         self, address: str, username: str, password: str, *, identity_only=False
     ) -> dict:
@@ -2546,6 +2727,12 @@ class ClassicCatalyst:
                         ports=None,
                         reason="IOS port table unavailable",
                     )
+                if result.get("ports"):
+                    # Whatever goes wrong here must not cost the port table.
+                    with contextlib.suppress(Exception):
+                        links = await self.links(session, result["ports"])
+                        if links:
+                            result["_links"] = links
                 return result
         except asyncssh.PermissionDenied:
             return {
@@ -5757,6 +5944,7 @@ class FortiFabric:
             "release": release,
             "fortilink": self.text(link),
             "ports": ports,
+            **self.power(row if online else {}),
             "neighbors": neighbors,
             "learned": learned,
             "vlans": None
@@ -5768,6 +5956,20 @@ class FortiFabric:
             ][:1000],
             **self.health(self.match("health", row) if online else {}),
         }
+
+    @staticmethod
+    def power(row):
+        """What all ports deliver together, against the switch's PoE budget."""
+        ports = row.get("ports")
+        drawn = [
+            p["port_power"]
+            for p in (ports if isinstance(ports, list) else [])
+            if isinstance(p, dict)
+            and isinstance(p.get("port_power"), (int, float))
+            and p["port_power"] >= 0
+        ]
+        budget = row.get("max_poe_budget")
+        return poe_units([poe_unit("1", sum(drawn), budget)]) if drawn else {}
 
     def health(self, row):
         """CPU, memory and temperature. FortiSwitchOS reports them per performance group."""
@@ -7704,6 +7906,14 @@ class SnmpSwitch(SnmpFirewall):
         "station",
     )
     LEARNED_LIMIT = 8192
+    # POWER-ETHERNET-MIB (RFC 3621) pethMainPsePower and pethMainPseConsumptionPower,
+    # in watts per stack member or module.
+    POE_BUDGET = "1.3.6.1.2.1.105.1.3.1.1.2"
+    POE_USED = "1.3.6.1.2.1.105.1.3.1.1.4"
+    # EtherLike-MIB dot3StatsTable: alignment errors 2, FCS errors 3, duplex status 19.
+    DOT3 = "1.3.6.1.2.1.10.7.2.1."
+    # When to stop reading cables (loop time). 0: not with this poll (observe).
+    links_until = 0.0
 
     async def read(self, session):
         system = await session.get(self.SYSTEM + n for n in ("1.0", "3.0", "5.0"))
@@ -7743,7 +7953,37 @@ class SnmpSwitch(SnmpFirewall):
         result["_learned"] = await self.optional(
             self.learned, session, bridge.get("ports", {}), by_index
         )
+        result.update(await self.optional(self.power, session) or {})
+        if by_index and self.links_until > asyncio.get_running_loop().time() + 1:
+            # Last, so that nothing else waits for it. Its own time limit.
+            with contextlib.suppress(Exception):
+                async with asyncio.timeout_at(self.links_until):
+                    result["_links"] = await self.links(session, by_index)
         return result
+
+    async def power(self, session):
+        budgets = await session.walk(self.POE_BUDGET, 64)
+        used = await session.walk(self.POE_USED, 64) if budgets else {}
+        return poe_units(
+            poe_unit(i, used.get(i), budgets[i])
+            for i in sorted(budgets, key=_index_key)
+        )
+
+    async def links(self, session, by_index):
+        """Damaged frames and duplex of each port, from IF-MIB and EtherLike-MIB."""
+        total = await session.walk(self.IF + "14", 1024)
+        align = await session.walk(self.DOT3 + "2", 1024)
+        fcs = await session.walk(self.DOT3 + "3", 1024)
+        duplex = await session.walk(self.DOT3 + "19", 1024)
+        return [
+            link_row(
+                row["port"],
+                crc=link_total(align.get(i), fcs.get(i)),
+                errors=link_count(total.get(i)),
+                duplex={2: "half", 3: "full"}.get(duplex.get(i)),
+            )
+            for i, row in by_index.items()
+        ]
 
     async def optional(self, method, *args):
         try:
@@ -10950,6 +11190,380 @@ DRIVERS: dict[str, type[Monitor]] = {
 }
 
 
+# ---------------------------------------------------------------- cables and optics
+# What tells a failing cable or optic: frames that arrived damaged, the duplex mode and
+# the light levels of transceivers. Read beside a poll every LINK_EVERY seconds, since
+# the counters add up by themselves. link_health.py keeps the history and judges it.
+#
+# Sources, all read only:
+# - IOS XE: Cisco-IOS-XE-interfaces-oper statistics and ether-state, and
+#   Cisco-IOS-XE-transceiver-oper (16.12 and later; it carries no thresholds).
+# - NX-OS: show interface, show interface transceiver details.
+# - EOS: show interfaces counters errors, show interfaces status,
+#   show interfaces transceiver dom thresholds.
+# - Junos: get-interface-information extensive, get-interface-optics-diagnostics-information.
+# - IOS: show interfaces counters errors, show interfaces transceiver detail.
+# - SONiC: openconfig-interfaces counters. OS10: ietf-interfaces statistics (RFC 8343).
+# - SNMP switches: ifInErrors, dot3StatsAlignmentErrors, FCSErrors and DuplexStatus.
+# Transmit errors stay out: on Catalyst switches they mean a full buffer, not a bad link.
+
+LINK_EVERY = 900
+LINK_ROWS = 2000
+_links_read: dict = {}
+
+
+def links_due(platform, address):
+    """Whether to read cables and optics with this poll. Always in a real device test."""
+    if RECORDER.get() is not None:
+        return True
+    t = time.monotonic()
+    last = _links_read.get((platform, address))
+    if last is not None and t - last < LINK_EVERY - 30:
+        return False
+    if len(_links_read) > 20000:
+        _links_read.clear()
+    _links_read[platform, address] = t
+    return True
+
+
+def link_count(value):
+    """A counter as a whole number, or None."""
+    if isinstance(value, bool) or not re.fullmatch(r"[0-9]{1,20}", str(value).strip()):
+        return None
+    return int(value) if int(value) < 2**64 else None
+
+
+def link_total(*values):
+    """The sum of the counters a device reports, None when it reports none of them."""
+    known = [n for n in map(link_count, values) if n is not None]
+    return min(sum(known), 2**64 - 1) if known else None
+
+
+def link_level(value, low=-60, high=20):
+    """A reading such as -2.33, "-2.33 dBm" or "- Inf" (no light, given as -40)."""
+    if isinstance(value, bool) or value is None:
+        return None
+    text = str(value).strip()
+    if re.match(r"(?i)-\s*inf", text):
+        return -40.0 if low < 0 else None
+    found = re.match(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", text)
+    number = float(found[0]) if found else None
+    return round(number, 2) if number is not None and low <= number <= high else None
+
+
+def link_duplex(value):
+    text = str(value or "").lower()
+    return "half" if "half" in text else "full" if "full" in text else None
+
+
+def link_optic(lanes, *, kind=None, temp=None, **limits):
+    """Light levels of one transceiver, or None for copper and modules without them."""
+    rows = [
+        {"lane": n, "rx": link_level(rx), "tx": link_level(tx)}
+        for n, (rx, tx) in enumerate(lanes[:16], 1)
+    ]
+    if not any(r["rx"] is not None or r["tx"] is not None for r in rows):
+        return None
+    keys = ("rx_low_alarm", "rx_low_warn", "rx_high_alarm", "tx_low_alarm")
+    kind = xe_label(kind)
+    return {
+        "type": kind[:64] if kind else None,
+        "temp": link_level(temp, -60, 200),
+        "temp_high": link_level(limits.get("temp_high"), 1, 200),
+        **{k: link_level(limits.get(k)) for k in keys},
+        "lanes": rows,
+    }
+
+
+def link_row(port, *, crc=None, errors=None, duplex=None, optic=None):
+    return {
+        "port": port,
+        "crc": crc,
+        "errors": errors,
+        "duplex": link_duplex(duplex),
+        "optic": optic,
+    }
+
+
+class LinkMonitor(HttpsMonitor):
+    """Error counters, duplex and light levels of the platforms read over HTTPS."""
+
+    PLATFORMS = ("iosxe", "nxos", "eos", "junos", "sonic", "os10")
+    BUDGET = 8
+
+    def __init__(self, platform, ports, transport=None):
+        super().__init__(transport)
+        self.platform = platform
+        self.names = {xe_port(p["port"]): p["port"] for p in ports or []}
+        self.found: dict = {}
+
+    def note(self, name, **values):
+        """Add what one table says about a port that the poll also reported."""
+        name = self.names.get(xe_port(name))
+        if name is None or len(self.found) >= LINK_ROWS:
+            return
+        row = self.found.setdefault(name, link_row(name))
+        row.update({k: v for k, v in values.items() if v is not None})
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        if not permitted(address) or not self.names:
+            return {}
+        driver = {
+            "iosxe": Catalyst,
+            "nxos": Nexus,
+            "eos": Arista,
+            "junos": Junos,
+            "sonic": Sonic,
+            "os10": DellOS10,
+        }[self.platform](self.transport)
+        with contextlib.suppress(TimeoutError, httpx.HTTPError, OSError):
+            async with asyncio.timeout(self.BUDGET):
+                async with driver.client(address, username, password) as client:
+                    for step in getattr(self, self.platform)(driver, client):
+                        try:
+                            await step()
+                        except httpx.HTTPStatusError as exc:
+                            if exc.response.status_code in (401, 429):
+                                break
+                        except (
+                            KeyError,
+                            IndexError,
+                            TypeError,
+                            ValueError,
+                            AttributeError,
+                        ):
+                            continue
+        return {"_links": list(self.found.values())} if self.found else {}
+
+    # Each platform gives its reads in order. One that fails leaves the others.
+
+    def iosxe(self, driver, client):
+        async def counters():
+            path = "Cisco-IOS-XE-interfaces-oper:interfaces"
+            for r in (await driver.table(client, path))["interface"]:
+                stats = r.get("statistics") or {}
+                state = r.get("ether-state") or {}
+                self.note(
+                    r["name"],
+                    crc=link_count(stats.get("in-crc-errors")),
+                    errors=link_total(
+                        stats["in-errors-64"]
+                        if "in-errors-64" in stats
+                        else stats.get("in-errors")
+                    ),
+                    duplex=link_duplex(state.get("negotiated-duplex-mode")),
+                )
+
+        async def optics():
+            path = "Cisco-IOS-XE-transceiver-oper:transceiver-oper-data"
+
+            def level(row, key):
+                return (row.get(key) or {}).get("instant")
+
+            for r in (await driver.table(client, path))["transceiver"]:
+                if r.get("present") is False:
+                    continue
+                lanes = r.get("xcvr-physical-channel") or []
+                self.note(
+                    r["name"],
+                    optic=link_optic(
+                        [
+                            (level(x, "input-power"), level(x, "output-power"))
+                            for x in (lanes if len(lanes) > 1 else [r])
+                        ],
+                        kind=r.get("ethernet-pmd"),
+                        temp=r.get("internal-temp"),
+                    ),
+                )
+
+        return counters, optics
+
+    def nxos(self, driver, client):
+        async def counters():
+            reply = await driver._show(client, "show interface")
+            for r in DiscoveryMonitor.rows(reply, {"ROW_interface"}):
+                self.note(
+                    r["interface"],
+                    crc=link_count(r.get("eth_crc")),
+                    errors=link_count(r.get("eth_inerr")),
+                    duplex=link_duplex(r.get("eth_duplex")),
+                )
+
+        async def optics():
+            reply = await driver._show(client, "show interface transceiver details")
+            for r in DiscoveryMonitor.rows(reply, {"ROW_interface"}):
+                lanes = list(DiscoveryMonitor.rows(r, {"ROW_lane"})) or [r]
+                first = lanes[0]
+                self.note(
+                    r["interface"],
+                    optic=link_optic(
+                        [(x.get("rx_pwr"), x.get("tx_pwr")) for x in lanes],
+                        kind=r.get("type"),
+                        temp=first.get("temperature"),
+                        temp_high=first.get("temp_alrm_hi"),
+                        rx_low_alarm=first.get("rx_pwr_alrm_lo"),
+                        rx_low_warn=first.get("rx_pwr_warn_lo"),
+                        rx_high_alarm=first.get("rx_pwr_alrm_hi"),
+                        tx_low_alarm=first.get("tx_pwr_alrm_lo"),
+                    ),
+                )
+
+        return counters, optics
+
+    def eos(self, driver, client):
+        async def counters():
+            reply = await driver._show(client, "show interfaces counters errors")
+            for name, r in reply["interfaceErrorCounters"].items():
+                self.note(
+                    name,
+                    crc=link_total(
+                        r.get("fcsErrors"),
+                        r.get("alignmentErrors"),
+                        r.get("symbolErrors"),
+                    ),
+                    errors=link_count(r.get("inErrors")),
+                )
+
+        async def duplex():
+            reply = await driver._show(client, "show interfaces status")
+            for name, r in reply["interfaceStatuses"].items():
+                self.note(name, duplex=link_duplex(r.get("duplex")))
+
+        async def optics():
+            reply = await driver._show(
+                client, "show interfaces transceiver dom thresholds"
+            )
+            for name, r in reply["interfaces"].items():
+                shown = r.get("parameters") or {}
+                rx, tx, heat = (
+                    shown.get(k) or {} for k in ("rxPower", "txPower", "temperature")
+                )
+                into, out = rx.get("channels") or {}, tx.get("channels") or {}
+                lanes = sorted(
+                    into.keys() | out.keys(), key=lambda k: (len(str(k)), str(k))
+                )
+                limit = rx.get("threshold") or {}
+                self.note(
+                    name,
+                    optic=link_optic(
+                        [(into.get(k), out.get(k)) for k in lanes],
+                        kind=r.get("mediaType"),
+                        temp=next(iter((heat.get("channels") or {}).values()), None),
+                        temp_high=(heat.get("threshold") or {}).get("highAlarm"),
+                        rx_low_alarm=limit.get("lowAlarm"),
+                        rx_low_warn=limit.get("lowWarn"),
+                        rx_high_alarm=limit.get("highAlarm"),
+                        tx_low_alarm=(tx.get("threshold") or {}).get("lowAlarm"),
+                    ),
+                )
+
+        return counters, duplex, optics
+
+    def junos(self, driver, client):
+        def first(node, key):
+            found = node.get(key)
+            return found[0] if isinstance(found, list) and found else {}
+
+        def level(node, key):
+            # "- Inf" arrives as text, a number as text or as a number.
+            return first(node, key).get("data")
+
+        async def counters():
+            # A flag needs the body form: "Submitting a POST Request to the REST API".
+            reply = await driver._rpc(
+                client,
+                "",
+                body="<get-interface-information><extensive/></get-interface-information>",
+            )
+            for r in reply["interface-information"][0]["physical-interface"]:
+                mac = first(r, "ethernet-mac-statistics")
+                self.note(
+                    junos_value(r, "name"),
+                    crc=link_total(level(mac, "input-crc-errors")),
+                    errors=link_count(
+                        level(first(r, "input-error-list"), "input-errors")
+                    ),
+                    duplex=link_duplex(junos_value(r, "link-mode")),
+                )
+
+        async def optics():
+            reply = await driver._rpc(
+                client, "get-interface-optics-diagnostics-information"
+            )
+            for r in reply["interface-information"][0]["physical-interface"]:
+                seen = first(r, "optics-diagnostics")
+                lanes = seen.get("optics-diagnostics-lane-values") or [seen]
+
+                def power(x):
+                    rx = level(x, "laser-rx-optical-power-dbm")
+                    return (
+                        level(x, "rx-signal-avg-optical-power-dbm")
+                        if rx is None
+                        else rx,
+                        level(x, "laser-output-power-dbm"),
+                    )
+
+                self.note(
+                    junos_value(r, "name"),
+                    optic=link_optic(
+                        [power(x) for x in lanes],
+                        temp=level(seen, "module-temperature"),
+                        temp_high=level(
+                            seen, "module-temperature-high-alarm-threshold"
+                        ),
+                        rx_low_alarm=level(
+                            seen, "laser-rx-power-low-alarm-threshold-dbm"
+                        ),
+                        rx_low_warn=level(
+                            seen, "laser-rx-power-low-warn-threshold-dbm"
+                        ),
+                        rx_high_alarm=level(
+                            seen, "laser-rx-power-high-alarm-threshold-dbm"
+                        ),
+                        tx_low_alarm=level(
+                            seen, "laser-tx-power-low-alarm-threshold-dbm"
+                        ),
+                    ),
+                )
+
+        return counters, optics
+
+    def sonic(self, driver, client):
+        async def counters():
+            path = "openconfig-interfaces:interfaces"
+            for r in (await yang(client, path, path))["interface"]:
+                stats = (r.get("state") or {}).get("counters") or {}
+                ethernet = (r.get("openconfig-if-ethernet:ethernet") or {}).get(
+                    "state"
+                ) or {}
+                self.note(
+                    r["name"],
+                    crc=link_count(stats.get("in-fcs-errors")),
+                    errors=link_count(stats.get("in-errors")),
+                    duplex=link_duplex(ethernet.get("negotiated-duplex-mode")),
+                )
+
+        return (counters,)
+
+    def os10(self, driver, client):
+        async def counters():
+            for path in (
+                "ietf-interfaces:interfaces-state",
+                "ietf-interfaces:interfaces",
+            ):
+                reply = await driver._optional(client, path) or {}
+                found = reply.get(path) or reply.get(path.split(":")[1]) or {}
+                for r in found.get("interface") or []:
+                    self.note(
+                        r["name"],
+                        errors=link_count((r.get("statistics") or {}).get("in-errors")),
+                    )
+                if self.found:
+                    return
+
+        return (counters,)
+
+
 async def observe(
     platform,
     address,
@@ -10959,12 +11573,17 @@ async def observe(
     host_key=None,
 ):
     """The same bounded monitoring path runs on either side of the WAN."""
+    links = False
     try:
         if driver is None:
             driver = DRIVERS[platform]()
         if type(driver) is SnmpFirewall:
             # Firewalls read routes over SNMP in the same session as the poll.
             driver.routing_wanted = bool(with_routing)
+        links = links_due(platform, address)
+        if links and isinstance(driver, (SnmpSwitch, ClassicCatalyst)):
+            # Read in the session of the poll, in the time it leaves.
+            driver.links_until = asyncio.get_running_loop().time() + 22
         result = await asyncio.wait_for(driver.collect(address, *credentials), 25)
     except UniFiProblem as e:
         result = {"status": "error", "reason": e.reason}
@@ -10993,6 +11612,17 @@ async def observe(
             result.update(await supplement.collect(address, *credentials))
         except Exception:  # noqa: BLE001 - optional tables cannot invalidate the port poll
             result.update(neighbors=None, _learned=None)
+    if (
+        links
+        and platform in LinkMonitor.PLATFORMS
+        and result.get("ports")
+        and isinstance(driver, HttpsMonitor)
+    ):
+        try:
+            monitor = LinkMonitor(platform, result["ports"], driver.transport)
+            result.update(await monitor.collect(address, *credentials))
+        except Exception:  # noqa: BLE001 - cable and optic readings are optional
+            logging.getLogger(__name__).warning("Cable and optic readings unavailable")
     if (
         with_routing
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
@@ -11677,6 +12307,29 @@ PORT_TIMEOUT = 70
 # Waits before each read-back: a port can take half a minute to forward again.
 PORT_RETRY = (0.5, 3, 10, 20)
 EOS_COMMIT_TIMER = "00:03:00"
+# Safe undo: the switch itself puts the old settings back when Stratum does not call it
+# off in time. See "Safe undo" below.
+UNDO_NAME = "STRATUM-UNDO"
+UNDO_SECONDS = 180
+# The longest a guarded change may take. Well inside the shortest timer (NX-OS, 150 s).
+UNDO_TIMEOUT = 110
+# How long a change to a link waits before it is checked over a new connection.
+UNDO_SETTLE = 6
+UNDO_PLATFORMS = ("iosxe", "ios", "nxos", "eos", "aoscx")
+# Settings that can cut the path to a switch. A description or a voice VLAN cannot.
+UNDO_FIELDS = (
+    "enabled",
+    "mode",
+    "access_vlan",
+    "native_vlan",
+    "allowed_vlans",
+    "edge",
+    "bpdu_guard",
+    "speed",
+    "duplex",
+    "poe",
+    "storm",
+)
 # Bouncing a port: how long it stays shut (PoE devices lose power), and the longest the
 # whole job may take, inside connector.LIMITS["port"].
 BOUNCE_WAIT = 5
@@ -11701,6 +12354,9 @@ PORT_CODES = (
     "vrf_exists",
     "already_blocked",
     "quarantine_off",
+    "no_undo",
+    "undoing",
+    "undone",
 )
 PORT_BASE = (
     "description",
@@ -12245,7 +12901,54 @@ PORT_REFUSED = re.compile(
 )
 
 
-class _PortCli:
+def undo_lines(platform, name, before, after):
+    """The lines a switch runs to put `before` back, or None when they cannot be
+    written: a setting Stratum only knows as "custom" has no line."""
+    target = dict(after)
+    for field in port_diff(platform, before, after):
+        old = before[field]
+        plain = old != "custom" and (
+            field != "description" or bool(PORT_TEXT.fullmatch(str(old)))
+        )
+        if plain:
+            target[field] = old
+        elif field in UNDO_FIELDS:
+            return None
+        # A description that cannot be quoted keeps its new text. It cuts nothing.
+    return port_lines(platform, name, after, target) or None
+
+
+def undo_applet(lines):
+    """The commands of an Embedded Event Manager applet that runs `lines` and then
+    removes itself."""
+    return [
+        "enable",
+        "configure terminal",
+        *(line.strip() for line in lines),
+        f"no event manager applet {UNDO_NAME}",
+        "end",
+    ]
+
+
+class _Undo:
+    """What every port adapter can do about the undo a switch holds by itself."""
+
+    async def arm(self, before, after):
+        """Have the switch put `before` back by itself, unless disarm() follows."""
+        raise PortProblem("no_undo")
+
+    async def disarm(self):
+        """Call the undo off. Raises when that is not certain."""
+
+    async def tidy(self):
+        """Remove what an undo that ran may have left behind."""
+        await self.disarm()
+
+    def follow(self, earlier):
+        """Take over a change that was sent over an earlier connection."""
+
+
+class _PortCli(_Undo):
     """Read one interface section and send interface lines over a vendor's API."""
 
     def __init__(self, platform, name):
@@ -12317,6 +13020,71 @@ class _PortNexus(_PortCli):
         if any(PORT_REFUSED.search(str(row.get("body") or "")) for row in rows):
             raise PortProblem("rejected")
 
+    async def _scheduler(self):
+        """(whether the scheduler is on, its configuration)"""
+        rows = await self.show("show feature | include scheduler")
+        if not re.search(r"(?m)^scheduler\s+\d+\s+enabled", rows):
+            return False, ""
+        return True, await self.show("show scheduler config")
+
+    async def arm(self, before, after):
+        lines = undo_lines(self.platform, self.name, before, after)
+        # The switch's own clock, in its own time zone, is what its scheduler uses.
+        clock = re.search(
+            r"(\d\d):(\d\d):(\d\d)\.\d+ .*?([A-Z][a-z]{2}) +(\d{1,2}) (\d{4})",
+            await self.show("show clock"),
+        )
+        if not lines or not clock:
+            raise PortProblem("no_undo")
+        hour, minute, second, month, day, year = clock.groups()
+        at = datetime.strptime(
+            f"{year} {month} {day} {hour}:{minute}:{second}", "%Y %b %d %H:%M:%S"
+        ) + timedelta(seconds=UNDO_SECONDS + 29)
+        # Whole minutes only: this is 2.5 to 3.5 minutes from now.
+        when = at.strftime("%Y:%m:%d:%H:%M")
+        on, config = await self._scheduler()
+        if UNDO_NAME in config:
+            await self.disarm()
+            on, _ = await self._scheduler()
+        # The name remembers that the scheduler was off, so it is turned off again.
+        name = UNDO_NAME if on else UNDO_NAME + "-F"
+        await self.send(
+            [
+                *([] if on else ["feature scheduler"]),
+                f"scheduler job name {name}",
+                "configure terminal",
+                *lines,
+            ]
+        )
+        await self.send(
+            [
+                f"scheduler schedule name {name}",
+                f"job name {name}",
+                f"time start {when}",
+            ]
+        )
+        _, config = await self._scheduler()
+        held = [line.strip() for line in config.splitlines()]
+        if not all(line.strip() in held for line in lines) or not re.search(
+            rf"(?mi)^\s*schedule name\s*:\s*{name}\s*$", config
+        ):
+            raise PortProblem("no_undo")
+
+    async def disarm(self):
+        on, config = await self._scheduler()
+        if not on or UNDO_NAME not in config:
+            return
+        ours = UNDO_NAME + "-F" in config
+        name = UNDO_NAME + ("-F" if ours else "")
+        for kind in ("schedule", "job"):
+            if re.search(rf"(?mi)^\s*{kind} name\s*:\s*{name}\s*$", config):
+                await self.send([f"no scheduler {kind} name {name}"])
+        _, config = await self._scheduler()
+        if UNDO_NAME in config:
+            raise PortProblem("no_undo")
+        if ours and not re.search(r"(?mi)^\s*job name\s*:\s*\S", config):
+            await self.send(["no feature scheduler"])
+
 
 class _PortArista(_PortCli):
     def __init__(self, platform, name, client):
@@ -12370,6 +13138,12 @@ class _PortArista(_PortCli):
                 await self._call(f"{enter} abort")
             raise
 
+    async def arm(self, before, after):
+        """Every change here is committed with a timer, so nothing more is needed."""
+
+    def follow(self, earlier):
+        self.session = earlier.session
+
     async def restore(self, before, after):
         await self._call(f"configure session {self.session} abort")
 
@@ -12386,6 +13160,7 @@ class _PortIos(_PortCli):
         super().__init__(platform, name)
         self.proc = proc
         self.ready = False
+        self.armed = False
 
     async def _line(self, line=None):
         if line is not None:
@@ -12446,6 +13221,52 @@ class _PortIos(_PortCli):
             await self._line("end")
         if problem:
             raise problem
+
+    async def _applets(self):
+        """What the event manager has registered: a line with each applet's name and
+        its actions. Much quicker than the running configuration."""
+        text = await self.show(
+            f"show event manager policy registered | include {UNDO_NAME}|action "
+        )
+        if PORT_REFUSED.search(text):
+            raise PortProblem("no_undo")
+        # The first line repeats the command.
+        return [x.strip() for x in text.replace("\r", "").splitlines()[1:]]
+
+    async def arm(self, before, after):
+        lines = undo_lines(self.platform, self.name, before, after)
+        if not lines:
+            raise PortProblem("no_undo")
+        await self.disarm()
+        steps = [
+            f'action {n:03d} cli command "{text}"'
+            for n, text in enumerate(undo_applet(lines), 1)
+        ]
+        self.armed = True
+        await self.send(
+            [
+                # "bypass" lets it run where a server authorizes each command. That
+                # server may be what the change cut off. Needs IOS 15.0.
+                f"event manager applet {UNDO_NAME} authorization bypass",
+                f"event timer countdown time {UNDO_SECONDS} maxrun 60",
+                *steps,
+            ]
+        )
+        held = await self._applets()
+        if not set(steps) <= set(held) or not any(
+            "timer countdown" in x and x.endswith(UNDO_NAME) for x in held
+        ):
+            raise PortProblem("no_undo")
+
+    async def disarm(self):
+        if not self.armed and not any(
+            x.endswith(UNDO_NAME) for x in await self._applets()
+        ):
+            return
+        await self.send([f"no event manager applet {UNDO_NAME}"])
+        if any(x.endswith(UNDO_NAME) for x in await self._applets()):
+            raise PortProblem("no_undo")
+        self.armed = False
 
 
 class _PortBusiness(_PortCli):
@@ -12721,7 +13542,34 @@ def _http_port_problem(r):
         raise PortProblem("rejected")
 
 
-class _PortCatalyst:
+def undo_xe(release, lines):
+    """The undo applet in the model of the release (Cisco-IOS-XE-eem)."""
+    choice = _release_at_least(release, 17, 6)
+    command = "cli-choice" if choice else "cli"
+    steps = [
+        {"name": f"{n:03d}", command: {"command": text}}
+        for n, text in enumerate(undo_applet(lines), 1)
+    ]
+    clock = (
+        {"time-set": f"{UNDO_SECONDS}.000"}
+        if _release_at_least(release, 17, 14)
+        else {"time": UNDO_SECONDS}
+    )
+    timer = {"timer-choice" if choice else "timer": {"countdown": clock}}
+    entry: dict = {"name": UNDO_NAME, "authorization": "bypass", "event": timer}
+    if _release_at_least(release, 17, 15):
+        entry["action-config"] = {"action": steps}
+    else:
+        entry["action"] = steps
+    return entry
+
+
+class _PortCatalyst(_Undo):
+    APPLET = (
+        "/restconf/data/Cisco-IOS-XE-native:native/event/Cisco-IOS-XE-eem:manager"
+        f"/applet={UNDO_NAME}"
+    )
+
     def __init__(self, name, client, release):
         kind, number = re.fullmatch(r"([A-Za-z-]+)(\d.*)", name).groups()
         self.key = "Cisco-IOS-XE-native:" + kind
@@ -12729,8 +13577,53 @@ class _PortCatalyst:
             "/restconf/data/Cisco-IOS-XE-native:native/interface/"
             f"{kind}={quote(number, safe='')}"
         )
+        self.name = name
         self.client, self.release = client, release
         self.original: dict = {}
+
+    def follow(self, earlier):
+        self.original = earlier.original
+
+    async def arm(self, before, after):
+        lines = undo_lines("iosxe", self.name, before, after)
+        if not lines:
+            raise PortProblem("no_undo")
+        entry = undo_xe(self.release, lines)
+        await self.disarm()
+        r = await self.client.put(
+            self.APPLET,
+            headers=YANG_JSON,
+            json={"Cisco-IOS-XE-eem:applet": entry},
+            timeout=20,
+        )
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        if r.status_code >= 400:
+            raise PortProblem("no_undo")
+        r = await self.client.get(self.APPLET, headers=YANG_JSON, timeout=15)
+        r.raise_for_status()
+        held = r.json()["Cisco-IOS-XE-eem:applet"]
+        held = held[0] if isinstance(held, list) else held
+        steps = lambda e: sorted(
+            (a["name"], (a.get("cli-choice") or a.get("cli") or {}).get("command"))
+            for a in _child(e, "action-config").get("action") or e.get("action") or []
+        )
+        event = _child(held, "event")
+        timer = _child(event, "timer-choice") or _child(event, "timer")
+        clock = _child(timer, "countdown")
+        seconds = float(clock.get("time-set") or clock.get("time") or 0)
+        if steps(held) != steps(entry) or seconds != UNDO_SECONDS:
+            raise PortProblem("no_undo")
+
+    async def disarm(self):
+        r = await self.client.get(self.APPLET, headers=YANG_JSON, timeout=15)
+        if r.status_code in (204, 404):
+            return
+        if r.status_code >= 400:
+            raise PortProblem("no_undo")
+        r = await self.client.delete(self.APPLET, headers=YANG_JSON, timeout=20)
+        if r.status_code >= 400 and r.status_code != 404:
+            raise PortProblem("no_undo")
 
     async def _entry(self):
         r = await self.client.get(self.path, headers=YANG_JSON, timeout=15)
@@ -12766,9 +13659,12 @@ class _PortCatalyst:
         """The change is already in the running configuration."""
 
 
-class _PortAruba:
+class _PortAruba(_Undo):
+    TIMER = ArubaCX.API + "/configs/autocheckpoint"
+
     def __init__(self, name, client):
         self.name, self.client = name, client
+        self.armed = False
         self.path = f"{ArubaCX.API}/system/interfaces/{quote(name, safe='')}"
         self.original: dict = {}
 
@@ -12785,6 +13681,34 @@ class _PortAruba:
         if not isinstance(entry, dict):
             raise TypeError("interface")
         return entry
+
+    def follow(self, earlier):
+        self.original, self.armed = earlier.original, earlier.armed
+
+    async def arm(self, before, after):
+        """The switch's own "checkpoint auto": the whole configuration goes back to
+        what it is now unless it is confirmed. Refused when one is already running."""
+        r = await self.client.post(
+            self.TIMER, json={"minutes": UNDO_SECONDS // 60}, timeout=20
+        )
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        if r.status_code >= 400:
+            raise PortProblem("no_undo")
+        self.armed = True
+
+    async def disarm(self):
+        if not self.armed:
+            return
+        r = await self.client.put(
+            self.TIMER, params={"skip_checkpoint": "true"}, timeout=20
+        )
+        if r.status_code == 400:
+            # Releases that do not know the parameter keep a checkpoint.
+            r = await self.client.put(self.TIMER, timeout=20)
+        if r.status_code >= 400:
+            raise PortProblem("no_undo")
+        self.armed = False
 
     @staticmethod
     def _ids(value):
@@ -12897,7 +13821,7 @@ async def forti_find(api, serial):
     return row, vlans, {r.get("name") for r in found}
 
 
-class _PortForti:
+class _PortForti(_Undo):
     """One port of a FortiSwitch, changed in its FortiGate's configuration."""
 
     def __init__(self, name, api, member):
@@ -12906,6 +13830,9 @@ class _PortForti:
         self.vlans: dict = {}
         self.vdom = None
         self.path = ""
+
+    def follow(self, earlier):
+        self.original, self.sent = earlier.original, getattr(earlier, "sent", ())
 
     async def read(self):
         row, self.vlans, _ = await forti_find(self.api, self.member)
@@ -13347,6 +14274,334 @@ async def client_block(platform, address, account, job, transport=None):
         return result("unconfirmed" if sent else _port_failure(exc))
 
 
+# ---------------------------------------------------------------- Safe undo
+# A change to a port can cut the path Stratum itself uses. Nobody can undo it from here
+# then, so the switch is given the undo first and runs it by itself unless Stratum calls
+# it off. Stratum calls it off only after reading the port over a new connection and, at
+# a connector site, after the connector has reached the server again.
+#
+# Vendor references (checked 2026-12-23):
+# - IOS and IOS XE: an Embedded Event Manager applet with "event timer countdown" and
+#   "authorization bypass" (15.0(1)M). Over RESTCONF it is Cisco-IOS-XE-eem in YangModels
+#   vendor/cisco/xe 1691 to 2621: timer-choice and cli-choice from 17.6, time-set from
+#   17.14, action-config from 17.15. It holds only this port's old settings, so nobody
+#   else's work is undone.
+# - NX-OS: a one-time job of "feature scheduler". Its two-stage "commit confirmed" is not
+#   available through NX-API, and "configure replace" needs a complete configuration.
+# - EOS: the commit timer of the configuration session.
+# - AOS-CX: "checkpoint auto", REST configs/autocheckpoint POST {minutes} and PUT to
+#   confirm. It puts the whole configuration back.
+# - Cisco Business and FortiSwitch have nothing like it. There Stratum still puts the old
+#   settings back when a site loses the server but its connector reaches the switch.
+
+
+async def _port_guarded(platform, connect, job, before, after, alive):
+    """Apply a change that can cut Stratum off. connect() opens the switch; alive(since),
+    at a connector site, tells whether the server was reached after that moment.
+
+    job["undo"]: "must" sends nothing unless the switch holds the undo, "try" goes on
+    without one, "skip" does not ask for one. "must" and "skip" are for links, which are
+    checked again after a few seconds."""
+    armed = sent = False
+    config = problem = None
+    port = None
+    careful = job["undo"] != "try"
+
+    def result(code, config=None):
+        return {"code": code, "config": config, "undo": "armed" if armed else "none"}
+
+    try:
+        async with asyncio.timeout(UNDO_TIMEOUT):
+            try:
+                async with connect() as port:
+                    config = await port.read()
+                    if config != before:
+                        return result("changed", config)
+                    if not port_valid(platform, before, after):
+                        return result("unsupported", config)
+                    if job["undo"] != "skip":
+                        code = "no_undo"
+                        try:
+                            await port.arm(before, after)
+                            armed = True
+                        except PortProblem as exc:
+                            code = exc.code
+                        except (
+                            httpx.HTTPStatusError,
+                            ValueError,
+                            KeyError,
+                            TypeError,
+                            AttributeError,
+                        ):
+                            pass  # An answer Stratum does not understand.
+                        if not armed:
+                            with contextlib.suppress(Exception):
+                                await port.disarm()
+                            if code == "refused":
+                                return result("refused", config)
+                            if job["undo"] == "must":
+                                return result("no_undo", config)
+                    sent = True
+                    try:
+                        await port.apply(before, after)
+                    except PortProblem as exc:
+                        problem = exc.code
+                        if platform in ("iosxe", "eos", "aoscx", "fortiswitch"):
+                            # The switch checks the whole change before taking any of it.
+                            await port.disarm()
+                            return result(problem, config)
+            except Exception:  # The change itself can cut the reply.
+                if not sent:
+                    raise
+            since = time.monotonic()
+            for wait in (UNDO_SETTLE if careful else PORT_RETRY[0], *PORT_RETRY[1:]):
+                await asyncio.sleep(wait)
+                if careful:
+                    since = time.monotonic()
+                try:
+                    async with connect() as again:
+                        again.follow(port)
+                        config = await again.read()
+                        good = not problem and config == after
+                        if good and (alive is None or await alive(since)):
+                            await again.confirm()
+                            await again.disarm()
+                            return result("applied", config)
+                        if good:
+                            problem = "undone"
+                        if config != before:
+                            with contextlib.suppress(PortProblem):
+                                await again.restore(before, config)
+                            config = await again.read()
+                            if config != before:
+                                # A switch that holds the undo gets the last word.
+                                return result("undoing" if armed else "partial", config)
+                            problem = problem or "reverted"
+                        await again.disarm()
+                        return result(problem or "rejected", config)
+                except Exception:  # noqa: BLE001 - the next attempt may get through
+                    config = None
+            return result("undoing" if armed else "unconfirmed")
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        if sent:
+            return result("undoing" if armed else "unconfirmed")
+        return result(_port_failure(exc))
+
+
+# ---------------------------------------------------------------- missing VLANs of a switch
+# Creates the VLANs a replaced switch had (replacement.py). VLANs are only added: the
+# switch is read first, and a VLAN it already has keeps its name and settings.
+#
+# Vendor references (checked 2026-12-23):
+# - IOS XE: RESTCONF PATCH of native/vlan/vlan-list {id, name}, and the VLANs in use from
+#   Cisco-IOS-XE-vlan-oper (YangModels vendor/cisco/xe 1691, 17121 and 1791).
+# - IOS, NX-OS and EOS: "vlan <id>", "name <text>" and "show vlan brief" ("show vlan" on
+#   EOS). Cisco Business: "vlan database", and the name under "interface vlan <id>".
+# - AOS-CX: REST v10.08 POST system/vlans {id, name} (as pyaoscx).
+VLAN_SETS = ("iosxe", "ios", "nxos", "eos", "aoscx", "cbs")
+VLAN_SET_MAX = 64  # In one job, to stay inside PORT_TIMEOUT.
+VLAN_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
+VLAN_SHOWN = re.compile(r"(?m)^\s{0,8}(\d{1,4})\*?(?=\s)")
+
+
+def vlan_set_valid(vlans):
+    return (
+        isinstance(vlans, list)
+        and 0 < len(vlans) <= VLAN_SET_MAX
+        and all(
+            isinstance(v, dict)
+            and set(v) == {"id", "name"}
+            and type(v["id"]) is int
+            # 1 always exists, and Cisco keeps 1002 to 1005 for itself.
+            and 1 < v["id"] <= 4094
+            and v["id"] not in range(1002, 1006)
+            and (
+                v["name"] == ""
+                or isinstance(v["name"], str)
+                and VLAN_LABEL.fullmatch(v["name"])
+            )
+            for v in vlans
+        )
+    )
+
+
+def vlan_set_lines(platform, vlans):
+    """The lines that create VLANs, as an administrator would type them."""
+    if platform == "cbs":
+        out = ["vlan database", f"vlan {vlan_text({v['id'] for v in vlans})}", "exit"]
+        for v in vlans:
+            if v["name"]:
+                out += [f"interface vlan {v['id']}", f" name {v['name']}", "exit"]
+        return out
+    out = []
+    for v in vlans:
+        out.append(f"vlan {v['id']}")
+        if v["name"]:
+            out.append(f" name {v['name']}")
+        out.append("exit")
+    return out
+
+
+class _VlansCli:
+    def __init__(self, platform, shell):
+        self.platform, self.shell = platform, shell
+
+    async def read(self):
+        if self.platform == "cbs":
+            if not self.shell.shell.privileged:
+                raise PortProblem("refused")
+            text = await self.shell.shell.show("show vlan", 15)
+        else:
+            text = await self.shell.show(
+                "show vlan" if self.platform == "eos" else "show vlan brief"
+            )
+        found = {int(n) for n in VLAN_SHOWN.findall(text)}
+        # Every switch has VLAN 1: without it this was not the VLAN table.
+        if 1 not in found:
+            raise PortProblem("unreadable")
+        return found
+
+    async def add(self, vlans):
+        lines = vlan_set_lines(self.platform, vlans)
+        if self.platform == "eos":
+            await self.shell.hold(lines)
+        else:
+            await self.shell.send(lines)
+
+    async def confirm(self):
+        await self.shell.confirm()
+
+
+class _VlansCatalyst:
+    NATIVE = "/restconf/data/Cisco-IOS-XE-native:native"
+
+    def __init__(self, client):
+        self.client = client
+
+    async def read(self):
+        found = {1}
+        answered = False
+        for path in (
+            self.NATIVE + "/vlan",
+            "/restconf/data/Cisco-IOS-XE-vlan-oper:vlans",
+        ):
+            r = await self.client.get(path, headers=YANG_JSON, timeout=15)
+            if r.status_code in (401, 403):
+                raise PortProblem("refused")
+            if r.status_code in (204, 404):
+                continue
+            r.raise_for_status()
+            answered = True
+            body = next(iter(r.json().values()))
+            for key in ("Cisco-IOS-XE-vlan:vlan-list", "vlan-list", "vlan"):
+                for row in body.get(key) or []:
+                    # Older releases keep a range in one entry.
+                    found |= vlan_members(row["id"])
+        if not answered:
+            raise PortProblem("unreadable")
+        return found
+
+    async def add(self, vlans):
+        rows = [
+            {"id": v["id"], **({"name": v["name"]} if v["name"] else {})} for v in vlans
+        ]
+        # PATCH on the parent: a new switch may have no VLAN container yet.
+        _http_port_problem(
+            await self.client.patch(
+                self.NATIVE,
+                headers=YANG_JSON,
+                json={
+                    "Cisco-IOS-XE-native:native": {
+                        "vlan": {"Cisco-IOS-XE-vlan:vlan-list": rows}
+                    }
+                },
+                timeout=30,
+            )
+        )
+
+    async def confirm(self):
+        """The change is already in the running configuration."""
+
+
+class _VlansAruba:
+    PATH = ArubaCX.API + "/system/vlans"
+
+    def __init__(self, client):
+        self.client = client
+
+    async def read(self):
+        r = await self.client.get(self.PATH, timeout=15)
+        r.raise_for_status()
+        return set(_PortAruba._ids(r.json()))
+
+    async def add(self, vlans):
+        for v in vlans:
+            _http_port_problem(
+                await self.client.post(
+                    self.PATH,
+                    json={"id": v["id"], "name": v["name"] or f"VLAN{v['id']}"},
+                    timeout=15,
+                )
+            )
+
+    async def confirm(self):
+        """The change is already in the running configuration."""
+
+
+@contextlib.asynccontextmanager
+async def _vlans_adapter(platform, address, account, transport):
+    if platform in ("ios", "nxos", "eos", "cbs"):
+        async with _port_adapter(
+            platform, address, account, "", None, transport
+        ) as shell:
+            yield _VlansCli(platform, shell)
+        return
+    driver = ArubaCX(transport) if platform == "aoscx" else HttpsMonitor(transport)
+    async with driver.client(address, *account) as client:
+        yield _VlansAruba(client) if platform == "aoscx" else _VlansCatalyst(client)
+
+
+async def vlans_job(platform, address, account, job, transport=None):
+    """Create the VLANs of job["vlans"] that the switch does not have. Returns the
+    shape of port_job and never raises."""
+
+    def result(code):
+        return {"code": code, "config": None}
+
+    vlans = job.get("vlans")
+    if platform not in VLAN_SETS or not vlan_set_valid(vlans):
+        return result("unsupported")
+    if not permitted(address):
+        return result("outside")
+    wanted = {v["id"] for v in vlans}
+    sent = False
+    try:
+        async with (
+            asyncio.timeout(PORT_TIMEOUT),
+            _vlans_adapter(platform, address, account, transport) as switch,
+        ):
+            before = await switch.read()
+            missing = [v for v in vlans if v["id"] not in before]
+            if not missing:
+                return result("unchanged")
+            sent, problem = True, None
+            try:
+                await switch.add(missing)
+            except PortProblem as exc:
+                problem = exc.code
+            for wait in PORT_RETRY:
+                found = await switch.read()
+                if problem or wanted <= found:
+                    break
+                await asyncio.sleep(wait)
+            if wanted <= found:
+                await switch.confirm()
+                return result("applied")
+            return result("partial" if found - before else problem or "rejected")
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        return result("unconfirmed" if sent else _port_failure(exc))
+
+
 # ---------------------------------------------------------------- VRFs of a switch
 # Lists the VRFs of a switch and adds one an administrator reviewed (vrfs.py). A new VRF
 # has no interfaces, so adding it moves no traffic. An existing VRF is never changed: the
@@ -13763,16 +15018,19 @@ async def vrf_job(platform, address, account, job, transport=None):
         return result("unconfirmed" if sent else _port_failure(exc))
 
 
-async def port_job(platform, address, account, job, transport=None):
+async def port_job(platform, address, account, job, transport=None, alive=None):
     """Read a port, or apply reviewed settings to it.
 
-    job: {"kind": "read"|"apply"|"bounce", "port", "release", "before", "after"}.
+    job: {"kind": "read"|"apply"|"bounce"|"check", "port", "release", "before", "after",
+    "undo"}. "check" reads the port after an undo and clears what it left behind.
     Returns {"code": one of PORT_CODES, "config": normalized settings or None} and never
     raises. "config" is what the port holds at the end, when that could be read.
     A FortiSwitch is reached through its FortiGate: address and account are the
     FortiGate's and job["member"] is the switch's serial number."""
     if job.get("kind") == "block":
         return await client_block(platform, address, account, job, transport)
+    if job.get("kind") == "vlans":
+        return await vlans_job(platform, address, account, job, transport)
     if job.get("kind") in ("vrfs", "vrf"):
         return await vrf_job(platform, address, account, job, transport)
     if platform not in PORT_FEATURES:
@@ -13787,20 +15045,35 @@ async def port_job(platform, address, account, job, transport=None):
     if job.get("kind") == "bounce":
         return await _port_bounce(platform, address, account, name, job, transport)
     before, after = job.get("before"), port_settled(platform, job.get("after"))
+
+    def connect():
+        return _port_adapter(
+            platform,
+            address,
+            account,
+            name,
+            job.get("release"),
+            transport,
+            job.get("member"),
+        )
+
+    if (
+        job.get("kind") == "apply"
+        and job.get("undo") in ("must", "try", "skip")
+        and isinstance(before, dict)
+        and isinstance(after, dict)
+        and set(port_diff(platform, before, after)) & set(UNDO_FIELDS)
+    ):
+        return await _port_guarded(platform, connect, job, before, after, alive)
     sent = False
     config = None
     try:
         async with asyncio.timeout(PORT_TIMEOUT):
-            async with _port_adapter(
-                platform,
-                address,
-                account,
-                name,
-                job.get("release"),
-                transport,
-                job.get("member"),
-            ) as adapter:
+            async with connect() as adapter:
                 config = await adapter.read()
+                if job.get("kind") == "check":
+                    with contextlib.suppress(Exception):
+                        await adapter.tidy()
                 if job.get("kind") != "apply":
                     return {"code": "read", "config": config}
                 if config != before:
@@ -13862,8 +15135,17 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
             job.get("member"),
         )
 
-    shut = False
+    shut = armed = False
     config = None
+
+    def result(code, config=None):
+        found = {"code": code, "config": config}
+        if job.get("undo"):
+            found["undo"] = "armed" if armed else "none"
+            if armed and code == "unconfirmed":
+                found["code"] = "undoing"
+        return found
+
     try:
         async with asyncio.timeout(BOUNCE_TIMEOUT):
             session = None
@@ -13875,6 +15157,14 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
                     down = {**before, "enabled": False}
                     if not port_valid(platform, before, down):
                         return {"code": "unsupported", "config": before}
+                    if job.get("undo"):
+                        # The switch turns the port on by itself if Stratum cannot.
+                        try:
+                            await port.arm(before, down)
+                            armed = True
+                        except Exception:  # noqa: BLE001 - bounces without it
+                            with contextlib.suppress(Exception):
+                                await port.disarm()
                     shut = True
                     try:
                         await port.apply(before, down)
@@ -13882,13 +15172,18 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
                         # The switch answered and refused. Trust only what it shows.
                         config = await port.read()
                         if config["enabled"]:
-                            return {"code": exc.code, "config": config}
+                            with contextlib.suppress(Exception):
+                                await port.disarm()
+                            return result(exc.code, config)
                     session = getattr(port, "session", None)
                     await asyncio.sleep(BOUNCE_WAIT)
                     await port.restore(before, down)
                     config = await port.read()
                     if config["enabled"]:
-                        return {"code": "applied", "config": config}
+                        # Left alone, the undo would only turn the port on again.
+                        with contextlib.suppress(Exception):
+                            await port.disarm()
+                        return result("applied", config)
             except Exception:  # tried again below once the port is shut
                 if not shut:
                     raise
@@ -13907,28 +15202,622 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
                                 await port.confirm()
                             config = await port.read()
                         if config["enabled"]:
-                            return {"code": "applied", "config": config}
+                            with contextlib.suppress(Exception):
+                                await port.tidy()
+                            return result("applied", config)
                 except Exception:  # noqa: BLE001 - the next attempt may get through
                     config = None
             # Known to be shut, or out of reach.
-            return {"code": "partial" if config else "unconfirmed", "config": config}
+            return result("partial" if config else "unconfirmed", config)
     except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
         if shut:
-            return {"code": "unconfirmed", "config": None}
+            return result("unconfirmed")
         return {"code": _port_failure(exc), "config": None}
 
 
-async def port_run(platform, address, account, job, transport=None):
+async def port_run(platform, address, account, job, transport=None, alive=None):
     """port_job, then the save to startup the administrator asked for. The save is
     only sent after the change was read back from the switch."""
+    if job.get("kind") in ("login", "snmp"):
+        return await login_job(platform, address, account, job, transport)
     limit = BOUNCE_TIMEOUT if job.get("kind") == "bounce" else PORT_TIMEOUT
+    if job.get("undo"):
+        limit = UNDO_TIMEOUT
     try:
         async with asyncio.timeout(limit + 5):
-            result = await port_job(platform, address, account, job, transport)
+            result = await port_job(platform, address, account, job, transport, alive)
     except TimeoutError:
         return {"code": "unconfirmed", "config": None}
     if result["code"] == "applied" and job.get("save") is True:
         result["saved"] = await save_startup(platform, address, account, transport)
+    return result
+
+
+# ---------------------------------------------------------------- changing a login
+# Stratum's own login on a switch gets a new password, or a site's SNMPv3 user gets new
+# secrets (credential_rotation.py). The way back is proven before the old one is given up:
+#
+# - IOS XE, NX-OS, AOS-CX: every request signs in again, so the old password is of no use
+#   once it is replaced. A temporary administrator account with a random password is added
+#   first and has to sign in. Only then the password changes; if the new one does not
+#   work, the temporary account puts the old one back. It is removed at the end.
+# - EOS: the change is a configuration session with a commit timer, and only a login with
+#   the new password confirms it. Otherwise the switch goes back by itself.
+# - IOS: the SSH session that makes the change stays open until a second one has signed in
+#   with the new password.
+#
+# A switch that sends sign-ins to RADIUS or TACACS+ refuses the temporary account, so it
+# stops before anything changes.
+#
+# References (checked 2026-12-23):
+# - IOS XE: Cisco-IOS-XE-native "username" {name, privilege, password | secret
+#   {encryption 0, ...}} and Cisco-IOS-XE-snmp "snmp-server user names" {username, grpname,
+#   v3 auth-config} (YangModels vendor/cisco/xe 17121 and 2611).
+# - NX-OS: "username NAME password ..." keeps the roles (cisco.nxos nxos_user module). The
+#   CLI password and the SNMP passphrases of a user with the same name follow each other
+#   (Nexus 9000 System Management guide, "CLI and SNMP User Synchronization").
+# - EOS: "username NAME secret ..." keeps role and privilege (arista.eos eos_user module);
+#   "configure session NAME commit timer" (EOS manual, Session Management Commands).
+# - AOS-CX: POST /system/users {name, password, user_group, origin}, PUT and DELETE
+#   /system/users/{name}; current_password is wanted when password complexity is on
+#   (AOS-CX REST v10.13 reference).
+# - Cisco Business is left out: it asks for the current password in a dialog
+#   (CBS350 CLI guide, "username").
+LOGIN_CODES = (
+    "applied",
+    "reverted",
+    "rejected",
+    "refused",
+    "unreachable",
+    "outside",
+    "unreadable",
+    "unsupported",
+    "not_local",
+    "unproven",
+    "unconfirmed",
+    "locked",
+    "snmp_silent",
+    "snmp_missing",
+    "partial",
+    "old_password",
+)
+LOGIN_PLATFORMS = ("iosxe", "ios", "nxos", "eos", "aoscx")
+LOGIN_SPARE = ("iosxe", "nxos", "aoscx")
+LOGIN_SNMP = {
+    "iosxe": {"sha": "sha", "sha256": "256", "sha384": "384", "sha512": "512"},
+    "ios": {"sha": "sha"},
+    "nxos": {"sha": "sha", "sha256": "sha-256"},
+    "eos": {"sha": "sha", "sha224": "sha224", "sha256": "sha256"}
+    | {"sha384": "sha384", "sha512": "sha512"},
+}
+LOGIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}")
+# No spaces, quotes, "?", ";", "$" or "\": a password is one word on every CLI.
+LOGIN_PASSWORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+=@:/!-]{7,127}")
+# With the save after it, inside connector.LIMITS["port"].
+LOGIN_TIMEOUT = 70
+# The password in use now may be typed again on a CLI to put it back.
+LOGIN_OLD = re.compile(r"[!-~]{1,128}")
+LOGIN_UNTYPED = re.compile(r'["?;\\|$]')
+LOGIN_RETRY = (1, 3, 8)
+LOGIN_TIMER = "00:02:00"
+
+
+class _LoginXe:
+    ROOT = "/restconf/data/Cisco-IOS-XE-native:native"
+    USER = "Cisco-IOS-XE-native:username"
+
+    def __init__(self, client):
+        self.client = client
+
+    async def _get(self, path):
+        r = await self.client.get(self.ROOT + path, headers=YANG_JSON, timeout=15)
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        if r.status_code in (204, 404):
+            return None
+        r.raise_for_status()
+        return r.json()
+
+    async def entry(self, name):
+        body = await self._get(f"/username={quote(name, safe='')}")
+        row = body and body[self.USER]
+        row = row[0] if isinstance(row, list) else row
+        if not row:
+            return None
+        return {
+            "admin": row.get("privilege") == 15,
+            "style": "password" if row.get("password") else "secret",
+        }
+
+    async def _patch(self, content):
+        _http_port_problem(
+            await self.client.patch(
+                self.ROOT,
+                headers=YANG_JSON,
+                json={"Cisco-IOS-XE-native:native": content},
+                timeout=20,
+            )
+        )
+
+    async def set(self, name, password, entry):
+        style = entry["style"]
+        word = {"encryption": "0", style: password}
+        await self._patch({"username": [{"name": name, style: word}]})
+
+    async def add(self, name, password):
+        word = {"encryption": "0", "secret": password}
+        await self._patch(
+            {"username": [{"name": name, "privilege": 15, "secret": word}]}
+        )
+
+    async def remove(self, name):
+        r = await self.client.delete(
+            f"{self.ROOT}/username={quote(name, safe='')}",
+            headers=YANG_JSON,
+            timeout=20,
+        )
+        if r.status_code != 404:
+            _http_port_problem(r)
+
+    async def snmp_group(self, name):
+        body = await self._get("/snmp-server") or {}
+        server = body.get("Cisco-IOS-XE-native:snmp-server") or {}
+        users = _child(server, "Cisco-IOS-XE-snmp:user").get("names") or []
+        for row in users:
+            if row.get("username") == name:
+                return row.get("grpname")
+        # IOS keeps users out of the configuration. Switch setup puts them in this group.
+        groups = server.get("Cisco-IOS-XE-snmp:group") or []
+        return "STRATUM" if any(g.get("id") == "STRATUM" for g in groups) else None
+
+    async def snmp_set(self, name, group, auth, secrets):
+        kind = LOGIN_SNMP["iosxe"][auth]
+        config = {
+            **({"algorithm": "sha"} if kind == "sha" else {"sha-2": kind}),
+            "password": secrets["auth_password"],
+            "priv-config": {
+                "aes": {"algorithm": "128", "password": secrets["priv_password"]}
+            },
+        }
+        row = {"username": name, "grpname": group, "v3": {"auth-config": config}}
+        await self._patch({"snmp-server": {"Cisco-IOS-XE-snmp:user": {"names": [row]}}})
+
+
+class _LoginNexus:
+    def __init__(self, client):
+        self.cli = _PortNexus("nxos", "", client)
+
+    async def _show(self, command):
+        rows = await self.cli._call("cli_show_ascii", command)
+        return str(rows[0].get("body") or "")
+
+    async def entry(self, name):
+        text = await self._show("show running-config | section ^username")
+        lines = [x.split() for x in text.splitlines()]
+        mine = [x for x in lines if x[:2] == ["username", name]]
+        if not mine:
+            return None
+        return {"admin": any(x[-2:] == ["role", "network-admin"] for x in mine)}
+
+    async def set(self, name, password, entry):
+        await self.cli.send([f"username {name} password {password}"])
+
+    async def add(self, name, password):
+        await self.cli.send([f"username {name} password {password} role network-admin"])
+
+    async def remove(self, name):
+        await self.cli.send([f"no username {name}"])
+
+    async def snmp_group(self, name):
+        text = await self._show("show running-config | section ^snmp-server")
+        found = re.search(rf"(?m)^\s*snmp-server user {re.escape(name)} (\S+)", text)
+        return found and found[1]
+
+    async def snmp_set(self, name, group, auth, secrets):
+        # Without a group the user keeps the ones it has.
+        await self.cli.send(
+            [
+                (
+                    f"snmp-server user {name} auth {LOGIN_SNMP['nxos'][auth]} "
+                    f"{secrets['auth_password']} priv aes-128 {secrets['priv_password']}"
+                )
+            ]
+        )
+
+
+class _LoginArista:
+    def __init__(self, client):
+        self.cli = _PortArista("eos", "", client)
+
+    async def entry(self, name):
+        result = await self.cli._call("show running-config section username")
+        found = re.search(
+            rf"(?m)^username {re.escape(name)} (.+)$",
+            str(result[-1].get("output") or ""),
+        )
+        if not found:
+            return None
+        words = found[1].split()
+        return {
+            "admin": "network-admin" in words or " ".join(words[:2]) == "privilege 15"
+        }
+
+    async def set(self, name, password, entry):
+        enter = f"configure session {entry['session']}"
+        try:
+            await self.cli._call(enter, f"username {name} secret {password}")
+            await self.cli._call(f"{enter} commit timer {LOGIN_TIMER}")
+        except PortProblem:
+            with contextlib.suppress(PortProblem):
+                await self.cli._call(f"{enter} abort")
+            raise
+
+    async def confirm(self, session):
+        await self.cli._call(f"configure session {session} commit")
+
+    async def snmp_group(self, name):
+        result = await self.cli._call("show running-config section snmp-server")
+        found = re.search(
+            rf"(?m)^snmp-server user {re.escape(name)} (\S+) v3\b",
+            str(result[-1].get("output") or ""),
+        )
+        return found and found[1]
+
+    async def snmp_set(self, name, group, auth, secrets):
+        await self.cli._call(
+            "configure",
+            f"snmp-server user {name} {group} v3 auth {LOGIN_SNMP['eos'][auth]} "
+            f"{secrets['auth_password']} priv aes {secrets['priv_password']}",
+        )
+
+
+class _LoginIos:
+    def __init__(self, proc):
+        self.cli = _PortIos("ios", "", proc)
+
+    async def _show(self, command):
+        if not self.cli.ready:
+            if not (await self.cli._line()).rstrip().endswith("#"):
+                raise PortProblem("refused")
+            await self.cli._line("terminal length 0")
+            # A user name line with its hash is longer than most terminals are wide.
+            await self.cli._line("terminal width 0")
+            self.cli.ready = True
+        return await self.cli._line(command)
+
+    async def entry(self, name):
+        text = await self._show(f"show running-config | include ^username {name} ")
+        found = re.search(rf"(?m)^username {re.escape(name)} (.+)$", text)
+        if not found:
+            return None
+        words = found[1].split()
+        return {
+            # The shell opened in privileged mode, or _show had refused.
+            "admin": True,
+            "style": "password" if "password" in words else "secret",
+        }
+
+    async def set(self, name, password, entry):
+        await self.cli.send([f"username {name} {entry['style']} {password}"])
+
+    async def snmp_group(self, name):
+        text = await self._show(f"show snmp user {name}")
+        found = re.search(r"(?mi)^\s*group-?name:\s*(\S+)", text)
+        return found and found[1]
+
+    async def snmp_set(self, name, group, auth, secrets):
+        await self.cli.send(
+            [
+                (
+                    f"snmp-server user {name} {group} v3 auth sha "
+                    f"{secrets['auth_password']} priv aes 128 {secrets['priv_password']}"
+                )
+            ]
+        )
+
+
+class _LoginAruba:
+    USERS = ArubaCX.API + "/system/users"
+
+    def __init__(self, client, password):
+        self.client, self.password = client, password
+
+    def _path(self, name):
+        return f"{self.USERS}/{quote(name, safe='')}"
+
+    async def _row(self, name, **query):
+        r = await self.client.get(self._path(name), params=query, timeout=15)
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.json()
+
+    async def entry(self, name):
+        row = await self._row(name)
+        if not row:
+            return None
+        return {"admin": "administrators" in json.dumps(row.get("user_group"))}
+
+    async def set(self, name, password, entry):
+        row = dict(await self._row(name, selector="writable") or {})
+        row.pop("current_password", None)
+        row["password"] = password
+        r = await self.client.put(self._path(name), json=row, timeout=20)
+        if r.status_code == 400:
+            # Wanted when password complexity is on, unknown to older releases.
+            row["current_password"] = entry.get("current") or self.password
+            r = await self.client.put(self._path(name), json=row, timeout=20)
+        _http_port_problem(r)
+
+    async def add(self, name, password):
+        group = f"{ArubaCX.API}/system/user_groups/administrators"
+        row = {"name": name, "password": password, "user_group": group}
+        r = await self.client.post(
+            self.USERS, json=row | {"origin": "configuration"}, timeout=20
+        )
+        _http_port_problem(r)
+
+    async def remove(self, name):
+        r = await self.client.delete(self._path(name), timeout=20)
+        if r.status_code != 404:
+            _http_port_problem(r)
+
+
+@contextlib.asynccontextmanager
+async def _login_door(platform, address, account, transport=None):
+    """The switch, signed in with one login."""
+    if platform == "iosxe":
+        async with HttpsMonitor(transport).client(address, *account) as client:
+            yield _LoginXe(client)
+        return
+    async with _port_adapter(platform, address, account, "", None, transport) as port:
+        if platform == "ios":
+            yield _LoginIos(port.proc)
+        elif platform == "nxos":
+            yield _LoginNexus(port.client)
+        elif platform == "eos":
+            yield _LoginArista(port.client)
+        else:
+            yield _LoginAruba(port.client, account[1])
+
+
+def _login_name(username):
+    return account(username)[0]
+
+
+def _login_refused(exc):
+    return _port_failure(exc) == "refused"
+
+
+async def _login_works(door, account, name):
+    """Whether a login signs in and administers the switch. Raises when the switch does
+    not answer. A refusal is asked once more: some switches take a moment."""
+    refused = 0
+    for wait in (0, *LOGIN_RETRY):
+        await asyncio.sleep(wait)
+        try:
+            async with door(account) as at:
+                entry = await at.entry(name)
+                return bool(entry and entry["admin"])
+        except Exception as exc:
+            if _login_refused(exc):
+                refused += 1
+                if refused == 2:
+                    return False
+            elif wait == LOGIN_RETRY[-1] or _port_failure(exc) != "unreachable":
+                raise
+    return False
+
+
+async def _login_tidy(at, spare):
+    """Remove the temporary account. True when it is still there."""
+    try:
+        if await at.entry(spare["name"]):
+            await at.remove(spare["name"])
+            return bool(await at.entry(spare["name"]))
+        return False
+    except Exception:  # noqa: BLE001 - reported as left behind
+        return True
+
+
+async def _login_change(platform, door, account, job, sent):
+    user, old = account
+    name, new, spare = _login_name(user), job["password"], job["spare"]
+    changed, back = [user, new], [spare["name"], spare["password"]]
+    result = lambda code, left=False: {"code": code, "leftover": left}
+    async with door(account) as at:
+        entry = await at.entry(name)
+        if not entry:
+            return result("not_local")
+        if not entry["admin"]:
+            return result("refused")
+        if platform in LOGIN_SPARE:
+            if await at.entry(spare["name"]):
+                return result("unproven", True)
+            sent.append(1)
+            try:
+                await at.add(spare["name"], spare["password"])
+            except PortProblem as exc:
+                return result(exc.code, await _login_tidy(at, spare))
+            if not await _login_works(door, back, spare["name"]):
+                return result("unproven", await _login_tidy(at, spare))
+        elif platform == "eos":
+            import secrets
+
+            entry["session"] = "stratum-" + secrets.token_hex(4)
+        sent.append(1)
+        problem = None
+        try:
+            await at.set(name, new, entry)
+        except PortProblem as exc:
+            problem = exc.code
+            if platform == "eos":
+                # Nothing left the configuration session.
+                return result(problem)
+        if platform == "ios":
+            if not problem and await _login_works(door, changed, name):
+                return result("applied")
+            # This session is still signed in.
+            await at.set(name, old, entry)
+            works = await _login_works(door, account, name)
+            return result((problem or "reverted") if works else "unconfirmed")
+    if platform == "eos":
+        if await _login_works(door, changed, name):
+            async with door(changed) as at:
+                await at.confirm(entry["session"])
+            return result("applied")
+        # The commit timer brings the old password back. Looked at after it ended.
+        return result("unconfirmed")
+    if not problem and await _login_works(door, changed, name):
+        async with door(changed) as at:
+            return result("applied", await _login_tidy(at, spare))
+    if problem and await _login_works(door, account, name):
+        async with door(account) as at:
+            return result(problem, await _login_tidy(at, spare))
+    return await _login_back(door, account, name, new, spare, entry)
+
+
+async def _login_back(door, account, name, current, spare, entry):
+    """Put the old password back with the temporary account."""
+    async with door([spare["name"], spare["password"]]) as at:
+        await at.set(name, account[1], {**entry, "current": current})
+    if not await _login_works(door, account, name):
+        return {"code": "unconfirmed", "leftover": True}
+    async with door(account) as at:
+        return {"code": "reverted", "leftover": await _login_tidy(at, spare)}
+
+
+async def _login_check(platform, door, account, job):
+    """After a change nobody saw the end of: which password works now? The new one is
+    tried first. Neither: the temporary account puts the old one back, if it exists."""
+    user, _ = account
+    name, spare = _login_name(user), job["spare"]
+    for login, code in (([user, job["password"]], "applied"), (account, "reverted")):
+        if await _login_works(door, login, name):
+            left = False
+            if platform in LOGIN_SPARE:
+                async with door(login) as at:
+                    left = await _login_tidy(at, spare)
+            return {"code": code, "leftover": left}
+    if platform in LOGIN_SPARE and await _login_works(
+        door, [spare["name"], spare["password"]], spare["name"]
+    ):
+        async with door([spare["name"], spare["password"]]) as at:
+            entry = await at.entry(name)
+        if entry:
+            return await _login_back(door, account, name, job["password"], spare, entry)
+        return {"code": "locked", "leftover": True}
+    return {"code": "locked", "leftover": False}
+
+
+async def _snmp_answers(address, job, secrets, waits=(0,)):
+    """Whether the switch answers an encrypted SNMPv3 query with these secrets."""
+    credentials = _st.Credentials.load(
+        {"username": job["username"], "auth": job["auth"], "priv": "aes", **secrets}
+    )
+    for wait in waits:
+        await asyncio.sleep(wait)
+        query = await Query.open(address, credentials=credentials)
+        try:
+            if await query.get(["1.3.6.1.2.1.1.3.0"]):
+                return True
+        except (QueryError, OSError):
+            pass
+        finally:
+            query.close()
+    return False
+
+
+async def _snmp_change(platform, address, door, account, job, sent):
+    """New secrets for one SNMPv3 user. Stratum's own login is not touched, so it can
+    always put the old secrets back. job["check"] finishes an interrupted change."""
+    name, old, new = job["username"], job["old"], job["new"]
+    result = lambda code: {"code": code, "leftover": False}
+    if job.get("check"):
+        if await _snmp_answers(address, job, new, (0, 2)):
+            return result("applied")
+        if await _snmp_answers(address, job, old, (0, 2)):
+            return result("reverted")
+    elif not await _snmp_answers(address, job, old, (0, 1)):
+        return result("snmp_silent")
+    async with door(account) as at:
+        group = await at.snmp_group(name)
+        if not group:
+            return result("snmp_missing")
+        sent.append(1)
+        problem = None
+        if not job.get("check"):
+            try:
+                await at.snmp_set(name, group, job["auth"], new)
+            except PortProblem as exc:
+                problem = exc.code
+            if not problem and await _snmp_answers(address, job, new, (1, 3, 8)):
+                return result("applied")
+            if problem and await _snmp_answers(address, job, old):
+                return result(problem)
+        with contextlib.suppress(PortProblem):
+            await at.snmp_set(name, group, job["auth"], old)
+        works = await _snmp_answers(address, job, old, (1, 3, 8))
+        return result("reverted" if works else "partial")
+
+
+async def login_job(platform, address, account, job, transport=None):
+    """Change a switch's login or SNMPv3 user, or find out how an earlier try ended.
+
+    job: {"kind": "login", "password", "spare": {"name", "password"}, "check"} or
+    {"kind": "snmp", "username", "auth", "old", "new", "check"}. Returns {"code": one of
+    LOGIN_CODES, "leftover": the temporary account is still there, "saved"} and never
+    raises. "unconfirmed" means nobody knows which password works."""
+    failed = lambda code: {"code": code, "leftover": False}
+    snmp = job.get("kind") == "snmp"
+    try:
+        if snmp:
+            old = [job["old"][k] for k in ("auth_password", "priv_password")]
+            words = [job["new"][k] for k in ("auth_password", "priv_password")]
+            name = job["username"]
+            known = job["auth"] in LOGIN_SNMP.get(platform, ())
+        else:
+            old = [account[1]]
+            words = [job["password"], job["spare"]["password"]]
+            name = _login_name(account[0])
+            known = platform in LOGIN_PLATFORMS and bool(
+                LOGIN_NAME.fullmatch(job["spare"]["name"])
+            )
+        if (
+            not known
+            or not LOGIN_NAME.fullmatch(name)
+            or not all(LOGIN_PASSWORD.fullmatch(w) for w in words)
+        ):
+            return failed("unsupported")
+        if any(
+            not LOGIN_OLD.fullmatch(w)
+            or (platform in ("ios", "nxos", "eos") and LOGIN_UNTYPED.search(w))
+            for w in old
+        ):
+            return failed("old_password")
+    except (KeyError, TypeError, AttributeError):
+        return failed("unsupported")
+    if not permitted(address):
+        return failed("outside")
+    door = lambda login: _login_door(platform, address, login, transport)
+    sent: list = []
+    try:
+        async with asyncio.timeout(LOGIN_TIMEOUT):
+            if snmp:
+                result = await _snmp_change(platform, address, door, account, job, sent)
+            elif job.get("check"):
+                result = await _login_check(platform, door, account, job)
+            else:
+                result = await _login_change(platform, door, account, job, sent)
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        if sent or job.get("check"):
+            return failed("unconfirmed")
+        return failed(_port_failure(exc))
+    if result["code"] == "applied":
+        login = account if snmp else [account[0], job["password"]]
+        result["saved"] = await save_startup(platform, address, login, transport)
     return result
 
 

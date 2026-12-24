@@ -596,3 +596,6 @@ header .site .illustrated {width:22px;height:22px}
 #shell:not(.compact) #sidebar .account-links svg {width:16px;height:16px}
 /* Menu entries fade out under the site selector instead of being cut in half. */
 #sidebar nav {mask-image:linear-gradient(#0000,#000 9px,#000 calc(100% - 9px),#0000)}
+/* Disclosures that already carry their own icon keep it. */
+.ops details:is(.net-settings,.auto-menu):not(.audit-row)>summary::before {content:none}
+.ops details.auto-menu:not(.audit-row)>summary {padding-left:6px}

@@ -139,7 +139,11 @@ def test_assignment(client, caplog):
     # log names the failing field, never its value.
     with caplog.at_level(logging.WARNING, logger="stratum.event"):
         assert isinstance(hub.exchange(identity, invalid), dict)
-    dropped = [r for r in caplog.records if r.event == "connector.result.rejected"]
+    dropped = [
+        r
+        for r in caplog.records
+        if getattr(r, "event", "") == "connector.result.rejected"
+    ]
     assert len(dropped) == 1 and "raw:extra_forbidden" in dropped[0].fields["where"]
     assert "vendor-output" not in caplog.text
     with db.engine.begin() as c:
@@ -321,7 +325,7 @@ def test_loopback(client, monkeypatch, tmp_path):
             assert not calls
             agent = asyncio.create_task(connector.run(host, site, port=bound))
             try:
-                await wait_for(lambda: len(calls) >= 8 or agent.done())
+                await wait_for(lambda: len(calls) >= 10 or agent.done())
                 if agent.done():
                     agent.result()
                 assert calls == [
@@ -333,6 +337,9 @@ def test_loopback(client, monkeypatch, tmp_path):
                     (device["address"], "show ip arp"),
                     (device["address"], "show port-security address"),
                     (device["address"], "show interface status err-disabled"),
+                    # Cables and optics (drivers.LinkMonitor)
+                    (device["address"], "show interface"),
+                    (device["address"], "show interface transceiver details"),
                 ]
                 code.unlink()
                 # Lose the link before the first sample is acknowledged.
@@ -344,7 +351,7 @@ def test_loopback(client, monkeypatch, tmp_path):
                         return db.run(c, "SELECT COUNT(*) FROM samples").scalar() == 1
 
                 await wait_for(saved)
-                assert len(calls) == 8
+                assert len(calls) == 10
                 # Syslog from a site device reaches the hub inside the channel.
                 boxes[0].syslog(
                     b"<187>%LINK-3-UPDOWN: Interface Ethernet1/1, changed state to down",

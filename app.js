@@ -82,6 +82,7 @@ const navigationIcons = {
   approvals: '<path class="steel" d="M1 1h11v14H1z"/><path class="cut" d="M2 2h9v12H2z"/><path class="wire" d="M4 5h5M4 8h3"/><circle class="leaf" cx="11.5" cy="11" r="4"/><path class="wire cut" d="m9.5 11 1.500 1.500 2.500-3"/>',
   'device-tests':'<path class="steel" d="M5 1h6v2h-1v4l4 6.500c.5 1-.2 2-1.300 2H3.300c-1.100 0-1.800-1-1.300-2L6 7V3H5z"/><path class="gold" d="M5.300 10h5.400l2 3.500H3.300z"/>',
   compliance: '<path class="leaf" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="wire cut" d="m5 8 2 2 4-5"/>',
+  'switch-passwords': '<path class="steel" d="M0 9h16v6H0z"/><path class="cut" d="M1.500 10.500h6v3h-6z"/><circle class="leaf" cx="12.500" cy="12" r="1.300"/><path class="gold" d="M4.500 1a3 3 0 0 1 2.800 2H14v2h-1.500v1.500h-2V5H7.300a3 3 0 1 1-2.800-4"/><circle class="cut" cx="4.300" cy="4" r="1.100"/>',
   offboarded: '<path class="steel" d="M1 2h14v3H1zm1 4h12v8H2z"/><path class="cut" d="M5 8h6v2H5z"/>',
   members: '<path class="leaf" d="M8 13a4 4 0 1 1 8 0v1H8z"/><circle class="leaf" cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="4" r="3.5"/><path d="M0 15v-1a5.5 5.5 0 0 1 11 0v1z"/>',
   audit: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M8 4v4l3 2"/>',
@@ -94,6 +95,7 @@ const navigationIcons = {
   events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
   suspicious: '<circle class="steel" cx="6.5" cy="4" r="3"/><path class="steel" d="M0 14a6.5 6.5 0 0 1 11-4.7V14z"/><circle class="gold" cx="11.5" cy="11" r="3.2"/><circle class="cut" cx="11.5" cy="11" r="1.7"/><path class="wire" d="m13.8 13.3 2 2"/>',
   quarantine:'<path class="steel" d="M1 2h14v12H1z"/><path class="cut" d="M3 4h10v8H3z"/><path class="wire" d="M5.500 4v8M8 4v8M10.500 4v8"/><circle fill="#ce5952" cx="12.500" cy="12.500" r="2.500"/>',
+  cables: '<path class="steel" d="M1 1h5v5H1zm9 9h5v5h-5z"/><path class="wire" d="M3.500 6v3.500a3 3 0 0 0 3 3H10"/><circle class="gold" cx="12.500" cy="4" r="3"/><path class="wire cut" d="M12.500 2.300v2M12.500 5.500v.2"/>',
   'lan-threats': '<path class="steel" d="M1 1h6v5H1zm8 0h6v5H9zM5 10h6v5H5z"/><path class="wire" d="M4 6v2h8V6M8 8v2"/><circle fill="#ce5952" cx="12.500" cy="11.500" r="3"/><path class="wire cut" d="M12.500 9.800v2M12.500 13v.2"/>',
   'wl-overview': '<path class="steel" d="M1 1h14v14H1z"/><path class="cut" d="M2 2h12v12H2z"/><path class="leaf" d="M3.5 9h2v3.5h-2z"/><path class="gold" d="M7 6h2v6.5H7z"/><path class="leaf" d="M10.5 3.5h2v9h-2z"/>',
   aps: '<path class="steel" d="M2 9h12v5H2z"/><circle class="leaf" cx="5" cy="11.5" r="1"/><path class="wire" d="M4.5 6.5a5 5 0 0 1 7 0M2.5 4.2a8 8 0 0 1 11 0"/><circle class="gold" cx="8" cy="8" r="1"/>',
@@ -108,6 +110,7 @@ const navigationIcons = {
   ups: '<path class="steel" d="M1 4h12v9H1z"/><path class="steel" d="M13 6.5h2.5v4H13z"/><path class="cut" d="M2 5h10v7H2z"/><path class="gold" d="M8 5.6 4.6 9.2h2.3l-1 2.3L9.6 7.8H7.4z"/>',
   internet: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M1.500 8h13M8 1.500c-4.500 4-4.500 9 0 13M8 1.500c4.500 4 4.500 9 0 13"/><circle class="leaf" cx="12.500" cy="12.500" r="2.800"/>',
   history: '<circle class="steel" cx="8" cy="8" r="7"/><circle class="cut" cx="8" cy="8" r="5.500"/><path class="wire" d="M8 4.500V8l2.800 1.800"/><path class="gold" d="M0 3.500h5v1.800H0z"/><path class="leaf" d="M0 1h1.800v4.300H0z"/>',
+  capacity: '<path class="steel" d="M1 1h14v14H1z"/><path class="cut" d="M2 2h12v12H2z"/><path class="gold" d="M2 4h12v1.200H2z"/><path class="leaf" d="M3.500 10.500h2V14h-2zM7 8.500h2V14H7zM10.500 6.500h2V14h-2z"/>',
   reports: '<path class="steel" d="M2 0h8l4 4v12H2z"/><path class="cut" d="M3 1h6.500v3.500H13V15H3z"/><path class="leaf" d="M4.500 10h1.800v3.500H4.500z"/><path class="gold" d="M7.200 7.500H9v6H7.200z"/><path class="leaf" d="M9.900 9h1.800v4.500H9.900z"/>',
   outages: '<path class="steel" d="M8 0a6 6 0 0 1 6 6c0 4-3 7-6 10C5 13 2 10 2 6a6 6 0 0 1 6-6"/><circle class="cut" cx="8" cy="6" r="4.300"/><path class="gold" d="M9 2.200 5.600 6.700h2.100L7 9.800l3.400-4.500H8.300z"/>',
   speedtest: '<path class="steel" d="M0 12.500a8 8 0 0 1 16 0v.5H0z"/><path class="cut" d="M2.500 12.500a5.500 5.500 0 0 1 11 0z"/><path class="leaf" d="M11.900 8.600a5.500 5.500 0 0 1 1.600 3.900H8z"/><path class="wire" d="M8 12.500l3.200-4.300"/><circle class="gold" cx="8" cy="12.500" r="1.500"/>',
@@ -143,7 +146,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',ping:'Ping test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
+const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -151,7 +154,7 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['account','search','notes','setup','reports','organizations','locations','health','synthetics','connector-traffic','inventory','lifecycle','firmware','members','audit','settings','events'];
+const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','synthetics','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
@@ -1613,7 +1616,8 @@ async function inspect(id,requested) {
   $('offboard').onclick = () => offboardView.offboard(d);
   $('delete-device').hidden = !admin || !!d.parent || location.protocol==='file:';
   $('delete-device').onclick = () => offboardView.remove(d);
-  $('replace-hardware').onclick = () => offboardView.replace(d);
+  $('replace-hardware').onclick = () => replacementView.begin(d);
+  replacementView.status(d);
   saveStartup.show(d);
   scheduled.detailStatus(d);
   assetView.detail(d);
@@ -1869,6 +1873,7 @@ function accessible(next) {
   if (next==='backups') return admin;
   if (next==='approvals') return admin;
   if (next==='quarantine') return admin;
+  if (next==='switch-passwords') return admin;
   if (next==='offboarded') return admin;
   if (next==='alerts') return admin;
   if (next==='compliance') return admin;
