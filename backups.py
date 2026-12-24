@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import alerts
 import config_restore
+import config_save
 import db
 import platforms
 from config_reader import KEY_NUMBER, REASONS, REDACTED, sanitize
@@ -286,6 +287,8 @@ def claim(c, uid):
     """Whether the poll that starts now reads the configuration. Marks it as asked, so
     a capture that becomes due during the poll is left for the next one."""
     adopt(c, uid)
+    if config_save.holding(c, uid):
+        return False
     return bool(
         run(
             c,

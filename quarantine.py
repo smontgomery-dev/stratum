@@ -66,7 +66,7 @@ METHODS = {
     "block": "Block on the controller",
 }
 # The change may have reached the device although nothing confirmed it.
-UNSURE = ("unconfirmed", "lost", "partial")
+UNSURE = ("unconfirmed", "lost", "partial", "undoing")
 # Host names many devices share say nothing about which device came back.
 COMMON = {"iphone", "ipad", "android", "localhost", "unknown", "macbook", "desktop"}
 
@@ -990,6 +990,9 @@ def _set(c, q, was, **values):
 
 def _dispatch(c, user, device, q, job):
     port = q["port"] or port_config.CLIENTS
+    if q["port"]:
+        # Should the port carry Stratum's own path, the switch undoes this by itself.
+        job = {**job, "undo": "try"}
     ref = port_config._queue(c, user, device, port, "apply", job)
     run(c, "UPDATE quarantines SET job=:j WHERE id=:i", j=ref, i=q["id"])
     return ref

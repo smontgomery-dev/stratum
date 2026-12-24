@@ -358,6 +358,74 @@ function consoleDays(info) {
   return [7,30,90].filter(n=>n<=most).map(n=>`<option value="${n}"${n===30?' selected':''}>${n} days</option>`).join('');
 }
 // apply: the plan is a reviewed change, so Apply all lines is offered first.
+// Safe undo for Apply all lines. The switch keeps a copy of its configuration and a
+// timer. Unless Stratum calls it off after the last line, the switch puts the copy back
+// by itself. `run` sends one line and returns what the switch printed.
+// drivers.py does the same for single ports, under another name.
+const consoleUndo=(()=>{
+  const name='STRATUM-PLAN',file='flash:stratum-plan.cfg';
+  const need=(text,shape)=>{ if (!shape.test(text)) throw new Error('refused') };
+  const cisco={
+    // Embedded Event Manager. The applet is set first, so the copy holds it too and
+    // putting the copy back does not remove it before it is finished.
+    async arm(run,seconds) {
+      await cisco.disarm(run);
+      for (const line of ['configure terminal','event manager applet '+name+' authorization bypass',
+        'event timer countdown time '+seconds+' maxrun 300','action 001 cli command "enable"',
+        'action 002 cli command "configure replace '+file+' nolock force"','action 003 cli command "configure terminal"',
+        'action 004 cli command "no event manager applet '+name+'"','action 005 cli command "end"',
+        'action 006 cli command "delete /force '+file+'"','end']) await run(line);
+      need(await run('show event manager policy registered | include countdown'),/timer countdown.*STRATUM-PLAN/i);
+      need(await run('copy running-config '+file),/bytes copied|\[OK\b/i);
+    },
+    async disarm(run) {
+      const held=()=>run('show event manager policy registered | include countdown');
+      if (/timer countdown.*STRATUM-PLAN/i.test(await held())) {
+        for (const line of ['configure terminal','no event manager applet '+name,'end']) await run(line);
+        if (/timer countdown.*STRATUM-PLAN/i.test(await held())) throw new Error('refused');
+      }
+    },
+    clean:run=>run('delete /force '+file),
+  };
+  const nexus={
+    // The scheduler, at a time on the switch's own clock. The checkpoint is taken last,
+    // so going back to it does not remove the job that is running.
+    async arm(run,seconds,mark) {
+      await nexus.disarm(run);
+      const on=/scheduler\s+\d+\s+enabled/.test(await run('show feature | include scheduler'));
+      const clock=(await run('show clock')).match(/(\d\d):(\d\d):(\d\d)\.\d+ .*?([A-Z][a-z]{2}) +(\d{1,2}) (\d{4})/);
+      const month=clock ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(clock[4]) : -1;
+      if (month<0) throw new Error('refused');
+      mark.ours=!on;
+      // Whole minutes only, never earlier than asked.
+      const at=new Date(Date.UTC(+clock[6],month,+clock[5],+clock[1],+clock[2],+clock[3])+(seconds+59)*1000).toISOString();
+      const when=at.slice(0,16).replace(/[-T]/g,':');
+      for (const line of ['configure terminal',...(on?[]:['feature scheduler']),'scheduler job name '+name,
+        'rollback running-config checkpoint '+name+' best-effort','exit','scheduler schedule name '+name,
+        'job name '+name,'time start '+when,'end']) await run(line);
+      const held=await run('show scheduler config | include '+name);
+      need(held,/schedule name\s*:\s*STRATUM-PLAN/i);
+      need(held,/rollback running-config checkpoint STRATUM-PLAN/i);
+      need(await run('checkpoint '+name),/\bDone\b/i);
+    },
+    async disarm(run,mark={}) {
+      const on=/scheduler\s+\d+\s+enabled/.test(await run('show feature | include scheduler'));
+      const held=async()=>on ? await run('show scheduler config | include Name') : '';
+      const text=await held(),has=(kind,x)=>new RegExp('\\b'+kind+' name\\s*:\\s*'+name,'i').test(x);
+      const lines=['schedule','job'].filter(kind=>has(kind,text)).map(kind=>'no scheduler '+kind+' name '+name);
+      if (lines.length) {
+        for (const line of ['configure terminal',...lines,'end']) await run(line);
+        const left=await held();
+        if (has('schedule',left) || has('job',left)) throw new Error('refused');
+        // Stratum turned the scheduler on, and nobody else uses it by now.
+        if (mark.ours && !/\bname\s*:\s*\S/i.test(left)) for (const line of ['configure terminal','no feature scheduler','end']) await run(line);
+      }
+      if (/STRATUM-PLAN/.test(await run('show checkpoint summary | include PLAN'))) await run('no checkpoint '+name);
+    },
+    clean:async()=>{},
+  };
+  return {iosxe:cisco,ios:cisco,nxos:nexus};
+})();
 async function openConsole(d,plan=[],apply=false) {
   const panel=$('terminal-panel'),button=$('terminal-connect');
   if (!d || isController(d) || !(admin||routingDemo)) return;
@@ -369,6 +437,9 @@ async function openConsole(d,plan=[],apply=false) {
   }
   let socket=null,finished=false,access=null,ready=false,step=0,lost=0,beat=null,again=null;
   let running=false,heard='',heardAt=0,armed=null;
+  // Safe undo: until when the switch may put its earlier configuration back, and whether
+  // the administrator chose to go on without it.
+  let undoUntil=0,without=false;
   // Resume: the server keeps the switch session when the browser's connection drops.
   // kept is the ticket of the open session, got how much of its output arrived here,
   // keepUntil how long the server holds it, limits what the server enforces.
@@ -454,29 +525,55 @@ async function openConsole(d,plan=[],apply=false) {
     run.disabled=running || !ready || access!=='configure';
     run.classList.toggle('primary',apply && !running);
     run.classList.remove('danger');
-    run.textContent=running?'Applying…':'Apply all lines';
+    run.textContent=running?'Applying…':without?'Apply without automatic undo':'Apply all lines';
   };
   const plain=text=>text.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>]|\r/g,'');
-  const prompt=async limit=>{
+  const prompt=async(limit,answer)=>{
     const until=Date.now()+limit;
     for (;;) {
       await new Promise(r=>setTimeout(r,150));
       if (!ready || finished) throw new Error('lost');
       const last=plain(heard).split('\n').pop();
-      if (/^[\w.\-\/:()@+ ]{1,80}[#>] ?$/.test(last) && Date.now()-heardAt>350) return last.trim();
+      if (Date.now()-heardAt>350) {
+        if (/^[\w.\-\/:()@+ ]{1,80}[#>] ?$/.test(last)) return last.trim();
+        // "Destination filename [x]?" and "Overwrite? [confirm]": the default is right.
+        if (answer && /(\]\?|\[confirm\])\s*$/.test(last)) { heard+='\n';heardAt=Date.now();send({data:'\r'}) }
+      }
       if (Date.now()>until) throw new Error('quiet');
     }
   };
-  const refusal=/(^|\n)\s*(% ?(Invalid|Incomplete|Ambiguous|Unknown|Unrecognized|Bad |Access denied|Permission denied|Authorization failed|Not allowed)|ERROR:|Syntax error|Invalid command|Command rejected|Command authorization failed)/i;
-  const say=async line=>{
+  const refusal=/(^|\n)\s*(% ?(Error|Invalid|Incomplete|Ambiguous|Unknown|Unrecognized|Bad |Access denied|Permission denied|Authorization failed|Not allowed)|ERROR:|Syntax error|Invalid command|Command rejected|Command authorization failed)/i;
+  const say=async(line,answer=false)=>{
     heard='';heardAt=Date.now();
     send({data:line+'\r'});
-    const at=await prompt(/^(write|copy) /.test(line)?90000:20000);
+    const at=await prompt(/^(write|copy|checkpoint) /.test(line)?90000:20000,answer);
     if (refusal.test(plain(heard))) throw new Error('refused');
     return at;
   };
+  const undoNote=()=>' The switch puts its earlier configuration back by itself by '+new Date(undoUntil).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'. Wait until then, then check it before applying again.';
+  const saves=line=>/^(write|copy) /.test(line.trim());
   const applyAll=async()=>{
     if (running || !ready || access!=='configure') return;
+    const guard=!without && plan.some(l=>l.trim()==='configure terminal') && consoleUndo[d.platform];
+    // Time for every line and then some, so it never ends while lines are still going in.
+    const seconds=Math.max(300,120+3*plan.length);
+    const mark={};
+    let phase='',fires=0;
+    const run=async line=>{ await say(line,true); return plain(heard) };
+    const callOff=async()=>{
+      await guard.disarm(run,mark);
+      undoUntil=0;
+      if (Date.now()>fires) throw new Error('late');
+      try { await guard.clean(run) } catch { /* only a leftover file */ }
+    };
+    const callOffWhenReached=async()=>{
+      state('Checking the connection',true);
+      note('All lines ran. Checking that the switch still answers before the undo is called off…');
+      // Spanning tree and routing take a moment to act on a change.
+      await new Promise(r=>setTimeout(r,8000));
+      await say('');
+      await callOff();
+    };
     running=true;
     term.options.disableStdin=true;
     $('terminal-step').disabled=true;
@@ -487,25 +584,54 @@ async function openConsole(d,plan=[],apply=false) {
       let where=await say('');
       if (where.includes('(config')) where=await say('end');
       if (where.endsWith('>')) throw new Error('user');
+      if (guard) {
+        phase='arm';
+        state('Setting automatic undo',true);
+        note('Setting automatic undo on '+d.name+'. If the change cuts Stratum off, the switch puts its present configuration back by itself.');
+        fires=Date.now()+seconds*1000;
+        undoUntil=fires+60000;
+        await guard.arm(run,seconds,mark);
+        // The switch counts from somewhere in between, and needs a moment to do it.
+        undoUntil=Date.now()+(seconds+60)*1000;
+        phase='armed';
+      }
       for (;at<total;at++) {
         line=plan[at].trim();
+        if (phase==='armed' && saves(line)) {
+          phase='check';
+          await callOffWhenReached();
+          phase='';
+        }
         state('Applying '+(at+1)+' of '+total,true);
         note('Applying line '+(at+1)+' of '+total+': '+line);
         await say(line);
       }
+      if (phase==='armed') { phase='check'; await callOffWhenReached(); phase='' }
       state('Connected · Configure',true);
       note('Applied '+total+' lines on '+d.name+'. Polling the switch so the change shows in Stratum…');
       try { await api('devices/'+d.id+'/refresh',{}); await sync(); note('Applied '+total+' lines on '+d.name+' and polled the switch.') }
       catch { note('Applied '+total+' lines on '+d.name+'. Choose Poll now to see the change.') }
     } catch(error) {
       const done=at ? ' The '+at+' '+(at===1?'line':'lines')+' before it ran.' : '';
-      const saved=plan.slice(at).some(l=>/^(write|copy) /.test(l.trim())) ? ' The configuration was not saved to startup.' : '';
+      const saved=plan.slice(at).some(saves) ? ' The configuration was not saved to startup.' : '';
       if (error.message==='user') note('This login opens in user mode (the prompt ends with >), so configuration is not allowed. Type enable, then choose Apply all lines again. Nothing was changed.');
+      else if (phase==='arm') {
+        // Nothing of the plan was sent. Take back what was set for the undo.
+        if (ready) { try { await say('end'); await guard.disarm(run,mark); undoUntil=0 } catch { /* said below */ } }
+        without=ready;
+        note((ready ? d.name+' could not hold an automatic undo, so no line of the plan was sent. You can apply it without automatic undo. If that cuts Stratum off, somebody has to put the settings back at the switch.'
+          : 'The connection was lost before any line of the plan was sent.')+(undoUntil ? undoNote() : ''));
+      }
+      else if (error.message==='late') note('The change took longer than the automatic undo allows, so the switch may have put its earlier configuration back.'+saved+' Check the switch before applying again.');
+      else if (phase && error.message!=='refused' || phase==='check') note(({lost:'The connection was lost',refused:'The automatic undo could not be called off'}[error.message] || 'The switch stopped answering')
+        +(at<total && !saves(line) ? ' at line '+(at+1)+' of '+total : ' after the change')+'.'+saved+undoNote());
       else if (error.message==='lost') note('The connection was lost while applying line '+(at+1)+' of '+total+'.'+done+saved+' Check the switch before applying again.');
       else {
         // Leave configuration mode so the session is not left half way through.
         if (ready && at>0) { try { await say('end') } catch { /* the note below says where it stopped */ } }
-        note((error.message==='refused' ? 'The switch refused line '+(at+1)+' of '+total+': '+line+'.' : 'The switch did not answer line '+(at+1)+' of '+total+': '+line+'.')+done+saved+' Read the terminal for its reason.');
+        // The lines before it stay, as the note says, so the undo is called off.
+        if (phase && ready) { try { await callOff() } catch { /* said below */ } }
+        note((error.message==='refused' ? 'The switch refused line '+(at+1)+' of '+total+': '+line+'.' : 'The switch did not answer line '+(at+1)+' of '+total+': '+line+'.')+done+saved+(undoUntil ? undoNote() : ' Read the terminal for its reason.'));
       }
       if (ready) state('Connected · Configure',true);
     } finally {
@@ -517,6 +643,7 @@ async function openConsole(d,plan=[],apply=false) {
   $('terminal-run').onclick=()=>{
     const run=$('terminal-run');
     if (running || !ready || access!=='configure') return;
+    if (Date.now()<undoUntil) return note('An earlier change is being undone.'+undoNote());
     if (!run.classList.contains('danger')) {
       // Ask once: the second click within 8 seconds runs it.
       run.classList.add('danger');
@@ -531,6 +658,7 @@ async function openConsole(d,plan=[],apply=false) {
   const reveal=(lines,reviewed=false)=>{
     if (lines.length) {
       plan=lines;
+      without=false;
       apply=reviewed;
       step=0;
       $('terminal-plan').hidden=false;
@@ -880,6 +1008,7 @@ async function openConsole(d,plan=[],apply=false) {
           else note(warning+' Sessions close after '+minutes(limits.idle)+' without input or '+minutes(limits.limit)+' in total.');
           if (apply && configure && !lost && !msg.resumed) note('Read the reviewed configuration above, then choose Apply all lines. Nothing runs until you confirm.');
           state(configure?'Connected · Configure':'Connected · Observe',true);
+          if (Date.now()<undoUntil) note('Reconnected.'+undoNote());
           if (msg.legacy) note('This switch offers only older SSH algorithms (SHA-1), so the session uses them. Its pinned SSH key is still checked. Newer switch software removes the need.');
           send({resize:[term.cols,term.rows]});
           term.focus();

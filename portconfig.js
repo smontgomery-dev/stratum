@@ -16,6 +16,7 @@ const portConfig = (() => {
     cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','poe','storm'],
   };
   const WAIT = 180000;
+  const UNDOING = 25*60000; // Longer than port_config.UNDO_UNTIL.
   const BULK = 200; // Matches approvals.BULK.
   const SPEEDS = ['10','100','1000','2500','5000','10000','25000','40000','100000']; // drivers.PORT_SPEEDS
   let ctx = null, run = 0, timer = 0;
@@ -26,6 +27,7 @@ const portConfig = (() => {
   // Ports with settings of their own: not VLAN interfaces, loopbacks and the like.
   const physical = p => !/^(vlan|vl|loopback|lo|tunnel|tu|nve|null|mgmt|bdi|vxlan|bluetooth|appgigabit)[-\s]?\d/i.test(p.port);
   const pending = job => ['queued','sending'].includes(job?.state);
+  const WITHOUT = 'Without automatic undo, somebody has to put the settings back at the switch if this cuts Stratum off.';
   const speedName = v => v==='auto' ? 'Automatic' : +v>=1000 ? (+v/1000)+' Gb/s' : v+' Mb/s';
   const url = () => 'devices/'+ctx.d.id+'/port-config';
 
@@ -43,13 +45,17 @@ const portConfig = (() => {
   }
 
   // ---------------------------------------------------------------- server calls
-  async function follow(view, mine, base = url(), port = ctx.port) {
+  async function follow(view, mine, base = url(), port = ctx.port, lost = () => {}) {
     // Wait for the poll that carries the request, then hand back the finished view.
     const started = Date.now();
+    let told = false;
     while (pending(view.job)) {
-      if (Date.now()-started > WAIT) throw Error('The switch has not answered yet. It is polled every couple of minutes; try again shortly.');
+      // Stratum lost the switch, which is putting the old settings back by itself.
+      const undoing = view.job.code === 'undoing';
+      if (undoing && !told) { told = true; lost(view.job.message) }
+      if (Date.now()-started > (undoing ? UNDOING : WAIT)) throw Error('The switch has not answered yet. It is polled every couple of minutes; try again shortly.');
       // Port jobs run at once, so the answer is usually there within a second or two.
-      await new Promise(done => { timer = setTimeout(done, Date.now()-started < 10000 ? 500 : 1500) });
+      await new Promise(done => { timer = setTimeout(done, undoing ? 5000 : Date.now()-started < 10000 ? 500 : 1500) });
       if (mine !== run || !$('port-config').open) return null;
       view = await api(base+'?port='+encodeURIComponent(port));
     }
@@ -63,13 +69,16 @@ const portConfig = (() => {
       if (mine !== run) return;
       if (!view.supported) return problem('This port cannot be configured here', view.detail);
       if (view.blocked) return blocked(view);
+      ctx.noUndo = view.job?.code === 'no_undo';
       if (!preview()) {
         if (!pending(view.job)) view = await api(url()+'/read', {port:ctx.port});
-        view = await follow(view, mine);
+        view = await follow(view, mine, url(), ctx.port, text => waiting('Waiting for '+ctx.d.name, text));
         if (!view) return;
       }
       ctx.view = view;
       if (view.job?.config && view.job.code === 'read') return form(view.job.config);
+      // A change that was still on its way when the form was opened.
+      if (view.job?.config) return form(view.job.config, {ok:view.job.state === 'done', text:view.job.message});
       problem('Could not read the port', view.job?.message || 'The switch did not answer.',
         '<button type="button" class="primary" id="pc-retry">Try again</button>');
       $('pc-retry').onclick = read;
@@ -120,7 +129,7 @@ const portConfig = (() => {
     if (config.poe === 'custom') poe.unshift(['custom','Custom (set on the switch)']);
     const other = ['nxos','iosxe'].includes(ctx.d.platform);
     draw(`<form id="pc-form" novalidate>
-      ${note ? `<div class="pc-note ${note.ok ? 'ok' : 'failed'}" role="${note.ok ? 'status' : 'alert'}">${escapeText(note.text)}</div>` : ''}
+      ${note ? `<div class="pc-note ${note.ok ? 'ok' : 'failed'}" role="${note.ok ? 'status' : 'alert'}">${escapeText(note.text)}${note.without ? '<br><button type="button" id="pc-without">Apply without automatic undo</button>' : ''}</div>` : ''}
       <label>Description<input name="description" maxlength="64" autocomplete="off" value="${escapeText(v.description || '')}" placeholder="What is plugged in here"${can('description')?'':' disabled'}></label>
       <div class="pc-row"><span class="pc-label">Port</span>${seg('enabled', [['true','On'],['false','Off']], String(v.enabled), !can('enabled'))}</div>
       ${fixed || member || !has('mode') ? '' : `
@@ -145,6 +154,7 @@ const portConfig = (() => {
       <datalist id="pc-vlans">${view.vlans.map(id => `<option value="${id}">`).join('')}</datalist>
       <div id="pc-summary" class="pc-summary" aria-live="polite"></div>
       ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
+      ${ctx.noUndo ? '<label class="pc-check"><input type="checkbox" name="without_undo"><span>Apply without automatic undo. This switch could not hold one for the last change.</span></label>' : ''}
       <div id="pc-warning" class="pc-note warn" role="alert" hidden></div>
       <div id="pc-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>${view.approval ? 'Send for approval' : 'Apply'}</button></div>
@@ -152,7 +162,7 @@ const portConfig = (() => {
     const f = $('pc-form');
     const value = name => f.querySelector(`.pc-seg[data-name=${name}] [aria-pressed=true]`)?.dataset.value;
     const fail = text => { $('pc-error').textContent = text; $('pc-error').hidden = false };
-    let confirmed = false, busy = false, sending = false;
+    let confirmed = false, busy = false, sending = false, again = null;
 
     // What the form says now, as the server expects it. Throws a sentence for a bad value.
     function collect() {
@@ -214,13 +224,15 @@ const portConfig = (() => {
     f.oninput = refresh;
     refresh();
     if ($('pc-other')) $('pc-other').onclick = () => { $('port-config').close(); configureSwitch(ctx.d, ctx.port, portMode(ctx.p) === 'Trunk' ? 'Trunk' : 'Interface') };
+    if (note?.without) $('pc-without').onclick = () => { again = note.without; confirmed = true; f.requestSubmit() };
     f.onsubmit = async e => {
       e.preventDefault();
       if (busy) return;
       let settings;
-      try { settings = collect() } catch (err) { return fail(err.message) }
+      try { settings = again?.settings || collect() } catch (err) { return fail(err.message) }
       const mine = ++run, button = $('pc-apply');
-      const request = {port:ctx.port, revision:view.job.id, settings, save:!!f.save?.checked, reason:f.reason?.value.trim() || ''};
+      const request = {port:ctx.port, revision:view.job.id, settings, save:again ? again.save : !!f.save?.checked, reason:f.reason?.value.trim() || '',
+        without_undo:!!again || !!f.without_undo?.checked};
       busy = true;
       button.disabled = true;
       try {
@@ -229,7 +241,7 @@ const portConfig = (() => {
         if (plan.needs_confirm && !confirmed) {
           // One extra click, only where the change can cut off a trunk or an uplink.
           confirmed = true;
-          $('pc-warning').textContent = plan.warnings[0];
+          $('pc-warning').textContent = [plan.warnings[0], request.without_undo ? WITHOUT : plan.undo_note].filter(Boolean).join(' ');
           $('pc-warning').hidden = false;
           button.textContent = view.approval ? 'Send anyway' : 'Apply anyway';
           return;
@@ -244,13 +256,17 @@ const portConfig = (() => {
         for (const el of f.elements) if (el !== button && !el.dataset.pcClose) el.disabled = true;
         let result = await api(url(), {...request, approve:plan.digest, confirm:confirmed});
         if (result.asked) { approvalsView.refresh(); return form(config, {ok:true, text:result.asked.message}) }
-        result = await follow(result, mine);
+        result = await follow(result, mine, url(), ctx.port, text => {
+          $('pc-warning').textContent = text;
+          $('pc-warning').hidden = false;
+          button.innerHTML = '<i class="pc-spinner" aria-hidden="true"></i>Waiting for the switch…';
+        });
         if (!result) return;
         ctx.view = result;
         sync().catch(() => {});
         // Once more after the switch's own poll has caught up.
         setTimeout(() => sync().catch(() => {}), 6000);
-        const job = result.job, note = {ok:job.state === 'done', text:job.message};
+        const job = result.job, note = {ok:job.state === 'done', text:job.message, without:job.code === 'no_undo' ? request : null};
         if (job.config) return form(job.config, note);
         problem('Change not confirmed', job.message, '<button type="button" class="primary" id="pc-retry">Read the port again</button>');
         $('pc-retry').onclick = read;
@@ -261,6 +277,7 @@ const portConfig = (() => {
         fail(err.message);
       } finally {
         busy = false;
+        again = null;
         if (button.isConnected) button.disabled = false;
       }
     };
@@ -366,7 +383,10 @@ const portConfig = (() => {
     if (fields.some(f => ['mode','access_vlan','native_vlan'].includes(f))) warnings.push('Connected devices lose the network for a few seconds.');
     return {changes:fields.map(f => ({field:f, label:FIELDS[f], before:show(f, before[f]), after:show(f, after[f])})),
       lines:['interface '+port, ...order.filter(f => fields.includes(f)).map(f => line[f]()).filter(Boolean).map(x => ' '+x)],
-      warnings, needs_confirm:uplink, save:false, after};
+      warnings, needs_confirm:uplink, save:false, after,
+      undo_note:!uplink ? '' : ['iosxe','ios','nxos','eos','aoscx'].includes(d.platform)
+        ? 'If this cuts Stratum off, the switch puts the previous settings back by itself within about 4 minutes.'
+        : 'This switch cannot undo a change by itself. If this cuts Stratum off, you need another way to reach it.'};
   }
 
   // ---------------------------------------------------------------- several ports at once
@@ -586,7 +606,7 @@ const portConfig = (() => {
       manyRun(list, wants, f.reason?.value.trim() || '');
     };
   }
-  async function manyRun(list, wants, reason) {
+  async function manyRun(list, wants, reason, without = false) {
     const mine = ++run;
     const live = () => mine === run && $('port-config').open;
     const several = new Set(list.map(t => t.d.id)).size > 1;
@@ -622,7 +642,7 @@ const portConfig = (() => {
         const mine_ = Object.fromEntries(Object.entries(want).filter(([k]) => view.editable.includes(k)));
         left.push(...Object.keys(want).filter(k => !(k in mine_)).map(k => FIELDS[k]));
         if (!Object.keys(mine_).length) return say(i, 'Skipped: '+left.join(', ')+' cannot be set on this port.', 'skip');
-        const request = {port:t.port, revision:view.job.id, settings:mine_};
+        const request = {port:t.port, revision:view.job.id, settings:mine_, without_undo:without};
         const plan = preview() ? demoPlan(mine_, t.d, t.port, view.job.config) : (await api(base(t), request)).plan;
         plans.set(i, {request, plan, save:view.can_save, left, approval:view.approval, before:view.job.config});
         say(i, plan.changes.map(c => c.label+' → '+c.after).join(', ')+(left.length ? ' (no '+left.join(', ')+' on this port)' : ''), 'ready');
@@ -639,7 +659,8 @@ const portConfig = (() => {
     if (risky.length || unseen.length) {
       // One extra click, only when some of the ports are trunks or uplinks.
       $('pc-warning').textContent = [...unseen, !risky.length ? '' : (risky.length === 1 ? risky[0]+' is a trunk or an uplink.' : risky.length+' of these are trunks or uplinks ('+risky.slice(0, 5).join(', ')+(risky.length > 5 ? '…' : '')+').')
-        +' Changing '+(risky.length === 1 ? 'it' : 'them')+' can cut off everything behind '+(risky.length === 1 ? 'it' : 'them')+', including Stratum\'s own path to the switch.'].filter(Boolean).join(' ');
+        +' Changing '+(risky.length === 1 ? 'it' : 'them')+' can cut off everything behind '+(risky.length === 1 ? 'it' : 'them')+', including Stratum\'s own path to the switch.',
+        ...(without && risky.length ? [WITHOUT] : new Set([...plans.values()].map(x => x.plan.undo_note)))].filter(Boolean).join(' ');
       $('pc-warning').hidden = false;
       note.textContent = '';
       button.textContent = [...plans.values()].some(x => x.approval) ? 'Send anyway' : 'Apply anyway';
@@ -687,7 +708,7 @@ const portConfig = (() => {
       return;
     }
     note.textContent = 'Applying…';
-    const unsaved = [], changed = new Map();
+    const unsaved = [], changed = new Map(), refused = [];
     await perSwitch(async (t, i) => {
       const item = plans.get(i);
       if (!item) return;
@@ -700,8 +721,9 @@ const portConfig = (() => {
           let view = await api(base(t), {...item.request, confirm:true, ...await saving(t, i, item)});
           // Approvals were turned on while this ran.
           if (view.asked) { asked++; picked.delete(t.key); return say(i, 'Sent for approval', 'ok') }
-          view = await follow(view, mine, base(t), t.port);
+          view = await follow(view, mine, base(t), t.port, text => say(i, text, 'busy'));
           if (!view) return;
+          if (view.job.code === 'no_undo') refused.push(t);
           if (view.job.state !== 'done') throw Error(view.job.message);
           if (view.job.config) changed.set(t.key, {before:item.before, now:view.job.config});
         }
@@ -721,6 +743,14 @@ const portConfig = (() => {
       : (done === 1 ? '1 port changed' : done+' ports changed')+(failed ? ', '+failed+' not changed. Those keep their previous settings unless the line says otherwise.' : '.')
       +(unsaved.length ? ' Not saved to startup on '+unsaved.join(', ')+': use Save to startup on the switch page.' : '')
       +(preview() ? ' The demo was updated; nothing was sent.' : '');
+    if (refused.length) {
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.id = 'pc-without';
+      go.textContent = 'Apply '+(refused.length === 1 ? '1 port' : refused.length+' ports')+' without automatic undo';
+      go.onclick = () => manyRun(refused, wants, reason, true);
+      button.before(go);
+    }
     if (changed.size) {
       button.className = '';
       button.textContent = changed.size === 1 ? 'Undo' : 'Undo '+changed.size+' ports';

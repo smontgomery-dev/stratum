@@ -226,8 +226,23 @@ def save_setting(user, data):
 # ---------------------------------------------------------------- queue
 
 
+def holding(c, uid):
+    """Whether a port change is on its way or being undone. The running configuration
+    may then hold the switch's undo timer, which must not be saved or backed up."""
+    return bool(
+        run(
+            c,
+            """SELECT 1 FROM port_jobs WHERE device=:i AND kind='apply'
+            AND (state='sending' OR (state='queued' AND code='undoing'))""",
+            i=uid,
+        ).first()
+    )
+
+
 def claim(c, uid):
     """True when a queued save rides on this poll. Marks it as sent."""
+    if holding(c, uid):
+        return False
     if not enabled(c):
         # Turned off after it was queued: never send it.
         run(

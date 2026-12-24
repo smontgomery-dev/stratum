@@ -11,7 +11,7 @@ import os
 import re
 import ssl
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Protocol
 from urllib.parse import quote, unquote
@@ -11677,6 +11677,29 @@ PORT_TIMEOUT = 70
 # Waits before each read-back: a port can take half a minute to forward again.
 PORT_RETRY = (0.5, 3, 10, 20)
 EOS_COMMIT_TIMER = "00:03:00"
+# Safe undo: the switch itself puts the old settings back when Stratum does not call it
+# off in time. See "Safe undo" below.
+UNDO_NAME = "STRATUM-UNDO"
+UNDO_SECONDS = 180
+# The longest a guarded change may take. Well inside the shortest timer (NX-OS, 150 s).
+UNDO_TIMEOUT = 110
+# How long a change to a link waits before it is checked over a new connection.
+UNDO_SETTLE = 6
+UNDO_PLATFORMS = ("iosxe", "ios", "nxos", "eos", "aoscx")
+# Settings that can cut the path to a switch. A description or a voice VLAN cannot.
+UNDO_FIELDS = (
+    "enabled",
+    "mode",
+    "access_vlan",
+    "native_vlan",
+    "allowed_vlans",
+    "edge",
+    "bpdu_guard",
+    "speed",
+    "duplex",
+    "poe",
+    "storm",
+)
 # Bouncing a port: how long it stays shut (PoE devices lose power), and the longest the
 # whole job may take, inside connector.LIMITS["port"].
 BOUNCE_WAIT = 5
@@ -11700,6 +11723,9 @@ PORT_CODES = (
     "vlan_name",
     "already_blocked",
     "quarantine_off",
+    "no_undo",
+    "undoing",
+    "undone",
 )
 PORT_BASE = (
     "description",
@@ -12244,7 +12270,54 @@ PORT_REFUSED = re.compile(
 )
 
 
-class _PortCli:
+def undo_lines(platform, name, before, after):
+    """The lines a switch runs to put `before` back, or None when they cannot be
+    written: a setting Stratum only knows as "custom" has no line."""
+    target = dict(after)
+    for field in port_diff(platform, before, after):
+        old = before[field]
+        plain = old != "custom" and (
+            field != "description" or bool(PORT_TEXT.fullmatch(str(old)))
+        )
+        if plain:
+            target[field] = old
+        elif field in UNDO_FIELDS:
+            return None
+        # A description that cannot be quoted keeps its new text. It cuts nothing.
+    return port_lines(platform, name, after, target) or None
+
+
+def undo_applet(lines):
+    """The commands of an Embedded Event Manager applet that runs `lines` and then
+    removes itself."""
+    return [
+        "enable",
+        "configure terminal",
+        *(line.strip() for line in lines),
+        f"no event manager applet {UNDO_NAME}",
+        "end",
+    ]
+
+
+class _Undo:
+    """What every port adapter can do about the undo a switch holds by itself."""
+
+    async def arm(self, before, after):
+        """Have the switch put `before` back by itself, unless disarm() follows."""
+        raise PortProblem("no_undo")
+
+    async def disarm(self):
+        """Call the undo off. Raises when that is not certain."""
+
+    async def tidy(self):
+        """Remove what an undo that ran may have left behind."""
+        await self.disarm()
+
+    def follow(self, earlier):
+        """Take over a change that was sent over an earlier connection."""
+
+
+class _PortCli(_Undo):
     """Read one interface section and send interface lines over a vendor's API."""
 
     def __init__(self, platform, name):
@@ -12304,16 +12377,82 @@ class _PortNexus(_PortCli):
                 raise PortProblem("rejected")
         return rows
 
-    async def text(self):
-        rows = await self._call(
-            "cli_show_ascii", f"show running-config interface {self.name} all"
-        )
+    async def show(self, line):
+        rows = await self._call("cli_show_ascii", line)
         return str(rows[0].get("body") or "")
+
+    async def text(self):
+        return await self.show(f"show running-config interface {self.name} all")
 
     async def send(self, lines):
         rows = await self._call("cli_conf", " ; ".join(x.strip() for x in lines))
         if any(PORT_REFUSED.search(str(row.get("body") or "")) for row in rows):
             raise PortProblem("rejected")
+
+    async def _scheduler(self):
+        """(whether the scheduler is on, its configuration)"""
+        rows = await self.show("show feature | include scheduler")
+        if not re.search(r"(?m)^scheduler\s+\d+\s+enabled", rows):
+            return False, ""
+        return True, await self.show("show scheduler config")
+
+    async def arm(self, before, after):
+        lines = undo_lines(self.platform, self.name, before, after)
+        # The switch's own clock, in its own time zone, is what its scheduler uses.
+        clock = re.search(
+            r"(\d\d):(\d\d):(\d\d)\.\d+ .*?([A-Z][a-z]{2}) +(\d{1,2}) (\d{4})",
+            await self.show("show clock"),
+        )
+        if not lines or not clock:
+            raise PortProblem("no_undo")
+        hour, minute, second, month, day, year = clock.groups()
+        at = datetime.strptime(
+            f"{year} {month} {day} {hour}:{minute}:{second}", "%Y %b %d %H:%M:%S"
+        ) + timedelta(seconds=UNDO_SECONDS + 29)
+        # Whole minutes only: this is 2.5 to 3.5 minutes from now.
+        when = at.strftime("%Y:%m:%d:%H:%M")
+        on, config = await self._scheduler()
+        if UNDO_NAME in config:
+            await self.disarm()
+            on, _ = await self._scheduler()
+        # The name remembers that the scheduler was off, so it is turned off again.
+        name = UNDO_NAME if on else UNDO_NAME + "-F"
+        await self.send(
+            [
+                *([] if on else ["feature scheduler"]),
+                f"scheduler job name {name}",
+                "configure terminal",
+                *lines,
+            ]
+        )
+        await self.send(
+            [
+                f"scheduler schedule name {name}",
+                f"job name {name}",
+                f"time start {when}",
+            ]
+        )
+        _, config = await self._scheduler()
+        held = [line.strip() for line in config.splitlines()]
+        if not all(line.strip() in held for line in lines) or not re.search(
+            rf"(?mi)^\s*schedule name\s*:\s*{name}\s*$", config
+        ):
+            raise PortProblem("no_undo")
+
+    async def disarm(self):
+        on, config = await self._scheduler()
+        if not on or UNDO_NAME not in config:
+            return
+        ours = UNDO_NAME + "-F" in config
+        name = UNDO_NAME + ("-F" if ours else "")
+        for kind in ("schedule", "job"):
+            if re.search(rf"(?mi)^\s*{kind} name\s*:\s*{name}\s*$", config):
+                await self.send([f"no scheduler {kind} name {name}"])
+        _, config = await self._scheduler()
+        if UNDO_NAME in config:
+            raise PortProblem("no_undo")
+        if ours and not re.search(r"(?mi)^\s*job name\s*:\s*\S", config):
+            await self.send(["no feature scheduler"])
 
 
 class _PortArista(_PortCli):
@@ -12344,15 +12483,20 @@ class _PortArista(_PortCli):
             raise PortProblem("refused" if PORT_DENIED.search(message) else "rejected")
         return reply["result"]
 
+    async def show(self, line):
+        return str((await self._call(line))[-1].get("output") or "")
+
     async def text(self):
-        result = await self._call(f"show running-config interfaces {self.name}")
-        return str(result[-1].get("output") or "")
+        return await self.show(f"show running-config interfaces {self.name}")
 
     async def apply(self, before, after):
+        await self.hold(port_lines(self.platform, self.name, before, after))
+
+    async def hold(self, lines):
+        """Commit lines with a timer: EOS undoes them unless confirm() follows."""
         import secrets
 
         self.session = "stratum-" + secrets.token_hex(4)
-        lines = port_lines(self.platform, self.name, before, after)
         enter = f"configure session {self.session}"
         try:
             await self._call(enter, *(x.strip() for x in lines))
@@ -12362,6 +12506,12 @@ class _PortArista(_PortCli):
             with contextlib.suppress(PortProblem):
                 await self._call(f"{enter} abort")
             raise
+
+    async def arm(self, before, after):
+        """Every change here is committed with a timer, so nothing more is needed."""
+
+    def follow(self, earlier):
+        self.session = earlier.session
 
     async def restore(self, before, after):
         await self._call(f"configure session {self.session} abort")
@@ -12379,6 +12529,7 @@ class _PortIos(_PortCli):
         super().__init__(platform, name)
         self.proc = proc
         self.ready = False
+        self.armed = False
 
     async def _line(self, line=None):
         if line is not None:
@@ -12396,6 +12547,9 @@ class _PortIos(_PortCli):
         return text
 
     async def text(self):
+        return await self.show(f"show running-config interface {self.name}")
+
+    async def show(self, line):
         if not self.ready:
             if not (await self._line()).rstrip().endswith("#"):
                 # Not in privileged EXEC: the login cannot configure.
@@ -12403,9 +12557,10 @@ class _PortIos(_PortCli):
             await self._line("terminal length 0")
             self.ready = True
         # Descriptions are configuration text, so skip the wording checks here.
-        self.proc.stdin.write(f"show running-config interface {self.name}\n")
+        self.proc.stdin.write(line + "\n")
         text = ""
-        async with asyncio.timeout(15):
+        # Filtering a large configuration takes a small switch a while.
+        async with asyncio.timeout(15 if self.name else 30):
             while not self.PROMPT.search(text.replace("\r", "")):
                 block = await self.proc.stdout.read(4096)
                 if not block or len(text) > 131072:
@@ -12435,6 +12590,52 @@ class _PortIos(_PortCli):
             await self._line("end")
         if problem:
             raise problem
+
+    async def _applets(self):
+        """What the event manager has registered: a line with each applet's name and
+        its actions. Much quicker than the running configuration."""
+        text = await self.show(
+            f"show event manager policy registered | include {UNDO_NAME}|action "
+        )
+        if PORT_REFUSED.search(text):
+            raise PortProblem("no_undo")
+        # The first line repeats the command.
+        return [x.strip() for x in text.replace("\r", "").splitlines()[1:]]
+
+    async def arm(self, before, after):
+        lines = undo_lines(self.platform, self.name, before, after)
+        if not lines:
+            raise PortProblem("no_undo")
+        await self.disarm()
+        steps = [
+            f'action {n:03d} cli command "{text}"'
+            for n, text in enumerate(undo_applet(lines), 1)
+        ]
+        self.armed = True
+        await self.send(
+            [
+                # "bypass" lets it run where a server authorizes each command. That
+                # server may be what the change cut off. Needs IOS 15.0.
+                f"event manager applet {UNDO_NAME} authorization bypass",
+                f"event timer countdown time {UNDO_SECONDS} maxrun 60",
+                *steps,
+            ]
+        )
+        held = await self._applets()
+        if not set(steps) <= set(held) or not any(
+            "timer countdown" in x and x.endswith(UNDO_NAME) for x in held
+        ):
+            raise PortProblem("no_undo")
+
+    async def disarm(self):
+        if not self.armed and not any(
+            x.endswith(UNDO_NAME) for x in await self._applets()
+        ):
+            return
+        await self.send([f"no event manager applet {UNDO_NAME}"])
+        if any(x.endswith(UNDO_NAME) for x in await self._applets()):
+            raise PortProblem("no_undo")
+        self.armed = False
 
 
 class _PortBusiness(_PortCli):
@@ -12710,7 +12911,34 @@ def _http_port_problem(r):
         raise PortProblem("rejected")
 
 
-class _PortCatalyst:
+def undo_xe(release, lines):
+    """The undo applet in the model of the release (Cisco-IOS-XE-eem)."""
+    choice = _release_at_least(release, 17, 6)
+    command = "cli-choice" if choice else "cli"
+    steps = [
+        {"name": f"{n:03d}", command: {"command": text}}
+        for n, text in enumerate(undo_applet(lines), 1)
+    ]
+    clock = (
+        {"time-set": f"{UNDO_SECONDS}.000"}
+        if _release_at_least(release, 17, 14)
+        else {"time": UNDO_SECONDS}
+    )
+    timer = {"timer-choice" if choice else "timer": {"countdown": clock}}
+    entry: dict = {"name": UNDO_NAME, "authorization": "bypass", "event": timer}
+    if _release_at_least(release, 17, 15):
+        entry["action-config"] = {"action": steps}
+    else:
+        entry["action"] = steps
+    return entry
+
+
+class _PortCatalyst(_Undo):
+    APPLET = (
+        "/restconf/data/Cisco-IOS-XE-native:native/event/Cisco-IOS-XE-eem:manager"
+        f"/applet={UNDO_NAME}"
+    )
+
     def __init__(self, name, client, release):
         kind, number = re.fullmatch(r"([A-Za-z-]+)(\d.*)", name).groups()
         self.key = "Cisco-IOS-XE-native:" + kind
@@ -12718,8 +12946,53 @@ class _PortCatalyst:
             "/restconf/data/Cisco-IOS-XE-native:native/interface/"
             f"{kind}={quote(number, safe='')}"
         )
+        self.name = name
         self.client, self.release = client, release
         self.original: dict = {}
+
+    def follow(self, earlier):
+        self.original = earlier.original
+
+    async def arm(self, before, after):
+        lines = undo_lines("iosxe", self.name, before, after)
+        if not lines:
+            raise PortProblem("no_undo")
+        entry = undo_xe(self.release, lines)
+        await self.disarm()
+        r = await self.client.put(
+            self.APPLET,
+            headers=YANG_JSON,
+            json={"Cisco-IOS-XE-eem:applet": entry},
+            timeout=20,
+        )
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        if r.status_code >= 400:
+            raise PortProblem("no_undo")
+        r = await self.client.get(self.APPLET, headers=YANG_JSON, timeout=15)
+        r.raise_for_status()
+        held = r.json()["Cisco-IOS-XE-eem:applet"]
+        held = held[0] if isinstance(held, list) else held
+        steps = lambda e: sorted(
+            (a["name"], (a.get("cli-choice") or a.get("cli") or {}).get("command"))
+            for a in _child(e, "action-config").get("action") or e.get("action") or []
+        )
+        event = _child(held, "event")
+        timer = _child(event, "timer-choice") or _child(event, "timer")
+        clock = _child(timer, "countdown")
+        seconds = float(clock.get("time-set") or clock.get("time") or 0)
+        if steps(held) != steps(entry) or seconds != UNDO_SECONDS:
+            raise PortProblem("no_undo")
+
+    async def disarm(self):
+        r = await self.client.get(self.APPLET, headers=YANG_JSON, timeout=15)
+        if r.status_code in (204, 404):
+            return
+        if r.status_code >= 400:
+            raise PortProblem("no_undo")
+        r = await self.client.delete(self.APPLET, headers=YANG_JSON, timeout=20)
+        if r.status_code >= 400 and r.status_code != 404:
+            raise PortProblem("no_undo")
 
     async def _entry(self):
         r = await self.client.get(self.path, headers=YANG_JSON, timeout=15)
@@ -12755,9 +13028,12 @@ class _PortCatalyst:
         """The change is already in the running configuration."""
 
 
-class _PortAruba:
+class _PortAruba(_Undo):
+    TIMER = ArubaCX.API + "/configs/autocheckpoint"
+
     def __init__(self, name, client):
         self.name, self.client = name, client
+        self.armed = False
         self.path = f"{ArubaCX.API}/system/interfaces/{quote(name, safe='')}"
         self.original: dict = {}
 
@@ -12774,6 +13050,34 @@ class _PortAruba:
         if not isinstance(entry, dict):
             raise TypeError("interface")
         return entry
+
+    def follow(self, earlier):
+        self.original, self.armed = earlier.original, earlier.armed
+
+    async def arm(self, before, after):
+        """The switch's own "checkpoint auto": the whole configuration goes back to
+        what it is now unless it is confirmed. Refused when one is already running."""
+        r = await self.client.post(
+            self.TIMER, json={"minutes": UNDO_SECONDS // 60}, timeout=20
+        )
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        if r.status_code >= 400:
+            raise PortProblem("no_undo")
+        self.armed = True
+
+    async def disarm(self):
+        if not self.armed:
+            return
+        r = await self.client.put(
+            self.TIMER, params={"skip_checkpoint": "true"}, timeout=20
+        )
+        if r.status_code == 400:
+            # Releases that do not know the parameter keep a checkpoint.
+            r = await self.client.put(self.TIMER, timeout=20)
+        if r.status_code >= 400:
+            raise PortProblem("no_undo")
+        self.armed = False
 
     @staticmethod
     def _ids(value):
@@ -12886,7 +13190,7 @@ async def forti_find(api, serial):
     return row, vlans, {r.get("name") for r in found}
 
 
-class _PortForti:
+class _PortForti(_Undo):
     """One port of a FortiSwitch, changed in its FortiGate's configuration."""
 
     def __init__(self, name, api, member):
@@ -12895,6 +13199,9 @@ class _PortForti:
         self.vlans: dict = {}
         self.vdom = None
         self.path = ""
+
+    def follow(self, earlier):
+        self.original, self.sent = earlier.original, getattr(earlier, "sent", ())
 
     async def read(self):
         row, self.vlans, _ = await forti_find(self.api, self.member)
@@ -13336,10 +13643,125 @@ async def client_block(platform, address, account, job, transport=None):
         return result("unconfirmed" if sent else _port_failure(exc))
 
 
-async def port_job(platform, address, account, job, transport=None):
+# ---------------------------------------------------------------- Safe undo
+# A change to a port can cut the path Stratum itself uses. Nobody can undo it from here
+# then, so the switch is given the undo first and runs it by itself unless Stratum calls
+# it off. Stratum calls it off only after reading the port over a new connection and, at
+# a connector site, after the connector has reached the server again.
+#
+# Vendor references (checked 2026-12-23):
+# - IOS and IOS XE: an Embedded Event Manager applet with "event timer countdown" and
+#   "authorization bypass" (15.0(1)M). Over RESTCONF it is Cisco-IOS-XE-eem in YangModels
+#   vendor/cisco/xe 1691 to 2621: timer-choice and cli-choice from 17.6, time-set from
+#   17.14, action-config from 17.15. It holds only this port's old settings, so nobody
+#   else's work is undone.
+# - NX-OS: a one-time job of "feature scheduler". Its two-stage "commit confirmed" is not
+#   available through NX-API, and "configure replace" needs a complete configuration.
+# - EOS: the commit timer of the configuration session.
+# - AOS-CX: "checkpoint auto", REST configs/autocheckpoint POST {minutes} and PUT to
+#   confirm. It puts the whole configuration back.
+# - Cisco Business and FortiSwitch have nothing like it. There Stratum still puts the old
+#   settings back when a site loses the server but its connector reaches the switch.
+
+
+async def _port_guarded(platform, connect, job, before, after, alive):
+    """Apply a change that can cut Stratum off. connect() opens the switch; alive(since),
+    at a connector site, tells whether the server was reached after that moment.
+
+    job["undo"]: "must" sends nothing unless the switch holds the undo, "try" goes on
+    without one, "skip" does not ask for one. "must" and "skip" are for links, which are
+    checked again after a few seconds."""
+    armed = sent = False
+    config = problem = None
+    port = None
+    careful = job["undo"] != "try"
+
+    def result(code, config=None):
+        return {"code": code, "config": config, "undo": "armed" if armed else "none"}
+
+    try:
+        async with asyncio.timeout(UNDO_TIMEOUT):
+            try:
+                async with connect() as port:
+                    config = await port.read()
+                    if config != before:
+                        return result("changed", config)
+                    if not port_valid(platform, before, after):
+                        return result("unsupported", config)
+                    if job["undo"] != "skip":
+                        code = "no_undo"
+                        try:
+                            await port.arm(before, after)
+                            armed = True
+                        except PortProblem as exc:
+                            code = exc.code
+                        except (
+                            httpx.HTTPStatusError,
+                            ValueError,
+                            KeyError,
+                            TypeError,
+                            AttributeError,
+                        ):
+                            pass  # An answer Stratum does not understand.
+                        if not armed:
+                            with contextlib.suppress(Exception):
+                                await port.disarm()
+                            if code == "refused":
+                                return result("refused", config)
+                            if job["undo"] == "must":
+                                return result("no_undo", config)
+                    sent = True
+                    try:
+                        await port.apply(before, after)
+                    except PortProblem as exc:
+                        problem = exc.code
+                        if platform in ("iosxe", "eos", "aoscx", "fortiswitch"):
+                            # The switch checks the whole change before taking any of it.
+                            await port.disarm()
+                            return result(problem, config)
+            except Exception:  # The change itself can cut the reply.
+                if not sent:
+                    raise
+            since = time.monotonic()
+            for wait in (UNDO_SETTLE if careful else PORT_RETRY[0], *PORT_RETRY[1:]):
+                await asyncio.sleep(wait)
+                if careful:
+                    since = time.monotonic()
+                try:
+                    async with connect() as again:
+                        again.follow(port)
+                        config = await again.read()
+                        good = not problem and config == after
+                        if good and (alive is None or await alive(since)):
+                            await again.confirm()
+                            await again.disarm()
+                            return result("applied", config)
+                        if good:
+                            problem = "undone"
+                        if config != before:
+                            with contextlib.suppress(PortProblem):
+                                await again.restore(before, config)
+                            config = await again.read()
+                            if config != before:
+                                # A switch that holds the undo gets the last word.
+                                return result("undoing" if armed else "partial", config)
+                            problem = problem or "reverted"
+                        await again.disarm()
+                        return result(problem or "rejected", config)
+                except Exception:  # noqa: BLE001 - the next attempt may get through
+                    config = None
+            return result("undoing" if armed else "unconfirmed")
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        if sent:
+            return result("undoing" if armed else "unconfirmed")
+        return result(_port_failure(exc))
+
+
+async def port_job(platform, address, account, job, transport=None, alive=None):
     """Read a port, or apply reviewed settings to it.
 
-    job: {"kind": "read"|"apply"|"bounce", "port", "release", "before", "after"}.
+    job: {"kind": "read"|"apply"|"bounce"|"check", "port", "release", "before", "after",
+    "undo"}. "check" reads the port after an undo and clears what it left behind.
     Returns {"code": one of PORT_CODES, "config": normalized settings or None} and never
     raises. "config" is what the port holds at the end, when that could be read.
     A FortiSwitch is reached through its FortiGate: address and account are the
@@ -13358,20 +13780,35 @@ async def port_job(platform, address, account, job, transport=None):
     if job.get("kind") == "bounce":
         return await _port_bounce(platform, address, account, name, job, transport)
     before, after = job.get("before"), port_settled(platform, job.get("after"))
+
+    def connect():
+        return _port_adapter(
+            platform,
+            address,
+            account,
+            name,
+            job.get("release"),
+            transport,
+            job.get("member"),
+        )
+
+    if (
+        job.get("kind") == "apply"
+        and job.get("undo") in ("must", "try", "skip")
+        and isinstance(before, dict)
+        and isinstance(after, dict)
+        and set(port_diff(platform, before, after)) & set(UNDO_FIELDS)
+    ):
+        return await _port_guarded(platform, connect, job, before, after, alive)
     sent = False
     config = None
     try:
         async with asyncio.timeout(PORT_TIMEOUT):
-            async with _port_adapter(
-                platform,
-                address,
-                account,
-                name,
-                job.get("release"),
-                transport,
-                job.get("member"),
-            ) as adapter:
+            async with connect() as adapter:
                 config = await adapter.read()
+                if job.get("kind") == "check":
+                    with contextlib.suppress(Exception):
+                        await adapter.tidy()
                 if job.get("kind") != "apply":
                     return {"code": "read", "config": config}
                 if config != before:
@@ -13433,8 +13870,17 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
             job.get("member"),
         )
 
-    shut = False
+    shut = armed = False
     config = None
+
+    def result(code, config=None):
+        found = {"code": code, "config": config}
+        if job.get("undo"):
+            found["undo"] = "armed" if armed else "none"
+            if armed and code == "unconfirmed":
+                found["code"] = "undoing"
+        return found
+
     try:
         async with asyncio.timeout(BOUNCE_TIMEOUT):
             session = None
@@ -13446,6 +13892,14 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
                     down = {**before, "enabled": False}
                     if not port_valid(platform, before, down):
                         return {"code": "unsupported", "config": before}
+                    if job.get("undo"):
+                        # The switch turns the port on by itself if Stratum cannot.
+                        try:
+                            await port.arm(before, down)
+                            armed = True
+                        except Exception:  # noqa: BLE001 - bounces without it
+                            with contextlib.suppress(Exception):
+                                await port.disarm()
                     shut = True
                     try:
                         await port.apply(before, down)
@@ -13453,13 +13907,18 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
                         # The switch answered and refused. Trust only what it shows.
                         config = await port.read()
                         if config["enabled"]:
-                            return {"code": exc.code, "config": config}
+                            with contextlib.suppress(Exception):
+                                await port.disarm()
+                            return result(exc.code, config)
                     session = getattr(port, "session", None)
                     await asyncio.sleep(BOUNCE_WAIT)
                     await port.restore(before, down)
                     config = await port.read()
                     if config["enabled"]:
-                        return {"code": "applied", "config": config}
+                        # Left alone, the undo would only turn the port on again.
+                        with contextlib.suppress(Exception):
+                            await port.disarm()
+                        return result("applied", config)
             except Exception:  # tried again below once the port is shut
                 if not shut:
                     raise
@@ -13478,24 +13937,28 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
                                 await port.confirm()
                             config = await port.read()
                         if config["enabled"]:
-                            return {"code": "applied", "config": config}
+                            with contextlib.suppress(Exception):
+                                await port.tidy()
+                            return result("applied", config)
                 except Exception:  # noqa: BLE001 - the next attempt may get through
                     config = None
             # Known to be shut, or out of reach.
-            return {"code": "partial" if config else "unconfirmed", "config": config}
+            return result("partial" if config else "unconfirmed", config)
     except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
         if shut:
-            return {"code": "unconfirmed", "config": None}
+            return result("unconfirmed")
         return {"code": _port_failure(exc), "config": None}
 
 
-async def port_run(platform, address, account, job, transport=None):
+async def port_run(platform, address, account, job, transport=None, alive=None):
     """port_job, then the save to startup the administrator asked for. The save is
     only sent after the change was read back from the switch."""
     limit = BOUNCE_TIMEOUT if job.get("kind") == "bounce" else PORT_TIMEOUT
+    if job.get("undo"):
+        limit = UNDO_TIMEOUT
     try:
         async with asyncio.timeout(limit + 5):
-            result = await port_job(platform, address, account, job, transport)
+            result = await port_job(platform, address, account, job, transport, alive)
     except TimeoutError:
         return {"code": "unconfirmed", "config": None}
     if result["code"] == "applied" and job.get("save") is True:

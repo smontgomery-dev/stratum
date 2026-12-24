@@ -242,12 +242,17 @@ actions.confirm = async b => {
   if (sent.asked) return sheet(`<h2 id="sheet-title">Waiting for approval</h2><p>The port is bounced as soon as a second administrator approves it.</p>${close}`);
   sheet(`<h2 id="sheet-title">Bouncing ${esc(port)}…</h2><p role="status">This takes about 15 seconds. It goes on if you close this.</p>${close}`);
   const marker = $('sheet-error'), id = sent.job.id;
-  for (let i = 0; i < 150; i++) {
+  let undoing = false;
+  for (let i = 0; i < (undoing ? 750 : 150); i++) {
     await new Promise(done => setTimeout(done, 2000));
     if (!$('sheet').open || $('sheet-error') !== marker) return;
     let job;
     try { job = (await api(`devices/${encodeURIComponent(uid)}/port-config?port=${encodeURIComponent(port)}`)).job } catch (e) { if (e.status) throw e; continue }
-    if (job?.id === id && ['queued', 'sending'].includes(job.state)) continue;
+    if (job?.id === id && ['queued', 'sending'].includes(job.state)) {
+      // Contact was lost while the port was down. The switch turns it back on by itself.
+      if (job.code === 'undoing' && !undoing) { undoing = true; $('sheet').querySelector('[role="status"]').textContent = job.message }
+      continue;
+    }
     const mine = job?.id === id;
     sheet(`<h2 id="sheet-title">${mine && job.state === 'done' ? esc(port) + ' is done' : esc(port) + ' needs a look'}</h2><p ${mine && job.state === 'done' ? '' : 'class="error"'}>${esc(mine ? job.message : 'Another change ran on this port since. Check it in the console.')}</p>${close}`);
     show(true);
