@@ -54,6 +54,7 @@
   <script defer src="./syslog.js"></script>
   <script defer src="./firewall.js"></script>
   <script defer src="./traffic.js"></script>
+  <script defer src="./connectors.js"></script>
   <script defer src="./recommendations.js"></script>
   <link rel="stylesheet" href="./automations.css">
   <script defer src="./automations.js"></script>
@@ -180,6 +181,8 @@
         <details class="nav-group nav-more" data-more="overview" open>
           <summary title="Overview"><span>Overview</span><i data-icon="down"></i></summary>
           <button data-page="setup" title="Getting started" hidden><i data-nav-icon="setup"></i><span>Getting started</span><small id="setup-count" hidden></small></button>
+          <button data-page="locations" title="Sites: every site in this organization"><i data-nav-icon="locations"></i><span>Sites</span></button>
+          <button data-page="connectors" title="Connectors: the programs that watch your sites" hidden><i data-nav-icon="connectors"></i><span>Connectors</span><small id="connectors-count" hidden></small></button>
           <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
@@ -568,6 +571,7 @@
     <div id="scope-panel" role="tabpanel">
       <label class="field"><i data-icon="search"></i><input type="search" id="scope-query" autocomplete="off" maxlength="120"></label>
       <div id="scope-results"></div>
+      <button id="scope-add"></button>
       <button id="scope-directory"></button>
     </div>
     <button class="icon" aria-label="Close switcher" data-close><i data-icon="close"></i></button>

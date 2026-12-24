@@ -67,21 +67,33 @@ with tempfile.TemporaryDirectory() as tmp:
     page.setDefaultTimeout(11000);
     page.on('pageerror',e=>{errors.push(e.message); console.error(e.message)});
     await signIn('operator',password);
-    await page.click('nav [data-page=organizations]');
-    await page.waitForSelector('#directory .org-table tbody tr');
-    await page.click('#create');
-    await page.fill('#editor [name=name]','Bravo Logistics');
-    await page.fill('#editor [name=collector]','bravo');
+    // The organization list opens from the switcher, which can also add one.
+    const organizations = async () => {
+      await page.click('#choose-org');
+      await page.click('#scope-directory');
+      await page.waitForSelector('#directory .org-table tbody tr');
+    };
+    await organizations();
+    await page.click('#choose-org');
+    await page.fill('#scope-query','Bravo Logistics');
+    await page.click('#scope-add');
+    assert.equal(await page.inputValue('#editor [name=name]'),'Bravo Logistics');
+    await page.fill('#editor [name=site_name]','Warehouse');
+    await page.fill('#editor [name=site_location]','Dallas, TX');
     await page.fill('#editor [name=admin_username]','bravo-admin');
     await page.fill('#editor [name=admin_password]',password);
     await shot('create-organization');
     await page.click('#apply');
     // Creating opens the new organization.
     await page.waitForFunction(()=>document.querySelector('#tenant option:checked')?.textContent==='Bravo Logistics');
-    await page.click('nav [data-page=organizations]');
+    // It is open at once, and Getting started has the rest.
+    await page.waitForSelector('#operations-view .guide');
+    assert.match(await page.innerText('.guide-steps li:nth-child(2)'),/Done/);
+    await organizations();
     const row = page.locator('#directory .org-table tbody tr',{hasText:'Bravo Logistics'});
     await row.getByText('bravo-admin').waitFor();
-    await row.locator('[data-org-admin]').click();
+    await row.locator('[data-org-more]').click();
+    await page.click('.row-menu [data-menu=admin]');
     await page.fill('#editor [name=admin_username]','bravo-second');
     await page.fill('#editor [name=admin_password]',password);
     await shot('add-administrator');
@@ -91,10 +103,29 @@ with tempfile.TemporaryDirectory() as tmp:
     assert.match(await page.locator('#directory .org-table tbody tr',{hasText:'Default'}).innerText(),/None yet/);
     await shot('organizations');
     await page.click('#logout');
+    await page.waitForSelector('#login:visible');
+    await page.waitForLoadState('load');
     await signIn('bravo-admin',password);
     // Only Bravo: no list of organizations, no way to create one.
     assert.equal(await page.locator('#tenant option').count(),1);
     assert.equal(await page.locator('#tenant option').innerText(),'Bravo Logistics');
+    await page.click('#choose-org');
+    assert(await page.isHidden('#scope-add'));
+    // Its administrator adds a site from the site list, then is asked how to reach it.
+    await page.click('#site-tab');
+    await page.click('#scope-add');
+    await page.fill('#editor [name=name]','Depot');
+    await page.fill('#editor [name=location]','Austin, TX');
+    await page.click('#apply');
+    await page.click('[data-next=connector]');
+    await page.waitForSelector('#connectors[open]');
+    assert.match(await page.innerText('#connector-site'),/Depot/);
+    await page.click('#connectors [data-close]');
+    // Connectors have their own page, with every site that has none.
+    await page.click('nav [data-page=connectors]');
+    await page.waitForSelector('.connectors-page');
+    assert.equal(await page.locator('[data-connectors-of]').count(),2);
+    await shot('connectors');
     await page.click('nav [data-page=members]');
     await page.locator('#people-list tr',{hasText:'bravo-second'}).waitFor();
     assert.equal(await page.locator('#people-list tr',{hasText:'operator'}).count(),0);

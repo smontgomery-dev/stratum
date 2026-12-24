@@ -149,6 +149,7 @@ def test_web(client):
             "/access_setup.js",
             "/administrators.js",
             "/onboarding.js",
+            "/connectors.js",
         )
     )
     assert client.get("/style.css").status_code == 200
@@ -271,6 +272,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./radius.js",
         "./synthetics.js",
         "./traffic.js",
+        "./connectors.js",
         "./issues.js",
         "./recommendations.js",
         "./automations.js",

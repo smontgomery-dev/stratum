@@ -750,6 +750,11 @@ def traffic_script():
     return FileResponse(ASSETS / "traffic.js", media_type="application/javascript")
 
 
+@app.get("/connectors.js", include_in_schema=False)
+def connectors_script():
+    return FileResponse(ASSETS / "connectors.js", media_type="application/javascript")
+
+
 @app.get("/packet_captures.js", include_in_schema=False)
 def packet_captures_js():
     return FileResponse(
@@ -3565,9 +3570,9 @@ def onboarding_step(tenant: str, data: onboarding.Step, user: ScopedUser):
 
 
 @app.post("/onboarding/{tenant}/finish")
-def onboarding_finish(tenant: str, user: ScopedUser):
+def onboarding_finish(tenant: str, user: ScopedUser, skip: bool = False):
     with engine.begin() as c:
-        return onboarding.finish(c, user, tenant)
+        return onboarding.finish(c, user, tenant, skip)
 
 
 @app.post("/onboarding/{tenant}/discard")
@@ -3663,6 +3668,12 @@ def save_site(data: Site, user: ScopedUser, original: str | None = None):
 def list_connectors(site: str, user: ScopedUser):
     result = connectors.status(user, site)
     return {**result, "setup": connector_setup(user)}
+
+
+@app.get("/connectors/overview")
+def connector_list(user: ScopedUser):
+    """The Connectors page: every connector of the caller's organization."""
+    return {"connectors": connectors.listing(user), "setup": connector_setup(user)}
 
 
 def connector_hub_heartbeat():

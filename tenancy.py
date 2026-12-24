@@ -124,8 +124,9 @@ class Administrator(BaseModel):
 
 
 class NewOrganization(Organization):
-    """A new organization, optionally with its first administrator."""
+    """A new organization, optionally with its first site and administrator."""
 
+    site: Site | None = None
     administrator: Administrator | None = None
 
 
@@ -627,6 +628,9 @@ def save_organization(c, user, data, edit=False):
         data.name,
         tenant,
     )
+    site = None if edit else getattr(data, "site", None)
+    if site:
+        save_site(c, {**user, "tenant": tenant, "scope": "", "role": "admin"}, site)
     first = None if edit else getattr(data, "administrator", None)
     if first:
         add_administrator(c, user, tenant, first)

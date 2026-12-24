@@ -61,6 +61,7 @@ const navigationIcons = {
   setup:'<path class="steel" d="M2 1h12v14H2z"/><path class="cut" d="M3 2h10v12H3z"/><path class="wire" d="M8.500 5h3.500M8.500 9h3.500M8.500 12.500h3.500"/><path class="wire" style="--ink:#41965f" d="M4 5l1 1 2-2.200M4 9l1 1 2-2.200"/><circle class="gold" cx="5.300" cy="12.500" r="1"/>',
   automations:'<path class="steel" d="M1 2h6v5H1zm8 7h6v5H9z"/><path class="wire" d="M4 7v4.5h5"/><path class="gold" d="M12 1 9.5 5h2l-1 3.5L14 4h-2z"/>',
   'connector-traffic':'<path class="steel" d="M1 10h3v5H1zm5-4h3v9H6zm5-5h3v14h-3z"/><path class="gold" d="M11 1h3v4h-3z"/>',
+  connectors:'<path class="steel" d="M1 9h14v6H1z"/><path class="wire cut" d="M3.500 12h4"/><circle class="gold" cx="12" cy="12" r="1.300"/><path class="wire" d="M8 9V6.500M4.500 4.500a5 5 0 0 1 7 0M2.500 2.300a8 8 0 0 1 11 0"/>',
   synthetics:'<circle class="steel" cx="8" cy="8" r="7"/><circle class="cut" cx="8" cy="8" r="5"/><path class="wire" d="M3.500 8.500h2l1.500-3.500 2 6 1.500-2.500h2"/><circle class="gold" cx="12.500" cy="3.500" r="2"/>',
   // Authentication: a shield, a list, a person, a key, an identity card and a server with a seal.
   'auth-overview':'<path class="steel" d="M8 1l6 2v5c0 3.500-2.500 6-6 7-3.500-1-6-3.500-6-7V3z"/><path class="wire cut" d="M5 8l2.200 2.200L11 6"/>',
@@ -150,7 +151,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
+const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',connectors:'Connectors',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -158,7 +159,7 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','synthetics','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
+const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','synthetics','connectors','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Manages the whole organization: a platform administrator, or Full organization access.
@@ -870,6 +871,7 @@ function render() {
   $('ssid-note').hidden=page!=='ssids';
   document.querySelector('#wireless-tabs [data-page=ssids]').hidden=!!currentUser.monitor_only;
   scopePicker.refresh();
+  connectorsView.badge();
   $('count').textContent=scoped().length;
   const directory = directoryPages.includes(page);
   $('directory').hidden = !directory;
@@ -1926,6 +1928,7 @@ function accessible(next) {
   if (next==='setup') return admin && !currentUser.scope && !preview();
   // A report covers every site.
   if (next==='reports') return admin && !currentUser.scope;
+  if (next==='connectors') return organizationAdmin;
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
   if (next==='approvals') return admin;
@@ -1953,7 +1956,7 @@ function accessible(next) {
 // The sidebar and the compact header share the same authorized inventory and route.
 const scopePicker=(()=>{
   const dialog=$('scope-picker'), query=$('scope-query'), results=$('scope-results');
-  const orgButton=$('choose-org'), siteButton=$('choose-site'), directory=$('scope-directory');
+  const orgButton=$('choose-org'), siteButton=$('choose-site'), directory=$('scope-directory'), adding=$('scope-add');
   const tabs=[$('org-tab'),$('site-tab')];
   let sites=true, snapshot='';
   // Favorites and recents, per browser: organizations, and each organization's sites.
@@ -2041,7 +2044,9 @@ const scopePicker=(()=>{
       if (active) $('scope-panel').setAttribute('aria-labelledby',t.id);
     });
     directory.hidden=!accessible(sites?'locations':'organizations');
-    directory.innerHTML=icon('configure')+(sites?'Organization overview':'All organizations')+icon('arrow');
+    directory.innerHTML=icon('configure')+(sites?'All sites':'All organizations')+icon('arrow');
+    adding.hidden=!(sites?organizationAdmin:platformAdmin);
+    adding.innerHTML=icon('plus')+(sites?'Add site':'Add organization');
     query.value='';
     query.placeholder=sites?'Find a site or location':'Find an organization';
     query.setAttribute('aria-label',query.placeholder);
@@ -2068,6 +2073,13 @@ const scopePicker=(()=>{
     if (e.target===dialog && (e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom)) dialog.close();
   };
   directory.onclick=()=>{dialog.close();navigate(sites?'locations':'organizations')};
+  adding.onclick=()=>{
+    // A name that was searched for and does not exist is most likely the new one.
+    const name=results.querySelector('[data-scope-id]')?'':query.value.trim();
+    dialog.close();
+    closeMenu();
+    if (sites) editSite(null,name); else addOrganization(name);
+  };
   query.oninput=draw;
   query.onkeydown=e=>{
     if (e.key==='Enter') {e.preventDefault();results.querySelector('[data-scope-id]')?.click()}
@@ -2163,10 +2175,48 @@ function orgAdmins(r) {
   const others = r.people - r.administrators.length;
   return shown+more+(others>0 ? `<br><small class="muted">${formatCount(r.people)} people in all</small>` : '');
 }
+// Devices of a row, with what is wrong beneath the number.
+function deviceCell(count,attention,offline=0) {
+  const wrong = [attention && formatCount(attention)+(attention===1?' needs':' need')+' attention', offline && formatCount(offline)+' offline'].filter(Boolean).join(', ');
+  return formatCount(count)+(wrong ? `<br><small class="muted">${wrong}</small>` : '');
+}
+// The less common actions of a table row, behind one button.
+function moreButton(key,value,name) {
+  return `<button class="icon more" data-${key}="${escapeText(value)}" aria-haspopup="menu" aria-label="More actions for ${escapeText(name)}" title="More actions">${icon('dots')}</button>`;
+}
+// items: [id, label, action, danger], or false for one that does not apply here.
+function rowMenu(button,items) {
+  document.querySelector('.row-menu')?.remove();
+  const list = items.filter(Boolean), menu = document.createElement('div');
+  menu.className = 'row-menu';
+  menu.setAttribute('role','menu');
+  menu.setAttribute('popover','auto');
+  menu.innerHTML = list.map(([id,label,,danger])=>`<button type="button" role="menuitem" data-menu="${id}" class="${danger?'danger':''}">${escapeText(label)}</button>`).join('');
+  document.body.append(menu);
+  menu.showPopover();
+  const at = button.getBoundingClientRect(), below = at.bottom+4;
+  menu.style.left = Math.max(8,at.right-menu.offsetWidth)+'px';
+  menu.style.top = Math.max(8,below+menu.offsetHeight>innerHeight-8 ? at.top-menu.offsetHeight-4 : below)+'px';
+  const close = () => { if (menu.isConnected) menu.hidePopover() };
+  menu.addEventListener('toggle',e=>{ if (e.newState==='closed') { removeEventListener('scroll',close,true); menu.remove() } });
+  addEventListener('scroll',close,true);
+  menu.onclick = e => {
+    const item = list.find(i=>i[0]===e.target.closest('[data-menu]')?.dataset.menu);
+    if (item) { close(); item[2]() }
+  };
+  menu.onkeydown = e => {
+    const step = {ArrowDown:1,ArrowUp:-1}[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...menu.children];
+    all[(all.indexOf(document.activeElement)+step+all.length)%all.length].focus();
+  };
+  menu.firstElementChild.focus();
+}
 async function drawOrganizations() {
   $('create').hidden = !platformAdmin;
   $('create').innerHTML = icon('plus')+'Add organization';
-  $('create').onclick = () => typeof onboardCustomer==='function' && location.protocol!=='file:' ? onboardCustomer() : editOrg();
+  $('create').onclick = () => addOrganization();
   if (!orgSummary || Date.now()-orgSummaryAt > refreshEvery) {
     try { orgSummary = await api('organizations/overview') || [] }
     catch (err) { orgSummary = null; $('directory').innerHTML = '<div class="panel">'+empty('building','Organizations unavailable',err.message)+'</div>'; return }
@@ -2175,20 +2225,19 @@ async function drawOrganizations() {
   }
   const rows = orgSummary;
   const sum = key => rows.reduce((n,r)=>n+(r[key]||0),0);
-  const body = rows.length ? table(['Status','Organization','Sites','Devices','Online','Attention','Offline','Connectors','Firmware','Administrators','Tags',''],
+  const body = rows.length ? table(['Status','Organization','Sites','Devices','Connectors','Firmware','Administrators',''],
     rows.map(r=>[
       statusBadge(r.status),
       `<button class="org-link" data-org="${escapeText(r.id)}">${objectIcon('organizations')}<span>${escapeText(r.name)}</span></button>`+
         (r.id===tenant ? ' <span class="tag current">Current</span>' : '')+
-        (r.lifecycle && r.lifecycle!=='active' ? ` <span class="tag">${escapeText({draft:'Draft',suspended:'Suspended',archived:'Archived'}[r.lifecycle] || r.lifecycle)}</span>` : ''),
-      formatCount(r.sites), formatCount(r.devices), formatCount(r.online), formatCount(r.attention), formatCount(r.offline),
+        (r.lifecycle && r.lifecycle!=='active' ? ` <span class="tag">${escapeText({draft:'Draft',suspended:'Suspended',archived:'Archived'}[r.lifecycle] || r.lifecycle)}</span>` : '')+
+        (r.tags?.length ? '<div class="org-tags">'+tagChips(r.tags)+'</div>' : ''),
+      formatCount(r.sites), deviceCell(r.devices,r.attention,r.offline),
       r.connectors ? `${formatCount(r.connected)} of ${formatCount(r.connectors)}` : '—',
       r.firmware_mismatch ? `<span class="badge partial">${formatCount(r.firmware_mismatch)} off target</span>` : '<span class="muted">On target</span>',
-      orgAdmins(r), tagChips(r.tags),
+      orgAdmins(r),
       `<span class="row-actions"><button data-org="${escapeText(r.id)}">Open${icon('arrow')}</button>`+
-        (platformAdmin && r.id===tenant ? '<button data-org-edit>Edit</button>' : '')+
-        (platformAdmin ? `<button data-org-admin="${escapeText(r.id)}">Add administrator</button>` : '')+
-        (platformAdmin && r.id!=='default' ? `<button class="danger" data-org-delete="${escapeText(r.id)}">Delete</button>` : '')+'</span>'
+        (platformAdmin ? moreButton('org-more',r.id,r.name) : '')+'</span>'
     ])) : empty('building','No organizations','Ask a platform administrator for access.');
   $('directory').innerHTML = `<p>Every organization you can open, with the health of its sites and devices. Open one to work in it.</p>`+
     summaryTiles([['Organizations',rows.length],['Sites',sum('sites')],['Devices',sum('devices')],['Online',sum('online'),'online'],
@@ -2196,70 +2245,73 @@ async function drawOrganizations() {
     `<div id="onboarding-drafts"></div><section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Organizations</h2><span>${formatCount(rows.length)}</span></div></div>${body}</section>`;
   if (platformAdmin && typeof onboardingDrafts==='function' && location.protocol!=='file:') onboardingDrafts();
   $('directory').onclick = e => {
-    if (e.target.closest('[data-org-edit]')) return editOrg(activeOrganization());
-    const adding = e.target.closest('[data-org-admin]');
-    if (adding) return addOrgAdmin(orgSummary.find(r=>r.id===adding.dataset.orgAdmin));
-    const gone = e.target.closest('[data-org-delete]');
-    if (gone) return deleteOrg(orgSummary.find(r=>r.id===gone.dataset.orgDelete));
+    const more = e.target.closest('[data-org-more]');
+    if (more) {
+      const row = orgSummary.find(r=>r.id===more.dataset.orgMore);
+      return rowMenu(more,[
+        // Its settings are read with the organization, so they are edited from inside it.
+        row.id===tenant && ['edit','Edit organization',()=>editOrg(activeOrganization())],
+        ['admin','Add administrator',()=>addOrgAdmin(row)],
+        row.id!=='default' && ['delete','Delete organization',()=>deleteOrg(row),true]]);
+    }
     const id = e.target.closest('[data-org]')?.dataset.org;
     if (id) id===tenant ? navigate(accessible('locations') ? 'locations' : 'dashboard') : switchTenant(id);
   };
 }
+function siteMenu(button,row) {
+  const org = activeOrganization(), go = page => () => { chooseSite(row.name); navigate(page) };
+  const busy = siteDocument.label(row.name);
+  rowMenu(button,[
+    accessible('site-clients') && ['clients','Clients',go('site-clients')],
+    accessible('vlans') && ['vlans','VLANs',go('vlans')],
+    organizationAdmin && ['connectors','Connectors',()=>manageConnectors(row)],
+    organizationAdmin && ['dhcp-agents','DHCP/DNS agents',()=>clientDetail.manage(row.name)],
+    admin && !preview() && !busy && ['document','Site documentation (PDF)',()=>siteDocument.make(row.name)],
+    organizationAdmin && ['edit','Edit site',()=>editSite(row)],
+    organizationAdmin && !devices.some(d=>d.site===row.name) && !row.remote && ['remove','Remove site',()=>editor('Remove site',
+      'Remove '+row.name+' from '+org.name+'? Only sites without devices can be removed. People whose only access is to this site lose it.',
+      '',()=>api('sites/remove',{name:row.name}),'Remove site'),true]]);
+}
 function drawOrgOverview() {
   const org = activeOrganization();
-  const canEdit = admin && !currentUser.scope;
+  const canEdit = organizationAdmin;
   $('create').hidden = !canEdit;
-  $('create').innerHTML = icon('plus')+'Create site';
+  $('create').innerHTML = icon('plus')+'Add site';
   $('create').onclick = () => editSite();
   const q = siteQuery.trim().toLowerCase();
   const health = new Map(locations.map(s=>[s.name,siteState(s)]));
   const rows = locations.filter(s=>!q || [s.name,s.location,s.tags].join(' ').toLowerCase().includes(q));
   const all = [...health.values()];
   const total = key => all.reduce((n,h)=>n+h[key],0);
-  const body = rows.length ? table(['Status','Site','Location','Tags','Devices','Online','Attention','Connector',''],rows.map(s=>{
+  const body = rows.length ? table(['Status','Site','Location','Tags','Devices','Connector',''],rows.map(s=>{
     const h = health.get(s.name);
-    const connector = s.remote ? (s.connected ? `<span class="badge online">${s.connected} connected</span>` : '<span class="badge stale">Waiting</span>') : '<span class="muted">Local worker</span>';
-    const actions = [`<button data-site="${escapeText(s.name)}" data-do="open">Open${icon('arrow')}</button>`];
-    if (accessible('site-clients')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="clients">Clients</button>`);
-    if (accessible('vlans')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="vlans">VLANs</button>`);
-    if (admin && location.protocol!=='file:') actions.push(`<button data-site="${escapeText(s.name)}" data-do="document" title="Site documentation as a PDF" ${siteDocument.label(s.name) ? 'disabled' : ''}>${siteDocument.label(s.name) || 'PDF'}</button>`);
-    if (canEdit) actions.push(`<button data-site="${escapeText(s.name)}" data-do="edit">Edit</button>`);
-    if (organizationAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`,
-      `<button data-site="${escapeText(s.name)}" data-do="dhcp-agents">DHCP/DNS agents</button>`);
-    if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
+    const link = text => `<button class="cell-link" data-site="${escapeText(s.name)}" data-do="connectors">${text}</button>`;
+    const connector = s.remote ? (s.connected ? `<span class="badge online">${s.connected} connected</span>` : '<span class="badge stale">Not connected</span>')
+      : organizationAdmin && !h.local.length ? icon('plus')+'Add connector' : 'Not used';
     return [statusBadge(h.state),
       `<button class="org-link" data-site="${escapeText(s.name)}" data-do="open">${objectIcon('locations')}<span>${escapeText(s.name)}</span>${notesView.mark('site',s.name)}</button>`,
-      escapeText(s.location || '—'), tagChips(s.tags), formatCount(h.local.length), formatCount(h.online), formatCount(h.issues), connector,
-      `<span class="row-actions">${actions.join('')}</span>`];
+      escapeText(s.location || '—'), tagChips(s.tags), deviceCell(h.local.length,h.issues), organizationAdmin ? link(connector) : connector,
+      `<span class="row-actions"><button data-site="${escapeText(s.name)}" data-do="open">Open${icon('arrow')}</button>${moreButton('site-more',s.name,s.name)}</span>`];
   })) : empty('pin', locations.length ? 'No sites match' : 'No sites yet',
-    locations.length ? 'Try another name, location or tag.' : canEdit ? 'Create a site for each location you monitor.' : 'Ask your administrator to create a site.');
+    locations.length ? 'Try another name, location or tag.' : canEdit ? 'Add one for each building or location you look after.' : 'Ask your administrator to add a site.');
   const focused = document.activeElement?.id === 'site-search';
-  const downloads = admin && location.protocol !== 'file:'
-    ? `<button id="org-downloads">${icon('download')}Download connector</button>` : '';
   $('directory').innerHTML = `<p>Every site in ${escapeText(org.name)}. Open a site to see its dashboard, devices and clients.</p>`+
     summaryTiles([['Sites',locations.length],['Devices',devices.length],['Online',total('online'),'online'],
       ['Needs attention',total('issues'),'attention'],['Connectors offline',locations.filter(s=>s.remote && !s.connected).length,'attention']])+
     `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Sites</h2><span>${formatCount(rows.length)} of ${formatCount(locations.length)}</span></div>
-      ${downloads}<div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${siteDocument.line()}${body}</section>`;
-  if (downloads) $('org-downloads').onclick = downloadConnectors;
+      <div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${siteDocument.line()}${body}</section>`;
   $('site-search').value = siteQuery;
   if (focused) { $('site-search').focus(); $('site-search').setSelectionRange(siteQuery.length,siteQuery.length) }
   $('site-search').oninput = e => { siteQuery = e.target.value; drawOrgOverview() };
   $('directory').onclick = e => {
+    const more = e.target.closest('[data-site-more]');
+    if (more) return siteMenu(more,locations.find(s=>s.name===more.dataset.siteMore));
     const button = e.target.closest('button[data-site]');
     if (!button) return;
     const row = locations.find(s=>s.name===button.dataset.site);
-    switch (button.dataset.do) {
-      case 'open': chooseSite(row.name); navigate('dashboard'); break;
-      case 'clients': chooseSite(row.name); navigate('site-clients'); break;
-      case 'vlans': chooseSite(row.name); navigate('vlans'); break;
-      case 'document': siteDocument.make(row.name); break;
-      case 'edit': editSite(row); break;
-      case 'connectors': manageConnectors(row); break;
-      case 'dhcp-agents': clientDetail.manage(row.name); break;
-      case 'remove': editor('Remove site','Remove '+row.name+' from '+org.name+'? Only sites without devices can be removed. People whose only access is to this site lose it.',
-        '',()=>api('sites/remove',{name:row.name}),'Remove site'); break;
-    }
+    if (button.dataset.do==='connectors') return manageConnectors(row);
+    chooseSite(row.name);
+    navigate('dashboard');
   };
 }
 function drawSiteSettings() {
@@ -2270,7 +2322,7 @@ function drawSiteSettings() {
   $('create').innerHTML = icon('configure')+'Edit site';
   $('create').onclick = () => editSite(row);
   if (!row) {
-    $('directory').innerHTML = '<div class="panel">'+empty('pin','No site chosen','Create a site from the organization overview first.')+'</div>';
+    $('directory').innerHTML = '<div class="panel">'+empty('pin','No site chosen','Add a site first: open the site list at the top of the menu and choose Add site.')+'</div>';
     return;
   }
   const h = siteState(row);
@@ -2683,6 +2735,7 @@ function manageConnectors(site) {
     clearTimeout(timer);
     clearCode();
     list.replaceChildren();
+    if (page==='connectors') sync().catch(()=>{});
     form.reset();
     sync();
   };
@@ -2690,7 +2743,10 @@ function manageConnectors(site) {
   refresh();
 }
 
-function editor(title,help,fields,submit,confirm='Save') {
+// after: runs with what was entered once the dialog is closed and the console refreshed.
+function editor(title,help,fields,submit,confirm='Save',after=null) {
+  $('manage').classList.remove('one-button');
+  $('editor-fields').onclick=null;
   $('manage-title').textContent=title;
   $('manage-help').textContent=help;
   $('apply').textContent=confirm;
@@ -2701,16 +2757,28 @@ function editor(title,help,fields,submit,confirm='Save') {
     e.preventDefault();
     $('apply').disabled=true;
     try {
-      await submit(form('editor'));
+      const entered = form('editor');
+      await submit(entered);
       $('manage').close();
       await sync();
+      after?.(entered);
     } catch(err) {
       message('editor-error',err.message);
     } finally { $('apply').disabled=false }
   };
   $('manage').showModal();
 }
-$('manage').onclose = () => { $('editor-fields').replaceChildren();$('editor').onsubmit=null };
+// A field in a closed "More options" cannot be reached by the browser's own check: open it first.
+$('editor').addEventListener('invalid',e=>{ const box=e.target.closest('details'); if (box) box.open=true },true);
+function moreOptions(fields,open=false) {
+  return `<details class="more-options" ${open?'open':''}><summary>More options${icon('down')}</summary><div>${fields}</div></details>`;
+}
+$('manage').onclose = () => {
+  // The browser reports a close a moment later: by then the next form may be open.
+  if ($('manage').open) return;
+  $('editor-fields').replaceChildren();
+  $('editor').onsubmit=null;
+};
 // Management networks as a list with a guided "Add network" dropdown instead of a
 // comma-separated text box. The hidden input carries what the form submits.
 const networkSizes = [[8,'16.7 million'],[12,'1 million'],[16,'65,534'],[20,'4,094'],[21,'2,046'],[22,'1,022'],[23,'510'],[24,'254'],[25,'126'],[26,'62'],[27,'30'],[28,'14'],[29,'6'],[30,'2'],[32,'1']];
@@ -2816,23 +2884,51 @@ function dropdown(label,key,choices,selected) {
   return `<label>${label}<select name="${key}">${choices.map(([v,text]) =>
     `<option value="${escapeText(v)}" ${selected===v?'selected':''}>${escapeText(text)}</option>`).join('')}</select></label>`;
 }
-function editOrg(row) {
-  editor(row?'Edit organization':'Add organization',
-    'Each organization has its own inventory and members. Use separate collector pools for overlapping networks.',
-    field('Organization name','name',row?.name,'required maxlength="80"')+
-    field('Collector pool','collector',row?.collector || 'local',row?'readonly':'required maxlength="48"')+
-    '<small>Match the COLLECTOR value on an existing polling worker. This cannot be changed later.</small>'+
-    networkField(row?.networks,'No networks yet. Only platform administrators can enroll devices.')+
-    '<small>The networks this organization\'s devices live in, inside the networks the server allows. A network a platform administrator saves here is allowed on the server too.</small>'+
-    (row?'':`<fieldset class="grants-editor"><legend>First administrator (optional)</legend>
-      <small>They get Full access to this organization only, and can add its sites and people. They never see other organizations.</small>
-      ${administratorFields()}</fieldset>`),
+// One form, and only the name is required. The organization is open as soon as it exists;
+// Getting started then leads through networks, connectors and devices.
+function addOrganization(name='') {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  editor('Add organization','A separate space with its own sites, devices and people. Only the name is needed now.',
+    field('Organization name','name',name,'required maxlength="80" autocomplete="off" autofocus')+
+    `<fieldset class="form-part"><legend>First site <small>optional</small></legend><div class="form-pair">
+      ${field('Site name','site_name','','maxlength="80" autocomplete="off" placeholder="Headquarters"')}
+      ${field('Address or city','site_location','','maxlength="160" autocomplete="off" placeholder="Dallas, TX"')}</div></fieldset>
+    <fieldset class="form-part"><legend>First administrator <small>optional</small></legend>
+      <div class="form-pair">${administratorFields()}</div></fieldset>`+
+    moreOptions(networkField('','No networks yet. You can add them later in Getting started.')+
+      field('Display name','display_name','','maxlength="120"')+
+      field('Customer identifier','customer_id','','pattern="[a-z0-9][a-z0-9\\-]{1,39}" placeholder="acme" title="Lowercase letters, numbers and hyphens"')+
+      field('Primary contact','contact','','maxlength="200"')+
+      field('Time zone','timezone',zone,'placeholder="America/Chicago"')+
+      field('Collector pool','collector','local','required maxlength="48" pattern="[a-zA-Z0-9_.\\-]{1,48}"')+
+      '<small>Leave “local” unless this organization has its own polling worker. It cannot be changed later.</small>')+
+    (platformAdmin && !preview() && typeof onboardCustomer==='function'
+      ? '<p class="form-aside">Will its people sign in at their own address with their own Microsoft 365? <button type="button" class="link" id="guided-org">Use the guided setup</button></p>' : ''),
     async data=>{
-      const body = row ? data : withAdministrator(data);
-      const result=await api(row?'organizations/current':'organizations',body);
+      const {site_name:site='',site_location:place='',...rest} = withAdministrator(data);
+      if (!rest.customer_id) delete rest.customer_id;
+      if (place.trim() && !site.trim()) throw Error('Give the first site a name, or clear its address.');
+      const result = await api('organizations',{...rest,...(site.trim() ? {site:{name:site.trim(),location:place.trim()}} : {})});
       orgSummary = null;
-      if(!row) switchTenant(result.id);
-    },row?'Save changes':'Create and open');
+      setHash('#/setup?org='+encodeURIComponent(result.id));
+      switchTenant(result.id,true);
+    },'Add organization');
+  if ($('guided-org')) $('guided-org').onclick = () => {
+    const typed = form('editor').name;
+    $('manage').close();
+    onboardCustomer(null,typed);
+  };
+}
+function editOrg(row) {
+  editor('Edit organization',row.name,
+    field('Organization name','name',row.name,'required maxlength="80"')+
+    networkField(row.networks,'No networks yet. Only platform administrators can enroll devices.')+
+    '<small>The networks this organization\'s devices live in. A network saved here is allowed on the server too.</small>'+
+    moreOptions(field('Collector pool','collector',row.collector || 'local','readonly')+'<small>Set when the organization was added. It cannot be changed.</small>'),
+    async data=>{
+      await api('organizations/current',data);
+      orgSummary = null;
+    },'Save changes');
 }
 // Username and password of an organization administrator a platform administrator adds.
 function administratorFields(required='') {
@@ -2885,23 +2981,43 @@ function deleteOrg(row) {
   const timer = setInterval(tick, 1000);
   tick();
 }
-function editSite(row) {
-  // Creating a site can start from an existing one's alert rules, like cloning a network.
-  const copy = row ? '' : dropdown('Copy alert rules from','copy_alerts',[['','Start empty'],...locations.map(s=>[s.name,s.name])],'')+
+function editSite(row=null,name='') {
+  // A new site can start from an existing one's alert rules, like cloning a network.
+  const copy = row || !locations.length ? '' : dropdown('Copy alert rules from','copy_alerts',[['','Start empty'],...locations.map(s=>[s.name,s.name])],'')+
     '<small>The new site starts with the same alert rules and channels.</small>';
-  editor(row?'Edit site':'Create site',activeOrganization().name,
-    field('Site name','name',row?.name,'required maxlength="80"')+
+  editor(row?'Edit site':'Add site',row ? activeOrganization().name : 'One building or location in '+activeOrganization().name+'. You can change all of this later.',
+    field('Site name','name',row?.name ?? name,'required maxlength="80" autocomplete="off"'+(row?'':' autofocus'))+
     siteMap.locationFields(row)+
-    field('Tags','tags',row?.tags,'maxlength="400" placeholder="For example: retail east-region" spellcheck="false"')+
-    '<small>Group sites with short words. People can be given access to every site with a tag.</small>'+
-    networkField(row?.networks,'No networks yet. The site uses the organization\'s networks.')+
-    '<small>Site admins can enroll devices, and the site connector accepts syslog, only within these networks.</small>'+copy,
+    moreOptions(field('Tags','tags',row?.tags,'maxlength="400" placeholder="For example: retail east-region" spellcheck="false"')+
+      '<small>Short words that group sites. People can be given access to every site with a tag.</small>'+
+      networkField(row?.networks,'No networks yet. The site uses the organization\'s networks.')+
+      '<small>Site admins can enroll devices, and the site connector accepts syslog, only within these networks.</small>'+copy,!!row),
     async data=>{
       if (!data.copy_alerts) delete data.copy_alerts;
       await api('sites'+(row?'?original='+encodeURIComponent(row.name):''),siteMap.position(data));
-      if (!row || siteChoice===row.name) chooseSite(data.name);
-    },row?'Save':'Create site');
+      if (!row || siteChoice===row.name) chooseSite(data.name.trim());
+    },row?'Save':'Add site',row ? null : siteReady);
   siteMap.wireLocation($('editor-fields'),!row);
+}
+// A new site shows nothing until something reads its devices, so ask that next.
+function siteReady(entered) {
+  if (preview()) return;
+  // Another refresh may still be on its way: what was entered is enough to go on.
+  const site = locations.find(s=>s.name===entered.name.trim()) || {...entered,name:entered.name.trim()};
+  const choice = (id,mark,title,text,off='') => `<button type="button" class="next-choice" data-next="${id}" ${off?'disabled':''}>${icon(mark)}<span><b>${title}</b><small>${off || text}</small></span>${icon('right')}</button>`;
+  editor(site.name+' is added','How will Stratum reach the devices there?',
+    choice('connector','topology','Set up a connector','For a site somewhere else. A small program on a computer there connects out to Stratum.')+
+    choice('device','plus','Add a device directly','For a site this server can already reach over your network.',
+      enrollmentEnabled ? '' : 'First add the organization’s management networks in Getting started.'),
+    async()=>{},'Not now');
+  $('manage').classList.add('one-button');
+  $('editor-fields').onclick = e => {
+    const next = e.target.closest('[data-next]')?.dataset.next;
+    if (!next) return;
+    $('manage').close();
+    if (next==='connector') return manageConnectors(site);
+    enroll(false,{site:site.name,note:'Adding the first device at '+site.name+'.'});
+  };
 }
 // Administrators. Organization access is Full, Read-only or None. With None, a person
 // gets privileges on chosen sites, or on every site carrying a tag. Each administrator

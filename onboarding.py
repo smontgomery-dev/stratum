@@ -263,11 +263,15 @@ def advance(c, user, tenant: str, body: Step) -> dict:
     return read(c, user, tenant)
 
 
-def finish(c, user, tenant: str) -> dict:
-    """Step 6: open the organization to its people."""
+def finish(c, user, tenant: str, skip: bool = False) -> dict:
+    """Step 6: open the organization to its people.
+
+    ``skip`` leaves out the steps that are left. Each can be done later from the
+    console's own pages, so nobody has to stay shut out behind an unfinished draft.
+    """
     require_admin(user, platform=True)
     draft = _draft(c, tenant)
-    if draft["step"] < 6:
+    if draft["step"] < 6 and not skip:
         raise HTTPException(409, "Finish or skip the earlier steps first")
     result = set_status(c, user, OrganizationStatus(id=tenant, status="active"))
     run(c, "DELETE FROM onboarding WHERE tenant=:t", t=tenant)

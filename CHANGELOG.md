@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.17 · 2026-12-24 · `cc592f6eb587`
+
+### Features and improvements
+
+- Add a site straight from the site list at the top of the menu. The form asks for a name and an address, then offers to set up a connector or add a device.
+- Adding an organization is one short form instead of six steps, with an optional first site and first administrator, and the organization is open right away.
+- Connectors have their own page under Overview: every connector with its state and version, the sites without one, and Add connector.
+- Sites is in the menu, and each row on Sites and Organizations has Open and one menu for everything else.
+- An organization left in Onboarding drafts can be opened to its people with one button.
+
+### Bug fixes
+
+- Discarding an onboarding draft works again.
+
 ## 2026.12.24.16 · 2026-12-24 · `b8138ab961ae`
 
 ### Features and improvements
