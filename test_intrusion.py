@@ -211,7 +211,7 @@ def test_the_connector_downloads_the_rules_from_the_hub(running, monkeypatch, tm
 
     _, _, identity = running
     rules = exchange(identity)["config"]["decrypted"]["intrusion"]
-    monkeypatch.setattr(hub, "SOFTWARE_FRAME", 100)
+    monkeypatch.setattr(hub, "FILE_BLOCK", 100)
     known = [False]
     monkeypatch.setattr(connectors, "known", lambda f: known[0])
 

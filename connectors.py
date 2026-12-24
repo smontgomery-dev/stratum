@@ -908,7 +908,8 @@ def relay_heartbeat(c, uid):
     row = run(
         c,
         """UPDATE site_connectors SET relay_seen=:now WHERE id=:uid AND revoked IS NULL
-        AND certificate IS NOT NULL RETURNING id,name,tenant,site,uninstall_requested""",
+        AND certificate IS NOT NULL RETURNING id,name,tenant,site,
+        uninstall_requested,lan_address""",
         now=now(),
         uid=uid,
     ).first()

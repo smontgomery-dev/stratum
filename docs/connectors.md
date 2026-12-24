@@ -34,7 +34,7 @@ What a taken-over connector could still do: cut connections, send made-up syslog
 
 ### Connectors from before this change
 
-A connector that has not been updated gets no passwords either, so **its site is not polled until it has updated**. The dialog shows **Update needed**. Automatic updates install the new version by themselves; at a site set to manual, choose **Update**. Update connectors soon after the server.
+A connector that has not been updated gets no passwords either, so **its site is not polled until it has updated**. The dialog shows **Update needed**. Automatic updates install the new version by themselves; at a site set to manual, choose **Update**. Update connectors soon after the server. A connector that updates by itself does so as soon as it reconnects, which takes about a minute. Before you upgrade the server, look at **Overview → Connectors** for the ones that will not: offline, without a version, or at a site where updates are set to manual.
 
 Every request to a device now crosses the site's internet link, so a poll of a far site takes longer. Software images cross it once per switch.
 
