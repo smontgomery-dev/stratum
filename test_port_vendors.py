@@ -49,7 +49,9 @@ class JunosPorts(Junos):
 
 
 class OS10Ports(OS10):
-    HEAD = r"interface (vlan|loopback|ethernet|port-channel)[\d/]+$"
+    HEAD = (
+        r"(interface (vlan|loopback|ethernet|port-channel)[\d/]+|ip access-list \S+)$"
+    )
 
     def __init__(self, **more):
         super().__init__(**more)
@@ -84,7 +86,75 @@ class OS10Ports(OS10):
             }
         )
 
+    def tree(self, line):
+        """Spanning tree lines of the whole switch, as the Dell role writes them."""
+        off, rest = line.startswith("no "), line.removeprefix("no ")
+        words = rest.split()
+        held = [x for x in self.top if not x.startswith("spanning-tree")]
+        mine = [x for x in self.top if x.startswith("spanning-tree")]
+        if words[1] == "mode":
+            assert not off and words[2] in ("rstp", "mst", "rapid-pvst")
+            mine = [x for x in mine if not x.startswith("spanning-tree mode")]
+            mine.append(rest)
+        elif words[1] == "vlan":
+            assert words[3] == "priority" and len(words) == (4 if off else 5)
+            each = {}
+            for x in mine:
+                if x.startswith("spanning-tree vlan"):
+                    each.update(
+                        dict.fromkeys(drivers.vlan_members(x.split()[2]), x.split()[4])
+                    )
+            for vlan in drivers.vlan_members(words[2]):
+                each.pop(vlan, None)
+                if not off:
+                    assert int(words[4]) % 4096 == 0
+                    each[vlan] = words[4]
+            mine = [x for x in mine if not x.startswith("spanning-tree vlan")]
+            # One line for each VLAN, as OS10 shows them.
+            mine += [
+                f"spanning-tree vlan {v} priority {p}" for v, p in sorted(each.items())
+            ]
+        else:
+            stem = " ".join(words[: 3 if words[1] == "rstp" else 4])
+            assert stem in (
+                "spanning-tree rstp priority",
+                "spanning-tree mst 0 priority",
+            )
+            mine = [x for x in mine if not x.startswith(stem)]
+            if not off:
+                mine.append(rest)
+        self.top = held + mine
+
     def line(self, line):
+        if line.removeprefix("no ").startswith("spanning-tree ") and not self.where:
+            return self.tree(line)
+        off, rest = line.startswith("no "), line.removeprefix("no ")
+        if self.where and (rest.startswith(("seq ", "ip access-group "))):
+            held = self.sections[self.where]
+            if rest.startswith("seq "):
+                assert self.where.startswith("ip access-list "), line
+                key = lambda x: x.split()[:2]
+                assert not off or len(rest.split()) == 2
+                assert rest.split()[2:3] != ["established"] and "log" not in rest
+            else:
+                assert self.where.startswith("interface vlan"), line
+                name = rest.split()[2]
+                assert off or f"ip access-list {name}" in self.sections, "no such list"
+                key = lambda x: (x.split()[:2], x.split()[-1])
+            left = [x for x in held if key(x) != key(rest)]
+            assert not off or left != held, line
+            self.sections[self.where] = left + ([] if off else [rest])
+            if rest.startswith("seq "):
+                # The switch keeps the rules of a list in the order of their numbers.
+                self.sections[self.where].sort(key=lambda x: int(x.split()[1]))
+            return
+        if line.startswith("no ip access-list "):
+            used = [
+                k
+                for k, v in self.sections.items()
+                if any(x.startswith(f"ip access-group {rest.split()[-1]} ") for x in v)
+            ]
+            assert not used, "in use"
         if line.startswith("no interface port-channel "):
             # As the Dell role writes it, with a space. A port-channel in use stays.
             name = "interface port-channel" + line.split()[-1]
@@ -977,3 +1047,168 @@ def test_junos_port_channel_from_the_form():
     assert drivers.switch_valid("junos", "lags", {}, item)
     with pytest.raises(Exception, match="1 to 128"):
         switch_config._lag_item("os10", state, form, {})
+
+
+def test_os10_spanning_tree(whole):
+    switch = OS10Ports()
+    start = whole(switch)["settings"]
+    # Nothing in the configuration: Rapid PVST+ with the normal priority everywhere.
+    assert start["stp"] == {"mode": "rapid-pvst", "priority": 32768, "vlans": []}
+    root = {
+        "mode": "rapid-pvst",
+        "priority": 32768,
+        "vlans": [{"vlans": "10,20", "priority": 4096}],
+    }
+    assert drivers.switch_lines("os10", "stp", start["stp"], root) == [
+        "spanning-tree vlan 10,20 priority 4096"
+    ]
+    assert whole(switch, "stp", start["stp"], root)["code"] == "applied"
+    assert whole(switch)["settings"]["stp"] == root
+    # One tree for all VLANs: the mode, and its own priority said with it.
+    one = {**root, "mode": "rstp", "priority": 8192}
+    assert drivers.switch_lines("os10", "stp", root, one) == [
+        "spanning-tree mode rstp",
+        "spanning-tree rstp priority 8192",
+    ]
+    assert whole(switch, "stp", root, one)["code"] == "applied"
+    plain = {**one, "priority": 32768}
+    assert drivers.switch_lines("os10", "stp", one, plain) == [
+        "no spanning-tree rstp priority"
+    ]
+    assert whole(switch, "stp", one, plain)["code"] == "applied"
+    mst = {**plain, "mode": "mst", "priority": 4096}
+    assert drivers.switch_lines("os10", "stp", plain, mst) == [
+        "spanning-tree mode mst",
+        "spanning-tree mst 0 priority 4096",
+    ]
+    assert whole(switch, "stp", plain, mst)["code"] == "applied"
+    # Back to one tree for each VLAN: the priority of the switch is not said.
+    back = {"mode": "rapid-pvst", "priority": 32768, "vlans": []}
+    now = whole(switch)["settings"]["stp"]
+    assert now == mst
+    assert not drivers.switch_valid("os10", "stp", now, {**now, "mode": "pvst"})
+    assert not drivers.switch_valid("os10", "stp", now, {**now, "priority": 100})
+    assert drivers.switch_lines("os10", "stp", root, back) == [
+        "no spanning-tree vlan 10,20 priority"
+    ]
+    # A switch with spanning tree turned off is shown and left alone.
+    off = OS10Ports()
+    off.top.append("spanning-tree disable")
+    assert whole(off)["settings"]["stp"]["mode"] == "disabled"
+    held = whole(off)["settings"]["stp"]
+    assert not drivers.switch_valid("os10", "stp", held, {**held, "priority": 4096})
+
+
+def test_os10_spanning_tree_from_the_form():
+    import switch_config
+
+    before = {"mode": "rstp", "priority": 8192, "vlans": []}
+    form = switch_config.StpForm(mode="rapid-pvst", priority=8192, vlans=[])
+    item = switch_config._stp_item("os10", {}, form, before)
+    assert item == {"mode": "rapid-pvst", "priority": 32768, "vlans": []}
+    assert drivers.switch_lines("os10", "stp", before, item) == [
+        "spanning-tree mode rapid-pvst"
+    ]
+    kept = switch_config._stp_item(
+        "os10", {}, switch_config.StpForm(mode="mst", priority=4096, vlans=[]), before
+    )
+    assert kept["priority"] == 4096
+
+
+def test_os10_access_lists(whole):
+    switch = OS10Ports()
+    switch.sections["ip access-list OLD"] = [
+        "seq 10 permit tcp any 10.0.10.0/24 eq 443",
+        "seq 20 deny ip any any count",
+    ]
+    switch.sections["ip access-list GUESTS"] = [
+        "seq 10 deny ip 10.0.30.0/24 10.0.10.0/24",
+        "seq 20 permit udp any host 10.0.10.5 range 67 68",
+        "seq 30 permit ip any any",
+    ]
+    switch.sections["interface vlan10"].append("ip access-group GUESTS in")
+    start = whole(switch)["settings"]
+    lists = {a["name"]: a for a in start["acls"]}
+    # A rule with a word Stratum has no field for: the list is shown and left alone.
+    assert lists["OLD"] == {"name": "OLD", "rules": None, "count": 2}
+    assert [r["seq"] for r in lists["GUESTS"]["rules"]] == [10, 20, 30]
+    assert lists["GUESTS"]["rules"][1] | {"seq": 0} == {
+        "seq": 0,
+        "action": "permit",
+        "protocol": "udp",
+        "source": "any",
+        "destination": "10.0.10.5/32",
+        "port": "67-68",
+        "established": False,
+        "log": False,
+    }
+    vlan10 = next(r for r in start["interfaces"] if r["name"] == "vlan10")
+    assert vlan10["acl_in"] == "GUESTS" and vlan10["acl_out"] == ""
+    rule = lambda seq, **more: {
+        "seq": seq,
+        "action": "permit",
+        "protocol": "ip",
+        "source": "any",
+        "destination": "any",
+        "port": "",
+        "established": False,
+        "log": False,
+        **more,
+    }
+    new = {
+        "name": "PRINTERS",
+        "count": 2,
+        "rules": [
+            rule(10, protocol="tcp", destination="10.0.10.9/32", port="9100"),
+            rule(20, action="deny"),
+        ],
+    }
+    assert drivers.switch_valid("os10", "acls", {}, new)
+    assert drivers.switch_lines("os10", "acls", {}, new) == [
+        "ip access-list PRINTERS",
+        " seq 10 permit tcp any host 10.0.10.9 eq 9100",
+        " seq 20 deny ip any any",
+        "exit",
+    ]
+    assert whole(switch, "acls", {}, new)["code"] == "applied"
+    # A list in use is changed with everything allowed for a moment.
+    more = {
+        **new,
+        "count": 3,
+        "rules": [*new["rules"][:1], rule(15, protocol="icmp"), new["rules"][1]],
+    }
+    assert drivers.switch_lines("os10", "acls", new, more) == [
+        "ip access-list PRINTERS",
+        " seq 1 permit ip 0.0.0.0/1 any",
+        " seq 2 permit ip 128.0.0.0/1 any",
+        " seq 15 permit icmp any any",
+        " no seq 1",
+        " no seq 2",
+        "exit",
+    ]
+    assert whole(switch, "acls", new, more)["code"] == "applied"
+    # On the VLAN's interface, and off again.
+    bound = {**vlan10, "acl_out": "PRINTERS"}
+    assert drivers.switch_valid("os10", "interfaces", vlan10, bound)
+    assert drivers.switch_lines("os10", "interfaces", vlan10, bound) == [
+        "interface vlan10",
+        " ip access-group PRINTERS out",
+        "exit",
+    ]
+    assert whole(switch, "interfaces", vlan10, bound)["code"] == "applied"
+    assert whole(switch, "interfaces", bound, vlan10)["code"] == "applied"
+    assert drivers.switch_lines("os10", "acls", more, {}) == [
+        "no ip access-list PRINTERS"
+    ]
+    assert whole(switch, "acls", more, {})["code"] == "applied"
+    assert whole(switch)["settings"] == start
+    for bad in (
+        {**new, "rules": [rule(10, log=True)], "count": 1},
+        {**new, "rules": [rule(10, protocol="tcp", established=True)], "count": 1},
+        {**new, "name": "x y"},
+        {**new, "rules": [rule(2)], "count": 1},
+    ):
+        assert not drivers.switch_valid("os10", "acls", {}, bad), bad
+    # The other four have no access lists here, on an interface either.
+    row = {**vlan10, "name": "irb.10", "acl_in": "GUESTS"}
+    assert not drivers.switch_valid("junos", "interfaces", {**row, "acl_in": ""}, row)

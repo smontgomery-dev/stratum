@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.56 · 2026-12-23 · `e518ad38b4ff`
+
+### Features and improvements
+
+- Spanning tree mode and priorities can be set on Dell OS10 switches from the Configure page.
+- IPv4 access lists can be added, changed, removed and put on a VLAN's interface on Dell OS10 switches.
+
 ## 2026.12.23.55 · 2026-12-23 · `499ba8e50e59`
 
 ### Features and improvements

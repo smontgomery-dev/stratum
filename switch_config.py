@@ -686,9 +686,14 @@ def _stp_item(platform, state, form, before):
         if twice := wanted & each.keys():
             raise bad(f"VLAN {min(twice)} is listed twice.")
         each.update(dict.fromkeys(wanted, line.priority))
+    priority = form.priority
+    if platform == "os10" and form.mode not in drivers.STP_WHOLE:
+        # OS10 reports the priority of the mode it runs, and this mode has one for
+        # each VLAN.
+        priority = drivers.STP_DEFAULT
     return {
         "mode": form.mode,
-        "priority": form.priority,
+        "priority": priority,
         "vlans": drivers.stp_rows(each),
     }
 

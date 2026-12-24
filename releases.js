@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.56",
+    "date": "2026-12-23",
+    "id": "e518ad38b4ff",
+    "features": [
+      "Spanning tree mode and priorities can be set on Dell OS10 switches from the Configure page.",
+      "IPv4 access lists can be added, changed, removed and put on a VLAN's interface on Dell OS10 switches."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.55",
     "date": "2026-12-23",
     "id": "499ba8e50e59",

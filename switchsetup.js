@@ -417,7 +417,7 @@ const switchSetup = (() => {
       const start = x ? x.rules : [blank, {...blank, action:'permit'}];
       const host = v => v.replace(/\/32$/, '');
       const row = r => `<tr><td><select name="action" aria-label="Action">${options([['permit','Allow'], ['deny','Block']], r.action)}</select></td>
-        <td><select name="protocol" aria-label="Traffic">${options([['ip','All'], ['tcp','TCP'], ['tcp+','TCP replies'], ['udp','UDP'], ['icmp','Ping']], r.established ? 'tcp+' : r.protocol)}</select></td>
+        <td><select name="protocol" aria-label="Traffic">${options([['ip','All'], ['tcp','TCP'], ['tcp+','TCP replies'], ['udp','UDP'], ['icmp','Ping']].filter(o => o[0] !== 'tcp+' || takes('acls', 'established')), r.established ? 'tcp+' : r.protocol)}</select></td>
         <td><input name="source" aria-label="From" autocomplete="off" spellcheck="false" value="${esc(host(r.source))}"></td>
         <td><input name="destination" aria-label="To" autocomplete="off" spellcheck="false" value="${esc(host(r.destination))}"></td>
         <td><input name="port" aria-label="Port" autocomplete="off" spellcheck="false" value="${esc(r.port)}" placeholder="Any" maxlength="11"></td>
@@ -450,12 +450,12 @@ const switchSetup = (() => {
   };
   const PRIORITY = [[4096,'Root (4096)'], [8192,'Backup root (8192)'], [32768,'Normal (32768)']];
   function stpForm(said) {
-    const s = state().stp, whole = mode => ['mst','mstp'].includes(mode);
+    const s = state().stp, whole = mode => ['mst','mstp','rstp'].includes(mode); // drivers.STP_WHOLE
     const priorities = value => PRIORITY.some(p => p[0] === value) ? PRIORITY : [[value, String(value)], ...PRIORITY];
     if (!view.stp_modes.includes(s.mode)) return pane().innerHTML = `${note(said)}<h3>Spanning tree</h3><p class="ss-empty">This switch uses mode ${esc(s.mode)}, which Stratum leaves alone.</p>`;
     const row = r => `<div class="ss-stp">${input('vlans', 'VLANs', r.vlans, '10,20,30-40')}${select('each', 'This switch is', priorities(r.priority), r.priority)}<button type="button" class="icon" data-drop aria-label="Remove">${icon('close')}</button></div>`;
     form('stp', 'Spanning tree', `<p class="pc-hint">Spanning tree stops loops between switches. The switch in the middle of the network should be the root, and all switches should use the same mode.</p>
-      <div class="pc-grid">${select('mode', 'Mode', view.stp_modes.map(m => [m, ({'rapid-pvst':'Rapid PVST+ (per VLAN)', pvst:'PVST+ (per VLAN, slower)', mst:'MST (all VLANs together)', mstp:'MST (all VLANs together)'})[m]]), s.mode)}
+      <div class="pc-grid">${select('mode', 'Mode', view.stp_modes.map(m => [m, ({'rapid-pvst':'Rapid PVST+ (per VLAN)', pvst:'PVST+ (per VLAN, slower)', mst:'MST (all VLANs together)', mstp:'MST (all VLANs together)', rstp:'RSTP (all VLANs together)'})[m]]), s.mode)}
       <span data-whole>${select('priority', 'This switch is', priorities(s.priority), s.priority)}</span></div>
       <div data-each><div id="ss-each">${s.vlans.map(row).join('')}</div><button type="button" id="ss-rule">Choose the role for VLANs</button>
       <p class="pc-hint">VLANs you do not list keep the normal role.</p></div>`,

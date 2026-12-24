@@ -15154,7 +15154,7 @@ SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
     "eos": (*_LAYER3, "lags", "stp", "acls", "routing"),
     "aoscx": (*_LAYER3, "lags"),
     "junos": (*_LAYER3, "lags"),
-    "os10": (*_LAYER3, "lags"),
+    "os10": (*_LAYER3, "lags", "stp", "acls"),
     "cbs": (*_LAYER3, "routing"),
     "aoss": (*_LAYER3, "routing"),
     "sonic": _LAYER3,
@@ -15166,8 +15166,14 @@ STP_MODES = {
     "ios": ("rapid-pvst", "mst", "pvst"),
     "nxos": ("rapid-pvst", "mst"),
     "eos": ("mstp", "rapid-pvst"),
+    # OS10 runs Rapid PVST+ unless told otherwise.
+    "os10": ("rapid-pvst", "mst", "rstp"),
 }
-STP_WHOLE = ("mst", "mstp")  # One priority for the switch, not one for each VLAN.
+STP_WHOLE = (
+    "mst",
+    "mstp",
+    "rstp",
+)  # One priority for the switch, not one for each VLAN.
 STP_DEFAULT = 32768
 LAG_MAX = {
     "ios": 128,
@@ -16186,7 +16192,7 @@ def _item_ok(platform, topic, x):
             and all(map(_host_ok, x["relays"]))
             and all(
                 x[k] == ""
-                or platform in STP_MODES
+                or "acls" in SWITCH_TOPICS.get(platform, ())
                 and bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", x[k]))
                 for k in ("acl_in", "acl_out")
             )
@@ -16334,7 +16340,12 @@ def switch_valid(platform, topic, before, after):
 # - OS10: templates of the dellemc.os10 Ansible roles os10_vlan, os10_interface,
 #   os10_vrf and os10_lag (interface port-channel<id>, channel-group <id> mode
 #   on|active|passive, no channel-group, no interface port-channel <id>; "no mtu").
-#   A VLAN is "interface vlan<id>", named by its description.
+#   A VLAN is "interface vlan<id>", named by its description. Spanning tree from the
+#   role os10_xstp (spanning-tree mode, rstp priority, mst <n> priority, vlan <list>
+#   priority and their "no" forms) and Dell KB 000317735 (modes rapid-pvst, rstp and
+#   mst; Rapid PVST+ by default). Access lists from the role os10_acl (ip access-list
+#   <name>, seq <n> permit|deny ..., no seq <n>, no ip access-list <name>, and on an
+#   interface ip access-group <name> in|out).
 # - Cisco Business: 350 series CLI guide, VLAN, IP Addressing and IP Routing
 #   Protocol-Independent Commands (ip route <prefix> /<length> <hop> metric <1-255>,
 #   default 4). DHCP relay servers are one list for the whole switch there.
@@ -16346,7 +16357,12 @@ def switch_valid(platform, topic, before, after):
 SWITCH_GAPS: dict[str, dict[str, tuple[str, ...]]] = {
     # The fields a platform does not take, by topic.
     "junos": {"interfaces": ("relays",), "routes": ("name",)},
-    "os10": {"interfaces": ("description",), "routes": ("name",)},
+    "os10": {
+        "interfaces": ("description",),
+        "routes": ("name",),
+        # No Dell page read here shows the words for these two in a rule.
+        "acls": ("established", "log"),
+    },
     "cbs": {
         "interfaces": ("description", "relays", "vrf", "enabled"),
         "routes": ("name", "vrf"),
@@ -16635,7 +16651,7 @@ def _state_cli(platform, text):
         raise PortProblem("unreadable")
     vlans: dict[int, str] = {}
     rows: list[dict] = []
-    routes, vrfs = [], []
+    routes, vrfs, acls = [], [], []
     routing = {"cbs": True, "aoss": False}.get(platform)
     gateway = False
     if platform == "cbs":
@@ -16652,6 +16668,18 @@ def _state_cli(platform, text):
         elif found := re.fullmatch(r"interface (\S.*)", head):
             name = found[1]
         else:
+            if platform == "os10" and (
+                found := re.fullmatch(r"ip access-list (\S+)", head)
+            ):
+                rules = [x.removeprefix("seq ") for x in lines]
+                plain = bool(ACL_NAME.fullmatch(found[1])) and all(
+                    x.startswith("seq ") for x in lines
+                )
+                acls.append(_switch_acl(found[1], rules, plain))
+                if acls[-1]["rules"] is not None and not _other_ok(
+                    "os10", "acls", acls[-1]
+                ):
+                    acls[-1]["rules"] = None
             if found := re.fullmatch(r"ip vrf (\S+)", head):
                 vrfs.append(found[1])
             elif head in ("ip routing", "no ip routing"):
@@ -16672,6 +16700,10 @@ def _state_cli(platform, text):
                 row["relays"].append(found[1])
             elif found := re.fullmatch(r"ip vrf forwarding (\S+)", line):
                 row["vrf"] = found[1]
+            elif platform == "os10" and (
+                found := re.fullmatch(r"ip access-group (\S+) (in|out)", line)
+            ):
+                row["acl_" + found[2]] = found[1]
             elif found := re.fullmatch(r"(name|description) (.*)", line):
                 if row["kind"] == "vlan":
                     vlans[int(name.removeprefix("vlan"))] = found[2].strip('"')[:128]
@@ -16680,7 +16712,13 @@ def _state_cli(platform, text):
             elif re.match(r"(?:ip|ipv6|vrrp|vrrp-group) ", line):
                 row["other"].append(" ".join(line.split()[:2])[:40])
         row["other"] = sorted(set(row["other"]))[:20]
-        if row["address"] or row["vrf"] or row["relays"] or row["kind"] == "loopback":
+        if (
+            row["address"]
+            or row["vrf"]
+            or row["relays"]
+            or row["kind"] == "loopback"
+            or (row["kind"] == "vlan" and (row["acl_in"] or row["acl_out"]))
+        ):
             rows.append(row)
     if platform in ("cbs", "aoss"):
         for row in rows:
@@ -16695,7 +16733,50 @@ def _state_cli(platform, text):
     )
     if platform == "os10":
         state["lags"], state["ports"] = _os10_lags(text)
+        state["stp"] = _os10_stp(parts)
+        state["acls"] = sorted(acls, key=lambda a: a["name"])
     return state
+
+
+def _os10_stp(parts):
+    """Mode and bridge priorities. The one priority of the switch is that of the mode it
+    runs: "rstp priority" or "mst 0 priority"."""
+    mode, whole, each = "rapid-pvst", {}, {}
+    for head, _ in parts:
+        if found := re.fullmatch(r"spanning-tree mode (\S+)", head):
+            mode = found[1]
+        elif head == "spanning-tree disable":
+            mode = "disabled"  # Not one of STP_MODES: shown and left alone.
+        elif found := re.fullmatch(r"spanning-tree (rstp|mst 0) priority (\d+)", head):
+            whole[found[1].split()[0]] = int(found[2])
+        elif found := re.fullmatch(r"spanning-tree vlan (\S+) priority (\d+)", head):
+            with contextlib.suppress(ValueError):
+                each.update(dict.fromkeys(vlan_members(found[1]), int(found[2])))
+    return {
+        "mode": mode,
+        "priority": whole.get(mode, STP_DEFAULT),
+        "vlans": stp_rows(each),
+    }
+
+
+def _os10_stp_lines(before, after):
+    out = []
+    turned = before["mode"] != after["mode"]
+    if turned:
+        out.append(f"spanning-tree mode {after['mode']}")
+    if after["mode"] in ("rstp", "mst") and (
+        turned or before["priority"] != after["priority"]
+    ):
+        # Each mode keeps its own: said again when the mode changes.
+        word = "rstp" if after["mode"] == "rstp" else "mst 0"
+        value = after["priority"]
+        out.append(
+            f"spanning-tree {word} priority {value}"
+            if value != STP_DEFAULT
+            else f"no spanning-tree {word} priority"
+        )
+    same = {"mode": after["mode"], "priority": after["priority"]}
+    return out + _stp_lines("os10", {**before, **same}, after)
 
 
 def _os10_lags(text):
@@ -16991,6 +17072,17 @@ def _cli_lines(platform, topic, before, after):
     item = after or before
     if topic == "lags":
         return _os10_lag_lines(before, after)
+    if topic == "stp":
+        return _os10_stp_lines(before, after)
+    if topic == "acls":
+        # As the others write a list, with "seq" before each number.
+        lines = _acl_lines("os10", before, after)
+        seq = lambda x: " " + re.sub(r"^(no )?(?=\d)", r"\1seq ", x.strip())
+        return (
+            [lines[0], *map(seq, lines[1:]), *(["exit"] if after else [])]
+            if lines
+            else []
+        )
     if topic == "routing":
         return ["ip routing" if after["enabled"] else "no ip routing"]
     if topic == "routes":
@@ -17047,6 +17139,13 @@ def _cli_lines(platform, topic, before, after):
     if new["address"] and (moved or was["address"] != new["address"]):
         out.append(address(new["address"]))
     out += [f"ip helper-address {x}" for x in new["relays"] if x not in was["relays"]]
+    if platform == "os10":
+        for way in ("in", "out"):
+            old, name = was["acl_" + way], new["acl_" + way]
+            if old and old != name:
+                out.append(f"no ip access-group {old} {way}")
+            if name and old != name:
+                out.append(f"ip access-group {name} {way}")
     if (
         platform == "os10"
         and after
@@ -17092,6 +17191,10 @@ def _other_ok(platform, topic, x):
     if topic == "vlans" and platform == "junos":
         # Names its VLANs, and only by a word that is no number.
         return bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,31}", x["name"]))
+    if topic == "acls":
+        return not any(
+            r[f] for r in x["rules"] for f in SWITCH_GAPS[platform].get("acls", ())
+        )
     if topic == "lags":
         # _other_kind calls every other name a port: a member is named as one here.
         return all(

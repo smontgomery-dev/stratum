@@ -593,7 +593,8 @@ def test_values_are_fixed(platform):
         {"name": "ge-0/0/1.0"},
         {"description": 'a" b'},
         {"relays": ["10.0.0.5 x"]},
-        {"acl_in": "WEB"},
+        # OS10 takes an access list on an interface; a name with a space is none.
+        {"acl_in": "WEB x" if platform == "os10" else "WEB"},
         {"secondary": ["10.0.22.1/24"]},
         {"extra": 1},
     ):
@@ -624,7 +625,8 @@ def test_from_the_console(platform, client, use):
     assert client.post(url + "/read").is_success and work()
     view = client.get(url).json()
     assert view["job"]["code"] == "read" and not view["blocked"], view
-    assert "acls" not in view["topics"] and "port" not in view["kinds"]
+    assert ("acls" in view["topics"]) is (platform == "os10")
+    assert "port" not in view["kinds"]
 
     def send(topic, values=None, key="", ok=True, **more):
         body = {"topic": topic, "key": key, "values": values or {}, **more}
