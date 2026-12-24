@@ -93,7 +93,42 @@ services:
     security_opt: ["no-new-privileges:true"]
     volumes:
       - capture:/run/stratum-capture
+      # Rules and packets for the service below, when it runs.
+      - ids:/run/stratum-ids
+
+  # Intrusion detection on a firewall's decrypted copy of traffic (Security, Intrusion
+  # detection). Off unless COMPOSE_PROFILES in .env names ids;
+  # "sudo STRATUM_IDS=1 sh install.sh" sets it. Suricata as published, pinned. It has no
+  # network and no rights: the capture service writes rules and packets into the shared
+  # folder and reads the matches there. packet_probe.py (Engine) says how.
+  ids:
+    image: jasonish/suricata:8.0.9@sha256:d9c4e269b2b461f7dad9a4a69ca5d94e41abaa05524e48e2aac3f837b1a169e4
+    profiles: [ids]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        cd /run/stratum-ids || exit 1;
+        while :; do
+        if [ -p go ] && read -r job < go; then
+        suricata -c suricata.yaml -r traffic -k none --runmode single -l /tmp > log 2>&1;
+        echo "engine ended $$?" > log;
+        fi;
+        sleep 1;
+        done
+    init: true
+    restart: unless-stopped
+    network_mode: none
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${IDS_MEMORY:-2g}
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    volumes:
+      - ids:/run/stratum-ids:ro
 
 volumes:
   updates:
   capture:
+  ids:

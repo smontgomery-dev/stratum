@@ -186,7 +186,7 @@ unit() {
     # or where this computer does not let the service's group send pings.
     rights=CAP_NET_BIND_SERVICE
     raw=
-    [ "$(setting COMPOSE_PROFILES)" != capture ] || raw=1
+    case ,$(setting COMPOSE_PROFILES), in *,capture,*) raw=1 ;; esac
     group=$(id -g "$RUN_USER" 2>/dev/null || echo 0)
     range=$(cat /proc/sys/net/ipv4/ping_group_range 2>/dev/null || echo "0 2147483647")
     # shellcheck disable=SC2086 # two numbers

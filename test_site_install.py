@@ -1179,3 +1179,35 @@ def test_setup_opens_on_the_agent_role(monkeypatch):
     # A paired site connector that also runs DNS keeps its own setup.
     assert not opens(False, "", ["DNS Server"], True)
     assert not opens(False, "", [], False)
+
+
+def test_intrusion_detection_is_chosen_with_one_setting(tmp_path):
+    """STRATUM_IDS starts the engine and the packet capture it needs, and takes only
+    itself away again."""
+    run, _ = site_script(tmp_path)
+    result, env, _ = run(STRATUM_IDS="1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert env["COMPOSE_PROFILES"] == "capture,ids"
+    assert "Intrusion detection is installed" in result.stdout
+    # Asking for packet capture again does not remove it.
+    result, env, _ = run(STRATUM_CAPTURE="1")
+    assert result.returncode == 0 and env["COMPOSE_PROFILES"] == "capture,ids"
+    result, env, calls = run(STRATUM_IDS="0")
+    assert result.returncode == 0 and env["COMPOSE_PROFILES"] == "capture"
+    assert "--profile ids rm -sf ids" in calls
+    result, _, _ = run(STRATUM_IDS="1", STRATUM_CAPTURE="0")
+    assert result.returncode and "needs packet capture" in result.stdout + result.stderr
+    result, _, _ = run(STRATUM_IDS="yes")
+    assert result.returncode and "must be 1 or 0" in result.stdout + result.stderr
+
+
+def test_the_engine_has_no_network_and_no_rights():
+    import yaml
+
+    compose = yaml.safe_load(Path("compose.connector.yaml").read_text())
+    ids = compose["services"]["ids"]
+    assert "@sha256:" in ids["image"] and ids["profiles"] == ["ids"]
+    assert ids["network_mode"] == "none" and ids["cap_drop"] == ["ALL"]
+    assert ids["read_only"] is True and ids["user"] == "10001:10001"
+    assert ids["volumes"] == ["ids:/run/stratum-ids:ro"]
+    assert "cap_add" not in ids and "privileged" not in ids
