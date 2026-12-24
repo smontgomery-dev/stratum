@@ -308,7 +308,7 @@ const ipamView = (() => {
   }
   function openSubnet(id) { Object.assign(state, {open:id, find:'', only:'used', start:0, note:''}); charts = {}; again(); scrollTo({top:0}) }
   async function show(root, current) {
-    if (preview()) { root.innerHTML = '<h2>IP addresses</h2><p>This page needs the Stratum server, which compares routing tables, DHCP scopes and client reports.</p>'; return }
+    if (preview()) { root.innerHTML = demoOnly('IP addresses','It needs the Stratum server, which compares routing tables, DHCP scopes and client reports.'); return }
     const scope = tenant + '|' + $('site').value;
     if (root.ipamScope !== scope) { Object.assign(state, {open:'', q:'', find:'', start:0, note:''}); root.ipamScope = scope; root.ipamKey = null; charts = {} }
     const wanted = state.open;

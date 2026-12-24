@@ -189,7 +189,7 @@ const firewallView = (() => {
   }
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Firewall logs need a Stratum server and a site connector that receives the firewall\'s syslog.</p></section>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Firewall logs','Firewall logs need a Stratum server and a site connector that receives the firewall\'s syslog.'); return }
     const [list, summary, ports] = await Promise.all([
       api('firewalls?' + query({})),
       api('firewalls/summary?' + query({hours:state.hours, firewall:state.firewall})),
@@ -205,6 +205,15 @@ const firewallView = (() => {
     const tabs = {traffic:'Traffic', dns:'DNS', dhcp:'DHCP', events:'Events'};
     const body = {traffic:trafficTab, dns:dnsTab, dhcp:dhcpTab, events:eventsTab}[state.tab](summary);
     const sites = locations.map(s => s.name).filter(n => !$('site').value || n === $('site').value);
+    // First run: one explanation and one button, not four empty tabs.
+    if (!list.firewalls.length) {
+      root.innerHTML = `<section class="panel">${empty('shield', 'No firewall yet',
+        `Add a firewall and point its syslog at the connector of its site. Stratum then shows client traffic, DNS lookups, DHCP leases and security events, kept for ${list.days} days.`,
+        admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : '')}</section>`;
+      const first = root.querySelector('#firewall-add');
+      if (first) first.onclick = () => addForm(sites, list.vendors);
+      return;
+    }
     root.innerHTML = `<p>Point a firewall's syslog at the connector of its site to see client traffic, DNS lookups, DHCP leases and security events.
         Stratum keeps counts per 10 minutes, not individual packets, for ${list.days} days.</p>
       <h2>Firewalls</h2>${firewallsBlock(list, ports)}${admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : ''}

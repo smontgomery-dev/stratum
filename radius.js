@@ -86,7 +86,7 @@ const radiusView = (() => {
   // One page: read, then draw, unless nothing changed or someone is typing in it.
   function paged(name,load,draw,wire) {
     return async (root,current) => {
-      if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Authentication needs a Stratum server and a site connector that receives RADIUS accounting.</p></section>'; return }
+      if (preview()) { root.innerHTML = demoOnly('Authentication','Authentication needs a Stratum server and a site connector that receives RADIUS accounting.'); return }
       const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
       if (typing && !forced && root.children.length) return;
       const data = await load();

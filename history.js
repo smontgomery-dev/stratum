@@ -296,7 +296,7 @@ const historyView = (() => {
       hover(root.querySelector('.hist-chart'),data.points || data.timeline,data,p => [['Download',bytes(p.tx)],['Upload',bytes(p.rx)],...(p.clients ? [['Clients',formatCount(p.clients)]] : [])]);
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = '<h2>History</h2><p>History needs the Stratum server, which adds up every poll over months and years.</p>'; return }
+    if (preview()) { root.innerHTML = demoOnly('History','It needs the Stratum server, which adds up every poll over months and years.'); return }
     const wanted = path(), scope = tenant+'|'+$('site').value;
     // Another organization or site has other devices.
     if (root.histScope!==scope && root.histScope) { state.open = null; state.query = ''; root.histScope = scope; drawn = ''; return page(root,current) }

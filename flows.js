@@ -160,7 +160,7 @@ const flowsView = (() => {
   }
 
   async function page(root,current) {
-    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Flow analysis needs a Stratum server and a site connector that receives NetFlow or sFlow.</p></section>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Flow analysis','Flow analysis needs a Stratum server and a site connector that receives NetFlow or sFlow.'); return }
     const {list,data} = await load();
     if (!current()) return;
     const key = JSON.stringify([list,data,state]);

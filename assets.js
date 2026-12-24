@@ -268,7 +268,7 @@ const assetView = (() => {
   }
 
   async function show(root, current) {
-    if (preview()) { root.innerHTML = '<h2>Lifecycle</h2><p>This page needs the Stratum server, which keeps support dates, warranties and contracts.</p>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Lifecycle','It needs the Stratum server, which keeps support dates, warranties and contracts.'); return }
     if (root.assetTenant !== tenant) { Object.assign(state, {show:'all', site:'', q:'', start:0, note:''}); root.assetTenant = tenant; root.assetKey = null }
     if (!root.children.length) root.innerHTML = `<section class="panel">${empty('activity', 'Reading support dates', 'Comparing models, warranties and contracts.')}</section>`;
     const site = state.site;

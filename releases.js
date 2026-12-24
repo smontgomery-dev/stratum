@@ -1,5 +1,22 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.44",
+    "date": "2026-12-23",
+    "id": "487b745385f0",
+    "features": [
+      "Six more themes: Graphite, Lagoon, Rosewood and Twilight (dark), Stratum light and Paper (light). The Appearance picker groups all nineteen under Dark, Light and Automatic.",
+      "The search box (Ctrl+K) lists pages in menu order with their menu icon and section, starts with the pages you opened last, and finds a page by its menu name as well as its title.",
+      "Firewall logs opens with one explanation and one Add firewall button until a firewall exists, instead of four empty tabs.",
+      "The sidebar shows your name and Log out on one row, which leaves more room for the menu."
+    ],
+    "fixes": [
+      "Wide tables on Wireless, Firewall logs, History, Syslog, Authentication and other pages scroll inside their own box on a phone, instead of the whole page moving sideways.",
+      "Firmware inventory rows read as a name, a release and a state, and say \"1 device\" for one device.",
+      "CVEs and patching offers Refresh now once under Next steps, not after every step.",
+      "Expandable rows on operations pages use one arrow style, and the six Wireless overview tiles no longer leave one alone on a second row."
+    ]
+  },
+  {
     "version": "2026.12.23.43",
     "date": "2026-12-23",
     "id": "a9b9ffb945e6",

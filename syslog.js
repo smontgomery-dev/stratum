@@ -394,7 +394,7 @@ const syslogView = (() => {
   }
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = '<h2>Syslog and traps</h2><p>Syslog analysis needs the Stratum server and a site connector.</p>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Syslog and traps','Syslog analysis needs the Stratum server and a site connector.'); return }
     const [summary, status, ports] = await Promise.all([api('syslog/summary?' + query({})), admin ? api('syslog/status') : null, admin ? intakePorts.load($('site').value).catch(() => null) : null]);
     if (!current()) return;
     const key = JSON.stringify([summary, status, ports, state.hours]);

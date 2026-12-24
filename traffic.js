@@ -84,7 +84,7 @@ const trafficView = (() => {
   }
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = '<h2>Connector traffic</h2><p>Connector traffic needs the Stratum server and a site connector.</p>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Connector traffic','It needs the Stratum server and a site connector.'); return }
     const p = new URLSearchParams({hours:state.hours});
     if ($('site').value) p.set('site', $('site').value);
     const data = await api('traffic/connectors?' + p);
