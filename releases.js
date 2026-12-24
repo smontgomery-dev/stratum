@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.5",
+    "date": "2026-12-24",
+    "id": "b6c63472df01",
+    "features": [],
+    "fixes": [
+      "A site connector that reaches Stratum through Cloudflare Tunnel now reports its address on the site network. Before, Stratum had none for it, so adding a DHCP/DNS agent ended in \"No site connector to pair through\". Connectors get this with the server upgrade, by themselves."
+    ]
+  },
+  {
     "version": "2026.12.24.4",
     "date": "2026-12-24",
     "id": "e380114fb5cb",

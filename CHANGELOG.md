@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.5 · 2026-12-24 · `b6c63472df01`
+
+### Bug fixes
+
+- A site connector that reaches Stratum through Cloudflare Tunnel now reports its address on the site network. Before, Stratum had none for it, so adding a DHCP/DNS agent ended in "No site connector to pair through". Connectors get this with the server upgrade, by themselves.
+
 ## 2026.12.24.4 · 2026-12-24 · `e380114fb5cb`
 
 ### Bug fixes
