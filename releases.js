@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.55",
+    "date": "2026-12-23",
+    "id": "ec953aeee7f2",
+    "features": [
+      "Security › Firewall rules lists the FortiGate rules you can clean up, with the reason and what to do: rules nothing uses, rules hidden behind an earlier rule, rules that are too open and rules that are switched off.",
+      "Stratum remembers when each firewall rule was last used, also on models such as the FortiGate-60F that forget it at every restart.",
+      "You can keep a rule as it is with a reason. It comes back when the rule changes."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.54",
     "date": "2026-12-23",
     "id": "bf63db837e7b",

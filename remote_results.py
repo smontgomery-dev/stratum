@@ -202,6 +202,101 @@ class VpnClients(Record):
     sessions: list[VpnClient] | None = Field(max_length=2000)
 
 
+FwName = Annotated[str, Field(min_length=1, max_length=140)]
+FwNames = Annotated[list[FwName], Field(max_length=1000)]
+Vdom = Annotated[str, Field(min_length=1, max_length=64)]
+Tally = Annotated[int, Field(ge=0, le=2**62)]
+
+
+class FirewallRule(Record):
+    """One firewall policy with its usage counters (drivers.FortiRules)."""
+
+    vdom: Vdom
+    id: int = Field(ge=1, le=2**32)
+    uuid: str | None = Field(max_length=40)
+    name: str | None = Field(max_length=128)
+    comment: str | None = Field(max_length=255)
+    enabled: bool
+    action: Literal["accept", "deny", "other"]
+    schedule: str | None = Field(max_length=128)
+    srcintf: FwNames
+    dstintf: FwNames
+    src: FwNames
+    dst: FwNames
+    src6: FwNames
+    dst6: FwNames
+    service: FwNames
+    who: FwNames
+    isdb_src: FwNames
+    isdb_dst: FwNames
+    isdb_src6: FwNames
+    isdb_dst6: FwNames
+    whole: bool
+    negated: list[Annotated[str, Field(max_length=10)]] = Field(max_length=9)
+    extras: dict[
+        Annotated[str, Field(max_length=40)], Annotated[str, Field(max_length=500)]
+    ] = Field(max_length=60)
+    log: str | None = Field(max_length=20)
+    hits: Tally | None
+    bytes: Tally | None
+    sessions: Tally | None
+    first_used: Tally | None
+    last_used: Tally | None
+
+
+class FirewallObject(Record):
+    """An address, virtual IP or address group a policy names."""
+
+    vdom: Vdom
+    family: Literal[4, 6]
+    name: FwName
+    kind: Literal["range", "group", "vip", "other"]
+    type: str | None = Field(max_length=40)
+    first: str | None = Field(max_length=45)
+    last: str | None = Field(max_length=45)
+    members: FwNames
+    # The inside ports a virtual IP forwards to; "other" when they are not one range.
+    ports: str | None = Field(pattern=r"^(?:other|(?:tcp|udp|sctp):\d{1,5}-\d{1,5})$")
+
+
+ServiceSpan = Annotated[
+    list[
+        Literal["tcp", "udp", "sctp", "icmp", "icmp6", "ip"]
+        | Annotated[int, Field(ge=0, le=65535)]
+    ],
+    Field(min_length=3, max_length=3),
+]
+
+
+class FirewallService(Record):
+    vdom: Vdom
+    name: FwName
+    kind: Literal["ports", "group", "other"]
+    members: FwNames
+    spans: list[ServiceSpan] = Field(max_length=1000)
+
+
+class FirewallRules(Record):
+    state: Literal[
+        "ok",
+        "no_key",
+        "untrusted",
+        "changed",
+        "denied",
+        "unreachable",
+        "unavailable",
+    ]
+    counted: bool
+    complete: bool
+    rules: list[FirewallRule] | None = Field(max_length=5000)
+    objects: list[FirewallObject] = Field(max_length=20000)
+    services: list[FirewallService] = Field(max_length=20000)
+    wan: list[Annotated[list[Vdom], Field(min_length=2, max_length=2)]] = Field(
+        max_length=2000
+    )
+    policy_mode: list[Vdom] = Field(max_length=500)
+
+
 class WanLink(Record):
     """One internet link of a firewall (drivers.SnmpFirewall.internet)."""
 
@@ -460,6 +555,8 @@ class Switch(Identity):
     wan: list[WanLink] | None = Field(default=None, max_length=8)
     vpn: list[Tunnel] | None = Field(default=None, alias="_vpn", max_length=500)
     vpn_clients: VpnClients | None = Field(default=None, alias="_vpn_clients")
+    # The policies of a FortiGate. Not with every poll, and older connectors send none.
+    rules: FirewallRules | None = Field(default=None, alias="_rules")
     secure: list[SecureAddress] | None = Field(
         default=None, alias="_secure", max_length=30000
     )

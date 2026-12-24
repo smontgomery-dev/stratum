@@ -96,6 +96,7 @@
 !synthetics.js
 !radius.js
 !vpnclients.js
+!firewall_rules.js
 !config_backups.js
 !alerts.js
 !compliance.js

@@ -64,6 +64,7 @@ import discovery_scans
 import drivers
 import events
 import firewall_logs
+import firewall_rules
 import firmware
 import firmware_rollouts
 import flow_analysis
@@ -743,6 +744,13 @@ def device_tests_js():
 @app.get("/flows.js", include_in_schema=False)
 def flows_script():
     return FileResponse(ASSETS / "flows.js", media_type="application/javascript")
+
+
+@app.get("/firewall_rules.js", include_in_schema=False)
+def firewall_rules_script():
+    return FileResponse(
+        ASSETS / "firewall_rules.js", media_type="application/javascript"
+    )
 
 
 @app.get("/vpnclients.js", include_in_schema=False)
@@ -3681,6 +3689,7 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         run(c, "DELETE FROM wireless_insights WHERE device=:id", id=uid)
         run(c, "DELETE FROM firewall_tunnels WHERE device=:id", id=uid)
         vpn_clients.forget(c, uid)
+        firewall_rules.forget(c, uid)
         audit(c, user, "move device", uid, data.name)
         return True
 
@@ -5290,6 +5299,21 @@ def vpn_client_list(
 @app.get("/vpn/clients/overview")
 def vpn_client_overview(user: ScopedUser, site: str = "", hours: int = 24):
     return vpn_clients.overview(user, site, hours)
+
+
+@app.get("/firewall-rules")
+def firewall_rule_overview(user: ScopedUser, site: str = "", days: int = 90):
+    return firewall_rules.overview(user, site, days)
+
+
+@app.get("/firewall-rules/{uid}")
+def firewall_rule_list(uid: str, user: ScopedUser, days: int = 90):
+    return firewall_rules.listing(user, uid, days)
+
+
+@app.post("/firewall-rules/{uid}/keep")
+def firewall_rule_keep(uid: str, data: firewall_rules.Keep, user: ScopedUser):
+    return firewall_rules.keep(user, uid, data)
 
 
 @app.get("/firewalls/leases")

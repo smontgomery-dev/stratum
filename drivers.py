@@ -6657,6 +6657,493 @@ class FortiClients:
         )
 
 
+# The firewall policies of a FortiGate (firewall_rules.py looks for the ones to clean up).
+# Read beside a poll every RULES_EVERY seconds: the rule set changes rarely, and the
+# counters add up by themselves.
+RULES_EVERY = 1800
+RULES_TIMEOUT = 15
+RULE_ROWS = 5000
+RULE_OBJECTS = 20000
+RULE_MEMBERS = 1000
+_rules_read: dict = {}
+
+
+def rules_due(address):
+    """Whether to read the policies with this poll. Never in a real device test: its
+    capture must not hold somebody's rule set."""
+    if RECORDER.get() is not None:
+        return False
+    t = time.monotonic()
+    last = _rules_read.get(address)
+    if last is not None and t - last < RULES_EVERY - 30:
+        return False
+    if len(_rules_read) > 20000:
+        _rules_read.clear()
+    _rules_read[address] = t
+    return True
+
+
+class FortiRules:
+    """Firewall policies, their usage counters and the objects they name, read-only.
+
+    GET only. The token's profile needs Read on Firewall (Policy, Address, Service).
+    Reads and never judges: names stay names, and an object Stratum cannot express as
+    addresses or ports is reported as "other", so the hub never guesses what it holds.
+
+    References (checked 2026-12-24): FortiOS cmdb firewall/policy, address, address6,
+    addrgrp, addrgrp6, vip, vip6, vipgrp, vipgrp6 and firewall.service/custom and group,
+    system/interface, zone and sdwan; monitor firewall/policy (hit_count, last_used,
+    first_used, bytes, active_sessions), releases 6.4 to 7.6.
+    """
+
+    TABLES: ClassVar[dict] = {
+        "stats": "monitor/firewall/policy",
+        "address": "cmdb/firewall/address",
+        "address6": "cmdb/firewall/address6",
+        "addrgrp": "cmdb/firewall/addrgrp",
+        "addrgrp6": "cmdb/firewall/addrgrp6",
+        "vip": "cmdb/firewall/vip",
+        "vip6": "cmdb/firewall/vip6",
+        "vipgrp": "cmdb/firewall/vipgrp",
+        "vipgrp6": "cmdb/firewall/vipgrp6",
+        "service": "cmdb/firewall.service/custom",
+        "servicegrp": "cmdb/firewall.service/group",
+        "interface": "cmdb/system/interface",
+        "zone": "cmdb/system/zone",
+        "sdwan_zone": "cmdb/system/sdwan/zone",
+        "sdwan_member": "cmdb/system/sdwan/members",
+        "policy_mode": "cmdb/firewall/security-policy",
+    }
+    # Settings that narrow what a policy matches, beyond addresses, ports and users.
+    # Absent, empty, "disable" and these defaults mean that the setting is not used.
+    EXTRAS = (
+        "app-category",
+        "app-group",
+        "application",
+        "devices",
+        "dscp-match",
+        "dscp-negate",
+        "dscp-value",
+        "geoip-match",
+        "match-vip-only",
+        "nat46",
+        "nat64",
+        "policy-expiry",
+        "policy-expiry-date",
+        "policy-expiry-date-utc",
+        "reputation-direction",
+        "reputation-direction6",
+        "reputation-minimum",
+        "reputation-minimum6",
+        "rsso",
+        "rtp-nat",
+        "scim",
+        "sgt",
+        "sgt-check",
+        "src-vendor-mac",
+        "tos",
+        "tos-mask",
+        "tos-negate",
+        "url-category",
+        "vlan-filter",
+        "ztna-device-ownership",
+        "ztna-ems-tag",
+        "ztna-ems-tag-negate",
+        "ztna-ems-tag-secondary",
+        "ztna-ems-tag6",
+        "ztna-geo-tag",
+        "ztna-status",
+    )
+    # Defaults of the settings above, and settings that say nothing without another one.
+    IDLE: ClassVar[dict] = {
+        "geoip-match": ("physical-location",),
+        "reputation-direction": ("destination",),
+        "reputation-direction6": ("destination",),
+        "tos": ("0x00",),
+        "tos-mask": ("0x00",),
+        "dscp-value": ("000000",),
+    }
+    LEANS: ClassVar[dict] = {
+        "policy-expiry-date": "policy-expiry",
+        "policy-expiry-date-utc": "policy-expiry",
+        "dscp-negate": "dscp-match",
+        "dscp-value": "dscp-match",
+        "geoip-match": None,
+        "reputation-direction": "reputation-minimum",
+        "reputation-direction6": "reputation-minimum6",
+    }
+    WHO = ("groups", "users", "fsso-groups", "scim-users", "scim-groups")
+    ISDB = ("name", "id", "group", "custom", "custom-group", "fortiguard")
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    text = staticmethod(lambda v, n=128: FortiFabric.text(v, n))
+    whole = staticmethod(lambda v, low=0, high=2**62: FortiFabric.whole(v, low, high))
+
+    async def collect(self, address, token, port, pin):
+        """What the hub gets as "_rules". Rules is None when they could not be read."""
+        if not permitted(address):
+            raise PermissionError()
+        try:
+            async with FortiApi(address, token, port, pin, self.transport) as api:
+                policies = await api.rows("cmdb/firewall/policy")
+                if policies is None:
+                    return self.nothing("denied" if api.denied else "unavailable")
+                found = await asyncio.gather(
+                    *(FortiFabric.optional(api, p) for p in self.TABLES.values())
+                )
+        except Denied:
+            return self.nothing("denied")
+        except (httpx.RequestError, PinMismatch) as e:
+            return self.nothing((await api_problem(e, address, port))["state"])
+        self.tables = dict(zip(self.TABLES, found, strict=True))
+        stats = {
+            (self.vdom(r), self.whole(r.get("policyid"))): r
+            for r in self.tables["stats"] or []
+        }
+        rules = [self.rule(r, stats) for r in policies[:RULE_ROWS]]
+        rules = [r for r in rules if r]
+        objects, services = self.objects(rules), self.services(rules)
+        return {
+            "state": "ok",
+            "counted": self.tables["stats"] is not None,
+            "complete": len(policies) <= RULE_ROWS,
+            "rules": rules,
+            "objects": objects,
+            "services": services,
+            "wan": self.wan(),
+            "policy_mode": sorted(
+                {self.vdom(r) for r in self.tables["policy_mode"] or []}
+            )[:500],
+        }
+
+    @staticmethod
+    def nothing(state):
+        return {
+            "state": state,
+            "counted": False,
+            "complete": False,
+            "rules": None,
+            "objects": [],
+            "services": [],
+            "wan": [],
+            "policy_mode": [],
+        }
+
+    def vdom(self, row):
+        return self.text(row.get("_vdom"), 64) or "root"
+
+    def names(self, value):
+        """The names in a table of references such as [{"name": "all"}]."""
+        out = []
+        for item in value if isinstance(value, list) else []:
+            if isinstance(item, dict):
+                item = next(
+                    (
+                        item[k]
+                        for k in ("name", "interface-name", "id", "vendor-mac-id")
+                        if item.get(k) not in (None, "")
+                    ),
+                    None,
+                )
+            name = self.text(item)
+            if name and name not in out:
+                out.append(name)
+        return out
+
+    def isdb(self, row, prefix):
+        """The internet services a policy names in place of addresses."""
+        out = []
+        if row.get(prefix) == "enable":
+            for key in self.ISDB:
+                out += [f"{key}:{n}"[:140] for n in self.names(row.get(f"{prefix}-{key}"))]  # fmt: skip
+            out = out or ["unknown"]
+        return out
+
+    def extras(self, row):
+        """The other settings that narrow a policy, as short text for comparing."""
+        out = {}
+        for key in self.EXTRAS:
+            value = row.get(key)
+            if isinstance(value, list):
+                value = " ".join(sorted(self.names(value)))
+            if value in (None, "", 0, "0", "disable", False) or value in self.IDLE.get(
+                key, ()
+            ):
+                continue
+            if self.LEANS.get(key) and row.get(self.LEANS[key]) in (
+                None,
+                "",
+                0,
+                "disable",
+            ):
+                continue
+            out[key] = str(value)[:500]
+        return out
+
+    def rule(self, row, stats):
+        number = self.whole(row.get("policyid"), 1, 2**32)
+        if number is None:
+            return None
+        vdom = self.vdom(row)
+        action = str(row.get("action") or "deny")
+        lists = {
+            "srcintf": self.names(row.get("srcintf")),
+            "dstintf": self.names(row.get("dstintf")),
+            "src": self.names(row.get("srcaddr")),
+            "dst": self.names(row.get("dstaddr")),
+            "src6": self.names(row.get("srcaddr6")),
+            "dst6": self.names(row.get("dstaddr6")),
+            "service": self.names(row.get("service")),
+            "who": [
+                f"{key}:{n}"[:140] for key in self.WHO for n in self.names(row.get(key))
+            ],
+            "isdb_src": self.isdb(row, "internet-service-src"),
+            "isdb_dst": self.isdb(row, "internet-service")
+            + [
+                f"dynamic:{n}"[:140]
+                for n in self.names(row.get("network-service-dynamic"))
+            ],
+            "isdb_src6": self.isdb(row, "internet-service6-src"),
+            "isdb_dst6": self.isdb(row, "internet-service6"),
+        }
+        lists["isdb_src"] += [
+            f"dynamic:{n}"[:140]
+            for n in self.names(row.get("network-service-src-dynamic"))
+        ]
+        used = stats.get((vdom, number))
+        return {
+            "vdom": vdom,
+            "id": number,
+            "uuid": self.text(row.get("uuid"), 40),
+            "name": self.text(row.get("name")),
+            "comment": self.text(row.get("comments"), 255),
+            "enabled": row.get("status") != "disable",
+            "action": action if action in ("accept", "deny") else "other",
+            "schedule": self.text(row.get("schedule")),
+            **{k: v[:RULE_MEMBERS] for k, v in lists.items()},
+            # Lists cut here must not be compared.
+            "whole": all(len(v) <= RULE_MEMBERS for v in lists.values()),
+            "negated": [
+                name
+                for key, name in (
+                    ("srcaddr-negate", "src"),
+                    ("dstaddr-negate", "dst"),
+                    ("srcaddr6-negate", "src6"),
+                    ("dstaddr6-negate", "dst6"),
+                    ("service-negate", "service"),
+                    ("internet-service-src-negate", "isdb_src"),
+                    ("internet-service-negate", "isdb_dst"),
+                    ("internet-service6-src-negate", "isdb_src6"),
+                    ("internet-service6-negate", "isdb_dst6"),
+                )
+                if row.get(key) == "enable"
+            ],
+            "extras": self.extras(row),
+            "log": self.text(row.get("logtraffic"), 20),
+            "hits": self.whole((used or {}).get("hit_count")),
+            "bytes": self.whole((used or {}).get("bytes")),
+            "sessions": self.whole((used or {}).get("active_sessions")),
+            "first_used": self.whole((used or {}).get("first_used"), 1, 2**40),
+            "last_used": self.whole((used or {}).get("last_used"), 1, 2**40),
+        }
+
+    # ---- the objects the policies name, groups included
+
+    def reach(self, rules, keys, tables):
+        """(vdom, name) -> (table, row) of every object the rules lead to."""
+        known: dict = {}
+        for table in tables:
+            for row in self.tables[table] or []:
+                name = self.text(row.get("name"))
+                if name:
+                    known.setdefault((self.vdom(row), name), (table, row))
+        todo = [(r["vdom"], n) for r in rules for k in keys for n in r[k]]
+        out: dict = {}
+        while todo and len(out) < RULE_OBJECTS:
+            at = todo.pop()
+            if at in out or at not in known:
+                continue
+            out[at] = known[at]
+            table, row = known[at]
+            if "grp" in table:
+                todo += [(at[0], n) for n in self.names(row.get("member"))]
+        return out
+
+    def objects(self, rules):
+        out = []
+        for family, suffix in ((4, ""), (6, "6")):
+            found = self.reach(
+                rules,
+                ("src" + suffix, "dst" + suffix),
+                [t + suffix for t in ("address", "addrgrp", "vip", "vipgrp")],
+            )
+            for (vdom, name), (table, row) in found.items():
+                item = {
+                    "vdom": vdom,
+                    "family": family,
+                    "name": name,
+                    "kind": "other",
+                    "type": self.text(row.get("type"), 40),
+                    "first": None,
+                    "last": None,
+                    "members": [],
+                    "ports": None,
+                }
+                if "grp" in table:
+                    members = self.names(row.get("member"))
+                    # A group with exclusions, or a very long one, is only its name.
+                    if row.get("exclude") != "enable" and len(members) <= RULE_MEMBERS:
+                        item.update(kind="group", members=members)
+                elif table.startswith("vip"):
+                    item.update(kind="vip", ports=self.forwarded(row))
+                    if row.get("src-filter"):
+                        item["type"] = "filtered"
+                else:
+                    span = self.span(row, family)
+                    if span:
+                        item.update(kind="range", first=span[0], last=span[1])
+                out.append(item)
+        return out[:RULE_OBJECTS]
+
+    @staticmethod
+    def span(row, family):
+        """First and last address of a subnet or range object."""
+        kind = row.get("type") or ("ipmask" if family == 4 else "ipprefix")
+        try:
+            if kind in ("ipmask", "ipprefix"):
+                value = row.get("subnet") if family == 4 else row.get("ip6")
+                net = ipaddress.ip_network(
+                    "/".join(str(value or "").split()), strict=False
+                )
+                pair = net[0], net[-1]
+            elif kind == "iprange":
+                pair = (
+                    ipaddress.ip_address(str(row.get("start-ip"))),
+                    ipaddress.ip_address(str(row.get("end-ip"))),
+                )
+            else:
+                return None
+        except ValueError:
+            return None
+        if {p.version for p in pair} != {family} or int(pair[0]) > int(pair[1]):
+            return None
+        return str(pair[0]), str(pair[1])
+
+    def forwarded(self, row):
+        """The inside ports of a virtual IP as "tcp:443-443", or None for every port."""
+        balanced = str(row.get("type") or "").endswith("load-balance")
+        if row.get("portforward") != "enable" and not balanced:
+            return None
+        kind = str(row.get("protocol") or "tcp")
+        if kind not in ("tcp", "udp", "sctp"):
+            return "other"
+        value = str(row.get("mappedport") or row.get("extport") or "")
+        spans = self.ports(value)
+        if not spans or len(spans) != 1 or spans[0] == [0, 0]:
+            return "other"
+        return f"{kind}:{spans[0][0]}-{spans[0][1]}"
+
+    @staticmethod
+    def ports(value):
+        """ "80 443 8000-8010" as spans, or None when a source port narrows them."""
+        out = []
+        for part in str(value or "").split():
+            wanted, _, source = part.partition(":")
+            if source and source not in ("0-65535", "1-65535"):
+                return None
+            low, _, high = wanted.partition("-")
+            if not low.isdecimal() or (high and not high.isdecimal()):
+                return None
+            first, last = int(low), int(high or low)
+            if not 0 <= first <= last <= 65535:
+                return None
+            out.append([first, last])
+        return out
+
+    def services(self, rules):
+        out = []
+        found = self.reach(rules, ("service",), ("service", "servicegrp"))
+        for (vdom, name), (table, row) in found.items():
+            item = {
+                "vdom": vdom,
+                "name": name,
+                "kind": "other",
+                "members": [],
+                "spans": [],
+            }
+            if table == "servicegrp":
+                members = self.names(row.get("member"))
+                if len(members) <= RULE_MEMBERS:
+                    item.update(kind="group", members=members)
+            else:
+                spans = self.spans(row)
+                if spans and len(spans) <= RULE_MEMBERS:
+                    item.update(kind="ports", spans=spans)
+            out.append(item)
+        return out[:RULE_OBJECTS]
+
+    def spans(self, row):
+        """A service as [protocol, first, last] rows, or None when it is not that simple.
+
+        ICMP rows count type times 256 plus code; "ip" rows are protocol numbers."""
+        kind = str(row.get("protocol") or "TCP/UDP/SCTP").upper()
+        if (
+            row.get("fqdn")
+            or str(row.get("iprange") or "0.0.0.0") != "0.0.0.0"
+            or row.get("proxy") == "enable"
+            or row.get("app-service-type") not in (None, "", "disable")
+        ):
+            return None
+        if kind.startswith("TCP/UDP"):
+            out = []
+            for name in ("tcp", "udp", "sctp"):
+                spans = self.ports(row.get(f"{name}-portrange"))
+                if spans is None:
+                    return None
+                out += [[name, *s] for s in spans]
+            return None if row.get("udplite-portrange") else out
+        if kind in ("ICMP", "ICMP6"):
+            sort, code = row.get("icmptype"), row.get("icmpcode")
+            if sort in (None, ""):
+                return [[kind.lower(), 0, 65535]]
+            sort = self.whole(int(sort) if str(sort).isdecimal() else None, 0, 255)
+            if sort is None:
+                return None
+            if code in (None, ""):
+                return [[kind.lower(), sort * 256, sort * 256 + 255]]
+            code = self.whole(int(code) if str(code).isdecimal() else None, 0, 255)
+            if code is None:
+                return None
+            return [[kind.lower(), sort * 256 + code, sort * 256 + code]]
+        if kind == "IP":
+            number = row.get("protocol-number")
+            number = self.whole(
+                int(number) if str(number).isdecimal() else None, 0, 255
+            )
+            if number is None:
+                return None
+            return [["ip", 0, 255]] if number == 0 else [["ip", number, number]]
+        return None
+
+    def wan(self):
+        """The interfaces and zones that lead to the internet, as [vdom, name] rows."""
+        out = set()
+        for row in self.tables["interface"] or []:
+            if row.get("role") == "wan":
+                out.add((self.vdom(row), self.text(row.get("name"), 64)))
+        for row in self.tables["sdwan_zone"] or []:
+            out.add((self.vdom(row), self.text(row.get("name"), 64)))
+        for row in self.tables["sdwan_member"] or []:
+            out.add((self.vdom(row), self.text(row.get("interface"), 64)))
+        for row in self.tables["zone"] or []:
+            vdom = self.vdom(row)
+            if any((vdom, n) in out for n in self.names(row.get("interface"))):
+                out.add((vdom, self.text(row.get("name"), 64)))
+        return sorted([v, n] for v, n in out if n)[:2000]
+
+
 class SnmpFirewall:
     """A firewall read over SNMP: identity, health and interfaces. GET and GETBULK only."""
 
@@ -6789,6 +7276,7 @@ class SnmpFirewall:
     # OSPF-MIB ospfNbrTable. Set by observe() when routing reads are on.
     routing_wanted = False
     api_transport = None  # tests supply an httpx transport for the REST API
+    host = None  # The address, from collect().
     ROUTE_ROWS = 2000
     INET_ROUTE = "1.3.6.1.2.1.4.24.7.1"
     CIDR_ROUTE = "1.3.6.1.2.1.4.24.4.1"
@@ -6921,7 +7409,21 @@ class SnmpFirewall:
         vendor = self.vendor(system.get(self.SYSTEM + "2.0"))
         tunnels = None
         fabric = None
+        rules = None
         token, port, pin = getattr(self, "rest", None) or (None, 443, None)
+        if vendor == "fortinet" and rules_due(self.host):
+            if token:
+                rules = asyncio.create_task(
+                    asyncio.wait_for(
+                        FortiRules(self.api_transport).collect(
+                            self.host, token, port, pin
+                        ),
+                        RULES_TIMEOUT,
+                    )
+                )
+            else:
+                _rules_read.pop(self.host, None)
+                result["_rules"] = FortiRules.nothing("no_key")
         if token and vendor == "fortinet":
             # FortiSwitches and FortiAPs come from the REST API while SNMP is read.
             fabric = asyncio.create_task(
@@ -6933,12 +7435,31 @@ class SnmpFirewall:
                 )
             )
         try:
-            return await self.details(
+            result = await self.details(
                 session, result, health, described, vendor, tunnels, fabric
             )
+            if rules:
+                result["_rules"] = await self.settled(rules)
+            return result
         finally:
-            if fabric:
-                fabric.cancel()
+            for task in (fabric, rules):
+                if task:
+                    task.cancel()
+
+    async def settled(self, rules):
+        """The policies, in the time the poll has left."""
+        left = self.POLL_BUDGET - (time.monotonic() - self.began)
+        try:
+            found = await asyncio.wait_for(rules, max(0.1, left))
+        except (TimeoutError, httpx.HTTPError):
+            found = FortiRules.nothing("unreachable")
+        except Exception:  # noqa: BLE001 - an odd table must not cost the poll
+            logging.getLogger(__name__).warning("Firewall policies unavailable")
+            found = FortiRules.nothing("unavailable")
+        if found["state"] != "ok":
+            # Tried again with the next poll, so a fixed token shows at once.
+            _rules_read.pop(self.host, None)
+        return found
 
     async def details(
         self, session, result, health, described, vendor, tunnels, fabric
