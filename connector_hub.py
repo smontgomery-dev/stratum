@@ -338,6 +338,12 @@ def accept(c, remote, kind, report):
         if reboots.sending(c, device["id"]):
             result["_restart"] = restarted if isinstance(restarted, dict) else None
             device = dict(device, restart=True)
+        if result.get("status") == "error":
+            # Two connectors can share a site: say which one got no answer.
+            result["polled_from"] = {
+                "connector": remote["name"],
+                "address": remote.get("lan_address"),
+            }
         poll.record(device, result, connection=c)
         connectors.delivered(c, remote["id"])
 

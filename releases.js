@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.23",
+    "date": "2026-12-24",
+    "id": "ff5711b50d8b",
+    "features": [
+      "A failed poll says where it ran from: the site connector with its address, or the Stratum server."
+    ],
+    "fixes": [
+      "A firewall that does not answer SNMP no longer asks for a REST API token or API key that is already saved, and Edit can remove a saved one while SNMP fails."
+    ]
+  },
+  {
     "version": "2026.12.24.22",
     "date": "2026-12-24",
     "id": "bd2846fae5fb",
