@@ -12376,6 +12376,7 @@ UNDO_FIELDS = (
     "duplex",
     "poe",
     "storm",
+    "mtu",
 )
 # Bouncing a port: how long it stays shut (PoE devices lose power), and the longest the
 # whole job may take, inside connector.LIMITS["port"].
@@ -12424,6 +12425,7 @@ PORT_FEATURES = {
         "duplex",
         "poe",
         "storm",
+        "mtu",
     ),
     "ios": (
         *PORT_BASE,
@@ -12435,19 +12437,24 @@ PORT_FEATURES = {
         "poe",
         "storm",
     ),
-    "nxos": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "storm"),
+    "nxos": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "storm", "mtu"),
     "eos": (*PORT_BASE, "edge", "bpdu_guard", "storm"),
     "aoscx": PORT_BASE,
     "cbs": (*PORT_BASE, "edge", "poe", "storm"),
     "fortiswitch": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "poe"),
-    "junos": PORT_BASE,
-    "os10": PORT_BASE,
+    "junos": (*PORT_BASE, "mtu"),
+    "os10": (*PORT_BASE, "mtu"),
     # SONiC has no command for a description.
-    "sonic": PORT_BASE[1:],
+    "sonic": (*PORT_BASE[1:], "mtu"),
     "aoss": PORT_BASE,
 }
 # One VLAN setting serves as the access VLAN or as the trunk's native VLAN.
 ONE_TAG = ("aoscx", "fortiswitch", "junos", "os10", "sonic", "aoss")
+# The largest frame of a port, in bytes. "default" is a port without the setting, which
+# only IOS XE and Junos can be put back to: NX-OS and SONiC always hold a number, and
+# no Dell page says how OS10 takes one away.
+PORT_MTU = (1280, 9216)
+MTU_DEFAULT = ("iosxe", "junos")
 # FortiOS names speed and duplex together (cmdb managed-switch ports "speed").
 FORTI_SPEEDS = (
     "10half",
@@ -12582,6 +12589,7 @@ def port_defaults(platform):
         "duplex": "auto",
         "poe": "auto",
         "storm": "off",
+        "mtu": "default",
     }
     return {
         **{k: v if k in features else None for k, v in values.items()},
@@ -12702,6 +12710,9 @@ def port_parse(platform, name, text):
                     if re.fullmatch(r"\d+(?:\.\d+)?", level[0])
                     else "custom"
                 )
+        elif found := re.fullmatch(r"mtu (\d+)", rest):
+            if c["mtu"] is not None and not off:
+                c["mtu"] = int(found[1])
         elif found := re.match(r"channel-group (\d+)", rest):
             c["channel"] = int(found[1])
     if allowed is not None:
@@ -12801,6 +12812,10 @@ def port_valid(platform, before, after):
             )
         ),
     }
+    rules["mtu"] = lambda x: (
+        (x == "default" and platform in MTU_DEFAULT)
+        or (type(x) is int and PORT_MTU[0] <= x <= PORT_MTU[1])
+    )
     if platform == "cbs":
         # Whole percentages only.
         rules["storm"] = lambda x: (
@@ -12943,6 +12958,10 @@ def port_lines(platform, name, before, after):
                 else f"storm-control broadcast level {after['storm']}"
                 if platform == "cbs"
                 else f"storm-control broadcast level {float(after['storm']):.2f}"
+            )
+        if "mtu" in changed:
+            lines.append(
+                "no mtu" if after["mtu"] == "default" else f"mtu {after['mtu']}"
             )
     if "enabled" in changed:
         lines.append("no shutdown" if after["enabled"] else "shutdown")
@@ -13473,6 +13492,8 @@ def port_from_xe(row):
         c["storm"] = _storm(rising) if rising is not None else "custom"
     number = _child(row, ETH + "channel-group").get("number")
     c["channel"] = int(number) if number is not None else None
+    if str(row.get("mtu", "")).isdecimal():
+        c["mtu"] = int(row["mtu"])
     return c
 
 
@@ -13598,6 +13619,11 @@ def port_to_xe(row, before, after, release):
             del storm["broadcast"]
         if not storm:
             del row["storm-control"]
+    if "mtu" in changed:
+        # Leaf "mtu" of the interface (Cisco-IOS-XE-interfaces, 64 to 18000).
+        row.pop("mtu", None)
+        if after["mtu"] != "default":
+            row["mtu"] = after["mtu"]
     return row
 
 
@@ -17451,6 +17477,8 @@ def _port_junos(name, text):
             values["description"] = w[1]
         elif w == ["disable"]:
             values["enabled"] = False
+        elif w[:1] == ["mtu"] and len(w) == 2 and w[1].isdecimal():
+            values["mtu"] = int(w[1])
         elif w[:1] == ["native-vlan-id"] and len(w) == 2 and w[1].isdecimal():
             native = int(w[1])
         elif w[:1] in (["ether-options"], ["gigether-options"]) and (
@@ -17510,7 +17538,7 @@ def _port_os10(name, text):
     c = port_parse("os10", name, text)
     mode = c["mode"] if c["mode"] in ("access", "trunk", "routed") else "other"
     tagged = set() if c["allowed_vlans"] == "all" else vlan_members(c["allowed_vlans"])
-    values = {k: c[k] for k in ("description", "enabled", "channel")}
+    values = {k: c[k] for k in ("description", "enabled", "channel", "mtu")}
     return _other_filled("os10", values, mode, c["access_vlan"], tagged)
 
 
@@ -17524,6 +17552,8 @@ def _port_sonic(name, text):
     if not isinstance(row, dict):
         raise PortProblem("unreadable")
     values: dict = {"enabled": row.get("admin_status") == "up"}
+    if str(row.get("mtu", "")).isdecimal():
+        values["mtu"] = int(row["mtu"])
     untagged, tagged = None, set()
     for key, member in table("VLAN_MEMBER").items():
         found = re.fullmatch(r"Vlan(\d+)\|(.+)", key)
@@ -17610,7 +17640,11 @@ def other_port_valid(platform, before, after):
     plain = ("access", "trunk")
     if before.get("mode") not in plain or after.get("mode") not in plain:
         # A port Stratum cannot read in full keeps its VLANs.
-        return not set(port_diff(platform, before, after)) - {"description", "enabled"}
+        return not set(port_diff(platform, before, after)) - {
+            "description",
+            "enabled",
+            "mtu",
+        }
     untagged, tagged = _port_tags(after)
     if tagged == "all":
         return platform == "junos"
@@ -17660,6 +17694,12 @@ def other_port_lines(platform, name, before, after):
             else:
                 listed = sorted(new[1] | ({new[0]} - {None}))
                 out += [f"set {family} vlan members {v}" for v in listed]
+        if "mtu" in changed:
+            out.append(
+                f"delete {base} mtu"
+                if after["mtu"] == "default"
+                else f"set {base} mtu {after['mtu']}"
+            )
         if "enabled" in changed:
             out.append(f"{'delete' if after['enabled'] else 'set'} {base} disable")
         return out
@@ -17677,6 +17717,8 @@ def other_port_lines(platform, name, before, after):
             if was[0] != new[0] and new[0] is not None:
                 out.append(f"{vlan} add -u {new[0]} {name}")
             out += [f"{vlan} add {v} {name}" for v in sorted(more)]
+        if "mtu" in changed:
+            out.append(f"sudo config interface mtu {name} {after['mtu']}")
         if "enabled" in changed:
             verb = "startup" if after["enabled"] else "shutdown"
             out.append(f"sudo config interface {verb} {name}")
@@ -17709,6 +17751,8 @@ def other_port_lines(platform, name, before, after):
         lines.append(f"switchport access vlan {new[0]}")
     if more:
         lines.append("switchport trunk allowed vlan " + vlan_text(more))
+    if "mtu" in changed:
+        lines.append(f"mtu {after['mtu']}")
     if "enabled" in changed:
         lines.append("no shutdown" if after["enabled"] else "shutdown")
     return ["interface " + name, *(" " + x for x in lines)] if lines else []

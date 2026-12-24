@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.52",
+    "date": "2026-12-23",
+    "id": "c032cfbef92a",
+    "features": [
+      "A port's MTU can be set from its settings on Cisco IOS XE, Nexus, Juniper, Dell OS10 and SONiC.",
+      "The port view on the Configure page shows port security with its lock, sticky lock and allowed addresses."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.51",
     "date": "2026-12-23",
     "id": "491449246902",

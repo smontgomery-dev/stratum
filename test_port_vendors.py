@@ -116,7 +116,8 @@ class OS10Ports(OS10):
             held.append(rest)
             return
         key = rest.split()[0]
-        assert key in ("description", "shutdown"), line
+        assert key in ("description", "shutdown", "mtu"), line
+        assert not (key == "mtu" and off), "no Dell page shows this line"
         held[:] = [x for x in held if x.removeprefix("no ").split()[0] != key]
         if key == "shutdown" or not off:
             held.append(line)
@@ -138,7 +139,12 @@ class SonicPorts(Sonic):
             {"Vlan20": {"vlanid": "20"}, "Vlan21": {"vlanid": "21"}}
         )
         self.data["PORT"] = {
-            "Ethernet4": {"admin_status": "up", "speed": "25000", **mode("access")},
+            "Ethernet4": {
+                "admin_status": "up",
+                "speed": "25000",
+                "mtu": "9100",
+                **mode("access"),
+            },
             "Ethernet8": {"admin_status": "up", **mode("trunk")},
             "Ethernet12": {"admin_status": "down", **mode("routed")},
             "Ethernet16": {"admin_status": "up", **mode("routed")},
@@ -155,6 +161,8 @@ class SonicPorts(Sonic):
         ports, members = self.data["PORT"], self.data["VLAN_MEMBER"]
         if w[0] == "interface" and w[1] in ("startup", "shutdown"):
             ports[w[2]]["admin_status"] = "up" if w[1] == "startup" else "down"
+        elif w[:2] == ["interface", "mtu"]:
+            ports[w[2]]["mtu"] = str(int(w[3]))
         elif w[:2] == ["switchport", "mode"]:
             port = ports[w[3]]
             if "mode" not in port:
@@ -535,3 +543,80 @@ def test_review_in_the_console(client, platform):
     else:
         with pytest.raises(Exception, match="List the VLANs"):
             plan(mode="trunk", allowed_vlans="all")
+
+
+def test_mtu(job):
+    """A number everywhere; back to the switch default only where the vendor says how."""
+    from test_port_config import NX_ALL, XE_1712, Catalyst, Cli
+    from test_port_config import job as plain
+
+    was = {"junos": "default", "os10": "default", "sonic": 9100}
+    for platform, old in was.items():
+        switch = SWITCHES[platform]()
+        before, after, done = change(job, switch, mtu=9000)
+        assert before["mtu"] == old, platform
+        assert done == {"code": "applied", "config": after}, switch.sent
+        assert after["mtu"] == 9000
+        line = {
+            "junos": "set interfaces ge-0/0/5 mtu 9000",
+            "os10": "mtu 9000",
+            "sonic": "sudo config interface mtu Ethernet4 9000",
+        }[platform]
+        assert line in switch.sent, switch.sent
+        back = drivers.port_settled(platform, {**after, "mtu": "default"})
+        assert drivers.other_port_valid(platform, after, back) is (platform == "junos")
+        assert not drivers.port_valid(platform, after, {**after, "mtu": 900})
+        assert not drivers.port_valid(platform, after, {**after, "mtu": "9000"})
+    switch = SWITCHES["junos"]()
+    _, after, _ = change(job, switch, mtu=9000)
+    _, after, done = change(job, switch, mtu="default")
+    assert done["code"] == "applied" and "delete interfaces ge-0/0/5 mtu" in switch.sent
+    assert job(SWITCHES["aoss"]())["config"]["mtu"] is None
+
+    nexus = Cli("nxos", "Ethernet1/5", [*NX_ALL, "mtu 1500"])
+    before = plain("nxos", "Eth1/5", nexus.nxapi)["config"]
+    assert before["mtu"] == 1500
+    after = dict(before, mtu=9216)
+    done = plain("nxos", "Eth1/5", nexus.nxapi, "apply", before=before, after=after)
+    assert done == {"code": "applied", "config": after} and nexus.sent == ["mtu 9216"]
+    assert not drivers.port_valid("nxos", after, dict(after, mtu="default"))
+
+    cat = Catalyst(XE_1712)
+    before = plain("iosxe", "Gi1/0/5", cat, release="17.12.4")["config"]
+    assert before["mtu"] == "default"
+    after = dict(before, mtu=9000)
+    done = plain(
+        "iosxe", "Gi1/0/5", cat, "apply", before=before, after=after, release="17.12.4"
+    )
+    assert done == {"code": "applied", "config": after}
+    assert cat.entry["mtu"] == 9000
+    done = plain(
+        "iosxe", "Gi1/0/5", cat, "apply", before=after, after=before, release="17.12.4"
+    )
+    assert done["code"] == "applied" and "mtu" not in cat.entry
+    assert drivers.port_lines("iosxe", "Gi1/0/5", before, after) == [
+        "interface Gi1/0/5",
+        " mtu 9000",
+    ]
+    for platform in ("ios", "eos", "aoscx", "cbs", "fortiswitch", "aoss"):
+        assert "mtu" not in drivers.PORT_FEATURES[platform]
+
+
+def test_mtu_in_the_review():
+    before = drivers.port_settled(
+        "sonic", {**drivers.port_defaults("sonic"), "access_vlan": 10, "mtu": 9100}
+    )
+    plan = lambda p, b, **s: port_config.plan(
+        p, PORTS[p], {}, b, port_config.Settings(**s), vlans=[10]
+    )
+    made = plan("sonic", before, mtu=1500)
+    assert made["lines"] == ["sudo config interface mtu Ethernet4 1500"]
+    assert any("other end" in w for w in made["warnings"])
+    with pytest.raises(Exception, match="needs a number"):
+        plan("sonic", before, mtu="default")
+    with pytest.raises(Exception, match="1280 to 9216"):
+        plan("sonic", before, mtu=600)
+    junos = drivers.port_settled(
+        "junos", {**drivers.port_defaults("junos"), "access_vlan": 10, "mtu": 9000}
+    )
+    assert plan("junos", junos, mtu="default")["after"]["mtu"] == "default"

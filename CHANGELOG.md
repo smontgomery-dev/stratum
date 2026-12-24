@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.52 · 2026-12-23 · `c032cfbef92a`
+
+### Features and improvements
+
+- A port's MTU can be set from its settings on Cisco IOS XE, Nexus, Juniper, Dell OS10 and SONiC.
+- The port view on the Configure page shows port security with its lock, sticky lock and allowed addresses.
+
 ## 2026.12.23.51 · 2026-12-23 · `491449246902`
 
 ### Features and improvements

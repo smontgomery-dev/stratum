@@ -17,12 +17,13 @@ An administrator can configure a switch port from the console without a CLI. Ope
 | Speed and duplex | Yes | Yes | Yes | No | No | Yes |
 | PoE on or off | Yes | Yes | No | No | No | Yes |
 | Broadcast storm control | Yes | Yes | Yes | Yes | No | No |
+| MTU, 1280 to 9216 bytes | Yes | No | Yes | No | No | No |
 
 **Cisco Business 250 and 350** offer description, enable or shut down, access or trunk, access, native and allowed VLANs, edge port, PoE and broadcast storm control (whole percentages). BPDU guard, voice VLAN, speed and duplex work differently on them and stay in their own web page or CLI. See [Cisco Business switches](cisco-business.md).
 
 Physical ports and port-channels are supported. A port that belongs to a port-channel only offers its description and enable or shut down, because the rest comes from the port-channel. Routed ports keep their description, state and link settings; for routed ports, SVIs and VXLAN the dialog links to the existing plan editor. UniFi, Meraki and SNMP-polled switches are not supported yet, and the dialog says so.
 
-**Juniper Junos, Dell OS10 and ArubaOS-Switch** offer description, enable or shut down, access or trunk, and the access, native and allowed VLANs. **SONiC** offers the same without a description, and access or trunk only from release 202311, which has `config switchport mode`; on an older release only enable and shut down are offered. These four keep the VLANs of a trunk as a list, so the allowed VLANs are typed out (Junos also takes all), up to 128 of them outside OS10. A Junos port that takes its settings from a group or an interface range, or names a VLAN the switch does not define, keeps its VLANs and only offers description and state.
+**Juniper Junos, Dell OS10 and ArubaOS-Switch** offer description, enable or shut down, access or trunk, and the access, native and allowed VLANs. Junos, OS10 and SONiC also take the MTU. **SONiC** offers the same without a description, and access or trunk only from release 202311, which has `config switchport mode`; on an older release only enable and shut down are offered. These four keep the VLANs of a trunk as a list, so the allowed VLANs are typed out (Junos also takes all), up to 128 of them outside OS10. A Junos port that takes its settings from a group or an interface range, or names a VLAN the switch does not define, keeps its VLANs and only offers description and state.
 
 ## Several ports at once
 
@@ -94,6 +95,8 @@ Only fixed commands built from validated values are sent. A description may use 
 - **Not validated on hardware.** Every platform is tested against simulated switches (`test_port_config.py`, `test_port_vendors.py`). The Junos, OS10, SONiC and ArubaOS-Switch lines were written from the vendors' guides and never ran on a real switch. Try it on a spare port in a lab before production. The NX-OS `show running-config interface … all` layout and the classic IOS prompts in particular come from vendor documentation.
 - One request per switch at a time. A request no poll picks up in 15 minutes expires and nothing is sent.
 - Cisco Business, Dell OS10, SONiC and ArubaOS-Switch switches and FortiSwitches cannot undo a change by themselves. If the path to one is lost in the middle, Stratum reports that the change was not confirmed. The others put it back, see [Safe undo](safe-undo.md).
+- MTU: an IOS XE or Junos port can go back to the switch default (an empty box). NX-OS and SONiC always hold a number, and no Dell page shows how OS10 takes the setting away, so there an empty box changes nothing. A Layer 2 port of a Nexus 9000 only takes 1500 or the system jumbo MTU; the switch refuses another value and Stratum says so. Per-port MTU needs IOS XE 17.1 on a Catalyst 9000. EOS, classic IOS, AOS-CX, ArubaOS-Switch (jumbo frames are set per VLAN there), Cisco Business and FortiSwitch are left out.
+- Port security (lock, sticky lock, allowed addresses) stays the existing step for IOS XE and NX-OS; the port view of **Configure** shows it under the settings.
 - Not covered yet: creating VLANs (except on FortiSwitches, see [fortinet.md](fortinet.md)), port-channel membership, port security (see the port panel), QoS, private VLANs and 802.1X.
 
 API: `GET /devices/{id}/port-config?port=`, `POST /devices/{id}/port-config/read`, `POST /devices/{id}/port-config` (without `approve` it returns the plan; with the plan's digest it queues the change). `POST /port-changes` asks for approval for many reviewed ports at once. Code: `port_config.py`, the port section of `drivers.py`, `portconfig.js`, migration 081.

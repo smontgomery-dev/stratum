@@ -72,6 +72,7 @@ LABELS = {
     "duplex": "Duplex",
     "poe": "PoE",
     "storm": "Broadcast storm control",
+    "mtu": "MTU",
 }
 HINTS = {
     "nxos": "network-admin role",
@@ -260,6 +261,7 @@ class Settings(BaseModel):
     duplex: Literal["auto", "full", "half"] | None = None
     poe: Literal["auto", "off"] | None = None
     storm: str | None = Field(None, max_length=5)
+    mtu: Annotated[int, Field(ge=64, le=65535)] | Literal["default"] | None = None
 
 
 class Read(BaseModel):
@@ -326,6 +328,8 @@ class Stored(BaseModel):
     duplex: Literal["auto", "full", "half"] | None
     poe: Literal["auto", "off", "custom"] | None
     storm: str | None = Field(max_length=8)
+    # Absent from a site connector older than this field.
+    mtu: Annotated[int, Field(ge=64, le=65535)] | Literal["default"] | None = None
     channel: (
         Annotated[int, Field(ge=0, le=65535)]
         | Annotated[str, Field(min_length=1, max_length=15)]
@@ -1006,7 +1010,7 @@ MESSAGES["old"] = OLD_CONNECTOR
 
 # ---------------------------------------------------------------- plan
 
-CRITICAL = ("enabled", "mode", "access_vlan", "native_vlan", "allowed_vlans")
+CRITICAL = ("enabled", "mode", "access_vlan", "native_vlan", "allowed_vlans", "mtu")
 
 
 def _show(field, value):
@@ -1045,6 +1049,8 @@ def _show(field, value):
         )
     if field == "storm" and value not in ("off", "custom"):
         return f"{value}% of the link"
+    if field == "mtu":
+        return "Switch default" if value == "default" else f"{value} bytes"
     return {
         "off": "Off",
         "auto": "Automatic",
@@ -1146,6 +1152,15 @@ def plan(
         and after.get("access_vlan") is None
     ):
         raise HTTPException(422, "Enter the VLAN.")
+    if after.get("mtu") != before.get("mtu"):
+        low, high = drivers.PORT_MTU
+        if after["mtu"] == "default":
+            if platform not in drivers.MTU_DEFAULT:
+                raise HTTPException(
+                    422, "This switch needs a number for the MTU, such as 1500."
+                )
+        elif not low <= after["mtu"] <= high:
+            raise HTTPException(422, f"The MTU is a number from {low} to {high}.")
     if isinstance(after.get("description"), str):
         after["description"] = after["description"].strip()
     if after.get("storm") != before.get("storm") and after["storm"] != "off":
@@ -1241,6 +1256,11 @@ def plan(
         warnings.append("Shutting the port down disconnects whatever is plugged in.")
     if "mode" in fields or "access_vlan" in fields or "native_vlan" in fields:
         warnings.append("Connected devices lose the network for a few seconds.")
+    if "mtu" in fields:
+        warnings.append(
+            "Set the same MTU on the other end of this link, or large packets are "
+            "dropped. The link can restart when the MTU changes."
+        )
     known = {int(v) for v in vlans or [] if str(v).isdecimal()}
     if known:
         used = set()

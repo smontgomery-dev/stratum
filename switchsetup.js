@@ -201,6 +201,7 @@ const switchSetup = (() => {
     const mine = ++run, dev = device(), all = portList(), at = all.findIndex(p => p.port === name), p = all[at];
     if (!p) return ports();
     const s = portState(p), a = attached(p), can = portConfig.capable(dev);
+    const secured = (platformRegistry[dev.platform]?.capabilities || []).includes('port_security') && !/^(po|port-channel|ae|lag|trk)/i.test(p.port);
     // Shut and turned on again, which also lifts a block the switch put on the port.
     const again = !can || s.group === 'admin' || /^(po|port-channel)/i.test(p.port) ? '' : s.group === 'blocked' ? 'Turn the port back on' : 'Restart port';
     const facts = [s.group === 'up' && p.speed, s.why, p.description].filter(Boolean);
@@ -212,7 +213,14 @@ const switchSetup = (() => {
         +(a.list.length > 6 || a.more ? `<p class="pc-hint">${a.more || a.list.length} devices were seen on this port. All of them are under Clients.</p>` : '')
         : `<p class="ss-none">${s.group !== 'up' ? 'Nothing: the port has no link.' : a.known ? 'The port is up, but no device has been seen on it yet.' : 'This switch did not report what is on its ports.'}</p>`}</section>
       <h4 class="ss-sub">Settings</h4>
-      ${can ? '<div class="pc-host" id="ss-host"></div>' : `<p class="ss-none">Stratum does not change port settings on ${esc(platforms[dev.platform] || dev.platform)} yet. Use the command line for this port.</p>`}`;
+      ${can ? '<div class="pc-host" id="ss-host"></div>' : `<p class="ss-none">Stratum does not change port settings on ${esc(platforms[dev.platform] || dev.platform)} yet. Use the command line for this port.</p>`}
+      ${secured ? '<h4 class="ss-sub">Port security</h4><div id="ss-secure">'+portSecurity(p, wired, dev).replace('id="secure-add"', 'data-secure-add')+'</div>' : ''}`;
+    // The same panel and steps as on the switch page (workflow "port_security").
+    const lockStep = (extra) => startWorkflow('port_security', {device:dev, port:p, site:dev.site, ...extra});
+    for (const b of pane().querySelectorAll('#ss-secure [data-secure-add]')) b.onclick = () => lockStep({fields:{action:'add'}});
+    for (const b of pane().querySelectorAll('#ss-secure [data-secure-lock]')) b.onclick = () => lockStep({fields:{action:b.dataset.secureLock}});
+    for (const b of pane().querySelectorAll('#ss-secure [data-secure-remove]'))
+      b.onclick = () => lockStep({entry:(wired.secure.get(p.port) || []).find(e => e.mac === b.dataset.secureRemove)});
     const leavePort = to => () => { portConfig.release(); to() };
     $('ss-back').onclick = leavePort(() => ports());
     $('ss-prev').onclick = leavePort(() => port(all[at-1].port));

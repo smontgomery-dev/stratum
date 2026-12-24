@@ -6,12 +6,12 @@ const portConfig = (() => {
   const FIELDS = {
     description:'Description', enabled:'Port', mode:'Type', access_vlan:'VLAN', voice_vlan:'Voice VLAN',
     native_vlan:'Native VLAN', allowed_vlans:'Allowed VLANs', edge:'Edge port (PortFast)', bpdu_guard:'BPDU guard',
-    speed:'Speed', duplex:'Duplex', poe:'PoE', storm:'Broadcast storm control',
+    speed:'Speed', duplex:'Duplex', poe:'PoE', storm:'Broadcast storm control', mtu:'MTU',
   };
   const DEMO_FEATURES = {
-    iosxe:Object.keys(FIELDS), ios:Object.keys(FIELDS),
+    iosxe:Object.keys(FIELDS), ios:Object.keys(FIELDS).filter(f=>f!=='mtu'),
     nxos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe'].includes(f)),
-    eos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe','speed','duplex'].includes(f)),
+    eos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe','speed','duplex','mtu'].includes(f)),
     aoscx:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans'],
     cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','poe','storm'],
   };
@@ -121,7 +121,7 @@ const portConfig = (() => {
   const show = (f, x) => x == null ? (['access_vlan','native_vlan'].includes(f) ? 'None' : 'Not managed') : f === 'enabled' ? (x ? 'On' : 'Off') : f === 'edge' ? (x ? 'On' : 'Off')
     : f === 'description' ? (x || 'None') : f === 'mode' ? ({access:'Access', trunk:'Trunk', routed:'Routed', dynamic:'Automatic'}[x] || x)
     : ['access_vlan','native_vlan'].includes(f) || (f === 'voice_vlan' && x !== 'off') ? 'VLAN '+x
-    : f === 'allowed_vlans' ? ({all:'All', none:'None'}[x] || x) : f === 'speed' ? speedName(x) : f === 'storm' && x !== 'off' ? x+'%'
+    : f === 'allowed_vlans' ? ({all:'All', none:'None'}[x] || x) : f === 'speed' ? speedName(x) : f === 'storm' && x !== 'off' ? x+'%' : f === 'mtu' && x !== 'default' ? x+' bytes'
     : ({off:'Off', auto:'Automatic', default:'Switch default', on:'On', full:'Full', half:'Half'}[x] || String(x));
 
   // The whole workflow: edit, see what will change, Apply. The result shows in place.
@@ -136,6 +136,7 @@ const portConfig = (() => {
     const fixed = ['routed','other'].includes(config.mode);
     // Junos, OS10, SONiC and ArubaOS-Switch keep a port's tagged VLANs as a list (drivers.PORT_OTHERS).
     const listed = ['junos','os10','sonic','aoss'].includes(ctx.d.platform);
+    const mtuDefault = ['iosxe','junos'].includes(ctx.d.platform); // drivers.MTU_DEFAULT
     const member = config.channel != null;
     const modes = [['access','Access'],['trunk','Trunk']];
     if (config.mode === 'dynamic') modes.unshift(['dynamic','Automatic']);
@@ -143,7 +144,7 @@ const portConfig = (() => {
     if (member) hints.push(`Part of port-channel ${escapeText(config.channel)}: VLANs are set on the port-channel.`);
     if (config.mode === 'routed') hints.push('Routed port: VLANs do not apply.');
     if (config.mode === 'other') hints.push('This port uses a special mode set on the switch, so its VLANs are not changed here.');
-    const more = ['voice_vlan','edge','bpdu_guard','speed','duplex','poe','storm'].filter(f => has(f) && !member && !(fixed && ['voice_vlan','edge','bpdu_guard'].includes(f)));
+    const more = ['voice_vlan','edge','bpdu_guard','speed','duplex','poe','storm','mtu'].filter(f => has(f) && !member && !(fixed && ['voice_vlan','edge','bpdu_guard'].includes(f)));
     const speeds = [['auto','Automatic'], ...view.speeds.map(s => [s, speedName(s)])];
     if (config.speed === 'custom') speeds.unshift(['custom','Custom (set on the switch)']);
     const poe = [['auto','On'],['off','Off']];
@@ -169,6 +170,7 @@ const portConfig = (() => {
         ${more.includes('duplex') ? `<label>Duplex<select name="duplex">${options([['auto','Automatic'],['full','Full'],['half','Half']], v.duplex)}</select></label>` : ''}
         ${more.includes('bpdu_guard') ? `<label>BPDU guard<select name="bpdu_guard"${can('bpdu_guard')?'':' disabled'}>${options([...(ctx.d.platform === 'fortiswitch' ? [] : [['default','Switch default']]),['on','On'],['off','Off']], v.bpdu_guard)}</select></label>` : ''}
         ${more.includes('storm') ? `<label>Storm control %<input name="storm" inputmode="decimal" autocomplete="off" value="${escapeText(['off','custom'].includes(v.storm) ? '' : v.storm)}" placeholder="${v.storm==='custom' ? 'Custom (set on the switch)' : 'Off'}"></label>` : ''}
+        ${more.includes('mtu') ? `<label>MTU (bytes)<input name="mtu" inputmode="numeric" autocomplete="off" value="${escapeText(v.mtu === 'default' ? '' : v.mtu ?? '')}" placeholder="${mtuDefault ? 'Switch default' : '1280 to 9216'}"></label>` : ''}
         ${more.includes('edge') ? `<label class="pc-check"><input type="checkbox" name="edge"${v.edge?' checked':''}${can('edge')?'':' disabled'}><span>Edge port (PortFast): for end devices only</span></label>` : ''}
         ${view.can_save ? `<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so the change survives a restart</span></label>` : ''}
       </div>${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}</details>` : ''}
@@ -218,6 +220,13 @@ const portConfig = (() => {
         if (text && !(+text > 0 && +text < 100)) throw Error('Storm control is a percentage between 0.01 and 99.99. Leave it empty for off.');
         if (text) s.storm = String(+text);
         else if (config.storm !== 'custom') s.storm = 'off';
+      }
+      if (f.mtu && can('mtu')) {
+        const text = f.mtu.value.trim();
+        if (text && !(/^\d{4}$/.test(text) && +text >= 1280 && +text <= 9216)) throw Error('The MTU is a number from 1280 to 9216.'+(mtuDefault ? ' Leave it empty for the switch default.' : ''));
+        // An empty box is the switch default where the switch can go back to it, and no change elsewhere.
+        if (text) s.mtu = +text;
+        else if (mtuDefault) s.mtu = 'default';
       }
       return s;
     }
@@ -480,7 +489,7 @@ const portConfig = (() => {
     const native = +(p.native_vlan ?? p.native) || 1;
     const base = {description:p.description || '', enabled:p.state !== 'disabled', mode, access_vlan:+p.vlan || 1, voice_vlan:'off',
       native_vlan:native, allowed_vlans:p.tagged?.length ? [...new Set([native, ...p.tagged.map(Number)])].sort((a,b)=>a-b).join(',') : 'all',
-      edge:false, bpdu_guard:'default', speed:'auto', duplex:'auto', poe:'auto', storm:'off'};
+      edge:false, bpdu_guard:'default', speed:'auto', duplex:'auto', poe:'auto', storm:'off', mtu:d.platform === 'nxos' ? 1500 : 'default'};
     const config = Object.fromEntries(Object.keys(FIELDS).map(f => [f, features.includes(f) ? base[f] : null]));
     const vlans = [...new Set(d.latest.ports.flatMap(x => [x.vlan, x.native_vlan, ...(x.tagged || [])]).map(Number).filter(n => n > 0 && n < 4095))].sort((a,b)=>a-b);
     const editable = mode === 'routed' ? features.filter(f => !['mode','access_vlan','voice_vlan','native_vlan','allowed_vlans','edge','bpdu_guard'].includes(f)) : features;
@@ -503,11 +512,12 @@ const portConfig = (() => {
       edge:() => after.edge ? (nx ? 'spanning-tree port type edge' : 'spanning-tree portfast')+(trunk && !cbs && d.platform !== 'eos' ? ' trunk' : '') : nx ? 'no spanning-tree port type' : 'no spanning-tree portfast',
       bpdu_guard:() => after.bpdu_guard === 'default' ? 'no spanning-tree bpduguard' : 'spanning-tree bpduguard '+(after.bpdu_guard === 'on' ? 'enable' : 'disable'),
       speed:() => 'speed '+after.speed, duplex:() => 'duplex '+after.duplex,
+      mtu:() => after.mtu === 'default' ? 'no mtu' : 'mtu '+after.mtu,
       poe:() => 'power inline '+(after.poe === 'off' ? 'never' : 'auto'),
       storm:() => after.storm === 'off' ? 'no storm-control broadcast'+(cbs ? '' : ' level') : 'storm-control broadcast level '+(cbs ? after.storm : (+after.storm).toFixed(2)),
       enabled:() => after.enabled ? 'no shutdown' : 'shutdown',
     };
-    const order = ['description','access_vlan','voice_vlan','native_vlan','allowed_vlans','mode','edge','bpdu_guard','speed','duplex','poe','storm','enabled'];
+    const order = ['description','access_vlan','voice_vlan','native_vlan','allowed_vlans','mode','edge','bpdu_guard','speed','duplex','poe','storm','mtu','enabled'];
     const risky = fields.some(f => ['mode','access_vlan','native_vlan','allowed_vlans'].includes(f)) || (fields.includes('enabled') && !after.enabled);
     const uplink = before.mode === 'trunk' && risky;
     const warnings = [];
