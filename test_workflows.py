@@ -57,7 +57,8 @@ def test_guard(client):
     assert send("firmware", {"version": "17.13", "batch": "1"}, {a: []}).is_success
     assert len(client.get("/change-plans").json()) == 1
     with db.engine.begin() as c:
-        assert "Gi2" not in db.run(c, "SELECT plan FROM change_plans").scalar()
+        # With the quotes: the stored text is encrypted, and random letters can spell Gi2.
+        assert '"Gi2"' not in db.run(c, "SELECT plan FROM change_plans").scalar()
     login(client, "viewer")
     assert send("vlan", fields, {}, approve=plan["digest"]).status_code == 403
 
