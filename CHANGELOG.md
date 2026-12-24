@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.6 · 2026-12-24 · `2f5d4c8a553c`
+
+### Bug fixes
+
+- `sudo stratum-site update` and running the installer again work for a site that reaches Stratum through Cloudflare. Before, Cloudflare refused the download and the update stopped with "Could not download install.sh (HTTPError)". A refused download now says whether Cloudflare or Stratum refused it.
+
 ## 2026.12.24.5 · 2026-12-24 · `b6c63472df01`
 
 ### Bug fixes

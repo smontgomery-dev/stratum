@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.6",
+    "date": "2026-12-24",
+    "id": "2f5d4c8a553c",
+    "features": [],
+    "fixes": [
+      "`sudo stratum-site update` and running the installer again work for a site that reaches Stratum through Cloudflare. Before, Cloudflare refused the download and the update stopped with \"Could not download install.sh (HTTPError)\". A refused download now says whether Cloudflare or Stratum refused it."
+    ]
+  },
+  {
     "version": "2026.12.24.5",
     "date": "2026-12-24",
     "id": "b6c63472df01",
