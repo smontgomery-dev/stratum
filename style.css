@@ -3877,12 +3877,12 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #guide .rotation-how,#guide .rotation-left {margin:4px 0 0;padding-left:20px;color:var(--secondary);font-size:13px;line-height:1.6}
 @media(max-width:700px) {.rotation-items li {grid-template-columns:minmax(0,1fr) auto}.rotation-items span:not(.badge) {grid-column:1/-1;grid-row:2}.rotation-past summary small {margin-left:0;flex-basis:100%}.rotation table :is(th,td):nth-child(3) {display:none}.rotation-why {max-width:200px}}
 
-/* What a change would disconnect (impact.js) */
+/* What a change would disconnect and affect (impact.js) */
 .impact {border:1px solid var(--border);border-radius:9px;background:var(--base);padding:11px 13px;margin:12px 0;font-size:13px;line-height:1.5}
 .impact.some {border-color:var(--yellow)}
 .impact.high {border-color:var(--red)}
 .impact h4 {margin:0 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
-.impact p {margin:0}
+.impact p {margin:0!important}
 .impact .impact-head {display:flex;gap:10px;align-items:flex-start}
 .impact-head svg {width:17px;height:17px;flex:none;margin-top:2px;color:var(--muted)}
 .impact.none .impact-head svg,.impact-kept svg {color:var(--green)}
@@ -3892,16 +3892,51 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .impact-head p {color:var(--text);overflow-wrap:anywhere}
 .impact ul {margin:0;padding:0;list-style:none}
 .impact .impact-alerts {margin:8px 0 0 27px;font-weight:600;color:var(--red)}
-.impact details {margin:7px 0 0 27px;border-top:1px solid var(--line);padding-top:7px}
-.impact summary {cursor:pointer;color:var(--text)}
-.impact summary span {margin-left:8px;color:var(--muted);font-variant-numeric:tabular-nums}
-.impact details ul {max-height:210px;overflow:auto;margin-top:6px}
-.impact details li {display:flex;flex-wrap:wrap;gap:2px 10px;padding:3px 0;overflow-wrap:anywhere}
+.impact .impact-counts {display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:12px 0}
+.impact-counts li {border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--muted);font-size:12px}
+.impact-counts b {display:block;color:var(--text);font-size:18px;font-weight:600;line-height:1.3;font-variant-numeric:tabular-nums}
+.impact-counts .zero b {color:var(--muted);font-weight:500}
+.impact details {margin:0;border-top:1px solid var(--line);padding:8px 0}
+.impact summary {cursor:pointer;color:var(--text);font-weight:600}
+.impact summary span {margin-left:8px;color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums}
+.impact details ul {max-height:260px;overflow:auto;margin-top:4px}
+.impact details li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:5px 0;overflow-wrap:anywhere}
 .impact details li b {font-weight:500}
+.impact details li small {grid-column:1;grid-row:2;margin:0}
+.impact details li em {grid-column:2;grid-row:1/3;align-self:center;font-style:normal;font-size:12px;color:var(--secondary);white-space:nowrap}
+.impact details li em.lost {color:var(--red);font-weight:500}
 .impact small,.impact details p {color:var(--muted);font-size:12px}
-.impact .impact-kept {display:flex;gap:7px;margin:8px 0 0 27px;color:var(--secondary)}
+.impact .impact-kept {display:flex;gap:7px;margin:0;border-top:1px solid var(--line);padding:9px 0;color:var(--secondary)}
 .impact-kept svg {width:15px;height:15px;flex:none;margin-top:2px}
-.impact .impact-notes {margin:8px 0 0 27px;color:var(--muted);font-size:12px;display:grid;gap:4px}
+.impact-notes {border-top:1px solid var(--line);padding-top:9px;color:var(--muted);font-size:12px}
+.impact-notes b {display:block;color:var(--secondary);font-weight:600}
+.impact-notes ul {display:grid;gap:4px;margin-top:4px}
+
+/* Its tabs, on the form or review of a change. The buttons stay in both. */
+.ci[data-ci]:not(form,[id]) {display:contents}
+.ci-tabs {display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 12px}
+.ci .ci-tabs button {display:inline-flex;align-items:center;gap:7px;min-height:36px;margin:0 0 -1px;padding:0 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font-size:13px;font-weight:500}
+.ci .ci-tabs button:hover {color:var(--text)}
+.ci .ci-tabs button[aria-selected=true] {border-bottom-color:var(--accent);color:var(--text)}
+.ci-dot {width:8px;height:8px;border-radius:50%;background:var(--border)}
+.ci-dot.none {background:var(--green)}
+.ci-dot.some {background:var(--yellow)}
+.ci-dot.high {background:var(--red)}
+.ci .ci-line {display:flex;align-items:flex-start;gap:10px;width:100%;height:auto;min-height:0;margin:0 0 12px;padding:9px 12px;border:1px solid var(--border);border-radius:9px;background:var(--base);color:var(--text);font-size:13px;font-weight:400;line-height:1.45;text-align:left;white-space:normal}
+.ci .ci-line.some {border-color:var(--yellow)}
+.ci .ci-line.high {border-color:var(--red)}
+.ci-line svg {width:16px;height:16px;flex:none;margin-top:2px;color:var(--muted)}
+.ci-line.none svg {color:var(--green)}
+.ci-line.some svg {color:var(--yellow)}
+.ci-line.high svg {color:var(--red)}
+.ci-line span {flex:1;min-width:0;overflow-wrap:anywhere}
+.ci-line span b {display:block;color:var(--red);font-weight:600}
+.ci-line u {flex:none;color:var(--accent);text-decoration:none;white-space:nowrap}
+.ci-panel {display:none}
+.ci-open>.ci-panel {display:block}
+.ci-panel .impact {margin:0 0 12px}
+.ci-open>:not(.ci-tabs,.ci-panel,.ci-keep,.actions,.alert,.pc-confirm,.inline,.guard-peer,footer) {display:none!important}
+@media(max-width:700px) {.ci .ci-line {flex-wrap:wrap}.ci-line u {margin-left:26px}.impact details li {grid-template-columns:minmax(0,1fr)}.impact details li em {grid-column:1;grid-row:auto}}
 
 /* Firewall logs by type (firewall.js) */
 .fwlog {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}

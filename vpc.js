@@ -155,11 +155,11 @@
     diagram(plan.peers,plan.setup);
     $('vpc-check').checked=false;
     $('vpc-check').required=true;
-    $('vpc-changes').innerHTML=`<div class="vpc-risk"><b>High impact</b> · New peer link and trunk on four interfaces.
+    $('vpc-changes').innerHTML=impact.tabs(`<div class="vpc-risk"><b>High impact</b> · New peer link and trunk on four interfaces.
       ${plan.warnings.map(w=>'<div>'+value(w)+'</div>').join('')}</div>
       <div class="vpc-grid">${plan.peers.map(d=>`<div><strong>${value(d.name)}</strong>
         <pre>− No configured peer link\n+ ${value(d.lines.join('\n+ '))}</pre><small>Rollback · restore the approved baseline on both peers.</small></div>`).join('')}</div>
-      ${plan.digest?`<details><summary>Review fingerprint</summary><code>${value(plan.digest)}</code></details>`:''}`;
+      ${plan.digest?`<details><summary>Review fingerprint</summary><code>${value(plan.digest)}</code></details>`:''}`,plan.peers.flatMap(p=>p.interfaces.map(port=>({device:p.id,port}))),'change');
     $('vpc-consent').textContent=plan.lab?'I verified both full candidates, backups, recovery access and the lab maintenance window.':
       'I reviewed both peers and the proposed changes.';
     next.textContent=plan.lab?'Apply to lab pair':'Start rehearsal';

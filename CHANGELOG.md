@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.1 · 2026-12-24 · `c8d85d52090b`
+
+### Features and improvements
+
+- Every dialog that changes a switch has a Change impact tab. It lists the services, networks, ports, downstream devices, access points, phones and clients the change can affect, before you send it.
+- Configure warns when a change takes a gateway, a VLAN or the way out from a network, or when an access list blocks a service in use.
+- Approvals show the impact of firmware rollouts, wizards and Configure changes too.
+
 ## 2026.12.23.50 · 2026-12-23 · `0fe1b4cc850c`
 
 ### Features and improvements

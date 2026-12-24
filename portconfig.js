@@ -98,13 +98,14 @@ const portConfig = (() => {
     };
   }
 
-  // What loses its connection (impact.js), for the settings that can cut something off.
-  function showImpact(list, changed, collect, on = true) {
-    let s = {}, html = '';
+  // The Change impact tab (impact.js), for the settings that can cut something off. With
+  // the settings of one port as they are now, only what really changes counts.
+  function showImpact(list, changed, collect, now = null) {
+    let s = {};
     try { s = changed(collect()) } catch { /* said on Apply */ }
-    const effect = s.enabled === false ? 'shut' : on && s.enabled !== true && ['mode','access_vlan','native_vlan','allowed_vlans','poe'].some(k => k in s && s[k] !== 'auto') ? 'change' : '';
-    if (effect) html = impact.slot(list.map(t => ({device:t.d.id, port:t.port})), effect);
-    if ($('pc-impact').shown !== html) { $('pc-impact').shown = html; $('pc-impact').innerHTML = html }
+    const cuts = now?.enabled !== false && s.enabled !== true && (['mode','access_vlan','native_vlan','allowed_vlans','speed','duplex'].some(k => k in s) || s.poe === 'off');
+    const effect = s.enabled === false ? 'shut' : cuts ? 'change' : '';
+    impact.live($('pc-form'), list.map(t => ({device:t.d.id, port:t.port})), effect, effect && now ? {topic:'port', before:now, after:{...now, ...s}} : null);
   }
 
   // ---------------------------------------------------------------- one screen
@@ -162,10 +163,9 @@ const portConfig = (() => {
       </div>${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}</details>` : ''}
       <datalist id="pc-vlans">${view.vlans.map(id => `<option value="${id}">`).join('')}</datalist>
       <div id="pc-summary" class="pc-summary" aria-live="polite"></div>
-      <div id="pc-impact"></div>
       ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       ${ctx.noUndo ? '<label class="pc-check"><input type="checkbox" name="without_undo"><span>Apply without automatic undo. This switch could not hold one for the last change.</span></label>' : ''}
-      <div id="pc-warning" class="pc-note warn" role="alert" hidden></div>
+      <div id="pc-warning" class="pc-note ci-keep warn" role="alert" hidden></div>
       <div id="pc-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>${view.approval ? 'Send for approval' : 'Apply'}</button></div>
     </form>`);
@@ -223,7 +223,7 @@ const portConfig = (() => {
       $('pc-vlan-hint').hidden = !unknown.length;
       $('pc-vlan-hint').textContent = unknown.length ? `VLAN ${unknown.join(', ')} is not in use on this switch yet. Make sure it exists.` : '';
       $('pc-summary').innerHTML = changes?.length ? `<ul>${changes.join('')}</ul>` : '';
-      showImpact([ctx], settings => Object.fromEntries(Object.entries(settings).filter(([k, x]) => x !== config[k])), collect, config.enabled !== false);
+      showImpact([ctx], settings => Object.fromEntries(Object.entries(settings).filter(([k, x]) => x !== config[k])), collect, config);
       $('pc-apply').disabled = busy || (changes !== null && !changes.length);
     }
     for (const group of f.querySelectorAll('.pc-seg')) group.onclick = e => {
@@ -436,6 +436,7 @@ const portConfig = (() => {
     </form>`);
     const f = $('pc-form');
     $('pc-back').onclick = () => { run++; vrfForm(d, base, view, null, wanted) };
+    impact.live(f, [{device:d.id}], 'change', {topic:'vrfs', after:{name:wanted.name}}, 'Review');
     if ($('pc-copy')) $('pc-copy').onclick = async () => {
       try { await navigator.clipboard.writeText(plan.lines.join('\n')); $('pc-copy').textContent = 'Copied' }
       catch { $('pc-copy').textContent = 'Select the text to copy it' }
@@ -663,7 +664,6 @@ const portConfig = (() => {
         <label>Duplex${select('duplex', [['auto','Automatic'], ['full','Full'], ['half','Half']])}</label>
         <label>Storm control %<input name="storm" autocomplete="off" placeholder="Leave as is, or 5 or off"></label>
       </div></details>
-      <div id="pc-impact"></div>
       ${approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       <div id="pc-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>${approval ? 'Send '+list.length+' ports for approval' : 'Apply to '+list.length+' ports'}</button></div>
@@ -737,7 +737,7 @@ const portConfig = (() => {
     const live = () => mine === run && $('port-config').open;
     const several = new Set(list.map(t => t.d.id)).size > 1;
     draw(`<ul class="pc-progress">${list.map((t, i) => `<li data-row="${i}"><span>${escapeText((several ? t.d.name+' · ' : '')+t.port)}</span><em>Waiting</em></li>`).join('')}</ul>
-      <div id="pc-warning" class="pc-note warn" role="alert" hidden></div>
+      <div id="pc-warning" class="pc-note ci-keep warn" role="alert" hidden></div>
       <p class="pc-hint" id="pc-many-note">Checking each port on the switch…</p>
       <div class="actions"><button type="button" data-pc-close>Close</button><button type="button" class="primary" id="pc-apply" hidden></button></div>`);
     const say = (i, text, tone='') => {

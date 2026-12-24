@@ -260,10 +260,11 @@ const rollouts = (() => {
     const ready = r.enabled && r.timezone && image && total && !large && d.date && d.time && !d.busy;
     const summary = large ? `A wave holds up to ${r.wave_max} switches. Move some to another wave.` : !image ? 'Choose a release.' : !total ? 'No switch is ready. Check the notes above.'
       : `${plural(total,'switch goes','switches go')} to ${image.version} in ${plural(waves.length,'wave')}. The images are copied now, and nothing reloads before the start. The first wave is ${waves[0].map(x => x.name).slice(0,3).join(', ')}${waves[0].length > 3 ? ' and '+(waves[0].length-3)+' more' : ''}.`;
-    return `${off}${zone}<div class="task-form"><div class="task-row">${choice}${release}</div>${about}
+    const affects = image ? waves.map((w,i) => ({targets:w.map(x => ({device:x.id})), effect:'restart',
+      title:waves.length > 1 ? (i ? 'Wave '+(i+1) : 'Pilot')+' · '+w.map(x => x.name).slice(0,3).join(', ')+(w.length > 3 ? ` and ${w.length-3} more` : '') : ''})) : [];
+    return impact.tabs(`${off}${zone}<div class="task-form"><div class="task-row">${choice}${release}</div>${about}
       <h3>Switches</h3><div class="rollout-pick">${table(['Switch','Wave','Checks'], rows)}</div>
       <p class="report-note-muted">Switches at the edge go first and the ones that carry others last. Each switch is checked again right before its wave.</p>
-      ${image && waves.length ? `<h3>What each wave disconnects</h3>${waves.map((w,i) => impact.slot(w.map(x => ({device:x.id})), 'restart', waves.length > 1 ? (i ? 'Wave '+(i+1) : 'Pilot')+' · '+w.map(x => x.name).slice(0,3).join(', ')+(w.length > 3 ? ` and ${w.length-3} more` : '') : '')).join('')}` : ''}
       <h3>Maintenance window</h3>
       <div class="task-row"><label>Date<input type="date" id="rollout-date" value="${esc(d.date)}"></label>
         <label>Start (${esc(r.now?.abbr || 'site time')})<input type="time" id="rollout-time" value="${esc(d.time)}"></label>
@@ -271,7 +272,7 @@ const rollouts = (() => {
       <div class="task-row">${pick('rollout-soak','Watch each wave for',d.soak,[0,5,15,30,60,120])}${pick('rollout-abort','Switch rolls back by itself after',d.abort,[60,90,120,180,240])}</div>
       <label class="check"><input type="checkbox" id="rollout-backup" ${d.backup ? 'checked' : ''}><span>Back up each configuration first<small>Kept in Config backups. Your backup schedule does not change.</small></span></label>
       <p class="task-preview ${large ? 'bad' : ''}" aria-live="polite">${esc(summary)}</p>${error}
-      <div class="actions"><button data-draft="close">Close</button><button class="primary" data-draft="create" ${ready ? '' : 'disabled'}>${icon('chip')}Schedule rollout</button></div></div>`;
+      <div class="actions"><button data-draft="close">Close</button><button class="primary" data-draft="create" ${ready ? '' : 'disabled'}>${icon('chip')}Schedule rollout</button></div></div>`, affects, '', null, 'Rollout');
   }
   function uploadBlock(d, open) {
     const u = scheduled.uploading();

@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.1",
+    "date": "2026-12-24",
+    "id": "c8d85d52090b",
+    "features": [
+      "Every dialog that changes a switch has a Change impact tab. It lists the services, networks, ports, downstream devices, access points, phones and clients the change can affect, before you send it.",
+      "Configure warns when a change takes a gateway, a VLAN or the way out from a network, or when an access list blocks a service in use.",
+      "Approvals show the impact of firmware rollouts, wizards and Configure changes too."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.50",
     "date": "2026-12-23",
     "id": "0fe1b4cc850c",
