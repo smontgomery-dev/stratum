@@ -100,6 +100,11 @@ def cx_fixtures():
                 }
             }
         },
+        "/system/subsystems": {
+            "chassis,1": {"poe_power": {"drawn_power": 412, "available_power": 740}},
+            "chassis,2": {"poe_power": {}},
+            "line_card,1/1": {"poe_power": {"drawn_power": 9, "available_power": 9}},
+        },
         "/configs/running-config": "Current configuration:\n!\nhostname campus-cx-01\n"
         "user admin group administrators password ciphertext AQBapZ\n"
         "ntp server 192.0.2.123 iburst\nlogging 192.0.2.124\nssh server vrf mgmt\n"
@@ -189,6 +194,7 @@ def test_aoscx_poll(client, monkeypatch):
         }
     ]
     assert latest["learned_count"] == 1
+    assert latest["poe"] == [{"unit": "1", "used": 412.0, "budget": 740.0}]
     assert next(p for p in latest["ports"] if p["port"] == "1/1/1")["mac_count"] == 1
     entries = client.get("/wired?device=" + uid).json()[uid]["entries"]
     assert entries == [

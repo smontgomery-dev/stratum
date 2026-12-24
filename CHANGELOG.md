@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.1 · 2026-12-24 · `fdeea8532a77`
+
+### Features and improvements
+
+- New Overview › Capacity: when uplinks, power over Ethernet budgets and DHCP ranges run out, such as "in about 6 weeks", with the days behind it and the likely range.
+- New alert rule and recommendation: something is full or will be within 30 days.
+- Overview › History shows how much PoE power a Catalyst, Aruba AOS-CX, FortiSwitch or SNMP switch delivers.
+
 ## 2026.12.23.22 · 2026-12-23 · `0155ae01bac6`
 
 ### Features and improvements

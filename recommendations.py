@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 import assets
 import backups
+import capacity
 import db
 import issues as issue_store
 import lifecycle
@@ -138,6 +139,11 @@ RULES = {
         "capacity",
         "Access ports nearly full",
         "90% or more of the access ports on a switch are connected.",
+    ),
+    "capacity_forecast": (
+        "capacity",
+        "Capacity runs out soon",
+        "An uplink, PoE budget or DHCP range that is full now (high), or will be within 30 days (medium) or 90 days (low) if it keeps growing as measured.",
     ),
     "slow_access_ports": (
         "capacity",
@@ -1137,6 +1143,43 @@ def fleet_rules(f):
         )
 
 
+GROW = {
+    "uplink": "Add capacity: another member in the bundle or a faster optic, or move heavy hosts closer to their servers.",
+    "poe": "Add a power supply or move powered devices to another switch before the next one is connected.",
+    "dhcp": "Widen the range, shorten the lease time, or split the subnet.",
+}
+
+
+def capacity_rules(c, f, by_id, user):
+    found = capacity.listing(
+        c,
+        user["tenant"],
+        user["scope"],
+        f["site"],
+        clients=not user.get("monitor_only"),
+    )
+    for x in found:
+        days = capacity.left(x, f["now"])
+        if days is None or days > 90:
+            continue
+        evidence = [
+            ("In use on a busy day", f"{x['used'] / x['size']:.0%}"),
+            ("Counts as full at", f"{x['full_level'] / x['size']:.0%}"),
+        ]
+        if days:
+            evidence.append(("Full in about", capacity.about(days)))
+        yield finding(
+            "capacity_forecast",
+            "high" if not days else "medium" if days <= capacity.SOON else "low",
+            site=x["site"],
+            device=by_id.get(x["source"]),
+            subject=f"{capacity.TITLES[x['kind']]} {x['subject'] if x['kind'] != 'dhcp' else x['label']}",
+            evidence=evidence,
+            action=GROW[x["kind"]],
+            page="capacity",
+        )
+
+
 def compliance_rules(user, by_id):
     if user["role"] != "admin":
         return
@@ -1196,6 +1239,7 @@ def evaluate(user, site=""):
         found.extend(syslog_rules(f, by_id))
         found.extend(site_rules(f, by_id, user))
         found.extend(fleet_rules(f))
+        found.extend(capacity_rules(c, dict(f, site=site), by_id, user))
     found.extend(compliance_rules(user, by_id))
     if site:
         found = [x for x in found if x["site"] in (site, "")]

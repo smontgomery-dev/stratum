@@ -85,6 +85,8 @@ def switch_sample(member, previous, stamp):
         result.update(status="partial", reason="Unavailable: port details")
     else:
         result["ports"] = rates(member["ports"], previous, stamp)
+        if member.get("poe"):
+            result["poe"] = member["poe"]
     if member["learned"] is not None:
         result["_learned"] = member["learned"]
     return result

@@ -3787,3 +3787,22 @@ button.danger.primary {background:var(--red);color:var(--text)}
  .vpnc .auth-seek input[type=search] {flex-basis:100%}
  .vpnc .auth-seek select {flex:1}
 }
+
+/* Overview › Capacity (capacity.js). */
+.cap-head {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:0;padding:18px 20px 0;color:var(--muted);font-size:13px}
+.cap-head b {font-size:18px;font-weight:620;letter-spacing:-.2px;color:var(--text)}
+.cap-table .vm-rate {max-width:180px}
+.cap-when {display:inline-flex;align-items:center;gap:8px;font-weight:550}
+.cap-when::before {content:"";width:8px;height:8px;border-radius:50%;flex:none;background:var(--tone,var(--muted))}
+.cap-when.red {--tone:var(--red)}.cap-when.yellow {--tone:var(--yellow)}.cap-when.blue {--tone:var(--blue)}
+.cap-when.gray {font-weight:450;color:var(--secondary)}.cap-when.gray::before {display:none}
+.cap .net-facts .cap-range {font-size:15px;letter-spacing:0}
+.cap-chart {padding:6px 20px 0}
+.cap-limit {stroke:var(--red);fill:none;stroke-width:1.5}
+.cap-now {stroke:var(--line);fill:none;stroke-width:1}
+.cap-ahead {stroke-dasharray:5 5}
+.cap-label {position:absolute;left:0;transform:translateY(4px);font-size:11.5px;color:var(--secondary);background:color-mix(in srgb,var(--panel) 80%,transparent);padding:1px 6px 1px 0;pointer-events:none}
+.cap-legend {flex-wrap:wrap;padding:10px 20px 0}
+.cap-legend i.ahead {background:repeating-linear-gradient(90deg,var(--blue) 0 4px,transparent 4px 7px)}
+.cap-legend i.range {height:10px;vertical-align:-1px;background:color-mix(in srgb,var(--blue) 20%,transparent)}
+@media (max-width:640px) {.cap-table th:nth-child(2),.cap-table td:nth-child(2),.cap-table th:nth-child(4),.cap-table td:nth-child(4) {display:none}}

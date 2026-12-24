@@ -43,6 +43,7 @@ import audit_log
 import automation_catalog
 import automations
 import backups
+import capacity
 import cf_access
 import changeguard
 import client_identity
@@ -579,6 +580,11 @@ def site_clients_script():
 @app.get("/netsearch.js", include_in_schema=False)
 def netsearch_script():
     return FileResponse(ASSETS / "netsearch.js", media_type="application/javascript")
+
+
+@app.get("/capacity.js", include_in_schema=False)
+def capacity_script():
+    return FileResponse(ASSETS / "capacity.js", media_type="application/javascript")
 
 
 @app.get("/ipam.js", include_in_schema=False)
@@ -5186,6 +5192,17 @@ def note_change(uid: str, data: notes.Change, user: ScopedUser):
 @app.post("/notes/{uid}/remove")
 def note_remove(uid: str, user: ScopedUser):
     return notes.remove(user, uid)
+
+
+# ------------------------------------- Overview › Capacity (capacity.py)
+@app.get("/capacity")
+def capacity_overview(user: ScopedUser, site: str = ""):
+    return capacity.overview(user, site)
+
+
+@app.get("/capacity/days")
+def capacity_days(user: ScopedUser, source: str, kind: str, subject: str):
+    return capacity.series(user, source, kind, subject)
 
 
 # ------------------------------------- Network › IP addresses (ipam.py)

@@ -160,6 +160,17 @@ def test_switch_over_snmp(monkeypatch):
     ]
 
 
+def test_switch_power_budget(monkeypatch):
+    # POWER-ETHERNET-MIB: one row per stack member, a member without PoE has no budget.
+    data = switch_tree()
+    for unit, budget, used in ((1, 740, 412), (2, 0, 0)):
+        data[f"{drivers.SnmpSwitch.POE_BUDGET}.{unit}"] = lab.number(budget, 0x42)
+        data[f"{drivers.SnmpSwitch.POE_USED}.{unit}"] = lab.number(used, 0x42)
+    sample, _ = poll(monkeypatch, data)
+    clean = remote_results.normalize(sample, "snmp")
+    assert clean["poe"] == [{"unit": "1", "used": 412.0, "budget": 740.0}]
+
+
 def test_switch_without_optional_mibs(monkeypatch):
     # Only system and IF-MIB: ports without VLANs, neighbors and MACs unavailable.
     data = {k: v for k, v in switch_tree().items() if k.startswith((SYS, IF, IFX))}

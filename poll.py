@@ -13,6 +13,7 @@ import ai_review
 import alerts
 import automations
 import backups
+import capacity as capacity_forecast
 import config_reader
 import config_save
 import connection_checks
@@ -866,6 +867,7 @@ async def main():
         outages.worker(),
         wan_quality.worker(),
         ipam.worker(),
+        capacity_forecast.worker(),
         lan_threats.worker(),
         quarantine.worker(),
         netsearch.worker(),
