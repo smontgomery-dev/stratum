@@ -3805,4 +3805,4 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .cap-legend {flex-wrap:wrap;padding:10px 20px 0}
 .cap-legend i.ahead {background:repeating-linear-gradient(90deg,var(--blue) 0 4px,transparent 4px 7px)}
 .cap-legend i.range {height:10px;vertical-align:-1px;background:color-mix(in srgb,var(--blue) 20%,transparent)}
-@media (max-width:640px) {.cap-table th:nth-child(2),.cap-table td:nth-child(2),.cap-table th:nth-child(4),.cap-table td:nth-child(4) {display:none}}
+@media (max-width:640px) {.table-scroll .cap-table {min-width:0;width:100%;table-layout:fixed}.cap-table .hist-open {white-space:normal;text-align:left;min-width:0;max-width:100%}.cap-table th:nth-child(n+2):nth-child(-n+4),.cap-table td:nth-child(n+2):nth-child(-n+4) {display:none}.cap-table td {white-space:normal;overflow-wrap:anywhere}.cap-table th:last-child {width:42%}}

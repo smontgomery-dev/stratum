@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.2",
+    "date": "2026-12-24",
+    "id": "1b23750eb764",
+    "features": [
+      "New Overview › Capacity: when uplinks, power over Ethernet budgets and DHCP ranges run out, such as \"in about 6 weeks\", with the days behind it and the likely range.",
+      "New alert rule and recommendation: something is full or will be within 30 days.",
+      "Overview › History shows how much PoE power a Catalyst, Aruba AOS-CX, FortiSwitch or SNMP switch delivers."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.24.1",
     "date": "2026-12-24",
     "id": "fdeea8532a77",
