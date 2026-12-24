@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.5",
+    "date": "2026-12-24",
+    "id": "c9f5276e3855",
+    "features": [
+      "An administrator can add, change, move and remove rules, addresses and services of a FortiGate in Stratum, with a review first and the old settings back when it goes wrong. It is off until it is allowed for that firewall.",
+      "The web page of a firewall opens through Stratum and the site connector, for the administrators you choose. It is off until it is allowed for that firewall."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.24.4",
     "date": "2026-12-24",
     "id": "9e0314cf099c",
