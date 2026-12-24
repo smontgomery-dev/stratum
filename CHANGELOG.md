@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.20 · 2026-12-24 · `d1a958cf3643`
+
+### Features and improvements
+
+- Security › Intrusion detection compares the decrypted traffic of a FortiGate or Palo Alto with the free Emerging Threats Open rules and with your own rules. It names the client, the site and the rule, can alert on serious matches, and recommends those clients for quarantine. It detects and does not block, needs a site connector in Docker with 1 GB of free memory, and is off until an administrator turns it on.
+
 ## 2026.12.24.19 · 2026-12-24 · `15fe1feba1ce`
 
 ### Bug fixes

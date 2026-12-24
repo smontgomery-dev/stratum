@@ -394,7 +394,7 @@ def test_the_connector_applies_and_keeps_the_setting(monkeypatch, tmp_path):
     import connector
 
     seen = []
-    monkeypatch.setattr(connector.DECRYPTED, "configure", seen.append)
+    monkeypatch.setattr(connector.DECRYPTED, "configure", lambda name, rules=None: seen.append(name))  # fmt: skip
     monkeypatch.setitem(connector.STATE, "path", str(tmp_path))
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
     for name, value in connector.CONFIG.items():
