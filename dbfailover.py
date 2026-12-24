@@ -157,6 +157,20 @@ HISTORY: tuple[History, ...] = (
         ),
     ),
     History(
+        "decrypted_usage",
+        ("bucket", "tenant", "site", "client", "host", "port"),
+        column="bucket",
+        counters=("requests", "sent", "received", "errors"),
+        key=("tenant", "site", "bucket", "client", "host", "port", "kind"),
+    ),
+    History(
+        "decrypted_findings",
+        ("last_seen", "tenant", "site", "kind", "client", "host"),
+        column="last_seen",
+        counters=("last_seen", "hits"),
+        key=("tenant", "site", "kind", "client", "host", "detail"),
+    ),
+    History(
         "wan_history",
         ("bucket", "device", "name"),
         column="bucket",

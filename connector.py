@@ -874,6 +874,9 @@ CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None}
 PROBER = site_probe.Prober() if site_probe else None
 # NetFlow and sFlow from this site's devices, when the hub turned it on.
 FLOWS = flow_collector.Collector() if flow_collector else None
+# The decrypted copy of traffic a firewall sends to a network card of this computer,
+# read where the hub names the card (packet_probe.Observer). Older installs have none.
+DECRYPTED = getattr(packet_probe, "Mirror", lambda: None)()
 # What arrives on each listener of this connector.
 ACTIVITY = getattr(site_receiver, "ACTIVITY", None)
 # DNS, web, application and call quality checks the hub asks for.
@@ -945,6 +948,13 @@ def apply_config(data, intake=None, save=True):
         except (ValueError, TypeError):
             checks = None
             SYNTHETICS.configure(None)
+    copied = data.get("decrypted")
+    if DECRYPTED is not None:
+        try:
+            DECRYPTED.configure(DECRYPTED.settings(copied))
+        except ValueError:
+            copied = None
+            DECRYPTED.configure(None)
     # Syslog and trap ports set in the console. None: this computer's own setting.
     ports = data.get("ports")
     if not isinstance(ports, dict):
@@ -968,6 +978,7 @@ def apply_config(data, intake=None, save=True):
                         "ports": ports,
                         "flows": flows,
                         "synthetics": checks,
+                        "decrypted": copied,
                     }
                 ),
                 encoding="utf-8",
@@ -982,7 +993,7 @@ def load_config():
         return
     with suppress(OSError, ValueError):
         saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
-        kept = {"ports", "flows", "synthetics"} <= saved.keys()
+        kept = {"ports", "flows", "synthetics", "decrypted"} <= saved.keys()
         if apply_config(saved, save=False) and not kept:
             # Saved by a version that dropped one of these: ask the hub again.
             CONFIG["digest"] = None
@@ -1276,6 +1287,9 @@ async def _channel(
             checked = SYNTHETICS.message() if SYNTHETICS and not leaving else None
             if checked:
                 message["synthetics"] = checked
+            copied = DECRYPTED.message() if DECRYPTED and not leaving else None
+            if copied:
+                message["decrypted"] = copied
             accounted = RADIUS.message() if RADIUS and not leaving else None
             if accounted:
                 message["radius"] = accounted
@@ -1336,6 +1350,8 @@ async def _channel(
                 ACTIVITY.delivered()
             if checked:
                 SYNTHETICS.delivered(checked)
+            if copied:
+                DECRYPTED.delivered(copied)
             if accounted:
                 RADIUS.delivered(accounted)
             if RADIUS is not None and "radius" in jobs:
@@ -1743,6 +1759,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             PROBER.close()
         if FLOWS is not None:
             FLOWS.close()
+        if DECRYPTED is not None:
+            DECRYPTED.configure(None)
         if SYNTHETICS is not None:
             SYNTHETICS.close()
         if RADIUS is not None:

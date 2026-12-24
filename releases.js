@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.4",
+    "date": "2026-12-24",
+    "id": "62cce6798997",
+    "features": [
+      "Security › Decrypted traffic shows which sites each client uses inside HTTPS, how much they move, and what needs a look: threat-listed sites, passwords in web addresses, downloaded programs, large uploads. It reads the decrypted traffic mirror of a FortiGate or the decryption port mirror of a Palo Alto on a network card of a Linux site connector. It never keeps contents, and it is off until an administrator turns it on."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.24.3",
     "date": "2026-12-24",
     "id": "f38bf7b11b0e",
