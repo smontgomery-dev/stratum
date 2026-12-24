@@ -6,7 +6,7 @@
   "connector_runtime.py": "72ad20ee7af52800d82af4bc74a18cc42dcf12aa1b9403ccc041d3d0f6396cfc",
   "events.py": "9d6fb4fb93985969037a4d2a8e3c36e9a8423da694900a458d0af8c94d08dbee",
   "outer_update.py": "28ba8dc2db0e6dea4b9ebe2db2e5310c0729dec3ea521a5730349297cb624bd2",
-  "outer_version.py": "8743ae6bc555d8172cd2ec379d84ba72ec90cfbdafa2af1a4b3e04648f070546",
+  "outer_version.py": "1e13eb18d34d96538475d5ef2f7bea469aad0c094661f7fb266a3d14560b61e3",
   "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
   "site-firewall.sh": "c9940f8693da49fee030aac051f127c42c4d246ff58ca2e87b8732344f61f432",
   "site-update.ps1": "5f4360f5d3fefe0db574472762c8e512a46e6f1e58386ffb2bbbe05f25712fb3",
@@ -15,13 +15,13 @@
  "manifest": {
   "files": {
    "outer.tar.gz": {
-    "sha256": "10a3cc22b9483318b1a5a4cbe853b8302db4946a350db48ac1dffadd3cf3eaf0",
-    "size": 454935
+    "sha256": "c078ad4a3177d68b87f4ac2e112a350c970ebee5e369c597e116a8887ef05124",
+    "size": 455914
    }
   },
   "format": 1,
   "kind": "docker",
-  "version": "2026.12.24.20"
+  "version": "2026.12.24.25"
  },
  "signature": ""
 }
