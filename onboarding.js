@@ -11,25 +11,28 @@ async function onboardingDrafts() {
   if (!box) return;
   const list = await api('onboarding').catch(()=>[]);
   if (!list?.length || !$('onboarding-drafts')) return;
-  box.innerHTML = `<section class="panel onboarding-drafts"><div class="panel-title"><h2>Onboarding drafts</h2><small class="topology-meta">Not open to their people yet</small></div>
-    <ul>${list.map(d=>`<li><b>${escapeText(d.name)}</b><small>Step ${d.step} of 6 · ${escapeText(onboardSteps[d.step-1] || '')} · saved ${escapeText(date(d.updated))} by ${escapeText(d.actor)}</small>
-      <button type="button" class="primary" data-onboard="${escapeText(d.id)}">Continue</button><button type="button" class="danger" data-onboard-discard="${escapeText(d.id)}" data-name="${escapeText(d.name)}">Discard</button></li>`).join('')}</ul></section>`;
+  box.innerHTML = `<section class="panel onboarding-drafts"><div class="panel-title"><h2>Onboarding drafts</h2></div>
+    <p>These organizations exist, but their own people cannot sign in until you open them.</p><ul>${list.map(d=>`<li><b>${escapeText(d.name)}</b><small>Step ${d.step} of 6 · ${escapeText(onboardSteps[d.step-1] || '')} · saved ${escapeText(date(d.updated))} by ${escapeText(d.actor)}</small>
+      <button type="button" class="primary" data-onboard-open="${escapeText(d.id)}" data-name="${escapeText(d.name)}">Open now</button><button type="button" data-onboard="${escapeText(d.id)}">Continue setup</button><button type="button" class="danger" data-onboard-discard="${escapeText(d.id)}" data-name="${escapeText(d.name)}">Discard</button></li>`).join('')}</ul></section>`;
   box.onclick = async e => {
     e.stopPropagation();
     const go = e.target.closest('[data-onboard]');
     if (go) return onboardCustomer(go.dataset.onboard);
+    const ready = e.target.closest('[data-onboard-open]');
+    if (ready) return editor('Open '+ready.dataset.name,'Its people can sign in right away. Steps you have not done are skipped; you can do them later inside the organization.',
+      '',()=>api(`onboarding/${ready.dataset.onboardOpen}/finish?skip=true`,{}).then(()=>{ orgSummary = null }),'Open organization');
     const gone = e.target.closest('[data-onboard-discard]');
     if (gone) editor('Discard draft',`Delete ${gone.dataset.name} and everything the wizard created in it? Accounts that were created stay, without access.`,
       field('Type the organization name to confirm','confirm','','required autocomplete="off"'),
-      data=>api(`onboarding/${gone.dataset.onboard}/discard`,data).then(()=>{ orgSummary = null }),'Discard');
+      data=>api(`onboarding/${gone.dataset.onboardDiscard}/discard`,data).then(()=>{ orgSummary = null }),'Discard');
   };
 }
 
-async function onboardCustomer(id) {
-  onboard = id ? await api('onboarding/'+encodeURIComponent(id)).catch(err=>{ message('warning',err.message); return null }) : {step:1, data:{}, steps:onboardSteps};
+async function onboardCustomer(id,name='') {
+  onboard = id ? await api('onboarding/'+encodeURIComponent(id)).catch(err=>{ message('warning',err.message); return null }) : {name, step:1, data:{}, steps:onboardSteps};
   if (!onboard) return;
   onboard.view = Math.min(onboard.step, 6);
-  editor('New customer', id ? onboard.name+' · draft' : 'Six steps. Saved as a draft after each one.', '', async()=>{}, 'Next');
+  editor('Guided setup', id ? onboard.name+' · draft' : 'Six steps, saved after each one. The organization opens to its people at the last step.', '', async()=>{}, 'Next');
   onboardDraw();
   $('editor').onsubmit = async e => { e.preventDefault(); await onboardNext(e.submitter?.dataset.skip==='1') };
 }

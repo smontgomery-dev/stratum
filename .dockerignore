@@ -51,6 +51,7 @@
 !syslog.js
 !firewall.js
 !traffic.js
+!connectors.js
 !issues.js
 !recommendations.js
 !automations.js
