@@ -310,6 +310,47 @@ def site_privileges(c, username, tenant):
     return dict(sorted(best.items()))
 
 
+def closed_reason(c, account):
+    """Why an account that signed in has nothing to open, and who can fix it.
+
+    Only for a request that names no organization: it speaks about the account's
+    own memberships, so it never says whether another organization exists.
+    """
+    restricted = account.get("app_tenant")
+    rows = run(
+        c,
+        """SELECT o.name,o.display_name,o.status FROM organizations o
+        JOIN memberships m ON m.tenant=o.id WHERE m.username=:n"""
+        + (" AND o.id=:only" if restricted is not None else "")
+        + " ORDER BY o.name",
+        n=account["name"],
+        only=restricted,
+    ).all()
+    if not rows:
+        return (
+            "Your account has no access to an organization here. Ask your Stratum"
+            " administrator to give you access."
+        )
+    order = ("active", "draft", "suspended", "archived")
+    row = min(rows, key=lambda r: order.index(r.status))
+    name = row.display_name or row.name
+    if row.status == "active":
+        # Organization access is None, and no site matches the grants any more.
+        return (
+            f"Your account cannot open any site in {name} right now. Ask an"
+            f" administrator of {name} to change your access under"
+            " Administration › Administrators."
+        )
+    if row.status == "draft":
+        return (
+            f"{name} is still being set up and is not open yet. Ask a Global"
+            " administrator to finish it under Organizations › Onboarding drafts."
+        )
+    return (
+        f"{name} is {row.status} in Stratum. Ask a Global administrator to reopen it."
+    )
+
+
 def context(c, account, requested, site=None):
     # A session that came through a customer's Cloudflare Access address
     # (cf_access.py) opens that organization only and never platform rights,
@@ -359,7 +400,12 @@ def context(c, account, requested, site=None):
     )
     if active not in choices:
         denied(account, "organization")
-        raise HTTPException(403, "Organization access unavailable")
+        raise HTTPException(
+            403,
+            "Organization access unavailable"
+            if requested
+            else closed_reason(c, account),
+        )
     selected = choices[active]
     org_access = selected["access"]
     sites = None
