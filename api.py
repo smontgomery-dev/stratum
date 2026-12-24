@@ -3595,7 +3595,8 @@ def connector_setup(user):
         # Running with operator certificates: codes work, one-line installs do not.
         hub = "manual"
     return {
-        "server_networks": drivers.server_networks(),
+        # Other organizations' ranges are in the server's list.
+        "server_networks": drivers.server_networks() if user["platform_admin"] else "",
         "organization_networks": org or "",
         "hub": hub,
     }

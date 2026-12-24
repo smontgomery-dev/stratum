@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.14",
+    "date": "2026-12-24",
+    "id": "6f87d17479df",
+    "features": [
+      "Administrators with Full access to an organization can set up, update and remove the site connectors of their own organization.",
+      "Getting started shows the site connector step to organization administrators too."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.24.13",
     "date": "2026-12-24",
     "id": "50775c553a84",

@@ -59,6 +59,8 @@ Projected connector traffic — merged to main 2026-12-24 (migration **135**): A
 
 Decrypted traffic — merged to main 2026-12-24 (migration **136**): reads the decrypted traffic mirror of a FortiGate or Palo Alto, see [decrypted-traffic.md](../decrypted-traffic.md). Open: a real FortiGate, then a real Palo Alto; packet rate on a real site computer; whether findings should raise alerts or feed Suspicious clients.
 
+Organization administrators manage their own connectors — merged to main 2026-12-24 (no migration), see [connectors.md](../connectors.md#who-can-manage-connectors). Open: how device passwords are protected on a connector that an organization administrator runs.
+
 Agent installs that update themselves — merged to main 2026-12-24 (migration **124**), see [connector-security.md](../connector-security.md). Open: every site connector needs its installer run once; a real Docker Desktop, and a restart of the computer in the middle of an update.
 
 Automatic quarantine — `claude/auto-quarantine` (migration **131**): recommendations with their evidence, phone, and acting without a person (off by default), `auto_quarantine.py`, see [auto-quarantine.md](../auto-quarantine.md). Open: a real rogue DHCP server behind DHCP snooping on a spare switch, first with a person, then with acting turned on.
