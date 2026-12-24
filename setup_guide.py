@@ -124,8 +124,6 @@ def read(c, user):
         "account": bool(secured),
     }
     skipped, hidden = _saved(c, tenant)
-    # Pairing a connector takes a platform administrator.
-    shown = [s for s in STEPS if s != "connector" or user["platform_admin"]]
     return {
         "hidden": hidden,
         "networks": networks or "",
@@ -137,7 +135,7 @@ def read(c, user):
                 "optional": s in OPTIONAL,
                 "skipped": s in skipped and not done[s],
             }
-            for s in shown
+            for s in STEPS
         ],
     }
 

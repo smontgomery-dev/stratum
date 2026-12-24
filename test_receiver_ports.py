@@ -184,7 +184,7 @@ def test_ports_can_trade_places(client):
     assert answer.is_success
 
 
-def test_only_platform_administrators_change_it(client):
+def test_viewers_cannot_change_it(client):
     import db
 
     uid, identity = paired(client)
@@ -201,7 +201,7 @@ def test_only_platform_administrators_change_it(client):
     assert row.syslog_port is None
 
 
-def test_organization_administrator_reads_only_and_tenants_are_apart(client):
+def test_organization_administrator_changes_ports_and_tenants_are_apart(client):
     from fastapi import HTTPException
 
     import receiver_ports as rp
@@ -216,10 +216,14 @@ def test_organization_administrator_reads_only_and_tenants_are_apart(client):
         "platform_admin": False,
     }
     seen = rp.view(user, SITE)
-    assert seen["can_change"] is False and seen["connectors"][0]["id"] == uid
+    assert seen["can_change"] is True and seen["connectors"][0]["id"] == uid
     data = rp.Ports(syslog=5514)
+    assert rp.save(user, uid, data)
+    # A site administrator reads the ports of that site and changes nothing.
+    local = dict(user, scope=SITE)
+    assert rp.view(local)["can_change"] is False
     with pytest.raises(HTTPException) as refused:
-        rp.save(user, uid, data)
+        rp.save(local, uid, data)
     assert refused.value.status_code == 403
     # Another organization's platform session neither sees nor changes it.
     other = dict(user, tenant="other", platform_admin=True)

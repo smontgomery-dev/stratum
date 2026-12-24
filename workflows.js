@@ -469,7 +469,7 @@ const connectorWizard=(()=>{
         const row=locations.find(s=>s.name===x.site);
         const info=await status(x.site);
         if(!preview()&&!row?.networks)throw Error('This site has no management network yet. Open Sites, choose Connectors for this site and enter the network of its switches (for example 10.42.50.0/24). Then run this wizard again.');
-        if(info.setup&&hubProblem[info.setup.hub])throw Error(hubProblem[info.setup.hub]);
+        if(info.setup&&hubProblem[info.setup.hub])throw Error(platformAdmin||info.setup.hub==='starting'?hubProblem[info.setup.hub]:'The connector service on the server is not ready. Ask a platform administrator to set it up.');
         if((info.connectors||[]).some(c=>c.name===x.name))throw Error('This site already has a connector with that name. Choose another name, or remove the old one under Sites › Connectors.');
         x.remote=!!info.remote;x.manual=info.setup?.hub==='manual';x.existing=(info.connectors||[]).filter(c=>c.state==='connected').length;
         where();
@@ -555,7 +555,7 @@ const connectorWizard=(()=>{
   card.dataset.workflow='connector';
   card.onclick=()=>{x={os:/Windows/.test(navigator.userAgent)?'app':'linux'};choose()};
   $('wizard-grid').append(card);
-  return {visible:()=>{card.hidden=!preview()&&!(admin&&platformAdmin)}};
+  return {visible:()=>{card.hidden=!preview()&&!organizationAdmin}};
 })();
 
 // Security uses the same scoped devices, snapshots and backup permissions as Devices.

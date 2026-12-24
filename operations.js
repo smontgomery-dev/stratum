@@ -20,7 +20,7 @@ function ago(stamp) {
     age < 86400 ? Math.floor(age/3600)+' h' : Math.floor(age/86400)+' d';
 }
 // Connector sessions are an administrator view. The offline demo returns simulated sessions.
-const connectorAccess = () => platformAdmin || preview();
+const connectorAccess = () => organizationAdmin || preview();
 function readConnectors(sites) {
   if (!connectorAccess()) return;
   const due = sites.filter(s=>s.remote && !(Date.now() - (connectorDetail.get(s.name)?.at || 0) < refreshEvery - 1000));
@@ -228,7 +228,7 @@ function healthPage() {
   draw('health-view',html);
 }
 // Versions at a glance: what central offers and what every connector runs, with
-// patch actions for platform administrators. Data comes from the same per-site
+// patch actions for organization administrators. Data comes from the same per-site
 // connector status the dialog uses, so nothing extra is fetched.
 function versionPanel(remote) {
   const out = {html:'',paired:0,current:0};
@@ -245,9 +245,9 @@ function versionPanel(remote) {
       if (c.update==='current') out.current++;
       const [tone,label] = updateLabels[c.update] || ['unknown',c.update || 'Unknown'];
       const site = i ? '' : `<button data-diagram="${escapeText(s.name)}">${icon('pin')}<span>${escapeText(s.name)}</span></button>
-        ${platformAdmin && fixable > 1 ? `<button class="link" data-patch-site="${escapeText(s.name)}">Patch site</button>` : ''}
+        ${organizationAdmin && fixable > 1 ? `<button class="link" data-patch-site="${escapeText(s.name)}">Patch site</button>` : ''}
         <small>${d.updates==='manual' ? 'Manual updates' : 'Automatic updates'}</small>`;
-      const action = platformAdmin && patchable[c.update]
+      const action = organizationAdmin && patchable[c.update]
         ? `<button class="link" data-patch="${escapeText(c.id)}" data-site="${escapeText(s.name)}">${patchable[c.update]}</button>` : '';
       rows.push([site,
         `<span class="mono">${escapeText(c.name)}</span>`+(c.state!=='connected' ? ' <small>offline</small>' : ''),
@@ -280,7 +280,7 @@ async function patchConnectors(path,body,site,question) {
 }
 
 function manage(site) {
-  return platformAdmin ? `<button class="link" data-connectors="${escapeText(site.name)}">Manage</button>` : '';
+  return organizationAdmin ? `<button class="link" data-connectors="${escapeText(site.name)}">Manage</button>` : '';
 }
 
 // Replace a view only when it changed so refreshes keep focus.
