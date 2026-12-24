@@ -89,6 +89,8 @@ const refreshAccessPoint = (() => {
     if (!p) return panel.close();
     const request = ++generation;
     $('ap-title').textContent = p.name || p.address || 'Access point';
+    $('ap-actions').hidden = !admin || !wirelessSetup.capable(d);
+    $('ap-config').onclick = () => wirelessSetup.open(d,'aps',p.name || '');
     const context = [p.address,d.name,d.site,date(d.latest.stamp)].filter(Boolean).join(' · ');
     $('ap-meta').innerHTML = apBadge(p)+'<span>'+escapeText(context)+'</span>';
     if (status(d)==='stale') return unavailable('The controller report is stale. Waiting for a new poll.');

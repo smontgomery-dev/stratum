@@ -40,6 +40,7 @@ PORT_CONFIG = "port_config"  # Configure a port from the console (port_config.py
 VRFS = "vrfs"  # List and add VRFs from the console (vrfs.py).
 # VLANs, IP interfaces, routes and more from the console (switch_config.py).
 SWITCH_CONFIG = "switch_config"
+WIRELESS_CONFIG = "wireless_config"
 
 CAPABILITIES = {
     POLL: "Inventory and port polling",
@@ -61,6 +62,7 @@ CAPABILITIES = {
     PORT_CONFIG: "Port configuration from the console",
     VRFS: "VRFs: list and add",
     SWITCH_CONFIG: "VLANs, IP interfaces and routes from the console",
+    WIRELESS_CONFIG: "Wi-Fi networks, tags and access points from the console",
 }
 
 
@@ -305,7 +307,7 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             443,
-            _caps(POLL, BACKUP, WIRELESS, WIRELESS_PLAN, SAVE_CONFIG),
+            _caps(POLL, BACKUP, WIRELESS, WIRELESS_PLAN, SAVE_CONFIG, WIRELESS_CONFIG),
             label="Catalyst 9800",
             api="IOS XE RESTCONF",
         ),

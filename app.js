@@ -1642,6 +1642,8 @@ async function inspect(id,requested) {
   $('firewall-actions').hidden=!admin||!firewallSetup.capable(d);
   $('firewall-config').onclick=()=>firewallSetup.open(d);
   $('firewall-web').onclick=()=>firewallSetup.open(d,'web');
+  $('wireless-actions').hidden=!admin||!wirelessSetup.capable(d);
+  $('wireless-config').onclick=()=>wirelessSetup.open(d);
   $('switch-routes').hidden=fortiManaged;
   $('switch-vlans').hidden=!fortiManaged;
   $('switch-vlans').onclick=()=>portConfig.vlans(d);

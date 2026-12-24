@@ -143,6 +143,7 @@ import wan
 import wan_quality
 import wifi_health
 import wireless
+import wireless_config
 import workflows
 from db import digest, engine, failover_error, init, now, run, vault
 from tenancy import (
@@ -892,6 +893,13 @@ def switch_script():
 def firewallsetup_js():
     return FileResponse(
         ASSETS / "firewallsetup.js", media_type="application/javascript"
+    )
+
+
+@app.get("/wirelesssetup.js", include_in_schema=False)
+def wirelesssetup_js():
+    return FileResponse(
+        ASSETS / "wirelesssetup.js", media_type="application/javascript"
     )
 
 
@@ -3977,6 +3985,7 @@ def relocate(uid: str, data: Site, user: ScopedUser):
             run(c, "DELETE FROM console_access WHERE device=:id", id=uid)
             # The other site's administrators decide for themselves.
             run(c, "DELETE FROM firewall_access WHERE device=:id", id=uid)
+            wireless_config.forget(c, uid)
         # A new site must wait for its own observations before showing client addresses.
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
         run(c, "DELETE FROM wlan_reports WHERE device=:id", id=uid)
@@ -4633,6 +4642,26 @@ async def firewall_web_open(
     uid: str, data: firewall_web.Open, user: ScopedUser, request: Request
 ):
     return await firewall_web.open_page(user, uid, request.cookies["session"], data)
+
+
+@app.get("/devices/{uid}/wireless-config")
+def wireless_config_view(uid: str, user: ScopedUser):
+    return wireless_config.view(user, uid)
+
+
+@app.post("/devices/{uid}/wireless-config/read")
+def wireless_config_read(uid: str, user: ScopedUser):
+    return wireless_config.read(user, uid)
+
+
+@app.post("/devices/{uid}/wireless-config/access")
+def wireless_config_access(uid: str, data: wireless_config.Access, user: ScopedUser):
+    return wireless_config.allow(user, uid, data)
+
+
+@app.post("/devices/{uid}/wireless-config")
+def wireless_config_change(uid: str, data: wireless_config.Change, user: ScopedUser):
+    return wireless_config.change(user, uid, data)
 
 
 @app.get("/devices/{uid}/backups/{vid}/acls")

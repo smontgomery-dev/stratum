@@ -426,6 +426,7 @@ def purge(c, uid):
     for table in (
         "wlan_reports",
         "wireless_insights",
+        "wifi_access",
         "firewall_tunnels",
         "vpn_sessions",
         "vpn_reads",
@@ -661,6 +662,7 @@ def replace(user, uid, data: Replace):
             "routing_views",
             "wlan_reports",
             "wireless_insights",
+            "wifi_access",
             "firewall_tunnels",
             "vpn_reads",
             "firewall_rules",

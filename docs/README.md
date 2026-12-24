@@ -95,6 +95,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [replace-switch.md](replace-switch.md) — replace a failed switch: VLANs and ports back from the last backup, and a check of every link.
 - [approvals.md](approvals.md) — Configuration › Approvals: a second administrator signs off port and configuration changes.
 - [switch-config.md](switch-config.md) — configure one switch from the console: VLANs, IP interfaces, routes, port-channels, spanning tree and access lists.
+- [wireless-config.md](wireless-config.md) — configure the Wi-Fi of a Catalyst 9800: networks, tags, profiles, access points and radios.
 - [vrfs.md](vrfs.md) — see a switch's VRFs and add one, per platform.
 - [what-if.md](what-if.md) — the Change impact tab: services, networks, ports, downstream devices and clients a change can affect, shown before it is sent.
 - [safe-undo.md](safe-undo.md) — the switch puts a change back by itself when it cut Stratum off: which switches, what it needs, limits.

@@ -25,6 +25,7 @@
   <script defer src="./portconfig.js"></script>
   <script defer src="./switchsetup.js"></script>
   <script defer src="./firewallsetup.js"></script>
+  <script defer src="./wirelesssetup.js"></script>
   <script defer src="./operations.js"></script>
   <script defer src="./diagram.js"></script>
   <script defer src="./issues.js"></script>
@@ -783,6 +784,9 @@
         <button id="firewall-config" title="Rules, addresses, services and who may change them"><i data-icon="configure"></i>Configure</button>
         <button id="firewall-web" class="primary" title="Open the firewall's own web page through Stratum"><i data-icon="desktop"></i>Web page</button>
       </div>
+      <div id="wireless-actions" hidden>
+        <button id="wireless-config" class="primary" title="Wi-Fi networks, tags and access points, and who may change them"><i data-icon="configure"></i>Configure</button>
+      </div>
     </div>
     <div class="alert" id="detail-error" role="alert" hidden></div>
     <p id="save-state" role="status" hidden></p>
@@ -828,6 +832,7 @@
       <button class="icon" aria-label="Close access point" data-close><i data-icon="close"></i></button>
     </div>
     <div id="ap-meta"></div>
+    <div class="switch-bar" id="ap-actions" hidden><button type="button" id="ap-config"><i data-icon="configure"></i>Configure</button></div>
     <p id="ap-message" role="status"></p>
     <div id="ap-content" hidden>
       <h3>Channel utilization</h3>
