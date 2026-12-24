@@ -16,6 +16,46 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — A capture service from before this change answers "old": the page then shows the install command to run once. QUIC is not read. The destination MAC must stay broadcast, or a Docker host with IP forwarding could route the readable copy onward.
 - Next — A real FortiGate, then a real Palo Alto. Then decide whether findings raise alerts or feed Suspicious clients.
 
+## 2026-12-24 · Claude · A signed build with the fixes for sites behind Cloudflare
+
+- Branch `claude/cloudflare-update-build` · base `d041e20` (`claude/update-download-agent`, with `claude/docker-lan-address`) · tip is the commit adding this entry. All three outer installs are 2026.12.24.7. **Needs the Windows build and sam's signature** (`sign windows docker native`) before it goes to main; until then `test_the_shipped_install_is_signed_and_current` fails.
+- Fix — A connector installed as a Linux service opens its ports for DHCP/DNS agents (TCP 6516), syslog over TLS (TCP 6514) and SNMP traps in ufw or firewalld, for the site's own networks only. Before, only syslog and flow records were let through.
+- Fix — A connector that is already installed behind Cloudflare can be updated by hand: paste the install line from Sites > Connectors again. No new code is needed.
+- Fix — An update of a Docker connector waits for a sign of life from the new version itself. One from the old version in the same second could count for it.
+- How — `site-firewall.sh`: a port may be `6516/tcp`; TCP and trap rules only with `SITE_MODE=linux`, because Docker opens what it publishes past the firewall. Port 6516 follows the site's networks, never `SYSLOG_FROM`. `site-service.sh` applies the rules after a confirmed update, so connectors in the field get them. `site-update.sh` and `.ps1` stop the connector and remove `hub-contact` before they start a version. `install-site.sh` and `.ps1` run the installed `connector_enroll.py` with the client name `StratumConnector`. `stratum-site doctor` skips the DNS check when the hub is an IP address.
+- API and data — none. Migrations: none.
+- Checks — see the commit; `tests/site_service_lab.py` (real systemd), `tests/site_update_lab.py` with `sh` and PowerShell 7 (real Docker), `site-firewall.sh` with a real ufw on Ubuntu 24.04, and an install of 2026.12.24.3 updated by the new `docker.sh` against a test hub that refuses Python-urllib. Not run: a real Cloudflare Tunnel, real firewalld, Docker Desktop.
+- Watch — `SYSLOG_FROM=none` now means no rules for records; the port for agents stays open to the site's networks.
+
+## 2026-12-24 · Claude · Updating a connector by hand works through Cloudflare
+
+- Branch `claude/update-download-agent` · base `cd718ff` (`claude/docker-lan-address`) · tip is the commit adding this entry. **Needs a signature**: `connector_enroll.py` is in `outer_build.inputs()`, so `test_outer_build.py::test_the_shipped_install_is_signed_and_current` fails for windows, docker and native until a new version is built and signed. Not merged.
+- Fix — `sudo stratum-site update` and running the installer again work for a site that reaches Stratum through Cloudflare. Before, Cloudflare refused the download and the update stopped with "Could not download install.sh (HTTPError)". A refused download now says whether Cloudflare or Stratum refused it.
+- How — `connector_enroll.fetch` used urllib's default `User-Agent` (`Python-urllib/3.x`), which Cloudflare's browser check answers with 403. It now sends `StratumConnector`, the name the hub link uses. `connector_enroll.refused` words an `HTTPError` from the status and the `cf-ray`/`server` headers; nothing from the body is repeated.
+- API and data — none. Migrations: none.
+- Checks — `test_update_download.py`; `test_tunnel test_connector_keys test_connector_rotation test_site_install` pass. On sam's connector, `curl -A 'Python-urllib/3.12'` to `/stratum/site/install.sh` at connect.stratumnetops.com printed 403. Not run: the fixed download through a real Cloudflare Tunnel.
+- Watch — Automatic updates are not affected: connector code and installer packages travel inside the hub link (`outer_update.Courier`), not over this download. Affected was only the update by hand, for Linux service and Docker connectors behind a tunnel. A connector in the field gets the fix with the next signed installer package, by itself.
+- Next — Version in `outer_version.py`, build and sam's signature (the self-update thread).
+
+## 2026-12-24 · Claude · A connector behind the tunnel reports its LAN address
+
+- Branch `claude/docker-lan-address` · base `d5f64cf` (main) · tip is the commit adding this entry. `connector.py` only (connector code, which the server signs and sends by itself): nothing in `outer_build.inputs()`.
+- Fix — A site connector that reaches Stratum through Cloudflare Tunnel now reports its address on the site network. Before, Stratum had none for it, so adding a DHCP/DNS agent ended in "No site connector to pair through". Connectors get this with the server upgrade, by themselves.
+- How — `connector.lan_address(ws)`. The heartbeat read `ws.local_address`, but through a tunnel (or with a key in a TPM or Windows key storage) `ws` is `connector_link.SecureChannel`, which has no such attribute: the WebSocket is its `.link`. Also new: when the socket address is IPv6 (Cloudflare over IPv6) or outside `MANAGEMENT_CIDRS`, the source address this computer routes to the site's networks from (a UDP socket that is aimed and never used), looked up at most once a minute. `CONNECTOR_LAN_ADDRESS` still wins.
+- API and data — none. Migrations: none.
+- Checks — `test_connector_lan.py` (6), with `test_connectors test_connector_updates test_outer_build test_outer_update test_tunnel test_e2e_setup test_site_install test_agent_hardening` and the real Linux service install (124 pass). Not run: a real Cloudflare Tunnel; sam's connector showed the fault and took the `CONNECTOR_LAN_ADDRESS` workaround.
+- Watch — The hub still keeps an address only when it is inside the site's networks (`connector_address.record`).
+
+## 2026-12-24 · Claude · A Docker connector on Linux tells Stratum its address
+
+- Branch `claude/docker-lan-address` · base `d5f64cf` (main) · tip is the commit adding this entry. Only `install-site.sh`, its tests and docs: nothing in `outer_build.inputs()`, so no version, build or signature.
+- Fix — A site connector installed in Docker on Linux now reports its computer's address on the site network. Before, Stratum had no address for it, so adding a DHCP/DNS agent ended in "No site connector to pair through" and switch setup had nowhere to aim syslog. Run `sudo stratum-site update` once on such a connector.
+- How — The container's socket to the hub has Docker's bridge address, which `connector_address.record` drops because it is outside the site's networks. `install-site.sh` (Docker mode) now stores `CONNECTOR_LAN_ADDRESS` in `.env`: the source address of `ip -4 route get` towards the hub. `LAN_ADDRESS_FROM=route` marks it as found, so a later run follows a new address; `STRATUM_LAN_ADDRESS=...` sets one by hand (`LAN_ADDRESS_FROM=hand`), and an address already in `.env` without a mark stays.
+- API and data — none. Migrations: none.
+- Checks — `pytest test_site_install.py test_receiver_ports.py test_site_updater.py test_radius_auth.py test_outer_build.py` (132 pass), with a stand-in `ip`. `ip -4 route get` read on Ubuntu 24.04. Not run: a real Docker host.
+- Watch — The address is found when the installer runs, not while the connector runs: a computer whose address changes needs `sudo stratum-site update` (give site computers a fixed address). The hub still keeps the address only when it is inside the site's networks. `site-firewall.sh` opens UDP only: a Linux service behind an active ufw or firewalld does not get TCP 6516 (agents) or 6514 (syslog over TLS) opened. Docker publishes past ufw, so only the Linux service is affected. That file is signed, so the fix belongs to the self-update work.
+- Next — Open TCP 6516 and 6514 from the site's networks in `site-firewall.sh` (needs a signature).
+
 ## 2026-12-24 · Claude · The Linux service updates itself
 
 - Branch `claude/linux-service-updates` · base `2c37685` (`claude/linux-install-overhaul`) · tip is the commit adding this entry. sam signed the Linux package (2026.12.24.3) and approved the merge. The Windows and Docker installs are unchanged and stay signed.

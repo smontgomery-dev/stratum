@@ -59,7 +59,7 @@ Both lines install everything they need, show six numbered steps and end when th
 | Reaches out to | The hub, `github.com` (uv and Python) and `pypi.org` | The hub, Docker Hub and `pypi.org` |
 | Updates | Connector code, Python and packages by themselves ([automatic updates](#automatic-updates-of-the-install-itself)) | Connector code and the image by themselves ([automatic updates](#automatic-updates)) |
 
-Both also install `curl`, `tar` and `iproute2` when missing, with `apt`, `dnf`, `yum` or `zypper`, allow syslog through ufw or firewalld from the site's networks only, and leave a port another program holds alone, saying which program it is. A computer keeps the kind it was installed with: to change, run `sudo stratum-site uninstall` and paste the other line with a new setup code.
+Both also install `curl`, `tar` and `iproute2` when missing, with `apt`, `dnf`, `yum` or `zypper`, allow syslog through ufw or firewalld from the site's networks only, and leave a port another program holds alone, saying which program it is. The Docker install tells Stratum the computer's address on the site network (the one it reaches the hub from), which DHCP/DNS agents and switch setup aim at; `sudo STRATUM_LAN_ADDRESS=192.0.2.10 sh /opt/stratum-site/install.sh` chooses another. A computer keeps the kind it was installed with: to change, run `sudo stratum-site uninstall` and paste the other line with a new setup code.
 
 What you see:
 

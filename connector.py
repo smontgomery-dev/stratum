@@ -16,7 +16,7 @@ import ssl
 import time
 import weakref
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
-from ipaddress import IPv4Network
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 
 from websockets.asyncio.client import connect
@@ -707,6 +707,68 @@ def proxy_address():
     return value
 
 
+LAN = {"for": None, "at": 0.0, "address": None}
+
+
+def _routed(networks):
+    """The IPv4 address this computer would send from to each of the site's networks.
+    A UDP socket is only aimed, never used: nothing leaves this computer."""
+    found = []
+    for item in networks.split(","):
+        try:
+            network = IPv4Network(item.strip())
+        except ValueError:
+            continue
+        target = str(network.network_address + (1 if network.num_addresses > 2 else 0))
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect((target, 9))
+                found.append(probe.getsockname()[0])
+        except OSError:
+            continue
+    return found
+
+
+def lan_address(ws):
+    """This connector's IPv4 address on the site network, or None.
+
+    CONNECTOR_LAN_ADDRESS wins (a container on a bridge network sets its host's
+    address). Else the address of the socket to the hub, which sits under the signed
+    channel when there is one (tunnel, or a key in a TPM). That one is no use when
+    the hub is reached over IPv6: then, and whenever it is outside the site's
+    networks, the address this computer reaches those networks from."""
+    fixed = os.getenv("CONNECTOR_LAN_ADDRESS", "").strip()
+    if fixed:
+        return fixed if ":" not in fixed else None
+    local = getattr(ws, "local_address", None) or getattr(
+        getattr(ws, "link", None), "local_address", None
+    )
+    own = (
+        local[0]
+        if local and isinstance(local[0], str) and ":" not in local[0]
+        else None
+    )
+    networks = os.getenv("MANAGEMENT_CIDRS", "")
+
+    def inside(address):
+        for item in networks.split(","):
+            with suppress(ValueError):
+                if IPv4Address(address) in IPv4Network(item.strip()):
+                    return True
+        return False
+
+    if own and inside(own):
+        return own
+    key, t = (networks, own), time.monotonic()
+    if LAN["for"] != key or t - LAN["at"] > 60:
+        routed = _routed(networks)
+        best = next((a for a in routed if inside(a)), None)
+        LAN.update(
+            {"for": key, "at": t, "address": best or own or next(iter(routed), None)}
+        )
+    return LAN["address"]
+
+
 @asynccontextmanager
 async def outbound(host, port, context, folder=None):
     """Try the next routed proxy only before a direct session is established."""
@@ -1214,10 +1276,8 @@ async def _channel(
                     if work:
                         message["guard_ticket"] = guard.ticket
             # The LAN address lets Switch setup aim syslog and SNMP here, never at the hub.
-            # A container on a bridge network sets CONNECTOR_LAN_ADDRESS to its host's address.
-            local = getattr(ws, "local_address", None)
-            lan = os.getenv("CONNECTOR_LAN_ADDRESS") or (local[0] if local else None)
-            if isinstance(lan, str) and ":" not in lan:
+            lan = lan_address(ws)
+            if lan:
                 message["lan"] = lan
             if runtime is not None:
                 # Lets the hub keep every connector on the central version.
