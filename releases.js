@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.12",
+    "date": "2026-12-24",
+    "id": "1791d922a921",
+    "features": [
+      "A UniFi controller that is hosted elsewhere can be added without anything at the customer's site: **Add device → Ubiquiti → UniFi hosted or cloud controller** opens a guided setup that signs in, lists the controller's sites and lets you match each one to a site in Stratum, or create the sites in one click.",
+      "Three ways to sign in, each with instructions next to the fields: an API key from unifi.ui.com, a user name and password on the controller, or the controller's own API key. Paste the controller's address as it is in your browser; Stratum finds the port.",
+      "Each matched UniFi site brings in its switches, gateways, access points, wired and wireless clients, and its networks and VLANs. The first read runs at once and the setup shows the counts as they arrive.",
+      "**Update sign-in** on a hosted UniFi console changes the password or key for every site of that controller at once."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.24.11",
     "date": "2026-12-24",
     "id": "835f4c479e2f",

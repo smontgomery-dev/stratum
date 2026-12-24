@@ -131,6 +131,7 @@ import threat_intel
 import timeline
 import traffic_forecast
 import unifi_actions
+import unifi_hosted
 import updates
 import virtual
 import vpc
@@ -753,6 +754,11 @@ def packet_captures_js():
     return FileResponse(
         ASSETS / "packet_captures.js", media_type="application/javascript"
     )
+
+
+@app.get("/unifi_hosted.js", include_in_schema=False)
+def unifi_hosted_script():
+    return FileResponse(ASSETS / "unifi_hosted.js", media_type="application/javascript")
 
 
 @app.get("/pings.js", include_in_schema=False)
@@ -2402,6 +2408,135 @@ def meraki_check_allowed(user, data):
         audit(c, user, "test connection", data.address, data.site.strip())
 
 
+class HostedSignIn(BaseModel):
+    """How Stratum signs in to a hosted UniFi controller (unifi_hosted.py)."""
+
+    mode: Literal["cloud", "key", "login"]
+    # The controller's address. Left out for Ubiquiti's cloud.
+    address: str = Field(default="", max_length=300)
+    username: str = Field(default="", max_length=120)
+    password: SecretStr = Field(min_length=1, max_length=512)
+    # The certificate fingerprint the administrator confirmed, when it is not
+    # publicly trusted.
+    pin: str | None = Field(default=None, max_length=100)
+
+
+class HostedChoice(BaseModel):
+    address: str = Field(min_length=3, max_length=240)
+    site: str = Field(min_length=1, max_length=80)
+    label: str = Field(default="", max_length=80)
+    name: str | None = Field(default=None, pattern=r"^[\w.-]{1,64}$")
+
+
+class HostedSites(HostedSignIn):
+    sites: list[HostedChoice] = Field(min_length=1, max_length=50)
+
+
+def hosted_allowed(user, subject):
+    access.require_admin(user)
+    if user["scope"]:
+        raise HTTPException(403, "Hosted controllers are added by organization administrators")
+    with engine.begin() as c:
+        if (
+            run(
+                c,
+                """SELECT COUNT(*) FROM audit WHERE action='test connection'
+                AND actor=:actor AND stamp>:cut""",
+                actor=user["name"],
+                cut=now() - 60,
+            ).scalar_one()
+            >= 12
+        ):
+            raise HTTPException(
+                429, "Too many connection tests. Wait a minute before retrying."
+            )
+        audit(c, user, "test connection", subject[:120])
+        return unifi_hosted.mapped(c, user["tenant"])
+
+
+@app.post("/unifi/hosted/discover")
+async def hosted_discover(data: HostedSignIn, user: ScopedUser):
+    """Sign in to a hosted UniFi controller and list its sites. Nothing is saved."""
+    subject = "UniFi cloud" if data.mode == "cloud" else data.address.strip()
+    have = await asyncio.to_thread(hosted_allowed, user, subject or "UniFi controller")
+    found = await unifi_hosted.discover(
+        data.mode,
+        data.address,
+        data.username.strip(),
+        data.password.get_secret_value().strip()
+        if data.mode != "login"
+        else data.password.get_secret_value(),
+        data.pin,
+    )
+    for site in found.get("sites") or []:
+        owner = have.get(site["address"])
+        site["mapped"] = owner and {"name": owner["name"], "site": owner["site"]}
+    return found
+
+
+@app.post("/unifi/hosted/sites", status_code=201)
+def hosted_enroll(data: HostedSites, user: ScopedUser):
+    """Start reading the chosen UniFi sites, each at its Stratum site."""
+    access.require_admin(user)
+    if user["scope"]:
+        raise HTTPException(403, "Hosted controllers are added by organization administrators")
+    secret = data.password.get_secret_value()
+    try:
+        with engine.begin() as c:
+            added = unifi_hosted.enroll(
+                c,
+                user,
+                data.mode,
+                data.username,
+                secret if data.mode == "login" else secret.strip(),
+                data.pin,
+                [choice.model_dump() for choice in data.sites],
+                access.enrollment_target,
+                audit,
+            )
+    except IntegrityError as exc:
+        raise HTTPException(409, "A name or UniFi site is already in use") from exc
+    return {"added": added}
+
+
+@app.post("/unifi/hosted/{uid}/sign-in")
+async def hosted_resign(uid: str, data: HostedSignIn, user: ScopedUser):
+    """A new API key or password for a hosted controller, for all of its sites here."""
+    await asyncio.to_thread(hosted_allowed, user, "UniFi controller sign-in")
+    with engine.connect() as c:
+        address = run(
+            c,
+            """SELECT address FROM devices WHERE id=:i AND tenant=:t AND platform='unifi'
+            AND address LIKE '%/%'""",
+            i=uid,
+            t=user["tenant"],
+        ).scalar()
+    if address is None:
+        raise HTTPException(404, "Unknown hosted UniFi site")
+    secret = data.password.get_secret_value()
+    secret = secret if data.mode == "login" else secret.strip()
+    hosted = drivers.UniFiHosted(address)
+    checked = await unifi_hosted.discover(
+        data.mode,
+        "" if hosted.cloud else hosted.label,
+        data.username.strip(),
+        secret,
+        data.pin,
+    )
+    if checked.get("status") != "online":
+        return checked
+    if address not in {site["address"] for site in checked["sites"]}:
+        return {
+            "status": "error",
+            "reason": "That sign-in works, but it does not see this UniFi site.",
+        }
+    with engine.begin() as c:
+        count = unifi_hosted.resign(
+            c, user, uid, data.mode, data.username, secret, data.pin, audit
+        )
+    return {"status": "online", "updated": count}
+
+
 @app.post("/devices", status_code=201)
 def enroll(data: Device, user: ScopedUser):
     access.require_admin(user)
@@ -3678,7 +3813,12 @@ def relocate(uid: str, data: Site, user: ScopedUser):
             c, "SELECT site FROM devices WHERE id=:i", i=uid
         ).scalar_one()
         access.enrollment_target(
-            c, user, data.name, address, cloud=meraki.is_cloud_address(address)
+            c,
+            user,
+            data.name,
+            address,
+            cloud=meraki.is_cloud_address(address)
+            or drivers.UniFiHosted.applies(address),
         )
         if not run(
             c,

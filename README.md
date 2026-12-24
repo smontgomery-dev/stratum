@@ -256,6 +256,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check workflows.js
     node --check commands.js
     node --check enroll.js
+    node --check unifi_hosted.js
     node --check network.js
     node --check switch.js
     node --check vpc.js

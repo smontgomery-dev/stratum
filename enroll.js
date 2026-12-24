@@ -30,6 +30,9 @@ const enroll = (() => {
       requirement:'Use the UniFi OS console\'s management IP (UniFi Network 9.0 or later; 10.0 or later for SSIDs, WAN names and backups). '+
         'Create an API key in UniFi Network under Settings, Control Plane, Integrations. Enter the UniFi site name, default for a single-site console, or all. '+
         'Test connection shows the console certificate to confirm. Stratum reads, and only restarts or power-cycles PoE from approved plans when device writes are on.'},
+    // Opens its own walkthrough (unifi_hosted.js): sign in, then match UniFi sites to Stratum sites.
+    unifihosted:{vendor:'ubiquiti',kind:'both',guided:true,name:'UniFi hosted or cloud controller',os:'unifi.ui.com, a hosting provider or your own server',protocol:'Guided setup',example:'',
+      requirement:''},
     aos8:{vendor:'aruba',kind:'controller',name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
       requirement:'Allow read-only SSID profile access on the local controller node. AP and client telemetry are unavailable.'},
     fortigate:{vendor:'fortinet',kind:'firewall',name:'Fortinet FortiGate',os:'FortiOS',protocol:'SNMP',port:161,example:'edge-fw-01',
@@ -258,6 +261,7 @@ const enroll = (() => {
     }
     $('platform').value=key;
     const item=profile();
+    if (step===0) $('save').innerHTML=(item.guided?'Start guided setup':'Continue')+icon('right');
     if (!fits(item)) kind=item.kind||'switch';
     for (const b of $('enroll-kinds').querySelectorAll('button')) {
       b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
@@ -269,14 +273,14 @@ const enroll = (() => {
       b.hidden=!Object.values(profiles).some(p=>p.vendor===b.dataset.vendor && fits(p)) || (demo && b.dataset.vendor==='meraki');
     }
     decorate();
-    const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p));
+    const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p) && !(p.guided && (demo || currentUser.scope)));
     // Under Firewall, a UniFi console and a Meraki organization bring their gateways.
     const shown=(id,p)=>kind!=='firewall'?p:id==='unifi'?{...p,name:'UniFi gateway',os:'Cloud Gateway, Dream Machine or UXG, through its UniFi console'}:
       id==='meraki'?{...p,name:'Cisco Meraki MX',os:'Through the Meraki dashboard'}:p;
     $('enroll-profiles').innerHTML=options.map(([id,raw])=>[id,shown(id,raw)]).map(([id,p])=>
       `<button type="button" aria-pressed="${id===key}" data-profile="${id}">
         <span class="enroll-radio"></span><span>${e(p.name)} <b>${e(p.os)}</b></span>
-        <small>${e(p.protocol)} · ${portOf(id,p)}</small>
+        <small>${p.guided?'Sign in, then match sites':e(p.protocol)+' · '+portOf(id,p)}</small>
       </button>`).join('');
     fields.name.placeholder=item.example;
     snmpFields();
@@ -354,7 +358,7 @@ const enroll = (() => {
       li.firstElementChild.innerHTML=i<step?icon('check'):String(i+1);
     });
     $('save').innerHTML=step===2?(demo?'Add simulated '+noun():'Add '+noun()+' and poll'):
-      (step===0?'Continue':'Review')+icon('right');
+      (step===0?(profile().guided?'Start guided setup':'Continue'):'Review')+icon('right');
     if (step===1) updateSite();
     if (step!==2) $('enroll-summary').replaceChildren();
     $('connection-test').hidden=untested()||step===0||(step===2&&!tested);
@@ -456,6 +460,11 @@ const enroll = (() => {
   wizard.onsubmit=async event=>{
     event.preventDefault();
     if (busy || testing) return;
+    if (step===0 && profile().guided) {
+      const site=currentSite();
+      dialog.close();
+      return unifiHosted.open(site);
+    }
     if (step===0) return show(1);
     if (step===1) {
       if (!validate()) return;

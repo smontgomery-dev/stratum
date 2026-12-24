@@ -13,6 +13,7 @@
 !vpc.js
 !network.js
 !enroll.js
+!unifi_hosted.js
 !switch.js
 !portconfig.js
 !switchsetup.js
