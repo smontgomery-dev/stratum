@@ -40,11 +40,13 @@ Sites are matched by the latitude and longitude of their pin. A site that is not
 | Section | Source | Covers |
 |---|---|---|
 | Seen by Stratum | This site's own outages, a UPS on battery, and outages of your sites within 80 km or on the same provider | Every site |
-| Power | [ODIN](https://odin.ornl.gov/), Oak Ridge National Laboratory: customers without power by county, here and within 40 km | United States, utilities that take part |
+| Power | [ODIN](https://odin.ornl.gov/), Oak Ridge National Laboratory: customers without power by county, here and within 40 km. Below it, the utilities that serve the county, with a link to their outage map where Stratum knows it | United States, utilities that take part |
 | Internet | [IODA](https://ioda.inetintel.cc.gatech.edu/), Georgia Tech: outages of the provider's network and of the state or region | Worldwide, large outages only |
 | Severe weather | [National Weather Service](https://www.weather.gov/) alerts that can affect power or lines. Alerts without a drawn area are given for a county and are marked "Parts of" it | United States |
 
-Each section says when its source was last read. ODIN sometimes stops publishing for days or weeks: Stratum checks how old its data is and shows no power figures once they are more than 6 hours old. **No report does not prove there is no outage**: many utilities do not publish to ODIN, and IODA does not see a fault on one street.
+Each section says when its source was last read. Stratum reads ODIN itself first and, when that does not answer, the copy on Oak Ridge's open data portal. Both can stop for days or weeks: Stratum checks how old the data is, shows no power figures once they are more than 6 hours old, and fills them in again when the source is back. **No report does not prove there is no outage**: many utilities do not publish to ODIN (each utility of the site's county says whether its reports arrive while ODIN answers), and IODA does not see a fault on one street.
+
+**Why not the utility's own website?** Utilities publish outage maps for people, and many forbid programs to read them. The terms of Consumers Energy (Michigan) do, and its site tells robots to stay out of the map. Stratum therefore links to the map, which opens in your browser, and reads only sources meant for it.
 
 ## What leaves the server
 
@@ -55,7 +57,7 @@ Site names, positions and public addresses are never sent. Outage reports and th
 | The ping addresses, ICMP or TCP 443; UDP 53 to 1.1.1.1 or 8.8.8.8 | Site connector, or the server | Measurement and the public address |
 | `iptoasn.com`, `www.peeringdb.com` | Server | Provider |
 | `peeringdb-media-prod.s3.amazonaws.com` and the provider's own website | Server | The provider's logo. Only https to public addresses, pictures up to 256 KB |
-| `ornl.opendatasoft.com`, `api.weather.gov`, `api.ioda.inetintel.cc.gatech.edu` | Server | Outages |
+| `odin.ornl.gov`, `ornl.opendatasoft.com`, `api.weather.gov`, `api.ioda.inetintel.cc.gatech.edu` | Server | Outages |
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -69,7 +71,7 @@ PeeringDB allows operational use only, and IODA's data is copyright Georgia Tech
 
 `GET /internet?site=&minutes=` (5 to 129600), `POST /sites/{site}/internet` (organization administrators), `GET /outages?site=`. All are limited to the caller's organization and sites; monitor-only accounts see figures without addresses.
 
-`site_probe.py` (the pings, in the connector and the worker), `wan_quality.py` (storing and reporting), `isp.py`, `provider_logo.py`, `outages.py`, `internet.js`, `outages.js`. County borders are in `counties.json.gz` (US Census Bureau through us-atlas); `county_data.py` rebuilds it.
+`site_probe.py` (the pings, in the connector and the worker), `wan_quality.py` (storing and reporting), `isp.py`, `provider_logo.py`, `outages.py`, `internet.js`, `outages.js`. County borders are in `counties.json.gz` (US Census Bureau through us-atlas); `county_data.py` rebuilds it. The utilities of each county are in `utilities.json.gz` (US Energy Information Administration, form 861 for 2025, through [PUDL](https://catalyst.coop/pudl/) by Catalyst Cooperative, CC BY 4.0); `utility_data.py` rebuilds it and holds the outage map links.
 
 ## Limits
 

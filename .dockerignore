@@ -70,6 +70,7 @@
 !places.tsv.gz
 !mac_vendors.tsv.gz
 !counties.json.gz
+!utilities.json.gz
 !internet.js
 !outages.js
 !cves.png

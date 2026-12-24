@@ -4,7 +4,8 @@ Reports from public sources, all fetched whole and compared with the sites here,
 no site name or position leaves the server:
 
 - Power: ODIN, the outage reports US utilities share with Oak Ridge National
-  Laboratory, by county. Not every utility takes part.
+  Laboratory, by county. Not every utility takes part, so the page also names the
+  utilities that serve the site's county (utilities.json.gz) and whether each reports.
 - Weather: active alerts of the US National Weather Service that can take out power
   or lines, by area or county.
 - Internet: IODA (Georgia Tech) watches networks and states for loss of
@@ -40,6 +41,9 @@ from db import now, run
 
 LOG = logging.getLogger(__name__)
 FILE = Path(__file__).with_name("counties.json.gz")
+UTILITIES = Path(__file__).with_name("utilities.json.gz")
+ODIN_API = "https://odin.ornl.gov/odi"
+# A copy of the same reports, for when ODIN itself does not answer.
 ODIN_URL = "https://ornl.opendatasoft.com/api/explore/v2.1/catalog/datasets/odin-real-time-outages-county/exports/json"
 NWS_URL = "https://api.weather.gov/alerts/active"
 IODA_URL = "https://api.ioda.inetintel.cc.gatech.edu/v2"
@@ -251,17 +255,98 @@ SUFFIX = (
 )
 
 
+@lru_cache(maxsize=1)
+def _utilities():
+    return json.loads(gzip.decompress(UTILITIES.read_bytes()))
+
+
 def power(client):
-    """{fips: customers without power, incidents, the oldest start, utilities}."""
+    """Customers without power by county, from ODIN or from the copy of its reports."""
+    try:
+        found = power_direct(client)
+        if now() - found["asof"] <= POWER_OLD:
+            return found
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        LOG.info("ODIN itself is unavailable: %s", type(exc).__name__)
+        found = None
+    try:
+        copy = power_copy(client)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        if found:
+            return found
+        raise
+    return max((r for r in (found, copy) if r), key=lambda r: r["asof"])
+
+
+def power_direct(client):
+    """{counties: {fips: customers, utilities}, utilities: {id: last report, outages}}."""
+    base = os.getenv("STRATUM_ODIN_API_URL", ODIN_API).rstrip("/")
+    utilities = {}
+    for row in _read(client, f"{base}/status"):
+        received = _stamp(row.get("receivedDate"))
+        if received and row.get("eiaId"):
+            utilities[str(row["eiaId"])] = {
+                "received": received,
+                "outages": int(row.get("totalOutages") or 0),
+                "placed": False,
+            }
+    if not utilities:
+        raise ValueError("ODIN lists no utilities")
+    asof = max(u["received"] for u in utilities.values())
+    rows = _read(client, base, params={"view": "county"})["outage"]
+    known = {c[0] for c in _map()[1]}
+    counties: dict = {}
+    placed = 0
+    for row in rows:
+        fips = str(row.get("communityDescriptor") or "")
+        if fips not in known:
+            continue
+        placed += 1
+        pairs = [n for n in row.get("names") or [] if isinstance(n, dict)]
+        ids = [str(n.get("name")) for n in pairs if n.get("nameType") == "UtilityId"]
+        for i in ids:
+            if i in utilities:
+                utilities[i]["placed"] = True
+        # The last figures of a utility that fell silent say nothing about today.
+        if ids and all(
+            i in utilities and asof - utilities[i]["received"] > POWER_OLD for i in ids
+        ):
+            continue
+        customers = int(float(row.get("metersAffected") or 0))
+        if customers <= 0:
+            continue
+        entry = counties.setdefault(
+            fips, {"customers": 0, "incidents": None, "since": None, "utilities": []}
+        )
+        entry["customers"] += customers
+        # ODIN writes "CONSUMERS ENERGY CO": use the name shown for the county.
+        book = _utilities()["utilities"]
+        called = [
+            str(n.get("name")) for n in pairs if n.get("nameType") == "UtilityName"
+        ]
+        names = [
+            book[i][0] if i in book else name[:120]
+            for name, i in zip(called, ids, strict=False)
+        ]
+        entry["utilities"] = sorted({*entry["utilities"], *names})
+    if rows and not placed:
+        raise ValueError("ODIN's county report has an unknown layout")
+    return {"counties": counties, "asof": asof, "utilities": utilities}
+
+
+def power_copy(client):
+    """{counties: {fips: customers without power, incidents, the oldest start}}."""
     url = os.getenv("STRATUM_ODIN_URL", ODIN_URL)
-    rows = _read(client, url)
-    if not isinstance(rows, list):
-        raise TypeError("Unexpected power outage report")
     # The download works even when nothing new was published: ask how old it is.
     about = _read(client, url.split("/exports/")[0])
     asof = _stamp(about["metas"]["default"]["data_processed"])
     if not asof:
         raise ValueError("The power outage report does not say how old it is")
+    if now() - asof > POWER_OLD:
+        return {"counties": {}, "asof": asof}
+    rows = _read(client, url)
+    if not isinstance(rows, list):
+        raise TypeError("Unexpected power outage report")
     known, names = {c[0] for c in _map()[1]}, _names()
     homes = {state: fips[:2] for (state, _), fips in names.items()}
     out: dict = {}
@@ -620,6 +705,7 @@ def report(user, site=""):
         }
         if name == site:
             entry |= found
+            entry["utilities"] = _serving(at, feeds["power"][0], t)
         out.append(entry)
     return {
         "stamp": t,
@@ -627,6 +713,37 @@ def report(user, site=""):
         "sources": {n: feeds[n][1] for n in EVERY},
         "sites": out,
     }
+
+
+def _serving(at, power, t):
+    """The utilities of the site's county, and whether each one's reports arrive."""
+    here = area(at["latitude"], at["longitude"]) if at else None
+    if not here:
+        return []
+    book = _utilities()
+    # Only ODIN itself tells who reports; its copy lists outages alone.
+    told = None if _old(power, t) else power.get("utilities")
+    out = []
+    for i in book["counties"].get(here["fips"], []):
+        name, page, phone = book["utilities"][str(i)]
+        state, row = None, (told or {}).get(str(i))
+        if told:
+            state = "none" if not row else "reports"
+            if row and power["asof"] - row["received"] > POWER_OLD:
+                state = "silent"
+            elif row and row["outages"] and not row["placed"]:
+                state = "unplaced"
+        out.append(
+            {
+                "name": name,
+                "page": page,
+                "phone": phone,
+                "state": state,
+                "outages": row["outages"] if row else None,
+                "received": row["received"] if row else None,
+            }
+        )
+    return out
 
 
 def _nothing():
