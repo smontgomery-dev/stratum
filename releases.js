@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.55",
+    "date": "2026-12-23",
+    "id": "499ba8e50e59",
+    "features": [
+      "Port-channels can be added, changed and removed on Juniper switches from the Configure page, with or without LACP."
+    ],
+    "fixes": [
+      "A new port-channel on Dell OS10, SONiC and ArubaOS-Switch no longer starts with \"all\" VLANs in its form, which those switches do not take."
+    ]
+  },
+  {
     "version": "2026.12.23.54",
     "date": "2026-12-23",
     "id": "04abdc0d1ad2",

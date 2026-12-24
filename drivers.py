@@ -15153,7 +15153,7 @@ SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
     "nxos": (*_LAYER3, "lags", "stp", "acls"),
     "eos": (*_LAYER3, "lags", "stp", "acls", "routing"),
     "aoscx": (*_LAYER3, "lags"),
-    "junos": _LAYER3,
+    "junos": (*_LAYER3, "lags"),
     "os10": (*_LAYER3, "lags"),
     "cbs": (*_LAYER3, "routing"),
     "aoss": (*_LAYER3, "routing"),
@@ -15169,7 +15169,16 @@ STP_MODES = {
 }
 STP_WHOLE = ("mst", "mstp")  # One priority for the switch, not one for each VLAN.
 STP_DEFAULT = 32768
-LAG_MAX = {"ios": 128, "nxos": 4096, "eos": 2000, "aoscx": 256, "os10": 128}
+LAG_MAX = {
+    "ios": 128,
+    "nxos": 4096,
+    "eos": 2000,
+    "aoscx": 256,
+    "os10": 128,
+    # ae0 to ae127.
+    "junos": 127,
+}
+LAG_FIRST = {"junos": 0}
 LAG_MEMBERS = 8
 RELAYS = 8
 ACL_RULES = 60  # Each is a line of the undo that the switch holds.
@@ -16204,7 +16213,7 @@ def _item_ok(platform, topic, x):
         return (
             set(x) == {"id", "description", "lacp", "members", *LAG_VLANS}
             and type(x["id"]) is int
-            and 1 <= x["id"] <= LAG_MAX[platform]
+            and LAG_FIRST.get(platform, 1) <= x["id"] <= LAG_MAX[platform]
             and _text_ok(x["description"])
             and x["lacp"]
             in (
@@ -16315,6 +16324,10 @@ def switch_valid(platform, topic, before, after):
 # itself; on the others the review says so before anything is sent.
 #
 # Vendor references (checked 2026-12-24):
+# - Junos LAGs: "Configuring Aggregated Ethernet Links (CLI Procedure)" (chassis
+#   aggregated-devices ethernet device-count, interfaces <port> ether-options 802.3ad
+#   aeN) and "Configuring Aggregated Ethernet LACP" (aggregated-ether-options lacp
+#   active|passive; without it the LAG is static).
 # - Junos: CLI user guide, "Commit the Configuration" (commit confirmed <minutes>, then
 #   commit) and "Overview of the Configure Command" (configure private); routing options
 #   static route next-hop and preference (default 5); vlans l3-interface irb.<unit> (ELS).
@@ -16362,7 +16375,7 @@ SWITCH_SAVES = {"os10": "write memory", "sonic": "sudo config save -y"}
 SWITCH_UNDOES = ("iosxe", "ios", "nxos", "eos", "aoscx", "junos")
 JUNOS_CONFIRM = 3  # Minutes, as UNDO_SECONDS.
 _OTHER_NAMES = {
-    "junos": {"vlan": "irb.{}", "loopback": "lo0.{}"},
+    "junos": {"vlan": "irb.{}", "loopback": "lo0.{}", "lag": "ae{}"},
     "os10": {"vlan": "vlan{}", "loopback": "loopback{}", "lag": "port-channel{}"},
     "cbs": {"vlan": "vlan {}"},
     "aoss": {"vlan": "vlan {}"},
@@ -16520,7 +16533,7 @@ def _state_junos(text):
                     route["locked"] or len(route["hops"]) != 1,
                 )
             )
-    return _plain_state(
+    state = _plain_state(
         [{"id": v["id"], "name": name} for name, v in vlans.items() if "id" in v],
         [
             r
@@ -16530,6 +16543,86 @@ def _state_junos(text):
         found,
         vrfs,
     )
+    state["lags"], state["ports"], state["lag_count"] = _junos_lags(text)
+    return state
+
+
+def _junos_lags(text):
+    """The aggregated interfaces of Junos, its ports, and how many aeN it has room for."""
+    names: list[str] = []
+    lacp: dict[int, str] = {}
+    count = 0
+    for line in text.replace("\r", "").splitlines():
+        w = line.split()
+        if w[:2] == ["set", "interfaces"] and len(w) > 3:
+            if port_name("junos", w[2]) == w[2] and w[2] not in names:
+                names.append(w[2])
+            if (
+                w[3:5] == ["aggregated-ether-options", "lacp"]
+                and len(w) == 6
+                and re.fullmatch(r"ae\d+", w[2])
+                and w[5] in ("active", "passive")
+            ):
+                lacp[int(w[2][2:])] = w[5]
+        elif w[:5] == [
+            "set",
+            "chassis",
+            "aggregated-devices",
+            "ethernet",
+            "device-count",
+        ]:
+            count = int(w[5]) if len(w) == 6 and w[5].isdecimal() else 0
+    ports, lags = [], []
+    read = {name: _port_junos(name, text) for name in names}
+    channel = lambda c: (
+        int(c[2:]) if isinstance(c, str) and re.fullmatch(r"ae\d+", c) else None
+    )
+    for name, port in read.items():
+        if not name.startswith("ae"):
+            ports.append(
+                {
+                    "name": name,
+                    "mode": port["mode"],
+                    "channel": channel(port["channel"]),
+                    "enabled": port["enabled"],
+                }
+            )
+    for name, port in read.items():
+        if not name.startswith("ae"):
+            continue
+        number = int(name[2:])
+        members = [p["name"] for p in ports if p["channel"] == number]
+        lags.append(
+            {
+                "id": number,
+                "description": port["description"][:240],
+                "lacp": lacp.get(number, "on") if members else "",
+                "members": sorted(members, key=_natural),
+                **{k: port[k] for k in LAG_VLANS},
+            }
+        )
+    return (
+        sorted(lags, key=lambda r: r["id"]),
+        sorted(ports, key=lambda r: _natural(r["name"])),
+        count,
+    )
+
+
+def switch_room(platform, state, topic, before, after):
+    """Lines that go first because of what else the switch holds. Junos has only as many
+    aeN as its device-count says, and lowering that number takes others away."""
+    if (
+        platform == "junos"
+        and topic == "lags"
+        and after
+        and not before
+        and after["id"] >= (state.get("lag_count") or 0)
+    ):
+        return [
+            "set chassis aggregated-devices ethernet device-count "
+            + str(after["id"] + 1)
+        ]
+    return []
 
 
 def _state_cli(platform, text):
@@ -16761,7 +16854,51 @@ def _state_sonic(text):
     )
 
 
+def _junos_lag_lines(before, after):
+    number = (before or after)["id"]
+    ae = f"interfaces ae{number}"
+    family = f"{ae} unit 0 family ethernet-switching"
+    old, new = before.get("members", []), after.get("members", [])
+    out = []
+    for port in old:
+        if port not in new:
+            # Off as it leaves: two live cables without a LAG are a loop.
+            out += [
+                f"delete interfaces {port} ether-options 802.3ad",
+                f"set interfaces {port} disable",
+            ]
+    if not after:
+        return [*out, f"delete {ae}"]
+    if before.get("description", "") != after["description"]:
+        text = after["description"]
+        out.append(
+            f'set {ae} description "{text}"' if text else f"delete {ae} description"
+        )
+    if not before:
+        if after["lacp"] in ("active", "passive"):
+            out.append(f"set {ae} aggregated-ether-options lacp {after['lacp']}")
+        out.append(f"set {family} interface-mode {after['mode']}")
+        untagged, tagged = _port_tags(after)
+        if after["mode"] == "trunk" and untagged is not None:
+            out.append(f"set {ae} native-vlan-id {untagged}")
+        if tagged == "all":
+            out.append(f"set {family} vlan members all")
+        else:
+            listed = sorted(tagged | ({untagged} - {None}))
+            out += [f"set {family} vlan members {v}" for v in listed]
+    for port in new:
+        if port not in old:
+            out += [
+                # A member has no unit of its own.
+                f"delete interfaces {port} unit 0",
+                f"set interfaces {port} ether-options 802.3ad ae{number}",
+            ]
+    return out
+
+
 def _junos_lines(topic, before, after):
+    if topic == "lags":
+        return _junos_lag_lines(before, after)
     if topic == "vlans":
         if not after:
             return [f"delete vlans {before['name']}"]
@@ -16958,7 +17095,7 @@ def _other_ok(platform, topic, x):
     if topic == "lags":
         # _other_kind calls every other name a port: a member is named as one here.
         return all(
-            port_name(platform, p) == p and not p.startswith("port-channel")
+            port_name(platform, p) == p and not p.startswith(("port-channel", "ae"))
             for p in x["members"]
         )
     if topic == "interfaces":
@@ -17275,7 +17412,8 @@ class _SwitchAdapter(_Undo):
                     not port or port["channel"] is not None or port["mode"] == "routed"
                 ):
                     raise PortProblem("changed")
-        lines = switch_lines(self.platform, self.topic, before, after)
+        lines = switch_room(self.platform, self.state, self.topic, before, after)
+        lines += switch_lines(self.platform, self.topic, before, after)
         if self.platform in ("eos", "junos"):
             await self.shell.hold(lines)
         else:
@@ -17479,7 +17617,7 @@ def switch_valid_item(topic):
 #   "enable" and "disable". A port is a trunk here when it carries a tagged VLAN.
 PORT_OTHERS = ("junos", "os10", "sonic", "aoss")
 _OTHER_PORTS = {
-    "junos": r"(?:ge|xe|et|mge|fe)-\d+/\d+/\d+(?::\d+)?",
+    "junos": r"(?:ge|xe|et|mge|fe)-\d+/\d+/\d+(?::\d+)?|ae\d+",
     "os10": r"ethernet\d+/\d+/\d+(?::\d+)?|port-channel\d+",
     "sonic": r"Ethernet\d+",
     "aoss": r"(?:\d+/)?[A-Za-z]?\d+",

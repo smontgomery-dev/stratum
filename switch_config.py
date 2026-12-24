@@ -151,6 +151,8 @@ class State(Item):
     vrfs: list[Name] = Field(max_length=4096)
     routing: bool | None
     gateway: bool
+    # Junos: how many aeN the switch has room for (chassis device-count).
+    lag_count: Annotated[int, Field(ge=0, le=4096)] | None = None
 
 
 def clean(outcome):
@@ -158,7 +160,10 @@ def clean(outcome):
     if outcome.settings is not None:
         # Strict: True is no VLAN and "10" is no number.
         found = State.model_validate(outcome.settings, strict=True)
-        return {"settings": found.model_dump()}
+        settings = found.model_dump()
+        if settings["lag_count"] is None:
+            del settings["lag_count"]  # Only Junos has one.
+        return {"settings": settings}
     offer = drivers.ssh_key_line(outcome.offer) if outcome.code == "ssh_key" else None
     return {"offer": offer} if offer else None
 
@@ -198,7 +203,7 @@ class RouteForm(Form):
 
 
 class LagForm(Form):
-    id: Annotated[int, Field(ge=1, le=4096)]
+    id: Annotated[int, Field(ge=0, le=4096)]
     description: str = Field("", max_length=64)
     lacp: Literal["active", "passive", "on"] = "active"
     members: list[Name] = Field(max_length=drivers.LAG_MEMBERS)
@@ -605,8 +610,9 @@ def _route_item(platform, state, form, before):
 
 def _lag_item(platform, state, form, before):
     top = drivers.LAG_MAX[drivers._syntax(platform)]
-    if form.id > top:
-        raise bad(f"The number of a port-channel is 1 to {top} on this switch.")
+    first = drivers.LAG_FIRST.get(platform, 1)
+    if not first <= form.id <= top:
+        raise bad(f"The number of a port-channel is {first} to {top} on this switch.")
     members = sorted(set(form.members), key=drivers._natural)
     ports = {p["name"]: p for p in state["ports"]}
     for name in members:
@@ -1216,7 +1222,8 @@ def _plan(c, row, state, data):
         "after": after,
         "title": f"{'Remove' if not after else 'Change' if before else 'Add'} {title}",
         "changes": _changes(data.topic, before, after),
-        "lines": drivers.switch_lines(platform, data.topic, before, after),
+        "lines": drivers.switch_room(platform, state, data.topic, before, after)
+        + drivers.switch_lines(platform, data.topic, before, after),
         "warnings": warnings,
         "needs_confirm": serious,
         "undo": undo,

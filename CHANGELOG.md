@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.55 · 2026-12-23 · `499ba8e50e59`
+
+### Features and improvements
+
+- Port-channels can be added, changed and removed on Juniper switches from the Configure page, with or without LACP.
+
+### Bug fixes
+
+- A new port-channel on Dell OS10, SONiC and ArubaOS-Switch no longer starts with "all" VLANs in its form, which those switches do not take.
+
 ## 2026.12.23.54 · 2026-12-23 · `04abdc0d1ad2`
 
 ### Features and improvements

@@ -394,14 +394,15 @@ const switchSetup = (() => {
     },
     lags(x) {
       const s = state(), free = s.ports.filter(p => x?.members.includes(p.name) || p.channel === null && p.mode !== 'routed');
-      const next = [...Array(99).keys()].map(n => n+1).find(n => !s.lags.some(l => l.id === n));
+      const first = d.platform === 'junos' ? 0 : 1; // Junos counts ae0, ae1, …
+      const next = [...Array(99).keys()].map(n => n+first).find(n => !s.lags.some(l => l.id === n));
       form('lags', x ? 'Port-channel '+x.id : 'Add a port-channel', `
         ${x ? '' : `<div class="pc-grid">${input('id', 'Number', next, '1', 'inputmode="numeric"')}
         ${select('lacp', 'Agree with the other end', [['active','With LACP (recommended)'], ['on','No, always on']], 'active')}</div>`}
         <fieldset class="pc-group"><legend>Ports</legend><div class="ss-ports">${free.map(p => `<label class="pc-check" title="${esc(p.name)}"><input type="checkbox" name="members" value="${esc(p.name)}"${x?.members.includes(p.name) ? ' checked' : ''}><span>${esc(brief(p.name))}</span></label>`).join('') || '<p>No free ports.</p>'}</div></fieldset>
         ${x ? '' : `<div class="pc-grid">${select('mode', 'Carries', [['trunk','Several VLANs (trunk)'], ['access','One VLAN']], 'trunk')}
         <span data-mode="access" hidden>${select('access_vlan', 'VLAN', s.vlans.map(v => [v.id, 'VLAN '+vlanName(v.id)]), 1)}</span>
-        <span data-mode="trunk">${input('allowed_vlans', 'Allowed VLANs', 'all', '10,20,30-40, or all')}</span>
+        <span data-mode="trunk">${['os10','sonic','aoss'].includes(d.platform) ? input('allowed_vlans', 'Allowed VLANs', '', '10,20,30-40') : input('allowed_vlans', 'Allowed VLANs', 'all', '10,20,30-40, or all')}</span>
         <span data-mode="trunk">${input('native_vlan', 'Native VLAN (untagged)', '1', '1', 'inputmode="numeric"')}</span></div>`}
         ${input('description', 'Description', x?.description, 'Optional', 'maxlength="64"')}
         ${x ? '<p class="pc-hint">To change its VLANs, open this port-channel under Ports.</p>' : ''}`,

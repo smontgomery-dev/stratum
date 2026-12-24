@@ -858,3 +858,122 @@ def test_os10_port_channel_from_the_form():
     )
     with pytest.raises(Exception, match="1 to 128"):
         switch_config._lag_item("os10", state, form.model_copy(update={"id": 200}), {})
+
+
+def test_junos_port_channels(whole, job):
+    switch = JunosPorts()
+    family = "set interfaces {} unit 0 family ethernet-switching"
+    switch.running += [
+        "set chassis aggregated-devices ethernet device-count 2",
+        'set interfaces ae0 description "To the firewall"',
+        "set interfaces ae0 aggregated-ether-options lacp active",
+        family.format("ae0") + " interface-mode trunk",
+        family.format("ae0") + " vlan members VOICE",
+        "set interfaces ae1 unit 0 family inet address 10.8.8.1/30",
+        family.format("ge-0/0/20") + " interface-mode access",
+        family.format("ge-0/0/21") + " interface-mode access",
+    ]
+    start = whole(switch)["settings"]
+    first = start["lags"][0]
+    assert first == {
+        "id": 0,
+        "description": "To the firewall",
+        "lacp": "active",
+        "members": ["ge-0/0/8"],
+        "mode": "trunk",
+        "access_vlan": 1,
+        "native_vlan": None,
+        "allowed_vlans": "20",
+    }
+    assert start["lags"][1]["mode"] == "routed" and start["lag_count"] == 2
+    ports = {p["name"]: p for p in start["ports"]}
+    assert ports["ge-0/0/8"]["channel"] == 0 and ports["ge-0/0/20"]["channel"] is None
+    assert "ae0" not in ports
+    new = {
+        "id": 4,
+        "description": "Storage",
+        "lacp": "active",
+        "members": ["ge-0/0/20", "ge-0/0/21"],
+        "mode": "trunk",
+        "access_vlan": 10,
+        "native_vlan": 10,
+        "allowed_vlans": "20-21",
+    }
+    assert drivers.switch_valid("junos", "lags", {}, new)
+    unit = "interfaces ae4 unit 0 family ethernet-switching"
+    assert drivers.switch_lines("junos", "lags", {}, new) == [
+        'set interfaces ae4 description "Storage"',
+        "set interfaces ae4 aggregated-ether-options lacp active",
+        f"set {unit} interface-mode trunk",
+        "set interfaces ae4 native-vlan-id 10",
+        f"set {unit} vlan members 10",
+        f"set {unit} vlan members 20",
+        f"set {unit} vlan members 21",
+        "delete interfaces ge-0/0/20 unit 0",
+        "set interfaces ge-0/0/20 ether-options 802.3ad ae4",
+        "delete interfaces ge-0/0/21 unit 0",
+        "set interfaces ge-0/0/21 ether-options 802.3ad ae4",
+    ]
+    # Room for ae4 is made, and never taken away: with room it is left alone.
+    room = "set chassis aggregated-devices ethernet device-count 5"
+    assert drivers.switch_room("junos", start, "lags", {}, new) == [room]
+    assert drivers.switch_room("junos", {"lag_count": 8}, "lags", {}, new) == []
+    assert (
+        drivers.switch_room("junos", start, "lags", new, {**new, "description": ""})
+        == []
+    )
+    done = whole(switch, "lags", {}, new)
+    assert done["code"] == "applied", (done, switch.sent)
+    assert switch.sent[0] == room
+    now = whole(switch)["settings"]
+    assert new in now["lags"] and now["lag_count"] == 5
+    fewer = {**new, "members": ["ge-0/0/20"]}
+    assert drivers.switch_lines("junos", "lags", new, fewer) == [
+        "delete interfaces ge-0/0/21 ether-options 802.3ad",
+        "set interfaces ge-0/0/21 disable",
+    ]
+    assert whole(switch, "lags", new, fewer)["code"] == "applied"
+    # Its VLANs are those of a port.
+    _, after, done = change(job, switch, "ae4", allowed_vlans="20")
+    assert done == {"code": "applied", "config": after}
+    fewer = {**fewer, "allowed_vlans": "20"}
+    assert drivers.switch_lines("junos", "lags", fewer, {}) == [
+        "delete interfaces ge-0/0/20 ether-options 802.3ad",
+        "set interfaces ge-0/0/20 disable",
+        "delete interfaces ae4",
+    ]
+    assert whole(switch, "lags", fewer, {})["code"] == "applied"
+    end = whole(switch)["settings"]
+    assert end["lags"] == start["lags"] and end["lag_count"] == 5
+    static = {**new, "lacp": "on", "id": 0}
+    assert not any(
+        "lacp" in x for x in drivers.switch_lines("junos", "lags", {}, static)
+    )
+    for bad in (
+        {**new, "id": 128},
+        {**new, "id": -1},
+        {**new, "members": ["ae0"]},
+        {**new, "members": ['ge-0/0/20" ; x']},
+    ):
+        assert not drivers.switch_valid("junos", "lags", {}, bad), bad
+
+
+def test_junos_port_channel_from_the_form():
+    import switch_config
+
+    state = {
+        "ports": [
+            {"name": f"ge-0/0/{n}", "mode": "access", "channel": None, "enabled": True}
+            for n in (20, 21)
+        ],
+        "lags": [],
+        "lag_count": 0,
+    }
+    form = switch_config.LagForm(
+        id=0, members=["ge-0/0/20"], lacp="on", mode="trunk", allowed_vlans="all"
+    )
+    item = switch_config._lag_item("junos", state, form, {})
+    assert item["id"] == 0 and item["allowed_vlans"] == "all"
+    assert drivers.switch_valid("junos", "lags", {}, item)
+    with pytest.raises(Exception, match="1 to 128"):
+        switch_config._lag_item("os10", state, form, {})
