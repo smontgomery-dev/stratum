@@ -327,7 +327,7 @@ const firewallView = (() => {
     }
     const receiving = list.firewalls.filter(f => recent(f.last_seen)).length, all = list.firewalls.length;
     const well = receiving === all;
-    root.innerHTML = `<div class="fwlog auth"><details id="fwlog-firewalls" ${(folded ?? !well) ? 'open' : ''}><summary><b>Firewalls</b> ${badge(well ? 'online' : 'partial', `${receiving} of ${all} receiving`)}${icon('down')}</summary>
+    root.innerHTML = `<div class="fwlog auth"><details id="fwlog-firewalls" ${(folded ?? !well) ? 'open' : ''}><summary><b>Firewalls</b> ${badge(well ? 'online' : 'partial', `${receiving} of ${all} receiving`)}</summary>
         ${firewallsBlock(list, ports)}${admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : ''}
         <p><small>Kept for ${list.days} days. Settings › History changes that.</small></p></details>
       <div class="fwlog-bar"><div class="segmented" role="group" aria-label="Which log">${Object.entries(tabs).map(([k, v]) => `<button type="button" data-open="${k}" aria-pressed="${tab === k}">${v}</button>`).join('')}</div>

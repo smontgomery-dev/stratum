@@ -3799,8 +3799,6 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .fwlog-bar>span {display:flex;flex-wrap:wrap;gap:12px}
 .ops .fwlog-bar label {display:flex;align-items:center;gap:8px;margin:0}
 .fwlog-bar select {width:auto;margin:0}
-#fwlog-firewalls summary svg {width:14px;height:14px;margin-left:auto;color:var(--muted)}
-#fwlog-firewalls[open] summary svg {transform:rotate(180deg)}
 .fwlog-tiles {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
 .ops .fwlog-tile {display:grid;gap:3px;height:auto;padding:14px 16px;text-align:left;justify-content:start;justify-items:start;align-content:start;white-space:normal;background:var(--panel);border:1px solid var(--line);border-radius:12px}
 .ops .fwlog-tile:hover {border-color:var(--accent)}

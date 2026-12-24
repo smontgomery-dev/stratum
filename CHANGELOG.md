@@ -2,6 +2,19 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.3 · 2026-12-24 · `f6d32be0cbb5`
+
+### Features and improvements
+
+- Security › Firewall logs is split by type: Overview, Traffic log, Security events, VPN, Admin and system, DNS and DHCP.
+- The traffic log can be searched by address, host name, port, application or firewall rule, and shows allowed and blocked connections.
+- Security events show the threat, its severity, where it came from, the rule and whether the firewall blocked it.
+- Firewall sign-ins and configuration changes have their own tab, with who made them and from where.
+
+### Bug fixes
+
+- FortiGate high availability, routing, user and system messages were dropped. They are kept now.
+
 ## 2026.12.24.2 · 2026-12-24 · `6c8607885b32`
 
 ### Features and improvements

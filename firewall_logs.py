@@ -772,7 +772,7 @@ def _forti_event(kv: dict, sub: str):
             + (f": {', '.join(fields[:12])}" if fields else ""),
             "config",
             level,
-            f"{kv.get('action') or 'Edit'} {kv['cfgpath']}",
+            f"{kv.get('action') or 'Changed'} {where}",
             **about,
         )
     if sub == "user" or title.lower().startswith("admin log"):
@@ -1751,6 +1751,31 @@ def _paged(c, sql, columns, order, params, offset):
     }
 
 
+def _addresses_named(c, user, site, params):
+    """The addresses whose host name holds the words, as SQL parameters. Looked up
+    once, so a search does not go through the leases for every connection."""
+    where, scope = _where(user, site, "n")
+    found = set()
+    for table, column, name in (
+        ("firewall_leases", "ip", "hostname"),
+        ("firewall_names", "address", "name"),
+    ):
+        found |= {
+            r.address
+            for r in run(
+                c,
+                f"""SELECT DISTINCT n.{column} AS address FROM {table} n WHERE {where}
+                AND n.{column} IS NOT NULL AND LOWER(n.{name}) LIKE :words ESCAPE '!'
+                LIMIT 200""",
+                words=params["words"],
+                **scope,
+            )
+        }
+    named = {f"n{i}": address for i, address in enumerate(sorted(found))}
+    params.update(named)
+    return ",".join(f":{k}" for k in named) or "NULL"
+
+
 def _label_addresses(c, user, site, out):
     """Host names of the addresses on a page: from DHCP, else as the firewall named them."""
     shown = {r[k] for r in out["rows"] for k in ("src", "dst") if r.get(k)}
@@ -1783,14 +1808,11 @@ def traffic(user, site="", hours=24, firewall="", action="", q="", offset=0, unt
         params["action"] = action
     if q.strip():
         params["words"] = _like(q)
-        # A host name finds the addresses it belongs to.
-        sql += """ AND (f.src LIKE :words ESCAPE '!' OR f.dst LIKE :words ESCAPE '!'
+        with db.engine.connect() as c:
+            owned = _addresses_named(c, user, site, params)
+        sql += f""" AND (f.src LIKE :words ESCAPE '!' OR f.dst LIKE :words ESCAPE '!'
             OR LOWER(f.rule) LIKE :words ESCAPE '!' OR LOWER(f.app) LIKE :words ESCAPE '!'
-            OR f.proto LIKE :words ESCAPE '!'
-            OR EXISTS (SELECT 1 FROM firewall_leases l WHERE l.tenant=f.tenant AND l.site=f.site
-             AND l.ip IN (f.src,f.dst) AND LOWER(l.hostname) LIKE :words ESCAPE '!')
-            OR EXISTS (SELECT 1 FROM firewall_names n WHERE n.tenant=f.tenant AND n.site=f.site
-             AND n.address=f.dst AND LOWER(n.name) LIKE :words ESCAPE '!')"""
+            OR f.proto LIKE :words ESCAPE '!' OR f.src IN ({owned}) OR f.dst IN ({owned})"""
         if q.strip().isdecimal() and int(q) <= 65535:
             sql += " OR f.dport=:port"
             params["port"] = int(q)
@@ -1854,9 +1876,9 @@ def events(
         columns = ["e.name", "e.src", "e.dst", "e.rule"]
         columns += ["e.message", "e.account"] if full else []
         words = " OR ".join(f"LOWER({c}) LIKE :words ESCAPE '!'" for c in columns)
-        sql += f""" AND ({words} OR EXISTS (SELECT 1 FROM firewall_leases l
-            WHERE l.tenant=e.tenant AND l.site=e.site AND l.ip IN (e.src,e.dst)
-            AND LOWER(l.hostname) LIKE :words ESCAPE '!'))"""
+        with db.engine.connect() as c:
+            owned = _addresses_named(c, user, site, chosen)
+        sql += f" AND ({words} OR e.src IN ({owned}) OR e.dst IN ({owned}))"
     with db.engine.connect() as c:
 
         def count(column, extra="", limit=20):
