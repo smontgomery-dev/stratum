@@ -180,7 +180,7 @@ def traffic(c, uid, tenant, latest, payload, stamp, entries):
                 seconds,
                 talkers.wired(payload["ports"], payload.get("neighbors"), entries),
             )
-    except Exception:  # noqa: BLE001 - never lose the console poll
+    except Exception:
         logging.getLogger(__name__).warning("UniFi client traffic skipped", exc_info=True)
 
 
