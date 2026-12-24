@@ -19,18 +19,33 @@ Stratum reads that switch and lists what it has. Choose **Add**, **Change** or *
 | IP routing on or off | ✓ | ✓ | — | ✓ | — |
 | VRFs ([vrfs.md](vrfs.md)) | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-The page leaves out what the platform does not take. Other platforms do not have this page yet. OSPF, BGP, HSRP, VRRP and DHCP servers are not covered.
+| | Junos | Dell OS10 | SONiC | ArubaOS-Switch | Cisco Business 250 / 350 |
+|---|---|---|---|---|---|
+| VLANs | ✓, always with a name | ✓, the name is its description | ✓, without names | ✓ | ✓ |
+| IP interfaces for VLANs | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Loopbacks | ✓ | ✓ | ✓ | — | — |
+| DHCP relay | — | ✓ | — | ✓ | — |
+| VRF of an interface or route | ✓ | ✓ | ✓ | — | — |
+| Static routes, one next hop each | ✓ | ✓ | ✓, without distance | ✓ | ✓ |
+| IP routing on or off | — | — | — | ✓ | ✓ |
+| The switch can undo a change by itself | ✓ | — | — | — | — |
+
+The page leaves out what the platform does not take. Settings and interfaces it cannot change are shown and left alone. OSPF, BGP, HSRP, VRRP and DHCP servers are not covered.
+
+FortiSwitches behind a FortiGate, UniFi and Meraki do not have this page. Their controller holds these settings for the whole site. The ports of a FortiSwitch can be changed under **Change ports**.
 
 ## How a change is made
 
 1. Stratum reads the item again and stops when it is no longer what the review showed.
-2. When the change can cut the switch off, the switch first holds an automatic undo. If it cannot hold one, nothing is sent, and the page offers to apply the change without it.
+2. When the change can cut the switch off, the switch first holds an automatic undo. If it cannot hold one, nothing is sent, and the page offers to apply the change without it. OS10, SONiC, ArubaOS-Switch and Cisco Business have no such undo. The review says so and asks for a tick before it goes on.
 3. Stratum sends the lines, reads the item back and calls the undo off. When the switch did not take all of it, the item is put back.
 4. With **Save to startup** turned on, the configuration is saved. The box is ticked by default.
 
 The interface that Stratum uses to reach the switch keeps its address, its VRF and its state, and cannot be removed.
 
-IOS XE, IOS and AOS-CX are configured over SSH. The first time, the page shows the SSH key of the switch and asks whether to trust it. NX-OS uses NX-API and EOS uses eAPI.
+IOS XE, IOS, AOS-CX, Junos, OS10 and SONiC are configured over SSH, with the login Stratum already has. The first time, the page shows the SSH key of the switch and asks whether to trust it. NX-OS uses NX-API, EOS uses eAPI, and ArubaOS-Switch its REST API. Cisco Business uses the SSH key confirmed when it was added.
+
+On Junos a change is a `commit confirmed` of 3 minutes in a private candidate, so unfinished work of others is not committed with it. On SONiC the login needs `sudo` without a password, which the `admin` account has.
 
 It needs **Settings › Device writes › Port changes**. With [approvals](approvals.md) turned on, a second administrator approves each change first.
 
@@ -40,4 +55,4 @@ It needs **Settings › Device writes › Port changes**. With [approvals](appro
 
 ## Tested with
 
-Simulated switches only (`test_switch_config.py`, `test_console_relay.py`). No real switch has been configured from this page yet. Try each platform on a spare switch first.
+Simulated switches only (`test_switch_config.py`, `test_switch_vendors.py`, `test_console_relay.py`). No real switch has been configured from this page yet. Try each platform on a spare switch first.

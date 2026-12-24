@@ -70,7 +70,8 @@ const platformRegistry = Object.freeze({
    "poll",
    "reference",
    "save_config",
-   "scan"
+   "scan",
+   "switch_config"
   ],
   "label": "HPE Aruba AOS-S",
   "name": "AOS-S",
@@ -123,7 +124,8 @@ const platformRegistry = Object.freeze({
    "discovery",
    "poll",
    "port_config",
-   "save_config"
+   "save_config",
+   "switch_config"
   ],
   "label": "Cisco Business 250 / 350",
   "name": "Cisco Business",
@@ -357,7 +359,8 @@ const platformRegistry = Object.freeze({
    "offboard",
    "poll",
    "reference",
-   "scan"
+   "scan",
+   "switch_config"
   ],
   "label": "Juniper Junos",
   "name": "Junos",
@@ -484,7 +487,8 @@ const platformRegistry = Object.freeze({
    "offboard",
    "poll",
    "reference",
-   "scan"
+   "scan",
+   "switch_config"
   ],
   "label": "Dell OS10",
   "name": "OS10",
@@ -559,7 +563,8 @@ const platformRegistry = Object.freeze({
    "poll",
    "reference",
    "routing",
-   "scan"
+   "scan",
+   "switch_config"
   ],
   "label": "SONiC",
   "name": "SONiC",

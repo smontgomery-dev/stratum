@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.50 · 2026-12-23 · `0fe1b4cc850c`
+
+### Features and improvements
+
+- Configure also works on Juniper Junos, Dell OS10, SONiC, ArubaOS-Switch and Cisco Business 250 and 350 switches, for VLANs, IP interfaces and static routes.
+- A Juniper switch takes a change back by itself when it cuts Stratum off. For switches that cannot, the review says so first.
+
 ## 2026.12.23.49 · 2026-12-23 · `a50c6d825ed5`
 
 ### Features and improvements

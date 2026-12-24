@@ -22,6 +22,7 @@ Safety:
 import hashlib
 import ipaddress
 import json
+import re
 import secrets
 from typing import Annotated, Literal
 
@@ -41,13 +42,17 @@ from tenancy import log, require_admin
 
 TOPICS = drivers.SWITCH_TOPICS
 Topic = Literal["vlans", "interfaces", "routes", "lags", "stp", "acls", "routing"]
-# The switch is reached over SSH, so its host key has to be trusted first.
-OVER_SSH = ("iosxe", "ios", "aoscx")
 # Settings that belong to an address: they go when the interface moves to another VRF.
 ON_ADDRESS = ("ip ", "ipv6", "standby", "vrrp", "hsrp", "glbp", "active-gateway")
+NO_NAMES = {"routes": ("name",)}  # AOS-CX has none for static routes.
 MANAGED = (
     "Stratum reaches this switch at the address of this interface, so its address, VRF "
     "and state stay as they are. Change them in the console of the switch."
+)
+
+NO_UNDO = (
+    "This switch cannot undo a change by itself. If this cuts Stratum off, somebody has "
+    "to put the settings back at the switch."
 )
 
 Text = Annotated[str, Field(max_length=255)]
@@ -317,7 +322,7 @@ def _view(c, user, row):
     if job:
         job.pop("config")
     blocked = (
-        port_config._blocked(c, user, row)
+        port_config._blocked(c, user, row, True)
         if supported
         else "Stratum cannot configure this device from here."
     )
@@ -332,14 +337,23 @@ def _view(c, user, row):
         "read": read_at,
         "managed": _managed(c, row["id"], state),
         "stp_modes": list(drivers.STP_MODES.get(known, ())),
-        "route_names": platform != "aoscx",
+        # What the forms leave out here, by topic, and the kinds of IP interface.
+        "gaps": {
+            t: list(f) for t, f in drivers.SWITCH_GAPS.get(platform, NO_NAMES).items()
+        }
+        if platform in drivers.SWITCH_GAPS or platform == "aoscx"
+        else {},
+        "kinds": list(drivers.SWITCH_KINDS.get(platform, ("vlan", "port", "loopback"))),
         "blocked": blocked,
         "can_enable": bool(
             supported and not port_config.enabled(c) and user.get("platform_admin")
         ),
         "can_save": bool(
             supported
-            and config_save.support(platform)[0] == "send"
+            and (
+                config_save.support(platform)[0] == "send"
+                or platform in drivers.SWITCH_SAVES
+            )
             and config_save.enabled(c)
         ),
         "approval": approvals.required(c, row["tenant"]),
@@ -455,6 +469,19 @@ def _vrf(state, name):
 def _vlan_item(platform, state, form, before):
     if form.id == 1 or 1002 <= form.id <= 1005:
         raise bad(f"VLAN {form.id} belongs to the switch and stays as it is.")
+    if platform == "sonic" and form.name:
+        raise bad("SONiC has no names for VLANs.")
+    if platform == "junos":
+        if before and form.name != before["name"]:
+            raise bad(
+                "On Junos other settings use this name, so it stays. Remove the VLAN "
+                "and add it again to give it another one."
+            )
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,31}", form.name):
+            raise bad(
+                "Junos wants a name for every VLAN: letters, numbers, _ and -, starting "
+                "with a letter."
+            )
     if form.name and form.name != before.get("name"):
         if not drivers.VLAN_LABEL.fullmatch(form.name):
             raise bad(
@@ -496,9 +523,21 @@ def _interface_item(platform, state, form, before):
                 if kind == "vlan"
                 else "Give the loopback a number, such as 0."
             )
+        if kind not in drivers.SWITCH_KINDS.get(platform, (kind,)):
+            raise bad("Stratum adds IP interfaces only for VLANs on this switch.")
         name = drivers.switch_name(drivers._syntax(platform), kind, form.number)
+    linked: list[str] = []
+    if platform in drivers.SWITCH_GAPS and kind == "vlan" and not before:
+        # Most of these would add the VLAN along with its interface.
+        vlan = next((x for x in state["vlans"] if x["id"] == form.number), None)
+        if not vlan:
+            raise bad(f"The switch has no VLAN {form.number}. Add it first.")
+        if platform == "junos":
+            linked = [f"VLAN {vlan['name']}"]
+        if any(f"VLAN {vlan['name']}" in x["other"] for x in state["interfaces"]):
+            raise HTTPException(409, f"VLAN {form.number} already has an IP interface.")
     item = {
-        **(before or {"secondary": [], "other": []}),
+        **(before or {"secondary": [], "other": linked}),
         "name": name,
         "kind": kind,
         "enabled": form.enabled,
@@ -542,12 +581,24 @@ def _route_item(platform, state, form, before):
             raise bad("AOS-CX has no names for static routes.")
         if not drivers.ROUTE_NAME.fullmatch(form.name):
             raise bad("The name can use letters, numbers and . _ -, without spaces.")
+    usual = drivers.ROUTE_DEFAULT.get(platform, 1)
+    if platform == "sonic" and form.distance not in (None, usual):
+        raise bad("Stratum cannot set a distance on SONiC.")
+    if platform in drivers.SWITCH_GAPS:
+        # A second next hop would share the traffic, or replace the first.
+        prefix = _network(form.prefix, "network")
+        for r in state["routes"]:
+            if (r["vrf"], r["prefix"]) == (form.vrf, prefix) and r != before:
+                raise HTTPException(
+                    409,
+                    "The switch already has a route to this network. Change that one.",
+                )
     return {
         "vrf": _vrf(state, form.vrf),
         "prefix": _network(form.prefix, "network"),
         "next_hop": _host(form.next_hop, "The next hop"),
         "name": form.name,
-        "distance": None if form.distance == 1 else form.distance,
+        "distance": None if form.distance == usual else form.distance,
         "locked": False,
     }
 
@@ -780,7 +831,7 @@ def _rows(topic, item):
         return [
             ("To", _where(item)),
             ("Next hop", item["next_hop"]),
-            ("Distance", str(item["distance"] or 1)),
+            ("Distance", str(item["distance"] or "Default")),
             ("Name", item["name"]),
         ]
     if topic == "lags":
@@ -864,7 +915,10 @@ def _judge_vlans(platform, state, latest, managed, before, after):
     if vlan == 1:
         raise HTTPException(409, "VLAN 1 belongs to the switch and stays.")
     for row in state["interfaces"]:
-        if row["name"].lower().replace(" ", "") == f"vlan{vlan}":
+        if (
+            row["name"].lower().replace(" ", "") == f"vlan{vlan}"
+            or f"VLAN {before['name']}" in row["other"]
+        ):
             raise HTTPException(
                 409, f"VLAN {vlan} has an IP interface. Remove that one first."
             )
@@ -886,6 +940,12 @@ def _judge_interfaces(platform, state, latest, managed, before, after):
     if now_ and now_["kind"] == "management":
         raise HTTPException(
             409, "The management port is set up in the console of the switch."
+        )
+    if (now_ or then)["kind"] not in drivers.SWITCH_KINDS.get(
+        platform, ("vlan", "port", "loopback")
+    ):
+        raise HTTPException(
+            409, "Stratum shows this interface and changes it only in the console."
         )
     moved = bool(now_ and then) and now_["vrf"] != then["vrf"]
     if name == managed and (
@@ -921,7 +981,7 @@ def _judge_interfaces(platform, state, latest, managed, before, after):
             )
             serious = port.get("enabled", True)
         elif then["kind"] == "vlan":
-            vlan = int(name.lower().removeprefix("vlan"))
+            vlan = int(re.findall(r"\d+", name)[-1])
             if all(x["id"] != vlan for x in state["vlans"]):
                 warn.append(
                     f"The switch has no VLAN {vlan} yet, so this interface stays down "
@@ -1127,6 +1187,10 @@ def _plan(c, row, state, data):
             "switch.",
         )
     undo = "skip" if _harmless(data.topic, before, after) else "must"
+    if undo == "must" and platform not in drivers.SWITCH_UNDOES:
+        # Said before anything is sent, instead of a refusal afterwards.
+        undo, serious = "skip", True
+        warnings = [*warnings, NO_UNDO]
     title = _title(data.topic, after or before)
     ports: list[str] = []
     if data.topic == "lags":

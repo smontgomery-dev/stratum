@@ -21,6 +21,8 @@ const switchSetup = (() => {
   const capable = x => !!x && !x.parent && !preview() && (platformRegistry[x.platform]?.capabilities || []).includes('switch_config');
   const pending = job => ['queued','sending'].includes(job?.state);
   const state = () => view.state;
+  // Whether the platform takes a field, and Stratum an interface of this kind.
+  const takes = (t, field) => !(view.gaps[t] || []).includes(field);
   const pane = () => $('ss-pane') || $('switch-setup-body');
 
   // ---------------------------------------------------------------- the frame
@@ -28,7 +30,7 @@ const switchSetup = (() => {
     const names = Object.keys(TOPICS).filter(t => t === 'vrfs' ? portConfig.vrfCapable(d) : view.topics.includes(t));
     $('switch-setup-body').innerHTML = `<div class="ss-frame"><nav class="ss-nav" aria-label="What to configure">
       ${names.map(t => `<button type="button" data-topic="${t}"${t === topic ? ' aria-current="true"' : ''}>${TOPICS[t][0]}${['stp','vrfs'].includes(t) ? '' : `<small>${state()[t].length}</small>`}</button>`).join('')}
-      ${d.latest.ports?.length ? '<button type="button" id="ss-ports">Ports</button>' : ''}
+      ${d.latest.ports?.length && (platformRegistry[d.platform]?.capabilities || []).includes('port_config') ? '<button type="button" id="ss-ports">Ports</button>' : ''}
       ${writesCommands(d) ? '<button type="button" id="ss-more" title="OSPF, BGP and other protocols. Stratum writes the commands and you run them in the console.">Routing protocols</button>' : ''}
       </nav><section id="ss-pane" aria-live="polite"></section></div>`;
     for (const b of document.querySelectorAll('.ss-nav [data-topic]')) b.onclick = () => {
@@ -140,7 +142,7 @@ const switchSetup = (() => {
     interfaces:() => [['Interface','Address','State'], x => [
       `<strong>${esc(x.name)}</strong>${small(x.description)}`,
       `${esc([x.address, ...x.secondary].filter(Boolean).join(', ')) || '<span class="ss-none">None</span>'}${small([x.vrf && 'VRF '+x.vrf, x.relays.length && 'DHCP from '+x.relays.join(', '), x.acl_in && 'In: '+x.acl_in, x.acl_out && 'Out: '+x.acl_out].filter(Boolean).join(' · '))}`,
-      x.name === view.managed ? 'On, used by Stratum' : x.enabled ? 'On' : 'Shut down'], x => x.kind === 'management' ? 'Management port' : ''],
+      x.name === view.managed ? 'On, used by Stratum' : x.enabled ? 'On' : 'Shut down'], x => x.kind === 'management' ? 'Management port' : view.kinds.includes(x.kind) ? '' : 'Changed in the console'],
     routes:() => [['To','Next hop'], x => [`<strong>${esc(place(x.prefix))}</strong>${small([x.vrf && 'VRF '+x.vrf, x.name].filter(Boolean).join(' · '))}`,
       `${esc(x.next_hop)}${small(x.distance ? 'Distance '+x.distance : '')}`], x => x.locked ? 'Has settings for the console' : ''],
     lags:() => [['Port-channel','Ports','VLANs'], x => [`<strong>${x.id}</strong>${small(x.description)}`,
@@ -154,7 +156,7 @@ const switchSetup = (() => {
     if (topic === 'stp') return stpForm(said);
     const [heads, cells, fixed] = ROWS[topic](), items = state()[topic];
     // An access list Stratum cannot rewrite can still be removed.
-    const canEdit = x => !(topic === 'acls' && !x.rules);
+    const canEdit = x => !(topic === 'acls' && !x.rules) && !(topic === 'vlans' && (d.platform === 'junos' || !takes('vlans', 'name')));
     const act = x => fixed(x) ? `<span class="ss-none">${fixed(x)}</span>` : `<span class="ss-acts">${canEdit(x) ? `<button type="button" data-edit="${esc(keyOf(topic, x))}">Change</button>` : ''}${topic === 'interfaces' && x.name === view.managed ? '' : `<button type="button" data-remove="${esc(keyOf(topic, x))}">Remove</button>`}</span>`;
     pane().innerHTML = `${note(said)}<div class="ss-head"><h3>${TOPICS[topic][0]}</h3><button type="button" id="ss-again" title="Read the switch again">${icon('sync')}Read again</button><button type="button" class="primary" id="ss-add">Add ${TOPICS[topic][1]}</button></div>
       ${topic === 'routes' && state().routing !== null ? `<p class="ss-switch">Routing between VLANs is <b>${state().routing ? 'on' : 'off'}</b>.<button type="button" id="ss-routing">Turn ${state().routing ? 'off' : 'on'}</button></p>` : ''}
@@ -199,37 +201,37 @@ const switchSetup = (() => {
     vlans(x) {
       form('vlans', x ? 'VLAN '+x.id : 'Add a VLAN', `<div class="pc-grid">
         ${x ? '' : input('id', 'VLAN number', '', '20', 'inputmode="numeric"')}
-        ${input('name', 'Name', x?.name, 'GUESTS', 'maxlength="32"')}</div>
+        ${takes('vlans', 'name') ? input('name', 'Name', x?.name, 'GUESTS', 'maxlength="32"') : ''}</div>
         ${x ? '' : '<p class="pc-hint">A new VLAN interrupts nothing. Put ports in it with Ports, and give it a gateway address under IP interfaces.</p>'}`,
-        el => ({id:x ? x.id : number(el.id.value), name:el.name.value}), x);
+        el => ({id:x ? x.id : number(el.id.value), name:el.name?.value || ''}), x);
     },
     interfaces(x) {
       const s = state(), have = new Set(s.interfaces.map(i => i.name.toLowerCase().replace(' ', '')));
-      const vlans = s.vlans.filter(v => !have.has('vlan'+v.id)).map(v => [v.id, 'VLAN '+vlanName(v.id)]);
+      const vlans = s.vlans.filter(v => !have.has('vlan'+v.id) && !s.interfaces.some(i => i.other.includes('VLAN '+v.name))).map(v => [v.id, 'VLAN '+vlanName(v.id)]);
       const ports = s.ports.filter(p => p.channel === null && p.mode !== 'routed').map(p => [p.name, p.name]);
       const lists = value => [['', 'None'], ...s.acls.map(a => [a.name, a.name]), ...(value && !s.acls.some(a => a.name === value) ? [[value, value]] : [])];
       const vrfs = [['', 'Default'], ...s.vrfs.map(v => [v, v])], fixed = x && x.name === view.managed;
       const more = x && (x.vrf || x.relays.length || x.acl_in || x.acl_out);
       form('interfaces', x ? x.name : 'Add an IP interface', `
         ${fixed ? '<div class="pc-note">Stratum reaches this switch at this address, so its address, VRF and state stay as they are.</div>' : ''}
-        ${x ? '' : `<div class="pc-grid">${select('kind', 'For', [['vlan','A VLAN'], ['port','One port, as a routed link'], ['loopback','A loopback']], 'vlan')}
+        ${x ? '' : `<div class="pc-grid">${select('kind', 'For', [['vlan','A VLAN'], ['port','One port, as a routed link'], ['loopback','A loopback']].filter(k => view.kinds.includes(k[0])), 'vlan')}
           <span data-kind="vlan">${select('vlan', 'VLAN', vlans, vlans.find(v => v[0] !== 1)?.[0])}</span>
           <span data-kind="port" hidden>${select('port', 'Port', ports, '')}</span>
           <span data-kind="loopback" hidden>${input('loopback', 'Number', '0', '0', 'inputmode="numeric"')}</span></div>`}
         <div class="pc-grid">${input('address', 'IP address and mask', x?.address, '10.0.20.1/24', fixed ? 'readonly' : '')}
-        ${input('description', 'Description', x?.description, 'Optional', 'maxlength="64"')}</div>
+        ${takes('interfaces', 'description') ? input('description', 'Description', x?.description, 'Optional', 'maxlength="64"') : ''}</div>
         ${x?.secondary.length ? `<p class="pc-hint">Also has ${esc(x.secondary.join(', '))}, which stays.</p>` : ''}
         <details class="pc-more"${more ? ' open' : ''}><summary>More settings</summary><div class="pc-grid">
-        <label>DHCP servers<input name="relays" autocomplete="off" spellcheck="false" value="${esc(x?.relays.join(', '))}" placeholder="Optional, 10.0.10.5"></label>
-        ${s.vrfs.length && !fixed ? select('vrf', 'VRF', vrfs, x?.vrf || '') : ''}
+        ${takes('interfaces', 'relays') ? `<label>DHCP servers<input name="relays" autocomplete="off" spellcheck="false" value="${esc(x?.relays.join(', '))}" placeholder="Optional, 10.0.10.5"></label>` : ''}
+        ${s.vrfs.length && !fixed && takes('interfaces', 'vrf') ? select('vrf', 'VRF', vrfs, x?.vrf || '') : ''}
         ${view.topics.includes('acls') ? select('acl_in', 'Access list, traffic in', lists(x?.acl_in), x?.acl_in || '')+select('acl_out', 'Access list, traffic out', lists(x?.acl_out), x?.acl_out || '') : ''}
-        ${x && !fixed ? select('enabled', 'State', [['1','On'], ['','Shut down']], x.enabled ? '1' : '') : ''}</div>
-        <p class="pc-hint">Set DHCP servers when they are in another network than the devices on this interface.</p></details>
+        ${x && !fixed && takes('interfaces', 'enabled') ? select('enabled', 'State', [['1','On'], ['','Shut down']], x.enabled ? '1' : '') : ''}</div>
+        ${takes('interfaces', 'relays') ? '<p class="pc-hint">Set DHCP servers when they are in another network than the devices on this interface.</p>' : ''}</details>
         ${x?.other.length ? `<p class="pc-hint">Other settings of this interface stay as they are: ${esc(few(x.other, 6))}.</p>` : ''}`,
         el => {
           const kind = x ? x.kind : el.kind.value;
           return {kind, number:x || kind === 'port' ? null : number(el[kind].value), port:kind === 'port' ? x?.name || el.port.value : '',
-            address:el.address.value, description:el.description.value, relays:words(el.relays.value),
+            address:el.address.value, description:el.description?.value || '', relays:words(el.relays?.value || ''),
             vrf:el.vrf ? el.vrf.value : x?.vrf || '', acl_in:el.acl_in?.value || '', acl_out:el.acl_out?.value || '', enabled:el.enabled ? !!el.enabled.value : x ? x.enabled : true};
         }, x, (f, el) => {
           if (el.kind) el.kind.onchange = () => { for (const box of f.querySelectorAll('[data-kind]')) box.hidden = box.dataset.kind !== el.kind.value };
@@ -242,11 +244,11 @@ const switchSetup = (() => {
         ${input('next_hop', 'Goes to (next hop)', x?.next_hop, '10.0.10.254')}</div>
         <p class="pc-hint">0.0.0.0/0 is the default route: all traffic without a better match.</p>
         <details class="pc-more"${x && (x.vrf || x.distance || x.name) ? ' open' : ''}><summary>More settings</summary><div class="pc-grid">
-        ${input('distance', 'Distance', x?.distance, '1', 'inputmode="numeric"')}
-        ${view.route_names ? input('name', 'Name', x?.name, 'Optional', 'maxlength="50"') : ''}
-        ${s.vrfs.length ? select('vrf', 'VRF', [['', 'Default'], ...s.vrfs.map(v => [v, v])], x?.vrf || '') : ''}</div>
+        ${takes('routes', 'distance') ? input('distance', 'Distance', x?.distance, 'Default', 'inputmode="numeric"') : ''}
+        ${takes('routes', 'name') ? input('name', 'Name', x?.name, 'Optional', 'maxlength="50"') : ''}
+        ${s.vrfs.length && takes('routes', 'vrf') ? select('vrf', 'VRF', [['', 'Default'], ...s.vrfs.map(v => [v, v])], x?.vrf || '') : ''}</div>
         <p class="pc-hint">A route with a higher distance is a backup: it is used when the others are gone.</p></details>`,
-        el => ({prefix:el.prefix.value, next_hop:el.next_hop.value, distance:number(el.distance.value), name:el.name?.value || '', vrf:el.vrf?.value || ''}), x);
+        el => ({prefix:el.prefix.value, next_hop:el.next_hop.value, distance:number(el.distance?.value || ''), name:el.name?.value || '', vrf:el.vrf?.value || ''}), x);
     },
     lags(x) {
       const s = state(), free = s.ports.filter(p => x?.members.includes(p.name) || p.channel === null && p.mode !== 'routed');

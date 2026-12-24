@@ -65,7 +65,7 @@ Generated from `platforms.REGISTRY`. A ✓ means Stratum has code for it on that
 | Save running config to startup | ✓ | ✓ | ✓ | — | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Port configuration from the console | ✓ | ✓ | ✓ | — | ✓ | ✓ | — | — | ✓ | — | — | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | VRFs: list and add | ✓ | ✓ | ✓ | — | ✓ | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| VLANs, IP interfaces, routes and port-channels from the console | ✓ | ✓ | ✓ | — | ✓ | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| VLANs, IP interfaces and routes from the console | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 
 | ACL support | NX-OS | EOS | IOS XE | SONiC | Catalyst IOS | Cisco Business | Junos | OS10 | AOS-CX | AOS-S | Catalyst 9800 | ArubaOS 8 | UniFi | SNMP | FortiOS | FortiSwitch | FortiAP | Meraki Dashboard | ASA | FTD | PAN-OS | Fireware | SonicOS | SFOS | pfSense | OPNsense | Gaia | Junos OS | RouterOS | CloudGen | Firewall | UPS | ESXi | Proxmox VE | Hyper-V |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
