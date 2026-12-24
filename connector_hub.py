@@ -27,6 +27,7 @@ import connector_updates
 import connectors
 import console_relay
 import db
+import decrypted
 import device_tests
 import discovery_scans
 import drivers
@@ -462,6 +463,8 @@ def exchange(identity, message):
         jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
         # NetFlow and sFlow, added up at the site (flow_collector.py).
         flow_analysis.accept_from_site(c, remote, message.get("flows"), intake_allowed)
+        # A firewall's decrypted copy of traffic, added up at the site (packet_probe.py).
+        decrypted.accept_from_site(c, remote, message.get("decrypted"))
         # What each listener at the site received and refused (site_receiver.Activity).
         listeners.accept_from_site(c, remote, message.get("listeners"))
         # RADIUS accounting and server checks (radius_collector.py). The reply holds
@@ -516,6 +519,9 @@ def site_config(c, remote):
         config["flows"] = flows
     if checks := synthetics.config(c, remote["tenant"], remote["site"]):
         config["synthetics"] = checks
+    # Only for the connector whose card the firewall sends its decrypted copy to.
+    if copied := decrypted.config(c, remote):
+        config["decrypted"] = copied
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

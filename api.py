@@ -59,6 +59,7 @@ import connectors
 import console_relay
 import credential_rotation
 import dbfailover
+import decrypted
 import device_pages
 import device_tests
 import diagrams
@@ -750,6 +751,11 @@ def pings_script():
 @app.get("/device_tests.js", include_in_schema=False)
 def device_tests_js():
     return FileResponse(ASSETS / "device_tests.js", media_type="application/javascript")
+
+
+@app.get("/decrypted.js", include_in_schema=False)
+def decrypted_js():
+    return FileResponse(ASSETS / "decrypted.js", media_type="application/javascript")
 
 
 @app.get("/flows.js", include_in_schema=False)
@@ -5185,6 +5191,37 @@ def flow_settings(data: flow_analysis.FlowSite, user: ScopedUser):
 @app.post("/flows/exporters/{uid}/remove")
 def flow_remove(uid: str, user: ScopedUser):
     return flow_analysis.remove(user, uid)
+
+
+# ------------------------------------------- decrypted traffic (decrypted.py)
+
+
+@app.get("/decrypted")
+def decrypted_list(user: ScopedUser, site: str = ""):
+    """Where a firewall's decrypted copy of traffic is read, and whether it arrives."""
+    return decrypted.listing(user, site)
+
+
+@app.get("/decrypted/summary")
+def decrypted_summary(
+    user: ScopedUser,
+    site: str,
+    hours: Annotated[int, Query(ge=1, le=720)] = 24,
+    client: Annotated[str, Query(max_length=45)] = "",
+    host: Annotated[str, Query(max_length=253)] = "",
+):
+    """Sites, clients and findings in the decrypted traffic of one site."""
+    return decrypted.summary(user, site, hours, client, host)
+
+
+@app.post("/decrypted/settings")
+def decrypted_settings(data: decrypted.Setup, user: ScopedUser):
+    return decrypted.save(user, data)
+
+
+@app.post("/decrypted/clear")
+def decrypted_clear(data: decrypted.Clear, user: ScopedUser):
+    return decrypted.clear(user, data)
 
 
 # ------------------------------------------- synthetic monitoring (synthetics.py)
