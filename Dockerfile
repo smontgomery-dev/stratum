@@ -19,6 +19,7 @@ COPY flow_collector.py flow_analysis.py flows.js ./
 COPY device_capture.py device_tests.py device_tests.js ./
 COPY packet_probe.py packet_captures.py packet_captures.js ./
 COPY firewall_access.py firewall_config.py firewall_device.py firewall_tunnel.py firewall_web.py firewallsetup.js ./
+COPY unifi_config.py unifi_settings.py unifisetup.js ./
 COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY ping_probe.py pings.py pings.js ./
 COPY unifi_hosted.py unifi_hosted.js ./

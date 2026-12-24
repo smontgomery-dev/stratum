@@ -57,13 +57,31 @@ class Book:
     """
 
     KEYS = frozenset(
-        """port_idx name native_networkconf_id tagged_vlan_mgmt forward portconf_id
-        excluded_networkconf_ids voice_networkconf_id poe_mode autoneg speed full_duplex
-        stormctrl_bcast_enabled stormctrl_bcast_rate stormctrl_type setting_preference
-        op_mode aggregate_members""".split()
+        [
+            "port_idx",
+            "name",
+            "native_networkconf_id",
+            "tagged_vlan_mgmt",
+            "forward",
+            "portconf_id",
+            "excluded_networkconf_ids",
+            "voice_networkconf_id",
+            "poe_mode",
+            "autoneg",
+            "speed",
+            "full_duplex",
+            "stormctrl_bcast_enabled",
+            "stormctrl_bcast_rate",
+            "stormctrl_type",
+            "setting_preference",
+            "op_mode",
+            "aggregate_members",
+        ]
     )
     TOOLS: ClassVar[dict] = {
-        "usergroup": [{"_id": "users00default", "name": "Default", "attr_no_delete": True}]
+        "usergroup": [
+            {"_id": "users00default", "name": "Default", "attr_no_delete": True}
+        ]
     }
 
     def __init__(self, devices, networks, wlans):
@@ -83,10 +101,16 @@ class Book:
 
     @staticmethod
     def refuse(status, msg, **more):
-        return httpx.Response(status, json={"meta": {"rc": "error", "msg": msg, **more}, "data": []})
+        return httpx.Response(
+            status, json={"meta": {"rc": "error", "msg": msg, **more}, "data": []}
+        )
 
     def default(self):
-        return next(n["_id"] for n in self.networks if not n.get("vlan_enabled") and n["purpose"] == "corporate")
+        return next(
+            n["_id"]
+            for n in self.networks
+            if not n.get("vlan_enabled") and n["purpose"] == "corporate"
+        )
 
     def shown(self, row):
         """stat/device: the table of ports as the overrides make it."""
@@ -94,7 +118,12 @@ class Book:
         table = []
         for port in row.get("port_table") or []:
             entry = held.get(port["port_idx"], {})
-            base = {"op_mode": "switch", "forward": "all", "enabled": True, "aggregated_by": False}
+            base = {
+                "op_mode": "switch",
+                "forward": "all",
+                "enabled": True,
+                "aggregated_by": False,
+            }
             merged = {**base, **port, **entry}
             merged.setdefault("name", f"Port {port['port_idx']}")
             merged["enabled"] = merged["forward"] != "disabled"
@@ -102,12 +131,20 @@ class Book:
         if row["mac"] not in self.cut:
             self.clock += 15
             row["last_seen"] = self.clock
-        return {**row, "port_table": table, "port_overrides": list(held.values()), "x_authkey": "never-leaves"}
+        return {
+            **row,
+            "port_table": table,
+            "port_overrides": list(held.values()),
+            "x_authkey": "never-leaves",
+        }
 
     def settle(self, entry):
         entry = {k: v for k, v in entry.items() if k in self.KEYS - self.ignore}
         known = {n["_id"] for n in self.networks}
-        if entry.get("native_networkconf_id") and entry["native_networkconf_id"] not in known:
+        if (
+            entry.get("native_networkconf_id")
+            and entry["native_networkconf_id"] not in known
+        ):
             entry["native_networkconf_id"] = self.default()
         lans = {n["_id"] for n in self.networks if n["purpose"] != "wan"}
         if entry.get("tagged_vlan_mgmt") == "custom":
@@ -115,7 +152,10 @@ class Book:
             if not left - {entry.get("native_networkconf_id")}:
                 entry.pop("excluded_networkconf_ids", None)
                 entry.update(tagged_vlan_mgmt="block_all", forward="native")
-        if entry.get("forward") == "disabled" and entry.get("native_networkconf_id") != "":
+        if (
+            entry.get("forward") == "disabled"
+            and entry.get("native_networkconf_id") != ""
+        ):
             entry["forward"] = "all"
         if entry.get("tagged_vlan_mgmt") == "block_all":
             entry["voice_networkconf_id"] = ""
@@ -125,7 +165,11 @@ class Book:
         table = {p["port_idx"]: p for p in row.get("port_table") or []}
         entries = body.get("port_overrides")
         for p in entries if isinstance(entries, list) else [{}]:
-            if p.get("port_idx") not in table or p.get("poe_mode", "auto") not in ("auto", "off", "pasv24") or p.get("speed", 1000) not in (10, 100, 1000, 2500, 10000):
+            if (
+                p.get("port_idx") not in table
+                or p.get("poe_mode", "auto") not in ("auto", "off", "pasv24")
+                or p.get("speed", 1000) not in (10, 100, 1000, 2500, 10000)
+            ):
                 return self.refuse(400, "api.err.InvalidPayload")
         row["port_overrides"] = [self.settle(p) for p in entries]
         return self.ok([self.shown(row)])
@@ -134,13 +178,22 @@ class Book:
         row = next((n for n in self.networks if n["_id"] == uid), None)
         if method == "DELETE":
             used = any(w.get("networkconf_id") == uid for w in self.wlans) or any(
-                p.get("native_networkconf_id") == uid for d in self.devices for p in d.get("port_overrides") or []
+                p.get("native_networkconf_id") == uid
+                for d in self.devices
+                for p in d.get("port_overrides") or []
             )
             if used:
-                return self.refuse(400, "api.err.ResourceReferredBy", reference_resources=[{"x_passphrase": "never-leaves"}])
+                return self.refuse(
+                    400,
+                    "api.err.ResourceReferredBy",
+                    reference_resources=[{"x_passphrase": "never-leaves"}],
+                )
             self.networks.remove(row)
             return self.ok([])
-        if body.get("vlan") and any(n is not row and str(n.get("vlan")) == str(body["vlan"]) for n in self.networks):
+        if body.get("vlan") and any(
+            n is not row and str(n.get("vlan")) == str(body["vlan"])
+            for n in self.networks
+        ):
             return self.refuse(400, "api.err.VlanUsed")
         if row is None:
             self.number += 1
@@ -173,11 +226,21 @@ class Book:
                 if not uid:
                     return self.ok([self.shown(d) for d in self.devices])
                 found = [self.shown(d) for d in self.devices if d["mac"] == uid]
-                return self.ok(found) if found else self.refuse(400, "api.err.UnknownDevice")
+                return (
+                    self.ok(found)
+                    if found
+                    else self.refuse(400, "api.err.UnknownDevice")
+                )
             if (kind, name) == ("stat", "user"):
                 rows = [c for c in self.clients if c["mac"] == uid]
-                return self.ok(rows) if rows else self.refuse(400, "api.err.UnknownUser")
-            rows = {"networkconf": self.networks, "wlanconf": self.wlans, **self.TOOLS}.get(name)
+                return (
+                    self.ok(rows) if rows else self.refuse(400, "api.err.UnknownUser")
+                )
+            rows = {
+                "networkconf": self.networks,
+                "wlanconf": self.wlans,
+                **self.TOOLS,
+            }.get(name)
             return self.ok(rows) if kind == "rest" and rows is not None else None
         if self.read_only:
             return self.refuse(403, "api.err.NoPermission")
@@ -194,9 +257,19 @@ class Book:
             return self.refuse(404, "api.err.NotFound")
         if name == "device":
             row = next((d for d in self.devices if d["_id"] == uid), None)
-            return self.write_device(row, body) if row else self.refuse(400, "api.err.IdInvalid")
-        writer = {"networkconf": self.write_network, "wlanconf": self.write_wlan}.get(name)
-        return writer(uid, body, method) if writer else self.refuse(404, "api.err.NotFound")
+            return (
+                self.write_device(row, body)
+                if row
+                else self.refuse(400, "api.err.IdInvalid")
+            )
+        writer = {"networkconf": self.write_network, "wlanconf": self.write_wlan}.get(
+            name
+        )
+        return (
+            writer(uid, body, method)
+            if writer
+            else self.refuse(404, "api.err.NotFound")
+        )
 
 
 APGROUPS = [{"_id": "group00default", "name": "All APs", "attr_no_delete": True}]
@@ -353,12 +426,19 @@ class Console:
 
     @staticmethod
     def _classic_settings():
-        lan = lambda n, name, purpose, vlan: {
-            "_id": f"net{n:021d}",
-            "name": name,
-            "purpose": purpose,
-            "vlan_enabled": vlan is not None,
-        } | ({"vlan": vlan} if vlan else {"attr_hidden_id": "LAN", "attr_no_delete": True})
+        lan = lambda n, name, purpose, vlan: (
+            {
+                "_id": f"net{n:021d}",
+                "name": name,
+                "purpose": purpose,
+                "vlan_enabled": vlan is not None,
+            }
+            | (
+                {"vlan": vlan}
+                if vlan
+                else {"attr_hidden_id": "LAN", "attr_no_delete": True}
+            )
+        )
         networks = [
             lan(1, "Default", "corporate", None),
             lan(20, "Voice", "corporate", 20),
@@ -367,7 +447,16 @@ class Console:
             {"_id": f"net{99:021d}", "name": "Internet 1", "purpose": "wan"},
         ]
         wlans = [
-            {"_id": f"wlan{1:020d}", "name": "Lake", "enabled": True, "security": "wpapsk", "wpa_mode": "wpa2", "wpa_enc": "ccmp", "x_passphrase": "lab-wifi-secret", "networkconf_id": f"net{1:021d}"},
+            {
+                "_id": f"wlan{1:020d}",
+                "name": "Lake",
+                "enabled": True,
+                "security": "wpapsk",
+                "wpa_mode": "wpa2",
+                "wpa_enc": "ccmp",
+                "x_passphrase": "lab-wifi-secret",
+                "networkconf_id": f"net{1:021d}",
+            },
         ]
         return networks, wlans
 
@@ -868,7 +957,12 @@ class Cloud:
     def body(self, data, status=200, **more):
         return httpx.Response(
             status,
-            json={"data": data, "httpStatusCode": status, "traceId": "lab-trace", **more},
+            json={
+                "data": data,
+                "httpStatusCode": status,
+                "traceId": "lab-trace",
+                **more,
+            },
         )
 
     def __call__(self, request):
@@ -878,7 +972,12 @@ class Cloud:
         if request.headers.get("x-api-key") != self.key:
             return httpx.Response(
                 401,
-                json={"code": "unauthorized", "httpStatusCode": 401, "message": "unauthorized", "traceId": "lab-trace"},
+                json={
+                    "code": "unauthorized",
+                    "httpStatusCode": 401,
+                    "message": "unauthorized",
+                    "traceId": "lab-trace",
+                },
             )
         path = request.url.path
         if path == "/v1/hosts":
@@ -946,18 +1045,30 @@ class Cloud:
             if cid not in self.consoles:
                 return httpx.Response(
                     404,
-                    json={"code": "NOT_FOUND", "httpStatusCode": 404, "message": "console not found", "traceId": "lab-trace"},
+                    json={
+                        "code": "NOT_FOUND",
+                        "httpStatusCode": 404,
+                        "message": "console not found",
+                        "traceId": "lab-trace",
+                    },
                 )
             if cid in self.unreachable:
                 return httpx.Response(
                     502,
-                    json={"code": "bad_gateway", "httpStatusCode": 502, "message": "console is offline", "traceId": "lab-trace"},
+                    json={
+                        "code": "bad_gateway",
+                        "httpStatusCode": 502,
+                        "message": "console is offline",
+                        "traceId": "lab-trace",
+                    },
                 )
             console = self.consoles[cid][1]
             return console(
                 httpx.Request(
                     request.method,
-                    httpx.URL(f"https://192.0.2.1/proxy/{rest}", query=request.url.query),
+                    httpx.URL(
+                        f"https://192.0.2.1/proxy/{rest}", query=request.url.query
+                    ),
                     headers={"x-api-key": console.key},
                     content=request.content,
                 )
@@ -1038,11 +1149,40 @@ class Controller:
                     "uptime": 1728000,
                     "system-stats": {"cpu": "7.3", "mem": "38.1", "uptime": "1728000"},
                     "port_table": [
-                        {"port_idx": 1, "name": "WAN", "up": True, "speed": 1000, "media": "GE", "full_duplex": True, "rx_bytes-r": 812500, "tx_bytes-r": 140625},
-                        {"port_idx": 2, "name": "LAN", "up": True, "speed": 1000, "media": "GE", "full_duplex": True, "rx_bytes-r": 140625, "tx_bytes-r": 812500, "native_networkconf_id": lan},
-                        {"port_idx": 3, "name": "SFP+ 1", "up": False, "speed": 0, "media": "SFP+"},
+                        {
+                            "port_idx": 1,
+                            "name": "WAN",
+                            "up": True,
+                            "speed": 1000,
+                            "media": "GE",
+                            "full_duplex": True,
+                            "rx_bytes-r": 812500,
+                            "tx_bytes-r": 140625,
+                        },
+                        {
+                            "port_idx": 2,
+                            "name": "LAN",
+                            "up": True,
+                            "speed": 1000,
+                            "media": "GE",
+                            "full_duplex": True,
+                            "rx_bytes-r": 140625,
+                            "tx_bytes-r": 812500,
+                            "native_networkconf_id": lan,
+                        },
+                        {
+                            "port_idx": 3,
+                            "name": "SFP+ 1",
+                            "up": False,
+                            "speed": 0,
+                            "media": "SFP+",
+                        },
                     ],
-                    "uplink": {"type": "wire", "rx_bytes-r": 812500, "tx_bytes-r": 140625},
+                    "uplink": {
+                        "type": "wire",
+                        "rx_bytes-r": 812500,
+                        "tx_bytes-r": 140625,
+                    },
                 }
             )
         for n in range(switches):
@@ -1052,7 +1192,9 @@ class Controller:
                 ports.append(
                     {
                         "port_idx": idx,
-                        "name": {1: "Uplink", 2: "Front desk", 5: "Phones"}.get(idx, f"Port {idx}"),
+                        "name": {1: "Uplink", 2: "Front desk", 5: "Phones"}.get(
+                            idx, f"Port {idx}"
+                        ),
                         "up": up,
                         "speed": 1000 if up else 0,
                         "media": "GE",
@@ -1069,8 +1211,23 @@ class Controller:
                 )
             if n == 0:
                 ports += [
-                    {"port_idx": 25, "name": "SFP+ 1", "up": True, "speed": 10000, "media": "SFP+", "rx_bytes-r": 2500000, "tx_bytes-r": 1250000, "native_networkconf_id": lan},
-                    {"port_idx": 26, "name": "SFP+ 2", "up": False, "speed": 0, "media": "SFP+"},
+                    {
+                        "port_idx": 25,
+                        "name": "SFP+ 1",
+                        "up": True,
+                        "speed": 10000,
+                        "media": "SFP+",
+                        "rx_bytes-r": 2500000,
+                        "tx_bytes-r": 1250000,
+                        "native_networkconf_id": lan,
+                    },
+                    {
+                        "port_idx": 26,
+                        "name": "SFP+ 2",
+                        "up": False,
+                        "speed": 0,
+                        "media": "SFP+",
+                    },
                 ]
             devices.append(
                 {
@@ -1089,7 +1246,9 @@ class Controller:
                     "port_table": ports,
                     "uplink": {
                         "type": "wire",
-                        "uplink_mac": self.mac(octet, 1, 1) if n == 0 else self.mac(octet, 2, 1),
+                        "uplink_mac": self.mac(octet, 1, 1)
+                        if n == 0
+                        else self.mac(octet, 2, 1),
                         "port_idx": 1,
                         "uplink_remote_port": 2,
                         "rx_bytes-r": 312500,
@@ -1116,17 +1275,42 @@ class Controller:
                     "radio_table": [
                         {"radio": "ng", "name": "wifi0", "channel": "auto", "ht": "20"},
                         {"radio": "na", "name": "wifi1", "channel": "auto", "ht": "80"},
-                        *([{"radio": "6e", "name": "wifi2", "channel": 37, "ht": "160"}] if n % 2 == 0 else []),
+                        *(
+                            [
+                                {
+                                    "radio": "6e",
+                                    "name": "wifi2",
+                                    "channel": 37,
+                                    "ht": "160",
+                                }
+                            ]
+                            if n % 2 == 0
+                            else []
+                        ),
                     ],
                     "radio_table_stats": []
                     if offline
                     else [
-                        {"radio": "ng", "name": "wifi0", "channel": (1, 6, 11)[n % 3], "cu_total": 31 + n * 9, "tx_retries_pct": 8.5},
-                        {"radio": "na", "name": "wifi1", "channel": (36, 149, 44)[n % 3], "cu_total": 9 + n, "tx_retries_pct": 3.1},
+                        {
+                            "radio": "ng",
+                            "name": "wifi0",
+                            "channel": (1, 6, 11)[n % 3],
+                            "cu_total": 31 + n * 9,
+                            "tx_retries_pct": 8.5,
+                        },
+                        {
+                            "radio": "na",
+                            "name": "wifi1",
+                            "channel": (36, 149, 44)[n % 3],
+                            "cu_total": 9 + n,
+                            "tx_retries_pct": 3.1,
+                        },
                     ],
                     "uplink": {
                         "type": "wire",
-                        "uplink_mac": self.mac(octet, 2, 1) if switches else self.mac(octet, 1, 1),
+                        "uplink_mac": self.mac(octet, 2, 1)
+                        if switches
+                        else self.mac(octet, 1, 1),
                         "rx_bytes-r": 62500,
                         "tx_bytes-r": 187500,
                     },
@@ -1134,7 +1318,20 @@ class Controller:
             )
         stations = []
         live_aps = [d for d in devices if d["type"] == "uap" and d["state"] == 1]
-        names = ("front-desk-pc", "reception-phone", "xray-workstation", "printer", "owner-laptop", "tablet", "conference-tv", "camera-nvr", "label-printer", "iphone", "pixel", "thinkpad")
+        names = (
+            "front-desk-pc",
+            "reception-phone",
+            "xray-workstation",
+            "printer",
+            "owner-laptop",
+            "tablet",
+            "conference-tv",
+            "camera-nvr",
+            "label-printer",
+            "iphone",
+            "pixel",
+            "thinkpad",
+        )
         for n in range(clients):
             wired = n % 3 == 0 or not live_aps
             row = {
@@ -1146,7 +1343,11 @@ class Controller:
                 "x_password": "never-read",
             }
             if wired and switches:
-                row.update(sw_mac=self.mac(octet, 2, 1), sw_port=2 + n % 20, vlan=20 if n % 5 == 1 else 1)
+                row.update(
+                    sw_mac=self.mac(octet, 2, 1),
+                    sw_port=2 + n % 20,
+                    vlan=20 if n % 5 == 1 else 1,
+                )
             elif wired:
                 row.update(sw_mac=self.mac(octet, 1, 1), sw_port=2, vlan=1)
             else:
@@ -1154,7 +1355,9 @@ class Controller:
                 five = n % 2 == 0
                 row.update(
                     ap_mac=ap["mac"],
-                    essid=f"{name.split()[0]} Staff" if n % 4 else f"{name.split()[0]} Guest",
+                    essid=f"{name.split()[0]} Staff"
+                    if n % 4
+                    else f"{name.split()[0]} Guest",
                     radio="na" if five else "ng",
                     channel=36 if five else 6,
                     signal=-52 - n % 25,
@@ -1179,47 +1382,176 @@ class Controller:
                 continue
             d["port_table"][0]["is_uplink"] = True
             d["lldp_table"] = [
-                {"local_port_idx": 1, "local_port_name": "eth0", "chassis_id": d["uplink"]["uplink_mac"], "port_id": "Port 2" if d is first else f"Port {8 + devices.index(d)}", "is_wired": True},
+                {
+                    "local_port_idx": 1,
+                    "local_port_name": "eth0",
+                    "chassis_id": d["uplink"]["uplink_mac"],
+                    "port_id": "Port 2"
+                    if d is first
+                    else f"Port {8 + devices.index(d)}",
+                    "is_wired": True,
+                },
             ]
             # Everything behind the uplink is learned there too.
             d["port_table"][0]["mac_table"] = [
-                {"mac": row["mac"], "vlan": 1, "age": 5, "uptime": 900} for row in stations[:40]
+                {"mac": row["mac"], "vlan": 1, "age": 5, "uptime": 900}
+                for row in stations[:40]
             ]
         if first is not None:
-            for n, ap in enumerate(d for d in devices if d["type"] == "uap" and d["state"] == 1):
-                first["lldp_table"].append({"local_port_idx": 17 + n, "chassis_id": ap["mac"], "port_id": "eth0", "is_wired": True})
+            for n, ap in enumerate(
+                d for d in devices if d["type"] == "uap" and d["state"] == 1
+            ):
+                first["lldp_table"].append(
+                    {
+                        "local_port_idx": 17 + n,
+                        "chassis_id": ap["mac"],
+                        "port_id": "eth0",
+                        "is_wired": True,
+                    }
+                )
             # A switch from another vendor, and what is plugged into it.
-            first["lldp_table"].append({"local_port_idx": 23, "chassis_id": "00:1b:54:aa:10:01", "chassis_name": "legacy-c2960", "port_id": "Gi0/24", "is_wired": True})
+            first["lldp_table"].append(
+                {
+                    "local_port_idx": 23,
+                    "chassis_id": "00:1b:54:aa:10:01",
+                    "chassis_name": "legacy-c2960",
+                    "port_id": "Gi0/24",
+                    "is_wired": True,
+                }
+            )
             by_idx = {p["port_idx"]: p for p in first["port_table"]}
             for row in stations:
                 if row.get("sw_mac") == first["mac"] and row["sw_port"] in by_idx:
                     by_idx[row["sw_port"]].setdefault("mac_table", []).append(
-                        {"mac": row["mac"], "vlan": row["vlan"], "age": 12, "uptime": 86400, "ip": row["ip"], "hostname": row["hostname"]}
+                        {
+                            "mac": row["mac"],
+                            "vlan": row["vlan"],
+                            "age": 12,
+                            "uptime": 86400,
+                            "ip": row["ip"],
+                            "hostname": row["hostname"],
+                        }
                     )
             # Learned on a port, but not a client the controller lists.
-            by_idx[22].setdefault("mac_table", []).append({"mac": self.mac(octet, 8, 1), "vlan": 20, "age": 40, "uptime": 300, "ip": f"{net}.20.250"})
+            by_idx[22].setdefault("mac_table", []).append(
+                {
+                    "mac": self.mac(octet, 8, 1),
+                    "vlan": 20,
+                    "age": 40,
+                    "uptime": 300,
+                    "ip": f"{net}.20.250",
+                }
+            )
         word = name.split()[0]
         return {
-            "site": {"_id": f"site{octet:02d}000000000000000000"[:24], "name": ref, "desc": name, "role": "readonly" if self.read_only_role else "admin"},
+            "site": {
+                "_id": f"site{octet:02d}000000000000000000"[:24],
+                "name": ref,
+                "desc": name,
+                "role": "readonly" if self.read_only_role else "admin",
+            },
             "device": devices,
             "sta": stations,
             "health": [
-                {"subsystem": "wlan", "status": "ok", "num_adopted": aps, "num_ap": sum(d["type"] == "uap" and d["state"] == 1 for d in devices), "num_disconnected": aps - len(live_aps), "num_user": sum(not s["is_wired"] for s in stations), "num_guest": 0},
-                {"subsystem": "wan", "status": "ok", "num_adopted": 1 if devices else 0, "num_gw": 1 if devices else 0, "num_disconnected": 0, "wan_ip": f"203.0.113.{octet}", "isp_name": "Great Lakes Fiber", "rx_bytes-r": 812500, "tx_bytes-r": 140625, "uptime_stats": {"WAN": {"availability": 99.97, "latency_average": 9}}},
-                {"subsystem": "www", "status": "ok", "latency": 9, "xput_down": 480.2, "xput_up": 41.7},
-                {"subsystem": "lan", "status": "ok", "num_adopted": switches, "num_sw": switches, "num_disconnected": 0, "num_user": sum(s["is_wired"] for s in stations)},
+                {
+                    "subsystem": "wlan",
+                    "status": "ok",
+                    "num_adopted": aps,
+                    "num_ap": sum(
+                        d["type"] == "uap" and d["state"] == 1 for d in devices
+                    ),
+                    "num_disconnected": aps - len(live_aps),
+                    "num_user": sum(not s["is_wired"] for s in stations),
+                    "num_guest": 0,
+                },
+                {
+                    "subsystem": "wan",
+                    "status": "ok",
+                    "num_adopted": 1 if devices else 0,
+                    "num_gw": 1 if devices else 0,
+                    "num_disconnected": 0,
+                    "wan_ip": f"203.0.113.{octet}",
+                    "isp_name": "Great Lakes Fiber",
+                    "rx_bytes-r": 812500,
+                    "tx_bytes-r": 140625,
+                    "uptime_stats": {
+                        "WAN": {"availability": 99.97, "latency_average": 9}
+                    },
+                },
+                {
+                    "subsystem": "www",
+                    "status": "ok",
+                    "latency": 9,
+                    "xput_down": 480.2,
+                    "xput_up": 41.7,
+                },
+                {
+                    "subsystem": "lan",
+                    "status": "ok",
+                    "num_adopted": switches,
+                    "num_sw": switches,
+                    "num_disconnected": 0,
+                    "num_user": sum(s["is_wired"] for s in stations),
+                },
             ],
             "networkconf": [
-                {"_id": lan, "name": "Default", "purpose": "corporate", "attr_hidden_id": "LAN", "attr_no_delete": True, "ip_subnet": f"{net}.1.1/24", "vlan_enabled": False, "dhcpd_enabled": True},
-                {"_id": voice, "name": "Voice", "purpose": "corporate", "ip_subnet": f"{net}.20.1/24", "vlan_enabled": True, "vlan": 20},
-                {"_id": f"lan{octet:02d}00000000000000000030"[:24], "name": "Guest Wi-Fi", "purpose": "guest", "ip_subnet": f"{net}.30.1/24", "vlan_enabled": True, "vlan": "30"},
-                {"_id": f"lan{octet:02d}00000000000000000099"[:24], "name": "Internet 1", "purpose": "wan", "wan_type": "dhcp"},
+                {
+                    "_id": lan,
+                    "name": "Default",
+                    "purpose": "corporate",
+                    "attr_hidden_id": "LAN",
+                    "attr_no_delete": True,
+                    "ip_subnet": f"{net}.1.1/24",
+                    "vlan_enabled": False,
+                    "dhcpd_enabled": True,
+                },
+                {
+                    "_id": voice,
+                    "name": "Voice",
+                    "purpose": "corporate",
+                    "ip_subnet": f"{net}.20.1/24",
+                    "vlan_enabled": True,
+                    "vlan": 20,
+                },
+                {
+                    "_id": f"lan{octet:02d}00000000000000000030"[:24],
+                    "name": "Guest Wi-Fi",
+                    "purpose": "guest",
+                    "ip_subnet": f"{net}.30.1/24",
+                    "vlan_enabled": True,
+                    "vlan": "30",
+                },
+                {
+                    "_id": f"lan{octet:02d}00000000000000000099"[:24],
+                    "name": "Internet 1",
+                    "purpose": "wan",
+                    "wan_type": "dhcp",
+                },
             ],
             "wlanconf": [
-                {"_id": "w1", "name": f"{word} Staff", "enabled": True, "security": "wpapsk", "x_passphrase": "lab-wifi-secret"},
-                {"_id": "w2", "name": f"{word} Guest", "enabled": True, "security": "wpapsk", "x_passphrase": "lab-guest-secret", "is_guest": True},
+                {
+                    "_id": "w1",
+                    "name": f"{word} Staff",
+                    "enabled": True,
+                    "security": "wpapsk",
+                    "x_passphrase": "lab-wifi-secret",
+                },
+                {
+                    "_id": "w2",
+                    "name": f"{word} Guest",
+                    "enabled": True,
+                    "security": "wpapsk",
+                    "x_passphrase": "lab-guest-secret",
+                    "is_guest": True,
+                },
             ],
-            "sysinfo": [{"version": self.version, "name": "Hosted controller", "timezone": "America/Chicago"}],
+            "sysinfo": [
+                {
+                    "version": self.version,
+                    "name": "Hosted controller",
+                    "timezone": "America/Chicago",
+                }
+            ],
         }
 
     # ------------------------------------------------------------- responses
@@ -1229,13 +1561,17 @@ class Controller:
 
     @staticmethod
     def refuse(status, msg):
-        return httpx.Response(status, json={"meta": {"rc": "error", "msg": msg}, "data": []})
+        return httpx.Response(
+            status, json={"meta": {"rc": "error", "msg": msg}, "data": []}
+        )
 
     def book(self, ref):
         """The writable part of a site, over the same rows the reads return."""
         if ref not in self.books:
             site = self.sites[ref]
-            self.books[ref] = Book(site["device"], site["networkconf"], site["wlanconf"])
+            self.books[ref] = Book(
+                site["device"], site["networkconf"], site["wlanconf"]
+            )
             self.books[ref].read_only = self.read_only_role
         return self.books[ref]
 
@@ -1249,11 +1585,19 @@ class Controller:
             body = {}
         if body.get("username") != self.user or body.get("password") != self.password:
             if self.unifi_os:
-                return httpx.Response(403, json={"code": "AUTHENTICATION_FAILED_INVALID_CREDENTIALS", "message": "Invalid username or password"})
+                return httpx.Response(
+                    403,
+                    json={
+                        "code": "AUTHENTICATION_FAILED_INVALID_CREDENTIALS",
+                        "message": "Invalid username or password",
+                    },
+                )
             return self.refuse(400, "api.err.Invalid")
         if self.mfa:
             if self.unifi_os:
-                return httpx.Response(499, json={"code": "MFA_AUTH_REQUIRED", "message": "MFA required"})
+                return httpx.Response(
+                    499, json={"code": "MFA_AUTH_REQUIRED", "message": "MFA required"}
+                )
             return self.refuse(400, "api.err.Ubic2faTokenRequired")
         self.logins += 1
         token = f"session-{self.logins}"
@@ -1266,7 +1610,9 @@ class Controller:
         return httpx.Response(
             200,
             headers={"set-cookie": f"{cookie}={token}; Path=/; Secure; HttpOnly"},
-            json={"unique_id": "lab"} if self.unifi_os else {"meta": {"rc": "ok"}, "data": []},
+            json={"unique_id": "lab"}
+            if self.unifi_os
+            else {"meta": {"rc": "ok"}, "data": []},
         )
 
     def __call__(self, request):
@@ -1274,7 +1620,9 @@ class Controller:
         path = request.url.path
         if path == "/":
             if self.unifi_os:
-                return httpx.Response(200, text="<!doctype html><title>UniFi OS</title>")
+                return httpx.Response(
+                    200, text="<!doctype html><title>UniFi OS</title>"
+                )
             return httpx.Response(302, headers={"location": "/manage"})
         login = "/api/auth/login" if self.unifi_os else "/api/login"
         if path == login and request.method == "POST":
@@ -1287,8 +1635,10 @@ class Controller:
         cookie = request.headers.get("cookie", "")
         if not any(f"={token}" in cookie for token in self.sessions):
             return self.refuse(401, "api.err.LoginRequired")
-        if self.unifi_os and request.method != "GET" and (
-            request.headers.get("x-csrf-token") != self.CSRF
+        if (
+            self.unifi_os
+            and request.method != "GET"
+            and (request.headers.get("x-csrf-token") != self.CSRF)
         ):
             return self.refuse(403, "api.err.CsrfTokenMissing")
         rest = path[len(prefix) :]
@@ -1297,14 +1647,18 @@ class Controller:
         if rest == "/api/stat/sites":
             if self.read_only_role:
                 return self.refuse(403, "api.err.NoPermission")
-            return self.rows([s["site"] | {"health": s["health"]} for s in self.sites.values()])
+            return self.rows(
+                [s["site"] | {"health": s["health"]} for s in self.sites.values()]
+            )
         parts = rest.split("/")
         if rest.startswith("/v2/api/site/") and rest.endswith("/apgroups"):
             return httpx.Response(200, json=APGROUPS)
         # /api/s/{site}/{stat|rest}/{name}
         inside = parts[4:]
         if parts[3] in self.sites and (
-            request.method != "GET" or len(inside) > 2 or inside in (["rest", "usergroup"], ["stat", "device"])
+            request.method != "GET"
+            or len(inside) > 2
+            or inside in (["rest", "usergroup"], ["stat", "device"])
         ):
             book = self.book(parts[3])
             answer = book.handle(

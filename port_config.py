@@ -87,7 +87,6 @@ HINTS = {
     "os10": "the sysadmin role",
     "sonic": "a user that may run sudo config",
     "aoss": "manager access",
-    "unifi": "a UniFi account, or the API key of one, with the Site Admin role",
     "unifi-device": "a UniFi account, or the API key of one, with the Site Admin role",
 }
 # Where the others are configured today.
@@ -625,7 +624,9 @@ def _job(platform, row):
             words = {**MESSAGES, **BOUNCE_MESSAGES}
         shown = "undo_unknown" if code == "undoing" and row["finished"] else code
         message = words.get(shown, words["unconfirmed"]).format(
-            hint=HINTS.get(platform, "write access")
+            hint=HINTS.get(
+                "unifi-device" if platform == "unifi" else platform, "write access"
+            )
         )
         if code == "applied" and row["saved"]:
             message += " " + SAVED.get(row["saved"], NOT_SAVED)

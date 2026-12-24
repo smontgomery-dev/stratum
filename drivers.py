@@ -13606,7 +13606,7 @@ def port_name(platform, name):
 
 def port_channel(name):
     """True for an aggregate (port-channel or LAG) rather than a physical port."""
-    return bool(re.match(r"(?i)po(?!rt\d)|lag", str(name or "")))
+    return bool(re.match(r"(?i)po(?!rt ?\d)|lag", str(name or "")))
 
 
 def vlan_members(text):

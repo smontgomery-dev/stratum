@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.9",
+    "date": "2026-12-24",
+    "id": "ed2f372f1aba",
+    "features": [
+      "An administrator can change the ports of a UniFi switch, its networks and its Wi-Fi from Stratum, for a console on site, a hosted controller and Ubiquiti's cloud. Every change goes through the UniFi controller, so it is still there after a restart. It is off until it is allowed for that controller.",
+      "**What works here** on a UniFi console lists what Stratum cannot change and why. The Remote console of a UniFi device says that what is typed there is lost."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.24.8",
     "date": "2026-12-24",
     "id": "c9f5276e3855",

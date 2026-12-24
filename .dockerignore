@@ -18,6 +18,7 @@
 !portconfig.js
 !switchsetup.js
 !firewallsetup.js
+!unifisetup.js
 !operations.js
 !diagram.js
 !monitor.js

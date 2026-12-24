@@ -26,7 +26,7 @@ const unifiHosted = (() => {
       needs:'The controller\'s address and a local administrator',
       steps:['Open the controller and go to <b>Settings</b>, then <b>Admins &amp; Users</b> (on older versions: <b>Admins</b>).',
         'Add an administrator named <b>stratum</b>. Tick <b>Restrict to local access only</b> so it is not a UI.com account.',
-        'Give it <b>View Only</b> on the sites Stratum should read. <b>Site Admin</b> also works.',
+        'Give it <b>View Only</b> on the sites Stratum should read, or <b>Site Admin</b> if you want to change ports, networks and Wi-Fi from Stratum too.',
         'Enter the address exactly as it is in your browser, then the user name and password.'],
       note:'Works with every controller: UniFi Network Application at a hosting provider or on your own server, and UniFi OS. The account cannot use multi-factor sign-in.'},
     key:{title:'API key',secret:'API key',
@@ -53,7 +53,7 @@ const unifiHosted = (() => {
     const title = state.resign ? 'Update sign-in' : 'Add a hosted UniFi controller';
     return `<div class="dialog-head"><h2 id="uh-title">${e(title)}</h2>
       <button type="button" class="icon" aria-label="Close" data-uh="close">${icon('close')}</button></div>
-      <div class="uh-meta">${icon('building')}<span>${e(activeOrganization().name)} · Read-only monitoring</span></div>` +
+      <div class="uh-meta">${icon('building')}<span>${e(activeOrganization().name)} · Nothing is changed on the controller</span></div>` +
       (state.resign ? '' : `<ol class="uh-steps" aria-label="Setup progress">${STEPS.map((name,i)=>
         `<li class="${i<state.step?'done':''}"${i===state.step?' aria-current="step"':''}><span>${i<state.step?icon('check'):i+1}</span>${e(name)}</li>`).join('')}</ol>`);
   }
@@ -75,7 +75,7 @@ const unifiHosted = (() => {
           'A controller at a hosting provider or on your own server, opened at an address like unifi.example.com:8443.',
           'the address, and a user name and password or an API key')}
       </div>
-      <p class="uh-hint">${icon('shield')}<span>The Stratum server signs in over HTTPS and only reads. No site connector is involved, so the customer's network needs nothing installed.
+      <p class="uh-hint">${icon('shield')}<span>The Stratum server signs in over HTTPS and only reads until you allow changes. No site connector is involved, so the customer's network needs nothing installed.
         Is the console on a network Stratum already reaches? <button type="button" class="link" data-uh="local">Add it as a UniFi console instead</button>.</span></p>` +
       actions(`<button type="button" class="primary" data-uh="next"${state.where?'':' disabled'}>Continue${icon('right')}</button>`,false);
   }

@@ -7,6 +7,7 @@ UniFi Network Application 10.6.111 in a lab. No real controller is contacted.
 
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -134,7 +135,11 @@ def test_a_port_is_changed_and_read_back_on_every_kind_of_controller(way):
 def test_other_ports_and_unknown_settings_stay_as_they_are():
     way = Way("console")
     other = {"port_idx": 2, "name": "Camera", "poe_mode": "off", "forward": "native"}
-    mine = {"port_idx": 3, "stormctrl_bcast_enabled": False, "setting_preference": "auto"}
+    mine = {
+        "port_idx": 3,
+        "stormctrl_bcast_enabled": False,
+        "setting_preference": "auto",
+    }
     way.switch["port_overrides"] = [dict(other), dict(mine)]
     _, done = way.set("Port 3", description="Till")
     assert done["code"] == "applied"
@@ -498,6 +503,9 @@ def test_only_a_port_with_poe_can_be_restarted(client):
     ask = lambda port, **more: client.post(f"/devices/{uid}/port-bounce", json={"port": port, **more})  # fmt: skip
     assert "forget its VLANs" in ask("Port 7").json()["detail"]
     assert "No setting changes" in ask("Port 4").json()["plan"]["warnings"][0]
+    # The phone app offers it on the same ports.
+    offered = {p["port"]: p["bounce"] for p in client.get(f"/mobile/devices/{uid}").json()["ports"]}  # fmt: skip
+    assert offered["Port 4"] and not offered["Port 7"]
     done = ask("Port 4", confirm=True)
     assert done.status_code == 200, done.text
     work(way)
@@ -613,7 +621,7 @@ def test_a_viewer_and_a_removed_console(client):
 
 def test_nothing_goes_over_ssh():
     """A UniFi device forgets what was set over SSH, so no change may take that way."""
-    source = open(uc.__file__, encoding="utf-8").read()
+    source = Path(uc.__file__).read_text(encoding="utf-8")
     assert "asyncssh" not in source and "ssh_connect" not in source
     assert drivers.port_lines("unifi-device", "Port 1", {}, {}) == []
 
