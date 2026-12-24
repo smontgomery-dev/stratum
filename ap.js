@@ -242,6 +242,7 @@ const refreshClient = (() => {
     const native = c.mobility?.length;
     const moves = native ? c.mobility : c.observations.filter((s,i,all)=>!i || s.ap_id!==all[i-1].ap_id);
     $('roam-source').textContent = (native?'Controller associations':'Observed from polls')+' · '+(c.kept_days>1?c.kept_days+' days':'24h');
+    wifiHealth.mount($('client-health'),target);
     $('roaming').innerHTML = moves.map((s,i)=>{
       const previous = moves[i-1];
       const action = !previous ? (native?'Associated':'First seen') :
@@ -255,6 +256,7 @@ const refreshClient = (() => {
   function clear(reason) {
     report = null;
     $('client-content').hidden = true;
+    wifiHealth.mount($('client-health'),null);
     $('client-title').textContent = 'Wireless client';
     $('client-message').hidden = false;
     $('client-message').textContent = reason;
@@ -283,8 +285,8 @@ const refreshClient = (() => {
     const value = e.target.closest('button')?.dataset.hours;
     if (value) { hours = Number(value); plot() }
   };
-  // The AP drawer and the Clients page open the same client panel.
-  $('site-clients-view').addEventListener('click',e => {
+  // The AP drawer, the Clients page and Wi-Fi health open the same client panel.
+  for (const id of ['site-clients-view','operations-view']) $(id).addEventListener('click',e => {
     const button = e.target.closest('[data-station]');
     if (button) open(button);
   });

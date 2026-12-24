@@ -745,6 +745,57 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       return {controllers,failure_names:{'key-exchange-timeout':'Wrong Wi-Fi password or key exchange timed out','eap-timeout-fail':'802.1X sign-in timed out','client-dhcp-fail':'No address from DHCP',
         'iplearn-connect-timeout':'Client never got an IP address','sae-auth-fail':'WPA3 sign-in failed'}};
     }
+    if (route === 'wireless/health') {
+      // The causes the simulated controllers can show, worst first, like wifi_health.py.
+      const list=window.previewData('wireless/clients'+(query?'?'+query:''),tenant), causes=new Map(), totals={poor:0,fair:0,good:0,unknown:0};
+      const clients=list.clients.map(c=>{
+        const h=window.previewData('devices/'+c.controller+'/clients/'+c.id+'/health',tenant), real=h.findings.filter(f=>f.severity!=='info');
+        totals[h.verdict]++;
+        for (const f of real) {
+          const x=causes.get(f.code)||{code:f.code,title:f.title,where:f.where,fix:f.fix,clients:0,poor:0,aps:new Map()};
+          if (f.severity==='bad' && !x.poor) x.title=f.title;
+          x.clients++; x.poor+=f.severity==='bad';
+          x.aps.set(c.ap_name,(x.aps.get(c.ap_name)||0)+1); causes.set(f.code,x);
+        }
+        return {id:c.id,controller:c.controller,site:c.site,hostname:c.hostname,ip:c.ip,mac:c.mac,ssid:c.ssid,ap_id:c.ap_id,ap_name:c.ap_name,band:c.band,rssi:c.rssi,
+          verdict:h.verdict,cause:h.findings[0]?.title||null,fix:h.findings[0]?.fix||null,codes:real.map(f=>f.code)};
+      });
+      const order={poor:0,fair:1,unknown:2,good:3};
+      clients.sort((a,b)=>order[a.verdict]-order[b.verdict]||b.codes.length-a.codes.length||(a.rssi||0)-(b.rssi||0));
+      const platforms=Object.fromEntries(window.previewData('inventory',tenant).devices.map(d=>[d.id,d.platform]));
+      return {clients,total:clients.length,limit:5000,totals,
+        causes:[...causes.values()].sort((a,b)=>b.clients-a.clients).map(x=>({...x,aps:[...x.aps].map(([name,n])=>({name,n,site:''})).sort((a,b)=>b.n-a.n).slice(0,5)})),
+        controllers:list.controllers.map(c=>({...c,platform:platforms[c.id],reads_clients:true}))};
+    }
+    if (route.startsWith('devices/') && route.endsWith('/health')) {
+      const [,uid,,id]=route.split('/');
+      const c=window.previewData('wireless/clients',tenant).clients.find(x=>x.controller===uid && x.id===id);
+      if (!c) throw Error('Client unavailable.');
+      const uni=window.previewData('inventory',tenant).devices.find(d=>d.id===uid).platform==='unifi';
+      const radio=window.previewData('devices/'+uid+'/access-points/'+c.ap_id,tenant).radios.find(r=>r.band===c.band);
+      const used=radio?.utilization??null, slow=!uni && Number(id.split('-').at(-1))%9===4, findings=[];
+      const find=(code,severity,title,where,text,fix)=>findings.push({code,severity,title,where,text,fix});
+      const level=(n,warn,bad)=>n==null?'unknown':n>=bad?'bad':n>=warn?'warn':'ok';
+      const signal=c.rssi==null?'unknown':c.rssi>=-67?'ok':c.rssi>=-75?'warn':'bad', channel=level(used,50,70);
+      if (signal==='warn'||signal==='bad') find('signal',signal,signal==='bad'?'Weak signal':'Signal could be better','client',`${c.ap_name} hears this client at ${c.rssi} dBm. -75 dBm or lower is weak, and -67 dBm or better is good for calls and video.`,
+        'Bring the client closer or remove what is in between. If this spot matters, add or move an access point.');
+      if (channel==='warn'||channel==='bad') find('channel',channel,'Crowded channel','ap',`Channel ${c.channel} (${c.band}) is in use ${used}% of the time, so every client on it waits its turn.`,
+        'Let the controller choose the channel, and use a narrower channel width so that access points overlap less.'+(c.band==='2.4 GHz'?' Move clients that can to 5 GHz, it has far more room.':''));
+      if (slow) find('roaming','warn','Slow roaming','network','2 of 5 moves in the last day took over half a second, the slowest 1.4 seconds. Calls and video stop for that long. 2 of the slow ones were full sign-ins instead of fast roaming.',
+        'Turn on fast roaming (802.11r) for this network, and check that the client supports it.');
+      if (c.band==='2.4 GHz') find('band','info','Uses the slow 2.4 GHz band','client','Other clients of this network use 5 GHz, which is faster and less crowded.','If the client supports 5 GHz, set it to prefer that band, or turn on band steering. Many small devices only know 2.4 GHz.');
+      const rank={bad:0,warn:1,info:2}, check=(key,label,state,value,text=null)=>({key,label,state,value,text});
+      findings.sort((a,b)=>rank[a.severity]-rank[b.severity]);
+      return {verdict:{bad:'poor',warn:'fair'}[findings[0]?.severity]||(c.rssi==null?'unknown':'good'),findings,checks:[
+        check('signal','Signal',signal,c.rssi==null?null:c.rssi+' dBm',c.rssi==null?'The controller did not report a signal for this client.':null),
+        check('snr','Signal over noise',c.rssi==null?'unknown':level(-(c.rssi+93),-19,-9),c.rssi==null?null:c.rssi+93+' dB',c.rssi==null?'The controller did not report the noise around this client.':null),
+        check('channel','Channel use',channel,used==null?null:used+'%',used==null?'The controller did not report how busy this channel is.':null),
+        check('band','Band',c.band==='2.4 GHz'?'info':'ok',c.band+', channel '+c.channel),
+        check('roaming','Moving between access points',uni?'unknown':slow?'warn':'ok',uni?'0 moves in the last hour':'5 moves in the last day, slowest '+(slow?'1.4 seconds':'84 ms'),uni?'UniFi does not report how long a move takes. Moves are counted from the polls.':null),
+        check('address','IP address','ok',c.ip),
+        check('uplink',"Access point's cable",uni?'unknown':'ok',uni?null:'1 Gbps',uni?"UniFi does not report it with the wireless data. See the access point's switch port.":null)],
+        stamp:c.stamp,platform:uni?'unifi':'c9800',ap_name:c.ap_name,ssid:c.ssid,band:c.band,rate_mbps:c.rssi==null?null:c.band==='2.4 GHz'?144:574,streams:c.rssi==null?null:2};
+    }
     if (route === 'wireless/ssids') {
       const params=new URLSearchParams(query);
       return Object.fromEntries(window.previewData('inventory',tenant).devices.filter(d=>

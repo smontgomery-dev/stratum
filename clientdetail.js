@@ -236,6 +236,7 @@ const clientDetail = (() => {
       const id = data.identity, parts = [card(row,data)];
       parts.push(nicknameSection(row));
       parts.push('<section data-notes aria-label="Notes on this client" hidden></section>');
+      if (row.kind==='wireless' && row.station) parts.push('<section data-wifi-health aria-label="Why the Wi-Fi of this client is good or bad" hidden></section>');
       parts.push(connection(row,data),identitySection(row,data));
       const m = data.maker;
       if (m?.evidence?.length) parts.push(section('How the vendor was worked out',
@@ -392,6 +393,7 @@ const clientDetail = (() => {
       parts.push(connection(row,data),identitySection(row,data));
     }
     body.innerHTML = parts.join('');
+    wifiHealth.mount(body.querySelector('[data-wifi-health]'),{controller:row.controller,station:row.station});
     const known = mayName(row) && fullMac(row), at = row.site || $('site').value;
     notesView.mount(body.querySelector('[data-notes]'),known && at ? {kind:'client',site:at,ref:flat(known)} : null);
     if (data?.quarantine?.length) quarantineView.wire(body,data.quarantine,reloadHeld);

@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.54 · 2026-12-23 · `bf63db837e7b`
+
+### Features and improvements
+
+- New page Wireless › Wi-Fi health: which wireless clients have bad Wi-Fi, the most likely cause and what to do, such as weak signal, a crowded channel, slow roaming, lost frames or no IP address.
+- The profile and the signal panel of a wireless client show the same answer, with every reading that was checked and the ones the controller does not report.
+
 ## 2026.12.23.53 · 2026-12-23 · `9152f0948986`
 
 ### Features and improvements

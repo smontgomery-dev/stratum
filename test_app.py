@@ -229,6 +229,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./lan_threats.js",
         "./cables.js",
         "./timeline.js",
+        "./wifi_health.js",
         "./quarantine.js",
         "./rotation.js",
         "./replacement.js",

@@ -130,6 +130,7 @@ import vpn_tunnels
 import vrfs
 import wan
 import wan_quality
+import wifi_health
 import wireless
 import workflows
 from db import digest, engine, failover_error, init, now, run, vault
@@ -613,6 +614,11 @@ def notes_script():
 @app.get("/timeline.js", include_in_schema=False)
 def timeline_script():
     return FileResponse(ASSETS / "timeline.js", media_type="application/javascript")
+
+
+@app.get("/wifi_health.js", include_in_schema=False)
+def wifi_health_script():
+    return FileResponse(ASSETS / "wifi_health.js", media_type="application/javascript")
 
 
 @app.get("/cables.js", include_in_schema=False)
@@ -2971,6 +2977,20 @@ def wireless_insight(user: ScopedUser, site: str = ""):
             )
         found.append(item)
     return {"controllers": found, "failure_names": wireless.FAILURES}
+
+
+# ------------------------------------------- Wireless › Wi-Fi health (wifi_health.py)
+@app.get("/wireless/health")
+def wireless_health(user: ScopedUser, site: str = ""):
+    return wifi_health.listing(user, site)
+
+
+@app.get("/devices/{uid}/clients/{client_id}/health")
+def wireless_client_health(uid: str, client_id: str, user: ScopedUser):
+    found = wifi_health.client(user, uid, client_id)
+    if found is None:
+        raise HTTPException(404, "This client is not in the controller's last report")
+    return found
 
 
 WIRELESS_CLIENT_LIMIT = 5000

@@ -4262,8 +4262,8 @@ class UniFi:
     centrally or by the site connector. The password is a UniFi API key sent as
     X-API-KEY. The username picks the UniFi site (see UniFiTarget). Reads are
     fixed GETs under /proxy/network/integration/v1, checked against Ubiquiti's
-    published Network API 9.0.120 through 11.1.61. Two read-only legacy reads,
-    stat/health and stat/sta, add WAN health and client ports, SSIDs and signal
+    published Network API 9.0.120 through 11.1.61. Three read-only legacy reads,
+    stat/health, stat/sta and stat/device, add WAN health and client ports, SSIDs and signal
     where the console accepts the API key for them. Writes are limited to the
     documented RESTART and POWER_CYCLE actions (see ``action``), and to blocking a
     client an administrator quarantined (see ``client_block``).
@@ -4517,15 +4517,45 @@ class UniFi:
                 continue
             port = self.number(r.get("sw_port"), 1, 512)
             signal = r.get("signal")
+            signal = signal if type(signal) is int and -120 <= signal <= 0 else None
+            noise = wireless.number(r.get("noise"), -127, -1)
             out[address] = {
                 "switch": wireless.mac(r.get("sw_mac")),
                 "port": f"Port {port}" if isinstance(port, int) else None,
                 "vlan": wireless.number(r.get("vlan"), 1, 4094),
                 "ssid": wireless.ssid(r.get("essid")),
                 "channel": wireless.number(r.get("channel"), 1, 233),
-                "rssi": signal if type(signal) is int and -120 <= signal <= 0 else None,
+                "rssi": signal,
+                "quality": wireless.quality(
+                    snr=wireless.number(signal - noise, 1, 100)
+                    if signal and noise
+                    else None,
+                    retries_pct=wireless.share(
+                        wireless.counter(r.get("tx_retries")),
+                        wireless.counter(r.get("wifi_tx_attempts")),
+                    ),
+                    # Reported in kbps.
+                    rate_mbps=wireless.megabits(r.get("tx_rate"), 1000),
+                    streams=wireless.number(r.get("nss"), 1, 16),
+                    since=wireless.number(r.get("latest_assoc_time"), 1, 2**33),
+                ),
                 "band": self.BANDS.get(r.get("radio")),
             }
+        return out
+
+    def airtime(self, rows):
+        """Share of airtime in use per radio, (AP, band) to percent, from legacy stat/device."""
+        out: dict = {}
+        for row in rows or []:
+            key = wireless.ap_id(row.get("mac"))
+            radios = row.get("radio_table_stats")
+            for r in radios if key and isinstance(radios, list) else []:
+                if not isinstance(r, dict):
+                    continue
+                band = self.BANDS.get(r.get("radio"))
+                used = wireless.whole(r.get("cu_total"), 0, 100)
+                if band and used is not None:
+                    out[key, band] = used
         return out
 
     def wan(self, wans, health):
@@ -4602,12 +4632,14 @@ class UniFi:
             )
         return out
 
-    def reports(self, overview, devices, clients, extras):
+    def reports(self, overview, devices, clients, extras, busy=None):
         """Per-AP wireless clients and radios, in the shape the Catalyst 9800 uses.
 
-        The Network API reports a client's AP, name and address. SSID, channel and
-        signal come from legacy stat/sta when the console allows it.
+        The Network API reports a client's AP, name and address. SSID, channel, signal
+        and link quality come from legacy stat/sta, and how busy a channel is from
+        legacy stat/device, when the console allows it.
         """
+        busy = busy or {}
         keys = {}
         reports: dict = {}
         slots: dict = {}
@@ -4628,7 +4660,12 @@ class UniFi:
                         "channel": r["channel"]
                         if isinstance(r["channel"], int)
                         else None,
-                        "utilization": None,
+                        "utilization": busy.get((key, r["band_ghz"])),
+                        **(
+                            {"retries_pct": round(r["retries_pct"])}
+                            if r["retries_pct"] is not None
+                            else {}
+                        ),
                     }
                     for i, r in enumerate(d["radios"])
                 ],
@@ -4654,6 +4691,7 @@ class UniFi:
                     "hostname": self.text(c.get("name"), 64),
                     "ip": self.address(c.get("ipAddress")),
                     "mobility": None,
+                    **(extra.get("quality") or {}),
                 }
             )
         for report in reports.values():
@@ -4729,6 +4767,7 @@ class UniFi:
         complete = True
         clients_failed = False
         legacy_seen = False
+        busy: dict = {}
         self.macs: dict = {}
         async with self.client(address, password, settings) as client:
             version = await self.info(client)
@@ -4802,7 +4841,7 @@ class UniFi:
                     clients = None
                 if clients is None:
                     clients_failed = True
-                health = stations = None
+                health = stations = air = None
                 if loop.time() < deadline - 3:
                     # 9.0 lists no internalReference. A console's only site is "default".
                     reference = site.get("internalReference") or (
@@ -4811,7 +4850,14 @@ class UniFi:
                     health = await self.legacy(client, reference, "health")
                     if health is not None:
                         stations = await self.legacy(client, reference, "sta")
+                    if stations and any(r.get("essid") for r in stations):
+                        # How busy each radio's channel is. The largest of the extras,
+                        # so it is the first to go when the time runs out.
+                        with contextlib.suppress(TimeoutError):
+                            async with asyncio.timeout_at(deadline - 1):
+                                air = await self.legacy(client, reference, "device")
                 legacy_seen = legacy_seen or health is not None
+                busy.update(self.airtime(air))
                 reads.append((site, overview, clients, wans, health, stations))
 
         all_rows: list = []
@@ -4882,7 +4928,7 @@ class UniFi:
                     }
                 )
         aps = [d for d in devices if d["role"] == "ap"]
-        reports = self.reports(all_rows, devices, all_clients, extras)
+        reports = self.reports(all_rows, devices, all_clients, extras, busy)
         wired_by_device = self.wired(devices, all_clients, extras)
         missing = []
         if skipped:
@@ -6389,6 +6435,14 @@ class FortiFabric:
                     "mobility": None,
                     "bytes_rx": self.whole(row.get("bytes_rx"), 0, 10**18),
                     "bytes_tx": self.whole(row.get("bytes_tx"), 0, 10**18),
+                    **wireless.quality(
+                        snr=wireless.whole(row.get("snr"), 1, 100),
+                        retries_pct=wireless.whole(
+                            row.get("tx_retry_percentage"), 0, 100
+                        ),
+                        rate_mbps=wireless.megabits(row.get("data_rate_bps"), 10**6),
+                        since=self.whole(row.get("association_time"), 1, 2**33),
+                    ),
                 }
             )
         return len(seen)

@@ -73,6 +73,7 @@
   <script defer src="./lan_threats.js"></script>
   <script defer src="./cables.js"></script>
   <script defer src="./timeline.js"></script>
+  <script defer src="./wifi_health.js"></script>
   <script defer src="./quarantine.js"></script>
   <script defer src="./replacement.js"></script>
   <script defer src="./netsearch.js"></script>
@@ -201,6 +202,7 @@
         <details class="nav-group nav-more" data-more="wifi" open>
           <summary title="Wireless"><span>Wireless</span><i data-icon="down"></i></summary>
           <button data-page="wl-overview" title="Wireless overview"><i data-nav-icon="wl-overview"></i><span>Overview</span></button>
+          <button data-page="wl-health" title="Wi-Fi health: why a client's wireless is bad"><i data-nav-icon="wl-health"></i><span>Wi-Fi health</span></button>
           <button data-page="wireless" title="Wireless controllers"><i data-nav-icon="wireless"></i><span>Controllers</span></button>
           <button data-page="aps" title="Access points"><i data-nav-icon="aps"></i><span>Access points</span></button>
           <button data-page="ssids" title="Configured SSIDs"><i data-nav-icon="ssids"></i><span>SSIDs</span></button>
@@ -814,6 +816,7 @@
     <div id="client-content" hidden>
       <div id="client-meta"></div>
       <dl id="client-facts"></dl>
+      <section id="client-health" aria-label="Why the Wi-Fi of this client is good or bad" hidden></section>
       <div class="trend-head">
         <h3>Signal strength<i data-nav-icon="wl-gauge"></i></h3>
         <div id="signal-range" role="group" aria-label="Signal history period">
