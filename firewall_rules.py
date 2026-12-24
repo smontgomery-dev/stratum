@@ -619,7 +619,9 @@ def _devices(c, user, site="", uid=""):
         run(
             c,
             """SELECT d.id,d.name,d.site,d.latest,f.state,f.checked,f.stamp,f.counted,
-            f.rules,f.findings FROM devices d LEFT JOIN firewall_rules f ON f.device=d.id
+            f.rules,f.findings,a.config FROM devices d
+            LEFT JOIN firewall_rules f ON f.device=d.id
+            LEFT JOIN firewall_access a ON a.device=d.id
             WHERE d.tenant=:tenant AND d.platform='fortigate' AND (:scope='' OR d.site=:scope)
             AND (:site='' OR d.site=:site) AND (:uid='' OR d.id=:uid) ORDER BY d.site,d.name""",
             tenant=user["tenant"],
@@ -708,6 +710,7 @@ def _firewall(c, d, days, t):
         "on": 0,
         "complete": True,
         "policy_mode": [],
+        "config": bool(d["config"]),
         "watched": None,
         "waiting": 0,
     }

@@ -18,6 +18,7 @@ COPY mobile.py web_push.py mobile.html mobile.js mobile.css mobile.webmanifest m
 COPY flow_collector.py flow_analysis.py flows.js decrypted.py decrypted.js ./
 COPY device_capture.py device_tests.py device_tests.js ./
 COPY packet_probe.py packet_captures.py packet_captures.js ./
+COPY firewall_access.py firewall_config.py firewall_device.py firewall_tunnel.py firewall_web.py firewallsetup.js ./
 COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY ping_probe.py pings.py pings.js ./
 COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./

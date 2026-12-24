@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.11 · 2026-12-24 · `0bf5f71281dc`
+
+### Features and improvements
+
+- An administrator can add, change, move and remove rules, addresses and services of a FortiGate in Stratum, with a review first and the old settings back when it goes wrong. It is off until it is allowed for that firewall.
+- The web page of a firewall opens through Stratum and the site connector, for the administrators you choose. It is off until it is allowed for that firewall.
+
 ## 2026.12.24.10 · 2026-12-24 · `12f07730cd58`
 
 ### Features and improvements

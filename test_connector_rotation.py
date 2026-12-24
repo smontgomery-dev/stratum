@@ -21,9 +21,13 @@ from test_tunnel import HOST, Pipe, edge_certificate, site_folder
 
 
 @pytest.fixture
-def fresh_connector():
+def fresh_connector(monkeypatch):
     """connector.py keeps site settings in module globals: start each test clean."""
     import connector
+    import connector_release
+
+    # The site runs this checkout: without an update in the middle of the test.
+    monkeypatch.setattr(connector_release, "ADDED", ())
 
     saved = dict(connector.CONFIG), dict(connector.STATE)
     connector.CONFIG.update(digest=None, firewalls=set())
