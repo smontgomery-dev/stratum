@@ -120,8 +120,12 @@ KINDS = {
     ),
     "issues": Kind(
         title="Ended issues",
-        text="Issues that are over, with the changes behind them. Open issues always stay.",
-        tables=(("issues", "closed", 0), ("issue_changes", "stamp", 0)),
+        text="Issues that are over, with the changes behind them, and restarts of devices. Open issues always stay.",
+        tables=(
+            ("issues", "closed", 0),
+            ("issue_changes", "stamp", 0),
+            ("device_restarts", "seen", 0),
+        ),
         compact=90,
         roomy=400,
         low=7,
@@ -776,6 +780,7 @@ def prune(t=None):
     """What is past its time. Poll results, issues, syslog, firewall logs and the
     system log are pruned by the modules that write them."""
     import reports
+    import timeline
     import vpn_clients  # imports this module; resolve at call time
 
     t = t or now()
@@ -815,6 +820,7 @@ def prune(t=None):
         removed += backups.prune(c, t - seconds("configs"))
         removed += reports.prune(c, t - seconds("reports"))
         removed += vpn_clients.prune(c, t)
+        removed += timeline.prune(c, t - seconds("issues"))
     removed += _prune("audit", "stamp", t - seconds("audit"), batch=30 * DAY)
     with db.engine.begin() as c:
         for table, column, _ in KINDS["internet"].tables:
@@ -833,11 +839,13 @@ def work():
     """One turn of the history worker (poll.history_worker), every five minutes."""
     global _rolled
     import dbfailover
+    import timeline
 
     if dbfailover.mode() != "primary":
         # The onboard fallback only collects. Its rows are added up after they
         # have been sent to the main database.
         return
+    timeline.fill()
     fill()
     if time.monotonic() - _rolled >= 850 or not _rolled:
         roll()

@@ -46,6 +46,7 @@ import speedtests
 import talkers
 import threat_feeds
 import threat_intel
+import timeline
 import unifi_members
 import virtual
 import vpn_clients
@@ -254,6 +255,7 @@ def restarted(c, d, prior, result):
         "device_id": d["id"],
         "uptime_seconds": result["uptime_seconds"],
         "booted": now_booted,
+        "was": then,
     }
 
 
@@ -379,6 +381,9 @@ def record(d, result, *, connection=None):
             if prior is not None:
                 restart = restarted(c, d, prior, result)
                 if restart:
+                    timeline.restarted(
+                        c, d["id"], restart["booted"], t, restart.pop("was")
+                    )
                     named = run(
                         c, "SELECT name,site,tenant FROM devices WHERE id=:i", i=d["id"]
                     ).first()

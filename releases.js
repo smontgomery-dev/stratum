@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.52",
+    "date": "2026-12-23",
+    "id": "52c922fe0495",
+    "features": [
+      "Overview › Timeline shows every configuration change, restart, outage, fault and alert at a site in one list. Filter it by kind, period or device, or go back to a moment in the past.",
+      "Each outage, fault and restart on the timeline shows what changed in the hour before, changes on the same device first.",
+      "Every issue in Monitoring has a link to what changed before it."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.51",
     "date": "2026-12-23",
     "id": "af875e3b4bc6",

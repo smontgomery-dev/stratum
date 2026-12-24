@@ -119,6 +119,7 @@ import talkers
 import tenancy as access
 import threat_feeds
 import threat_intel
+import timeline
 import unifi_actions
 import updates
 import virtual
@@ -606,6 +607,11 @@ def ip_addresses_script():
 @app.get("/notes.js", include_in_schema=False)
 def notes_script():
     return FileResponse(ASSETS / "notes.js", media_type="application/javascript")
+
+
+@app.get("/timeline.js", include_in_schema=False)
+def timeline_script():
+    return FileResponse(ASSETS / "timeline.js", media_type="application/javascript")
 
 
 @app.get("/cables.js", include_in_schema=False)
@@ -5414,6 +5420,29 @@ def ip_address_save(data: ipam.Address, user: ScopedUser):
 @app.post("/ipam/conflicts")
 def ip_conflict_ignore(data: ipam.Ignore, user: ScopedUser):
     return ipam.ignore(user, data)
+
+
+# ------------------------------------------- Overview › Timeline (timeline.py)
+@app.get("/timeline")
+def network_timeline(
+    user: ScopedUser,
+    site: Annotated[str, Query(max_length=120)] = "",
+    device: Annotated[str, Query(max_length=64)] = "",
+    kinds: Annotated[str, Query(max_length=80)] = "",
+    hours: int = 24,
+    until: int = 0,
+    before: int = 0,
+):
+    """What changed, restarted, went down and raised an alert, newest first."""
+    return timeline.view(
+        user,
+        site=site,
+        device=device,
+        kinds=kinds,
+        hours=hours,
+        until=until,
+        before=before,
+    )
 
 
 # ------------------------- Troubleshooting › Cables and optics (link_health.py)

@@ -64,7 +64,7 @@ const issuesView = (() => {
       <span class="health-dot" aria-hidden="true"></span>
       <div class="issue-main">
         <b>${alertArt(ended ? glyph : i.severity==='critical' && glyph==='warning' ? 'critical' : glyph)}<span>${escapeText(title)}</span>${i.subject ? `<code>${escapeText(i.subject)}</code>` : ''}</b>
-        <small>${escapeText(when)}${extra ? ' · '+escapeText(extra) : ''}</small>
+        <small>${escapeText(when)}${extra ? ' · '+escapeText(extra) : ''} · <button class="link" data-before="${i.opened}" data-at="${escapeText(i.site)}">What changed before</button></small>
         ${open ? `<ol class="issue-changes" data-for="${escapeText(i.id)}"><li>Loading changes…</li></ol>` : ''}
       </div>
       <button class="issue-device" data-device="${escapeText(i.device)}"${port} title="Open ${escapeText(i.device_name)}">${icon('switch')}<span>${escapeText(i.device_name)}</span></button>
@@ -168,6 +168,7 @@ const issuesView = (() => {
     if (b.dataset.group !== undefined) { state.group = b.dataset.group; draw(); return }
     if (b.dataset.talkers) { state.talkers = Number(b.dataset.talkers); load(true); return }
     if (b.dataset.changes) { state.open = state.open===b.dataset.changes ? '' : b.dataset.changes; draw(); return }
+    if (b.dataset.before) { timelineView.open({at:Number(b.dataset.before),site:b.dataset.at}); return }
     if (b.dataset.device && devices.some(d=>d.id===b.dataset.device)) inspect(b.dataset.device,b.dataset.interface || undefined);
   });
   return {
