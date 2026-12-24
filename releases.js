@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.4",
+    "date": "2026-12-24",
+    "id": "fed04b8c4ce4",
+    "features": [
+      "A port change that cuts Stratum off from a switch is put back by the switch itself, within about 4 minutes. Works on Cisco IOS XE 17.6 and later, IOS, Nexus, Arista EOS and HPE Aruba CX.",
+      "Apply to switch does the same for whole plans on Cisco IOS, IOS XE and Nexus, and saves to startup only after the switch still answered.",
+      "When a switch cannot hold an undo, a risky change is not sent until you choose Apply without automatic undo."
+    ],
+    "fixes": [
+      "A port change whose answer got lost is followed up: Stratum reads the port again and shows what became of it."
+    ]
+  },
+  {
     "version": "2026.12.24.3",
     "date": "2026-12-24",
     "id": "29a3e17700f4",
