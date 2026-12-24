@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.7",
+    "date": "2026-12-24",
+    "id": "94ff35106d4e",
+    "features": [],
+    "fixes": [
+      "A connector installed as a Linux service opens its ports for DHCP/DNS agents (TCP 6516), syslog over TLS (TCP 6514) and SNMP traps in ufw or firewalld, for the site's own networks only. Before, only syslog and flow records were let through.",
+      "A connector that is already installed behind Cloudflare can be updated by hand: paste the install line from Sites > Connectors again. No new code is needed.",
+      "An update of a Docker connector waits for a sign of life from the new version itself. One from the old version in the same second could count for it."
+    ]
+  },
+  {
     "version": "2026.12.24.6",
     "date": "2026-12-24",
     "id": "2f5d4c8a553c",

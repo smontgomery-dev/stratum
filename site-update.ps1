@@ -78,7 +78,12 @@ function Copy-Files($from) {
 }
 function Start-Connector($log) {
     Push-Location $Dir
-    try { docker compose -f compose.connector.yaml up -d --force-recreate *> (Join-Path $State $log) } finally { Pop-Location }
+    try {
+        docker compose -f compose.connector.yaml stop connector *> $null
+        # The last word of the version before does not count for this one.
+        docker run --rm --network none --user 0:0 -v "${Volume}:/state" $Image rm -f /state/hub-contact *> $null
+        docker compose -f compose.connector.yaml up -d --force-recreate *> (Join-Path $State $log)
+    } finally { Pop-Location }
     $LASTEXITCODE -eq 0
 }
 function Get-Connector {

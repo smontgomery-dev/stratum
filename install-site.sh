@@ -434,6 +434,17 @@ if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
     # Already paired: fetch the current files over mutual TLS, then run the newest script.
     # The state holds the key the connector rotated to (connector_link.py).
     say "Getting the current version from $HUB"
+    # The connector_enroll.py of an install from before 2026.12.24.7 calls itself
+    # Python-urllib, which Cloudflare refuses. This gives it the connector's name.
+    fetch='import runpy, sys, urllib.request as web
+make = web.build_opener
+def named(*handlers):
+    opener = make(*handlers)
+    opener.addheaders = [("User-Agent", "StratumConnector")]
+    return opener
+web.build_opener = named
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")'
     if [ "$MODE" = docker ]; then
         docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "The connector image is missing. Create a new setup code in Sites > Connectors"
         chown 10001 "$scratch"
@@ -442,13 +453,14 @@ if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
         docker run --rm --tmpfs /tmp $TPM_RUN -e CONNECTOR_HOST="$HUB" -e CONNECTOR_TLS=/site-tls \
             -e CONNECTOR_TRANSPORT="$TRANSPORT" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
             -v "$DIR/$SECRETS:/site-tls:ro" -v stratum-site_updates:/state:ro -v "$scratch:/out" "$IMAGE" \
-            python connector_enroll.py fetch /out install.sh bundle.tar.gz
+            python -c "$fetch" connector_enroll.py fetch /out install.sh bundle.tar.gz ||
+            fail "Could not get the current version from $HUB. The lines above say why"
     else
         [ -x "$DIR/venv/bin/python" ] || fail "The connector's Python is missing. Create a new setup code in Sites > Connectors"
         mkdir "$scratch/out" && chown "$RUN_USER" "$scratch" "$scratch/out"
         (
             export CONNECTOR_HOST="$HUB" CONNECTOR_TLS="$DIR/$SECRETS" CONNECTOR_STATE="$STATE" CONNECTOR_TRANSPORT="$TRANSPORT"
-            as_service "$DIR/venv/bin/python" "$DIR/connector_enroll.py" fetch "$scratch/out" install.sh bundle.tar.gz
+            as_service "$DIR/venv/bin/python" -c "$fetch" "$DIR/connector_enroll.py" fetch "$scratch/out" install.sh bundle.tar.gz
         ) ||
             fail "Could not get the current version from $HUB. Check the connection with: stratum-site doctor"
         mv "$scratch/out/install.sh" "$scratch/out/bundle.tar.gz" "$scratch/"
@@ -867,7 +879,8 @@ doctor() {
     say "Checking the Stratum site connector"
     [ -n "$HUB" ]
     check "The hub address is known (${HUB:-none})" $? "Paste the install line from Sites > Connectors again."
-    if have getent; then
+    case $HUB in *[!0-9.]*) named=1 ;; *) named= ;; esac # an address needs no DNS
+    if [ -n "$named" ] && have getent; then
         getent hosts "$HUB" >/dev/null 2>&1
         check "This computer finds $HUB (DNS)" $? "Check this computer's DNS servers."
     fi
