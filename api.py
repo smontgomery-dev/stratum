@@ -69,6 +69,7 @@ import flow_analysis
 import gateway
 import history
 import hub_traffic
+import impact
 import ipam
 import isp
 import issues
@@ -576,6 +577,11 @@ def discovery_script():
 @app.get("/siteclients.js", include_in_schema=False)
 def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
+@app.get("/impact.js", include_in_schema=False)
+def impact_script():
+    return FileResponse(ASSETS / "impact.js", media_type="application/javascript")
 
 
 @app.get("/netsearch.js", include_in_schema=False)
@@ -4116,6 +4122,13 @@ def credentials_step(rid: str, data: credential_rotation.Step, user: ScopedUser)
 @app.post("/credentials/{rid}/show")
 def credentials_show(rid: str, data: credential_rotation.Reveal, user: ScopedUser):
     return credential_rotation.reveal(user, rid, data)
+
+
+# ---------------------------------------------------------------- what a change disconnects (impact.py)
+@app.post("/impact")
+def change_impact(data: impact.Question, user: ScopedUser):
+    """Reads the inventory only. POST carries the list of ports."""
+    return impact.check(user, data)
 
 
 # ---------------------------------------------------------------- change approvals

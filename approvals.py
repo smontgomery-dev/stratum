@@ -768,6 +768,28 @@ def _outcome(c, row, jobs):
     return "sent", "Started. Confirm it before its timer ends.", state is not None
 
 
+def _impact(row, payload):
+    """What impact.py is asked about a waiting change, or None when it cuts nothing."""
+    if row["kind"] == "port" and row["device"]:
+        fields = set(payload.get("fields") or [])
+        after = (payload.get("job") or {}).get("after") or {}
+        if payload.get("bounce"):
+            effect = "bounce"
+        elif "enabled" in fields:
+            effect = "shut" if after.get("enabled") is False else None
+        elif (fields & {"mode", "access_vlan", "native_vlan", "allowed_vlans"}) or (
+            "poe" in fields and after.get("poe") == "off"
+        ):
+            effect = "change"
+        else:
+            effect = None
+        target = {"device": row["device"], "port": payload.get("port")}
+        return effect and {"effect": effect, "targets": [target]}
+    if row["kind"] == "firmware" and row["device"]:
+        return {"effect": "restart", "targets": [{"device": row["device"]}]}
+    return None
+
+
 def _public(c, user, row, jobs):
     payload = _open(row)
     state, result, active = row["state"], row["result"], False
@@ -803,6 +825,7 @@ def _public(c, user, row, jobs):
         "changes": payload.get("changes", []),
         "devices": payload.get("devices", []),
         "warnings": payload.get("warnings", []),
+        "impact": _impact(row, payload),
         "state": state,
         "result": result,
         "active": active,

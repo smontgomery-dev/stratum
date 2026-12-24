@@ -30,6 +30,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Next — One VRF on a spare real switch of each platform, then moving routed interfaces into a VRF with their addresses kept, and removing a VRF.
 - Watch — Follows the Port changes switch in Settings › Device writes, which is on by default. See [docs/vrfs.md](docs/vrfs.md).
 
+## 2026-12-23 · Claude · What a change would disconnect
+
+- Branch `claude/change-impact` · base `8072e80` (main) · tip is the commit adding this entry. Waits for sam's approval to merge.
+- Feature — Before a switch restarts or a port is shut, Stratum lists what loses its connection: switches, access points, phones, virtual machines, clients and whole sites. It says which devices keep their connection over a second path.
+- Feature — A warning when a port is Stratum's own way to that switch, when a site loses its internet connection or VPN tunnel, and when the site connector is cut off.
+- Feature — The list is part of Configure port, changes to several ports, scheduled restarts and updates, firmware rollouts (per wave), UniFi wizards, approvals and the port bounce in the phone app.
+- How — `impact.py` matches cables on the server as `diagram.js` does in the browser (LLDP, CDP, diagram corrections), takes the device or port away and looks what still reaches an internet link or firewall. Clients come from `client_places`. `impact.slot(targets, effect)` in `impact.js` draws the box in any dialog and fills itself in.
+- API and data — `POST /impact` (administrators, read only) with `targets` and `effect`. `GET /approvals` requests gain `impact`. No migration.
+- Checks — `test_impact.py` (19) on SQLite, 18 of them on PostgreSQL 16 too; full suite on SQLite in four parts: 2,212 passed, 39 skipped, 0 failed; `ruff check` and `ruff format` on the changed files; Chrome on a simulated site: port form, several ports, restart, rollout waves (review answer simulated), approval, phone app, 390 px, no page errors; 500 switches with 20,000 clients answer in 0.5 s. Not run: a real network, the UniFi wizard in a browser, `tests/browser.cjs`, image smoke.
+- Next — Compare the list with a real site before trusting it, first where the second path is known. Port-channel members are not in any poll, so shutting a port-channel itself says it cannot tell. The approval of a whole rollout shows no box yet.
+- Watch — `claude/safe-undo` changes `portconfig.js` (one line under the warnings) and `port_config.py`; the GUI and themes thread changes `style.css`. This branch adds `showImpact` and `#pc-impact` to `portconfig.js` and the `.impact` block at the end of `style.css`.
+
 ## 2026-12-23 · Claude · DHCP/DNS agent hardening
 
 - Branch `claude/agent-hardening` · base `33ed686` (main) · tip is the commit adding this entry. Waits for sam's approval to merge.

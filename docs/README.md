@@ -85,6 +85,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
 - [approvals.md](approvals.md) — Configuration › Approvals: a second administrator signs off port and configuration changes.
 - [vrfs.md](vrfs.md) — see a switch's VRFs and add one, per platform.
+- [what-if.md](what-if.md) — what a restart or port change would disconnect, shown before it is sent.
 - [port-config.md](port-config.md) — configure a switch port from the console: mode, VLANs, description, shut down and more, with review and read-back.
 - [fortinet.md](fortinet.md) — FortiSwitches and FortiAPs managed by a FortiGate: setup, port configuration and VLANs.
 - [save-config.md](save-config.md) — save a switch's running configuration to startup from its device page.

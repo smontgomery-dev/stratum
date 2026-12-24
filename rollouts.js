@@ -263,6 +263,7 @@ const rollouts = (() => {
     return `${off}${zone}<div class="task-form"><div class="task-row">${choice}${release}</div>${about}
       <h3>Switches</h3><div class="rollout-pick">${table(['Switch','Wave','Checks'], rows)}</div>
       <p class="report-note-muted">Switches at the edge go first and the ones that carry others last. Each switch is checked again right before its wave.</p>
+      ${image && waves.length ? `<h3>What each wave disconnects</h3>${waves.map((w,i) => impact.slot(w.map(x => ({device:x.id})), 'restart', waves.length > 1 ? (i ? 'Wave '+(i+1) : 'Pilot')+' · '+w.map(x => x.name).slice(0,3).join(', ')+(w.length > 3 ? ` and ${w.length-3} more` : '') : '')).join('')}` : ''}
       <h3>Maintenance window</h3>
       <div class="task-row"><label>Date<input type="date" id="rollout-date" value="${esc(d.date)}"></label>
         <label>Start (${esc(r.now?.abbr || 'site time')})<input type="time" id="rollout-time" value="${esc(d.time)}"></label>
