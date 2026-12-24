@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.4 · 2026-12-24 · `e673528ab674`
+
+### Features and improvements
+
+- Replacing a failed switch now puts its VLANs and port settings back from the last backup, one port at a time with a check after each. Open the switch and choose Replace.
+- After a replacement, Stratum lists every link that is missing, slower than before or connected to something else, until all are back.
+
+### Bug fixes
+
+- Replacing a switch that no longer answers keeps its port descriptions and serial number.
+- Config backups of Cisco IOS XE switches now keep trunk and PortFast settings that were left out.
+
 ## 2026.12.24.3 · 2026-12-24 · `9314e7019905`
 
 ### Features and improvements
