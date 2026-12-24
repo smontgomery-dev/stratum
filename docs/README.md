@@ -45,6 +45,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [troubleshooting.md](troubleshooting.md) — Troubleshooting › Speed test: download, upload and latency of a site's internet connection, run by its connector.
 - [syslog.md](syslog.md) — syslog and SNMPv3 traps.
 - [authentication.md](authentication.md) — Authentication: who is signed in where (802.1X, MAC sign-ins, RADIUS accounting), why sign-ins fail, the RADIUS log, user timelines, RADIUS server health and certificate expiry, with setup per RADIUS server.
+- [firewall-config.md](firewall-config.md) — change a firewall from Stratum, and open its own web page through it.
 - [firewall-rules.md](firewall-rules.md) — Firewall rules: unused, hidden and too open FortiGate policies.
 - [client-vpn.md](client-vpn.md) — Client VPN: who is connected to Palo Alto, FortiGate, Cisco, Check Point and WatchGuard remote access VPN, the history, and the setup per vendor.
 - [flow-analysis.md](flow-analysis.md) — Overview › Flow analysis: top talkers, applications and conversations per interface from NetFlow, IPFIX and sFlow, with setup per vendor.
@@ -72,6 +73,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [cable-health.md](cable-health.md) — Troubleshooting › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
 - [ping-test.md](ping-test.md) — ping a device from a site connector and read the result.
 - [packet-capture.md](packet-capture.md) — capture packets on a connector's network card or a Catalyst port and download the pcap.
+- [decrypted-traffic.md](decrypted-traffic.md) — read the decrypted traffic mirror of a FortiGate or Palo Alto: sites, clients and findings, never contents.
 - [device-testing.md](device-testing.md) — test Stratum against a real device, what is kept, the lab checklist and replaying captures.
 - [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.
 - [changeguard.md](changeguard.md) — ChangeGuard timed rollback and BGP peering.

@@ -135,12 +135,22 @@ confirmed() {
     return 1
 }
 
+# The last word of the version before is cleared, so that it does not count for this one.
+start() {
+    (
+        cd "$DIR"
+        compose stop connector || true
+        rm -f "$(docker volume inspect -f '{{.Mountpoint}}' "$VOLUME")/hub-contact"
+        compose up -d --force-recreate
+    ) >"$STATE/$1" 2>&1
+}
+
 switching() {
     status installing
     # The connector sees that word, takes no new work and finishes what it has.
     sleep "$EVERY"
     if docker tag "$IMAGE:next" "$IMAGE" && place "$STATE/next" &&
-        (cd "$DIR" && compose up -d --force-recreate) >"$STATE/install.log" 2>&1; then
+        start install.log; then
         put journal phase watching
     else
         put journal phase restoring reason "The new version could not be started."
@@ -162,7 +172,7 @@ restoring() {
     tries=$((${tries:-0} + 1))
     put journal tries "$tries"
     if docker tag "$IMAGE:previous" "$IMAGE" && place "$STATE/previous" &&
-        (cd "$DIR" && compose up -d --force-recreate) >"$STATE/back.log" 2>&1; then
+        start back.log; then
         put journal phase checking
     elif [ "$tries" -ge 3 ]; then
         finish "$(get journal reason) The earlier version could not be started: run install.sh by hand." yes

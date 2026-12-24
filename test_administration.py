@@ -166,6 +166,62 @@ def test_suspended_organizations_close_to_their_people(client):
     assert rows and rows[0]["tenant"] == bravo
 
 
+def closed(client, name):
+    """What the sign-in page shows: the password works, nothing opens."""
+    client.post("/logout")
+    assert client.post(
+        "/login", json={"username": name, "password": TEST_PASS}
+    ).is_success
+    refused = client.get("/inventory")
+    assert refused.status_code == 403
+    # A named organization never gets a reason: it may not be theirs.
+    for tenant in ("default", "nosuchorganization"):
+        named = client.get("/inventory", headers={TENANT: tenant})
+        assert named.status_code == 403
+        assert named.json()["detail"] == "Organization access unavailable"
+    client.post("/logout")
+    return refused.json()["detail"]
+
+
+def test_sign_in_says_why_no_organization_opens(client, monkeypatch):
+    monkeypatch.setattr(api.security, "throttle", lambda ip: False)
+    login(client)
+    draft = client.post("/onboarding", json={"name": "Acme", "collector": "acme"})
+    tenant = draft.json()["id"]
+    path = f"/onboarding/{tenant}"
+    person = {"username": "acme-admin", "sign_in": "password", "password": TEST_PASS}
+    for step, data in ((2, {}), (3, person), (4, {}), (5, {})):
+        body = {"step": step, "data": data, "skip": not data}
+        assert client.post(path + "/step", json=body).is_success
+    said = closed(client, "acme-admin")
+    assert "Acme is still being set up" in said and "Onboarding drafts" in said
+    login(client)
+    assert client.post(path + "/finish", json={}).is_success
+    body = {"id": tenant, "status": "suspended", "confirm": "Acme"}
+    assert client.post("/organizations/status", json=body).is_success
+    assert "Acme is suspended" in closed(client, "acme-admin")
+
+    # Access by a tag that no site carries any more, in an open organization.
+    login(client)
+    tags = [{"tag": "retail", "privilege": "read"}]
+    member(client, "by-tag", "none", tags=tags)
+    said = closed(client, "by-tag")
+    assert "cannot open any site in Default" in said
+    assert "Acme" not in said
+
+    # A session whose last membership is gone.
+    login(client)
+    member(client, "loose")
+    client.post("/logout")
+    assert client.post(
+        "/login", json={"username": "loose", "password": TEST_PASS}
+    ).is_success
+    with api.engine.begin() as c:
+        run(c, "DELETE FROM memberships WHERE username='loose'")
+    said = client.get("/inventory").json()["detail"]
+    assert "no access to an organization" in said
+
+
 def test_organization_profile_and_unique_customer_id(client):
     login(client)
     body = {

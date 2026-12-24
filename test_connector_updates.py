@@ -5,6 +5,7 @@ Everything runs on loopback with temporary keys and simulated devices.
 
 import asyncio
 import base64
+import importlib
 import json
 import shutil
 import subprocess
@@ -59,9 +60,11 @@ def resign(offer, manifest, key=None):
 @pytest.fixture
 def modules():
     """Leave the connector modules as they were for the other tests."""
+    import connector_release
     import connector_runtime
 
-    saved = {m: sys.modules.get(m) for m in connector_runtime.modules()}
+    names = (*connector_runtime.modules(), *connector_release.ADDED)
+    saved = {m: sys.modules.get(m) for m in names}
     finders = list(sys.meta_path)
     yield
     sys.meta_path[:] = finders
@@ -222,9 +225,36 @@ def test_standby_first_and_manual_policy(client):
     assert client.post(f"/connectors/{second['id']}/update", json={}).status_code == 403
 
 
+def test_a_release_brings_modules_the_install_does_not_list(
+    client, tmp_path, modules, monkeypatch
+):
+    import connector_release
+    import connector_runtime
+
+    # Nothing needs it today: device work moved to the server (site_relay.py).
+    assert connector_release.ADDED == ()
+    monkeypatch.setattr(connector_release, "ADDED", ("firewall_tunnel",))
+    monkeypatch.delitem(sys.modules, "firewall_tunnel", raising=False)
+    # So a new site-side module needs no new signed install (connector_release.ADDED).
+    assert not set(connector_release.ADDED) & set(connector_runtime.modules())
+    offer = connector_release.current(2)
+    runtime = connector_runtime.Runtime(tmp_path / "state")
+    assert runtime.stage(offer)
+    version, mode = runtime.choose()
+    assert (version, mode) == (offer["manifest"]["version"], "trial")
+    loaded = runtime.activate(version)
+    served = tmp_path / "state" / "releases" / version
+    assert served in connector_runtime.Path(loaded.__file__).parents
+    added = importlib.import_module("firewall_tunnel")
+    assert served in connector_runtime.Path(added.__file__).parents
+
+
 def test_runtime_verifies_stages_and_rolls_back(client, tmp_path, modules, monkeypatch):
     import connector_release
     import connector_runtime
+
+    # This checkout as both the install and the release.
+    monkeypatch.setattr(connector_release, "ADDED", ())
 
     # This launcher is API 2: it runs the release with the site-side modules too.
     offer = connector_release.current(2)

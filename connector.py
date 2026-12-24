@@ -17,7 +17,7 @@ import ssl
 import time
 import weakref
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
-from ipaddress import IPv4Network
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 
 from websockets.asyncio.client import connect
@@ -217,6 +217,68 @@ def proxy_address():
     return value
 
 
+LAN = {"for": None, "at": 0.0, "address": None}
+
+
+def _routed(networks):
+    """The IPv4 address this computer would send from to each of the site's networks.
+    A UDP socket is only aimed, never used: nothing leaves this computer."""
+    found = []
+    for item in networks.split(","):
+        try:
+            network = IPv4Network(item.strip())
+        except ValueError:
+            continue
+        target = str(network.network_address + (1 if network.num_addresses > 2 else 0))
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect((target, 9))
+                found.append(probe.getsockname()[0])
+        except OSError:
+            continue
+    return found
+
+
+def lan_address(ws):
+    """This connector's IPv4 address on the site network, or None.
+
+    CONNECTOR_LAN_ADDRESS wins (a container on a bridge network sets its host's
+    address). Else the address of the socket to the hub, which sits under the signed
+    channel when there is one (tunnel, or a key in a TPM). That one is no use when
+    the hub is reached over IPv6: then, and whenever it is outside the site's
+    networks, the address this computer reaches those networks from."""
+    fixed = os.getenv("CONNECTOR_LAN_ADDRESS", "").strip()
+    if fixed:
+        return fixed if ":" not in fixed else None
+    local = getattr(ws, "local_address", None) or getattr(
+        getattr(ws, "link", None), "local_address", None
+    )
+    own = (
+        local[0]
+        if local and isinstance(local[0], str) and ":" not in local[0]
+        else None
+    )
+    networks = os.getenv("MANAGEMENT_CIDRS", "")
+
+    def inside(address):
+        for item in networks.split(","):
+            with suppress(ValueError):
+                if IPv4Address(address) in IPv4Network(item.strip()):
+                    return True
+        return False
+
+    if own and inside(own):
+        return own
+    key, t = (networks, own), time.monotonic()
+    if LAN["for"] != key or t - LAN["at"] > 60:
+        routed = _routed(networks)
+        best = next((a for a in routed if inside(a)), None)
+        LAN.update(
+            {"for": key, "at": t, "address": best or own or next(iter(routed), None)}
+        )
+    return LAN["address"]
+
+
 @asynccontextmanager
 async def outbound(host, port, context, folder=None):
     """Try the next routed proxy only before a direct session is established."""
@@ -384,6 +446,9 @@ CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None}
 PROBER = site_probe.Prober() if site_probe else None
 # NetFlow and sFlow from this site's devices, when the hub turned it on.
 FLOWS = flow_collector.Collector() if flow_collector else None
+# The decrypted copy of traffic a firewall sends to a network card of this computer,
+# read where the hub names the card (packet_probe.Observer). Older installs have none.
+DECRYPTED = getattr(packet_probe, "Mirror", lambda: None)()
 # What arrives on each listener of this connector.
 ACTIVITY = getattr(site_receiver, "ACTIVITY", None)
 # DNS, web, application and call quality checks the hub asks for.
@@ -455,6 +520,13 @@ def apply_config(data, intake=None, save=True):
         except (ValueError, TypeError):
             checks = None
             SYNTHETICS.configure(None)
+    copied = data.get("decrypted")
+    if DECRYPTED is not None:
+        try:
+            DECRYPTED.configure(DECRYPTED.settings(copied))
+        except ValueError:
+            copied = None
+            DECRYPTED.configure(None)
     # Syslog and trap ports set in the console. None: this computer's own setting.
     ports = data.get("ports")
     if not isinstance(ports, dict):
@@ -478,6 +550,7 @@ def apply_config(data, intake=None, save=True):
                         "ports": ports,
                         "flows": flows,
                         "synthetics": checks,
+                        "decrypted": copied,
                     }
                 ),
                 encoding="utf-8",
@@ -492,7 +565,7 @@ def load_config():
         return
     with suppress(OSError, ValueError):
         saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
-        kept = {"ports", "flows", "synthetics"} <= saved.keys()
+        kept = {"ports", "flows", "synthetics", "decrypted"} <= saved.keys()
         if apply_config(saved, save=False) and not kept:
             # Saved by a version that dropped one of these: ask the hub again.
             CONFIG["digest"] = None
@@ -712,10 +785,8 @@ async def _channel(
                     if work:
                         message["guard_ticket"] = guard.ticket
             # The LAN address lets Switch setup aim syslog and SNMP here, never at the hub.
-            # A container on a bridge network sets CONNECTOR_LAN_ADDRESS to its host's address.
-            local = getattr(ws, "local_address", None)
-            lan = os.getenv("CONNECTOR_LAN_ADDRESS") or (local[0] if local else None)
-            if isinstance(lan, str) and ":" not in lan:
+            lan = lan_address(ws)
+            if lan:
                 message["lan"] = lan
             if runtime is not None:
                 # Lets the hub keep every connector on the central version.
@@ -783,6 +854,9 @@ async def _channel(
             checked = SYNTHETICS.message() if SYNTHETICS and not leaving else None
             if checked:
                 message["synthetics"] = checked
+            copied = DECRYPTED.message() if DECRYPTED and not leaving else None
+            if copied:
+                message["decrypted"] = copied
             accounted = RADIUS.message() if RADIUS and not leaving else None
             if accounted:
                 message["radius"] = accounted
@@ -833,6 +907,8 @@ async def _channel(
                 ACTIVITY.delivered()
             if checked:
                 SYNTHETICS.delivered(checked)
+            if copied:
+                DECRYPTED.delivered(copied)
             if accounted:
                 RADIUS.delivered(accounted)
             if RADIUS is not None and "radius" in jobs:
@@ -1234,6 +1310,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             PROBER.close()
         if FLOWS is not None:
             FLOWS.close()
+        if DECRYPTED is not None:
+            DECRYPTED.configure(None)
         if SYNTHETICS is not None:
             SYNTHETICS.close()
         if RADIUS is not None:

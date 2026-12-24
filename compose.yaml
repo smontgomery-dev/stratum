@@ -78,6 +78,8 @@ services:
       STRATUM_CONSOLE_GRANTS: ${STRATUM_CONSOLE_GRANTS:-}
       # https://stratum.example.net when published. Secure cookies, HSTS, origin checks.
       STRATUM_PUBLIC_URL: ${STRATUM_PUBLIC_URL:-}
+      # A second https address for firewalls' own web pages (docs/firewall-config.md).
+      STRATUM_FIREWALL_WEB_URL: ${STRATUM_FIREWALL_WEB_URL:-}
       # Only these may set CF-Connecting-IP / X-Forwarded-For (CIDRs or service names).
       STRATUM_TRUSTED_PROXIES: ${STRATUM_TRUSTED_PROXIES:-cloudflared}
       # all, admins or off. Default: all when STRATUM_PUBLIC_URL is https.

@@ -629,6 +629,434 @@ class Console:
         return httpx.MockTransport(self)
 
 
+# ---------------------------------------------------------------- hosted controllers
+# Simulators for unifi_hosted.py: Ubiquiti's Site Manager API in front of consoles,
+# and a controller that is read with a user name. Tests and demos only.
+
+
+class Cloud:
+    """Ubiquiti's cloud (api.ui.com) in front of simulated consoles.
+
+    ``/v1/hosts`` and ``/v1/sites`` follow the Site Manager API 1.0 document
+    (developer.ui.com/site-manager): the ``data``/``httpStatusCode``/``traceId``
+    envelope, ``X-API-Key``, and the connector ``/v1/connector/consoles/{id}/*path``
+    that forwards to the console's ``/proxy/*path``.
+    """
+
+    HOST = "api.ui.com"
+
+    def __init__(self, consoles, key="lab-cloud-key", unreachable=()):
+        # {console id: (name, Console)}
+        self.consoles = consoles
+        self.key = key
+        self.unreachable = set(unreachable)
+        self.requests: list[httpx.Request] = []
+
+    def body(self, data, status=200, **more):
+        return httpx.Response(
+            status,
+            json={"data": data, "httpStatusCode": status, "traceId": "lab-trace", **more},
+        )
+
+    def __call__(self, request):
+        self.requests.append(request)
+        if request.url.host != self.HOST:
+            return httpx.Response(599, text="The simulated cloud is api.ui.com only")
+        if request.headers.get("x-api-key") != self.key:
+            return httpx.Response(
+                401,
+                json={"code": "unauthorized", "httpStatusCode": 401, "message": "unauthorized", "traceId": "lab-trace"},
+            )
+        path = request.url.path
+        if path == "/v1/hosts":
+            return self.body(
+                [
+                    {
+                        "id": cid,
+                        "hardwareId": str(uuid.uuid5(uuid.NAMESPACE_DNS, cid)),
+                        "type": "console",
+                        "ipAddress": "198.51.100.20",
+                        "owner": True,
+                        "isBlocked": False,
+                        "reportedState": {
+                            "name": name,
+                            "hostname": name.replace(" ", "-"),
+                            "state": "connected",
+                            "version": "5.0.6",
+                        },
+                    }
+                    for cid, (name, _) in self.consoles.items()
+                ]
+            )
+        if path == "/v1/sites":
+            rows = []
+            for cid, (_, console) in self.consoles.items():
+                for site in console.sites:
+                    mine = site["id"] == SITE
+                    rows.append(
+                        {
+                            "siteId": site["id"].replace("-", "")[:24],
+                            "hostId": cid,
+                            "meta": {
+                                "name": site.get("internalReference", "default"),
+                                "desc": site["name"],
+                                "timezone": "America/Chicago",
+                            },
+                            "statistics": {
+                                "counts": {
+                                    "totalDevice": len(console.devices) if mine else 0,
+                                    "offlineDevice": sum(
+                                        d["state"] == "OFFLINE" for d in console.devices
+                                    )
+                                    if mine
+                                    else 0,
+                                    "wifiClient": sum(
+                                        c["type"] == "WIRELESS" for c in console.clients
+                                    )
+                                    if mine
+                                    else 0,
+                                    "wiredClient": sum(
+                                        c["type"] == "WIRED" for c in console.clients
+                                    )
+                                    if mine
+                                    else 0,
+                                }
+                            },
+                            "permission": "admin",
+                            "isOwner": True,
+                        }
+                    )
+            return self.body(rows)
+        prefix = "/v1/connector/consoles/"
+        if path.startswith(prefix):
+            cid, _, rest = path[len(prefix) :].partition("/")
+            if cid not in self.consoles:
+                return httpx.Response(
+                    404,
+                    json={"code": "NOT_FOUND", "httpStatusCode": 404, "message": "console not found", "traceId": "lab-trace"},
+                )
+            if cid in self.unreachable:
+                return httpx.Response(
+                    502,
+                    json={"code": "bad_gateway", "httpStatusCode": 502, "message": "console is offline", "traceId": "lab-trace"},
+                )
+            console = self.consoles[cid][1]
+            return console(
+                httpx.Request(
+                    request.method,
+                    httpx.URL(f"https://192.0.2.1/proxy/{rest}", query=request.url.query),
+                    headers={"x-api-key": console.key},
+                    content=request.content,
+                )
+            )
+        return httpx.Response(404, json={"code": "NOT_FOUND", "httpStatusCode": 404})
+
+    def transport(self):
+        return httpx.MockTransport(self)
+
+
+class Controller:
+    """A hosted controller that is read with a user name and password.
+
+    By default a UniFi Network Application (``/api/login``, cookie ``unifises``, a
+    redirect to ``/manage`` at ``/``). With ``unifi_os`` it is UniFi OS
+    (``/api/auth/login``, cookie ``TOKEN``, the Network API under ``/proxy/network``).
+    Rows have the field names a real controller returns from ``stat/device``,
+    ``stat/sta``, ``stat/health``, ``rest/networkconf`` and ``rest/wlanconf``.
+    """
+
+    SITES: ClassVar[list[tuple]] = [
+        # reference, name, switches, access points, clients, third octet
+        ("default", "Harbor Dental", 2, 3, 22, 10),
+        ("k3x9m2pq", "Lakeside Veterinary", 1, 2, 12, 20),
+        ("w7c4n8ad", "Oak Street Law", 3, 4, 31, 30),
+        ("p2h6t5rz", "Pine Ridge Storage", 0, 0, 0, 40),
+    ]
+
+    def __init__(
+        self,
+        *,
+        user="stratum",
+        password="lab-password",
+        unifi_os=False,
+        mfa=False,
+        version="9.0.114",
+        sites=None,
+        read_only_role=False,
+    ):
+        self.user, self.password = user, password
+        self.unifi_os = unifi_os
+        self.mfa = mfa
+        self.version = version
+        self.read_only_role = read_only_role
+        self.requests: list[httpx.Request] = []
+        self.logins = 0
+        self.sessions: set[str] = set()
+        self.sites = {
+            ref: self.build(ref, name, switches, aps, clients, octet)
+            for ref, name, switches, aps, clients, octet in (sites or self.SITES)
+        }
+
+    # ------------------------------------------------------------------ data
+    @staticmethod
+    def mac(octet, kind, n):
+        return f"02:{octet:02x}:{kind:02x}:00:00:{n:02x}"
+
+    def build(self, ref, name, switches, aps, clients, octet):
+        net = f"10.{octet}"
+        lan = f"lan{octet:02d}00000000000000000001"[:24]
+        voice = f"lan{octet:02d}00000000000000000020"[:24]
+        devices = []
+        if switches or aps:
+            devices.append(
+                {
+                    "_id": f"dev{octet:02d}000000000000000000a"[:24],
+                    "mac": self.mac(octet, 1, 1),
+                    "type": "ugw",
+                    "model": "UXGPRO",
+                    "name": f"{ref}-gateway" if ref != "default" else "harbor-gateway",
+                    "ip": f"{net}.1.1",
+                    "version": "4.1.13.16482",
+                    "upgradable": False,
+                    "state": 1,
+                    "adopted": True,
+                    "uptime": 1728000,
+                    "system-stats": {"cpu": "7.3", "mem": "38.1", "uptime": "1728000"},
+                    "port_table": [
+                        {"port_idx": 1, "name": "WAN", "up": True, "speed": 1000, "media": "GE", "full_duplex": True, "rx_bytes-r": 812500, "tx_bytes-r": 140625},
+                        {"port_idx": 2, "name": "LAN", "up": True, "speed": 1000, "media": "GE", "full_duplex": True, "rx_bytes-r": 140625, "tx_bytes-r": 812500, "native_networkconf_id": lan},
+                        {"port_idx": 3, "name": "SFP+ 1", "up": False, "speed": 0, "media": "SFP+"},
+                    ],
+                    "uplink": {"type": "wire", "rx_bytes-r": 812500, "tx_bytes-r": 140625},
+                }
+            )
+        for n in range(switches):
+            ports = []
+            for idx in range(1, 25 if n == 0 else 9):
+                up = idx % 3 != 0
+                ports.append(
+                    {
+                        "port_idx": idx,
+                        "name": {1: "Uplink", 2: "Front desk", 5: "Phones"}.get(idx, f"Port {idx}"),
+                        "up": up,
+                        "speed": 1000 if up else 0,
+                        "media": "GE",
+                        "full_duplex": True,
+                        "port_poe": idx <= 16,
+                        "poe_enable": up and idx <= 16 and idx % 2 == 0,
+                        "poe_mode": "auto" if idx <= 16 else None,
+                        "poe_class": "Class 4" if idx % 2 == 0 else "Unknown",
+                        "poe_power": "6.42" if up and idx % 2 == 0 else "0.00",
+                        "rx_bytes-r": 25000 * idx if up else 0,
+                        "tx_bytes-r": 90000 * idx if up else 0,
+                        "native_networkconf_id": voice if idx == 5 else lan,
+                    }
+                )
+            if n == 0:
+                ports += [
+                    {"port_idx": 25, "name": "SFP+ 1", "up": True, "speed": 10000, "media": "SFP+", "rx_bytes-r": 2500000, "tx_bytes-r": 1250000, "native_networkconf_id": lan},
+                    {"port_idx": 26, "name": "SFP+ 2", "up": False, "speed": 0, "media": "SFP+"},
+                ]
+            devices.append(
+                {
+                    "_id": f"dev{octet:02d}0000000000000000b{n}"[:24],
+                    "mac": self.mac(octet, 2, n + 1),
+                    "type": "usw",
+                    "model": "US24PRO" if n == 0 else "USL8LP",
+                    "name": f"{('idf', 'mdf', 'annex')[n % 3]}-switch-{n + 1}",
+                    "ip": f"{net}.1.{n + 2}",
+                    "version": "7.1.26.15869",
+                    "upgradable": n == 1,
+                    "state": 1,
+                    "adopted": True,
+                    "uptime": 950400 + n,
+                    "system-stats": {"cpu": "11.0", "mem": "44.5"},
+                    "port_table": ports,
+                    "uplink": {
+                        "type": "wire",
+                        "uplink_mac": self.mac(octet, 1, 1) if n == 0 else self.mac(octet, 2, 1),
+                        "uplink_remote_port": 2,
+                        "rx_bytes-r": 312500,
+                        "tx_bytes-r": 62500,
+                    },
+                }
+            )
+        for n in range(aps):
+            offline = n == 2
+            devices.append(
+                {
+                    "_id": f"dev{octet:02d}0000000000000000c{n}"[:24],
+                    "mac": self.mac(octet, 3, n + 1),
+                    "type": "uap",
+                    "model": "U7PRO" if n % 2 == 0 else "U6LR",
+                    "name": f"{('lobby', 'office', 'warehouse', 'suite')[n % 4]}-ap",
+                    "ip": f"{net}.1.{n + 20}",
+                    "version": "8.0.19.15951",
+                    "upgradable": False,
+                    "state": 0 if offline else 1,
+                    "adopted": True,
+                    "uptime": 0 if offline else 432000,
+                    "system-stats": {} if offline else {"cpu": "4.0", "mem": "52.0"},
+                    "radio_table": [
+                        {"radio": "ng", "name": "wifi0", "channel": "auto", "ht": "20"},
+                        {"radio": "na", "name": "wifi1", "channel": "auto", "ht": "80"},
+                        *([{"radio": "6e", "name": "wifi2", "channel": 37, "ht": "160"}] if n % 2 == 0 else []),
+                    ],
+                    "radio_table_stats": []
+                    if offline
+                    else [
+                        {"radio": "ng", "name": "wifi0", "channel": (1, 6, 11)[n % 3], "cu_total": 31 + n * 9, "tx_retries_pct": 8.5},
+                        {"radio": "na", "name": "wifi1", "channel": (36, 149, 44)[n % 3], "cu_total": 9 + n, "tx_retries_pct": 3.1},
+                    ],
+                    "uplink": {
+                        "type": "wire",
+                        "uplink_mac": self.mac(octet, 2, 1) if switches else self.mac(octet, 1, 1),
+                        "rx_bytes-r": 62500,
+                        "tx_bytes-r": 187500,
+                    },
+                }
+            )
+        stations = []
+        live_aps = [d for d in devices if d["type"] == "uap" and d["state"] == 1]
+        names = ("front-desk-pc", "reception-phone", "xray-workstation", "printer", "owner-laptop", "tablet", "conference-tv", "camera-nvr", "label-printer", "iphone", "pixel", "thinkpad")
+        for n in range(clients):
+            wired = n % 3 == 0 or not live_aps
+            row = {
+                "_id": f"sta{octet:02d}00000000000000{n:04d}"[:24],
+                "mac": self.mac(octet, 9, n + 1),
+                "ip": f"{net}.{20 if n % 5 == 1 else 1}.{100 + n}",
+                "hostname": f"{names[n % len(names)]}-{n + 1}",
+                "is_wired": wired,
+                "x_password": "never-read",
+            }
+            if wired and switches:
+                row.update(sw_mac=self.mac(octet, 2, 1), sw_port=2 + n % 20, vlan=20 if n % 5 == 1 else 1)
+            elif wired:
+                row.update(sw_mac=self.mac(octet, 1, 1), sw_port=2, vlan=1)
+            else:
+                ap = live_aps[n % len(live_aps)]
+                five = n % 2 == 0
+                row.update(
+                    ap_mac=ap["mac"],
+                    essid=f"{name.split()[0]} Staff" if n % 4 else f"{name.split()[0]} Guest",
+                    radio="na" if five else "ng",
+                    channel=36 if five else 6,
+                    signal=-52 - n % 25,
+                    noise=-95,
+                    rssi=40,
+                    tx_rate=866700 if five else 144400,
+                    nss=2,
+                    tx_retries=400 + n,
+                    wifi_tx_attempts=9000,
+                    latest_assoc_time=1766500000,
+                    vlan=30 if n % 4 == 0 else 1,
+                )
+            stations.append(row)
+        word = name.split()[0]
+        return {
+            "site": {"_id": f"site{octet:02d}000000000000000000"[:24], "name": ref, "desc": name, "role": "readonly" if self.read_only_role else "admin"},
+            "device": devices,
+            "sta": stations,
+            "health": [
+                {"subsystem": "wlan", "status": "ok", "num_adopted": aps, "num_ap": sum(d["type"] == "uap" and d["state"] == 1 for d in devices), "num_disconnected": aps - len(live_aps), "num_user": sum(not s["is_wired"] for s in stations), "num_guest": 0},
+                {"subsystem": "wan", "status": "ok", "num_adopted": 1 if devices else 0, "num_gw": 1 if devices else 0, "num_disconnected": 0, "wan_ip": f"203.0.113.{octet}", "isp_name": "Great Lakes Fiber", "rx_bytes-r": 812500, "tx_bytes-r": 140625, "uptime_stats": {"WAN": {"availability": 99.97, "latency_average": 9}}},
+                {"subsystem": "www", "status": "ok", "latency": 9, "xput_down": 480.2, "xput_up": 41.7},
+                {"subsystem": "lan", "status": "ok", "num_adopted": switches, "num_sw": switches, "num_disconnected": 0, "num_user": sum(s["is_wired"] for s in stations)},
+            ],
+            "networkconf": [
+                {"_id": lan, "name": "Default", "purpose": "corporate", "ip_subnet": f"{net}.1.1/24", "vlan_enabled": False, "dhcpd_enabled": True},
+                {"_id": voice, "name": "Voice", "purpose": "corporate", "ip_subnet": f"{net}.20.1/24", "vlan_enabled": True, "vlan": 20},
+                {"_id": f"lan{octet:02d}00000000000000000030"[:24], "name": "Guest Wi-Fi", "purpose": "guest", "ip_subnet": f"{net}.30.1/24", "vlan_enabled": True, "vlan": "30"},
+                {"_id": f"lan{octet:02d}00000000000000000099"[:24], "name": "Internet 1", "purpose": "wan", "wan_type": "dhcp"},
+            ],
+            "wlanconf": [
+                {"_id": "w1", "name": f"{word} Staff", "enabled": True, "security": "wpapsk", "x_passphrase": "lab-wifi-secret"},
+                {"_id": "w2", "name": f"{word} Guest", "enabled": True, "security": "wpapsk", "x_passphrase": "lab-guest-secret", "is_guest": True},
+            ],
+            "sysinfo": [{"version": self.version, "name": "Hosted controller", "timezone": "America/Chicago"}],
+        }
+
+    # ------------------------------------------------------------- responses
+    @staticmethod
+    def rows(data):
+        return httpx.Response(200, json={"meta": {"rc": "ok"}, "data": data})
+
+    @staticmethod
+    def refuse(status, msg):
+        return httpx.Response(status, json={"meta": {"rc": "error", "msg": msg}, "data": []})
+
+    def sign_out_everyone(self):
+        self.sessions.clear()
+
+    def login(self, request):
+        try:
+            body = json.loads(request.content or b"{}")
+        except ValueError:
+            body = {}
+        if body.get("username") != self.user or body.get("password") != self.password:
+            if self.unifi_os:
+                return httpx.Response(403, json={"code": "AUTHENTICATION_FAILED_INVALID_CREDENTIALS", "message": "Invalid username or password"})
+            return self.refuse(400, "api.err.Invalid")
+        if self.mfa:
+            if self.unifi_os:
+                return httpx.Response(499, json={"code": "MFA_AUTH_REQUIRED", "message": "MFA required"})
+            return self.refuse(400, "api.err.Ubic2faTokenRequired")
+        self.logins += 1
+        token = f"session-{self.logins}"
+        self.sessions.add(token)
+        cookie = "TOKEN" if self.unifi_os else "unifises"
+        return httpx.Response(
+            200,
+            headers={"set-cookie": f"{cookie}={token}; Path=/; Secure; HttpOnly"},
+            json={"unique_id": "lab"} if self.unifi_os else {"meta": {"rc": "ok"}, "data": []},
+        )
+
+    def __call__(self, request):
+        self.requests.append(request)
+        path = request.url.path
+        if path == "/":
+            if self.unifi_os:
+                return httpx.Response(200, text="<!doctype html><title>UniFi OS</title>")
+            return httpx.Response(302, headers={"location": "/manage"})
+        login = "/api/auth/login" if self.unifi_os else "/api/login"
+        if path == login and request.method == "POST":
+            return self.login(request)
+        if path in ("/api/auth/login", "/api/login"):
+            return httpx.Response(404, text="Not Found")
+        prefix = "/proxy/network" if self.unifi_os else ""
+        if not path.startswith(prefix + "/api/"):
+            return httpx.Response(404, text="Not Found")
+        cookie = request.headers.get("cookie", "")
+        if not any(f"={token}" in cookie for token in self.sessions):
+            return self.refuse(401, "api.err.LoginRequired")
+        if request.method != "GET":
+            return self.refuse(403, "api.err.NoPermission")
+        rest = path[len(prefix) :]
+        if rest == "/api/self/sites":
+            return self.rows([s["site"] for s in self.sites.values()])
+        if rest == "/api/stat/sites":
+            if self.read_only_role:
+                return self.refuse(403, "api.err.NoPermission")
+            return self.rows([s["site"] | {"health": s["health"]} for s in self.sites.values()])
+        parts = rest.split("/")
+        # /api/s/{site}/{stat|rest}/{name}
+        if len(parts) == 6 and parts[:3] == ["", "api", "s"] and parts[3] in self.sites:
+            site = self.sites[parts[3]]
+            if (parts[4], parts[5]) in (
+                ("stat", "device"),
+                ("stat", "sta"),
+                ("stat", "health"),
+                ("stat", "sysinfo"),
+                ("rest", "networkconf"),
+                ("rest", "wlanconf"),
+            ):
+                return self.rows(site[parts[5]])
+        return self.refuse(404, "api.err.NotFound")
+
+    def transport(self):
+        return httpx.MockTransport(self)
+
+
 # ---------------------------------------------------------------- real TLS
 def certificate(folder, name="unifi.local"):
     """A self-signed certificate like a console's: it names the console, not its IP."""

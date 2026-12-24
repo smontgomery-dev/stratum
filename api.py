@@ -24,6 +24,7 @@ from fastapi import (
     Request,
     Response,
     WebSocket,
+    WebSocketDisconnect,
 )
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -58,14 +59,18 @@ import connectors
 import console_relay
 import credential_rotation
 import dbfailover
+import decrypted
 import device_pages
 import device_tests
 import diagrams
 import discovery_scans
 import drivers
 import events
+import firewall_access
+import firewall_config
 import firewall_logs
 import firewall_rules
+import firewall_web
 import firmware
 import firmware_rollouts
 import flow_analysis
@@ -125,7 +130,9 @@ import tenancy as access
 import threat_feeds
 import threat_intel
 import timeline
+import traffic_forecast
 import unifi_actions
+import unifi_hosted
 import updates
 import virtual
 import vpc
@@ -183,8 +190,13 @@ async def lifespan(app):
     prepare_tunnel()
     # Look up named proxies now, so that no request waits for DNS.
     await asyncio.to_thread(security.unresolved_proxies)
-    async with vpc.guard():
-        yield
+    pages = asyncio.create_task(firewall_web.keep())
+    try:
+        async with vpc.guard():
+            yield
+    finally:
+        pages.cancel()
+        await firewall_web.stop()
 
 
 app = FastAPI(
@@ -356,6 +368,10 @@ async def observe(request: Request, call_next):
     events.emit("http.request", level=level, **fields)
     response.headers["X-Request-ID"] = rid
     return response
+
+
+# Outermost: a request to the address of the firewall pages never gets to the console.
+app.add_middleware(firewall_web.Gate)
 
 
 def _route(request) -> str:
@@ -741,6 +757,11 @@ def packet_captures_js():
     )
 
 
+@app.get("/unifi_hosted.js", include_in_schema=False)
+def unifi_hosted_script():
+    return FileResponse(ASSETS / "unifi_hosted.js", media_type="application/javascript")
+
+
 @app.get("/pings.js", include_in_schema=False)
 def pings_script():
     return FileResponse(ASSETS / "pings.js", media_type="application/javascript")
@@ -749,6 +770,11 @@ def pings_script():
 @app.get("/device_tests.js", include_in_schema=False)
 def device_tests_js():
     return FileResponse(ASSETS / "device_tests.js", media_type="application/javascript")
+
+
+@app.get("/decrypted.js", include_in_schema=False)
+def decrypted_js():
+    return FileResponse(ASSETS / "decrypted.js", media_type="application/javascript")
 
 
 @app.get("/flows.js", include_in_schema=False)
@@ -848,6 +874,13 @@ def sso_script():
 @app.get("/switch.js", include_in_schema=False)
 def switch_script():
     return FileResponse(ASSETS / "switch.js", media_type="application/javascript")
+
+
+@app.get("/firewallsetup.js", include_in_schema=False)
+def firewallsetup_js():
+    return FileResponse(
+        ASSETS / "firewallsetup.js", media_type="application/javascript"
+    )
 
 
 @app.get("/switchsetup.js", include_in_schema=False)
@@ -2154,10 +2187,16 @@ class TunnelLink:
         self.ws = ws
 
     async def send(self, data):
-        if isinstance(data, str):
-            await self.ws.send_text(data)
-        else:
-            await self.ws.send_bytes(bytes(data))
+        import connector_hub
+
+        try:
+            if isinstance(data, str):
+                await self.ws.send_text(data)
+            else:
+                await self.ws.send_bytes(bytes(data))
+        except WebSocketDisconnect:
+            # The site left while it was being answered, not a fault of this server.
+            raise connector_hub.Closed() from None
 
     async def recv(self):
         import connector_hub
@@ -2368,6 +2407,135 @@ def meraki_check_allowed(user, data):
                 429, "Too many connection tests. Wait a minute before retrying."
             )
         audit(c, user, "test connection", data.address, data.site.strip())
+
+
+class HostedSignIn(BaseModel):
+    """How Stratum signs in to a hosted UniFi controller (unifi_hosted.py)."""
+
+    mode: Literal["cloud", "key", "login"]
+    # The controller's address. Left out for Ubiquiti's cloud.
+    address: str = Field(default="", max_length=300)
+    username: str = Field(default="", max_length=120)
+    password: SecretStr = Field(min_length=1, max_length=512)
+    # The certificate fingerprint the administrator confirmed, when it is not
+    # publicly trusted.
+    pin: str | None = Field(default=None, max_length=100)
+
+
+class HostedChoice(BaseModel):
+    address: str = Field(min_length=3, max_length=240)
+    site: str = Field(min_length=1, max_length=80)
+    label: str = Field(default="", max_length=80)
+    name: str | None = Field(default=None, pattern=r"^[\w.-]{1,64}$")
+
+
+class HostedSites(HostedSignIn):
+    sites: list[HostedChoice] = Field(min_length=1, max_length=50)
+
+
+def hosted_allowed(user, subject):
+    access.require_admin(user)
+    if user["scope"]:
+        raise HTTPException(403, "Hosted controllers are added by organization administrators")
+    with engine.begin() as c:
+        if (
+            run(
+                c,
+                """SELECT COUNT(*) FROM audit WHERE action='test connection'
+                AND actor=:actor AND stamp>:cut""",
+                actor=user["name"],
+                cut=now() - 60,
+            ).scalar_one()
+            >= 12
+        ):
+            raise HTTPException(
+                429, "Too many connection tests. Wait a minute before retrying."
+            )
+        audit(c, user, "test connection", subject[:120])
+        return unifi_hosted.mapped(c, user["tenant"])
+
+
+@app.post("/unifi/hosted/discover")
+async def hosted_discover(data: HostedSignIn, user: ScopedUser):
+    """Sign in to a hosted UniFi controller and list its sites. Nothing is saved."""
+    subject = "UniFi cloud" if data.mode == "cloud" else data.address.strip()
+    have = await asyncio.to_thread(hosted_allowed, user, subject or "UniFi controller")
+    found = await unifi_hosted.discover(
+        data.mode,
+        data.address,
+        data.username.strip(),
+        data.password.get_secret_value().strip()
+        if data.mode != "login"
+        else data.password.get_secret_value(),
+        data.pin,
+    )
+    for site in found.get("sites") or []:
+        owner = have.get(site["address"])
+        site["mapped"] = owner and {"name": owner["name"], "site": owner["site"]}
+    return found
+
+
+@app.post("/unifi/hosted/sites", status_code=201)
+def hosted_enroll(data: HostedSites, user: ScopedUser):
+    """Start reading the chosen UniFi sites, each at its Stratum site."""
+    access.require_admin(user)
+    if user["scope"]:
+        raise HTTPException(403, "Hosted controllers are added by organization administrators")
+    secret = data.password.get_secret_value()
+    try:
+        with engine.begin() as c:
+            added = unifi_hosted.enroll(
+                c,
+                user,
+                data.mode,
+                data.username,
+                secret if data.mode == "login" else secret.strip(),
+                data.pin,
+                [choice.model_dump() for choice in data.sites],
+                access.enrollment_target,
+                audit,
+            )
+    except IntegrityError as exc:
+        raise HTTPException(409, "A name or UniFi site is already in use") from exc
+    return {"added": added}
+
+
+@app.post("/unifi/hosted/{uid}/sign-in")
+async def hosted_resign(uid: str, data: HostedSignIn, user: ScopedUser):
+    """A new API key or password for a hosted controller, for all of its sites here."""
+    await asyncio.to_thread(hosted_allowed, user, "UniFi controller sign-in")
+    with engine.connect() as c:
+        address = run(
+            c,
+            """SELECT address FROM devices WHERE id=:i AND tenant=:t AND platform='unifi'
+            AND address LIKE '%/%'""",
+            i=uid,
+            t=user["tenant"],
+        ).scalar()
+    if address is None:
+        raise HTTPException(404, "Unknown hosted UniFi site")
+    secret = data.password.get_secret_value()
+    secret = secret if data.mode == "login" else secret.strip()
+    hosted = drivers.UniFiHosted(address)
+    checked = await unifi_hosted.discover(
+        data.mode,
+        "" if hosted.cloud else hosted.label,
+        data.username.strip(),
+        secret,
+        data.pin,
+    )
+    if checked.get("status") != "online":
+        return checked
+    if address not in {site["address"] for site in checked["sites"]}:
+        return {
+            "status": "error",
+            "reason": "That sign-in works, but it does not see this UniFi site.",
+        }
+    with engine.begin() as c:
+        count = unifi_hosted.resign(
+            c, user, uid, data.mode, data.username, secret, data.pin, audit
+        )
+    return {"status": "online", "updated": count}
 
 
 @app.post("/devices", status_code=201)
@@ -3658,7 +3826,12 @@ def relocate(uid: str, data: Site, user: ScopedUser):
             c, "SELECT site FROM devices WHERE id=:i", i=uid
         ).scalar_one()
         access.enrollment_target(
-            c, user, data.name, address, cloud=meraki.is_cloud_address(address)
+            c,
+            user,
+            data.name,
+            address,
+            cloud=meraki.is_cloud_address(address)
+            or drivers.UniFiHosted.applies(address),
         )
         if not run(
             c,
@@ -3708,6 +3881,8 @@ def relocate(uid: str, data: Site, user: ScopedUser):
                 id=uid,
             )
             run(c, "DELETE FROM console_access WHERE device=:id", id=uid)
+            # The other site's administrators decide for themselves.
+            run(c, "DELETE FROM firewall_access WHERE device=:id", id=uid)
         # A new site must wait for its own observations before showing client addresses.
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
         run(c, "DELETE FROM wlan_reports WHERE device=:id", id=uid)
@@ -4332,6 +4507,38 @@ def switch_config_trust(uid: str, data: switch_config.Trust, user: ScopedUser):
 @app.post("/devices/{uid}/switch-config")
 def switch_config_change(uid: str, data: switch_config.Change, user: ScopedUser):
     return switch_config.change(user, uid, data)
+
+
+@app.get("/devices/{uid}/firewall-access")
+def firewall_access_view(uid: str, user: ScopedUser):
+    return firewall_access.view(user, uid)
+
+
+@app.post("/devices/{uid}/firewall-access")
+def firewall_access_change(uid: str, data: firewall_access.Access, user: ScopedUser):
+    return firewall_access.change(user, uid, data)
+
+
+@app.get("/devices/{uid}/firewall-config")
+def firewall_config_view(uid: str, user: ScopedUser):
+    return firewall_config.view(user, uid)
+
+
+@app.post("/devices/{uid}/firewall-config/read")
+def firewall_config_read(uid: str, user: ScopedUser):
+    return firewall_config.read(user, uid)
+
+
+@app.post("/devices/{uid}/firewall-config")
+def firewall_config_change(uid: str, data: firewall_config.Change, user: ScopedUser):
+    return firewall_config.change(user, uid, data)
+
+
+@app.post("/devices/{uid}/firewall-web")
+async def firewall_web_open(
+    uid: str, data: firewall_web.Open, user: ScopedUser, request: Request
+):
+    return await firewall_web.open_page(user, uid, request.cookies["session"], data)
 
 
 @app.get("/devices/{uid}/backups/{vid}/acls")
@@ -5049,6 +5256,19 @@ def connector_traffic(user: ScopedUser, site: str = "", hours: int = 24):
     return hub_traffic.summary(user, site=site, hours=hours)
 
 
+@app.get("/traffic/projection")
+def connector_projection(user: ScopedUser, everyone: bool = False):
+    """What each site's connector traffic will grow to (traffic_forecast.py)."""
+    access.require_admin(user, platform=True)
+    return traffic_forecast.overview(user, everyone=everyone)
+
+
+@app.get("/traffic/projection/site")
+def connector_projection_site(user: ScopedUser, site: str, organization: str = ""):
+    access.require_admin(user, platform=True)
+    return traffic_forecast.detail(user, site, organization)
+
+
 @app.get("/firewalls/summary")
 def firewall_summary(
     user: ScopedUser, site: str = "", hours: int = 24, firewall: str = ""
@@ -5177,6 +5397,37 @@ def flow_settings(data: flow_analysis.FlowSite, user: ScopedUser):
 @app.post("/flows/exporters/{uid}/remove")
 def flow_remove(uid: str, user: ScopedUser):
     return flow_analysis.remove(user, uid)
+
+
+# ------------------------------------------- decrypted traffic (decrypted.py)
+
+
+@app.get("/decrypted")
+def decrypted_list(user: ScopedUser, site: str = ""):
+    """Where a firewall's decrypted copy of traffic is read, and whether it arrives."""
+    return decrypted.listing(user, site)
+
+
+@app.get("/decrypted/summary")
+def decrypted_summary(
+    user: ScopedUser,
+    site: str,
+    hours: Annotated[int, Query(ge=1, le=720)] = 24,
+    client: Annotated[str, Query(max_length=45)] = "",
+    host: Annotated[str, Query(max_length=253)] = "",
+):
+    """Sites, clients and findings in the decrypted traffic of one site."""
+    return decrypted.summary(user, site, hours, client, host)
+
+
+@app.post("/decrypted/settings")
+def decrypted_settings(data: decrypted.Setup, user: ScopedUser):
+    return decrypted.save(user, data)
+
+
+@app.post("/decrypted/clear")
+def decrypted_clear(data: decrypted.Clear, user: ScopedUser):
+    return decrypted.clear(user, data)
 
 
 # ------------------------------------------- synthetic monitoring (synthetics.py)

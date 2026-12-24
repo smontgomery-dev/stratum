@@ -42,10 +42,10 @@ def ports(rows):
                     p["state"], "unknown"
                 ),
                 "speed": speed(p.get("speed_mbps")),
-                "vlan": None,
-                "description": None,
-                "rx_bps": None,
-                "tx_bps": None,
+                "vlan": p.get("vlan"),
+                "description": p.get("name"),
+                "rx_bps": p.get("rx_bps"),
+                "tx_bps": p.get("tx_bps"),
                 "connector": p.get("connector"),
                 "max_speed": speed(p.get("max_mbps")),
                 "poe": poe if poe and poe.get("enabled") else None,
@@ -115,6 +115,10 @@ def usable(c, console, address):
         ipaddress.IPv4Address(address)
     except (ValueError, TypeError):
         return False
+    if "/" in console["address"]:
+        # A hosted controller's site: the address is on the customer's network and
+        # is only shown, never contacted (see unifi_hosted.py).
+        return True
     if not permitted(address):
         return False
     org = run(

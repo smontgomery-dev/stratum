@@ -137,6 +137,13 @@ HISTORY: tuple[History, ...] = (
         key=("connector", "bucket"),
     ),
     History(
+        "connector_days",
+        ("bucket", "connector", "kind"),
+        column="bucket",
+        counters=("bytes", "sent", "exchanges", "replies", "spans", "seen"),
+        key=("connector", "bucket", "kind"),
+    ),
+    History(
         "flow_usage",
         ("bucket", "exporter", "step", "client", "server", "port"),
         column="bucket",
@@ -155,6 +162,20 @@ HISTORY: tuple[History, ...] = (
             "out_if",
             "echo",
         ),
+    ),
+    History(
+        "decrypted_usage",
+        ("bucket", "tenant", "site", "client", "host", "port"),
+        column="bucket",
+        counters=("requests", "sent", "received", "errors"),
+        key=("tenant", "site", "bucket", "client", "host", "port", "kind"),
+    ),
+    History(
+        "decrypted_findings",
+        ("last_seen", "tenant", "site", "kind", "client", "host"),
+        column="last_seen",
+        counters=("last_seen", "hits"),
+        key=("tenant", "site", "kind", "client", "host", "detail"),
     ),
     History(
         "wan_history",

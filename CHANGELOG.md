@@ -2,12 +2,84 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.24.4 · 2026-12-24 · `92a436c8b74d`
+## 2026.12.24.14 · 2026-12-24 · `6f87d17479df`
 
 ### Features and improvements
 
 - Administrators with Full access to an organization can set up, update and remove the site connectors of their own organization.
 - Getting started shows the site connector step to organization administrators too.
+
+## 2026.12.24.13 · 2026-12-24 · `50775c553a84`
+
+### Bug fixes
+
+- When an account signs in but has nothing to open, the sign-in page says why and who can fix it: an organization still being set up, a suspended organization, or no site it can open. Before, it said only "Organization access unavailable".
+- Reloading the sign-in page after that no longer shows "Server unavailable" with the form locked, so another account can sign in.
+
+## 2026.12.24.12 · 2026-12-24 · `faf5593d13dd`
+
+### Features and improvements
+
+- A UniFi controller that is hosted elsewhere can be added without anything at the customer's site: **Add device → Ubiquiti → UniFi hosted or cloud controller** opens a guided setup that signs in, lists the controller's sites and lets you match each one to a site in Stratum, or create the sites in one click.
+- Three ways to sign in, each with instructions next to the fields: an API key from unifi.ui.com, a user name and password on the controller, or the controller's own API key. Paste the controller's address as it is in your browser; Stratum finds the port.
+- Each matched UniFi site brings in its switches, gateways, access points, wired and wireless clients, and its networks and VLANs. The first read runs at once and the setup shows the counts as they arrive.
+- **Update sign-in** on a hosted UniFi console changes the password or key for every site of that controller at once.
+
+## 2026.12.24.11 · 2026-12-24 · `0bf5f71281dc`
+
+### Features and improvements
+
+- An administrator can add, change, move and remove rules, addresses and services of a FortiGate in Stratum, with a review first and the old settings back when it goes wrong. It is off until it is allowed for that firewall.
+- The web page of a firewall opens through Stratum and the site connector, for the administrators you choose. It is off until it is allowed for that firewall.
+
+## 2026.12.24.10 · 2026-12-24 · `12f07730cd58`
+
+### Features and improvements
+
+- Security › Decrypted traffic shows which sites each client uses inside HTTPS, how much they move, and what needs a look: threat-listed sites, passwords in web addresses, downloaded programs, large uploads. It reads the decrypted traffic mirror of a FortiGate or the decryption port mirror of a Palo Alto on a network card of a Linux site connector. It never keeps contents, and it is off until an administrator turns it on.
+
+## 2026.12.24.9 · 2026-12-24 · `1885b1fb6a21`
+
+### Features and improvements
+
+- Connector traffic has a Projected view: how much each client site will send and receive over its connector in the coming months, with the likely range, month by month and by type of traffic.
+- A site without history gets an estimate from its number of devices, and you can work out the traffic of a new site or of added devices before connecting them.
+
+## 2026.12.24.8 · 2026-12-24 · `0a32a140db82`
+
+### Bug fixes
+
+- Switch software and installer updates reach a site connector that connects through Cloudflare Tunnel, or that keeps its key in a TPM or Windows key storage. Before, every download failed and the switch was not changed.
+- The DHCP/DNS agents window follows an agent by itself while it is set up: it shows when the agent paired and when it first reported.
+- A DHCP/DNS agent that just paired shows as waiting for its first report. Before, it showed as quiet or as no longer reporting.
+- `stratum-site doctor` no longer reports a DNS problem when Stratum is reached at an IP address.
+- A site connector that disconnects while Stratum answers it is no longer logged as a failure of the hub.
+
+## 2026.12.24.7 · 2026-12-24 · `94ff35106d4e`
+
+### Bug fixes
+
+- A connector installed as a Linux service opens its ports for DHCP/DNS agents (TCP 6516), syslog over TLS (TCP 6514) and SNMP traps in ufw or firewalld, for the site's own networks only. Before, only syslog and flow records were let through.
+- A connector that is already installed behind Cloudflare can be updated by hand: paste the install line from Sites > Connectors again. No new code is needed.
+- An update of a Docker connector waits for a sign of life from the new version itself. One from the old version in the same second could count for it.
+
+## 2026.12.24.6 · 2026-12-24 · `2f5d4c8a553c`
+
+### Bug fixes
+
+- `sudo stratum-site update` and running the installer again work for a site that reaches Stratum through Cloudflare. Before, Cloudflare refused the download and the update stopped with "Could not download install.sh (HTTPError)". A refused download now says whether Cloudflare or Stratum refused it.
+
+## 2026.12.24.5 · 2026-12-24 · `b6c63472df01`
+
+### Bug fixes
+
+- A site connector that reaches Stratum through Cloudflare Tunnel now reports its address on the site network. Before, Stratum had none for it, so adding a DHCP/DNS agent ended in "No site connector to pair through". Connectors get this with the server upgrade, by themselves.
+
+## 2026.12.24.4 · 2026-12-24 · `e380114fb5cb`
+
+### Bug fixes
+
+- A site connector installed in Docker on Linux now reports its computer's address on the site network. Before, Stratum had no address for it, so adding a DHCP/DNS agent ended in "No site connector to pair through" and switch setup had nowhere to aim syslog. Run `sudo stratum-site update` once on such a connector.
 
 ## 2026.12.24.3 · 2026-12-24 · `f38bf7b11b0e`
 

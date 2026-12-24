@@ -27,6 +27,7 @@ import connector_updates
 import connectors
 import console_relay
 import db
+import decrypted
 import device_tests
 import discovery_scans
 import drivers
@@ -34,6 +35,7 @@ import events
 import firewall_logs
 import flow_analysis
 import guard_remote
+import hub_traffic
 import listeners
 import outer_release
 import packet_captures
@@ -89,7 +91,8 @@ def claim_poll(c, remote, capacity=1):
             c,
             f"""UPDATE devices SET lease=:lease,until_at=:until,remote_owner=:owner
         WHERE id=(SELECT id FROM devices WHERE tenant=:t AND site=:s AND collector=:pool
-             AND due<=:now AND until_at<=:now AND platform<>'meraki' ORDER BY due,id LIMIT 1{lock})
+             AND due<=:now AND until_at<=:now AND platform<>'meraki'
+             AND NOT (platform='unifi' AND address LIKE '%/%') ORDER BY due,id LIMIT 1{lock})
         AND tenant=:t AND site=:s AND collector=:pool AND until_at<=:now AND due<=:now
         AND (SELECT count(*) FROM devices WHERE remote_owner=:owner AND until_at>:now)<:capacity
         RETURNING id,address,secret,lease,platform""",
@@ -409,6 +412,14 @@ def work(uid, message):
         if "secret" in radius:
             jobs["radius_site"] = radius
         radius_auth.accept_checks(c, remote, message.get("radius"))
+        # What the devices of the site sent and got meanwhile (hub_traffic.py).
+        results = sum(
+            message.get(kind) not in (None, "busy") for kind in hub_traffic.RESULT_KINDS
+        )
+        carried = message.get("carried")
+        if results or carried:
+            carried = carried or {"up": 0, "down": 0, "software": 0}
+            hub_traffic.relayed(c, remote, carried, results)
         return jobs
 
 
@@ -492,6 +503,8 @@ def exchange(identity, message):
         jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
         # NetFlow and sFlow, added up at the site (flow_collector.py).
         flow_analysis.accept_from_site(c, remote, message.get("flows"), intake_allowed)
+        # A firewall's decrypted copy of traffic, added up at the site (packet_probe.py).
+        decrypted.accept_from_site(c, remote, message.get("decrypted"))
         # What each listener at the site received and refused (site_receiver.Activity).
         listeners.accept_from_site(c, remote, message.get("listeners"))
         # RADIUS accounting and server checks (radius_collector.py). The reply holds
@@ -501,6 +514,8 @@ def exchange(identity, message):
         )
         if radius is not None:
             jobs["radius"] = radius
+        # How much this exchange carried, both ways (hub_traffic.py).
+        hub_traffic.record(c, remote, remote.pop("traffic"), jobs)
         return jobs
 
 
@@ -544,6 +559,9 @@ def site_config(c, remote):
         config["flows"] = flows
     if checks := synthetics.config(c, remote["tenant"], remote["site"]):
         config["synthetics"] = checks
+    # Only for the connector whose card the firewall sends its decrypted copy to.
+    if copied := decrypted.config(c, remote):
+        config["decrypted"] = copied
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -671,24 +689,35 @@ class Closed(Exception):
 FILE_BLOCK = 1024 * 1024
 
 
+async def send_file(ws, path, offset, fingerprint):
+    sent = 0
+    try:
+        with path.open("rb") as source:
+            source.seek(offset)
+            while block := await asyncio.to_thread(source.read, FILE_BLOCK):
+                await ws.send(block)
+                sent += len(block)
+        await ws.send(json.dumps({"done": True}))
+    finally:
+        try:
+            await asyncio.to_thread(hub_traffic.download, fingerprint, sent)
+        except Exception:  # counting never breaks a download
+            logging.getLogger(__name__).debug("Download not counted", exc_info=True)
+
+
 async def outer_stream(ws, certificate: bytes, hello: str):
     """Send a file of the signed outer install, from an offset. Which computer may
     install it was decided in the exchange; the file itself is no secret."""
     _, sha, start = hello.split(":", 2)
     offset = int(start) if start.isdecimal() else 0
-    allowed = await asyncio.to_thread(
-        connectors.known, hashlib.sha256(certificate).hexdigest()
-    )
+    fingerprint = hashlib.sha256(certificate).hexdigest()
+    allowed = await asyncio.to_thread(connectors.known, fingerprint)
     found = await asyncio.to_thread(outer_release.file, sha) if allowed else None
     if not found or offset > found[1]:
         raise PermissionError()
     path, size = found
     await ws.send(json.dumps({"size": size, "sha256": sha, "offset": offset}))
-    with path.open("rb") as source:
-        source.seek(offset)
-        while block := await asyncio.to_thread(source.read, FILE_BLOCK):
-            await ws.send(block)
-    await ws.send(json.dumps({"done": True}))
+    await send_file(ws, path, offset, fingerprint)
 
 
 async def relay_stream(ws, certificate: bytes, until: int):

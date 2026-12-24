@@ -66,7 +66,21 @@ try {
     if ($paired -and -not $Token -and -not $env:STRATUM_SITE_FRESH) {
         # Already paired: fetch the current files over mutual TLS, then run the newest script.
         Step "Getting the current version from $Hub"
-        docker run --rm -e "CONNECTOR_HOST=$Hub" -e "CONNECTOR_TRANSPORT=$Transport" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET -e CONNECTOR_TLS=/site-tls -v "${Secrets}:/site-tls:ro" -v stratum-site_updates:/state:ro -v "${scratch}:/out" $Image python connector_enroll.py fetch /out install.ps1 bundle.tar.gz
+        # The connector_enroll.py of an install from before 2026.12.24.7 calls itself
+        # Python-urllib, which Cloudflare refuses. This gives it the connector's name.
+        # No double quotes in it: Windows PowerShell would drop them.
+        $Fetch = @(
+            'import runpy, sys, urllib.request as web'
+            'make = web.build_opener'
+            'def named(*handlers):'
+            '    opener = make(*handlers)'
+            "    opener.addheaders = [('User-Agent', 'StratumConnector')]"
+            '    return opener'
+            'web.build_opener = named'
+            'sys.argv = sys.argv[1:]'
+            "runpy.run_path(sys.argv[0], run_name='__main__')"
+        ) -join "`n"
+        docker run --rm -e "CONNECTOR_HOST=$Hub" -e "CONNECTOR_TRANSPORT=$Transport" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET -e CONNECTOR_TLS=/site-tls -v "${Secrets}:/site-tls:ro" -v stratum-site_updates:/state:ro -v "${scratch}:/out" $Image python -c $Fetch connector_enroll.py fetch /out install.ps1 bundle.tar.gz
         if ($LASTEXITCODE -ne 0) { Fail 'Could not reach the hub. Check the address and that the site is still paired.' }
         Copy-Item (Join-Path $scratch 'install.ps1') (Join-Path $Dir 'install.ps1') -Force
         Copy-Item (Join-Path $scratch 'bundle.tar.gz') (Join-Path $Dir '.bundle.tar.gz') -Force

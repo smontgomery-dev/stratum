@@ -81,7 +81,7 @@ def claim():
                 c,
                 f"""UPDATE devices SET remote_owner=NULL,lease=:k,until_at=:u WHERE id=(
  SELECT id FROM devices WHERE collector=:pool AND due<=:t AND until_at<=:t
- AND (devices.platform='meraki' OR NOT EXISTS
+ AND (devices.platform='meraki' OR (devices.platform='unifi' AND devices.address LIKE '%/%') OR NOT EXISTS
    (SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site))
  ORDER BY due,id LIMIT 1{lock})
  AND collector=:pool AND due<=:t AND until_at<=:t RETURNING id,address,secret,lease,platform""",
@@ -98,6 +98,8 @@ def claim():
         if (
             row
             and row["platform"] != "meraki"
+            # So is a hosted UniFi controller (unifi_hosted.py).
+            and not (row["platform"] == "unifi" and "/" in row["address"])
             and run(
                 c,
                 """SELECT 1 FROM devices d JOIN remote_sites r ON d.tenant=r.tenant AND d.site=r.site

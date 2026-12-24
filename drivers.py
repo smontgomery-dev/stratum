@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import socket
 import ssl
 import time
 from datetime import datetime, timedelta
@@ -4192,6 +4193,132 @@ class UniFiTarget:
         return text
 
 
+class UniFiHosted:
+    """A controller reached over the internet, not a console on a management network.
+
+    ``devices.address`` of such a console holds where it is and which UniFi site it
+    reads, so two sites of one controller are two entries:
+
+    - ``api.ui.com/<console id>/<site>``: a console behind Ubiquiti's cloud. Requests
+      go through the Site Manager connector, which forwards
+      ``/v1/connector/consoles/{id}/network/…`` to the console's Network API.
+    - ``<host>[:port]/<site>``: a hosted controller with its own public name.
+
+    ``<site>`` is the site's internal reference (``default``, or eight letters and
+    digits). The stored user name is ``@key`` when the secret is an API key, or the
+    name of a local controller account (see unifi_hosted.py), optionally followed by
+    ``;pin=<sha256>``. Hosted controllers are read by the hub, never by a connector.
+    """
+
+    CLOUD = "api.ui.com"
+    KEY = "@key"
+    FORM = re.compile(
+        r"^(?P<host>[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?)(?::(?P<port>\d{1,5}))?"
+        r"(?:/(?P<console>[A-Za-z0-9][A-Za-z0-9:_-]{7,127}))?/(?P<site>[\w-]{1,64})$"
+    )
+
+    def __init__(self, address):
+        found = self.FORM.fullmatch(str(address or ""))
+        if not found:
+            raise UniFiProblem("Hosted UniFi controller address not recognized.")
+        self.host = found["host"]
+        self.port = int(found["port"] or 443)
+        self.console = found["console"]
+        self.site = found["site"]
+        self.cloud = self.host == self.CLOUD
+        if self.cloud != bool(self.console) or not 0 < self.port < 65536:
+            raise UniFiProblem("Hosted UniFi controller address not recognized.")
+        if self.cloud and self.port != 443:
+            raise UniFiProblem("Hosted UniFi controller address not recognized.")
+
+    @staticmethod
+    def applies(address):
+        return "/" in str(address or "")
+
+    @classmethod
+    def build(cls, host, port=443, console=None, site="default"):
+        text = host if port == 443 else f"{host}:{port}"
+        if console:
+            text += f"/{console}"
+        return str(cls(f"{text}/{site}"))
+
+    def __str__(self):
+        text = self.host if self.port == 443 else f"{self.host}:{self.port}"
+        if self.console:
+            text += f"/{self.console}"
+        return f"{text}/{self.site}"
+
+    @property
+    def origin(self):
+        return f"https://{self.host}" + ("" if self.port == 443 else f":{self.port}")
+
+    @property
+    def network(self):
+        """Where the controller's Network API starts."""
+        if self.cloud:
+            return f"{self.origin}/v1/connector/consoles/{self.console}/network"
+        return f"{self.origin}/proxy/network"
+
+    @property
+    def label(self):
+        """Where the controller is, for people: never the console id."""
+        if self.cloud:
+            return "UniFi cloud (unifi.ui.com)"
+        return self.host if self.port == 443 else f"{self.host}:{self.port}"
+
+    @staticmethod
+    def account(username):
+        """The stored user name as (name, pin). ``@key`` means an API key."""
+        name, mark, pin = str(username or "").rpartition(";pin=")
+        if mark and pin_normalize(pin):
+            return name, pin_normalize(pin)
+        return str(username or ""), None
+
+
+def public_address(value):
+    """An address on the internet: not private, loopback, link-local or reserved."""
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+async def hosted_reachable(hosted):
+    """Refuse a hosted controller name that leads into a private network.
+
+    The hub reads hosted controllers itself, so the name an administrator typed
+    must not be a way to reach the hub's own network. An address inside
+    MANAGEMENT_CIDRS stays allowed: that is a controller the operator listed.
+    """
+    if os.getenv("HTTPS_PROXY") or os.getenv("https_proxy"):
+        return  # The proxy resolves the name. It is the operator's egress control.
+    try:
+        found = await asyncio.wait_for(
+            asyncio.get_running_loop().getaddrinfo(
+                hosted.host, hosted.port, type=socket.SOCK_STREAM
+            ),
+            6,
+        )
+    except (OSError, TimeoutError) as exc:
+        raise UniFiProblem(
+            "The controller's name was not found. Check the address."
+        ) from exc
+    for entry in found:
+        address = entry[4][0]
+        if public_address(address):
+            continue
+        with contextlib.suppress(ValueError):
+            if permitted(address):
+                continue
+        raise UniFiProblem(
+            "That name leads to a private address. Add a controller on your own "
+            "network as a UniFi console instead."
+        )
+
+
 def unifi_version(text):
     """UniFi Network "10.1.84" as (10, 1, 84). Unknown versions sort last."""
     found = re.match(r"^\s*(\d+)\.(\d+)(?:\.(\d+))?", str(text or ""))
@@ -4332,7 +4459,13 @@ class UniFi:
     def __init__(self, transport=None):
         self.transport = transport
 
+    AGENT = "Stratum UniFi reader"
+    hosted = None
+    sign_in = "key"  # or "user", for a hosted controller (unifi_hosted.py)
+
     def client(self, target, key, settings=None):
+        if UniFiHosted.applies(target):
+            return self.hosted_client(target, key, settings)
         settings = settings or UniFiTarget("")
         if not permitted(target):
             raise PermissionError()
@@ -4348,10 +4481,54 @@ class UniFi:
         return recorded(
             httpx.AsyncClient(
                 base_url=f"https://{target}{port}{self.BASE}",
-                headers={"X-API-KEY": key, "Accept": "application/json"},
+                headers={
+                    "X-API-KEY": key,
+                    "Accept": "application/json",
+                    "User-Agent": self.AGENT,
+                },
                 verify=verify,
                 trust_env=False,
                 timeout=8,
+                transport=transport,
+                follow_redirects=False,
+            )
+        )
+
+    def hosted_client(self, target, key, settings=None):
+        """A hosted controller that takes an API key: the same Network API, elsewhere.
+
+        The user name field holds ``@key`` and an optional pin, not a UniFi site:
+        the site is part of the address (see UniFiHosted).
+        """
+        hosted = UniFiHosted(target)
+        name, pin = UniFiHosted.account(
+            str(settings) if settings is not None else UniFiHosted.KEY
+        )
+        if name != UniFiHosted.KEY:
+            raise UniFiProblem(
+                "This controller is read with a user name. That is not available "
+                "for it. Give Stratum an API key to use this."
+            )
+        self.hosted = hosted
+        verify: bool | ssl.SSLContext
+        if self.transport is not None:
+            transport, verify = self.transport, True
+        elif pin and not hosted.cloud:
+            transport, verify = pinned_transport(pin), pin_context()
+        else:
+            # A public name: the system's certificate authorities, and the server's proxy.
+            transport, verify = None, ssl.create_default_context()
+        return recorded(
+            httpx.AsyncClient(
+                base_url=hosted.network + "/integration",
+                headers={
+                    "X-API-KEY": key,
+                    "Accept": "application/json",
+                    "User-Agent": self.AGENT,
+                },
+                verify=verify,
+                trust_env=transport is None,
+                timeout=12 if hosted.cloud else 8,
                 transport=transport,
                 follow_redirects=False,
             )
@@ -4361,6 +4538,11 @@ class UniFi:
     def origin(client):
         url = client.base_url
         return f"{url.scheme}://{url.netloc.decode()}"
+
+    @staticmethod
+    def root(client):
+        """Where the Network API starts: /proxy/network on a console, the connector in the cloud."""
+        return str(client.base_url).rstrip("/").removesuffix("/integration")
 
     @staticmethod
     def text(value, limit=80):
@@ -4462,7 +4644,7 @@ class UniFi:
             return None
         try:
             response = await client.get(
-                f"{self.origin(client)}/proxy/network/api/s/{reference}/stat/{name}"
+f"{self.root(client)}/api/s/{reference}/stat/{name}"
             )
             data = response.json() if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
@@ -4498,6 +4680,17 @@ class UniFi:
                     "connector": self.text(row.get("connector"), 12),
                     "speed_mbps": self.number(row.get("speedMbps"), 0, 400000),
                     "max_mbps": self.number(row.get("maxSpeedMbps"), 0, 400000),
+                    # Only a controller read with a user name reports these.
+                    **(
+                        {
+                            "name": self.text(row.get("_name"), 64),
+                            "vlan": self.number(row.get("_vlan"), 1, 4094),
+                            "rx_bps": self.number(row.get("_rxBps"), 0, 10**12),
+                            "tx_bps": self.number(row.get("_txBps"), 0, 10**12),
+                        }
+                        if "_name" in row
+                        else {}
+                    ),
                     "poe": None
                     if poe is None
                     else {
@@ -4737,6 +4930,27 @@ class UniFi:
 
     def pick(self, sites, username):
         """Choose UniFi sites by name or internal reference. "all" or "*" reads every site."""
+        if self.hosted is not None:
+            # A hosted controller's site is in its address, by internal reference.
+            wanted = self.hosted.site.lower()
+            site = next(
+                (
+                    s
+                    for s in sites
+                    if wanted
+                    in (
+                        str(s.get("internalReference", "")).lower(),
+                        str(s.get("id", "")).lower(),
+                    )
+                ),
+                None,
+            )
+            if site is None or not isinstance(site.get("id"), str):
+                raise UniFiProblem(
+                    "The controller no longer lists this UniFi site. It may have "
+                    "been renamed or removed."
+                )
+            return [site]
         wanted = UniFiTarget(username).site.lower()
         if wanted in ("all", "*"):
             return [s for s in sites if isinstance(s.get("id"), str)][:10]
@@ -4784,6 +4998,17 @@ class UniFi:
         return self.explain(404)
 
     async def collect(self, address: str, username: str, password: str) -> dict:
+        if (
+            UniFiHosted.applies(address)
+            and UniFiHosted.account(username)[0] != UniFiHosted.KEY
+        ):
+            # A hosted controller read with a user name (unifi_hosted.py). Hub only:
+            # site connectors carry no such module and never poll a hosted controller.
+            import unifi_hosted
+
+            return await unifi_hosted.Classic(self.transport).collect(
+                address, username, password
+            )
         try:
             return await self.read(address, username, password)
         except httpx.HTTPStatusError as exc:
@@ -4804,7 +5029,10 @@ class UniFi:
         clients_failed = False
         legacy_seen = False
         busy: dict = {}
+        vlans: list | None = []
         self.macs: dict = {}
+        if UniFiHosted.applies(address) and self.transport is None:
+            await hosted_reachable(UniFiHosted(address))
         async with self.client(address, password, settings) as client:
             version = await self.info(client)
             modern = unifi_version(version) is None or unifi_version(version) >= (10, 0)
@@ -4835,6 +5063,13 @@ class UniFi:
                     complete = False
                 else:
                     broadcasts.extend(networks)
+                if modern and self.hosted is not None and vlans is not None:
+                    # The site's networks, for the VLAN list of a hosted site.
+                    listed = None
+                    with contextlib.suppress(TimeoutError, httpx.HTTPError, ValueError):
+                        async with asyncio.timeout_at(min(deadline, loop.time() + 3)):
+                            listed = await self.optional_page(client, root + "/networks")
+                    vlans = None if listed is None else vlans + self.networks(listed)
                 try:
                     async with asyncio.timeout_at(deadline):
                         for row in overview:
@@ -4895,7 +5130,61 @@ class UniFi:
                 legacy_seen = legacy_seen or health is not None
                 busy.update(self.airtime(air))
                 reads.append((site, overview, clients, wans, health, stations))
+        return self.assemble(
+            version,
+            reads,
+            details,
+            stats,
+            skipped=skipped,
+            limited=limited,
+            broadcasts=broadcasts if complete else None,
+            clients_failed=clients_failed,
+            legacy_seen=legacy_seen,
+            busy=busy,
+            vlans=vlans if self.hosted is not None and modern else None,
+        )
 
+    def networks(self, rows):
+        """Networks of a site as VLANs: name, VLAN ID and, where reported, the subnet."""
+        out = []
+        for row in rows or []:
+            if not isinstance(row, dict) or row.get("enabled") is False:
+                continue
+            name = self.text(row.get("name"), 64)
+            vlan = self.number(row.get("vlanId"), 1, 4094)
+            if not name or not isinstance(vlan, int):
+                continue
+            subnet = row.get("_subnet")
+            out.append(
+                {
+                    "name": name,
+                    "vlan": vlan,
+                    "subnet": subnet if isinstance(subnet, str) else None,
+                    "purpose": self.text(row.get("_purpose"), 24),
+                }
+            )
+        return out[:256]
+
+    def assemble(
+        self,
+        version,
+        reads,
+        details,
+        stats,
+        *,
+        skipped=0,
+        limited=False,
+        broadcasts=None,
+        clients_failed=False,
+        legacy_seen=False,
+        busy=None,
+        vlans=None,
+        notes=(),
+    ):
+        """One console sample from what was read: Network API rows, whoever fetched them."""
+        complete = broadcasts is not None
+        broadcasts = broadcasts or []
+        busy = busy or {}
         all_rows: list = []
         devices: list = []
         all_clients: list | None = [] if not clients_failed else None
@@ -4975,6 +5264,7 @@ class UniFi:
             missing.append("some device statistics")
         if limited:
             missing.append("console request limit reached")
+        missing.extend(notes)
         names = [self.text(s.get("name")) for s, *_ in reads]
         label = names[0] if len(names) == 1 else "All sites"
         known = not clients_failed
@@ -5007,6 +5297,17 @@ class UniFi:
                 "version": version,
                 "wan": links[:16] or None,
                 "legacy": legacy_seen,
+                **(
+                    {
+                        "hosted": self.hosted.label,
+                        "sign_in": self.sign_in,
+                        "networks": sorted(vlans, key=lambda n: n["vlan"])
+                        if vlans is not None
+                        else None,
+                    }
+                    if self.hosted is not None
+                    else {}
+                ),
             },
             "status": "partial" if missing else "online",
         }
@@ -14923,7 +15224,7 @@ class _BlockUniFi:
 
     async def write(self, blocked):
         r = await self.client.post(
-            f"{self.unifi.origin(self.client)}/proxy/network/api/s/{self.reference}/cmd/stamgr",
+f"{self.unifi.root(self.client)}/api/s/{self.reference}/cmd/stamgr",
             json={"cmd": "block-sta" if blocked else "unblock-sta", "mac": self.mac},
         )
         _http_port_problem(r)
@@ -18748,6 +19049,14 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
         return await vlans_job(platform, address, account, job, transport)
     if job.get("kind") in ("vrfs", "vrf"):
         return await vrf_job(platform, address, account, job, transport)
+    if job.get("port") == "(Firewall)":
+        try:
+            import firewall_device
+        except ImportError:  # An install that has not taken this release yet.
+            return {"code": "unsupported", "config": None}
+        return await firewall_device.run_job(
+            platform, address, account, job, transport, alive
+        )
     if job.get("port") == SWITCH:
         return await switch_job(platform, address, account, job, transport, alive)
     if platform not in PORT_FEATURES:

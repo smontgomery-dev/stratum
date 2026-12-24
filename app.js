@@ -118,12 +118,13 @@ const navigationIcons = {
   outages: '<path class="steel" d="M8 0a6 6 0 0 1 6 6c0 4-3 7-6 10C5 13 2 10 2 6a6 6 0 0 1 6-6"/><circle class="cut" cx="8" cy="6" r="4.300"/><path class="gold" d="M9 2.200 5.600 6.700h2.100L7 9.800l3.400-4.500H8.300z"/>',
   speedtest: '<path class="steel" d="M0 12.500a8 8 0 0 1 16 0v.5H0z"/><path class="cut" d="M2.500 12.500a5.500 5.500 0 0 1 11 0z"/><path class="leaf" d="M11.900 8.600a5.500 5.500 0 0 1 1.600 3.900H8z"/><path class="wire" d="M8 12.500l3.200-4.300"/><circle class="gold" cx="8" cy="12.500" r="1.500"/>',
   ping:'<path class="steel" d="M1 5h5v6H1zM11 6.500h4v3h-4z"/><path class="cut" d="M2 6h3v4H2z"/><path class="wire" d="M6.500 6.500h3.500M8.700 5.200L10 6.500 8.700 7.800M10.500 10.500H7M8.300 9.200L7 10.500l1.300 1.300"/><circle class="gold" cx="3.500" cy="8" r="1"/>',
+  decrypted:'<path class="wire" d="M4 7V4.500a3 3 0 0 1 5.800-1"/><path class="steel" d="M2 7h9v8H2z"/><circle class="gold" cx="11" cy="10" r="3"/><circle class="cut" cx="11" cy="10" r="1.500"/><path class="wire" d="m13.200 12.200 2 2"/>',
   'packet-captures':'<path class="steel" d="M1 2h14v9H1z"/><path class="cut" d="M2 3h12v7H2z"/><path class="leaf" d="M3 5h3v1.500H3zM3 7.500h5V9H3z"/><path class="gold" d="M7.200 11h1.600v2H12v2H4v-2h3.200z"/><circle class="wire" cx="11" cy="6.500" r="2"/>',
   tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
 const illustratedIcons = new Set(["dashboard","organizations","locations","monitoring","noc","devices","interfaces","wireless","wired","routing","diagram","wizards","recommendations","commands","syslog","health","inventory","firmware","site","settings","release","polling","account"]);
-const securityPages = ['security','acls','cves','suspicious','lan-threats','quarantine','firewall-rules','firewall'];
+const securityPages = ['security','acls','cves','suspicious','lan-threats','quarantine','firewall-rules','firewall','decrypted'];
 function objectIcon(name) {
   if(illustratedIcons.has(name))return `<i class="object-icon illustrated art-${name}" aria-hidden="true"></i>`;
   return `<svg class="object-icon" viewBox="0 0 16 16" aria-hidden="true">${navigationIcons[name]}</svg>`;
@@ -149,7 +150,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs','firewall-rules':'Firewall rules',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
+const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -271,6 +272,14 @@ async function connect() {
     $('credentials').disabled = false;
     signInOptions();
   } catch (e) {
+    if (e.status === 403 && !e.body?.access) {
+      // Signed in, but nothing to open. The server works: say why, and let another account sign in.
+      connection('ready','Server connected');
+      $('credentials').disabled = false;
+      message('login-error',e.message);
+      signInOptions();
+      return;
+    }
     connection('offline','Server unavailable');
     message('login-error',e.message);
     setTimeout(() => {message('login-error');connect()}, 10000);
@@ -472,6 +481,12 @@ function roleName() {
 }
 function setDevices(data) {
   devices = data;
+  // A hosted UniFi controller's address names the controller and the UniFi site
+  // (unifi_hosted.js). Lists show where it is instead.
+  if (typeof unifiHosted!=='undefined') for (const d of devices) {
+    const hosted = unifiHosted.describe(d);
+    if (hosted) { d.hosted = hosted; d.address = hosted.where }
+  }
   $('tenant').replaceChildren(...currentUser.organizations.map(o=>new Option(o.name,o.id)));
   $('tenant').value = currentUser.tenant;
   const sites = locations.map(s=>s.name);
@@ -1386,7 +1401,8 @@ function controllerReport(d,history,networks) {
     aps.map(p=>[apLink(d,p),escapeText(p.address),apBadge(p)]))
     : '<p>'+(!v.stamp ? 'APs will appear after the controller reports.' : aps ? 'No AP join records reported.' : 'AP join records unavailable.')+'</p>';
 
-  if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
+  const hostedNote = d.hosted ? `<p class="report-note hosted-note">${icon('wifi')}<span>Hosted controller at <b>${escapeText(d.hosted.where)}</b>, UniFi site <b>${escapeText(v.hostname||d.hosted.site)}</b>. The Stratum server reads it over HTTPS with ${v.unifi?.sign_in==='user'?'a user name':'an API key'}.</span>${admin ? `<button type="button" data-uh-resign="${escapeText(d.id)}">Update sign-in</button>` : ''}</p>` : '';
+  if (v.unifi) return hostedNote + (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
   if (d.platform==='meraki') return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') +
     (v.meraki ? merakiReport(v) : '') + '<h3>Recent polls</h3>'+log;
@@ -1447,7 +1463,9 @@ function unifiReport(v) {
     (wans.length ? '<h3>WAN</h3>'+table(['Link','Status','ISP','Public IP','Latency','Availability','Speed test ↓ / ↑'],wans) : '') +
     '<h3>UniFi devices</h3>' + (rows.length ? table(['Device','Role','Model','Status','Firmware','Clients','CPU / memory','Uplink'],rows) : '<p>No UniFi devices reported.</p>') +
     (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+`</div><p class="uports-legend"><span class="uport up">${switchFace.glyph('live')}</span>Up<span class="uport down">${switchFace.glyph('down')}</span>Down<span class="uport up poe">${switchFace.glyph('live')}</span>Up with PoE</p>` : '') +
-    (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
+    (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '') +
+    (Array.isArray(u.networks) && u.networks.length ? '<h3>Networks</h3>'+table(['VLAN','Name','Subnet','Use'],u.networks.map(n=>[
+      formatCount(n.vlan),escapeText(n.name),escapeText(n.subnet||'—'),escapeText({corporate:'LAN',guest:'Guest','vlan-only':'VLAN only'}[n.purpose]||'—')])) : '');
 }
 // A Meraki organization: its MS switches and MX appliances from the Dashboard API.
 function merakiReport(v) {
@@ -1592,6 +1610,9 @@ async function inspect(id,requested) {
   // A FortiSwitch is configured through its FortiGate: ports and VLANs here, no CLI.
   const fortiManaged=d.platform==='fortiswitch';
   $('switch-actions').hidden=isController(d)||isFirewall(d)||isUps(d)||isHost(d)||merakiManaged||(fortiManaged&&!admin);
+  $('firewall-actions').hidden=!admin||!firewallSetup.capable(d);
+  $('firewall-config').onclick=()=>firewallSetup.open(d);
+  $('firewall-web').onclick=()=>firewallSetup.open(d,'web');
   $('switch-routes').hidden=fortiManaged;
   $('switch-vlans').hidden=!fortiManaged;
   $('switch-vlans').onclick=()=>portConfig.vlans(d);
@@ -1883,6 +1904,7 @@ function accessible(next) {
   if (next==='approvals') return admin;
   if (next==='quarantine') return admin;
   if (next==='firewall-rules') return admin;
+  if (next==='decrypted') return admin;
   if (next==='switch-passwords') return admin;
   if (next==='offboarded') return admin;
   if (next==='alerts') return admin;
@@ -3037,7 +3059,7 @@ function moveDevice(d) {
 
 // Change an enrolled device in place. An empty sign-in field keeps what is stored.
 function editDevice(d) {
-  const snmp = snmpPolled(d), unifi = d.platform==='unifi', cloud = d.platform==='meraki';
+  const snmp = snmpPolled(d), unifi = d.platform==='unifi', cloud = d.platform==='meraki' || !!d.hosted;
   const secret = (label,key,hint) => `<label>${label}<input type="password" name="${key}" maxlength="500" autocomplete="new-password" placeholder="Unchanged"><small>${hint}</small></label>`;
   const login = snmp ?
     dropdown('SNMP version','snmp',[['3','SNMPv3 (encrypted)'],['2c','SNMPv2c (community)']],'3')+
@@ -3045,6 +3067,7 @@ function editDevice(d) {
     dropdown('Authentication protocol','auth',[['','Unchanged'],['sha256','SHA-256'],['sha','SHA-1'],['sha224','SHA-224'],['sha384','SHA-384'],['sha512','SHA-512']],'')+
     secret('Authentication password, or v2c community','password','Leave empty to keep the stored one.')+
     secret('Privacy password (AES)','privacy','Leave empty if it is the same as the authentication password.')
+    : d.hosted ? '<p class="report-note">For a new API key or password, open the report and choose Update sign-in. It reaches every site of this controller.</p>'
     : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
       secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
   // FortiGate: an optional REST API token for routing, FortiSwitches and FortiAPs.

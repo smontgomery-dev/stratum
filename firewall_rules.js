@@ -1,8 +1,9 @@
 'use strict';
 
 // Security › Firewall rules (firewall_rules.py): FortiGate policies that nothing uses,
-// that an earlier rule hides, or that let too much through. Stratum only reads them: the
-// commands are for an administrator to run on the firewall.
+// that an earlier rule hides, or that let too much through. This page only reads them: the
+// commands are for an administrator to run, and a firewall whose changes are allowed
+// (firewallsetup.js) opens there.
 const firewallRulesView = (() => {
   const {esc, panel, action} = opUI;
   const state = {show:'clean', kind:'', days:90, firewall:'', q:'', note:'', kept:false, limit:50};
@@ -50,7 +51,7 @@ const firewallRulesView = (() => {
       <small class="fwr-path">${esc(verb[r.action])} · ${esc(list(r.from))} → ${esc(list(r.to))} · ${esc(source(r))} → ${esc(target(r))} · ${esc(service(r))}</small>
       ${r.comment ? `<small class="fwr-path">Comment: ${esc(r.comment)}</small>` : ''}
       ${body.map(([f, [why, fix]]) => `<p>${why}</p><p><b>What to do:</b> ${esc(fix)} <button type="button" class="link" data-keep="${esc(r.key)}" data-on="${esc(r.device)}" data-kind="${f.kind}">Keep as it is</button></p>`).join('')}</span></div>
-      <span class="lan-actions">${r.commands && r.findings.some(f => f.kind !== 'open') ? `<button type="button" data-off="${esc(r.key)}" data-on="${esc(r.device)}">How to switch it off</button>` : ''}</span></article>`;
+      <span class="lan-actions">${r.commands && r.findings.some(f => f.kind !== 'open') ? `<button type="button" data-off="${esc(r.key)}" data-on="${esc(r.device)}">${r.config ? 'Change this rule' : 'How to switch it off'}</button>` : ''}</span></article>`;
   }
 
   // ------------------------------------------------------------ how reading goes
@@ -118,9 +119,10 @@ const firewallRulesView = (() => {
 
   function draw(root, data, all) {
     const none = !data.firewalls.length;
+    for (const r of data.rules) r.config = data.firewalls.some(f => f.id === r.device && f.config);
     root.innerHTML = `<div class="ipam lan-threats fwr">${none ? `<section class="panel">${empty('shield', 'No FortiGate here yet', 'Add a FortiGate on Devices with a REST API token. Stratum then finds rules nothing uses, rules hidden behind others and rules that are too open.')}</section>`
       : `<div class="fwr-bar">${segmented([['clean', 'To clean up'], ['all', 'All rules']], state.show, 'show', 'View')}${period(data)}</div>${state.show === 'all' && all ? every(data, all) : clean(data)}${firewalls(data)}
-      <p class="fwr-foot">Stratum only reads the rules. It never changes a firewall. “Hidden” means one earlier rule covers a rule completely. Objects such as countries and domain names are compared by name.</p>`}</div>`;
+      <p class="fwr-foot">${data.firewalls.some(f => f.config) ? 'This page only reads the rules. They change only when an administrator reviews and applies a change, on a firewall where that is allowed.' : 'Stratum only reads the rules. It never changes a firewall.'} “Hidden” means one earlier rule covers a rule completely. Objects such as countries and domain names are compared by name.</p>`}</div>`;
     const rule = b => [...data.rules, ...(all?.rules || [])].find(r => r.key === (b.dataset.off || b.dataset.keep) && r.device === b.dataset.on);
     const on = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     on('[data-show]', b => { state.show = b.dataset.show; state.limit = 50; again() });
@@ -142,6 +144,7 @@ const firewallRulesView = (() => {
   }
 
   function commands(r) {
+    if (r.config) return firewallSetup.open(devices.find(d => d.id === r.device), 'rules', `${r.vdom || 'root'}|${r.id}`);
     const form = panel(`Switch off ${label(r)}`, `<p>Stratum does not change the firewall. Paste these lines into the command line of ${esc(r.firewall)}. The rule stays there and can be switched on again with <span class="mono">set status enable</span>.</p>
       <div class="q-lines"><pre>${esc(r.commands)}</pre></div><button type="button" data-copy>Copy</button>`);
     form.querySelector('[data-copy]').onclick = async e => {

@@ -19,6 +19,7 @@ import os
 import socket
 import ssl
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -268,6 +269,29 @@ def enroll(host, token, folder, port=PORT):
 FILES = ("install.sh", "install.ps1", "bundle.tar.gz")
 
 
+AGENT = "StratumConnector"
+
+
+def refused(error) -> str:
+    """Who refused a download and what to do, from the status and the headers.
+    Nothing from the answer's body is repeated."""
+    headers = error.headers or {}
+    edge = bool(headers.get("cf-ray")) or str(headers.get("server", "")).lower() == (
+        "cloudflare"
+    )
+    if error.code == 403 and (edge or headers.get("cf-mitigated")):
+        return (
+            "Cloudflare refused it before it reached Stratum (HTTP 403). Check the "
+            "security rules and Access policy for this hostname"
+        )
+    if error.code == 403:
+        return (
+            "Stratum refused it (HTTP 403). This connector may have been removed in "
+            "Sites > Connectors, or this computer's clock is wrong"
+        )
+    return f"the server answered HTTP {int(error.code)}"
+
+
 def fetch(host, folder, out, names, port=PORT):
     """Download install files as the paired connector, verifying the hub as usual.
 
@@ -297,12 +321,17 @@ def fetch(host, folder, out, names, port=PORT):
         request = urllib.request.Request(f"https://{host}:{port}{path}")
         signed = fetch_headers(folder, path) if signing else {}
         access = access_headers() if tunnel_mode() else {}
+        # The name the connector's own link uses. Python's default one is refused
+        # by Cloudflare's browser check, so an update through a tunnel got a 403.
+        request.add_header("User-Agent", AGENT)
         for key, value in {**signed, **access}.items():
             request.add_header(key, value)
         try:
             with opener.open(request, timeout=60) as response:
                 data = response.read(64 * 1024 * 1024)
                 answer = response.headers
+        except urllib.error.HTTPError as exc:
+            raise Failed(f"Could not download {name}: {refused(exc)}") from None
         except OSError as exc:
             raise Failed(f"Could not download {name} ({type(exc).__name__})") from None
         if signed:

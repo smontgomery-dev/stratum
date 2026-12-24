@@ -1593,8 +1593,9 @@ def accept_from_site(c, remote, message, allowed) -> dict:
         records = radius_auth.split(c, remote, records)
         # Relayed client DHCP packets (client_identity.py).
         records = client_identity.split(c, remote, records)
-    # What this connector sent, for the Connector traffic page (hub_traffic.py).
-    hub_traffic.record(c, remote, hub_traffic.counts(message, firewall_lines))
+    # What this connector sent, for the Connector traffic page. connector_hub.exchange
+    # records it once the reply is known (hub_traffic.py).
+    remote["traffic"] = hub_traffic.counts(message, firewall_lines)
     if isinstance(records, list) and records:
         params = {"t": remote["tenant"], "s": remote["site"]}
         directory = _directories.get(remote["id"])

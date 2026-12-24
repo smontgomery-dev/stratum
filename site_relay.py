@@ -36,6 +36,7 @@ import connector_link as link_
 import console_relay
 import drivers
 import events
+import firewall_tunnel
 import radius_collector
 import site_jobs
 from connector_link import Pump, Wire, read_frame
@@ -48,6 +49,8 @@ PERIOD = 1.5
 LINK_WAIT = 20
 PING_EVERY = 15
 PING_WAIT = 20
+# Seconds between two notes of how much passed over a link (hub_traffic.relayed).
+COUNT_EVERY = 15
 # After its session time a link stays this much longer while work is under way.
 RENEW_WAIT = 1800
 POLL_SLOTS = ("poll", "poll2", "poll3", "poll4")
@@ -242,7 +245,26 @@ class End:
         self.closed.set()
 
 
+class CountedWire(Wire):
+    """Frames over one link, with their size added to what the site carried."""
+
+    def __init__(self, link, carried):
+        super().__init__(link)
+        self.carried = carried
+        self.images: set[int] = set()  # streams that take software to a switch
+
+    async def send(self, kind, stream=0, payload=b""):
+        size = len(payload) + link_.FRAME.size
+        self.carried["down"] += size
+        if stream in self.images:
+            self.carried["software"] += size
+        await super().send(kind, stream, payload)
+
+
 # --------------------------------------------------------------- one site
+
+# Whether a job carries a software image, which is counted apart.
+IMAGE: contextvars.ContextVar = contextvars.ContextVar("image", default=False)
 
 
 def poll_message(pending):
@@ -260,7 +282,7 @@ class Site:
 
     def __init__(self, uid, work, trust):
         self.uid, self.work, self.import_trust = uid, work, trust
-        self.wire: Wire | None = None
+        self.wire: CountedWire | None = None
         self.home = None  # the event loop of the link
         self.linked = asyncio.Event()
         self.number = 0
@@ -279,6 +301,8 @@ class Site:
         self.radius: dict = {"digest": ""}
         self.checking: asyncio.Task | None = None
         self.checks: list = []
+        self.carried = {"up": 0, "down": 0, "software": 0}
+        self.counted = time.monotonic()
         self.place = drivers.Place(networks=("",))
         self.stamp = None
         self.files: dict[str, str] = {}
@@ -323,6 +347,8 @@ class Site:
         try:
             reader, writer = await asyncio.open_connection(sock=far)
             number = self.next()
+            if IMAGE.get():
+                wire.images.add(number)
             future = self.opening[number] = asyncio.get_running_loop().create_future()
             pump = Pump(wire, number, reader, writer, True, future)
             await self.ask(wire, number, "tcp", address, port)
@@ -372,7 +398,7 @@ class Site:
 
     async def attach(self, link, home, seconds):
         """Serve one connection of the connector, until it ends."""
-        old, wire = self.wire, Wire(link)
+        old, wire = self.wire, CountedWire(link, self.carried)
         self.wire, self.home = wire, home
         self.holding = self.renewing = self.told = False
         self.linked.set()
@@ -425,6 +451,7 @@ class Site:
         await self.end(wire)
 
     def take(self, wire, kind, number, payload):
+        self.carried["up"] += len(payload) + link_.FRAME.size
         stream = wire.streams.get(number)
         if kind in (link_.OPENED, link_.FAILED):
             reason = (
@@ -538,12 +565,21 @@ class Site:
             message[kind] = (
                 None if task is None else task.result() if task.done() else "busy"
             )
+        if any(self.carried.values()) and (
+            self.wire is None or time.monotonic() - self.counted > COUNT_EVERY
+        ):
+            message["carried"] = dict(self.carried)
         return message, completed
 
     async def run(self):
         """Take work and give back results, while there is a link or work in hand."""
         try:
-            while self.wire is not None or self.busy() or self.consoles:
+            while (
+                self.wire is not None
+                or self.busy()
+                or self.consoles
+                or any(self.carried.values())
+            ):
                 message, completed = self.message()
                 try:
                     reply = await asyncio.to_thread(self.work, self.uid, message)
@@ -609,6 +645,10 @@ class Site:
                 self.pending.pop(kind, None)
         del self.console_reports[: len(message["console"])]
         del self.checks[: len(message["radius"])]
+        if carried := message.get("carried"):
+            self.counted = time.monotonic()
+            for key, size in carried.items():
+                self.carried[key] -= size
         for item in message["software"]["reports"]:
             with suppress(ValueError):
                 self.software_reports.remove(item)
@@ -687,11 +727,17 @@ class Site:
                     await far.close()
 
             shown = asyncio.run_coroutine_threadsafe(browser(), home)
+            here = Crossing(near, home)
+            if job["kind"] == "web":
+                # A firewall's own web page (firewall_web.py), which checks the
+                # certificate itself. This end only opens the address and port.
+                work = firewall_tunnel.serve(here, job["address"], int(job["port"]))
+                limit = int(job["limit"]) + 60
+            else:
+                work = site_jobs.console_session(here, job)
+                limit = site_jobs.console_limit(job) + 160
             try:
-                await asyncio.wait_for(
-                    site_jobs.console_session(Crossing(near, home), job),
-                    site_jobs.console_limit(job) + 160,
-                )
+                await asyncio.wait_for(work, limit)
             finally:
                 # The last words are read first: the browser's side ends by itself.
                 with suppress(Exception):
@@ -699,6 +745,7 @@ class Site:
 
     async def update(self, job):
         """One step of a software update, with its progress."""
+        IMAGE.set(True)
         last = [0.0]
 
         def report(step, done, total):
