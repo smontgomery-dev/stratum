@@ -2,11 +2,16 @@
 sign-in logs from a connector, what the pages answer, access, alerts and retention.
 Addresses are documentation ranges and every name is made up."""
 
+import base64
 import json
 
 import pytest
 
+import connector_hub
+import hub_traffic
 import radius_auth
+import radius_collector
+from conftest import site_exchange
 from radius_auth import DAY, HOUR
 from test_app import login
 from test_connectors import EMPTY, SITE
@@ -44,10 +49,9 @@ ALIVE = "<187>%RADIUS-4-RADIUS_ALIVE: RADIUS server 192.0.2.9:1812,1813 is being
 
 
 def exchange(identity, radius=None, **more):
-    import connector_hub as hub
 
     message = EMPTY | {"config": None} | more
-    return hub.exchange(identity, message | ({"radius": radius} if radius else {}))
+    return site_exchange(identity, message | ({"radius": radius} if radius else {}))
 
 
 def turn_on(client, **more):
@@ -77,6 +81,15 @@ def record(kind="start", session="s1", at=None, **more):
         "at": at or radius_auth.now(),
         **more,
     }
+
+
+def settings():
+    with radius_auth.db.engine.connect() as c:
+        return radius_auth.config(c, "default", SITE)
+
+
+def shared_secret():
+    return settings()["secret"]
 
 
 def account(identity, *records):
@@ -122,13 +135,19 @@ def test_off_until_an_administrator_turns_it_on(client):
     assert not got(client, "overview")["enabled"]
     assert turn_on(client, port=1899).is_success
     told = exchange(identity, {"digest": ""})["radius"]
-    assert told["port"] == 1899 and told["servers"] == [] and len(told["secret"]) >= 24
+    # The connector is told which port to open and nothing else.
+    assert told == {"port": 1899, "digest": told["digest"]}
+    first = shared_secret()
+    assert len(first) >= 24
     assert "radius" not in exchange(identity, {"digest": told["digest"]})
     # Saving again keeps the secret; typing one replaces it.
     assert turn_on(client, port=1899).is_success
     assert "radius" not in exchange(identity, {"digest": told["digest"]})
-    assert turn_on(client, secret="typed-by-hand-123").is_success
-    assert exchange(identity, {"digest": told["digest"]})["radius"]["secret"] == "typed-by-hand-123"  # fmt: skip
+    assert turn_on(client, port=1899, secret="typed-by-hand-123").is_success
+    assert shared_secret() == "typed-by-hand-123" != first
+    assert "radius" not in exchange(identity, {"digest": told["digest"]})
+    # A connector that still holds the settings of before gets the new, shorter ones.
+    assert exchange(identity, {"digest": "ab" * 32})["radius"] == told
     off = {"site": SITE, "enabled": False}
     assert client.post("/authentication/settings", json=off).is_success
     assert exchange(identity, {"digest": told["digest"]})["radius"] == {"digest": ""}
@@ -136,7 +155,10 @@ def test_off_until_an_administrator_turns_it_on(client):
 
 def test_the_secret_is_stored_encrypted_and_shown_to_administrators_only(site):
     client, identity = site
-    secret = exchange(identity, {"digest": ""})["radius"]["secret"]
+    secret = shared_secret()
+    message = EMPTY | {"config": None, "radius": {"digest": ""}}
+    sent = json.dumps(connector_hub.exchange(identity, message))
+    assert '"radius"' in sent and secret not in sent
     with radius_auth.db.engine.connect() as c:
         stored = radius_auth.run(c, "SELECT secret FROM radius_sites").scalar()
         assert secret not in stored
@@ -179,8 +201,8 @@ def test_servers(site):
         {"address": "192.0.2.10", "probe": "always"},
     ):
         assert add_server(client, **bad).status_code == 422
-    told = exchange(identity, {"digest": ""})["radius"]
-    assert told["servers"] == [
+    assert "servers" not in exchange(identity, {"digest": ""})["radius"]
+    assert settings()["servers"] == [
         {
             "id": uid,
             "address": AAA,
@@ -373,7 +395,7 @@ def test_switches_that_get_no_answer(site):
 
 
 def checks(identity, *items):
-    return exchange(identity, {"digest": "x", "checks": list(items)})
+    connector_hub.work(identity["uid"], {"radius": list(items)})
 
 
 def test_checks_become_server_health(site):
@@ -450,6 +472,34 @@ def test_the_connector_says_what_is_wrong(site, said, state, text):
     assert connector["state"] == state and text in connector["text"]
     assert connector["senders"] == [{"address": SWITCH, "packets": 9, "bad": 1, "seen": 5}]  # fmt: skip
     assert connector["refused"] == {"secret": 2}
+
+
+def test_accounting_is_read_with_the_secret_here(site):
+    """The connector passes on what it heard. Only the server can tell what is real."""
+    client, identity = site
+    client.post("/authentication/settings", json={"site": SITE, "enabled": True, "secret": "right-secret-0001"})  # fmt: skip
+    hub_traffic.TALLY.clear()
+    t = radius_auth.now()
+
+    def packet(ident, secret):
+        listed = [(40, (1).to_bytes(4, "big")), (1, b"dana"), (44, b"s%d" % ident)]
+        body = radius_collector.encode(4, ident, bytes(16), listed)
+        signed = body[:4] + radius_collector.md5(body, secret) + body[20:]
+        sealed = base64.b64encode(signed).decode()
+        return {"source": SWITCH, "at": t, "sealed": sealed}
+
+    records = [packet(1, b"right-secret-0001"), packet(2, b"wrong-secret-0002")]
+    payload = {"digest": "x", "clock": t, "records": [*records, {"sealed": 5}]}
+    exchange(identity, payload)
+    [session] = got(client, "sessions")["sessions"]
+    assert session["user"] == "dana"
+    # The connector counted three packets from this sender; the refusals show here.
+    said = {"wanted": 1813, "port": 1813, "failed": None, "docker": False}
+    said |= {"senders": [{"address": SWITCH, "packets": 2, "seen": 5}], "refused": {}}
+    exchange(identity, {"digest": "x", "status": said})
+    [connector] = place(client)["connectors"]
+    assert connector["senders"] == [{"address": SWITCH, "packets": 1, "bad": 1, "seen": 5}]  # fmt: skip
+    assert connector["refused"] == {"wrong shared secret": 2}
 
 
 # ------------------------------------------------------------------ users and devices

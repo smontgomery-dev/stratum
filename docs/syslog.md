@@ -24,7 +24,7 @@ site connector ══ existing encrypted hub link (mutual TLS or tunnel channel)
 | Plain syslog over TCP (RFC 6587) | off | Add `tcp` to `CONNECTOR_INTAKE` to enable (container port 5515). |
 | SNMPv3 traps | UDP 162 | **authPriv only.** HMAC-SHA-96 or HMAC-SHA-2 (224/256/384/512) authentication and AES-128 privacy. SNMPv1/v2c (community strings), MD5, DES, noAuth and authNoPriv are refused. Informs are not supported; configure traps. |
 
-SNMPv3 details: keys are localized from the secrets with each device's engine ID (RFC 3414 A.2), so you do not configure engine IDs. Every trap's HMAC is checked, and a per-engine record of boots and time refuses replays older than 150 seconds. Set the trap user per site under **SNMPv3 traps** on the Syslog page, or let the switch setup wizard generate it. Secrets are stored encrypted with the installation key, sent to the site's connector inside its encrypted link, and kept only in the connector's memory.
+SNMPv3 details: keys are localized from the secrets with each device's engine ID (RFC 3414 A.2), so you do not configure engine IDs. Every trap's HMAC is checked, and a per-engine record of boots and time refuses replays older than 150 seconds. Set the trap user per site under **SNMPv3 traps** on the Syslog page, or let the switch setup wizard generate it. Secrets are stored encrypted with the installation key and stay on the server: the connector passes a trap on as it came, and the server checks and reads it.
 
 ## Setting up a site
 

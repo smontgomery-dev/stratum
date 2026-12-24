@@ -729,6 +729,12 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #connector-failover > div {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
 #connector-failover span,#backup-help {color:var(--muted);font-size:12px}
 #connector-failover select,#connector-updates select {width:100%}
+#connector-trust {border-top:1px solid var(--line);padding-top:12px}
+#connector-trust > div {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+#connector-trust span,#connector-trust summary,#connector-trust p,#connector-trust small {color:var(--muted);font-size:12px}
+#device-trust-form {display:grid;gap:8px;margin-top:8px}
+#device-trust-form p,#device-trust-form label {margin:0}
+#device-trust-form textarea {width:100%;font:12px/1.5 var(--mono);resize:vertical;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:transparent;color:inherit}
 #connector-updates {border-top:1px solid var(--line);padding-top:12px}
 #connector-updates > div {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
 #connector-updates span {color:var(--muted);font-size:12px}

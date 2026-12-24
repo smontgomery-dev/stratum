@@ -112,6 +112,7 @@ import security
 import setup_guide
 import site_documentation
 import site_install
+import site_trust
 import software_updates
 import speedtests
 import sso
@@ -3529,6 +3530,17 @@ def prefer_connector(uid: str, user: ScopedUser):
 def connector_ports(user: ScopedUser, site: str = ""):
     """The syslog and trap ports of each connector, requested and in use."""
     return receiver_ports.view(user, site)
+
+
+@app.get("/connectors/trust")
+def connector_trust(site: str, user: ScopedUser):
+    """The certificate authorities and SSH host keys trusted at a connector's site."""
+    return site_trust.view(user, site)
+
+
+@app.post("/connectors/trust")
+def set_connector_trust(data: site_trust.Trust, user: ScopedUser):
+    return site_trust.save(user, data)
 
 
 @app.get("/connectors/listeners")

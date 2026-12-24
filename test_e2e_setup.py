@@ -15,6 +15,7 @@ import subprocess
 import httpx
 import pytest
 
+import hub_traffic
 from conftest import NET_SNMP_TRAP
 from test_app import device
 from test_connectors import STATUS, prepare
@@ -161,10 +162,9 @@ def test_switch_setup_snmpv3_through_live_connector(client, monkeypatch, tmp_pat
                 cred = client.get(f"/sites/{device['site']}/snmp").json()
                 assert cred["username"] == "stratum" and cred["connectors"] == [LAN]
                 assert cred["auth_password"] not in str(p)
-                # The hub hands the user to the live connector at its next check-in.
-                await wait_for(lambda: boxes and boxes[0].snmp.credentials is not None)
+                # The site's connector never gets that user: the hub reads the traps.
+                await wait_for(lambda: boxes)
                 box = boxes[0]
-                assert box.snmp.credentials.username == "stratum"
                 creds = snmp_trap.Credentials.load(
                     {
                         k: cred[k]
@@ -191,6 +191,10 @@ def test_switch_setup_snmpv3_through_live_connector(client, monkeypatch, tmp_pat
                     )
                     await wait_for(lambda: box.counts["snmp"] >= 1)
                     assert not any(k.startswith("SNMP") for k in box.refused)
+                    await wait_for(lambda: not box.buffer)
+                    assert not any(
+                        t.reasons("snmp") for t in hub_traffic.TALLY.values()
+                    )
                 # Attributed to the switch's own address (a test cannot send from it).
                 box.trap(
                     snmp_trap.encode_trap(

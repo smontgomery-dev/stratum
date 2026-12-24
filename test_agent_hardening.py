@@ -16,6 +16,7 @@ import pytest
 import client_identity as ci
 import db
 import dhcp_role
+from conftest import site_exchange
 from test_client_identity import FakeServer, Site
 from test_connector_updates import modules  # noqa: F401
 from test_connectors import EMPTY, SITE
@@ -584,8 +585,8 @@ def test_stratum_tells_agents_where_the_connectors_are(client, monkeypatch, tmp_
     assert "dhcp" not in site.exchange({"dhcp": {"digest": answer["digest"]}})
     # The connector gets another address: the list goes out again, with it.
     message = dict(EMPTY, lan="192.0.2.77", dhcp={"digest": answer["digest"]})
-    site.hub.exchange(site.session, message)
-    moved = site.hub.exchange(site.session, message)["dhcp"]["agents"]
+    site_exchange(site.session, message)
+    moved = site_exchange(site.session, message)["dhcp"]["agents"]
     assert moved["link"]["a"] == ["192.0.2.77"] and moved["digest"] != answer["digest"]
 
 
@@ -889,7 +890,7 @@ def test_a_connector_on_its_installed_code_gets_the_release_for_its_agents(
     sent = listener.outgoing()
     assert sent["release"] == version
     assert "release" not in (
-        site.hub.exchange(site.session, dict(EMPTY, dhcp=sent)).get("dhcp") or {}
+        site_exchange(site.session, dict(EMPTY, dhcp=sent)).get("dhcp") or {}
     )
     # A connector with a release of its own hands that one on.
     listener.release = lambda: ("cd" * 32, {"manifest": {}})

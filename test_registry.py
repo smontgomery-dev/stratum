@@ -3,11 +3,11 @@
 from pathlib import Path
 
 import config_reader
-import connector
 import discovery_scans
 import drivers
 import offboard
 import platforms
+import site_jobs
 import wizard_reference
 
 ROOT = Path(__file__).parent
@@ -41,7 +41,7 @@ def test_connector_copies_match_registry():
         for p, spec in platforms.REGISTRY.items()
         if spec.has(platforms.BACKUP) and spec.config == "cli"
     }
-    assert connector.SCAN_PORTS == {
+    assert site_jobs.SCAN_PORTS == {
         p: platforms.get(p).port for p in platforms.with_capability(platforms.SCAN)
     }
     assert set(platforms.CONTROLLERS) == {

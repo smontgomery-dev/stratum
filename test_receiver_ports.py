@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import site_receiver
+from conftest import site_exchange
 from test_app import login
 from test_connectors import EMPTY, PAIR, SITE, prepare
 
@@ -20,13 +21,12 @@ DIGEST = "a" * 64
 
 
 def paired(client, lan="192.0.2.5", kind="windows"):
-    import connector_hub as hub
     import connectors
     import db
 
     pairing = prepare(client)
     identity = connectors.authenticate("cert1", pairing["code"])
-    hub.exchange(identity, EMPTY | {"lan": lan})
+    site_exchange(identity, EMPTY | {"lan": lan})
     with db.engine.begin() as c:
         db.run(
             c,
@@ -39,7 +39,6 @@ def paired(client, lan="192.0.2.5", kind="windows"):
 
 def report(identity, **status):
     """One exchange that carries a listener report. Returns the hub's settings."""
-    import connector_hub as hub
 
     base = {
         "listening": {"udp": 514, "snmp": 162},
@@ -51,7 +50,7 @@ def report(identity, **status):
         "windows_firewall": {},
     }
     message = EMPTY | {"intake": {**base, **status}, "lan": "192.0.2.5"}
-    return hub.exchange(identity, message | {"config": None})["config"]
+    return site_exchange(identity, message | {"config": None})["config"]
 
 
 def ports(client, uid):
@@ -115,9 +114,8 @@ def test_offline_old_docker_and_blocked_connectors(client):
     path = f"/connectors/{uid}/ports"
     client.post(path, json={"syslog": 5999})
     # Connectors before this version have no "wanted" in their report.
-    import connector_hub as hub
 
-    hub.exchange(identity, EMPTY | {"intake": {"listening": {"udp": 514}}})
+    site_exchange(identity, EMPTY | {"intake": {"listening": {"udp": 514}}})
     assert ports(client, uid)["syslog"]["state"] == "unsupported"
     here = {"udp": 5999, "snmp": 162}
     report(

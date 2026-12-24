@@ -15,6 +15,7 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from conftest import site_exchange
 from test_app import device, login
 from test_connectors import EMPTY, PAIR, SITE, STATUS, prepare
 
@@ -72,7 +73,6 @@ def modules():
 
 
 def test_hub_offers_one_connector_at_a_time(client, monkeypatch):
-    import connector_hub as hub
     import connector_release
     import connectors
     import outer_release
@@ -86,32 +86,32 @@ def test_hub_offers_one_connector_at_a_time(client, monkeypatch):
     target = connector_release.version()
 
     # Older site services report nothing and are never offered code.
-    assert "update" not in hub.exchange(a, EMPTY)
+    assert "update" not in site_exchange(a, EMPTY)
     view = client.get(STATUS).json()
     assert view["connectors"][0]["update"] == "unknown"
     assert view["release"]["version"] == target
     assert "PRIVATE" not in client.get(STATUS).text
 
     # The first connector gets the signed release and claims no new work meanwhile.
-    jobs = hub.exchange(a, said(report()))
+    jobs = site_exchange(a, said(report()))
     offer = jobs["update"]
     assert offer["manifest"]["version"] == target and "poll" not in jobs
     assert set(offer["files"]) == set(connector_release.FILES)
     assert len(client.get(STATUS).json()["release"]["key"]) == 64  # fingerprint only
     assert client.get(STATUS).json()["connectors"][0]["update"] == "updating"
     # Not twice in a row, and not to the second connector at the same time.
-    assert "update" not in hub.exchange(a, said(report()))
-    assert "update" not in hub.exchange(b, said(report()))
+    assert "update" not in site_exchange(a, said(report()))
+    assert "update" not in site_exchange(b, said(report()))
     # A holding connector finishes what it has and takes nothing new.
-    assert "poll" not in hub.exchange(b, dict(said(report()), hold=True))
+    assert "poll" not in site_exchange(b, dict(said(report()), hold=True))
 
     # The second waits for a confirmed update, even after a trial reports the target.
-    hub.exchange(a, said(report(target, mode="trial")))
-    assert "update" not in hub.exchange(b, said(report()))
+    site_exchange(a, said(report(target, mode="trial")))
+    assert "update" not in site_exchange(b, said(report()))
     assert client.get(STATUS).json()["connectors"][0]["update"] == "updating"
-    hub.exchange(a, said(report(target, mode="current")))
-    assert hub.exchange(b, said(report()))["update"]
-    hub.exchange(b, said(report(target, mode="current")))
+    site_exchange(a, said(report(target, mode="current")))
+    assert site_exchange(b, said(report()))["update"]
+    site_exchange(b, said(report(target, mode="current")))
     view = client.get(STATUS).json()
     assert [c["update"] for c in view["connectors"]] == ["current", "current"]
     # Connectors are named by the Stratum release their code shipped with.
@@ -119,7 +119,7 @@ def test_hub_offers_one_connector_at_a_time(client, monkeypatch):
     assert view["connectors"][0]["code"] == target[:12]
 
     # A rolled-back release is not offered again and shows on the site.
-    hub.exchange(
+    site_exchange(
         a,
         said(
             report(
@@ -134,10 +134,10 @@ def test_hub_offers_one_connector_at_a_time(client, monkeypatch):
 
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET offered_at=0")
-    assert "update" not in hub.exchange(a, said(report(OLD, rejected=[target])))
+    assert "update" not in site_exchange(a, said(report(OLD, rejected=[target])))
 
     # An incompatible site says why once and is not sent the same release again.
-    hub.exchange(
+    site_exchange(
         b,
         said(
             report(
@@ -151,26 +151,27 @@ def test_hub_offers_one_connector_at_a_time(client, monkeypatch):
     assert "httpx 9.9" in view["connectors"][1]["update_note"]
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET offered_at=0")
-    assert "update" not in hub.exchange(b, said(report(OLD, problem="Incompatible: x")))
+    assert "update" not in site_exchange(
+        b, said(report(OLD, problem="Incompatible: x"))
+    )
 
     # A connector that cannot write its update folder is never offered.
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET offered=NULL,offered_at=NULL")
-    assert "update" not in hub.exchange(b, said(report(updates=False)))
+    assert "update" not in site_exchange(b, said(report(updates=False)))
     assert client.get(STATUS).json()["connectors"][1]["update"] == "blocked"
 
     # Malformed reports close the session, like any rejected report.
     with pytest.raises(ValueError):
-        hub.exchange(a, said(report(code="not-hex")))
+        site_exchange(a, said(report(code="not-hex")))
 
     # Updates can be turned off on the hub.
     monkeypatch.setenv("CONNECTOR_UPDATES", "0")
-    assert "update" not in hub.exchange(b, said(report()))
+    assert "update" not in site_exchange(b, said(report()))
     assert client.get(STATUS).json()["release"]["enabled"] is False
 
 
 def test_standby_first_and_manual_policy(client):
-    import connector_hub as hub
     import connectors
     import db
 
@@ -179,16 +180,16 @@ def test_standby_first_and_manual_policy(client):
     a = connectors.authenticate("cert-a", first["code"])
     b = connectors.authenticate("cert-b", second["code"])
     with db.engine.begin() as c:
-        db.run(c, "UPDATE site_connectors SET connected_at=0")
+        db.run(c, "UPDATE site_connectors SET connected_at=0,relay_seen=:t", t=db.now())
     assert client.post(
         "/connectors/failover", json={"site": SITE, "mode": "standby"}
     ).is_success
-    hub.exchange(b, said(report()))  # the standby reports its version
+    site_exchange(b, said(report()))  # the standby reports its version
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET offered=NULL,offered_at=NULL")
     # The active connector waits while an eligible standby has not updated.
-    assert "update" not in hub.exchange(a, said(report()))
-    assert hub.exchange(b, said(report()))["update"]
+    assert "update" not in site_exchange(a, said(report()))
+    assert site_exchange(b, said(report()))["update"]
 
     # Manual: nothing is offered until an administrator asks for this connector.
     bad = {"site": SITE, "mode": "sometimes"}
@@ -198,10 +199,10 @@ def test_standby_first_and_manual_policy(client):
     ).is_success
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET offered=NULL,offered_at=NULL")
-    assert "update" not in hub.exchange(b, said(report()))
+    assert "update" not in site_exchange(b, said(report()))
     assert client.get(STATUS).json()["connectors"][1]["update"] == "available"
     assert client.post(f"/connectors/{second['id']}/update", json={}).is_success
-    assert hub.exchange(b, said(report()))["update"]
+    assert site_exchange(b, said(report()))["update"]
     assert "request connector update" in client.get("/audit").text
 
     # Other organizations and viewers cannot change updates.
@@ -448,7 +449,6 @@ def test_update_over_loopback(client, monkeypatch, tmp_path, modules):
 
 
 def test_patch_site_and_retry_from_health(client, tmp_path, modules):
-    import connector_hub as hub
     import connector_release
     import connector_runtime
     import connectors
@@ -463,8 +463,8 @@ def test_patch_site_and_retry_from_health(client, tmp_path, modules):
         "/connectors/updates", json={"site": SITE, "mode": "manual"}
     ).is_success
     # a rolled the release back once; b is simply behind.
-    hub.exchange(a, said(report(rejected=[target], problem="Rolled back.")))
-    hub.exchange(b, said(report()))
+    site_exchange(a, said(report(rejected=[target], problem="Rolled back.")))
+    site_exchange(b, said(report()))
     states = [c["update"] for c in client.get(STATUS).json()["connectors"]]
     assert states == ["rolled_back", "available"]
 
@@ -473,11 +473,11 @@ def test_patch_site_and_retry_from_health(client, tmp_path, modules):
     assert patched.json() == {"requested": 2}
     view = client.get(STATUS).json()
     assert [c["update"] for c in view["connectors"]] == ["requested", "requested"]
-    retry = hub.exchange(a, said(report(rejected=[target])))["update"]
+    retry = site_exchange(a, said(report(rejected=[target])))["update"]
     assert retry["retry"] is True  # the rolled-back release is tried once more
-    assert "update" not in hub.exchange(b, said(report()))  # waits for a
-    hub.exchange(a, said(report(target)))
-    assert "retry" not in hub.exchange(b, said(report()))["update"]
+    assert "update" not in site_exchange(b, said(report()))  # waits for a
+    site_exchange(a, said(report(target)))
+    assert "retry" not in site_exchange(b, said(report()))["update"]
     assert "patch connectors" in client.get("/audit").text
 
     # The site clears its rejection only for an explicit retry that verifies.
@@ -520,7 +520,6 @@ def test_patch_site_and_retry_from_health(client, tmp_path, modules):
 def test_connectors_follow_central_after_a_rollback(client):
     """The updater's follow-up asks every connector behind central to switch,
     even at a manual site, and leaves connectors already on it alone."""
-    import connector_hub as hub
     import connector_release
     import connectors
     import updater
@@ -534,9 +533,9 @@ def test_connectors_follow_central_after_a_rollback(client):
         "/connectors/updates", json={"site": SITE, "mode": "manual"}
     ).is_success
     # A runs newer code than central now runs; B already runs central's code.
-    hub.exchange(a, said(report()))
-    hub.exchange(b, said(report(code=central)))
-    assert "update" not in hub.exchange(a, said(report()))
+    site_exchange(a, said(report()))
+    site_exchange(b, said(report(code=central)))
+    assert "update" not in site_exchange(a, said(report()))
     # The same command the updater runs inside the API container.
     done = subprocess.run(
         [sys.executable, "-c", updater.FOLLOW],
@@ -547,6 +546,6 @@ def test_connectors_follow_central_after_a_rollback(client):
     )
     result = json.loads(done.stdout.strip().splitlines()[-1])
     assert result == {"version": central, "requested": 1}
-    offer = hub.exchange(a, said(report()))["update"]
+    offer = site_exchange(a, said(report()))["update"]
     assert offer["manifest"]["version"] == central
-    assert "update" not in hub.exchange(b, said(report(code=central)))
+    assert "update" not in site_exchange(b, said(report(code=central)))

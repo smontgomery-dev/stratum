@@ -1,5 +1,6 @@
 """Wire constants and trust settings shared by the hub and the site service."""
 
+import asyncio
 import base64
 import contextlib
 import datetime
@@ -384,8 +385,12 @@ class SecureChannel:
         return data
 
     async def recv(self):
+        return (await self.recv_bytes()).decode("utf-8")
+
+    async def recv_bytes(self):
+        """One message as it was sent, for frames that are not text (the relay)."""
         if not self.frag:
-            return (await self._open()).decode("utf-8")
+            return await self._open()
         parts, size = [], 0
         while True:
             record = await self._open()
@@ -396,7 +401,7 @@ class SecureChannel:
                 raise TunnelRefused()
             parts.append(record[1:])
             if record[:1] == LAST:
-                return b"".join(parts).decode("utf-8")
+                return b"".join(parts)
 
     async def close(self, code=1000, reason=""):
         await self.link.close(code, reason)
@@ -995,3 +1000,323 @@ def identity_expires(folder) -> int | None:
     except (OSError, ValueError):
         return None
     return int(cert.not_valid_after_utc.timestamp())
+
+
+# ---------------------------------------------------------------------------
+# The relay. Device passwords stay on the server: the server signs in to the
+# devices itself and the connector only passes the traffic along. Beside the
+# exchange the connector keeps one more authenticated WebSocket open to the hub
+# (hello "relay"). Over it the server asks for connections to addresses inside
+# the site's management networks, and both sides pass blocks of bytes. HTTPS and
+# SSH end on the server, so the connector sees ciphertext only.
+#
+# Every message is a binary frame: a type, a stream number and a payload. A
+# sender may have WINDOW bytes on their way per TCP stream; the other side
+# returns the room (GRANT) as it passes the bytes on, so a slow device never
+# fills either computer's memory and never holds up another stream.
+
+RELAY = "relay"
+FRAME = struct.Struct(">BI")
+(
+    OPEN,  # server: {"kind": "tcp" or "udp", "address", "port"}
+    OPENED,  # connector: the stream is ready
+    FAILED,  # connector: a word from REASONS
+    DATA,
+    END,  # the device sent its last byte
+    CLOSE,
+    GRANT,  # four bytes: how many more the other side may send
+    PING,
+    PONG,
+    TRUST,  # connector: {"ca", "hosts"}, the trust files an older install kept
+    HOLD,  # connector: stream 1, start nothing new (it will restart); 0, go on
+    IDLE,  # server: nothing is under way any more
+    HEARD,  # connector: a datagram for the server to read, sender first
+    ANSWER,  # server: what to send back for that datagram
+) = range(14)
+WINDOW = 512 * 1024
+BLOCK = 32 * 1024
+STREAMS = 512
+DIAL_SECONDS = 10
+REASONS = ("outside", "refused", "timeout", "unreachable", "busy")
+TRUST_LIMIT = 512 * 1024
+
+
+async def read_frame(link):
+    """(type, stream, payload) of the next frame. ValueError for anything else."""
+    read = getattr(link, "recv_bytes", None) or link.recv
+    data = await read()
+    if not isinstance(data, bytes | bytearray) or len(data) < FRAME.size:
+        raise ValueError("not a relay frame")
+    kind, stream = FRAME.unpack_from(data)
+    return kind, stream, bytes(data[FRAME.size :])
+
+
+class Wire:
+    """Frames over one link, written one at a time."""
+
+    def __init__(self, link):
+        self.link = link
+        self.lock = asyncio.Lock()
+        self.streams: dict[int, Pump | Datagrams] = {}
+
+    async def send(self, kind, stream=0, payload=b""):
+        async with self.lock:
+            await self.link.send(FRAME.pack(kind, stream) + bytes(payload))
+
+    def close(self):
+        for stream in list(self.streams.values()):
+            stream.stop()
+        self.streams.clear()
+
+
+class Pump:
+    """Passes one TCP stream between a local socket and the wire.
+
+    whole: the end of the local side ends the stream. The server's drivers close a
+    connection as a whole; a device may stop sending and still read.
+    first: awaited before anything passes. What arrives meanwhile waits here."""
+
+    def __init__(self, wire, number, reader, writer, whole, first):
+        self.wire, self.number, self.whole = wire, number, whole
+        self.reader, self.writer = reader, writer
+        self.room = WINDOW
+        self.first = first
+        self.more = asyncio.Event()
+        self.queue: asyncio.Queue = asyncio.Queue()
+        self.held = 0
+        wire.streams[number] = self
+        self.task = asyncio.create_task(self.run())
+
+    def stop(self):
+        self.task.cancel()
+
+    def granted(self, payload):
+        self.room += int.from_bytes(payload[:4], "big")
+        self.more.set()
+
+    def received(self, payload):
+        """Bytes, or None for the other side's end."""
+        self.held += len(payload or b"")
+        if self.held > WINDOW:
+            self.stop()  # the other side ignores the limit
+            return
+        self.queue.put_nowait(payload)
+
+    async def out(self):
+        while True:
+            while self.room <= 0:
+                self.more.clear()
+                await self.more.wait()
+            data = await self.reader.read(min(BLOCK, self.room))
+            if not data:
+                break
+            self.room -= len(data)
+            await self.wire.send(DATA, self.number, data)
+        if not self.whole:
+            await self.wire.send(END, self.number)
+            await asyncio.Event().wait()  # until the server closes the stream
+
+    async def into(self):
+        while True:
+            data = await self.queue.get()
+            if data is None:
+                if self.writer.can_write_eof():
+                    self.writer.write_eof()
+                await asyncio.Event().wait()
+            self.writer.write(data)
+            await self.writer.drain()
+            self.held -= len(data)
+            await self.wire.send(GRANT, self.number, len(data).to_bytes(4, "big"))
+
+    async def run(self):
+        tasks = []
+        try:
+            try:
+                await self.first
+            except Exception:  # noqa: BLE001 - whoever opened the stream reports it
+                return
+            tasks = [asyncio.create_task(self.out()), asyncio.create_task(self.into())]
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in tasks:
+                task.cancel()
+            self.writer.close()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if self.wire.streams.pop(self.number, None) is self:
+                with contextlib.suppress(Exception):
+                    await self.wire.send(CLOSE, self.number)
+
+
+class Datagrams(asyncio.DatagramProtocol):
+    """One UDP conversation with a device (SNMP), at the connector."""
+
+    def __init__(self, wire, number):
+        self.wire, self.number = wire, number
+        self.transport = None
+        self.sends: set = set()
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        if len(self.sends) < 256:
+            self.later(DATA, data)
+
+    def error_received(self, exc):
+        self.later(FAILED, b"refused")
+
+    def later(self, kind, payload=b""):
+        task = asyncio.ensure_future(self.wire.send(kind, self.number, payload))
+        self.sends.add(task)
+        task.add_done_callback(self.sent)
+
+    def sent(self, task):
+        self.sends.discard(task)
+        if not task.cancelled():
+            task.exception()  # retrieved: a link that went away is not news
+
+    def granted(self, payload):
+        pass
+
+    def received(self, payload):
+        if payload is not None and self.transport is not None:
+            self.transport.sendto(payload)
+
+    def stop(self):
+        if self.transport is not None:
+            self.transport.close()
+
+
+class Edge:
+    """The connector's end of the relay. It opens connections to addresses that
+    permitted() allows and passes bytes. It is never told a password."""
+
+    def __init__(self, permitted, trust=None):
+        self.permitted = permitted
+        self.trust = trust  # () -> {"ca", "hosts"} or None
+        self.wire = None
+        self.ready = asyncio.Event()  # set once the hub took this connector
+        self.holding = False
+        self.drained = False
+        self.tasks: set = set()
+        self.dials: dict[int, asyncio.Task] = {}
+        self.answers: dict = {}
+        self.heard = 0
+
+    def hold(self, on):
+        """Whether to ask the server to finish what is under way and start nothing
+        new. True once nothing is, or when there is no server to wait for."""
+        if on != self.holding:
+            self.holding = on
+            self.drained = False
+            if self.wire is not None:
+                self.soon(self.wire.send(HOLD, int(on)))
+        return self.wire is None or self.drained
+
+    def soon(self, work):
+        async def quiet():
+            with contextlib.suppress(Exception):
+                await work
+
+        task = asyncio.ensure_future(quiet())
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+        return task
+
+    def hear(self, source, data, answer):
+        """Hand a datagram to the server. answer(bytes) is called if it replies.
+        False when there is no server to ask: the sender then tries again."""
+        if self.wire is None or len(self.tasks) > 4096:
+            return False
+        self.heard = (self.heard + 1) % 2**32
+        self.answers[self.heard] = answer
+        while len(self.answers) > 4096:
+            self.answers.pop(next(iter(self.answers)))
+        self.soon(
+            self.wire.send(HEARD, self.heard, source.encode("ascii") + b" " + data)
+        )
+        return True
+
+    async def serve(self, link):
+        wire = self.wire = Wire(link)
+        self.drained = False
+        try:
+            held = self.trust() if self.trust else None
+            if held:
+                await wire.send(TRUST, 0, json.dumps(held).encode())
+            if self.holding:
+                await wire.send(HOLD, 1)
+            while True:
+                kind, number, payload = await read_frame(link)
+                stream = wire.streams.get(number)
+                if kind == OPEN:
+                    task = self.soon(self.dial(wire, number, payload))
+                    self.dials[number] = task
+                    task.add_done_callback(lambda _, n=number: self.dials.pop(n, None))
+                elif kind == PING:
+                    await wire.send(PONG, number)
+                elif kind == IDLE:
+                    self.drained = self.holding
+                elif kind == ANSWER:
+                    answer = self.answers.pop(number, None)
+                    if answer is not None and payload:
+                        answer(payload)
+                elif stream is None:
+                    # Closed here while the frame was on its way, or given up on by
+                    # the server before the device answered.
+                    if kind == CLOSE and number in self.dials:
+                        self.dials[number].cancel()
+                elif kind == DATA:
+                    stream.received(payload)
+                elif kind == GRANT:
+                    stream.granted(payload)
+                elif kind == CLOSE:
+                    wire.streams.pop(number, None)
+                    stream.stop()
+        finally:
+            if self.wire is wire:
+                self.wire = None
+            self.answers.clear()
+            for task in list(self.dials.values()):
+                task.cancel()
+            wire.close()
+
+    async def dial(self, wire, number, payload):
+        reason = await self._dial(wire, number, payload)
+        if reason:
+            await wire.send(FAILED, number, reason.encode())
+
+    async def _dial(self, wire, number, payload):
+        try:
+            asked = json.loads(payload)
+            address, port = str(asked["address"]), int(asked["port"])
+            if not 0 < port < 65536 or not self.permitted(address):
+                return "outside"
+        except (ValueError, KeyError, TypeError):
+            return "outside"
+        if number in wire.streams or len(wire.streams) >= STREAMS:
+            return "busy"
+        try:
+            async with asyncio.timeout(DIAL_SECONDS):
+                if asked.get("kind") == "udp":
+                    loop = asyncio.get_running_loop()
+                    _, stream = await loop.create_datagram_endpoint(
+                        lambda: Datagrams(wire, number), remote_addr=(address, port)
+                    )
+                    wire.streams[number] = stream
+                else:
+                    reader, writer = await asyncio.open_connection(address, port)
+                    if self.wire is not wire:
+                        writer.close()  # the link went away meanwhile
+                        return None
+                    opened = wire.send(OPENED, number)
+                    Pump(wire, number, reader, writer, False, opened)
+                    return None
+        except TimeoutError:
+            return "timeout"
+        except ConnectionRefusedError:
+            return "refused"
+        except OSError:
+            return "unreachable"
+        await wire.send(OPENED, number)
+        return None

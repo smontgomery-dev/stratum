@@ -56,7 +56,7 @@ def live(c, tenant, site, t):
     """Connected registrations for a site, most preferred first."""
     return run(
         c,
-        """SELECT id,connected_at FROM site_connectors WHERE tenant=:tenant AND site=:site
+        """SELECT id,connected_at,relay_seen FROM site_connectors WHERE tenant=:tenant AND site=:site
         AND revoked IS NULL AND session_id IS NOT NULL AND last_seen>:cut
         AND uninstall_requested IS NULL
         ORDER BY priority,expires,id""",
@@ -72,7 +72,10 @@ def active(c, tenant, site, t):
     settled = [
         r for r in rows if r.connected_at is None or r.connected_at <= t - HOLD_SECONDS
     ]
-    pick = settled or rows
+    # One that carries the server's traffic to the devices goes first: without the
+    # relay (an outdated connector) nothing at the site is read.
+    carrying = [r for r in settled if (r.relay_seen or 0) > t - OFFLINE_SECONDS]
+    pick = carrying or settled or rows
     return pick[0].id if pick else None
 
 
@@ -113,7 +116,7 @@ def status(user, site):
             uninstall_requested,lan_address,certificate_issued,next_issued,rotate_requested,
             can_rotate,rotation_problem,key_store,key_best,retired_used,outer_version,
             outer_updater,outer_state,outer_problem,outer_rejected,outer_offered,
-            outer_offered_at,outer_requested FROM site_connectors
+            outer_offered_at,outer_requested,relay_seen FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -159,6 +162,10 @@ def status(user, site):
                     "rotation": rotation_state(item, t),
                     "key": key_state(item, t),
                     "address": item.lan_address,
+                    # Whether the server reaches the devices through it (site_relay.py).
+                    "relay": (item.relay_seen or 0) > t - OFFLINE_SECONDS
+                    if state == "connected"
+                    else None,
                     "uninstall": uninstall_state(item, state, t),
                 }
             )
@@ -855,6 +862,24 @@ def heartbeat(c, identity):
         now=now(),
         **identity,
     ).first()
+    return _standing(c, row)
+
+
+def relay_heartbeat(c, uid):
+    """The connector whose devices this server signs in to over its relay link. Holds
+    the connector's row for the transaction, like heartbeat."""
+    row = run(
+        c,
+        """UPDATE site_connectors SET relay_seen=:now WHERE id=:uid AND revoked IS NULL
+        AND certificate IS NOT NULL RETURNING id,name,tenant,site,uninstall_requested""",
+        now=now(),
+        uid=uid,
+    ).first()
+    return _standing(c, row)
+
+
+def _standing(c, row):
+    """The connector's row with its site's networks and its role there."""
     if not row:
         raise PermissionError()
     site = run(

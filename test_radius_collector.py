@@ -16,7 +16,7 @@ from radius_collector import Collector
 NOW = 1_800_000_010.0
 SECRET = "site-shared-secret"
 SERVER, SWITCH = "10.0.0.9", "10.0.0.2"
-SETTINGS = {"digest": "d1", "port": 1813, "secret": SECRET, "servers": []}
+SETTINGS = {"digest": "d1", "port": 1813}
 
 
 def text(kind, value):
@@ -60,34 +60,34 @@ START = [
 ]
 
 
-def collector(**more):
-    c = Collector(accept=lambda address: address.startswith("10."), **more)
+def collector():
+    c = Collector(accept=lambda address: address.startswith("10."))
     c.configure(rc.settings(SETTINGS))
     return c
 
 
+def heard(c, packet, source, moment=NOW):
+    """What the server answers to a packet that this connector passes on, or None."""
+    if not c.receive(packet, source, moment):
+        return None
+    reply = rc.response(packet, SECRET.encode())
+    if reply:
+        c.proven(source)
+    return reply
+
+
+def records(c, moment=NOW):
+    """The records the server makes of the connector's next exchange."""
+    sent = c.message(moment).get("records", [])
+    read = [rc.opened(one, SECRET.encode())[1] for one in sent]
+    return [r for r in read if r]
+
+
 def test_settings_are_checked():
     assert rc.settings({"digest": ""}) is None  # off
-    good = rc.settings(
-        SETTINGS | {"servers": [{"id": "s1", "address": SERVER, "check": "status"}]}
-    )
-    assert good["servers"][0] == {
-        "id": "s1",
-        "address": SERVER,
-        "port": 1812,
-        "check": "status",
-        "certificate": False,
-    }
-    for bad in (
-        None,
-        {},
-        SETTINGS | {"port": 514},
-        SETTINGS | {"port": "1813"},
-        SETTINGS | {"secret": "short"},
-        SETTINGS | {"servers": [{"id": "s1", "address": "nps.example"}]},
-        SETTINGS | {"servers": [{"id": "s1", "address": SERVER, "check": "pap"}]},
-        SETTINGS | {"servers": [{"id": "s", "address": SERVER}] * 17},
-    ):
+    # A secret has no place here, whoever sends one.
+    assert rc.settings(SETTINGS | {"secret": SECRET}) == SETTINGS
+    for bad in (None, {}, SETTINGS | {"port": 514}, SETTINGS | {"port": "1813"}):
         with pytest.raises((ValueError, TypeError)):
             rc.settings(bad)
 
@@ -95,12 +95,15 @@ def test_settings_are_checked():
 def test_a_session_start_is_answered_and_read():
     c = collector()
     packet = accounting(START)
-    reply = c.receive(packet, SERVER, NOW)
+    reply = heard(c, packet, SERVER, NOW)
     # RFC 2866: MD5 over the answer, the request's authenticator and the secret.
     assert reply[0] == rc.ACCOUNTING_RESPONSE and reply[1] == 7 and len(reply) == 20
     assert reply[4:] == rc.md5(reply[:4], packet[4:20], SECRET.encode())
     sent = c.message(NOW)
-    assert sent["records"] == [
+    # The connector cannot read it: it has no secret, and passes on what it heard.
+    (kept,) = sent["records"]
+    assert kept.keys() == {"source", "at", "sealed"}
+    assert records(c) == [
         {
             "kind": "start",
             "user": "CORP\\dana",
@@ -143,8 +146,8 @@ def test_a_stop_carries_time_data_and_cause():
         aruba(6, b"ap-lobby"),
         aruba(2, struct.pack(">I", 30)),
     ]
-    c.receive(accounting(stop), SWITCH, NOW)
-    (found,) = c.message(NOW)["records"]
+    heard(c, accounting(stop), SWITCH, NOW)
+    (found,) = records(c)
     assert found["kind"] == "stop" and found["seconds"] == 3600 and found["cause"] == 1
     assert found["rx"] == 500 + (2 << 32) and found["tx"] == 9000
     assert found["ap"] == "00:11:22:33:44:55" and found["ssid"] == "Staff WiFi"
@@ -155,63 +158,64 @@ def test_a_stop_carries_time_data_and_cause():
 
 def test_a_wrong_secret_gets_no_answer():
     c = collector()
-    assert c.receive(accounting(START, secret="another-secret"), SERVER, NOW) is None
-    assert c.refused["wrong shared secret"] == 1 and "records" not in c.message(NOW)
-    assert c.status()["senders"] == [
-        {"address": SERVER, "packets": 0, "bad": 1, "seen": int(NOW)}
-    ]
+    assert heard(c, accounting(START, secret="another-secret"), SERVER, NOW) is None
+    # The connector cannot tell. The server reads it and refuses it.
+    (kept,) = c.message(NOW)["records"]
+    assert rc.opened(kept, SECRET.encode()) == (False, None)
+    assert rc.opened(kept | {"sealed": "%"}, SECRET.encode()) == (False, None)
+    assert not c.senders[SERVER].proven
 
 
 def test_made_up_senders_do_not_keep_a_real_one_out():
     """A source address is easy to forge. Senders that never proved the shared secret
     make room for new ones; a sender that proved it is never forgotten."""
     c = collector()
-    assert c.receive(accounting(START), SWITCH, NOW)
+    assert heard(c, accounting(START), SWITCH, NOW)
     wrong = accounting(START, secret="another-secret")
     for n in range(rc.SENDERS + 40):
-        assert c.receive(wrong, f"10.9.{n // 250}.{n % 250 + 1}", NOW + n) is None
+        assert heard(c, wrong, f"10.9.{n // 250}.{n % 250 + 1}", NOW + n) is None
     assert len(c.senders) == rc.SENDERS and SWITCH in c.senders
     assert "too many senders" not in c.refused
     assert "10.9.0.1" not in c.senders  # the one heard longest ago went first
-    assert c.receive(accounting(START, ident=8), "10.8.0.1", NOW + 999)
+    assert heard(c, accounting(START, ident=8), "10.8.0.1", NOW + 999)
     # Only when every place is held by a sender that proved the secret is one refused.
     for s in c.senders.values():
-        s.packets = 1
-    assert c.receive(accounting(START, ident=9), "10.7.0.1", NOW + 999) is None
+        s.proven = True
+    assert heard(c, accounting(START, ident=9), "10.7.0.1", NOW + 999) is None
     assert c.refused["too many senders"] == 1
 
 
 def test_only_the_sites_networks_and_only_accounting():
     c = collector()
-    assert c.receive(accounting(START), "203.0.113.9", NOW) is None
+    assert heard(c, accounting(START), "203.0.113.9", NOW) is None
     assert c.refused["outside management ranges"] == 1
     request = rc.encode(
         rc.ACCESS_REQUEST, 1, bytes(16), [text(1, "dana"), (2, b"x" * 16)]
     )
-    assert c.receive(request, SERVER, NOW) is None
-    assert c.receive(b"\x04\x01\x00", SERVER, NOW) is None
-    assert c.receive(b"\x04\x01\x00\x20" + bytes(20), SERVER, NOW) is None
+    assert heard(c, request, SERVER, NOW) is None
+    assert heard(c, b"\x04\x01\x00", SERVER, NOW) is None
+    assert heard(c, b"\x04\x01\x00\x20" + bytes(20), SERVER, NOW) is None
     assert c.refused["not accounting"] == 1 and c.refused["malformed"] == 2
     assert "records" not in c.message(NOW)
     off = Collector(accept=lambda address: True)
-    assert off.receive(accounting(START), SERVER, NOW) is None
+    assert not off.receive(accounting(START), SERVER, NOW)
     assert off.message(NOW) == {"digest": None}
 
 
 def test_a_repeat_is_answered_but_counted_once():
     c = collector()
     packet = accounting(START)
-    assert c.receive(packet, SERVER, NOW) == c.receive(packet, SERVER, NOW + 5)
+    assert heard(c, packet, SERVER, NOW) == heard(c, packet, SERVER, NOW + 5)
     assert len(c.message(NOW)["records"]) == 1
     # The same identifier later is a new packet.
-    c.receive(packet, SERVER, NOW + 120)
+    heard(c, packet, SERVER, NOW + 120)
     assert len(c.message(NOW)["records"]) == 2
 
 
 def test_proxy_state_goes_back_in_order():
     c = collector()
     packet = accounting([*START, (33, b"first"), (33, b"second")])
-    reply = c.receive(packet, SERVER, NOW)
+    reply = heard(c, packet, SERVER, NOW)
     _code, _ident, authenticator, attributes = rc.decode(reply)
     assert attributes == [(33, b"first"), (33, b"second")]
     assert authenticator == rc.md5(reply[:4], packet[4:20], reply[20:], SECRET.encode())
@@ -219,21 +223,24 @@ def test_proxy_state_goes_back_in_order():
 
 def test_a_restart_of_a_switch_and_packets_without_a_session():
     c = collector()
-    c.receive(accounting([number(40, 7), (4, socket.inet_aton(SWITCH))]), SWITCH, NOW)
+    heard(c, accounting([number(40, 7), (4, socket.inet_aton(SWITCH))]), SWITCH, NOW)
     # Answered, but there is nothing to keep.
-    assert c.receive(accounting([number(40, 1), text(1, "dana")], 8), SWITCH, NOW)
-    assert c.receive(accounting([text(1, "dana")], 9), SWITCH, NOW)
-    assert c.message(NOW)["records"] == [
+    assert heard(c, accounting([number(40, 1), text(1, "dana")], 8), SWITCH, NOW)
+    assert heard(c, accounting([text(1, "dana")], 9), SWITCH, NOW)
+    assert records(c) == [
         {"kind": "on", "nas": SWITCH, "source": SWITCH, "at": int(NOW)}
     ]
 
 
 def test_passwords_and_unknown_attributes_are_never_kept():
     c = collector()
-    c.receive(
-        accounting([*START, (2, b"p" * 16), (25, b"class"), (200, b"x")]), SERVER, NOW
+    heard(
+        c,
+        accounting([*START, (2, b"p" * 16), (25, b"class"), (200, b"x")]),
+        SERVER,
+        NOW,
     )
-    (found,) = c.message(NOW)["records"]
+    (found,) = records(c)
     assert "p" * 16 not in str(found) and set(found) <= {
         "kind", "user", "mac", "ap", "ip", "nas", "nas_name", "port", "medium",
         "session", "vlan", "audit", "method", "source", "at",
@@ -245,14 +252,14 @@ def test_the_queue_is_bounded_and_survives_a_lost_exchange(monkeypatch):
     monkeypatch.setattr(rc, "SEND", 3)
     c = collector()
     for i in range(8):
-        c.receive(accounting([number(40, 1), text(44, f"s{i}")], i), SERVER, NOW)
+        heard(c, accounting([number(40, 1), text(44, f"s{i}")], i), SERVER, NOW)
     assert c.refused["buffer full"] == 3
     first = c.message(NOW)
-    assert [r["session"] for r in first["records"]] == ["s3", "s4", "s5"]
+    assert [r["session"] for r in records(c)] == ["s3", "s4", "s5"]
     # Not delivered: the same records travel again.
     assert c.message(NOW)["records"] == first["records"]
     c.delivered(first)
-    assert [r["session"] for r in c.message(NOW)["records"]] == ["s6", "s7"]
+    assert [r["session"] for r in records(c)] == ["s6", "s7"]
     c.configure(None)
     assert c.message(NOW) == {"digest": "d1"} and not c.queue
 
@@ -271,10 +278,10 @@ def test_the_activity_view_hears_about_every_packet(monkeypatch):
     c = collector()
     good, bad = accounting(START), accounting(START, secret="another-secret")
     c.receive(good, SERVER, NOW)
-    c.receive(bad, SERVER, NOW)
+    c.receive(bad[:9], SERVER, NOW)
     assert calls == [
         ("saw", "radius-acct", SERVER, len(good)),
-        ("refuse", "radius-acct", SERVER, "wrong shared secret", len(bad)),
+        ("refuse", "radius-acct", SERVER, "malformed", 9),
     ]
     assert SECRET not in str(calls) and "dana" not in str(calls)
 
@@ -297,9 +304,19 @@ def test_the_listener_answers_on_its_port(monkeypatch):
         await c.task
         assert c.status()["port"] == port and c.status()["failed"] is None
         packet = accounting(START)
+        # Without a server to ask there is no answer, but the packet is kept.
+        with pytest.raises(TimeoutError):
+            await rc.ask("127.0.0.1", port, packet, wait=0.05)
+        assert records(c)[0]["user"] == "CORP\\dana"
+
+        def server(source, data, answer):
+            answer(rc.response(data, SECRET.encode()))
+            return True
+
+        c.hear = server
         reply, ms = await rc.ask("127.0.0.1", port, packet)
         assert reply[0] == rc.ACCOUNTING_RESPONSE and ms >= 0
-        assert c.message()["records"][0]["user"] == "CORP\\dana"
+        assert len(records(c)) == 1 and c.senders["127.0.0.1"].proven
         # A second collector cannot have the port, and says who holds it.
         other = Collector(accept=lambda address: True)
         other.host = "127.0.0.1"
@@ -454,11 +471,9 @@ async def serving(**more):
 
 
 def checking(port, mode="status", **more):
-    c = Collector(accept=lambda a: True, reach=lambda a: True)
     server = {"id": "s1", "address": "127.0.0.1", "port": port, "check": mode}
-    c.wanted = rc.settings(SETTINGS | {"servers": [server | more]})
-    c.secret = SECRET.encode()
-    return c, c.wanted["servers"][0]
+    server |= {"certificate": False} | more
+    return rc.Checker(SECRET.encode(), [server], lambda a: True, None), server
 
 
 def test_status_server_and_a_test_sign_in_measure_the_answer():

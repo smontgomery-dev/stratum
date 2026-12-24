@@ -46,6 +46,8 @@ import receiver_ports
 import remote_results
 import routing
 import site_install
+import site_relay
+import site_trust
 import software_updates
 import speedtests
 import synthetics
@@ -55,6 +57,7 @@ import wan_quality
 from connector_link import (
     MAX_RESULT,
     PATH,
+    RELAY,
     WIRE_LOG,
     HubIdentity,
     fetch_certificate,
@@ -225,10 +228,7 @@ def claim_test(c, remote):
 
 
 def claim_capture(c, remote):
-    """A packet capture on this connector's host, or on a switch at its site."""
-    job = packet_captures.next_card(c, remote)
-    if job or remote["role"] == "standby":
-        return job
+    """A packet capture on a switch at this site."""
     job = packet_captures.next_port(c, remote["collector"], remote)
     if job and not allowed(remote, job["address"]):
         packet_captures.finish(c, job["id"], {"code": "outside"}, owner=remote["id"])
@@ -339,6 +339,79 @@ def accept(c, remote, kind, report):
         connectors.delivered(c, remote["id"])
 
 
+def work(uid, message):
+    """One step of the work this server does itself at a connector's site, over that
+    connector's relay link (site_relay.py): take in results, hand out new jobs.
+
+    The jobs hold device passwords. They stay in this process and are never sent."""
+    with db.engine.begin() as c:
+        remote = connectors.relay_heartbeat(c, uid)
+        jobs = {}
+        # A standby still delivers results for leases it already holds, but claims
+        # nothing new until the preferred connector is gone. Neither does one whose
+        # connector is about to restart or leave.
+        idle = (
+            remote["role"] == "standby"
+            or bool(message.get("hold"))
+            or bool(remote["uninstall_requested"])
+        )
+        for kind, claim in (
+            ("check", claim_check),
+            ("poll", claim_poll),
+            ("scan", claim_scan),
+            ("action", unifi_actions.claim_remote),
+            ("port", claim_port),
+            ("test", claim_test),
+            ("capture", claim_capture),
+        ):
+            slot = message.get(kind, "busy")
+            # One result and at most one new job per step.
+            parallel = kind == "poll" and message.get("poll_ready") is True
+            if slot == "busy" and not parallel:
+                continue
+            if slot is not None and slot != "busy":
+                accept(c, remote, kind, slot)
+            if idle:
+                continue
+            if parallel:
+                limit = min(4, max(1, int(os.getenv("STRATUM_SITE_POLLS") or 1)))
+                job = claim_poll(c, remote, limit)
+            else:
+                job = claim(c, remote)
+            if job:
+                jobs[kind] = job
+        # Remote console: host keys read at the site, and one new request.
+        for report in (message.get("console") or [])[:4]:
+            console_relay.accept(c, remote, report)
+        if not idle:
+            console = console_relay.claim(c, remote, allowed)
+            if console:
+                jobs["console"] = console
+        # Software updates: one long step at a time.
+        software = message.get("software") or {}
+        software_updates.accept_remote(c, remote, software.get("reports"))
+        if not idle and software.get("busy") is False:
+            step = software_updates.claim_remote(c, remote)
+            if step and allowed(remote, step["address"]):
+                jobs["software"] = step
+            elif step:
+                software_updates.finish(
+                    c, step["id"], {"code": "unreachable"}, owner=remote["id"]
+                )
+        jobs["networks"] = [
+            drivers.server_networks(),
+            remote["networks"],
+            remote["parent"],
+        ]
+        jobs["trust"] = site_trust.held(c, remote["tenant"], remote["site"])
+        # The site's RADIUS shared secret, to answer accounting and to ask its servers.
+        radius = radius_auth.config(c, remote["tenant"], remote["site"])
+        if "secret" in radius:
+            jobs["radius_site"] = radius
+        radius_auth.accept_checks(c, remote, message.get("radius"))
+        return jobs
+
+
 def exchange(identity, message):
     # Each response acknowledges only after commit. Replayed leases cannot write twice.
     with db.engine.begin() as c:
@@ -373,59 +446,17 @@ def exchange(identity, message):
                 c, remote, message
             ):
                 jobs["guard_lease"] = message["guard_ticket"]
-        for kind, claim in (
-            ("check", claim_check),
-            ("poll", claim_poll),
-            ("scan", claim_scan),
-            ("action", unifi_actions.claim_remote),
-            ("port", claim_port),
-            ("test", claim_test),
-            ("capture", claim_capture),
-        ):
-            # Site services older than discovery scans (or UniFi actions, port
-            # jobs, device tests or packet captures) send no slot.
-            slot = (
-                message[kind]
-                if kind in ("check", "poll")
-                else message.get(kind, "busy")
-            )
-            # One result and at most one new job per heartbeat. An older client
-            # never advertises spare slots, so it retains its single lease.
-            parallel = kind == "poll" and message.get("poll_ready") is True
-            if slot == "busy" and not parallel:
-                continue
-            if slot is not None and slot != "busy":
-                accept(c, remote, kind, slot)
-            # A standby still captures on its own network card: nobody else can.
-            if stopping or (standby and kind != "capture"):
-                continue
-            if parallel:
-                limit = min(4, max(1, int(os.getenv("STRATUM_SITE_POLLS") or 1)))
-                job = claim_poll(c, remote, limit)
-            else:
-                job = claim(c, remote)
+        # Nothing that needs a device's password goes to a connector, whatever it asks
+        # for or says it can do: work() below runs all of that on this server. What is
+        # left is a capture on the connector's own network card. A standby takes its
+        # own too: nobody else can.
+        slot = message.get("capture", "busy")
+        if slot != "busy":
+            if slot is not None:
+                accept(c, remote, "capture", slot)
+            job = None if stopping else packet_captures.next_card(c, remote)
             if job:
-                jobs[kind] = job
-        # Remote console: host keys read at the site, and one new request.
-        for report in (message.get("console") or [])[:4]:
-            console_relay.accept(c, remote, report)
-        if not standby:
-            console = console_relay.claim(c, remote, allowed)
-            if console:
-                jobs["console"] = console
-        # Software updates: one long step at a time. Older connectors send no
-        # "software" key and are never given one.
-        software = message.get("software")
-        if isinstance(software, dict):
-            software_updates.accept_remote(c, remote, software.get("reports"))
-            if not standby and not leaving and software.get("busy") is False:
-                step = software_updates.claim_remote(c, remote)
-                if step and allowed(remote, step["address"]):
-                    jobs["software"] = step
-                elif step:
-                    software_updates.finish(
-                        c, step["id"], {"code": "unreachable"}, owner=remote["id"]
-                    )
+                jobs["capture"] = job
         speed = speedtests.exchange(
             c, remote, message.get("speed"), not standby and not leaving
         )
@@ -464,7 +495,7 @@ def exchange(identity, message):
         # What each listener at the site received and refused (site_receiver.Activity).
         listeners.accept_from_site(c, remote, message.get("listeners"))
         # RADIUS accounting and server checks (radius_collector.py). The reply holds
-        # the site's settings when the connector runs with others.
+        # the port to open, never the shared secret, when the connector runs with others.
         radius = radius_auth.accept_from_site(
             c, remote, message.get("radius"), intake_allowed
         )
@@ -637,27 +668,7 @@ class Closed(Exception):
     """The site went away (any WebSocket implementation)."""
 
 
-async def console_stream(ws, certificate: bytes, hello: str):
-    _, rid, token = hello.split(":", 2)
-    fingerprint = hashlib.sha256(certificate).hexdigest()
-
-    def check():
-        with db.engine.begin() as c:
-            remote = console_relay.connector(c, fingerprint)
-            # The API consumes the token when the hub forwards the stream.
-            console_relay.verify(
-                c, rid, token, remote["id"], consume=console_relay.LOCAL
-            )
-
-    await asyncio.to_thread(check)
-    await ws.send("console")
-    if console_relay.LOCAL:
-        await console_relay.arrive(rid, ws)
-    else:
-        await console_relay.forward(rid, token, ws)
-
-
-SOFTWARE_FRAME = 1024 * 1024
+FILE_BLOCK = 1024 * 1024
 
 
 async def outer_stream(ws, certificate: bytes, hello: str):
@@ -675,34 +686,22 @@ async def outer_stream(ws, certificate: bytes, hello: str):
     await ws.send(json.dumps({"size": size, "sha256": sha, "offset": offset}))
     with path.open("rb") as source:
         source.seek(offset)
-        while block := await asyncio.to_thread(source.read, SOFTWARE_FRAME):
+        while block := await asyncio.to_thread(source.read, FILE_BLOCK):
             await ws.send(block)
     await ws.send(json.dumps({"done": True}))
 
 
-async def software_stream(ws, certificate: bytes, hello: str):
-    """Send an image to the connector holding its stage step, from an offset so an
-    interrupted download resumes. Header frame first, then binary frames."""
-    _, lease, start = hello.split(":", 2)
-    offset = int(start) if start.isdecimal() else 0
+async def relay_stream(ws, certificate: bytes, until: int):
+    """The connection over which this server signs in to the site's devices."""
     fingerprint = hashlib.sha256(certificate).hexdigest()
 
     def check():
-        with db.engine.begin() as c:
-            return software_updates.stream_check(c, fingerprint, lease)
+        with db.engine.connect() as c:
+            return console_relay.connector(c, fingerprint)["id"]
 
-    image = await asyncio.to_thread(check)
-    if not image or offset > image["size"]:
-        raise PermissionError()
-    path = software_updates.path_of(image)
-    await ws.send(
-        json.dumps({"size": image["size"], "sha256": image["sha256"], "offset": offset})
-    )
-    with path.open("rb") as source:
-        source.seek(offset)
-        while block := await asyncio.to_thread(source.read, SOFTWARE_FRAME):
-            await ws.send(block)
-    await ws.send(json.dumps({"done": True}))
+    uid = await asyncio.to_thread(check)
+    await ws.send(RELAY)
+    await site_relay.serve(uid, ws, work, site_trust.take_over, until - now())
 
 
 # A session lasts at most this long, then the site reconnects at once. Each
@@ -729,13 +728,9 @@ async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
             # Mutual authentication already succeeded. No registration, lease or metadata.
             await ws.send("ready")
             return
-        if hello.startswith("console:"):
-            # A console stream for a switch at this site (console_relay.py).
-            await console_stream(ws, certificate, hello)
-            return
-        if hello.startswith("software:"):
-            # A software image for a stage step this connector holds.
-            await software_stream(ws, certificate, hello)
+        until = min(int(expires), now() + SESSION_SECONDS)
+        if hello == RELAY:
+            await relay_stream(ws, certificate, until)
             return
         if hello.startswith("outer:"):
             # The install around the connector (outer_release.py).
@@ -753,7 +748,6 @@ async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
             "connector.connected",
             connector=identity.get("uid"),
         )
-        until = min(int(expires), now() + SESSION_SECONDS)
         while now() < until:
             data = await asyncio.wait_for(ws.recv(), 12)
             jobs = await asyncio.to_thread(exchange, identity, json.loads(data))

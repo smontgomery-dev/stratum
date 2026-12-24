@@ -3,17 +3,17 @@
 import asyncio
 import contextlib
 import json
-from contextlib import asynccontextmanager
 
 import asyncssh
 import pytest
 
-import connector
 import connector_hub as hub
 import connectors
 import console_relay
 import db
 import gateway
+import site_jobs
+from conftest import site_exchange
 from test_app import device
 from test_connectors import EMPTY, prepare
 
@@ -44,7 +44,7 @@ def site_answers(identity, monkeypatch):
     original = console_relay.wait_result
 
     async def wait(rid, timeout=console_relay.LIFETIME):
-        jobs = hub.exchange(identity, dict(EMPTY))
+        jobs = site_exchange(identity, dict(EMPTY))
         job = jobs["console"]
         assert job == {
             "id": rid,
@@ -52,7 +52,7 @@ def site_answers(identity, monkeypatch):
             "address": device["address"],
             "legacy": True,
         }
-        hub.exchange(identity, dict(EMPTY, console=[{"id": rid, "key": LINE}]))
+        site_exchange(identity, dict(EMPTY, console=[{"id": rid, "key": LINE}]))
         return await original(rid, 2)
 
     monkeypatch.setattr(console_relay, "wait_result", wait)
@@ -98,7 +98,7 @@ def test_requests_stay_with_their_site_and_networks(client):
             c, "default", device["site"], "key", {"address": "192.0.2.200"}
         )
     # Another site's request is not offered; an address outside the site's networks is refused.
-    assert "console" not in hub.exchange(identity, dict(EMPTY))
+    assert "console" not in site_exchange(identity, dict(EMPTY))
     with db.engine.connect() as c:
         result = db.run(
             c, "SELECT result FROM console_relays WHERE id=:i", i=outside
@@ -121,7 +121,7 @@ def test_session_token_is_checked_and_used_once(client):
                 "host_key": LINE,
             },
         )
-    job = hub.exchange(identity, dict(EMPTY))["console"]
+    job = site_exchange(identity, dict(EMPTY))["console"]
     assert job["token"] == token and job["host_key"] == LINE
     with db.engine.begin() as c:
         remote = console_relay.connector(c, "cert1")
@@ -166,7 +166,7 @@ def test_terminal_is_relayed_through_the_site(client, monkeypatch):
         to_site, to_api = asyncio.Queue(), asyncio.Queue()
 
         async def site():
-            jobs = await asyncio.to_thread(hub.exchange, identity, dict(EMPTY))
+            jobs = await asyncio.to_thread(site_exchange, identity, dict(EMPTY))
             seen.append(jobs["console"])
             await to_api.put(json.dumps({"ready": True}))
             while True:
@@ -196,10 +196,10 @@ def test_terminal_is_relayed_through_the_site(client, monkeypatch):
     assert {"data": "show clock\r"} in seen
 
 
-def test_hub_hands_the_stream_to_the_waiting_terminal(client, monkeypatch):
+def test_a_connector_is_never_given_a_console_job(client):
     identity, _ = paired(client)
     with db.engine.begin() as c:
-        rid, token = console_relay.request(
+        console_relay.request(
             c,
             "default",
             device["site"],
@@ -211,38 +211,11 @@ def test_hub_hands_the_stream_to_the_waiting_terminal(client, monkeypatch):
                 "host_key": LINE,
             },
         )
-    hub.exchange(identity, dict(EMPTY))
-    monkeypatch.setattr(console_relay, "LOCAL", True)
-    sent = []
-
-    class Site:
-        async def send(self, frame):
-            sent.append(frame)
-
-    async def scenario():
-        waiting = console_relay.expect(rid)
-        stream = asyncio.create_task(
-            hub.console_stream(Site(), b"cert1-der", f"console:{rid}:{token}")
-        )
-        link, finished = await asyncio.wait_for(waiting, 5)
-        assert isinstance(link, Site) and sent == ["console"]
-        finished.set()
-        await asyncio.wait_for(stream, 5)
-
-    monkeypatch.setattr(
-        console_relay, "connector", lambda c, f: {"id": console_relay_owner(rid)}
-    )
-    asyncio.run(scenario())
+    assert "console" not in hub.exchange(identity, dict(EMPTY))
+    assert "console" in hub.work(identity["uid"], {})
 
 
-def console_relay_owner(rid):
-    with db.engine.connect() as c:
-        return db.run(
-            c, "SELECT claimed_by FROM console_relays WHERE id=:i", i=rid
-        ).scalar()
-
-
-# ------------------------------------------------------------- connector side
+# ------------------------------------------------------------- at the switch
 
 
 class Server(asyncssh.SSHServer):
@@ -262,11 +235,11 @@ async def shell(process):
         process.stdout.write(f"echo {line.strip()}\r\nswitch# ")
 
 
-def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
-    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: True)
+def test_ssh_runs_with_the_pinned_key(monkeypatch):
+    monkeypatch.setattr(site_jobs, "permitted", lambda address, networks=None: True)
     # Kept outside the scenario: each run points the same real function at its own
     # server (wrapping the previous run's wrapper would dial a closed port).
-    real = connector.drivers.ssh_connect
+    real = site_jobs.drivers.ssh_connect
 
     async def scenario(pin, password="console-only"):
         server = await asyncssh.listen(
@@ -278,15 +251,8 @@ def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
         )
         port = server.sockets[0].getsockname()[1]
         to_site, from_site = asyncio.Queue(), asyncio.Queue()
-        await to_site.put("console")
-
-        @asynccontextmanager
-        async def outbound(host, port_, context, folder=None):
-            yield Link(to_site, from_site)
-
-        monkeypatch.setattr(connector, "outbound", outbound)
         monkeypatch.setattr(
-            connector.drivers,
+            site_jobs.drivers,
             "ssh_connect",
             lambda address, **kw: real(address, **{**kw, "port": port}),
         )
@@ -300,12 +266,9 @@ def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
             "token": "t" * 43,
         }
         session = asyncio.create_task(
-            connector.console_session("hub", 443, None, None, job)
+            site_jobs.console_session(Link(to_site, from_site), job)
         )
         try:
-            assert (
-                await asyncio.wait_for(from_site.get(), 5) == "console:r1:" + "t" * 43
-            )
             first = json.loads(await asyncio.wait_for(from_site.get(), 10))
             if first.get("closed") or first.get("error"):
                 return first
@@ -361,28 +324,28 @@ def test_terminal_says_why_the_site_could_not_open_a_session(client, monkeypatch
             return stream.receive_json()
 
     assert answers({"error": "login"}) == {"error": drivers.SSH_FAILURES["login"]}
-    # An unknown code or an older connector that only closes: the general reason.
+    # An unknown code, or a session that only closes: the general reason.
     assert answers({"error": "<b>device text</b>"}) == {
         "error": drivers.SSH_FAILURES["site"]
     }
     assert answers({"closed": True}) == {"error": drivers.SSH_FAILURES["site"]}
 
 
-def test_connector_reports_host_keys(monkeypatch):
-    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: True)
+def test_host_keys_are_reported(monkeypatch):
+    monkeypatch.setattr(site_jobs, "permitted", lambda address, networks=None: True)
 
     async def host_key(address, port=22):
         return KEY
 
-    monkeypatch.setattr(connector.drivers, "host_key", host_key)
-    connector.CONSOLE_RESULTS.clear()
-    asyncio.run(connector.console_key({"id": "k1", "address": device["address"]}))
-    assert connector.CONSOLE_RESULTS == [{"id": "k1", "key": LINE}]
-    connector.CONSOLE_RESULTS.clear()
-    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: False)
-    asyncio.run(connector.console_key({"id": "k2", "address": "203.0.113.9"}))
-    assert connector.CONSOLE_RESULTS == [{"id": "k2", "error": "unreadable"}]
-    connector.CONSOLE_RESULTS.clear()
+    monkeypatch.setattr(site_jobs.drivers, "host_key", host_key)
+    asked = {"id": "k1", "address": device["address"]}
+    assert asyncio.run(site_jobs.console_key(asked)) == {"id": "k1", "key": LINE}
+    monkeypatch.setattr(site_jobs, "permitted", lambda address, networks=None: False)
+    asked = {"id": "k2", "address": "203.0.113.9"}
+    assert asyncio.run(site_jobs.console_key(asked)) == {
+        "id": "k2",
+        "error": "unreadable",
+    }
     assert gateway.remote({"remote": 1})
 
 
@@ -400,77 +363,6 @@ class Prompted(Server):
 
     def validate_kbdint_response(self, username, responses):
         return (username, list(responses)) == ("netops", ["console-only"])
-
-
-def test_connector_opens_ssh_while_the_hub_link_opens(monkeypatch):
-    """The SSH login and the hub connection run side by side, so the terminal is
-    ready after the slower of the two, not after both. A link the hub refuses
-    closes the SSH session that was already opening."""
-    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: True)
-    real = connector.drivers.ssh_connect
-    DELAY = 0.8
-
-    async def scenario(accepted):
-        server = await asyncssh.listen(
-            "127.0.0.1",
-            0,
-            server_host_keys=[KEY],
-            server_factory=Server,
-            process_factory=shell,
-        )
-        port = server.sockets[0].getsockname()[1]
-        to_site, from_site = asyncio.Queue(), asyncio.Queue()
-        await to_site.put("console" if accepted else "refused")
-        calls = []
-
-        @asynccontextmanager
-        async def outbound(host, port_, context, folder=None):
-            await asyncio.sleep(DELAY)  # TLS and the channel through Cloudflare
-            yield Link(to_site, from_site)
-
-        @asynccontextmanager
-        async def slow_ssh(address, **kw):
-            calls.append(asyncio.get_running_loop().time())
-            await asyncio.sleep(DELAY)  # the switch's key exchange and login
-            async with real(address, **{**kw, "port": port}) as session:
-                yield session
-
-        monkeypatch.setattr(connector, "outbound", outbound)
-        monkeypatch.setattr(connector.drivers, "ssh_connect", slow_ssh)
-        blob = KEY.export_public_key("openssh").decode().split()[1]
-        job = {
-            "id": "r1",
-            "kind": "session",
-            "address": "127.0.0.1",
-            "username": "netops",
-            "password": "console-only",
-            "host_key": f"127.0.0.1 ssh-ed25519 {blob}",
-            "token": "t" * 43,
-        }
-        began = asyncio.get_running_loop().time()
-        session = asyncio.create_task(
-            connector.console_session("hub", 443, None, None, job)
-        )
-        try:
-            await asyncio.wait_for(from_site.get(), 5)  # the console hello
-            if not accepted:
-                await asyncio.wait_for(session, 5)
-                return calls, None
-            ready = json.loads(await asyncio.wait_for(from_site.get(), 10))
-            took = asyncio.get_running_loop().time() - began
-            assert ready == {"ready": True}
-            await to_site.put(None)
-            await asyncio.wait_for(session, 5)
-            return calls, took
-        finally:
-            session.cancel()
-            server.close()
-
-    calls, took = asyncio.run(scenario(True))
-    # One delay plus the real login, well under the two delays in a row.
-    assert took < 2 * DELAY - 0.2, took
-    calls, took = asyncio.run(scenario(False))
-    assert took is None and len(calls) == 1
 
 
 def test_console_shell_opens_old_and_prompting_switches(monkeypatch):

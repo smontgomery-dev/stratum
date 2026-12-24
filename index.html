@@ -640,6 +640,19 @@
       <details id="release-key" hidden><summary>Release signing key SHA-256</summary><code></code></details>
     </section>
     <div id="connector-list"></div>
+    <section id="connector-trust" hidden>
+      <div><strong>Device sign-ins</strong><span>Passwords stay on this server. It signs in to the devices of this site itself, and the connector only passes the encrypted traffic on.</span></div>
+      <details id="device-trust"><summary>Trusted certificates and SSH host keys</summary>
+        <form id="device-trust-form">
+          <p>You confirm the certificate or host key of most devices one by one, when you add them. Use these lists to trust many at once.</p>
+          <label for="trust-ca">Private certificate authorities (PEM)</label>
+          <textarea id="trust-ca" rows="5" spellcheck="false" autocomplete="off" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+          <label for="trust-hosts">SSH host keys, one per line as in known_hosts</label>
+          <textarea id="trust-hosts" rows="4" spellcheck="false" autocomplete="off" placeholder="192.0.2.20 ssh-ed25519 AAAA…"></textarea>
+          <div class="install-row"><button class="primary">Save trust</button><small id="trust-state" role="status"></small></div>
+        </form>
+      </details>
+    </section>
     <section class="dhcp-agent-entry" aria-labelledby="dhcp-agent-entry-title">
       <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>Windows DHCP and DNS servers at this site send client IP addresses, names and device types through this connector.</small></div>
       <button type="button" id="add-dhcp-agent" class="primary"><i data-icon="plus"></i>Add DHCP/DNS agent</button>

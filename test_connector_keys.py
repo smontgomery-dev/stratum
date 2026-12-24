@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 
 import connector_keys as keys
+from conftest import site_exchange
 from test_connector_rotation import fresh_connector  # noqa: F401 - fixture
 from test_connectors import EMPTY, PAIR, STATUS, prepare
 from test_tunnel import HOST, edge_certificate, site_folder
@@ -294,7 +295,6 @@ def csr_for(key=None):
 
 
 def test_overlap_window_and_retired_certificate(client, monkeypatch, tmp_path):
-    import connector_hub as hub
     import connectors
     import db
 
@@ -305,22 +305,22 @@ def test_overlap_window_and_retired_certificate(client, monkeypatch, tmp_path):
     session["rotate"] = True
     asks = dict(EMPTY, identity={"rotate": 1, "expires": 2_000_000_000})
     assert client.post(f"/connectors/{pairing['id']}/rotate").is_success
-    assert hub.exchange(session, asks).get("rotate") is True
-    granted = hub.exchange(session, dict(asks, renew=csr_for()))["renewed"]
+    assert site_exchange(session, asks).get("rotate") is True
+    granted = site_exchange(session, dict(asks, renew=csr_for()))["renewed"]
     new = hashes_of(granted["cert"])
     assert connectors.promote(new)
     current = connectors.authenticate(new, "")
     current["rotate"] = True
-    assert "rotate" not in hub.exchange(current, asks)
+    assert "rotate" not in site_exchange(current, asks)
 
     # Inside the window the certificate from before still opens a session, and
     # that session is told to rotate at once.
     back = connectors.authenticate(first, "")
     back["rotate"] = True
     with pytest.raises(PermissionError):
-        hub.exchange(current, asks)  # one session per connector, as always
-    assert hub.exchange(back, asks).get("rotate") is True
-    granted = hub.exchange(back, dict(asks, renew=csr_for()))["renewed"]
+        site_exchange(current, asks)  # one session per connector, as always
+    assert site_exchange(back, asks).get("rotate") is True
+    granted = site_exchange(back, dict(asks, renew=csr_for()))["renewed"]
     third = hashes_of(granted["cert"])
     assert connectors.promote(third)
     view = client.get(STATUS).json()["connectors"][0]
@@ -347,7 +347,7 @@ def test_overlap_window_and_retired_certificate(client, monkeypatch, tmp_path):
     live = connectors.authenticate(third, "")
     live["rotate"] = True
     assert client.post(f"/connectors/{pairing['id']}/rotate").is_success
-    granted = hub.exchange(live, dict(asks, renew=csr_for()))["renewed"]
+    granted = site_exchange(live, dict(asks, renew=csr_for()))["renewed"]
     assert connectors.promote(hashes_of(granted["cert"]))
     with pytest.raises(PermissionError):
         connectors.authenticate(third, "")
@@ -363,7 +363,6 @@ def hashes_of(pem):
 
 
 def test_hub_moves_file_keys_and_shows_the_store(client, monkeypatch):
-    import connector_hub as hub
     import connectors
     import db
 
@@ -383,7 +382,7 @@ def test_hub_moves_file_keys_and_shows_the_store(client, monkeypatch):
         return client.get(STATUS).json()["connectors"][0]["key"]
 
     # A connector from before this release reports nothing: a file key, not due.
-    assert "rotate" not in hub.exchange(session, asks())
+    assert "rotate" not in site_exchange(session, asks())
     assert shown() == {
         "store": "file",
         "hardware": False,
@@ -392,16 +391,16 @@ def test_hub_moves_file_keys_and_shows_the_store(client, monkeypatch):
         "retired_used": None,
     }
     # No TPM on that host: the key stays where it is until the weekly rotation.
-    assert "rotate" not in hub.exchange(session, asks("file", "file"))
+    assert "rotate" not in site_exchange(session, asks("file", "file"))
     # A store it could use: rotate now, without waiting a week.
-    assert hub.exchange(session, asks("file", "tpm")).get("rotate") is True
+    assert site_exchange(session, asks("file", "tpm")).get("rotate") is True
     assert shown()["moving"] is True
-    granted = hub.exchange(session, dict(asks("file", "tpm"), renew=csr_for()))
+    granted = site_exchange(session, dict(asks("file", "tpm"), renew=csr_for()))
     new = hashes_of(granted["renewed"]["cert"])
     assert connectors.promote(new)
     moved = connectors.authenticate(new, "")
     moved["rotate"] = True
-    assert "rotate" not in hub.exchange(moved, asks("tpm", "tpm"))
+    assert "rotate" not in site_exchange(moved, asks("tpm", "tpm"))
     assert shown() == {
         "store": "tpm",
         "hardware": True,
@@ -412,18 +411,17 @@ def test_hub_moves_file_keys_and_shows_the_store(client, monkeypatch):
     # A host that says it has a TPM but stays on a file key is asked once a day.
     stuck = connectors.authenticate(new, "")
     stuck["rotate"] = True
-    assert "rotate" not in hub.exchange(stuck, asks("file", "tpm"))
+    assert "rotate" not in site_exchange(stuck, asks("file", "tpm"))
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET key_move_asked=:t", t=db.now() - 90000)
-    assert hub.exchange(stuck, asks("file", "tpm")).get("rotate") is True
+    assert site_exchange(stuck, asks("file", "tpm")).get("rotate") is True
     moved = stuck
     # Anything else a site claims is treated as a file key.
-    hub.exchange(moved, asks("vault-9000", "hsm"))
+    site_exchange(moved, asks("vault-9000", "hsm"))
     assert shown()["store"] == "file"
 
 
 def test_revocation_ends_everything_at_once(client, monkeypatch):
-    import connector_hub as hub
     import connectors
 
     monkeypatch.setenv("CONNECTOR_HOST", "hub.example.net")
@@ -433,19 +431,19 @@ def test_revocation_ends_everything_at_once(client, monkeypatch):
     session["rotate"] = True
     asks = dict(EMPTY, identity={"rotate": 1, "expires": 2_000_000_000})
     assert client.post(f"/connectors/{pairing['id']}/rotate").is_success
-    granted = hub.exchange(session, dict(asks, renew=csr_for()))["renewed"]
+    granted = site_exchange(session, dict(asks, renew=csr_for()))["renewed"]
     new = hashes_of(granted["cert"])
     assert connectors.promote(new)
     live = connectors.authenticate(new, "")
     live["rotate"] = True
-    hub.exchange(live, asks)
+    site_exchange(live, asks)
     assert connectors.known(new) and connectors.known(first)
 
     assert client.post(f"/connectors/{pairing['id']}/revoke").is_success
     # The running session, the current certificate, the one inside its overlap
     # window, a pending renewal and install-file downloads all stop together.
     with pytest.raises(PermissionError):
-        hub.exchange(live, asks)
+        site_exchange(live, asks)
     for certificate in (new, first):
         with pytest.raises(PermissionError):
             connectors.authenticate(certificate, "")

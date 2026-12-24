@@ -13,6 +13,7 @@ import pytest
 
 import client_identity as ci
 import dhcp_role
+from conftest import site_exchange
 from test_app import login
 from test_connectors import EMPTY, PAIR, SITE, prepare
 
@@ -183,7 +184,7 @@ class Site:
         sent = listener.outgoing() if listener else None
         if sent is not None:
             message["dhcp"] = sent
-        jobs = self.hub.exchange(self.session, message)
+        jobs = site_exchange(self.session, message)
         if listener:
             listener.delivered(sent)
             listener.apply(jobs.get("dhcp"))

@@ -18,6 +18,10 @@ What the site connector (Windows app and Docker) talks to, with what, and what w
 
 There are no shared passwords or long-lived API tokens between a connector and the server.
 
+## What a connector does not have
+
+Changed 2026-12-24. A connector is never sent a device password, API token, SNMP secret or RADIUS shared secret. The server signs in to the site's devices itself and the connector passes the encrypted connections on. See [Passwords stay on the server](connectors.md#passwords-stay-on-the-server) for what that covers, its one exception (ChangeGuard, set up by hand at the site) and what a taken-over connector could still do. `test_site_relay.py` records everything a real hub sends a real connector during polls, a terminal and RADIUS accounting, and fails if a password is in it.
+
 ## Key protection
 
 Reviewed 2026-12-22. **Sites → Connectors** shows where each connector keeps its key.
@@ -41,10 +45,10 @@ Reviewed 2026-12-22. **Sites → Connectors** shows where each connector keeps i
 
 | Direction | Protocol | Port | Notes |
 |---|---|---|---|
-| Connector → server | WebSocket over TLS (`/stratum/connector/v1`) | TCP 443 outbound | The only connection to the server. No inbound port from the internet. |
-| Connector → switches, controllers | SSH 2 | TCP 22 | Host keys pinned. Modern key exchange, ciphers and MACs only. SHA-1, CBC and `ssh-rsa` are used only by the remote console for old switch software, after the modern set failed, with the host key still pinned. |
-| Connector → switches | HTTPS (NX-API, RESTCONF) | TCP 443 | Certificate pinned by SHA-256 fingerprint, or checked against `devices.pem`. |
-| Connector → firewalls | SNMPv3 read-only (GET, GETBULK) | UDP 161 | SHA-1/224/256/384/512 authentication, AES privacy. MD5 and DES are refused. No SET is ever sent. SNMPv2c only when an administrator chooses it. |
+| Connector → server | WebSocket over TLS (`/stratum/connector/v1`) | TCP 443 outbound | Two of the same kind: one for reports and settings, one that carries the device connections. Nothing else, and no inbound port from the internet. |
+| Server, through the connector → switches, controllers | SSH 2 | TCP 22 | Host keys pinned. Modern key exchange, ciphers and MACs only. SHA-1, CBC and `ssh-rsa` are used only by the remote console for old switch software, after the modern set failed, with the host key still pinned. |
+| Server, through the connector → switches | HTTPS (NX-API, RESTCONF) | TCP 443 | Certificate pinned by SHA-256 fingerprint, or checked against the certificate authorities of the site. The check is made on the server. |
+| Server, through the connector → firewalls | SNMPv3 read-only (GET, GETBULK) | UDP 161 | SHA-1/224/256/384/512 authentication, AES privacy. MD5 and DES are refused. No SET is ever sent. SNMPv2c only when an administrator chooses it. |
 | Devices → connector | Syslog over TLS (RFC 5425) | TCP 6514 | TLS 1.2 or newer. |
 | Devices → connector | Syslog | UDP 514 | Plain text, for devices that cannot use TLS. Senders outside the site's management networks are dropped. |
 | Devices → connector | SNMPv3 traps | UDP 162 | Same algorithms as polling. |
@@ -79,7 +83,7 @@ The Windows app also bundles CPython 3.12, pywin32 312 (service, tray, file perm
 
 - Plain syslog on UDP 514 is not encrypted. Use TCP 6514 where the device supports it.
 - The legacy SSH set for old switches uses SHA-1 and CBC. It is limited to the remote console and to a pinned host key.
-- SNMPv2c, when chosen, sends its community string in clear text on the site network.
+- SNMPv2c, when chosen, sends its community string in clear text on the site network, and through the connector.
 - The MSI is not code-signed, so Windows SmartScreen may warn on first run. The console shows its SHA-256 next to the download.
 
 ## Updates of the install itself

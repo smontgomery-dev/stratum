@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import outer_update
+from conftest import site_exchange
 from outer_update import Refused, canonical
 from test_app import login
 from test_connector_updates import modules, report  # noqa: F401 - fixture
@@ -253,26 +254,25 @@ def pair(client, name="branch-2", site=SITE):
 
 
 def test_only_a_signed_install_is_offered(client, server):
-    import connector_hub as hub
     import connector_release
     import connectors
     import outer_release
 
     a = connectors.authenticate("cert-a", prepare(client)["code"])
     # An install without an updater is told what to do and offered nothing.
-    assert "outer" not in hub.exchange(a, says())
+    assert "outer" not in site_exchange(a, says())
     shown = client.get(STATUS).json()["connectors"][0]
     assert shown["update"] == "installer" and "once" in shown["update_note"]
     server.ship(key=Signer().owner)  # signed by somebody else
     assert outer_release.target("windows") is None
-    assert "outer" not in hub.exchange(a, says(outer()))
+    assert "outer" not in site_exchange(a, says(outer()))
     server.ship()
     path = server.root / outer_update.SOURCES["agent.msi"]
     path.write_bytes(SECOND + b"!")  # not the signed file
     assert outer_release.target("windows") is None
     path.write_bytes(SECOND)
     assert outer_release.target("windows") == NEW
-    jobs = hub.exchange(a, says(outer()))
+    jobs = site_exchange(a, says(outer()))
     key = base64.b64encode(
         connector_release.signing_key()[0].public_key().public_bytes_raw()
     ).decode()
@@ -282,33 +282,32 @@ def test_only_a_signed_install_is_offered(client, server):
     assert found.read_bytes() == FIRST and size == len(FIRST)
     assert outer_release.file("0" * 64) is None
     # Not twice, and it shows.
-    assert "outer" not in hub.exchange(a, says(outer(state="downloading")))
+    assert "outer" not in site_exchange(a, says(outer(state="downloading")))
     assert client.get(STATUS).json()["connectors"][0]["update"] == "updating"
-    hub.exchange(a, says(outer(NEW)))
+    site_exchange(a, says(outer(NEW)))
     assert client.get(STATUS).json()["connectors"][0]["update"] == "current"
     # Garbage from a site is ignored, not stored and not an error.
     for bad in ("x", {"kind": "mac"}, outer(problem=5)):
-        assert "outer" not in hub.exchange(a, says(bad))
+        assert "outer" not in site_exchange(a, says(bad))
 
 
 def test_the_linux_service_gets_its_own_install(client, server):
-    import connector_hub as hub
     import connectors
 
     a = connectors.authenticate("cert-a", prepare(client)["code"])
     b = pair(client)
     # Python run by hand has no such install: nothing to offer, nothing to nag about.
-    assert "outer" not in hub.exchange(a, says(kind="native"))
+    assert "outer" not in site_exchange(a, says(kind="native"))
     assert client.get(STATUS).json()["connectors"][0]["update"] == "current"
     # The first of its kind goes, whatever Windows computers do.
-    assert hub.exchange(b, says(outer()))["outer"]
-    hub.exchange(b, says(outer(NEW)))
-    offer = hub.exchange(a, says(outer(kind="native"), "native"))["outer"]
+    assert site_exchange(b, says(outer()))["outer"]
+    site_exchange(b, says(outer(NEW)))
+    offer = site_exchange(a, says(outer(kind="native"), "native"))["outer"]
     assert offer["manifest"]["kind"] == "native"
     assert set(offer["manifest"]["files"]) == {"linux.tar.gz"}
     note = client.get(STATUS).json()["connectors"][0]["update_note"]
     assert note == f"Installing the Linux service {NEW}."
-    hub.exchange(a, says(outer(NEW, "native"), "native"))
+    site_exchange(a, says(outer(NEW, "native"), "native"))
     assert client.get(STATUS).json()["connectors"][0]["update"] == "current"
 
 
@@ -346,7 +345,6 @@ def test_the_linux_updater_checks_what_it_takes(signer, tmp_path, monkeypatch, c
 
 
 def test_one_computer_first_then_one_per_site(client, server, monkeypatch):
-    import connector_hub as hub
     import connectors
     import outer_release
 
@@ -355,52 +353,51 @@ def test_one_computer_first_then_one_per_site(client, server, monkeypatch):
     client.post("/sites", json={"name": "far", "location": "", "networks": "10.9.0.0/24"})  # fmt: skip
     d = pair(client, "far-1", "far")
     for who in (a, b, d):
-        hub.exchange(who, says())
-    assert hub.exchange(a, says(outer()))["outer"]
+        site_exchange(who, says())
+    assert site_exchange(a, says(outer()))["outer"]
     # Nobody else, at this site or another, until the first one runs it.
-    assert "outer" not in hub.exchange(b, says(outer()))
-    assert "outer" not in hub.exchange(d, says(outer()))
+    assert "outer" not in site_exchange(b, says(outer()))
+    assert "outer" not in site_exchange(d, says(outer()))
     # The first went back: the others stay where they are.
-    hub.exchange(a, says(outer(rejected=[NEW], problem="It did not confirm in time.")))
-    assert "outer" not in hub.exchange(d, says(outer()))
+    site_exchange(a, says(outer(rejected=[NEW], problem="It did not confirm in time.")))
+    assert "outer" not in site_exchange(d, says(outer()))
     shown = client.get(STATUS).json()["connectors"][0]
     assert shown["update"] == "rolled_back" and OLD in shown["update_note"]
     # Retry tries it again, and says so to the site.
     uid = shown["id"]
     assert client.post(f"/connectors/{uid}/update").status_code == 200
-    again = hub.exchange(a, says(outer(rejected=[NEW])))["outer"]
+    again = site_exchange(a, says(outer(rejected=[NEW])))["outer"]
     assert again["retry"] is True
-    hub.exchange(a, says(outer(NEW)))
+    site_exchange(a, says(outer(NEW)))
     # Now each site goes, one computer at a time.
-    assert hub.exchange(b, says(outer()))["outer"]
-    assert hub.exchange(d, says(outer()))["outer"]
+    assert site_exchange(b, says(outer()))["outer"]
+    assert site_exchange(d, says(outer()))["outer"]
     # An older server release takes the installs back with it.
     server.ship("2026.12.29.1")
     assert outer_release.target("windows") == "2026.12.29.1"
 
 
 def test_code_first_standby_first_and_manual(client, server):
-    import connector_hub as hub
     import connectors
 
     a = connectors.authenticate("cert-a", prepare(client)["code"])
     b = pair(client)
     # The connector's own code is behind: that comes first.
     old = dict(EMPTY, version=report(api=2, kind="windows"), outer=outer())
-    jobs = hub.exchange(a, old)
+    jobs = site_exchange(a, old)
     assert jobs["update"] and "outer" not in jobs
-    hub.exchange(a, says(outer(NEW)))
+    site_exchange(a, says(outer(NEW)))
     client.post("/connectors/failover", json={"site": SITE, "mode": "standby"})
     client.post("/connectors/updates", json={"site": SITE, "mode": "manual"})
-    hub.exchange(a, says(outer()))
-    hub.exchange(b, says(outer()))
-    assert "outer" not in hub.exchange(a, says(outer()))
-    assert "outer" not in hub.exchange(b, says(outer()))
+    site_exchange(a, says(outer()))
+    site_exchange(b, says(outer()))
+    assert "outer" not in site_exchange(a, says(outer()))
+    assert "outer" not in site_exchange(b, says(outer()))
     states = {c["update"] for c in client.get(STATUS).json()["connectors"]}
     assert states == {"available"}
     # One Update covers the code and the install, still one computer at a time.
     client.post("/connectors/patch", json={"site": SITE})
-    got = [who for who in (a, b, a) if "outer" in hub.exchange(who, says(outer()))]
+    got = [who for who in (a, b, a) if "outer" in site_exchange(who, says(outer()))]
     assert len(got) == 1
 
 
@@ -431,28 +428,26 @@ def relays(seen, release="x"):
 
 
 def test_agents_follow_their_connector(client, server):
-    import connector_hub as hub
     import connectors
 
     a = connectors.authenticate("cert-a", prepare(client)["code"])
     one, two = dhcp(client), dhcp(client, "DC02")
     old = outer(None, wants="agent.msi")
     seen = {one: old, two: old}
-    first = hub.exchange(a, dict(says(outer()), dhcp=relays(seen)))
+    first = site_exchange(a, dict(says(outer()), dhcp=relays(seen)))
     assert first["outer"] and "outer" not in first["dhcp"]
-    after = hub.exchange(a, dict(says(outer(NEW)), dhcp=relays(seen)))["dhcp"]["outer"]
+    after = site_exchange(a, dict(says(outer(NEW)), dhcp=relays(seen)))["dhcp"]["outer"]
     assert after["agent"] in seen and after["name"] == "agent.msi"
-    again = hub.exchange(a, dict(says(outer(NEW)), dhcp=relays(seen)))["dhcp"]
+    again = site_exchange(a, dict(says(outer(NEW)), dhcp=relays(seen)))["dhcp"]
     assert "outer" not in again
     seen[after["agent"]] = outer(NEW)
-    last = hub.exchange(a, dict(says(outer(NEW)), dhcp=relays(seen)))["dhcp"]["outer"]
+    last = site_exchange(a, dict(says(outer(NEW)), dhcp=relays(seen)))["dhcp"]["outer"]
     assert last["agent"] in seen and last["agent"] != after["agent"]
     # An agent of another site, or a made-up one, changes nothing.
-    hub.exchange(a, dict(says(outer(NEW)), dhcp=relays({"nobody": old, "x" * 99: 5})))  # fmt: skip
+    site_exchange(a, dict(says(outer(NEW)), dhcp=relays({"nobody": old, "x" * 99: 5})))  # fmt: skip
 
 
 def test_agents_at_a_manual_site_do_not_get_ahead(client):
-    import connector_hub as hub
     import connector_release
     import connectors
 
@@ -460,10 +455,10 @@ def test_agents_at_a_manual_site_do_not_get_ahead(client):
     dhcp(client)
     behind = dict(EMPTY, version=report(api=2), dhcp=relays({}, None))
     current = dict(says(kind="docker"), dhcp=relays({}, None))
-    assert hub.exchange(a, behind)["dhcp"]["release"]
+    assert site_exchange(a, behind)["dhcp"]["release"]
     client.post("/connectors/updates", json={"site": SITE, "mode": "manual"})
-    assert "release" not in hub.exchange(a, behind)["dhcp"]
-    given = hub.exchange(a, current)["dhcp"]["release"]
+    assert "release" not in site_exchange(a, behind)["dhcp"]
+    given = site_exchange(a, current)["dhcp"]["release"]
     assert given["manifest"]["version"] == connector_release.version(2)
 
 
@@ -567,7 +562,7 @@ def test_download_over_a_real_hub(client, server, monkeypatch, tmp_path):
     import connector_hub as hub
     import connectors
 
-    monkeypatch.setattr(hub, "SOFTWARE_FRAME", 9000)
+    monkeypatch.setattr(hub, "FILE_BLOCK", 9000)
     monkeypatch.setattr(connectors, "known", lambda f: True)
     cuts = [2]
 

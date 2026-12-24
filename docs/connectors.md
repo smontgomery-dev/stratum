@@ -6,12 +6,37 @@ Stratum can poll devices behind a site firewall. The connector opens an outbound
 Remote site                                      Full installation
 switches / C9800                                 operator browser
        ↑                                                ↓
-read-only device APIs                             Stratum API
+passed-on connections                             Stratum API
        ↑                                                ↓
 site connector ─── outbound WSS 443 ───→ hub ─── database + vault
 ```
 
-Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads follow the server (on unless it sets `STRATUM_ROUTING=0`), and SSH reads use the host key confirmed on the Routing page, sent with each poll job. See [routing](routing.md).
+Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key or device password. vPC changes stay unavailable for remote sites. Routing reads follow the server (on unless it sets `STRATUM_ROUTING=0`), and SSH reads use the host key confirmed on the Routing page. See [routing](routing.md).
+
+## Passwords stay on the server
+
+The server signs in to the devices of a site itself. The connector opens the connections it asks for and passes the bytes on, the way a network cable would (`site_relay.py`, `connector_link.Edge`).
+
+- **A connector never gets** a device password, API token, SNMP secret, SNMPv3 trap user or RADIUS shared secret. That covers polls, connection tests, scans, port changes, the console, configuration backups, software updates, password rotation, traps and RADIUS.
+- **HTTPS and SSH end on the server.** It checks the device's certificate or host key before it signs in, so the connector sees encrypted traffic only. A connector that answered for a switch itself would show another certificate and get no password.
+- **Traps and RADIUS accounting** are passed on as they came. The server checks and reads them. While the server cannot be reached, RADIUS accounting gets no answer: senders repeat it or turn to their next accounting server. What the connector heard is kept and delivered later.
+- **It connects only inside the site's management networks**, which the connector checks for itself as well.
+- **ChangeGuard is the exception.** [Remote ChangeGuard](changeguard.md#remote-sites) signs in from the site with an account that someone typed into `guard-grants.json` on the site computer. It is off unless set up there. Do not set it up where nothing may be kept at the site.
+
+What a taken-over connector could still do: cut connections, send made-up syslog, and reach devices inside the site's networks as any computer there could. Two things need care:
+
+- **The first time you trust a device**, compare its certificate or SSH fingerprint with the device's own screen, not only with what Stratum shows. That first reading came through the connector.
+- **SNMPv2c** has no encryption, so its community string can be read by whoever passes the traffic on, the connector included. Use SNMPv3.
+
+### Trusted certificates and host keys
+
+**Sites → Connectors → Device sign-ins** holds the private certificate authorities (PEM) and SSH host keys that apply to the whole site. The first connector of a site that connects after this update hands over the `devices.pem` and `known_hosts` it was installed with, once. After that only an administrator of the organization changes them, here, and every change is audited. The files at the site are no longer used, except by ChangeGuard. Without a certificate authority of its own, a site uses the server's `DEVICE_CA`.
+
+### Connectors from before this change
+
+A connector that has not been updated gets no passwords either, so **its site is not polled until it has updated**. The dialog shows **Update needed**. Automatic updates install the new version by themselves; at a site set to manual, choose **Update**. Update connectors soon after the server.
+
+Every request to a device now crosses the site's internet link, so a poll of a far site takes longer. Software images cross it once per switch.
 
 
 The quickest way to add one connector is **Wizards → Connector setup**: it asks for the site and the computer, gives you the installer and a one-time code or command, and shows when the connector connects. **Sites → Connectors** has the same pairing plus everything else (a second connector, failover, updates, certificate rotation, uninstall).
@@ -29,7 +54,7 @@ Use a trusted connection to the console. Expand **Verify downloads** to compare 
 
 Platform administrators, and administrators with Full access to an organization for the sites of that organization: create setup codes, see, prefer, update, rotate, uninstall and forget connectors, and change their syslog and trap ports. Site administrators, read-only accounts and other organizations are refused by the server.
 
-A connector polls the devices of its site, so its computer holds their sign-in details in memory. Whoever sets one up could read them there, although the console never shows them. Give Full organization access only to people you trust with those accounts, and use dedicated read-only accounts for monitoring.
+Setting up a connector shows nobody a password: [they stay on the server](#passwords-stay-on-the-server). Use dedicated read-only accounts for monitoring all the same.
 
 The server's own list of allowed networks and the hub certificate are shown to platform administrators only.
 
@@ -130,7 +155,7 @@ How pairing stays safe:
 - The code is spent in the same database transaction that records the new certificate, so it yields one connector at most. Only its hash is stored.
 - The hub serves the connector bundle and `install.ps1` only to a pending code or a paired connector. `install.sh` holds public values only (the hub's name and key fingerprints) and is served to anyone, so it can ask for the code itself. The separate console downloads require an administrator session; they hold no pairing code, key or site profile.
 
-To rebuild a site later, run `sudo stratum-site update`, which is `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, use the `trust` folder there as in step 5 below.
+To rebuild a site later, run `sudo stratum-site update`, which is `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, see [Trusted certificates and host keys](#trusted-certificates-and-host-keys).
 
 The Windows app pairs through its [guided setup](windows-connector.md#guided-setup-recommended), with the setup code from the **Windows app** tab on direct TLS hubs.
 
@@ -180,7 +205,7 @@ CONNECTOR_HOST=hub.example.net
 MANAGEMENT_CIDRS=192.0.2.0/25
 ```
 
-5. For private device HTTPS trust, mount the CA as `trust/devices.pem` and set `DEVICE_CA=/trust/devices.pem`. For SSH routing reads, confirm each switch's host key on the Routing page; a verified `trust/known_hosts` file is optional. Start the site service.
+5. Start the site service. For private device HTTPS trust, enter the certificate authority under [Device sign-ins](#trusted-certificates-and-host-keys) once it is connected. For SSH reads, confirm each switch's host key on the Routing page.
 
 ```sh
 docker compose -f compose.connector.yaml up -d --build
@@ -223,8 +248,8 @@ A device read already leased to a failed connector finishes or times out after 6
 
 A connector can look for switches on its site and hand them to you to adopt. Open **Devices → Discovered**, choose **New scan**, pick the connector site, the ranges (up to 1024 addresses inside the site's management networks), a dedicated read-only monitoring account and the platforms to try. Migration 014 stores scans and their results.
 
-- The connector checks each address for the management port of the chosen platforms (HTTPS 443, Junos 3443, SSH 22 for classic IOS), 32 at a time, and runs the same fixed identity read as **Test connection**. It tries at most three platforms per address and stops at the first rejected login, to avoid account lockouts.
-- **The account is only sent to devices the site already trusts.** HTTPS reads verify the device certificate against `devices.pem` (`DEVICE_CA`) and SSH reads verify the host key against `known_hosts` before authenticating. Switches with untrusted certificates show **Not identified** with a trust reason. Add their CA or host keys to the site's trust files and scan again.
+- The server, through the connector, checks each address for the management port of the chosen platforms (HTTPS 443, Junos 3443, SSH 22 for classic IOS), 32 at a time, and runs the same fixed identity read as **Test connection**. It tries at most three platforms per address and stops at the first rejected login, to avoid account lockouts.
+- **The account is only sent to devices the site already trusts.** HTTPS reads verify the device certificate and SSH reads the host key, against the [lists of the site](#trusted-certificates-and-host-keys), before authenticating. Switches with untrusted certificates show **Not identified** with a trust reason. Add their CA or host keys there and scan again.
 - Results list address, hostname, platform, model, serial and release, and mark addresses that are already managed. Tick the switches and choose **Adopt selected**. Adoption enrolls them at that site with the scan's account through the same site, organization and `MANAGEMENT_CIDRS` checks as the wizard. They are polled through the site's connectors from then on.
 - The encrypted account and results are deleted after 24 hours, or at once with **Discard**. The API never returns the account. A scan whose connector disappears is retried once on another connector, then marked failed. Only an active connector runs scans; a standby does not.
 - Scans need administrator rights for the site and a paired connector. Sites polled by the central worker cannot be scanned yet.
@@ -290,7 +315,7 @@ With the built-in CA (the one-line install, the Windows setup code and every tun
 
 - One block per port: syslog (UDP, TLS, TCP), SNMP traps, NetFlow and IPFIX, sFlow, DHCP requests, and RADIUS accounting on connectors that receive it. Each says how much arrived in the last hour and since the connector started, with a bar per minute and when something last arrived.
 - **Receiving**: something was taken in the last ten minutes. **Quiet**: it was heard before, not lately. **Nothing yet**: no packet ever reached the port, so look at the device's settings and the firewalls on the way.
-- **Refusing**: packets arrive and the connector does not take them. The reason and what to do about it are listed, such as a sender outside the management networks, or SNMP v2c instead of v3.
+- **Refusing**: packets arrive and are not taken, by the connector or, for a wrong trap or RADIUS password, by the server. The reason and what to do about it are listed, such as a sender outside the management networks, or SNMP v2c instead of v3.
 - **Senders** names who sent, how much was taken and refused, and when. A syslog or trap sender that is not a device in Stratum is marked: its messages are not kept.
 - **Not listening for** lists what is off, and where to turn it on.
 
@@ -319,10 +344,10 @@ Set `CONNECTOR_PROXY=http://proxy.example.net:3128` on a site that must leave th
 
 ## Operation and limits
 
-- The hub derives the tenant, site and collector from the authenticated registration. It sends the read-only credentials for one assigned poll or identity test over mutual TLS. The site host is trusted with those credentials in memory. Isolate it, limit outbound device access with firewall rules, and use dedicated low-privilege accounts. A compromised site host can misreport its own observations.
-- Each connector has a poll slot and an independent identity check slot. Pair additional connectors with separate certificates for parallel work and failover. See [redundant connectors](#redundant-connectors-at-one-site). Active leases prevent duplicate writes. A disconnected device job can be reassigned after its 60-second lease. A check expires after 22 seconds and requires a manual retry.
-- The site sends exchanges roughly every 1.5 seconds. A lost session goes offline on disconnect or after 15 seconds without a heartbeat. Reconnects use increasing delays up to about 30 seconds. A completed result waits in memory until acknowledgement or the job time limit. Expired leases, revoked sessions and duplicate results cannot update history. A service restart loses the memory buffer. No new polling occurs without the hub. Reports are limited to 16 MiB and timestamps represent central receipt.
-- **Revoke** invalidates the registration at the hub. A read already delivered to a site can finish. Rotate device credentials if a site is compromised. Built-in CA connectors [rotate their certificates on their own](#certificate-rotation). With operator certificates, pair a replacement with a new name and key, verify its heartbeat, then revoke the old registration. The hub records each connector's client certificate expiry at every handshake (migration 027). From 30 days before it, the connector dialog shows **Certificate expires**, Health lists it under **Needs attention**, and a site's **connector** alert rule sends one message when it starts expiring and another if it expires. An expired certificate cannot reconnect. Connectors paired before 027 show their expiry after their next reconnect. The hub records its own server certificate expiry when it starts and whenever it renews it (migration 028), and Health warns 30 days ahead; the built-in certificate renews itself, while an operator certificate needs a hub restart after you install a renewed one. Restart the hub when changing its TLS files.
+- The hub derives the tenant, site and collector from the authenticated registration. No credentials are sent to the site ([passwords stay on the server](#passwords-stay-on-the-server)). Still isolate the site host and limit its outbound device access with firewall rules.
+- For each connector the server has up to `STRATUM_SITE_POLLS` poll slots (3 unless set, at most 4) and an independent identity check slot. Pair additional connectors with separate certificates for parallel work and failover. See [redundant connectors](#redundant-connectors-at-one-site). Active leases prevent duplicate writes. A disconnected device job can be reassigned after its 60-second lease. A check expires after 22 seconds and requires a manual retry.
+- The site sends exchanges roughly every 1.5 seconds. A lost session goes offline on disconnect or after 15 seconds without a heartbeat. Reconnects use increasing delays up to about 30 seconds. A job that is under way when the link drops waits up to 20 seconds for it. Expired leases, revoked sessions and duplicate results cannot update history. No new polling occurs without the hub. Reports are limited to 16 MiB and timestamps represent central receipt.
+- **Revoke** invalidates the registration at the hub. Connections it carries end within seconds. Device passwords need no change because of a compromised site connector, unless ChangeGuard was set up there or a device uses SNMPv2c. Built-in CA connectors [rotate their certificates on their own](#certificate-rotation). With operator certificates, pair a replacement with a new name and key, verify its heartbeat, then revoke the old registration. The hub records each connector's client certificate expiry at every handshake (migration 027). From 30 days before it, the connector dialog shows **Certificate expires**, Health lists it under **Needs attention**, and a site's **connector** alert rule sends one message when it starts expiring and another if it expires. An expired certificate cannot reconnect. Connectors paired before 027 show their expiry after their next reconnect. The hub records its own server certificate expiry when it starts and whenever it renews it (migration 028), and Health warns 30 days ahead; the built-in certificate renews itself, while an operator certificate needs a hub restart after you install a renewed one. Restart the hub when changing its TLS files.
 - With no paired connector, monitoring stays paused. To return to the original worker, revoke every connector, including expired codes, then choose **Restore polling worker**. Confirm the worker has an authorized network path first.
 - For a pending or offline site, check the DNS name, certificate expiry, clock, mutual trust, pairing deadline, firewall and TLS passthrough. Check the host process can read the key. For missing data, compare the central and site CIDRs, collector pool and device trust files.
 - Under Python 3.12 with development dependencies installed, `python -m pytest -q test_connectors.py` runs isolated simulated monitoring. `python tests/connector_install.py` requires free loopback TCP 443 and stages the two Dockerfile file sets in temporary directories. It runs separate API, worker, hub and site processes and verifies pairing, disconnect, hub restart and certificate-only reconnect. It does not build container images or contact switches.

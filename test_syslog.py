@@ -1,6 +1,7 @@
 """Syslog and SNMPv3 trap intake: parsing, the connector receiver and the hub side."""
 
 import asyncio
+import json
 import os
 import socket
 import ssl
@@ -9,6 +10,7 @@ import subprocess
 import pytest
 
 import db
+import hub_traffic
 import site_receiver
 import snmp_trap
 import syslog_intake as intake
@@ -297,16 +299,6 @@ def test_net_snmp_trap_interop(tmp_path):
 
     async def run():
         box = site_receiver.Intake(tmp_path, accept=lambda address: True)
-        box.configure_snmp(
-            {
-                "username": "stratum",
-                "auth": "sha",
-                "priv": "aes",
-                "auth_password": "auth-secret-1",
-                "priv_password": "priv-secret-2",
-                "digest": "d1",
-            }
-        )
         port = free_port()
         await box.start({"snmp"}, host="127.0.0.1", ports={"snmp": port})
         base = [NET_SNMP_TRAP, "-v3", "-l", "authPriv", "-u", "stratum", "-a", "SHA"]
@@ -327,19 +319,26 @@ def test_net_snmp_trap_interop(tmp_path):
                 subprocess.run, base + secrets_ + trap, check=True, timeout=10
             )
         for _ in range(50):
-            if box.counts["snmp"] and box.refused:
+            if box.counts["snmp"] == 2:
                 break
             await asyncio.sleep(0.05)
         box.close()
         return box
 
     box = asyncio.run(run())
-    assert box.snmp_digest == "d1"
     records = box.peek()
-    assert len(records) == 1 and records[0]["transport"] == "snmp"
-    msg = intake.trap_message(records[0]["trap"])
+    assert len(records) == 2 and records[0]["transport"] == "snmp"
+    # The connector passes on both. The server has the secrets and reads them.
+    traps, tally = intake.Traps(), hub_traffic.Tally()
+    secrets_ = {"auth_password": "auth-secret-1", "priv_password": "priv-secret-2"}
+    traps.configure(
+        {"username": "stratum", "auth": "sha", "priv": "aes", "digest": "d1"} | secrets_
+    )
+    good, bad = (traps.open(record, tally) for record in records)
+    assert "sealed" not in good and bad is None
+    msg = intake.trap_message(good["trap"])
     assert (msg.kind, msg.subject) == ("link_down", "Eth1/7")
-    assert box.refused["SNMP authentication failed"] == 1
+    assert tally.reasons("snmp") == {"SNMP authentication failed": 1}
 
 
 def test_receiver_syslog_udp_and_tls(tmp_path):
@@ -410,7 +409,7 @@ def test_receiver_limits(tmp_path, monkeypatch):
     box.syslog(b"<14>y", "192.0.2.6", "udp")
     assert len(box.buffer) == 5 and box.refused["buffer full"] == 1
     box.trap(b"\x30\x00", "192.0.2.7")
-    assert box.refused["SNMP credentials not set"] == 1
+    assert box.refused["SNMP malformed"] == 1
 
 
 # ------------------------------------------------------------------ hub side
@@ -454,8 +453,8 @@ def test_hub_store_and_analysis(client):
             },
             lambda remote, address: address.startswith("192.0.2."),
         )
-    # No credentials yet: the connector is told to clear them (and given a digest).
-    assert set(replies["snmp"]) == {"digest"}
+    # A connector from before the server read the traps is told to forget its secrets.
+    assert replies["snmp"] == {"digest": "server"}
     found = client.get("/syslog/messages?severity=7").json()["messages"]
     assert len(found) == 9 and all(m["device"] == uid for m in found)
     assert {m["transport"] for m in found} == {"udp", "snmp"}
@@ -537,43 +536,43 @@ def test_snmp_credentials_delivery(client):
             "INSERT INTO site_connectors(id,tenant,site,name,expires) VALUES('conn-1','default','sandbox','a',0)",
         )
         remote = remote_for(c)
-        reply = intake.accept_from_site(
-            c, remote, {"intake": {}, "snmp_digest": None}, None
-        )["snmp"]
-        assert reply["auth_password"] == "auth-secret-1" and reply["priv"] == "aes"
-        again = intake.accept_from_site(
-            c, remote, {"intake": {}, "snmp_digest": reply["digest"]}, None
-        )
-        assert "snmp" not in again
-        # The wizard's helper returns the stored values, and rotation changes the digest.
-        assert (
-            intake.ensure_snmp(c, "default", "sandbox")["priv_password"]
-            == "priv-secret-2"
-        )
+        # No connector is sent the secrets. An older one that holds some drops them.
+        old = {"intake": {}, "snmp_digest": "ab" * 32}
+        reply = intake.accept_from_site(c, remote, old, None)
+        assert reply == {"snmp": {"digest": "server"}}
+        old["snmp_digest"] = "server"
+        assert intake.accept_from_site(c, remote, old, None) == {}
+        assert intake.accept_from_site(c, remote, {"intake": {}}, None) == {}
+        # The wizard's helper returns the stored values, and rotation changes them.
+        first = intake.ensure_snmp(c, "default", "sandbox")
+        assert first["priv_password"] == "priv-secret-2"
         rotated = intake.rotate_snmp(c, "default", "sandbox")
         assert (
             rotated["auth_password"] != "auth-secret-1"
             and len(rotated["auth_password"]) == 24
         )
-        changed = intake.accept_from_site(
-            c, remote, {"intake": {}, "snmp_digest": reply["digest"]}, None
-        )
-        assert changed["snmp"]["auth_password"] == rotated["auth_password"]
-    # The connector side accepts the reply and decodes traps with it.
+    # The connector passes a trap on as it came. The server reads it with the secrets.
     box = site_receiver.Intake(accept=lambda address: True)
-    box.configure_snmp(dict(changed["snmp"]))
-    assert box.snmp_digest == changed["snmp"]["digest"] and box.status()["snmp"]
-    creds = snmp_trap.Credentials.load(
-        {
-            k: changed["snmp"][k]
-            for k in ("username", "auth", "priv", "auth_password", "priv_password")
-        }
-    )
-    box.trap(
-        snmp_trap.encode_trap(creds, ENGINE, 1, 10, "1.3.6.1.6.3.1.1.5.4", LINK_DOWN),
-        "192.0.2.20",
-    )
-    assert box.peek()[0]["trap"]["oid"] == "1.3.6.1.6.3.1.1.5.4"
+    names = ("username", "auth", "priv", "auth_password", "priv_password")
+
+    def heard(user, at):
+        creds = snmp_trap.Credentials.load({k: user[k] for k in names})
+        oid = "1.3.6.1.6.3.1.1.5.4"
+        box.trap(snmp_trap.encode_trap(creds, ENGINE, 1, at, oid, LINK_DOWN), "192.0.2.20")  # fmt: skip
+
+    hub_traffic.TALLY.clear()
+    heard(rotated, 10)
+    heard(rotated | {"auth_password": "not-this-one-at-all"}, 11)
+    records = box.peek()
+    assert [r["transport"] for r in records] == ["snmp", "snmp"]
+    assert "stratum" not in json.dumps(records)
+    with db.engine.begin() as c:
+        (read,) = intake.open_traps(c, remote, records)
+        assert read["trap"]["oid"] == "1.3.6.1.6.3.1.1.5.4" and "sealed" not in read
+        intake.accept_from_site(c, remote, {"intake": box.status()}, None)
+        status = json.loads(db.run(c, "SELECT status FROM syslog_receivers").scalar())
+    assert status["snmp"] is True
+    assert status["refused"] == {"SNMP authentication failed": 1}
     assert client.post(
         "/syslog/snmp", json={"site": "sandbox", "enabled": False}
     ).is_success
@@ -682,7 +681,6 @@ def test_port_held_by_another_program(tmp_path, monkeypatch, sharing):
                 assert owner.lower().startswith("python")
             assert f"UDP {port} is in use by " in taken["failed"]["udp"]
             # Settings from the hub do not hide it, and it is logged once.
-            box.configure_snmp({})
             await asyncio.sleep(0.5)
             assert "udp" in box.status()["failed"]
             assert [n for n, _ in logged].count("syslog.listener.failed") == 1

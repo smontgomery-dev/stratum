@@ -12,6 +12,8 @@ import db
 import drivers
 import platforms
 import poll
+import site_jobs
+from conftest import site_exchange
 from test_app import login
 from test_workflows import enroll
 
@@ -291,7 +293,6 @@ def test_request_and_poll(client, monkeypatch):
 
 
 def test_connector_site(client):
-    import connector_hub as hub
     import connectors
     from test_connectors import EMPTY, prepare
 
@@ -304,14 +305,14 @@ def test_connector_site(client):
     url = f"/devices/{uid}/save-config"
     assert client.post(url, json={}).json()["last"]["state"] == "queued"
 
-    job = hub.exchange(identity, EMPTY)["poll"]
+    job = site_exchange(identity, EMPTY)["poll"]
     assert job["save"] is True and job["address"] == ADDRESS
     # The hub accepts only the outcome code and writes its own sentence.
     report = {
         "poll": {"id": job["id"], "result": {"status": "online", "_save": "refused"}},
         "check": None,
     }
-    hub.exchange(identity, report)
+    site_exchange(identity, report)
     last = client.get(url).json()["last"]
     assert last["state"] == "failed" and "privilege 15" in last["reason"]
 
@@ -323,9 +324,9 @@ def test_connector_site(client):
             "UPDATE devices SET due=0,until_at=0,lease=NULL,remote_owner=NULL WHERE id=:i",
             i=uid,
         )
-    job = hub.exchange(identity, EMPTY)["poll"]
+    job = site_exchange(identity, EMPTY)["poll"]
     assert job["save"] is True
-    hub.exchange(
+    site_exchange(
         identity,
         {"poll": {"id": job["id"], "result": {"status": "online"}}, "check": None},
     )
@@ -338,10 +339,10 @@ def test_connector_site(client):
             "UPDATE devices SET due=0,until_at=0,lease=NULL,remote_owner=NULL WHERE id=:i",
             i=uid,
         )
-    job = hub.exchange(identity, EMPTY)["poll"]
+    job = site_exchange(identity, EMPTY)["poll"]
     assert job["save"] is False
     assert client.post(url, json={}).is_success
-    hub.exchange(
+    site_exchange(
         identity,
         {
             "poll": {"id": job["id"], "result": {"status": "online", "_save": "saved"}},
@@ -352,7 +353,6 @@ def test_connector_site(client):
 
 
 def test_connector_executes_save(monkeypatch):
-    import connector
 
     async def observe(*args, **kwargs):
         return {"status": "online"}
@@ -363,8 +363,8 @@ def test_connector_executes_save(monkeypatch):
         calls.append((platform, address, account))
         return "saved"
 
-    monkeypatch.setattr(connector, "observe", observe)
-    monkeypatch.setattr(connector, "save_startup", save)
+    monkeypatch.setattr(site_jobs, "observe", observe)
+    monkeypatch.setattr(site_jobs, "save_startup", save)
     job = {
         "platform": "nxos",
         "address": ADDRESS,
@@ -373,8 +373,8 @@ def test_connector_executes_save(monkeypatch):
         "routing": False,
         "backup": False,
     }
-    assert "_save" not in asyncio.run(connector.execute("poll", job))
-    result = asyncio.run(connector.execute("poll", dict(job, save=True)))
+    assert "_save" not in asyncio.run(site_jobs.execute("poll", job))
+    result = asyncio.run(site_jobs.execute("poll", dict(job, save=True)))
     assert result["_save"] == "saved" and calls == [("nxos", ADDRESS, ["u", "p"])]
 
 

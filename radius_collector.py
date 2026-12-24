@@ -1,29 +1,38 @@
-"""RADIUS at a site connector: accounting comes in, server checks go out.
+"""RADIUS at a site: accounting comes in through the connector, the server reads it
+and asks the site's RADIUS servers whether they answer.
 
 Accounting. A RADIUS server (Cisco ISE, Aruba ClearPass, Microsoft NPS, FreeRADIUS)
 forwards a copy of its accounting to the connector, or switches, controllers and
-access points name the connector as a second accounting server. Every packet must
-carry a Request Authenticator that fits the site's shared secret (RFC 2866); the
-connector answers with an Accounting-Response, so the sender stops repeating it,
-and hands the hub one short record per packet: who, which device, which address,
-which switch port or wireless network, for how long, and how much data. The hub
-turns them into sessions (radius_auth.py).
+access points name the connector as a second accounting server. The connector
+(Collector) does not have the site's shared secret, so it cannot tell a good packet
+from a bad one and cannot answer. It passes each packet on twice, as it came:
 
-Checks. For each RADIUS server the site names, the connector can ask once a minute
-whether it answers and how fast: a Status-Server request (RFC 5997), or a sign-in
-with a name that does not exist, which a working server rejects. Once in a while it
-also starts a PEAP or EAP-TLS conversation, far enough to read the certificate the
-server shows to clients, and stops there.
+- at once over the relay (connector_link.Edge.hear). The server checks the Request
+  Authenticator against the shared secret (RFC 2866) and signs the answer, and the
+  connector sends that back, so the sender stops repeating (response()).
+- with the next exchange, from a queue that outlasts a lost link. The server checks it
+  again and makes one short record of it: who, which device, which address, which
+  switch port or wireless network, for how long, and how much data (opened()).
+  radius_auth.py turns the records into sessions.
 
-Nothing listens and nothing is sent until the hub turns it on for the site. The
-shared secret arrives over the connector's own channel, is held in memory only and
-is never logged. Only senders inside MANAGEMENT_CIDRS are heard, passwords are not
-part of accounting and are never read, and everything held in memory is bounded.
+While the server cannot be reached nothing is answered. Senders then repeat and may
+turn to their next accounting server; what the connector heard is not lost.
+
+Checks. For each RADIUS server the site names, the server can ask once a minute, over
+the relay, whether it answers and how fast (Checker): a Status-Server request (RFC
+5997), or a sign-in with a name that does not exist, which a working server rejects.
+Once in a while it also starts a PEAP or EAP-TLS conversation, far enough to read the
+certificate the server shows to clients, and stops there.
+
+Nothing listens and nothing is sent until it is turned on for the site. Only senders
+inside MANAGEMENT_CIDRS are heard, passwords are not part of accounting and are never
+read, and everything held in memory is bounded.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import collections
 import contextlib
 import hashlib
@@ -54,8 +63,9 @@ AUTH_PORT = 1812
 KIND = "radius-acct"  # the name of this listener for the connector's activity view
 # Ports other parts of the connector use.
 RESERVED = (514, 162, 5514, 5162, 6514, 6516, 2055, 6343)
-QUEUE = 20_000  # records kept while the hub is away
-SEND = 400  # records per exchange
+QUEUE = 20_000  # packets kept while the hub is away
+SEND = 400  # packets per exchange
+SEND_BYTES = 1_000_000
 RATE, BURST = 2000, 10_000  # packets per second over all senders
 SENDERS = 512
 REPEATS = 4096
@@ -67,7 +77,6 @@ CHECK_EVERY = 60
 CHECK_WAIT = 3.0
 CHECK_TRIES = 2
 CERTIFICATE_EVERY = 12 * 3600
-RESULTS = 2000
 MODES = ("off", "status", "login")
 NAME = b"stratum-connector"  # NAS-Identifier of a check
 CHECK_USER = "stratum-health-check"
@@ -129,44 +138,19 @@ def hmac_md5(key: bytes, data: bytes) -> bytes:
 
 
 def settings(value) -> dict | None:
-    """The hub's settings, checked: {"port", "secret", "servers", "digest"}. None
-    means off. ValueError for anything this connector cannot use."""
+    """The hub's settings, checked: {"port", "digest"}. None means off. ValueError for
+    anything this connector cannot use. A secret, if one came, is not kept."""
     if not isinstance(value, dict):
         raise ValueError("radius")  # noqa: TRY004 - one error for a bad setting
     digest = value.get("digest")
     if not isinstance(digest, str) or len(digest) > 64:
         raise ValueError("radius")
-    if "secret" not in value:
+    if "port" not in value:
         return None
-    port, secret = value.get("port", PORT), value.get("secret")
+    port = value["port"]
     if type(port) is not int or not 0 < port < 65536 or port in RESERVED:
         raise ValueError("radius")
-    if not isinstance(secret, str) or not 8 <= len(secret.encode()) <= 128:
-        raise ValueError("radius")
-    listed = value.get("servers") or []
-    if not isinstance(listed, list) or len(listed) > SERVERS:
-        raise ValueError("radius")
-    servers = []
-    for item in listed:
-        if not isinstance(item, dict):
-            raise ValueError("radius")  # noqa: TRY004
-        uid, mode = item.get("id"), item.get("check", "off")
-        to = item.get("port", AUTH_PORT)
-        address = ipaddress.IPv4Address(item.get("address"))  # ValueError when bad
-        if not isinstance(uid, str) or not 0 < len(uid) <= 64 or mode not in MODES:
-            raise ValueError("radius")
-        if type(to) is not int or not 0 < to < 65536:
-            raise ValueError("radius")
-        servers.append(
-            {
-                "id": uid,
-                "address": str(address),
-                "port": to,
-                "check": mode,
-                "certificate": item.get("certificate") is True,
-            }
-        )
-    return {"port": port, "secret": secret, "servers": servers, "digest": digest}
+    return {"port": port, "digest": digest}
 
 
 # ---------------------------------------------------------------- packets
@@ -357,6 +341,56 @@ def _vendor(found, value):
             found.setdefault("vlan", str(_number(item)))
 
 
+# ------------------------------------------------------ the server's side
+
+
+def verified(data: bytes, secret: bytes):
+    """(identifier, authenticator, attributes) of an accounting packet made with the
+    secret, or None."""
+    try:
+        code, ident, authenticator, attributes = decode(data)
+    except ValueError:
+        return None
+    if code != ACCOUNTING_REQUEST:
+        return None
+    length = int.from_bytes(data[2:4], "big")
+    signed = md5(data[:4], bytes(16), data[20:length], secret)
+    if not hmac.compare_digest(signed, authenticator):
+        return None
+    return ident, authenticator, attributes
+
+
+def response(data: bytes, secret: bytes) -> bytes | None:
+    """The signed answer to an accounting packet. None for a wrong secret: RFC 2866
+    discards those without one."""
+    found = verified(data, secret)
+    if found is None:
+        return None
+    ident, authenticator, attributes = found
+    # Proxy-State goes back as it came, in order.
+    back = [(k, v) for k, v in attributes if k == PROXY_STATE]
+    body = encode(ACCOUNTING_RESPONSE, ident, bytes(16), back)
+    return body[:4] + md5(body[:4], authenticator, body[20:], secret) + body[20:]
+
+
+def opened(sealed, secret: bytes):
+    """One packet as a connector queued it ({"source", "at", "sealed"}), read here:
+    (whether it was made with the secret, its record or None)."""
+    try:
+        data = base64.b64decode(sealed["sealed"], validate=True)
+        source = str(ipaddress.ip_address(sealed["source"]))
+        moment = int(sealed["at"])
+    except (ValueError, KeyError, TypeError):
+        return False, None
+    found = verified(data, secret)
+    if found is None:
+        return False, None
+    try:
+        return True, record(found[2], source, moment)
+    except (ValueError, IndexError, struct.error):
+        return True, None
+
+
 def published() -> int | None | bool:
     """The host port of a Docker connector (CONNECTOR_RADIUS_PUBLISHED, written by
     compose.connector.yaml). None: the host publishes none. False: not in Docker."""
@@ -372,44 +406,38 @@ def published() -> int | None | bool:
     return None
 
 
-def reachable(address: str) -> bool:
-    """Whether a check may be sent there: a server inside the site's networks."""
-    if site_receiver is None:
-        return False
-    return site_receiver.inside(address)
-
-
 # ---------------------------------------------------------------- collector
 
 
 class Sender:
-    __slots__ = ("bad", "packets", "seen")
+    __slots__ = ("packets", "proven", "seen")
 
     def __init__(self):
-        self.packets = self.bad = 0
+        self.packets = 0
+        self.proven = False
         self.seen = 0.0
 
 
 class Collector:
-    def __init__(self, accept=None, reach=None):
+    """The connector's part: the port, and what came in on it until the server has it."""
+
+    def __init__(self, accept=None):
         self.accept = accept or (
             site_receiver.inside if site_receiver else lambda address: False
         )
-        self.reach = reach or reachable
+        # connector_link.Edge.hear: (source, data, answer) -> whether it was passed on.
+        self.hear = None
         self.wanted: dict | None = None
         self.digest: str | None = None
-        self.secret = b""
         self.queue: collections.deque = collections.deque()
         self.number = itertools.count(1)
         self.refused: collections.Counter[str] = collections.Counter()
         self.senders: dict[str, Sender] = {}
         self.repeats: collections.OrderedDict = collections.OrderedDict()
-        self.results: collections.deque = collections.deque(maxlen=RESULTS)
         self.open: tuple | None = None  # (transport, asked port, real port)
         self.failed: str | None = None
         self.host = "0.0.0.0"
         self.task: asyncio.Task | None = None
-        self.checks: asyncio.Task | None = None
         self.told = 0.0
         self.tokens, self.at = float(BURST), time.monotonic()
 
@@ -420,24 +448,18 @@ class Collector:
         a running connector opens and closes its port by itself."""
         self.wanted = value
         self.digest = value["digest"] if value else self.digest
-        self.secret = value["secret"].encode() if value else b""
         self.told = 0.0
         if value is None:
             self.queue.clear()
-            self.results.clear()
             self.senders.clear()
             self.repeats.clear()
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return  # not running yet
-        for task in (self.task, self.checks):
-            if task is not None:
-                task.cancel()
+        if self.task is not None:
+            self.task.cancel()
         self.task = loop.create_task(self.follow())
-        self.checks = None
-        if value and any(s["check"] != "off" for s in value["servers"]):
-            self.checks = loop.create_task(self.watch())
 
     def apply(self, value):
         """What the hub answered under "radius". Bad settings turn it off."""
@@ -508,9 +530,8 @@ class Collector:
         note("radius.listener.started", "Receiving RADIUS accounting.", port=port)
 
     def close(self):
-        for task in (self.task, self.checks):
-            if task is not None:
-                task.cancel()
+        if self.task is not None:
+            self.task.cancel()
         if self.open:
             self.open[0].close()
         self.open = None
@@ -526,93 +547,88 @@ class Collector:
     def make_room(self) -> bool:
         """Forget the sender heard longest ago that never proved the shared secret.
         A source address is easy to make up, so made-up ones must not fill the table
-        and keep a real switch out. Senders that did prove it are never forgotten."""
-        unproven = [(s.seen, a) for a, s in self.senders.items() if not s.packets]
+        and keep a real switch out. Senders the server answered are never forgotten."""
+        unproven = [(s.seen, a) for a, s in self.senders.items() if not s.proven]
         if not unproven:
             return False
         del self.senders[min(unproven)[1]]
         return True
 
-    def receive(self, data: bytes, source: str, moment=None) -> bytes | None:
-        """One datagram. Returns the answer to send back, or None."""
+    def receive(self, data: bytes, source: str, moment=None) -> bool:
+        """One datagram. Whether it is one for the server to check and answer."""
         if self.wanted is None:
-            return None
+            return False
         moment = time.time() if moment is None else moment
         sender = self.senders.get(source)
         if sender is None:
             if not self.accept(source):
                 self.refuse("outside management ranges", source, len(data))
-                return None
+                return False
             if len(self.senders) >= SENDERS and not self.make_room():
                 self.refuse("too many senders", source, len(data))
-                return None
+                return False
         tick = time.monotonic()
         self.tokens = min(BURST, self.tokens + (tick - self.at) * RATE)
         self.at = tick
         if self.tokens < 1:
             self.refuse("rate limited", source, len(data))
-            return None
+            return False
         self.tokens -= 1
         try:
-            code, ident, authenticator, attributes = decode(data)
+            code, ident, authenticator, _ = decode(data)
         except ValueError:
             self.refuse("malformed", source, len(data))
-            return None
+            return False
         if code != ACCOUNTING_REQUEST:
             # Sign-ins belong at the RADIUS server. This is not one.
             self.refuse("not accounting", source, len(data))
-            return None
-        length = int.from_bytes(data[2:4], "big")
+            return False
         sender = sender or Sender()
         self.senders[source] = sender
         sender.seen = moment
-        signed = md5(data[:4], bytes(16), data[20:length], self.secret)
-        if not hmac.compare_digest(signed, authenticator):
-            sender.bad += 1
-            self.refuse("wrong shared secret", source, len(data))
-            return None  # RFC 2866: discarded without an answer
         sender.packets += 1
         seen = activity()
         if seen is not None:
             seen.saw(KIND, source, len(data))
-        # Proxy-State goes back as it came, in order.
-        back = [(k, v) for k, v in attributes if k == PROXY_STATE]
-        body = encode(ACCOUNTING_RESPONSE, ident, bytes(16), back)
-        reply = body[:4] + md5(body[:4], authenticator, body[20:], self.secret)
-        reply += body[20:]
         key = (source, ident, authenticator)
         again = self.repeats.get(key)
         if again is not None and moment - again < REPEAT_SECONDS:
-            return reply  # sent again because our answer was lost
+            return True  # sent again because no answer reached it
         self.repeats[key] = moment
         while len(self.repeats) > REPEATS:
             self.repeats.popitem(last=False)
-        try:
-            found = record(attributes, source, moment)
-        except (ValueError, IndexError, struct.error):
-            found = None
-        if found is not None:
-            if len(self.queue) >= QUEUE:
-                self.queue.popleft()
-                self.refused["buffer full"] += 1
-            self.queue.append((next(self.number), found))
-        return reply
+        if len(self.queue) >= QUEUE:
+            self.queue.popleft()
+            self.refused["buffer full"] += 1
+        length = int.from_bytes(data[2:4], "big")
+        sealed = base64.b64encode(data[:length]).decode("ascii")
+        kept = {"source": source, "at": int(moment), "sealed": sealed}
+        self.queue.append((next(self.number), kept))
+        return True
+
+    def proven(self, source: str):
+        """The server answered this sender, so it has the shared secret."""
+        if source in self.senders:
+            self.senders[source].proven = True
 
     # ---------------------------------------------------- hub exchange
 
     def message(self, moment=None):
         """What the next exchange carries. The digest always travels, so the hub
-        can send settings; records stay queued until delivered()."""
+        can send settings; packets stay queued until delivered()."""
         out: dict = {"digest": self.digest}
         if self.wanted is None:
             return out
-        records = list(itertools.islice(self.queue, SEND))
+        records, size = [], 0
+        for number, kept in itertools.islice(self.queue, SEND):
+            size += len(kept["sealed"]) + 100
+            if records and size > SEND_BYTES:
+                break
+            records.append(kept)
+            out["upto"] = number
         if records:
-            out["records"] = [r for _, r in records]
-            out["upto"] = records[-1][0]
+            out["records"] = records
         out["clock"] = int(time.time() if moment is None else moment)
-        if self.results:
-            out["checks"] = list(itertools.islice(self.results, 200))
         if time.monotonic() - self.told >= STATUS_EVERY or not self.told:
             out["status"] = self.status()
         return out
@@ -621,9 +637,6 @@ class Collector:
         upto = sent.get("upto", 0)
         while self.queue and self.queue[0][0] <= upto:
             self.queue.popleft()
-        for _ in sent.get("checks", ()):
-            if self.results:
-                self.results.popleft()
         if "status" in sent:
             self.told = time.monotonic()
 
@@ -647,32 +660,63 @@ class Collector:
             "refused": dict(self.refused.most_common(8)),
             "queued": len(self.queue),
             "senders": [
-                {"address": a, "packets": s.packets, "bad": s.bad, "seen": int(s.seen)}
+                {"address": a, "packets": s.packets, "seen": int(s.seen)}
                 for a, s in busiest
             ],
         }
 
-    # ---------------------------------------------------------- checks
+
+class Datagram(asyncio.DatagramProtocol):
+    def __init__(self, collector: Collector):
+        self.collector = collector
+        self.transport = None
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        collector, source = self.collector, str(addr[0])
+        if not collector.receive(data, source) or collector.hear is None:
+            return
+
+        def answer(reply):
+            collector.proven(source)
+            if self.transport is not None and not self.transport.is_closing():
+                self.transport.sendto(reply, addr)
+
+        collector.hear(source, data, answer)
+
+
+# ---------------------------------------------------------------- asking
+
+
+class Checker:
+    """Asks a site's RADIUS servers whether they answer. Runs on the server, inside
+    that site's relay (site_relay.py). reach(address): whether it may be asked."""
+
+    def __init__(self, secret: bytes, servers, reach, tell):
+        self.secret, self.servers = secret, servers
+        self.reach, self.tell = reach, tell
 
     async def watch(self):
-        """Ask each server once a minute, one after the other."""
+        """Ask each server once a minute, one after the other. tell(work) awaits one
+        question and keeps its result."""
         certified: dict[str, float] = {}
         while True:
             started = time.monotonic()
-            wanted = self.wanted
-            for server in wanted["servers"] if wanted else ():
+            for server in self.servers:
                 if server["check"] == "off":
                     continue
-                result = await self.check(server)
-                self.results.append(result)
+                result = await self.tell(self.check(server))
                 due = certified.get(server["id"], -CERTIFICATE_EVERY)
                 if (
                     server["certificate"]
+                    and result
                     and "error" not in result
                     and time.monotonic() - due >= CERTIFICATE_EVERY
                 ):
                     certified[server["id"]] = time.monotonic()
-                    self.results.append(await self.certificate(server))
+                    await self.tell(self.certificate(server))
             await asyncio.sleep(max(1.0, CHECK_EVERY - (time.monotonic() - started)))
 
     async def check(self, server) -> dict:
@@ -726,23 +770,6 @@ class Collector:
             return out | {"certificate_error": str(exc)[:80]}
         except (OSError, ValueError, IndexError, struct.error, ssl.SSLError):
             return out | {"certificate_error": "unreadable"}
-
-
-class Datagram(asyncio.DatagramProtocol):
-    def __init__(self, collector: Collector):
-        self.collector = collector
-        self.transport = None
-
-    def connection_made(self, transport):
-        self.transport = transport
-
-    def datagram_received(self, data, addr):
-        reply = self.collector.receive(data, str(addr[0]))
-        if reply and self.transport is not None:
-            self.transport.sendto(reply, addr)
-
-
-# ---------------------------------------------------------------- asking
 
 
 class _Answer(asyncio.DatagramProtocol):

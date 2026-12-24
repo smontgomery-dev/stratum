@@ -7,7 +7,9 @@ import json
 import httpx
 import pytest
 
+import site_jobs
 import test_compat_matrix as matrix
+from conftest import site_exchange
 from test_app import device, login
 from test_connectors import EMPTY, SITE
 from test_receiver_ports import paired
@@ -240,8 +242,6 @@ def test_checklist_words_match():
 
 
 def test_through_a_site_connector(client, monkeypatch):
-    import connector
-    import connector_hub as hub
 
     _, identity = paired(client)
     login(client)
@@ -251,26 +251,17 @@ def test_through_a_site_connector(client, monkeypatch):
     # The central worker leaves it to the connector.
     assert not run_once(monkeypatch)
     # A connector from before device tests sends no slot and gets no test.
-    assert not hub.exchange(identity, EMPTY).get("jobs", {}).get("test")
-    answer = hub.exchange(identity, EMPTY | {"test": None})
+    assert not site_exchange(identity, EMPTY).get("jobs", {}).get("test")
+    answer = site_exchange(identity, EMPTY | {"test": None})
     job = answer.get("test") or answer.get("jobs", {}).get("test")
     assert job["id"] == test and job["platform"] == "eos" and job["password"]
 
     monkeypatch.setenv("MANAGEMENT_CIDRS", "198.51.100.0/24")
-    done = asyncio.run(connector.perform("test", job))
+    done = asyncio.run(site_jobs.perform("test", job))
     assert done == {"id": test, "result": {"code": "outside"}}
-    hub.exchange(identity, EMPTY | {"test": done})
+    site_exchange(identity, EMPTY | {"test": done})
     seen = client.get(f"/device-tests/{test}").json()
     assert seen["state"] == "failed" and "outside" in seen["reason"]
-
-
-def test_a_connector_without_the_module(monkeypatch):
-    import connector
-
-    monkeypatch.setattr(connector, "device_capture", None)
-    job = {"id": "x", "username": "a", "password": "b"}
-    done = asyncio.run(connector.perform("test", job))
-    assert done == {"id": "x", "result": {"code": "unsupported"}}
 
 
 GOOD = {

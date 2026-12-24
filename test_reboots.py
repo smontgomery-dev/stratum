@@ -15,6 +15,8 @@ import db
 import drivers
 import poll
 import reboots
+import site_jobs
+from conftest import site_exchange
 from test_app import login
 from test_workflows import enroll
 
@@ -426,9 +428,9 @@ def test_connector_site_restart(client):
     turn_on(client)
     client.post(f"/sites/{site}/timezone", json={"timezone": "America/New_York"})
     client.post(f"/devices/{uid}/clock")
-    job = hub.exchange(identity, EMPTY)["poll"]
+    job = site_exchange(identity, EMPTY)["poll"]
     assert job["clock"]["server"] and job["restart"] is None
-    hub.exchange(
+    site_exchange(
         identity,
         {
             "poll": {
@@ -452,13 +454,13 @@ def test_connector_site_restart(client):
             "UPDATE devices SET due=0,until_at=0,lease=NULL,remote_owner=NULL WHERE id=:i",
             i=uid,
         )
-    job = hub.exchange(identity, EMPTY)["poll"]
+    job = site_exchange(identity, EMPTY)["poll"]
     assert job["restart"]["save"] is True
     with db.engine.begin() as c:
         lease = db.run(c, "SELECT until_at FROM devices WHERE id=:i", i=uid).scalar()
     assert lease >= db.now() + hub.LONG_POLL - 5
     # The hub keeps only a fixed code and the clock numbers.
-    hub.exchange(
+    site_exchange(
         identity,
         {
             "poll": {
@@ -479,7 +481,6 @@ def test_connector_site_restart(client):
 
 
 def test_connector_runs_clock_and_restart(monkeypatch):
-    import connector
 
     async def observe(*args, **kwargs):
         return {"status": "online"}
@@ -494,9 +495,9 @@ def test_connector_runs_clock_and_restart(monkeypatch):
         calls.append(("restart", job))
         return {"code": "sent", "clock": {}}
 
-    monkeypatch.setattr(connector, "observe", observe)
-    monkeypatch.setattr(connector, "read_clock", clock)
-    monkeypatch.setattr(connector, "restart", restart)
+    monkeypatch.setattr(site_jobs, "observe", observe)
+    monkeypatch.setattr(site_jobs, "read_clock", clock)
+    monkeypatch.setattr(site_jobs, "restart", restart)
     job = {
         "platform": "iosxe",
         "address": ADDRESS,
@@ -505,12 +506,12 @@ def test_connector_runs_clock_and_restart(monkeypatch):
         "clock": {"server": 1},
         "restart": {"id": "x", "server": 1, "save": True},
     }
-    result = asyncio.run(connector.execute("poll", job))
+    result = asyncio.run(site_jobs.execute("poll", job))
     assert result["_restart"]["code"] == "sent" and result["_clock"]["verdict"] == "ok"
     assert [k for k, _ in calls] == ["clock", "restart"]
     assert calls[1][1]["received"] >= time.time() - 5
-    assert connector.limit("poll", job) == connector.LONG_POLL
-    assert connector.limit("poll", {"platform": "iosxe"}) == connector.LIMITS["poll"]
+    assert site_jobs.limit("poll", job) == site_jobs.LONG_POLL
+    assert site_jobs.limit("poll", {"platform": "iosxe"}) == site_jobs.LIMITS["poll"]
 
 
 def test_unsupported_platforms(client):

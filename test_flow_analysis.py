@@ -7,6 +7,7 @@ import pytest
 
 import flow_analysis
 import flow_collector
+from conftest import site_exchange
 from flow_collector import Collector
 from test_app import login
 from test_connectors import EMPTY, SITE
@@ -23,10 +24,9 @@ def turn_on(client, **more):
 
 
 def exchange(identity, flows=None, **more):
-    import connector_hub as hub
 
     message = EMPTY | {"config": None} | more
-    return hub.exchange(identity, message | ({"flows": flows} if flows else {}))
+    return site_exchange(identity, message | ({"flows": flows} if flows else {}))
 
 
 def rows(*items):

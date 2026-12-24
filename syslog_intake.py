@@ -22,6 +22,7 @@ short hint on what to check.
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import json
 import re
@@ -43,6 +44,7 @@ import hub_traffic
 import meraki
 import radius_auth
 import radius_logs
+import snmp_trap
 from db import now, run
 
 issues: ModuleType | None
@@ -1455,8 +1457,12 @@ def save_snmp(user, data: SnmpSettings):
     return {"saved": True}
 
 
+SERVER_SIDE = "server"
+
+
 def snmp_config(c, remote) -> dict:
-    """What the hub sends a connector: credentials (or none) plus a digest."""
+    """The site's trap user with its secrets (or none) and a digest of them, for the
+    server's own use: they are never sent to a connector."""
     import hashlib
     import json
 
@@ -1485,7 +1491,7 @@ def snmp_config(c, remote) -> dict:
         }
         if row["pending"]:
             # The site's switches are changing to new secrets (credential_rotation.py):
-            # both pairs are good until the last one has. Older connectors ignore this.
+            # both pairs are good until the last one has.
             auth_secret, priv_secret = json.loads(
                 db.vault().decrypt(row["pending"].encode())
             )
@@ -1506,10 +1512,70 @@ def snmp_config(c, remote) -> dict:
 _directories: dict[str, Directory] = {}
 
 
+class Traps:
+    """Decodes the traps one connector passes on. Kept between exchanges: it knows
+    each switch's clock."""
+
+    def __init__(self):
+        self.receiver = snmp_trap.Receiver()
+        self.digest = None
+
+    def configure(self, config):
+        if config["digest"] == self.digest:
+            return
+        self.digest = config["digest"]
+        user = {k: v for k, v in config.items() if k not in ("digest", "next")}
+        try:
+            self.receiver.credentials = snmp_trap.Credentials.load(user or None)
+            pair = config.get("next")
+            self.receiver.next = snmp_trap.Credentials.load(pair and {**user, **pair})
+        except (ValueError, KeyError, TypeError):
+            self.receiver.credentials = self.receiver.next = None
+
+    def open(self, record, tally):
+        """The record with its trap decoded, or None."""
+        source, reason = str(record.get("source"))[:45], None
+        try:
+            data = base64.b64decode(record["sealed"], validate=True)
+            if self.receiver.credentials is None:
+                raise snmp_trap.Refused("credentials not set")
+            received = record.get("received")
+            trap = self.receiver.decode(
+                data, received if type(received) is int else now()
+            )
+        except snmp_trap.Refused as why:
+            reason = "SNMP " + str(why)
+        except Exception:  # noqa: BLE001 - whatever a site sent, the others go on
+            reason = "SNMP malformed"
+        tally.heard("snmp", source, reason)
+        if reason:
+            return None
+        return {**{k: v for k, v in record.items() if k != "sealed"}, "trap": trap}
+
+
+_traps: dict[str, Traps] = {}
+
+
+def open_traps(c, remote, records) -> list:
+    """Decode the SNMPv3 traps among a connector's records (site_receiver.py)."""
+    if not any(isinstance(r, dict) and "sealed" in r for r in records):
+        return records
+    traps = _traps.setdefault(remote["id"], Traps())
+    traps.configure(snmp_config(c, remote))
+    tally = hub_traffic.tally(remote["id"])
+    out = []
+    for record in records:
+        if isinstance(record, dict) and "sealed" in record:
+            record = traps.open(record, tally)
+        if record is not None:
+            out.append(record)
+    return out
+
+
 def accept_from_site(c, remote, message, allowed) -> dict:
     """Records and listener status a connector sent with its exchange.
 
-    Returns extra replies for the connector (new SNMP credentials)."""
+    Returns extra replies for the connector."""
     import json
 
     replies = {}
@@ -1518,6 +1584,7 @@ def accept_from_site(c, remote, message, allowed) -> dict:
     if isinstance(records, list) and records:
         if len(records) > 2500:
             raise ValueError()
+        records = open_traps(c, remote, records)
         # Lines from the site's registered firewalls (firewall_logs.py).
         received = [r for r in records if isinstance(r, dict)]
         records = firewall_logs.split(c, remote, received)
@@ -1545,6 +1612,14 @@ def accept_from_site(c, remote, message, allowed) -> dict:
         )
     status = message.get("intake")
     if isinstance(status, dict):
+        config = snmp_config(c, remote)
+        status = {**status, "snmp": "username" in config}
+        if refused := hub_traffic.tally(remote["id"]).reasons("snmp"):
+            before = status.get("refused")
+            status["refused"] = {
+                **(before if isinstance(before, dict) else {}),
+                **refused,
+            }
         text = json.dumps(status)
         receiver_status(
             c,
@@ -1553,9 +1628,10 @@ def accept_from_site(c, remote, message, allowed) -> dict:
             remote["tenant"],
             remote["site"],
         )
-        config = snmp_config(c, remote)
-        if message.get("snmp_digest") != config["digest"]:
-            replies["snmp"] = config
+        if "snmp_digest" in message and message["snmp_digest"] != SERVER_SIDE:
+            # A connector from before 2026-12-24 held the secrets itself. This makes it
+            # forget them; it refuses traps until its update.
+            replies["snmp"] = {"digest": SERVER_SIDE}
         if secrets.randbelow(200) == 0:
             prune(c)
     # DHCP/DNS agents behind this connector: pairings and reports (dhcp_role.py).

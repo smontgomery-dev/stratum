@@ -4,16 +4,17 @@ Simulated switches only. fire() stands in for the end of the switch's own timer.
 
 import asyncio
 import json
+import time
 
 import httpx
 import pytest
 
 import backups
 import config_save
-import connector
 import db
 import drivers
 import port_config
+import site_jobs
 from test_app import login
 from test_port_config import (
     ACCOUNT,
@@ -100,8 +101,8 @@ def test_every_guarded_change_fits_inside_the_shortest_timer():
     assert drivers.UNDO_TIMEOUT + 30 < 149
     assert port_config.UNDO_WAIT >= 209
     save = drivers.SAVE_TIMEOUT + 5
-    assert connector.LIMITS["port"] >= drivers.UNDO_TIMEOUT + 5 + save
-    assert port_config.LOST > connector.LIMITS["port"]
+    assert site_jobs.LIMITS["port"] >= drivers.UNDO_TIMEOUT + 5 + save
+    assert port_config.LOST > site_jobs.LIMITS["port"]
     assert set(drivers.UNDO_PLATFORMS) <= set(drivers.PORT_FEATURES)
 
 
@@ -391,20 +392,30 @@ def test_bounce_is_turned_on_by_the_switch():
 # ---------------------------------------------------------------- connector
 
 
-def test_connector_waits_for_an_answer_that_began_later(monkeypatch):
-    monkeypatch.setattr(connector, "CONTACT_WAIT", 0.5)
-    monkeypatch.setitem(connector.CONTACT, "at", 10.0)
+def test_a_change_counts_only_when_the_site_answers_afterwards(monkeypatch):
+    monkeypatch.setattr(site_jobs, "CONTACT_WAIT", 0.5)
 
-    async def wait(later):
-        connector.CONTACT["at"] = 10.0
-        task = asyncio.create_task(connector.in_contact(20.0))
-        await asyncio.sleep(0.05)
-        connector.CONTACT["at"] = later
-        return await task
+    class Route:
+        def __init__(self, *said):
+            self.said = list(said)
 
-    assert asyncio.run(wait(21.0)) is True
-    # An exchange that was under way during the change proves nothing.
-    assert asyncio.run(wait(19.0)) is False
+        async def answers(self):
+            now = self.said.pop(0) if self.said else TimeoutError()
+            if isinstance(now, Exception):
+                raise now
+            return now
+
+    def asked(route):
+        async def wait():
+            site_jobs.ROUTE.set(route)
+            return await site_jobs.in_contact(time.monotonic())
+
+        return asyncio.run(wait())
+
+    # No link, a link that breaks, then an answer.
+    assert asked(Route(False, ConnectionResetError(), True)) is True
+    assert asked(Route(False)) is False
+    assert asked(None) is False
 
 
 def test_connector_asks_the_hub_only_for_guarded_changes(monkeypatch):
@@ -414,7 +425,7 @@ def test_connector_asks_the_hub_only_for_guarded_changes(monkeypatch):
         seen.append(kwargs)
         return {"code": "read", "config": None}
 
-    monkeypatch.setattr(connector, "port_run", port_run)
+    monkeypatch.setattr(site_jobs, "port_run", port_run)
     base = {
         "id": "j",
         "platform": "nxos",
@@ -423,8 +434,8 @@ def test_connector_asks_the_hub_only_for_guarded_changes(monkeypatch):
         "password": "p",
     }
     for port in ({"kind": "read"}, {"kind": "apply", "undo": "must"}):
-        asyncio.run(connector.perform("port", {**base, "port": port}))
-    assert seen == [{}, {"alive": connector.in_contact}]
+        asyncio.run(site_jobs.perform("port", {**base, "port": port}))
+    assert seen == [{}, {"alive": site_jobs.in_contact}]
 
 
 # ---------------------------------------------------------------- server

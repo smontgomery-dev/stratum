@@ -15,6 +15,7 @@ import offboard
 import poll
 import remote_results
 import vpn_clients as vc
+from conftest import site_exchange
 from test_connectors import EMPTY, SITE
 from test_firewall_logs import PAIR, site_with_firewall
 from test_firewall_vendors import (
@@ -485,7 +486,6 @@ def test_sign_outs_without_an_address_and_without_a_start(client):
 
 
 def test_syslog_from_a_connector_reaches_the_page(client, monkeypatch, tmp_path):
-    import connector_hub as hub
     import connector_pki
     import connectors
     from test_tunnel import site_folder
@@ -497,7 +497,7 @@ def test_syslog_from_a_connector_reaches_the_page(client, monkeypatch, tmp_path)
     _, fingerprint = site_folder(tmp_path, connector_pki)
     session = connectors.authenticate(fingerprint, code)
     raw = {"source": "192.0.2.1", "raw": LOGS["watchguard in"][0], "transport": "udp"}
-    hub.exchange(session, dict(EMPTY, syslog=[raw]))
+    site_exchange(session, dict(EMPTY, syslog=[raw]))
     (row,) = shown(client)
     assert (row["who"], row["ip"], row["source"], row["device"]) == ("dana", "10.66.0.2", uid, None)  # fmt: skip
     (seen,) = client.get("/vpn/clients/overview").json()["firewalls"]

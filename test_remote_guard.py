@@ -15,7 +15,9 @@ import db
 import guard_device
 import guard_worker
 import site_guard
+import site_jobs
 import test_changeguard
+from conftest import site_exchange
 from test_changeguard import queue, request
 from test_connector_updates import report
 from test_connectors import PAIR
@@ -55,7 +57,7 @@ def exchange(identity, uid, result=None, **kwargs):
         "version": report(),
     }
     msg.update(kwargs)
-    return hub.exchange(identity, msg).get("guard")
+    return site_exchange(identity, msg).get("guard")
 
 
 def execute(session, job):
@@ -244,7 +246,7 @@ def test_remote_loopback(client, branch, monkeypatch):
     async def fixture_poll(kind, job):
         return {"status": "error", "reason": "Fixture only"}
 
-    monkeypatch.setattr(connector, "execute", fixture_poll)
+    monkeypatch.setattr(site_jobs, "execute", fixture_poll)
     runtime = connector_runtime.Runtime(
         folder / "updates", pinned=folder / "release.pub"
     )

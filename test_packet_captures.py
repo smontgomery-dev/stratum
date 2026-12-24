@@ -15,6 +15,8 @@ import pytest
 
 import packet_captures
 import packet_probe as probe
+import site_jobs
+from conftest import site_exchange
 from test_app import device, login
 from test_connectors import EMPTY, SITE
 from test_receiver_ports import paired
@@ -386,9 +388,8 @@ CARDS = {
 
 
 def exchange(identity, **more):
-    import connector_hub as hub
 
-    return hub.exchange(identity, EMPTY | more)
+    return site_exchange(identity, EMPTY | more)
 
 
 def ask(client, target, source="connector", interface="eth0", **more):
@@ -626,7 +627,16 @@ def test_the_connector_runs_it(monkeypatch):
     import connector
 
     monkeypatch.setattr(connector, "packet_probe", None)
-    done = asyncio.run(connector.perform("capture", {"id": "1"}))
+    done = asyncio.run(connector.capture({"id": "1", "source": "connector"}))
     assert done == {"id": "1", "result": {"code": "unsupported"}}
+    # Only its own network card: a switch port takes a sign-in, which runs on the server.
+    monkeypatch.setattr(connector, "packet_probe", probe)
+    done = asyncio.run(connector.capture({"id": "2", "source": "switch"}))
+    assert done == {"id": "2", "result": {"code": "unsupported"}}
     # The connector waits longer than a capture takes, and the server longer still.
-    assert probe.TIMEOUT < connector.LIMITS["capture"] < packet_captures.LEASE
+    assert (
+        probe.TIMEOUT
+        < connector.CAPTURE_LIMIT
+        == site_jobs.LIMITS["capture"]
+        < packet_captures.LEASE
+    )

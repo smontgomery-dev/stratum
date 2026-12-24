@@ -531,8 +531,6 @@ class Intake:
         self.certificate: str | None = None
         self.mutual = False
         self.servers: list = []
-        self.snmp = snmp_trap.Receiver() if snmp_trap else None
-        self.snmp_digest: str | None = None
         self.limited_at: dict[str, float] = {}
 
     # ---------------------------------------------------------- intake
@@ -617,11 +615,12 @@ class Intake:
     def trap(self, data: bytes, source: str):
         if not self.admit(source, "snmp", len(data)):
             return
-        if self.snmp is None or self.snmp.credentials is None:
-            self.refuse("snmp", source, "SNMP credentials not set", len(data))
-            return
+        # The secrets of the site's trap user stay on the server, which decodes the trap
+        # (syslog_intake.open_traps). Here only its outer form is checked.
         try:
-            trap = self.snmp.decode(data)
+            if snmp_trap is None:
+                raise ValueError()
+            snmp_trap.envelope(data)
         except snmp_trap.Refused as reason:
             self.refuse("snmp", source, "SNMP " + str(reason), len(data))
             return
@@ -631,7 +630,7 @@ class Intake:
         self.add(
             {
                 "source": source,
-                "trap": trap,
+                "sealed": base64.b64encode(data).decode("ascii"),
                 "transport": "snmp",
                 "received": int(time.time()),
             },
@@ -645,7 +644,7 @@ class Intake:
         out: list[dict] = []
         size = 0
         for record in self.buffer:
-            size += len(record.get("raw") or "") + 400
+            size += len(record.get("raw") or record.get("sealed") or "") + 400
             if len(out) >= limit or size > 2_000_000:
                 break
             out.append(record)
@@ -654,22 +653,6 @@ class Intake:
     def delivered(self, count: int):
         for _ in range(min(count, len(self.buffer))):
             self.buffer.popleft()
-
-    def configure_snmp(self, data):
-        """Credentials from the hub: a dict, or {} to clear. Never logged."""
-        if self.snmp is None or data is None:
-            return
-        digest = data.pop("digest", None) if isinstance(data, dict) else None
-        try:
-            pair = data.pop("next", None) if data else None
-            self.snmp.credentials = snmp_trap.Credentials.load(data or None)
-            self.snmp.next = snmp_trap.Credentials.load(pair and {**data, **pair})
-        except (ValueError, KeyError, TypeError):
-            self.snmp.credentials = self.snmp.next = None
-            self.failed["snmp"] = "Unsupported SNMPv3 settings"
-        else:
-            self.failed.pop("snmp", None)
-        self.snmp_digest = digest
 
     def status(self) -> dict:
         listening = dict(self.listening)
@@ -729,7 +712,6 @@ class Intake:
             "buffered": len(self.buffer),
             "certificate": self.certificate,
             "mutual_tls": self.mutual,
-            "snmp": bool(self.snmp and self.snmp.credentials),
         }
 
     # ---------------------------------------------------------- listeners

@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 import runpy
-from contextlib import asynccontextmanager
 
 import pytest
 
@@ -13,6 +12,9 @@ import connector_hub as hub
 import connectors
 import db
 import poll
+import site_jobs
+import site_relay
+from conftest import site_exchange
 from test_app import device
 from test_connectors import EMPTY, prepare
 
@@ -28,17 +30,17 @@ def test_parallel_leases(client, monkeypatch):
             json=dict(device, name=f"test-{index}", address=f"192.0.2.{index + 80}"),
         ).is_success
     identity = connectors.authenticate("cert", pairing["code"])
-    first = hub.exchange(identity, EMPTY)["poll"]
-    assert "poll" not in hub.exchange(identity, EMPTY)
+    first = site_exchange(identity, EMPTY)["poll"]
+    assert "poll" not in site_exchange(identity, EMPTY)
     ready = dict(EMPTY, poll_ready=True, poll="busy")
-    second = hub.exchange(identity, ready)["poll"]
-    third = hub.exchange(identity, ready)["poll"]
+    second = site_exchange(identity, ready)["poll"]
+    third = site_exchange(identity, ready)["poll"]
     assert len({job["address"] for job in (first, second, third)}) == 3
-    assert "poll" not in hub.exchange(identity, ready)
+    assert "poll" not in site_exchange(identity, ready)
     result = dict(ready, poll={"id": second["id"], "result": sample()})
-    assert "poll" not in hub.exchange(identity, dict(result, hold=True))
-    assert "poll" in hub.exchange(identity, ready)
-    hub.exchange(identity, result)
+    assert "poll" not in site_exchange(identity, dict(result, hold=True))
+    assert "poll" in site_exchange(identity, ready)
+    site_exchange(identity, result)
     with db.engine.connect() as c:
         assert db.run(c, "SELECT count(*) FROM samples").scalar() == 1
 
@@ -48,12 +50,12 @@ def test_completed_slot_first():
         active = asyncio.get_running_loop().create_future()
         done = asyncio.get_running_loop().create_future()
         done.set_result({"id": "2"})
-        assert connector.poll_message({"poll": active, "poll2": done}) == (
+        assert site_relay.poll_message({"poll": active, "poll2": done}) == (
             "poll2",
             {"id": "2"},
         )
-        assert connector.poll_message({"poll": active}) == (None, "busy")
-        assert connector.poll_message({}) == (None, None)
+        assert site_relay.poll_message({"poll": active}) == (None, "busy")
+        assert site_relay.poll_message({}) == (None, None)
         active.cancel()
 
     asyncio.run(steps())
@@ -110,41 +112,18 @@ def test_fleet_secrets_survive_restart(tmp_path):
         fleet_init.provision(state, folder)
 
 
-def test_slow_device_does_not_block_site(client, monkeypatch, tmp_path):
-    monkeypatch.setenv("STRATUM_SITE_POLLS", "2")
+def test_slow_device_does_not_block_site(client, monkeypatch):
     pairing = prepare(client)
     assert client.post(
         "/devices", json=dict(device, name="neighbor", address="192.0.2.88")
     ).is_success
     identity = connectors.authenticate("fixture", pairing["code"])
+    monkeypatch.setenv("STRATUM_SITE_POLLS", "2")
+    monkeypatch.setattr(site_relay, "PERIOD", 0.21)
+    started, accepted = [], []
 
     async def demo():
-        release = asyncio.Event()
-        finished = asyncio.Event()
-        pending = {}
-        started = []
-        accepted = []
-
-        class Socket:
-            async def send(self, frame):
-                self.frame = frame
-
-            async def recv(self):
-                if self.frame == "resume":
-                    return "paired"
-                message = json.loads(self.frame)
-                jobs = await asyncio.to_thread(hub.exchange, identity, message)
-                if isinstance(message["poll"], dict):
-                    accepted.append(message["poll"]["id"])
-                    if len(accepted) == 1:
-                        release.set()
-                    else:
-                        finished.set()
-                return json.dumps(jobs)
-
-        @asynccontextmanager
-        async def outbound(*args):
-            yield Socket()
+        release, finished = asyncio.Event(), asyncio.Event()
 
         async def perform(kind, job):
             assert kind == "poll"
@@ -153,29 +132,36 @@ def test_slow_device_does_not_block_site(client, monkeypatch, tmp_path):
                 await release.wait()
             return {"id": job["id"], "result": sample()}
 
-        monkeypatch.setattr(connector, "outbound", outbound)
-        monkeypatch.setattr(connector, "perform", perform)
-        monkeypatch.setattr(connector, "PERIOD", 0.02)
-        task = asyncio.create_task(
-            connector.channel(
-                "localhost",
-                443,
-                None,
-                tmp_path,
-                pending,
-                asyncio.Event(),
-                lambda _: None,
-            )
-        )
+        def work(uid, message):
+            reply = hub.work(uid, message)
+            if isinstance(message["poll"], dict):
+                accepted.append(message["poll"]["id"])
+                loop.call_soon_threadsafe(
+                    (release if len(accepted) == 1 else finished).set
+                )
+            return reply
+
+        class Silent:
+            async def recv(self):
+                await asyncio.Event().wait()
+
+            async def send(self, data):
+                pass
+
+            async def close(self, code=1000, reason=""):
+                pass
+
+        loop = asyncio.get_running_loop()
+        monkeypatch.setattr(site_jobs, "perform", perform)
+        site = site_relay.Site(identity["uid"], work, None)
+        link = asyncio.create_task(site.attach(Silent(), loop, 3600))
         try:
             await asyncio.wait_for(finished.wait(), timeout=8)
             assert len(started) == 2 and accepted == list(reversed(started))
         finally:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-            for job in pending.values():
-                job.cancel()
-            await asyncio.gather(*pending.values(), return_exceptions=True)
+            link.cancel()
+            await asyncio.gather(link, return_exceptions=True)
+            await asyncio.wait_for(site.worker, 5) if site.worker else None
 
     asyncio.run(demo())
 
@@ -184,7 +170,7 @@ def test_capacity(client):
     pairing = prepare(client)
     assert poll.capacity()["disconnected_sites"] == 1
     identity = connectors.authenticate("fixture", pairing["code"])
-    hub.exchange(identity, EMPTY)
+    site_exchange(identity, EMPTY)
     summary = poll.capacity()
     assert summary["remote_sites"] == 1 and summary["disconnected_sites"] == 0
     assert summary["in_flight"] == 1 and summary["queued"] == 1
@@ -236,7 +222,7 @@ def test_fleet_tls(client, tmp_path, monkeypatch):
         await asyncio.sleep(2)
         return sample()
 
-    monkeypatch.setattr(connector, "observe", observe)
+    monkeypatch.setattr(site_jobs, "observe", observe)
 
     async def exercise():
         async with hub.listener(host, 0, root / "hub") as server:

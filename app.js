@@ -2471,11 +2471,16 @@ function manageConnectors(site) {
         ? 'This connector runs a version without remote uninstall. Update it, or choose Forget and remove it from the host.'
         : c.state==='connected' ? 'Finishing current work, then it stops and its certificate is revoked.'
         : 'It uninstalls when it next connects. If the host is gone, choose Forget.')}</p>${hostCleanup(c.runtime)}` : '';
+      // The second connection opens a few seconds after the first.
+      const settled = c.connected_since && Date.now()/1000 - c.connected_since > 45;
+      const noRelay = c.relay === false && settled && !c.uninstall ? `<p class="uninstall-note"><span class="badge partial">${c.update==='current' ? 'No device traffic' : 'Update needed'}</span> ${escapeText(
+        c.update==='current' ? 'The connector is connected, but its second connection, which carries the device traffic, is not. It keeps trying. Until then Stratum does not read devices through it.'
+        : 'Device passwords stay on this server now, and this version of the connector still expects to receive them. Stratum sends it none, so no devices are read through it until it is updated.')}</p>` : '';
       const uninstall = c.fingerprint && !c.uninstall ? `<button data-uninstall="${escapeText(c.id)}" aria-label="Uninstall ${escapeText(c.name)}">Uninstall</button>` : '';
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${leaving}</div>
+        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${noRelay}${leaving}</div>
         <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
@@ -2491,6 +2496,7 @@ function manageConnectors(site) {
     if (summary) { $('redundancy-state').textContent = summary[0]; $('redundancy-detail').textContent = summary[1]; }
     if (document.activeElement !== $('failover-mode')) $('failover-mode').value = failover;
     $('connector-updates').hidden = !remote || !paired.length || !release;
+    $('connector-trust').hidden = !remote || !paired.length;
     if (release) {
       const behind = paired.filter(c=>c.update && c.update!=='current').length;
       $('release-detail').textContent = !release.enabled ? 'Automatic updates are turned off on the hub.' :
@@ -2559,7 +2565,7 @@ function manageConnectors(site) {
   $('connector-help').textContent='Loading site assignment…';
   list.replaceChildren();
   message('connector-error');
-  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=$('connector-setup').hidden=true;
+  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=$('connector-setup').hidden=$('connector-trust').hidden=true;
   submit.disabled=restore.disabled=false;
   form.onsubmit=e=>{
     e.preventDefault();
@@ -2581,6 +2587,38 @@ function manageConnectors(site) {
       refresh();
     } catch(err) { message('connector-error',err.message) }
     finally { button.disabled=false }
+  };
+  const trust=$('device-trust');
+  const trustState=held=>{
+    $('trust-state').textContent=!held.updated ? 'Nothing is recorded for this site yet.'
+      : held.source==='connector' ? 'Taken over from the connector '+date(held.updated)+'.'
+      : 'Changed by '+held.source+' '+date(held.updated)+'.';
+  };
+  const readTrust=async()=>{
+    const held=await api('connectors/trust?site='+encodeURIComponent(site.name));
+    $('trust-ca').value=held.ca;
+    $('trust-hosts').value=held.hosts;
+    trustState(held);
+  };
+  trust.open=false;
+  $('device-trust-form').reset();
+  trust.ontoggle=()=>{
+    if (!trust.open) return;
+    const save=$('device-trust-form').querySelector('button');
+    // Saving a list that was never read would empty it.
+    save.disabled=true;
+    $('trust-state').textContent='Loading…';
+    readTrust().then(()=>{ save.disabled=false },err=>{ $('trust-state').textContent=err.message });
+  };
+  $('device-trust-form').onsubmit=async e=>{
+    e.preventDefault();
+    const save=e.target.querySelector('button');
+    save.disabled=true;
+    try {
+      await api('connectors/trust',{site:site.name,ca:$('trust-ca').value,hosts:$('trust-hosts').value});
+      await readTrust();
+    } catch(err) { $('trust-state').textContent=err.message }
+    finally { save.disabled=false }
   };
   $('copy-setup').onclick=async()=>{
     try { await navigator.clipboard.writeText($('setup-command').textContent); $('copy-setup').textContent='Copied' }

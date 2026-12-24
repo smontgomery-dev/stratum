@@ -6,6 +6,8 @@ import json
 import httpx
 import pytest
 
+import site_jobs
+from conftest import site_exchange
 from test_app import device, login
 from test_connectors import SITE, prepare
 
@@ -25,7 +27,6 @@ def found(address, **extra):
 
 
 def test_scan_and_adopt(client):
-    import connector_hub as hub
     import connectors
 
     pairing = prepare(client)
@@ -59,8 +60,8 @@ def test_scan_and_adopt(client):
     assert "scan-fixture-secret" not in listed.text + client.get("/audit").text
 
     # Old site services send no scan slot and are never handed a scan.
-    assert "scan" not in hub.exchange(identity, {"poll": "busy", "check": None})
-    job = hub.exchange(identity, IDLE)["scan"]
+    assert "scan" not in site_exchange(identity, {"poll": "busy", "check": None})
+    job = site_exchange(identity, IDLE)["scan"]
     assert job["networks"] == "192.0.2.16/29" and job["password"] == SCAN["password"]
     assert job["platforms"] == ["nxos", "ios"]
     assert client.get("/discovery/scans").json()[0]["state"] == "running"
@@ -68,7 +69,7 @@ def test_scan_and_adopt(client):
     # Extra fields, such as raw vendor output, reject the whole report.
     bad = {"id": uid, "result": {"scanned": 6, "found": [found("192.0.2.21", raw="x")]}}
     with pytest.raises(ValueError):
-        hub.exchange(identity, dict(IDLE, scan=bad))
+        site_exchange(identity, dict(IDLE, scan=bad))
     report = {
         "scanned": 6,
         "found": [
@@ -93,7 +94,7 @@ def test_scan_and_adopt(client):
     assert client.post(
         "/devices", json=dict(device, address="192.0.2.18", name="old")
     ).is_success
-    hub.exchange(identity, dict(IDLE, scan={"id": uid, "result": report}))
+    site_exchange(identity, dict(IDLE, scan={"id": uid, "result": report}))
     result = client.get("/discovery/scans").json()[0]
     assert result["state"] == "complete" and result["scanned"] == 6
     assert [f["address"] for f in result["found"]] == [
@@ -157,7 +158,6 @@ def test_scan_and_adopt(client):
 
 
 def test_lost_scan_is_retried_then_failed(client):
-    import connector_hub as hub
     import connectors
     import db
 
@@ -165,17 +165,16 @@ def test_lost_scan_is_retried_then_failed(client):
     identity = connectors.authenticate("scan-cert", pairing["code"])
     uid = client.post("/discovery/scans", json=SCAN).json()["id"]
     for _ in range(2):
-        assert hub.exchange(identity, IDLE)["scan"]["id"] == uid
+        assert site_exchange(identity, IDLE)["scan"]["id"] == uid
         with db.engine.begin() as c:
             db.run(c, "UPDATE discovery_scans SET lease_until=0")
-    assert "scan" not in hub.exchange(identity, IDLE)
+    assert "scan" not in site_exchange(identity, IDLE)
     assert client.get("/discovery/scans").json()[0]["state"] == "failed"
     # A failed scan no longer blocks a new one.
     assert client.post("/discovery/scans", json=SCAN).status_code == 201
 
 
 def test_site_sweep(monkeypatch):
-    import connector
     import drivers
 
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
@@ -200,9 +199,9 @@ def test_site_sweep(monkeypatch):
         )
 
     transport = httpx.MockTransport(responder)
-    monkeypatch.setattr(connector, "reachable", reachable)
+    monkeypatch.setattr(site_jobs, "reachable", reachable)
     monkeypatch.setattr(
-        connector,
+        site_jobs,
         "ConnectionMonitor",
         lambda p: drivers.ConnectionMonitor(p, transport),
     )
@@ -213,7 +212,7 @@ def test_site_sweep(monkeypatch):
         "username": "monitor",
         "password": "fixture-secret",
     }
-    report = asyncio.run(connector.perform("scan", job))
+    report = asyncio.run(site_jobs.perform("scan", job))
     assert report["id"] == "scan-1" and report["result"]["scanned"] == 2
     by_address = {f["address"]: f for f in report["result"]["found"]}
     assert by_address["192.0.2.21"]["platform"] == "nxos"
