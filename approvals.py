@@ -56,7 +56,7 @@ START = 24 * 3600  # An approved change that was not started or could not be sen
 KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
 BULK = 200  # Ports in one bulk change.
-SENT_ON_APPROVAL = ("port", "vlan", "vrf", "switch", "firewall", "client", "replace")
+SENT_ON_APPROVAL = ("port", "vlan", "vrf", "switch", "firewall", "unifi", "client", "replace")
 STARTED = ("guard", "vpc")
 # Put on the schedule as the requester the moment they are approved.
 SCHEDULED = ("rollout", "firmware")
@@ -66,6 +66,7 @@ KINDS = {
     "vrf": "New VRF",
     "switch": "Switch configuration",
     "firewall": "Firewall configuration",
+    "unifi": "UniFi networks and Wi-Fi",
     "client": "Client quarantine",
     "rotation": "Password rotation",
     "replace": "Ports of a replaced switch",
@@ -528,6 +529,10 @@ def _push(c, row):
         import firewall_config
 
         why = firewall_config.blocked(c, user, device, True)
+    elif row["kind"] == "unifi":
+        import unifi_settings
+
+        why = unifi_settings.blocked(c, user, device, True)
     else:
         why = port_config._blocked(c, user, device, row["kind"] == "switch")
     if why:
@@ -577,7 +582,7 @@ def advance(c, device=None):
         run(
             c,
             """SELECT * FROM change_requests r WHERE state='approved'
-            AND kind IN ('port','vlan','vrf','switch','client','replace')
+            AND kind IN ('port','vlan','vrf','switch','firewall','unifi','client','replace')
             AND expires>:t AND (:d='' OR device=:d)
             AND NOT EXISTS (SELECT 1 FROM port_jobs j WHERE j.device=r.device
              AND j.state IN ('queued','sending'))

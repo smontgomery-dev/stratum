@@ -87,11 +87,12 @@ HINTS = {
     "os10": "the sysadmin role",
     "sonic": "a user that may run sudo config",
     "aoss": "manager access",
+    "unifi": "a UniFi account, or the API key of one, with the Site Admin role",
+    "unifi-device": "a UniFi account, or the API key of one, with the Site Admin role",
 }
 # Where the others are configured today.
 ELSEWHERE = {
     "snmp": "a switch polled over SNMP",
-    "unifi-device": "UniFi",
     "meraki-ms": "Meraki",
 }
 OLD_CONNECTOR = (
@@ -126,6 +127,14 @@ MESSAGES = {
     "undone": "The change cut Stratum off, so the previous settings were put back.",
     "undo_unknown": "Stratum lost contact after the change and could not read the port since. The switch was set to put the previous settings back by itself. Check that you can reach it.",
     "ssh_key": "Stratum does not trust this switch's SSH key yet. Nothing was sent.",
+    "offline": "The switch is not connected to its controller. Nothing was sent.",
+    "uplink": "This port is the switch's own uplink, and this change would cut the switch off from its controller. Nothing was sent. Change it in UniFi.",
+    "voice": "This port has a voice VLAN in UniFi, which this change would take away. Nothing was sent. Keep the port a trunk that carries the voice VLAN, or change it in UniFi.",
+    "key_refused": "The controller takes this API key for reading but not for settings. Nothing was sent. Create a new key in UniFi with an administrator account. For Ubiquiti's cloud, the key also needs access to UniFi Network, not only to Site Manager.",
+    "no_poe": "This port gives no power (PoE), so there was nothing to restart.",
+    "limit": "Ubiquiti's request limit was reached. Nothing was sent. Try again in a minute.",
+    "gone": "The controller no longer reports this device or site. Nothing was sent.",
+    "in_use": "The controller did not remove it, because something still uses it.",
     "quarantine_off": "Quarantine is off on the FortiGate. Turn it on there (config user quarantine, set quarantine enable) and try again. Nothing was sent.",
 }
 assert set(drivers.PORT_CODES) <= set(MESSAGES)
@@ -222,6 +231,47 @@ FIREWALL_MESSAGES = {
     "lost": "The poller did not report back. Read the firewall again to see what it has.",
     "old": "The site connector is too old for this. It updates itself to this server's version; try again after it has.",
 }
+# A UniFi switch is changed in its controller, so its outcomes read differently.
+UNIFI_MESSAGES = {
+    "read": "Settings read from the UniFi controller.",
+    "applied": "Applied and read back from the UniFi controller. It keeps the setting and gives it to the switch, also after a restart.",
+    "changed": "The port was changed in UniFi after you opened it. Nothing was sent. Review the current settings and try again.",
+    "vlan_missing": "UniFi has no network for a VLAN in this change. Nothing was sent. Add the VLAN under Networks and Wi-Fi first.",
+    "rejected": "The controller did not accept the change. The port has its previous settings. The switch model may not support it.",
+    "reverted": "The controller did not take the whole change, so Stratum put the previous settings back.",
+    "undone": "After the change the switch stopped reporting to its controller, or the site could not reach Stratum. The previous settings are back in the controller, and the switch takes them as soon as it is connected.",
+    "partial": "The change was only partly applied and the previous settings could not be fully restored. Check the port in UniFi.",
+    "unconfirmed": "The change was sent but Stratum could not read the port afterwards. Check the port in UniFi.",
+    "refused": "The controller refused. Stratum needs {hint}. A View Only account can be read but not changed.",
+    "unreachable": "The UniFi controller could not be reached. Nothing was sent.",
+    "outside": "The UniFi controller is outside the permitted management networks.",
+    "unreadable": "Stratum could not read this port from the UniFi controller.",
+    "unsupported": "Stratum cannot do this here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "off": "Changes were turned off for this controller before this was sent.",
+}
+UNIFI_BOUNCE = {
+    "applied": "The power of the port was turned off and on again. No setting was changed.",
+    "rejected": "The controller did not accept this. The power was not interrupted.",
+    "unconfirmed": "The request was sent but the controller did not answer. Check what is plugged in.",
+    "unreadable": "Stratum could not read this port from the UniFi controller. Nothing was sent.",
+    "expired": "No poll picked this up in 15 minutes. The power was not interrupted.",
+    "lost": "The poller did not report back. Check what is plugged in.",
+    "busy": "A guided change started on this switch first. Nothing was sent.",
+}
+# Reading and changing a UniFi console's networks and Wi-Fi (unifi_settings.py).
+UNIFI_SETTINGS_MESSAGES = {
+    "read": "Read from the UniFi controller.",
+    "applied": "Applied and read back from the UniFi controller.",
+    "changed": "This was changed in UniFi in the meantime. Nothing was sent. Look at the current settings and try again.",
+    "rejected": "The controller did not accept the change, and it has its previous settings.",
+    "undone": "After this change the site could not reach Stratum, so the previous settings were put back.",
+    "vlan_exists": "UniFi already has a network with this VLAN. Nothing was changed.",
+    "in_use": "UniFi did not remove it, because a port or a Wi-Fi network still uses it. Nothing was changed.",
+    "partial": "The change was only partly applied and the previous settings could not be fully restored. Check it in UniFi.",
+    "unconfirmed": "The change was sent but Stratum could not read the controller afterwards. Read it again to see what it has.",
+    "unreadable": "Stratum could not read the settings of this controller.",
+    "lost": "The poller did not report back. Read the controller again to see what it has.",
+}
 # Blocking one client happens on its wireless controller, console or FortiGate.
 BLOCK_MESSAGES = {
     "applied": "Done and confirmed on the controller.",
@@ -241,7 +291,7 @@ NOT_SAVED = "The change is running but saving to startup was not confirmed."
 
 Vlan = Annotated[int, Field(ge=1, le=4094, strict=True)]
 # Children configured through the device that manages them, with its login.
-THROUGH_PARENT = ("fortiswitch",)
+THROUGH_PARENT = ("fortiswitch", "unifi-device")
 # The port_jobs.port of a VLAN creation. No port has this name.
 VLANS = "(VLANs)"
 # The port_jobs.port of blocking a client, or lifting the block (quarantine.py).
@@ -256,6 +306,8 @@ VRFS = "(VRFs)"
 SWITCH = drivers.SWITCH
 # The port_jobs.port of reading or changing a firewall (firewall_config.py).
 FIREWALL = "(Firewall)"
+# The port_jobs.port of a UniFi console's networks and Wi-Fi (unifi_settings.py).
+UNIFI = "(UniFi)"
 # Requests about the whole switch, as the audit log names them.
 WHOLE = {
     VLANS: "VLAN change",
@@ -264,6 +316,7 @@ WHOLE = {
     VLANSET: "VLAN change",
     SWITCH: "Switch change",
     FIREWALL: "Firewall change",
+    UNIFI: "UniFi change",
 }
 
 
@@ -440,6 +493,13 @@ def _port(row, port, known=False):
     raise HTTPException(404, "Port not found on this switch")
 
 
+def _latest_of(row):
+    try:
+        return json.loads(row["latest"] or "{}") or {}
+    except ValueError:
+        return {}
+
+
 def _blocked(c, user, row, switch=False):
     """Why nothing can be sent now. switch: about the whole switch, which more
     platforms take than ports."""
@@ -455,6 +515,16 @@ def _blocked(c, user, row, switch=False):
             "Port changes are turned off. A platform administrator can turn them "
             "on in Settings › Device writes."
         )
+    if row["platform"] == "unifi-device":
+        import unifi_settings
+
+        if (_latest_of(row).get("unifi_member") or {}).get("role") == "gateway":
+            return (
+                "The ports of a UniFi gateway also carry its internet connection. "
+                "Change them in UniFi."
+            )
+        if not unifi_settings.allowed(c, row["parent"]):
+            return unifi_settings.OFF
     if run(c, "SELECT 1 FROM reserved_devices WHERE device=:i", i=row["id"]).first():
         return (
             "A guided change is running on this switch. Try again when it has finished."
@@ -512,6 +582,13 @@ def _expire(c, uid):
             s=state,
             cut=t - limit,
         )
+    _scrub(c, uid)
+
+
+def _scrub(c, uid):
+    import unifi_settings
+
+    unifi_settings.scrub(c, uid)
 
 
 def _bounces(job):
@@ -538,6 +615,12 @@ def _job(platform, row):
             words = {**MESSAGES, **SWITCH_MESSAGES}
         elif row["port"] == FIREWALL:
             words = {**MESSAGES, **FIREWALL_MESSAGES}
+        elif row["port"] == UNIFI:
+            words = {**MESSAGES, **UNIFI_MESSAGES, **UNIFI_SETTINGS_MESSAGES}
+        elif platform == "unifi-device":
+            words = {**MESSAGES, **UNIFI_MESSAGES}
+            if _bounces(row["job"]):
+                words |= UNIFI_BOUNCE
         elif _bounces(row["job"]):
             words = {**MESSAGES, **BOUNCE_MESSAGES}
         shown = "undo_unknown" if code == "undoing" and row["finished"] else code
@@ -676,6 +759,16 @@ def claim(c, uid, platform, *, ride=True):
 
             if not firewall_access.of(c, uid)["config"]:
                 stop = "off"
+        elif row["port"] == UNIFI or platform == "unifi-device":
+            import unifi_settings
+
+            console = uid
+            if row["port"] != UNIFI:
+                console = run(
+                    c, "SELECT parent FROM devices WHERE id=:i", i=uid
+                ).scalar()
+            if not unifi_settings.allowed(c, console):
+                stop = "off"
     known = (
         drivers.BLOCKERS
         if block
@@ -683,6 +776,8 @@ def claim(c, uid, platform, *, ride=True):
         if row["port"] == SWITCH
         else ("fortigate",)
         if row["port"] == FIREWALL
+        else ("unifi",)
+        if row["port"] == UNIFI
         else FEATURES
     )
     if stop or platform not in known:
@@ -718,6 +813,10 @@ def claim(c, uid, platform, *, ride=True):
 
         # These lines go over SSH on most platforms.
         job["host_key"] = routing.host_key(c, uid)
+    if row["port"] == UNIFI:
+        import unifi_settings
+
+        job = unifi_settings.unseal(job)
     return {
         "id": row["id"],
         "kind": row["kind"],
@@ -751,12 +850,15 @@ def _claim_login(c, uid, row):
 def next_job(c, pool, remote=None):
     """The oldest queued port job this poller serves, marked as sent: the device row
     with the job under "port", or None. The central worker serves devices outside
-    connector sites; a site connector (remote) serves its own site."""
+    connector sites; a site connector (remote) serves its own site. A hosted UniFi
+    controller is reached over the internet, so its devices are always the hub's."""
+    hosted = """(COALESCE(m.platform,d.platform)='unifi'
+        AND COALESCE(m.address,d.address) LIKE '%/%')"""
     place = (
-        "d.tenant=:t AND d.site=:s"
+        f"d.tenant=:t AND d.site=:s AND NOT {hosted}"
         if remote
-        else """NOT EXISTS (SELECT 1 FROM remote_sites r
-            WHERE r.tenant=d.tenant AND r.site=d.site)"""
+        else f"""({hosted} OR NOT EXISTS (SELECT 1 FROM remote_sites r
+            WHERE r.tenant=d.tenant AND r.site=d.site))"""
     )
     # Approved changes that waited for their switch.
     approvals.advance(c)
@@ -769,7 +871,8 @@ def next_job(c, pool, remote=None):
             WHERE j.state='queued' AND j.requested<=:now AND d.collector=:pool
             AND NOT EXISTS (SELECT 1 FROM config_saves s WHERE s.device=j.device
              AND s.state='sending' AND j.kind='apply')
-            AND (d.parent IS NULL OR d.platform='fortiswitch') AND {place}
+            AND (d.parent IS NULL OR d.platform IN ('fortiswitch','unifi-device'))
+            AND {place}
             AND (j.port<>:login OR d.until_at<=:now)
             ORDER BY j.requested,j.seq LIMIT 1""",
             pool=pool,
@@ -784,7 +887,7 @@ def next_job(c, pool, remote=None):
         return None
     job = claim(c, row["id"], row["platform"], ride=False)
     if job and row["member"]:
-        # Sent to the FortiGate, naming the FortiSwitch behind it.
+        # Sent to the FortiGate or the UniFi console, naming the switch behind it.
         job["member"] = row["member"]
     return dict(row, port=job) if job else None
 
@@ -817,7 +920,7 @@ def finish(c, uid, outcome):
         _reflect(c, uid, row["port"], json.loads(row["result"]))
     else:
         return
-    # A managed switch is polled through its FortiGate, never on its own.
+    # A managed switch is polled through its FortiGate or console, never on its own.
     run(
         c,
         """UPDATE devices SET due=0 WHERE until_at<=:t AND
@@ -952,6 +1055,10 @@ def record(c, uid, outcome, *, error=False):
                 import firewall_config
 
                 config = firewall_config.clean(parsed)
+            if row["port"] == UNIFI:
+                import unifi_settings
+
+                config = unifi_settings.clean(parsed)
             if row["port"] in (VLANS, CLIENTS, VLANSET):
                 config = None
             elif code in ("read", "applied") and config is None:
@@ -998,7 +1105,7 @@ def record(c, uid, outcome, *, error=False):
         t=now(),
         id=row["id"],
     )
-    if row["port"] in (SWITCH, FIREWALL) and config and "settings" in config:
+    if row["port"] in (SWITCH, FIREWALL, UNIFI) and config and "settings" in config:
         # Only the newest configuration is kept.
         run(
             c,
@@ -1008,6 +1115,8 @@ def record(c, uid, outcome, *, error=False):
             p=row["port"],
             id=row["id"],
         )
+    if row["port"] == UNIFI:
+        _scrub(c, uid)
     if row["kind"] == "apply":
         _audit(c, uid, row, code, held)
         import quarantine
@@ -1099,7 +1208,12 @@ def _show(field, value):
 def editable(platform, config):
     """The fields the form may change for this port as it is now."""
     fields = list(FEATURES[platform])
-    if platform == "fortiswitch" and config.get("poe") is None:
+    if platform == "unifi-device" and (
+        config.get("channel") is not None or config.get("mode") == "other"
+    ):
+        # A port profile or an aggregate sets everything else.
+        return ["description"]
+    if platform in THROUGH_PARENT and config.get("poe") is None:
         fields.remove("poe")  # A port without PoE.
     vlan = ("mode", "access_vlan", "voice_vlan", "native_vlan", "allowed_vlans")
     if config.get("channel") is not None:
@@ -1154,6 +1268,15 @@ def plan(
             "A FortiSwitch trunk needs at least one allowed VLAN. Choose Access for a "
             "port with one VLAN.",
         )
+    if platform == "unifi-device" and (after["mode"], after["allowed_vlans"]) == (
+        "trunk",
+        "none",
+    ):
+        raise HTTPException(
+            422,
+            "A trunk needs at least one allowed VLAN. Choose Access for a port with "
+            "one VLAN.",
+        )
     if platform in drivers.PORT_OTHERS and after.get("mode") == "trunk":
         # These keep the tagged VLANs of a port as a list.
         listed = after["allowed_vlans"]
@@ -1202,7 +1325,7 @@ def plan(
     if after.get("storm") != before.get("storm") and after["storm"] != "off":
         try:
             level = float(after["storm"])
-            if platform == "cbs" and level != int(level):
+            if platform in drivers.PORT_PERCENT and level != int(level):
                 raise HTTPException(
                     422, "This switch takes a whole percentage from 1 to 99, or off."
                 )
@@ -1243,7 +1366,7 @@ def plan(
         raise HTTPException(
             422, f"{LABELS.get(bad, 'A value')} is not a value this switch accepts."
         )
-    # AOS-CX and FortiSwitch keep one VLAN tag: the other mode's fields read back as defaults.
+    # AOS-CX, FortiSwitch and UniFi keep one VLAN tag: the other mode's fields read back as defaults.
     after = drivers.port_settled(platform, after)
     idle = (
         ()
@@ -1285,11 +1408,23 @@ def plan(
             else "a port with a neighbouring switch or access point"
         )
         warnings.append(
-            f"This is {what}. The change can cut off everything behind it, "
+            "This port carries several networks, as every UniFi port does until it is "
+            "set up. If another switch or an access point is behind it, the change can "
+            "cut that off."
+            if platform == "unifi-device" and was_trunk
+            else f"This is {what}. The change can cut off everything behind it, "
             "including Stratum's own path to this switch."
         )
     if "enabled" in fields and not after["enabled"]:
         warnings.append("Shutting the port down disconnects whatever is plugged in.")
+    if platform == "unifi-device" and "enabled" in fields:
+        warnings.append(
+            f"UniFi keeps no VLAN for a port that is off. The port comes on with "
+            f"{'VLAN ' + str(after['native_vlan' if after['mode'] == 'trunk' else 'access_vlan'])}."
+            if after["enabled"]
+            else "UniFi forgets the VLANs of a port that is off. Choose them again "
+            "when you turn it on."
+        )
     if "mode" in fields or "access_vlan" in fields or "native_vlan" in fields:
         warnings.append("Connected devices lose the network for a few seconds.")
     if "mtu" in fields:
@@ -1318,6 +1453,8 @@ def plan(
                 + (
                     "Create it first: the FortiGate refuses a VLAN that does not exist."
                     if platform == "fortiswitch"
+                    else "UniFi needs a network for it. Add one under Networks and Wi-Fi."
+                    if platform == "unifi-device"
                     else "AOS-CX refuses a VLAN that does not exist."
                     if platform == "aoscx"
                     else "Make sure it exists, or the port will not pass traffic."
@@ -1365,6 +1502,12 @@ def undo_mode(platform, fields, link, without=False):
 def undo_note(platform, mode, link):
     if not mode or not link:
         return ""
+    if platform == "unifi-device":
+        return (
+            "Stratum checks that the switch still reports to its controller, for up to "
+            "a minute. If it does not, Stratum puts the previous settings back in the "
+            "controller. Somebody may have to reconnect the switch to get them."
+        )
     if mode == "must":
         return (
             "If this cuts Stratum off, the switch puts the previous settings back by "
@@ -1412,13 +1555,21 @@ def _view(c, user, row, port):
         "detail": why,
         "enabled": on,
         "blocked": blocked,
+        # An administrator can allow changes for this UniFi controller in the dialog.
+        "can_allow": bool(
+            row["platform"] == "unifi-device"
+            and on
+            and user["role"] == "admin"
+            and not user["scope"]
+            and blocked.startswith("Stratum only reads this UniFi")
+        ),
         # A platform administrator can turn port changes back on from the dialog.
         "can_enable": bool(ok and not on and user.get("platform_admin")),
         "features": [
             f
             for f in FEATURES.get(row["platform"], ())
             if f != "poe"
-            or row["platform"] != "fortiswitch"
+            or row["platform"] not in THROUGH_PARENT
             or not (job and job["config"])
             or job["config"]["poe"] is not None
         ],
@@ -1606,7 +1757,10 @@ def _send(c, user, row, port, job, fields):
 
 
 def _send_bounce(c, user, row, port):
-    ref = _queue(c, user, row, port, "apply", {"kind": "bounce", "undo": "try"})
+    job = {"kind": "bounce", "undo": "try"}
+    if row["platform"] == "unifi-device":
+        job.pop("undo")  # Nothing is changed that could be undone.
+    ref = _queue(c, user, row, port, "apply", job)
     log(
         c,
         user["name"],
@@ -1666,6 +1820,23 @@ def _bounce_plan(port, item, latest):
     return warnings
 
 
+def _power_plan(port, item):
+    """What restarting the power of a UniFi port interrupts. Shutting the port instead
+    would make UniFi forget its VLANs."""
+    if not item.get("poe"):
+        raise HTTPException(
+            409,
+            "This port gives no power (PoE). Stratum does not turn a UniFi port off and "
+            "on, because UniFi would forget its VLANs.",
+        )
+    return [
+        (
+            "Whatever gets its power from this port restarts, such as a phone, a camera or "
+            "an access point. No setting changes."
+        )
+    ]
+
+
 def bounce(user, uid, data):
     """Return what a bounce interrupts, or queue it once that was confirmed."""
     require_admin(user)
@@ -1677,7 +1848,12 @@ def bounce(user, uid, data):
             raise HTTPException(409, blocked)
         if not drivers.port_name(row["platform"], data.port):
             raise HTTPException(409, "Stratum cannot bounce this port.")
-        warnings = _bounce_plan(data.port, item, latest)
+        power = row["platform"] == "unifi-device"
+        warnings = (
+            _power_plan(data.port, item)
+            if power
+            else _bounce_plan(data.port, item, latest)
+        )
         approval = approvals.required(c, row["tenant"])
         if not data.confirm:
             return {"plan": {"warnings": warnings, "approval": approval}}
@@ -1690,20 +1866,24 @@ def bounce(user, uid, data):
                 device=row,
                 reason=data.reason,
                 payload={
-                    "title": f"Bounce {data.port}",
+                    "title": f"{'Restart the power of' if power else 'Bounce'} {data.port}",
                     "bounce": True,
                     "port": data.port,
                     "changes": [
                         {
-                            "label": "Port",
+                            "label": "Power (PoE)" if power else "Port",
                             "before": "On",
-                            "after": "Shut down for a few seconds, then on",
+                            "after": "Off for a few seconds, then on"
+                            if power
+                            else "Shut down for a few seconds, then on",
                         }
                     ],
                     "devices": [
                         {
                             "name": row["name"],
-                            "lines": [
+                            "lines": []
+                            if power
+                            else [
                                 f"interface {data.port}",
                                 " shutdown",
                                 " no shutdown",
@@ -1753,6 +1933,10 @@ def send_approved(c, user, row, payload):
         import firewall_config
 
         return firewall_config.send(c, user, row, payload)
+    if "unifi" in payload:
+        import unifi_settings
+
+        return unifi_settings.send(c, user, row, payload)
     if "vlan" in payload:
         return _send_vlan(c, user, row, payload["vlan"])
     return _send(c, user, row, payload["port"], payload["job"], payload["fields"])
@@ -1776,7 +1960,7 @@ def _vlan_view(c, user, row):
 
 def _vlan_device(c, user, uid):
     row = _device(c, user, uid)
-    if row["platform"] not in THROUGH_PARENT:
+    if row["platform"] != "fortiswitch":
         raise HTTPException(
             409, "Stratum creates VLANs here on FortiSwitches managed by a FortiGate."
         )

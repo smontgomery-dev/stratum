@@ -649,7 +649,8 @@ const platformRegistry = Object.freeze({
   "api": "UniFi Network API",
   "capabilities": [
    "acl_plan",
-   "poll"
+   "poll",
+   "port_config"
   ],
   "label": "Ubiquiti UniFi",
   "name": "UniFi",

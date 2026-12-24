@@ -1,9 +1,9 @@
 """Approved UniFi restart and PoE power-cycle plans, run through the console's API.
 
-Sam approved two UniFi writes and no others: the Network API's documented
-``RESTART`` device action and ``POWER_CYCLE`` port action. Both are single calls
-that need no configuration rollback. Network, Wi-Fi and port-profile plans stay
-review-only, like every other vendor's reference configuration.
+These plans run two actions: the Network API's documented ``RESTART`` device action and
+``POWER_CYCLE`` port action. A controller read with a user name takes the same two through
+its own API (unifi_config.action). Both are single calls that need no configuration
+rollback. Ports, networks and Wi-Fi are changed with port_config.py and unifi_settings.py.
 
 A run needs all of: device writes on for the installation (STRATUM_CHANGEGUARD=1,
 the same switch as ChangeGuard), an administrator, an approved (rehearsed) plan
@@ -230,7 +230,9 @@ def claim_local(c):
     """An action whose console the central worker polls (no site connector)."""
     return _claim(
         c,
-        """AND NOT EXISTS (SELECT 1 FROM remote_sites r WHERE r.tenant=a.tenant AND r.site=a.site)""",
+        # A hosted controller is reached over the internet, wherever its site is.
+        """AND (d.address LIKE '%/%' OR NOT EXISTS
+        (SELECT 1 FROM remote_sites r WHERE r.tenant=a.tenant AND r.site=a.site))""",
         owner=None,
     )
 
@@ -239,7 +241,7 @@ def claim_remote(c, remote):
     """An action at the connector's site. Older connectors send no slot and get none."""
     return _claim(
         c,
-        "AND a.tenant=:t AND a.site=:s AND d.collector=:pool",
+        "AND a.tenant=:t AND a.site=:s AND d.collector=:pool AND d.address NOT LIKE '%/%'",
         owner=remote["id"],
         t=remote["tenant"],
         s=remote["site"],

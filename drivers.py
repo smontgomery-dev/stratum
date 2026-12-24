@@ -5365,8 +5365,44 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
         return True
 
 
+UNIFI_ACTION_PROBLEMS = {
+    "refused": "The controller refused. The account stored for it needs the Site Admin role.",
+    "offline": "The device is not connected to its controller now.",
+    "gone": "The console no longer reports this device.",
+    "no_poe": "This port does not deliver PoE.",
+    "rejected": "The controller did not accept the action.",
+}
+
+
 async def run_unifi_action(job, transport=None):
     """Send one approved UniFi action job. Returns {"ok", "reason"} with fixed text only."""
+    account = (job["username"], job["password"])
+    if (
+        UniFiHosted.applies(job["address"])
+        and UniFiHosted.account(job["username"])[0] != UniFiHosted.KEY
+    ):
+        import unifi_config
+
+        try:
+            async with asyncio.timeout(25):
+                await unifi_config.action(
+                    job["address"],
+                    account,
+                    job["device"],
+                    job["kind"],
+                    job.get("port"),
+                    transport,
+                )
+            return {"ok": True, "reason": None}
+        except PortProblem as exc:
+            return {
+                "ok": False,
+                "reason": UNIFI_ACTION_PROBLEMS.get(
+                    exc.code, "The controller could not be reached."
+                ),
+            }
+        except Exception:  # noqa: BLE001 - never return controller text
+            return {"ok": False, "reason": "The controller could not be reached."}
     try:
         await asyncio.wait_for(
             UniFi(transport).action(
@@ -13282,6 +13318,15 @@ PORT_CODES = (
     "undoing",
     "undone",
     "ssh_key",
+    # Through a UniFi controller (unifi_config.py).
+    "offline",
+    "uplink",
+    "voice",
+    "key_refused",
+    "no_poe",
+    "limit",
+    "gone",
+    "in_use",
 )
 PORT_BASE = (
     "description",
@@ -13323,9 +13368,14 @@ PORT_FEATURES = {
     # SONiC has no command for a description.
     "sonic": (*PORT_BASE[1:], "mtu"),
     "aoss": PORT_BASE,
+    "unifi-device": (*PORT_BASE, "speed", "duplex", "poe", "storm"),
 }
 # One VLAN setting serves as the access VLAN or as the trunk's native VLAN.
-ONE_TAG = ("aoscx", "fortiswitch", "junos", "os10", "sonic", "aoss")
+ONE_TAG = ("aoscx", "fortiswitch", "junos", "os10", "sonic", "aoss", "unifi-device")
+# Storm control takes whole percentages. The next ones check the whole change before
+# taking any of it.
+PORT_PERCENT = ("cbs", "unifi-device")
+PORT_WHOLE = ("iosxe", "eos", "aoscx", "fortiswitch", "unifi-device")
 # The largest frame of a port, in bytes. "default" is a port without the setting, which
 # IOS XE, Junos and OS10 ("no mtu") can be put back to. NX-OS and SONiC always hold a
 # number.
@@ -13403,6 +13453,8 @@ def port_name(platform, name):
     if platform == "fortiswitch":
         # port1, or a trunk with the name an administrator gave it (15 characters).
         return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,14}", name) else None
+    if platform == "unifi-device":
+        return name if re.fullmatch(r"Port [1-9]\d{0,2}", name) else None
     if platform in _OTHER_PORTS:
         return name if re.fullmatch(_OTHER_PORTS[platform], name) else None
     return None
@@ -13605,6 +13657,10 @@ def port_settled(platform, config):
         return config
     if platform == "fortiswitch":
         config = forti_settled(config)
+    if platform == "unifi-device":
+        import unifi_config
+
+        return unifi_config.settled(config)
     if platform in PORT_OTHERS:
         return other_settled(config)
     if config.get("mode") == "trunk":
@@ -13667,7 +13723,7 @@ def port_valid(platform, before, after):
         "allowed_vlans": lambda x: (
             isinstance(x, str)
             and vlan_text(vlan_members(x)) == x
-            and not (forti and x == "none")
+            and not (platform in ("fortiswitch", "unifi-device") and x == "none")
         ),
         "voice_vlan": lambda x: x == "off" or vlan(x),
         "edge": lambda x: type(x) is bool,
@@ -13692,7 +13748,7 @@ def port_valid(platform, before, after):
         (x == "default" and platform in MTU_DEFAULT)
         or (type(x) is int and PORT_MTU[0] <= x <= PORT_MTU[1])
     )
-    if platform == "cbs":
+    if platform in PORT_PERCENT:
         # Whole percentages only.
         rules["storm"] = lambda x: (
             x == "off" or (isinstance(x, str) and bool(re.fullmatch(r"[1-9]\d?", x)))
@@ -13746,6 +13802,8 @@ def port_lines(platform, name, before, after):
     """
     if platform == "fortiswitch":
         return _forti_lines(name, before, after)
+    if platform == "unifi-device":
+        return []  # A request to the controller. There is no command to show.
     if platform in PORT_OTHERS:
         return other_port_lines(platform, name, before, after)
     changed = port_diff(platform, before, after)
@@ -14992,6 +15050,14 @@ async def _port_adapter(
         async with forti_login(address, account, transport) as api:
             yield _PortForti(name, api, member)
         return
+    if platform == "unifi-device":
+        import unifi_config
+
+        async with unifi_config.port_adapter(
+            address, account, name, member, transport
+        ) as port:
+            yield port
+        return
     if platform == "ios":
         async with (
             ssh_connect(
@@ -15200,6 +15266,15 @@ async def _block_adapter(platform, address, account, mac, member, transport):
     if platform == "fortigate":
         async with forti_login(address, account, transport) as api:
             yield _BlockForti(api, mac, member)
+    elif (
+        platform == "unifi"
+        and UniFiHosted.applies(address)
+        and UniFiHosted.account(username)[0] != UniFiHosted.KEY
+    ):
+        import unifi_config
+
+        async with unifi_config.sites(address, account, transport) as found:
+            yield unifi_config.Block(found, mac)
     elif platform == "unifi":
         unifi = UniFi(transport)
         async with unifi.client(address, password, UniFiTarget(username)) as client:
@@ -15224,7 +15299,8 @@ async def client_block(platform, address, account, job, transport=None):
         or type(wanted) is not bool
     ):
         return result("unsupported")
-    if not permitted(address):
+    hosted = platform == "unifi" and UniFiHosted.applies(address)
+    if not hosted and not permitted(address):
         return result("outside")
     sent = False
     try:
@@ -15284,7 +15360,7 @@ async def _port_guarded(
     whole: the switch takes all of a change or nothing."""
     valid = valid or port_valid
     if whole is None:
-        whole = platform in ("iosxe", "eos", "aoscx", "fortiswitch")
+        whole = platform in PORT_WHOLE
     armed = sent = False
     config = problem = None
     port = None
@@ -19006,7 +19082,8 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
     Returns {"code": one of PORT_CODES, "config": normalized settings or None} and never
     raises. "config" is what the port holds at the end, when that could be read.
     A FortiSwitch is reached through its FortiGate: address and account are the
-    FortiGate's and job["member"] is the switch's serial number."""
+    FortiGate's and job["member"] is the switch's serial number. A UniFi device is
+    changed at its controller in the same way, never on the device itself."""
     if job.get("kind") == "block":
         return await client_block(platform, address, account, job, transport)
     if job.get("kind") == "vlans":
@@ -19023,6 +19100,15 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
         )
     if job.get("port") == SWITCH:
         return await switch_job(platform, address, account, job, transport, alive)
+    if job.get("port") == "(UniFi)" or platform == "unifi-device":
+        try:
+            import unifi_config
+        except ImportError:  # An install that has not taken this release yet.
+            return {"code": "unsupported", "config": None}
+        if job.get("port") == "(UniFi)":
+            return await unifi_config.run_job(
+                platform, address, account, job, transport, alive
+            )
     if platform not in PORT_FEATURES:
         return {"code": "unsupported", "config": None}
     if job.get("kind") == "vlan":
@@ -19030,8 +19116,13 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
     name = port_name(platform, job.get("port"))
     if not name:
         return {"code": "unsupported", "config": None}
-    if not permitted(address):
+    if not permitted(address) and not (
+        # The hub reads hosted controllers itself. Their addresses are public names.
+        platform == "unifi-device" and UniFiHosted.applies(address)
+    ):
         return {"code": "outside", "config": None}
+    if job.get("kind") == "bounce" and platform == "unifi-device":
+        return await unifi_config.cycle(address, account, job, transport)
     if job.get("kind") == "bounce":
         return await _port_bounce(platform, address, account, name, job, transport)
     before, after = job.get("before"), port_settled(platform, job.get("after"))
@@ -19058,6 +19149,8 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
         and isinstance(after, dict)
         and set(port_diff(platform, before, after)) & set(UNDO_FIELDS)
     ):
+        if platform == "unifi-device" and job["undo"] == "skip":
+            alive = unifi_config.stays(address, account, job, transport, alive)
         return await _port_guarded(
             platform, connect, job, before, after, alive, valid, whole or None
         )
@@ -19084,7 +19177,7 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
                     await adapter.apply(before, after)
                 except PortProblem as exc:
                     problem = exc.code
-                    if whole or platform in ("iosxe", "eos", "aoscx", "fortiswitch"):
+                    if whole or platform in PORT_WHOLE:
                         # The switch checks the whole change before taking any of it.
                         return {"code": problem, "config": config}
                 for wait in PORT_RETRY:

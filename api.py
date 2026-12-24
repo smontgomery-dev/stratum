@@ -129,6 +129,7 @@ import threat_intel
 import timeline
 import unifi_actions
 import unifi_hosted
+import unifi_settings
 import updates
 import virtual
 import vpc
@@ -872,6 +873,11 @@ def firewallsetup_js():
     return FileResponse(
         ASSETS / "firewallsetup.js", media_type="application/javascript"
     )
+
+
+@app.get("/unifisetup.js", include_in_schema=False)
+def unifisetup_js():
+    return FileResponse(ASSETS / "unifisetup.js", media_type="application/javascript")
 
 
 @app.get("/switchsetup.js", include_in_schema=False)
@@ -4505,6 +4511,26 @@ def firewall_config_read(uid: str, user: ScopedUser):
 @app.post("/devices/{uid}/firewall-config")
 def firewall_config_change(uid: str, data: firewall_config.Change, user: ScopedUser):
     return firewall_config.change(user, uid, data)
+
+
+@app.get("/devices/{uid}/unifi-config")
+def unifi_config_view(uid: str, user: ScopedUser):
+    return unifi_settings.view(user, uid)
+
+
+@app.post("/devices/{uid}/unifi-config/read")
+def unifi_config_read(uid: str, user: ScopedUser):
+    return unifi_settings.read(user, uid)
+
+
+@app.post("/devices/{uid}/unifi-config/access")
+def unifi_config_access(uid: str, data: unifi_settings.Access, user: ScopedUser):
+    return unifi_settings.allow(user, uid, data)
+
+
+@app.post("/devices/{uid}/unifi-config")
+def unifi_config_change(uid: str, data: unifi_settings.Change, user: ScopedUser):
+    return unifi_settings.change(user, uid, data)
 
 
 @app.post("/devices/{uid}/firewall-web")

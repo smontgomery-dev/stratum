@@ -24,6 +24,7 @@ for certificate-pinning checks.
 """
 
 import asyncio
+import base64
 import datetime
 import ipaddress
 import json
@@ -43,6 +44,162 @@ GW, SW, AP, AP2, SW2 = (f"00000000-0000-4000-8000-00000000000{n}" for n in range
 
 def version_tuple(text):
     return tuple(int(n) for n in text.split("."))
+
+
+class Book:
+    """The writable part of one site behind the controller's own API (``/api/s/{site}``).
+
+    It mirrors what a UniFi Network Application 10.6.111 did in a lab: a PUT of a device
+    replaces its whole ``port_overrides``, an unknown key is dropped without an error, an
+    unknown network becomes the default one, a port is only turned off by an empty network
+    with ``forward`` "disabled", and a network in use is not deleted. ``cut`` holds the
+    switches that stop reporting after a write, ``ignore`` the keys it silently drops.
+    """
+
+    KEYS = frozenset(
+        """port_idx name native_networkconf_id tagged_vlan_mgmt forward portconf_id
+        excluded_networkconf_ids voice_networkconf_id poe_mode autoneg speed full_duplex
+        stormctrl_bcast_enabled stormctrl_bcast_rate stormctrl_type setting_preference
+        op_mode aggregate_members""".split()
+    )
+    TOOLS: ClassVar[dict] = {
+        "usergroup": [{"_id": "users00default", "name": "Default", "attr_no_delete": True}]
+    }
+
+    def __init__(self, devices, networks, wlans):
+        self.devices, self.networks, self.wlans = devices, networks, wlans
+        self.writes: list[tuple] = []
+        self.commands: list[dict] = []
+        self.cut: set = set()
+        self.ignore: set = set()
+        self.clock = 1766500000
+        self.number = 0
+        self.read_only = False
+        self.clients: list[dict] = []
+
+    @staticmethod
+    def ok(data):
+        return httpx.Response(200, json={"meta": {"rc": "ok"}, "data": data})
+
+    @staticmethod
+    def refuse(status, msg, **more):
+        return httpx.Response(status, json={"meta": {"rc": "error", "msg": msg, **more}, "data": []})
+
+    def default(self):
+        return next(n["_id"] for n in self.networks if not n.get("vlan_enabled") and n["purpose"] == "corporate")
+
+    def shown(self, row):
+        """stat/device: the table of ports as the overrides make it."""
+        held = {p["port_idx"]: p for p in row.get("port_overrides") or []}
+        table = []
+        for port in row.get("port_table") or []:
+            entry = held.get(port["port_idx"], {})
+            base = {"op_mode": "switch", "forward": "all", "enabled": True, "aggregated_by": False}
+            merged = {**base, **port, **entry}
+            merged.setdefault("name", f"Port {port['port_idx']}")
+            merged["enabled"] = merged["forward"] != "disabled"
+            table.append(merged)
+        if row["mac"] not in self.cut:
+            self.clock += 15
+            row["last_seen"] = self.clock
+        return {**row, "port_table": table, "port_overrides": list(held.values()), "x_authkey": "never-leaves"}
+
+    def settle(self, entry):
+        entry = {k: v for k, v in entry.items() if k in self.KEYS - self.ignore}
+        known = {n["_id"] for n in self.networks}
+        if entry.get("native_networkconf_id") and entry["native_networkconf_id"] not in known:
+            entry["native_networkconf_id"] = self.default()
+        lans = {n["_id"] for n in self.networks if n["purpose"] != "wan"}
+        if entry.get("tagged_vlan_mgmt") == "custom":
+            left = lans - set(entry.get("excluded_networkconf_ids") or ())
+            if not left - {entry.get("native_networkconf_id")}:
+                entry.pop("excluded_networkconf_ids", None)
+                entry.update(tagged_vlan_mgmt="block_all", forward="native")
+        if entry.get("forward") == "disabled" and entry.get("native_networkconf_id") != "":
+            entry["forward"] = "all"
+        if entry.get("tagged_vlan_mgmt") == "block_all":
+            entry["voice_networkconf_id"] = ""
+        return entry
+
+    def write_device(self, row, body):
+        table = {p["port_idx"]: p for p in row.get("port_table") or []}
+        entries = body.get("port_overrides")
+        for p in entries if isinstance(entries, list) else [{}]:
+            if p.get("port_idx") not in table or p.get("poe_mode", "auto") not in ("auto", "off", "pasv24") or p.get("speed", 1000) not in (10, 100, 1000, 2500, 10000):
+                return self.refuse(400, "api.err.InvalidPayload")
+        row["port_overrides"] = [self.settle(p) for p in entries]
+        return self.ok([self.shown(row)])
+
+    def write_network(self, uid, body, method):
+        row = next((n for n in self.networks if n["_id"] == uid), None)
+        if method == "DELETE":
+            used = any(w.get("networkconf_id") == uid for w in self.wlans) or any(
+                p.get("native_networkconf_id") == uid for d in self.devices for p in d.get("port_overrides") or []
+            )
+            if used:
+                return self.refuse(400, "api.err.ResourceReferredBy", reference_resources=[{"x_passphrase": "never-leaves"}])
+            self.networks.remove(row)
+            return self.ok([])
+        if body.get("vlan") and any(n is not row and str(n.get("vlan")) == str(body["vlan"]) for n in self.networks):
+            return self.refuse(400, "api.err.VlanUsed")
+        if row is None:
+            self.number += 1
+            row = {"_id": f"new{self.number:021d}"}
+            self.networks.append(row)
+        row.update(body)
+        return self.ok([row])
+
+    def write_wlan(self, uid, body, method):
+        row = next((w for w in self.wlans if w["_id"] == uid), None)
+        if method == "DELETE":
+            self.wlans.remove(row)
+            return self.ok([])
+        if row is None:
+            if not body.get("ap_group_ids"):
+                return self.refuse(400, "api.err.ApGroupMissing")
+            if body.get("security") != "open" and not body.get("x_passphrase"):
+                return self.refuse(400, "api.err.InvalidPayload")
+            self.number += 1
+            row = {"_id": f"new{self.number:021d}"}
+            self.wlans.append(row)
+        row.update({k: v for k, v in body.items() if k not in self.ignore})
+        return self.ok([row])
+
+    def handle(self, method, parts, body):
+        """parts: what follows /api/s/{site}/, such as ["rest", "device", id]."""
+        kind, name, uid = (*parts, "", "", "")[:3]
+        if method == "GET":
+            if (kind, name) == ("stat", "device"):
+                if not uid:
+                    return self.ok([self.shown(d) for d in self.devices])
+                found = [self.shown(d) for d in self.devices if d["mac"] == uid]
+                return self.ok(found) if found else self.refuse(400, "api.err.UnknownDevice")
+            if (kind, name) == ("stat", "user"):
+                rows = [c for c in self.clients if c["mac"] == uid]
+                return self.ok(rows) if rows else self.refuse(400, "api.err.UnknownUser")
+            rows = {"networkconf": self.networks, "wlanconf": self.wlans, **self.TOOLS}.get(name)
+            return self.ok(rows) if kind == "rest" and rows is not None else None
+        if self.read_only:
+            return self.refuse(403, "api.err.NoPermission")
+        self.writes.append((method, "/".join(parts), body))
+        if (kind, name) == ("cmd", "devmgr"):
+            self.commands.append(body)
+            return self.ok([])
+        if (kind, name) == ("cmd", "stamgr"):
+            for client in self.clients:
+                if client["mac"] == body.get("mac"):
+                    client["blocked"] = body.get("cmd") == "block-sta"
+            return self.ok([])
+        if kind != "rest":
+            return self.refuse(404, "api.err.NotFound")
+        if name == "device":
+            row = next((d for d in self.devices if d["_id"] == uid), None)
+            return self.write_device(row, body) if row else self.refuse(400, "api.err.IdInvalid")
+        writer = {"networkconf": self.write_network, "wlanconf": self.write_wlan}.get(name)
+        return writer(uid, body, method) if writer else self.refuse(404, "api.err.NotFound")
+
+
+APGROUPS = [{"_id": "group00default", "name": "All APs", "attr_no_delete": True}]
 
 
 class Console:
@@ -70,6 +227,7 @@ class Console:
             {"id": SITE, "internalReference": "default", "name": "Default"}
         ]
         self.devices = self._devices(extra_switches)
+        self.book = Book(self._classic(), *self._classic_settings())
         self.clients = self._clients(extra_clients)
 
     # ------------------------------------------------------------------ data
@@ -165,6 +323,53 @@ class Console:
             row["_firmware"] = (firmware, updatable)
             devices.append(row)
         return devices
+
+    def _classic(self):
+        """The devices as ``stat/device/{mac}`` shows them: ids are not the API's."""
+        kinds = {GW: "udm", AP: "uap", AP2: "uap"}
+        out = []
+        for n, row in enumerate(self.devices):
+            poe = lambda idx, uid=row["id"]: uid == SW and idx <= 4
+            ports = [
+                {"port_idx": idx, "media": "GE", "port_poe": poe(idx)}
+                | ({"poe_mode": "auto"} if poe(idx) else {})
+                | ({"is_uplink": True} if idx == 8 else {})
+                for idx in range(1, 9)
+            ]
+            out.append(
+                {
+                    "_id": f"classic{n:017d}",
+                    "mac": row["macAddress"],
+                    "type": kinds.get(row["id"], "usw"),
+                    "name": row["name"],
+                    "state": 1 if row["state"] == "ONLINE" else 0,
+                    "adopted": True,
+                    "uplink": {"type": "wire", "port_idx": 8},
+                    "port_table": ports,
+                    "port_overrides": [],
+                }
+            )
+        return out
+
+    @staticmethod
+    def _classic_settings():
+        lan = lambda n, name, purpose, vlan: {
+            "_id": f"net{n:021d}",
+            "name": name,
+            "purpose": purpose,
+            "vlan_enabled": vlan is not None,
+        } | ({"vlan": vlan} if vlan else {"attr_hidden_id": "LAN", "attr_no_delete": True})
+        networks = [
+            lan(1, "Default", "corporate", None),
+            lan(20, "Voice", "corporate", 20),
+            lan(30, "Cameras", "vlan-only", 30),
+            lan(40, "Printers", "vlan-only", 40),
+            {"_id": f"net{99:021d}", "name": "Internet 1", "purpose": "wan"},
+        ]
+        wlans = [
+            {"_id": f"wlan{1:020d}", "name": "Lake", "enabled": True, "security": "wpapsk", "wpa_mode": "wpa2", "wpa_enc": "ccmp", "x_passphrase": "lab-wifi-secret", "networkconf_id": f"net{1:021d}"},
+        ]
+        return networks, wlans
 
     def _clients(self, extra):
         rows = [
@@ -483,7 +688,7 @@ class Console:
             return httpx.Response(
                 404, text="<!doctype html><title>HTTP Status 404 – Not Found</title>"
             )
-        if path.startswith("/proxy/network/api/s/"):
+        if path.startswith(("/proxy/network/api/s/", "/proxy/network/v2/api/site/")):
             return self.classic(request, path)
         if not path.startswith("/proxy/network/integration/"):
             return httpx.Response(404, text="Not Found")
@@ -613,6 +818,14 @@ class Console:
                 },
             )
         name = path.rsplit("/", 1)[-1]
+        parts = path.split("/api/s/", 1)[-1].split("/")[1:]
+        if path.endswith("/v2/api/site/default/apgroups"):
+            return httpx.Response(200, json=APGROUPS)
+        if parts != ["stat", "device"]:
+            body = json.loads(request.content or b"{}")
+            answer = self.book.handle(request.method, parts, body)
+            if answer is not None:
+                return answer
         data = {
             "health": self.HEALTH,
             "sta": self.STATIONS,
@@ -765,6 +978,7 @@ class Controller:
     ``stat/sta``, ``stat/health``, ``rest/networkconf`` and ``rest/wlanconf``.
     """
 
+    CSRF = "lab-csrf-token"
     SITES: ClassVar[list[tuple]] = [
         # reference, name, switches, access points, clients, third octet
         ("default", "Harbor Dental", 2, 3, 22, 10),
@@ -792,6 +1006,7 @@ class Controller:
         self.requests: list[httpx.Request] = []
         self.logins = 0
         self.sessions: set[str] = set()
+        self.books: dict[str, Book] = {}
         self.sites = {
             ref: self.build(ref, name, switches, aps, clients, octet)
             for ref, name, switches, aps, clients, octet in (sites or self.SITES)
@@ -875,6 +1090,7 @@ class Controller:
                     "uplink": {
                         "type": "wire",
                         "uplink_mac": self.mac(octet, 1, 1) if n == 0 else self.mac(octet, 2, 1),
+                        "port_idx": 1,
                         "uplink_remote_port": 2,
                         "rx_bytes-r": 312500,
                         "tx_bytes-r": 62500,
@@ -985,6 +1201,14 @@ class Controller:
     def refuse(status, msg):
         return httpx.Response(status, json={"meta": {"rc": "error", "msg": msg}, "data": []})
 
+    def book(self, ref):
+        """The writable part of a site, over the same rows the reads return."""
+        if ref not in self.books:
+            site = self.sites[ref]
+            self.books[ref] = Book(site["device"], site["networkconf"], site["wlanconf"])
+            self.books[ref].read_only = self.read_only_role
+        return self.books[ref]
+
     def sign_out_everyone(self):
         self.sessions.clear()
 
@@ -1003,6 +1227,10 @@ class Controller:
             return self.refuse(400, "api.err.Ubic2faTokenRequired")
         self.logins += 1
         token = f"session-{self.logins}"
+        if self.unifi_os:
+            # UniFi OS keeps its CSRF token inside the session cookie (a JWT).
+            held = json.dumps({"csrfToken": self.CSRF, "n": self.logins}).encode()
+            token = f"h.{base64.urlsafe_b64encode(held).decode().rstrip('=')}.s"
         self.sessions.add(token)
         cookie = "TOKEN" if self.unifi_os else "unifises"
         return httpx.Response(
@@ -1024,13 +1252,15 @@ class Controller:
         if path in ("/api/auth/login", "/api/login"):
             return httpx.Response(404, text="Not Found")
         prefix = "/proxy/network" if self.unifi_os else ""
-        if not path.startswith(prefix + "/api/"):
+        if not path.startswith((prefix + "/api/", prefix + "/v2/api/")):
             return httpx.Response(404, text="Not Found")
         cookie = request.headers.get("cookie", "")
         if not any(f"={token}" in cookie for token in self.sessions):
             return self.refuse(401, "api.err.LoginRequired")
-        if request.method != "GET":
-            return self.refuse(403, "api.err.NoPermission")
+        if self.unifi_os and request.method != "GET" and (
+            request.headers.get("x-csrf-token") != self.CSRF
+        ):
+            return self.refuse(403, "api.err.CsrfTokenMissing")
         rest = path[len(prefix) :]
         if rest == "/api/self/sites":
             return self.rows([s["site"] for s in self.sites.values()])
@@ -1039,7 +1269,18 @@ class Controller:
                 return self.refuse(403, "api.err.NoPermission")
             return self.rows([s["site"] | {"health": s["health"]} for s in self.sites.values()])
         parts = rest.split("/")
+        if rest.startswith("/v2/api/site/") and rest.endswith("/apgroups"):
+            return httpx.Response(200, json=APGROUPS)
         # /api/s/{site}/{stat|rest}/{name}
+        inside = parts[4:]
+        if parts[3] in self.sites and (
+            request.method != "GET" or len(inside) > 2 or inside in (["rest", "usergroup"], ["stat", "device"])
+        ):
+            book = self.book(parts[3])
+            answer = book.handle(
+                request.method, inside, json.loads(request.content or b"{}")
+            )
+            return answer or self.refuse(404, "api.err.NotFound")
         if len(parts) == 6 and parts[:3] == ["", "api", "s"] and parts[3] in self.sites:
             site = self.sites[parts[3]]
             if (parts[4], parts[5]) in (
