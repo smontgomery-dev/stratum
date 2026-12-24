@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.1",
+    "date": "2026-12-24",
+    "id": "a7693d5a5890",
+    "features": [
+      "One click makes a PDF of a site with its network diagram, devices, cables, VLANs, IP ranges and port list. Open Site settings and choose Site documentation (PDF), or PDF in the list of sites.",
+      "The document is made for sharing: passwords, SNMP secrets, keys, notes and client names are left out."
+    ],
+    "fixes": [
+      "The buttons in the list of sites no longer overlap on narrower screens."
+    ]
+  },
+  {
     "version": "2026.12.23.50",
     "date": "2026-12-23",
     "id": "0fe1b4cc850c",

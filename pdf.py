@@ -123,12 +123,16 @@ def _literal(text):
 class Document:
     def __init__(self, title, size=A4, author="Stratum", created=0):
         self.title, self.author, self.created = title, author, created
-        self.wide, self.high = size
+        self.wide, self.high = size  # of the page that is being drawn
         self.pages: list[list[bytes]] = []
+        self.sizes: list[tuple[float, float]] = []
         self.add_page()
 
-    def add_page(self):
+    def add_page(self, size=None):
+        """A new page, as large as the one before unless a size is given."""
+        self.wide, self.high = size or (self.wide, self.high)
         self.pages.append([])
+        self.sizes.append((self.wide, self.high))
 
     def _put(self, *parts, page=None):
         self.pages[-1 if page is None else page].append(
@@ -151,12 +155,13 @@ class Document:
         if align != "left":
             wide = width(text, size, bold)
             x -= wide if align == "right" else wide / 2
+        high = self.high if page is None else self.sizes[page][1]
         self._put(
             "BT",
             _color(color),
             "rg",
             f"/F{2 if bold else 1} {_number(size)} Tf",
-            f"{_number(x)} {_number(self.high - y)} Td",
+            f"{_number(x)} {_number(high - y)} Td",
             _literal(text),
             "Tj ET",
             page=page,
@@ -199,9 +204,10 @@ class Document:
                 "/Encoding /WinAnsiEncoding >>".encode()
             )
         for i, page in enumerate(self.pages):
+            wide, high = self.sizes[i]
             objects.append(
-                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {_number(self.wide)} "
-                f"{_number(self.high)}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> "
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {_number(wide)} "
+                f"{_number(high)}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> "
                 f"/Contents {first + 2 * i + 1} 0 R >>".encode()
             )
             body = zlib.compress(b"\n".join(page), 9)

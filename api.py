@@ -107,6 +107,7 @@ import reports
 import routing
 import security
 import setup_guide
+import site_documentation
 import site_install
 import software_updates
 import speedtests
@@ -5517,6 +5518,20 @@ def quarantine_timer(qid: str, data: quarantine.Extend, user: ScopedUser):
 @app.post("/quarantine/{qid}/close")
 def quarantine_close(qid: str, user: ScopedUser):
     return quarantine.close(user, qid)
+
+
+# --------------------------------------------- site documentation (site_documentation.py)
+
+
+@app.get("/documentation")
+def site_document(site: str, user: ScopedUser, timezone: str = ""):
+    """The site's documentation as a PDF, made now. Administrators of the site only."""
+    name, content = site_documentation.make(user, site, timezone)
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @app.post("/clients/nickname")

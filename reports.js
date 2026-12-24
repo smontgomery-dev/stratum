@@ -137,3 +137,42 @@ const reportsView = (() => {
   return {page:show};
 })();
 operationsPages.reports = reportsView.page;
+
+// One site as a PDF, made on the click (site_documentation.py). See docs/site-documentation.md.
+const siteDocument = (() => {
+  const state = {site:'', tenant:'', page:'', busy:false, note:''};
+  const mine = () => state.tenant === tenant && state.page === page;
+  // The site pages are drawn again after each poll, so the button and the line below it
+  // take their words from here.
+  const label = site => mine() && state.busy && state.site === site ? 'Making the PDF…' : '';
+  const line = site => `<p id="site-document-status" class="site-document-status" role="status">${escapeText(note(site))}</p>`;
+  const note = site => mine() && (!site || state.site === site) ? state.note : '';
+
+  async function fetchPdf(site) {
+    // Someone with access to single sites opens this one, whichever is chosen above.
+    const headers = {'X-Stratum-Site':encodeURIComponent(site)};
+    if (tenant) headers['X-Stratum-Organization'] = tenant;
+    const query = new URLSearchParams({site, timezone:Intl.DateTimeFormat().resolvedOptions().timeZone});
+    const r = await fetch('./documentation?' + query, {headers, signal:AbortSignal.timeout(120000)})
+      .catch(() => { throw Error('Cannot reach the Stratum server. Check the connection and retry.') });
+    if (!r.ok) throw Error((await r.json().catch(() => ({}))).detail || 'The document could not be made.');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await r.blob());
+    link.download = r.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'site-documentation.pdf';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  async function make(site) {
+    if (state.busy) return;
+    Object.assign(state, {site, tenant, page, busy:true, note:`Making the documentation of ${site}…`});
+    drawDirectory();
+    try {
+      await fetchPdf(site);
+      state.note = `The documentation of ${site} is in your downloads.`;
+    } catch (error) { state.note = error.message }
+    state.busy = false;
+    if (mine()) drawDirectory();
+  }
+  return {make, line, label};
+})();
