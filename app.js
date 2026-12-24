@@ -269,6 +269,14 @@ async function connect() {
     $('credentials').disabled = false;
     signInOptions();
   } catch (e) {
+    if (e.status === 403 && !e.body?.access) {
+      // Signed in, but nothing to open. The server works: say why, and let another account sign in.
+      connection('ready','Server connected');
+      $('credentials').disabled = false;
+      message('login-error',e.message);
+      signInOptions();
+      return;
+    }
     connection('offline','Server unavailable');
     message('login-error',e.message);
     setTimeout(() => {message('login-error');connect()}, 10000);

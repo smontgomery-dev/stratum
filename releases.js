@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.4",
+    "date": "2026-12-24",
+    "id": "87a32af1e2ff",
+    "features": [],
+    "fixes": [
+      "When an account signs in but has nothing to open, the sign-in page says why and who can fix it: an organization still being set up, a suspended organization, or no site it can open. Before, it said only \"Organization access unavailable\".",
+      "Reloading the sign-in page after that no longer shows \"Server unavailable\" with the form locked, so another account can sign in."
+    ]
+  },
+  {
     "version": "2026.12.24.3",
     "date": "2026-12-24",
     "id": "f38bf7b11b0e",
