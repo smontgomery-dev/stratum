@@ -53,6 +53,32 @@
   --muted:#beac9b; --secondary:#dccfc1; --text:#fbf6ef;
   --orange:#e2bd8b; --accent:#edcda2; --on-accent:#2a1a08;
 }
+[data-theme="graphite"] {
+  --base:#0d0d0e; --sidebar:#121213; --panel:#171718; --raised:#202022;
+  --input:#111112; --hover:#29292c; --line:#2d2d30; --border:#424247;
+  --muted:#a4a4ad; --secondary:#cbcbd1; --text:#f5f5f6;
+  --orange:#d4d4da; --accent:#f0f0f2; --on-accent:#111113;
+}
+[data-theme="lagoon"] {
+  --base:#06181d; --sidebar:#0a1f25; --panel:#0e272e; --raised:#15333c;
+  --input:#091d23; --hover:#1a3d47; --line:#1f434e; --border:#315a66;
+  --muted:#9bb8bf; --secondary:#c3d8dc; --text:#eff8f9;
+  --orange:#3dd6d0; --accent:#63e2dc; --on-accent:#022624;
+  --green:#6fe38f;
+}
+[data-theme="rosewood"] {
+  --base:#170e13; --sidebar:#1d1218; --panel:#24171e; --raised:#302029;
+  --input:#1b1116; --hover:#3b2833; --line:#3f2b36; --border:#573d4b;
+  --muted:#c2a9b6; --secondary:#dfcbd6; --text:#fcf3f7;
+  --orange:#f58bb5; --accent:#ffa3c6; --on-accent:#33081c;
+  --red:#ff8d78;
+}
+[data-theme="twilight"] {
+  --base:#100f1c; --sidebar:#151424; --panel:#1b1a2d; --raised:#25243c;
+  --input:#141322; --hover:#2f2d49; --line:#32304c; --border:#474566;
+  --muted:#aeabc9; --secondary:#d0cee6; --text:#f7f6ff;
+  --orange:#ff9a76; --accent:#ffb092; --on-accent:#35130a;
+}
 [data-theme="contrast"] {
   --base:#000; --sidebar:#000; --panel:#0a0a0a; --raised:#1a1a1a;
   --input:#000; --hover:#2b2b2b; --line:#6b6b6b; --border:#9a9a9a;
@@ -60,7 +86,7 @@
   --orange:#ffe100; --accent:#ffe100; --on-accent:#000;
   --green:#5cffb8; --red:#ffa3a8; --yellow:#ffc04d; --blue:#a8d0ff;
 }
-:is([data-theme="daylight"],[data-theme="harbor"],[data-theme="sage"],[data-theme="sand"],[data-theme="lavender"],[data-theme="blush"]) {
+:is([data-theme="daylight"],[data-theme="ember"],[data-theme="paper"],[data-theme="harbor"],[data-theme="sage"],[data-theme="sand"],[data-theme="lavender"],[data-theme="blush"]) {
   color-scheme:light;
   --base:#f3f6fa; --sidebar:#fff; --panel:#fff; --raised:#f5f7fb;
   --input:#fff; --hover:#edf2f8; --line:#dfe5ed; --border:#cbd5e2;
@@ -69,6 +95,19 @@
   --green:#08775c; --red:#bd3341; --yellow:#966009; --blue:#245aba;
   --shade:#132a481f;
   --shadow:0 2px 4px #18304706,0 1px 2px #18304704;
+}
+/* Stratum light keeps the brand orange for filled controls; text and links use the darker shade. */
+[data-theme="ember"] {
+  --base:#f5f4f2; --sidebar:#fffefd; --raised:#f7f5f2; --hover:#f4eee7;
+  --line:#e6e1da; --border:#d4cdc4; --muted:#69625a; --secondary:#49423a; --text:#221d17;
+  --orange:#f5821f; --accent:#a84607; --on-accent:#2a1403;
+  --green:#066a54; --red:#ad2937;
+}
+[data-theme="paper"] {
+  --base:#f3f3f1; --sidebar:#fbfbfa; --raised:#f5f5f3; --hover:#ebebe8;
+  --line:#e1e1dd; --border:#cdcdc8; --muted:#62625d; --secondary:#42423e; --text:#1a1a18;
+  --orange:#2f2f2c; --accent:#1a1a18;
+  --green:#066a54; --red:#a82533;
 }
 [data-theme="harbor"] {
   --base:#f1f4f7; --sidebar:#f9fafc; --raised:#edf1f5; --hover:#e4eef7;
@@ -115,7 +154,7 @@
 .object-icon .led {--ink:#9affad;fill:var(--ink)}
 .object-icon .wire {fill:none;stroke:var(--ink);stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5}
 .object-icon .radio {stroke-width:2}
-:root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="contrast"]) .object-icon {
+:root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="graphite"],[data-theme="lagoon"],[data-theme="rosewood"],[data-theme="twilight"],[data-theme="contrast"]) .object-icon {
   filter:brightness(1.23) saturate(.88)
 }
 
@@ -219,9 +258,19 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 .appearance-title {display:flex;align-items:center;justify-content:space-between;margin:-4px -4px 12px 2px}
 .appearance-title h2 {font-size:17px;letter-spacing:-.4px}
 #theme-list {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#theme-list h3 {
+  grid-column:1/-1;margin:6px 2px -3px;font-size:10px;font-weight:650;
+  letter-spacing:.9px;text-transform:uppercase;color:var(--muted)
+}
+#theme-list h3:first-child {margin-top:0}
 @media(min-width:620px) {
   #appearance {width:540px}
   #theme-list {grid-template-columns:repeat(3,1fr)}
+}
+@media(min-width:820px) {
+  #appearance {width:700px}
+  #theme-list {grid-template-columns:repeat(4,1fr)}
+  #theme-system {grid-column:span 2}
 }
 #appearance button[data-theme-choice] {
   display:grid;grid-template-columns:minmax(0,1fr) 16px;align-items:center;gap:7px;
@@ -486,3 +535,64 @@ header .site .illustrated {width:22px;height:22px}
 #warning .alert-mark {display:inline-flex;margin-right:8px;vertical-align:middle}
 #warning .alert-art {width:22px;height:22px}
 .issue-main b svg.alert-art {width:24px;height:24px}
+
+/* Stratum light: the bright orange is for fills. Text that used it takes the darker shade. */
+[data-theme="ember"] :is(#cve-body b.partial,#cve-body .cve-life,#suspect-body b.partial) {color:var(--accent)}
+[data-theme="ember"] :is(#cve-body .cve-next li.partial,.auth-guide li)::marker {color:var(--accent)}
+
+/* Search box: pages carry their menu icon. */
+#matches .object-icon {width:18px;height:18px;flex:none}
+#matches small {color:var(--muted);font-weight:500}
+
+/* Disclosure rows on operations pages: one chevron instead of the browser's triangle. */
+.ops details:not(.audit-row,.ns-client)>summary {
+  cursor:pointer;list-style:none;position:relative;padding-left:20px
+}
+.ops details:not(.audit-row,.ns-client)>summary::-webkit-details-marker {display:none}
+.ops details:not(.audit-row,.ns-client)>summary::before {
+  content:'';position:absolute;left:3px;top:calc(.7em - 4px);width:6px;height:6px;
+  border:solid var(--muted);border-width:0 1.75px 1.75px 0;transform:rotate(-45deg);transition:transform .12s
+}
+.ops details[open]:not(.audit-row,.ns-client)>summary::before {transform:rotate(45deg);top:calc(.7em - 6px)}
+.ops details:not(.audit-row,.ns-client)>summary:hover::before {border-color:var(--text)}
+@media(prefers-reduced-motion:reduce) { .ops details>summary::before {transition:none} }
+
+/* Firmware inventory: name, release and state on one line. */
+.ops details.fw-group {padding:13px 16px}
+.ops details.fw-group>summary {display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:13px}
+.ops details.fw-group>summary span:not(.badge) {color:var(--muted)}
+.ops details.fw-group>summary .badge {
+  margin-left:auto;border-radius:20px;font-size:11.5px;gap:6px;padding:2px 8px;
+  background:color-mix(in srgb,var(--tone) 9%,transparent);border:1px solid color-mix(in srgb,var(--tone) 14%,transparent)
+}
+.ops details.fw-group>summary .badge::before {width:6px;height:6px}
+.ops details.fw-group .badge.muted {--tone:var(--muted)}
+.ops details.fw-group[open]>summary {margin-bottom:8px}
+
+/* Six wireless tiles sit three or six across, never five and one. */
+@media(min-width:700px) { #wl-body .wl-tiles:has(>:nth-child(6):last-child) {grid-template-columns:repeat(3,minmax(0,1fr))} }
+@media(min-width:1500px) { #wl-body .wl-tiles:has(>:nth-child(6):last-child) {grid-template-columns:repeat(6,minmax(0,1fr))} }
+
+/* A first-run page offers one real button, not a text link. */
+.empty button.primary {
+  margin-top:10px;padding:0 14px;min-height:34px;justify-content:center;font-size:13px;
+  color:var(--on-accent);background:var(--orange)
+}
+.empty button.primary:hover:not(:disabled) {color:var(--on-accent);background:color-mix(in srgb,var(--orange) 90%,var(--text))}
+.empty p {max-width:440px}
+
+/* Wide tables scroll inside their own box on every page, so a phone never scrolls the whole page sideways. */
+.table-scroll {overflow-x:auto;max-width:100%}
+
+/* Account on one row: the name opens the account page, with log out as an icon beside it. */
+#shell:not(.compact) #sidebar .account {display:flex;align-items:center;gap:2px}
+#shell:not(.compact) #sidebar #account-open {flex:1;width:auto;min-width:0}
+#shell:not(.compact) #sidebar .account-links {display:flex;gap:2px;margin:0}
+#shell:not(.compact) #sidebar .account-links button {width:30px;height:30px;min-height:30px;padding:0;justify-content:center;border:0;background:none;color:var(--muted)}
+#shell:not(.compact) #sidebar .account-links button:hover {background:var(--subtle);color:var(--text)}
+#shell:not(.compact) #sidebar .account-links span {display:none}
+/* The name already opens the account page. */
+#shell:not(.compact) #sidebar #account-settings {display:none}
+#shell:not(.compact) #sidebar .account-links svg {width:16px;height:16px}
+/* Menu entries fade out under the site selector instead of being cut in half. */
+#sidebar nav {mask-image:linear-gradient(#0000,#000 9px,#000 calc(100% - 9px),#0000)}

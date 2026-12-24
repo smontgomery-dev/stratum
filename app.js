@@ -546,6 +546,10 @@ function overview() {
 function empty(glyph,heading,text,action='') {
   return `<div class="empty">${icon(glyph)}<b>${heading}</b><p>${escapeText(text)}</p>${action}</div>`;
 }
+// One look for every page the offline demo cannot show.
+function demoOnly(heading,text) {
+  return `<section class="panel">${empty('dashboard',heading+' is not in the demo',text)}</section>`;
+}
 let stacked = false;
 function drawActivity(buckets,hours,peak) {
   const area = $('activity');
@@ -932,6 +936,7 @@ function navigate(next,filter='',view={}) {
   if (next!=='noc') monitor.wall(false);
   if(next!==page)$('port-switch').value='';
   page = next;
+  rememberPage(page);
   offset = 0;
   sort = Number.isInteger(view.sort) ? view.sort : -1;
   ascending = view.ascending ?? true;
@@ -1765,10 +1770,33 @@ document.addEventListener('click',e => {
   row.querySelector(':scope > td:first-child button')?.click();
 });
 
+// The last pages opened in this browser, newest first, for the search box.
+function recentPages() {
+  try { return JSON.parse(localStorage.getItem('stratum.recent')) || [] } catch { return [] }
+}
+function rememberPage(id) {
+  try { localStorage.setItem('stratum.recent',JSON.stringify([id,...recentPages().filter(p=>p!==id)].slice(0,5))) } catch { /* Private browsing. */ }
+}
 function matches() {
   const query = $('query').value.trim().toLowerCase();
-  const commands = Object.entries(titles).filter(([key])=>accessible(key))
-    .map(([page,title])=>({title,run:()=>navigate(page)}));
+  // Pages come in menu order with the menu's own icon and group. Both the page title and the menu label match.
+  const commands = [], listed = new Set();
+  for (const button of document.querySelectorAll('#sidebar nav [data-page]')) {
+    const id = button.dataset.page;
+    if (listed.has(id) || !titles[id] || !accessible(id)) continue;
+    listed.add(id);
+    commands.push({id,title:titles[id],words:button.textContent,glyph:button.querySelector('.object-icon')?.outerHTML,
+      hint:button.closest('.nav-group')?.querySelector('summary')?.textContent.trim() || 'Page',run:()=>navigate(id)});
+  }
+  for (const [id,title] of Object.entries(titles)) {
+    if (!listed.has(id) && accessible(id)) commands.push({id,title,hint:'Page',run:()=>navigate(id)});
+  }
+  // With nothing typed, the pages opened last come first.
+  if (!query) {
+    const recent = recentPages().filter(id=>id!==page);
+    const first = recent.map(id=>commands.find(c=>c.id===id)).filter(Boolean).map(c=>({...c,hint:'Recent'}));
+    commands.splice(0,commands.length,...first,...commands.filter(c=>!recent.includes(c.id)));
+  }
   if (admin && enrollmentEnabled) commands.push(
     {title:'Add device',run:()=>enroll(false)},
     {title:'Add wireless controller',run:()=>enroll(true)}
@@ -1777,10 +1805,10 @@ function matches() {
   for (const d of devices) {
     commands.push({title:d.name,hint:d.address+' · '+d.site,glyph:isController(d)?'wifi':'switch',run:()=>inspect(d.id)});
   }
-  const items = commands.filter(c=>[c.title,c.hint].join(' ').toLowerCase().includes(query)).slice(0,12);
+  const items = commands.filter(c=>[c.title,c.hint,c.words].join(' ').toLowerCase().includes(query)).slice(0,12);
   $('matches').replaceChildren(...items.map(c=>{
     const btn = document.createElement('button');
-    btn.innerHTML = icon(c.glyph || 'arrow')+escapeText(c.title)+'<small>'+escapeText(c.hint || 'Command')+'</small>';
+    btn.innerHTML = (c.glyph?.startsWith('<') ? c.glyph : icon(c.glyph || 'arrow'))+escapeText(c.title)+'<small>'+escapeText(c.hint || 'Action')+'</small>';
     btn.onclick = () => { $('palette').close(); c.run() };
     return btn;
   }));

@@ -141,7 +141,7 @@ const vpnClientsView = (() => {
     return data;
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Client VPN users are read from firewalls through a site connector.</p></section>'; return }
+    if (preview()) { root.innerHTML = demoOnly('Client VPN','Client VPN users are read from firewalls through a site connector.'); return }
     const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
     if (typing && !forced && root.children.length) return;
     const d = await get('vpn/clients/overview',{hours:state.hours});

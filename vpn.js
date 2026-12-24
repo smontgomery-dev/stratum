@@ -50,7 +50,7 @@ const vpnView = (() => {
   }
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. VPN tunnels are read from firewalls over SNMP through a site connector.</p></section>'; return }
+    if (preview()) { root.innerHTML = demoOnly('VPN tunnels','VPN tunnels are read from firewalls over SNMP through a site connector.'); return }
     const site = $('site').value;
     const data = await api('vpn/tunnels' + (site ? '?site=' + encodeURIComponent(site) : ''));
     if (!current()) return;

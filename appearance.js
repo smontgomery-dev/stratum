@@ -1,20 +1,30 @@
 // Apply the browser's preference before the first paint, including the offline demo.
 (() => {
-  const themes = {
+  // Dark themes first, then light. The picker groups them the same way.
+  const dark = {
     stratum: 'Stratum dark',
     midnight: 'Midnight',
     violet: 'Amethyst',
     evergreen: 'Evergreen',
     slate: 'Slate',
     espresso: 'Espresso',
-    contrast: 'High contrast',
+    graphite: 'Graphite',
+    lagoon: 'Lagoon',
+    rosewood: 'Rosewood',
+    twilight: 'Twilight',
+    contrast: 'High contrast'
+  };
+  const light = {
     daylight: 'Light',
+    ember: 'Stratum light',
+    paper: 'Paper',
     harbor: 'Navy & gold',
     sage: 'Sage',
     sand: 'Sandstone',
     lavender: 'Lavender',
     blush: 'Blush'
   };
+  const themes = {...dark, ...light};
   const key = 'stratum.theme';
   const media = matchMedia('(prefers-color-scheme: dark)');
   const root = document.documentElement;
@@ -45,13 +55,22 @@
       </span>`;
     }
     // The miniature previews inherit the same palette as the full console.
-    for (const [id,name] of Object.entries(themes)) {
-      const option = document.createElement('button');
-      option.type = 'button';
-      option.dataset.themeChoice = id;
-      option.innerHTML = `${preview(id)}<span>${name}</span>${icon('check')}`;
-      list.append(option);
+    function heading(text) {
+      const label = document.createElement('h3');
+      label.textContent = text;
+      list.append(label);
     }
+    for (const [title,group] of [['Dark',dark],['Light',light]]) {
+      heading(title);
+      for (const [id,name] of Object.entries(group)) {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.dataset.themeChoice = id;
+        option.innerHTML = `${preview(id)}<span>${name}</span>${icon('check')}`;
+        list.append(option);
+      }
+    }
+    heading('Automatic');
     system.innerHTML = `<span class="system-preview">${preview('daylight')}${preview('stratum')}</span>
       <span>Match system</span>${icon('check')}`;
     list.append(system);
