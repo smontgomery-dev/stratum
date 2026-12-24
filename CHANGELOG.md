@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.46 · 2026-12-23 · `95fddcbf89c8`
+
+### Features and improvements
+
+- A port change that cuts Stratum off from a switch is put back by the switch itself, within about 4 minutes. Works on Cisco IOS XE 17.6 and later, IOS, Nexus, Arista EOS and HPE Aruba CX.
+- Apply to switch does the same for whole plans on Cisco IOS, IOS XE and Nexus, and saves to startup only after the switch still answered.
+- When a switch cannot hold an undo, a risky change is not sent until you choose Apply without automatic undo.
+
+### Bug fixes
+
+- A port change whose answer got lost is followed up: Stratum reads the port again and shows what became of it.
+
 ## 2026.12.23.45 · 2026-12-23 · `419418c1ae1c`
 
 ### Features and improvements

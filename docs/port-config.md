@@ -56,9 +56,10 @@ A change that can cut off a trunk, a port-channel or a port with a neighbouring 
 Behind Apply, Stratum:
 
 1. Reads the port again and stops if someone changed it in the meantime.
-2. Sends only the settings that differ.
-3. Reads the port back. If the switch did not end up with what was asked, it puts the previous settings back and says so.
-4. Saves to startup, when Save to startup is turned on (the tick box under More settings, ticked by default).
+2. Has the switch hold the previous settings, so that it puts them back by itself if the change cuts Stratum off. See [Safe undo](safe-undo.md) for the switches that can.
+3. Sends only the settings that differ.
+4. Reads the port back over a new connection and calls the undo off. If the switch did not end up with what was asked, it puts the previous settings back and says so.
+5. Saves to startup, when Save to startup is turned on (the tick box under More settings, ticked by default).
 
 The read and the apply run at once, not on the switch's poll: the worker picks them up within half a second, and a site connector on its next exchange with the hub (about 1.5 seconds). Opening a port and applying a change each take a second or two plus the switch's own response time. A confirmed change shows in the inventory immediately and the switch is polled straight after. A connector too old to know port jobs still gets them on a poll after 20 seconds. They are sent by whoever polls the switch (the server, or the site connector at a connector site) and use the login stored for the switch, which needs write access (privilege 15, network-admin, or the AOS-CX administrators group with `https-server rest access-mode read-write`). A read-only login can still open the form; the apply reports that the switch refused.
 
@@ -86,7 +87,7 @@ Only fixed commands built from validated values are sent. A description may use 
 
 - **Not validated on hardware.** Every platform is tested against simulated switches (`test_port_config.py`). Try it on a spare port in a lab before production. The NX-OS `show running-config interface … all` layout and the classic IOS prompts in particular come from vendor documentation.
 - One request per switch at a time. A request no poll picks up in 15 minutes expires and nothing is sent.
-- NX-OS, classic IOS and Cisco Business apply lines one at a time. If the path to the switch is lost in the middle, Stratum reports that the change was not confirmed and cannot undo it; EOS undoes it by itself.
+- Cisco Business switches and FortiSwitches cannot undo a change by themselves. If the path to one is lost in the middle, Stratum reports that the change was not confirmed. The others put it back, see [Safe undo](safe-undo.md).
 - Not covered yet: creating VLANs (except on FortiSwitches, see [fortinet.md](fortinet.md)), port-channel membership, port security (see the port panel), QoS, private VLANs and 802.1X.
 
 API: `GET /devices/{id}/port-config?port=`, `POST /devices/{id}/port-config/read`, `POST /devices/{id}/port-config` (without `approve` it returns the plan; with the plan's digest it queues the change). `POST /port-changes` asks for approval for many reviewed ports at once. Code: `port_config.py`, the port section of `drivers.py`, `portconfig.js`, migration 081.

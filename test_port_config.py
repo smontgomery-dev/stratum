@@ -36,6 +36,57 @@ class Cli:
         self.sessions: dict[str, list[str]] = {}
         self.dead_after_write = False
         self.dead = False
+        # NX-OS scheduler: the undo a guarded change leaves on the switch.
+        self.scheduler, self.no_scheduler = False, False
+        self.jobs: dict[str, list[str]] = {}
+        self.schedules: dict[str, dict] = {}
+
+    def show(self, line):
+        if line == "show clock":
+            return "Time source is NTP\n15:04:05.123 UTC Wed Dec 23 2026\n"
+        if line == "show feature | include scheduler":
+            state = "enabled" if self.scheduler else "disabled"
+            return f"scheduler              1          {state}\n"
+        if line == "show scheduler config":
+            out = "config terminal\n  feature scheduler\n"
+            for name, lines in self.jobs.items():
+                body = "".join(f"  {x}\n" for x in lines)
+                out += f"Job Name        : {name}\n----\n{body}\n"
+            for name, row in self.schedules.items():
+                out += f"Schedule Name       : {name}\n  Job Name : {row['job']}\n"
+            return out
+        assert line == f"show running-config interface {self.name} all"
+        return self.text()
+
+    def schedule(self, lines):
+        """The scheduler's own commands. False when these are not for it."""
+        if not re.match(r"(no )?(feature )?scheduler\b", lines[0]):
+            return False
+        inside = None
+        for line in lines:
+            if line in ("feature scheduler", "no feature scheduler"):
+                self.scheduler = line.startswith("f")
+                self.jobs, self.schedules = {}, {}
+            elif found := re.fullmatch(r"no scheduler (job|schedule) name (\S+)", line):
+                del {"job": self.jobs, "schedule": self.schedules}[found[1]][found[2]]
+            elif found := re.fullmatch(r"scheduler job name (\S+)", line):
+                inside = self.jobs.setdefault(found[1], [])
+            elif found := re.fullmatch(r"scheduler schedule name (\S+)", line):
+                inside = self.schedules.setdefault(found[1], {})
+            elif isinstance(inside, dict):
+                key, _, value = line.partition(" ")
+                inside[key] = value.split(" ")[-1]
+            else:
+                inside.append(line)
+        return True
+
+    def fire(self):
+        """The undo timer ends: the switch runs its job, or drops the open session."""
+        self.dead = False
+        for row in self.schedules.values():
+            self.configure(self.jobs[row["job"]][1:])
+        if self.platform == "eos" and not getattr(self, "committed", False):
+            self.lines = self.before
 
     def text(self):
         body = "".join(f"  {line}\n" for line in self.lines)
@@ -84,8 +135,8 @@ class Cli:
             raise httpx.ConnectError("down")
         body = json.loads(request.content)["ins_api"]
         if body["type"] == "cli_show_ascii":
-            assert body["input"] == f"show running-config interface {self.name} all"
-            out = {"code": "200", "msg": "Success", "body": self.text()}
+            text = self.show(body["input"])
+            out = {"code": "200", "msg": "Success", "body": text}
         else:
             if self.deny:
                 out = {"code": "401", "msg": "Permission denied", "clierror": ""}
@@ -93,6 +144,16 @@ class Cli:
                     200, json={"ins_api": {"outputs": {"output": out}}}
                 )
             lines = body["input"].split(" ; ")
+            if self.no_scheduler and "scheduler" in lines[0]:
+                out = {"code": "400", "msg": "CLI execution error", "clierror": "x"}
+                return httpx.Response(
+                    200, json={"ins_api": {"outputs": {"output": out}}}
+                )
+            if self.schedule(lines):
+                out = [{"code": "200", "msg": "Success", "body": ""} for _ in lines]
+                return httpx.Response(
+                    200, json={"ins_api": {"outputs": {"output": out}}}
+                )
             ok = self.configure(lines)
             out = [{"code": "200", "msg": "Success", "body": ""} for _ in lines]
             if not ok:
@@ -406,8 +467,28 @@ class Catalyst:
         self.entry, self.deny, self.reject, self.drop = entry, deny, reject, drop
         self.puts: list[dict] = []
         self.paths: set[str] = set()
+        self.applet = None
+        self.armed = 0
+        self.no_applets = False
+
+    def event_manager(self, request):
+        if request.method == "GET":
+            if not self.applet:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"Cisco-IOS-XE-eem:applet": [self.applet]})
+        if request.method == "DELETE":
+            self.applet = None
+            return httpx.Response(204)
+        if self.no_applets:
+            return httpx.Response(400, json={"errors": {"error": [{}]}})
+        self.applet = json.loads(request.content)["Cisco-IOS-XE-eem:applet"]
+        self.armed += 1
+        return httpx.Response(201)
 
     def __call__(self, request):
+        if "Cisco-IOS-XE-eem" in request.url.raw_path.decode():
+            assert request.url.path.endswith("/applet=STRATUM-UNDO")
+            return self.event_manager(request)
         self.paths.add(request.url.raw_path.decode())
         assert request.headers["accept"] == "application/yang-data+json"
         if request.method == "GET":
@@ -639,6 +720,9 @@ class Shell:
     def __init__(self, lines, isl=False, user_mode=False):
         self.lines, self.isl, self.user_mode = list(lines), isl, user_mode
         self.sent: list[str] = []
+        self.applet: list[str] = []
+        self.armed = 0
+        self.no_applets = False
         self.mode = ""
         self.out = "\r\nsw1" + (">" if user_mode else "#")
         self.stdin = self.stdout = self
@@ -653,8 +737,26 @@ class Shell:
                 "Building configuration...\r\n\r\nCurrent configuration : 99 bytes\r\n!\r\n"
                 f"interface GigabitEthernet1/0/5\r\n{body}end\r\n"
             )
+        elif line.startswith("show event manager policy registered"):
+            if self.applet:
+                actions = "".join(
+                    f" {x}\r\n" for x in self.applet if x.startswith("action")
+                )
+                reply = (
+                    "1    applet    user    timer countdown     Off   Wed Dec 23 "
+                    f"15:04:05 2026  STRATUM-UNDO\r\n{actions}"
+                )
         elif line == "configure terminal":
             self.mode = "(config)"
+        elif line == "no event manager applet STRATUM-UNDO":
+            self.applet = []
+        elif line.startswith("event manager applet STRATUM-UNDO"):
+            if self.no_applets:
+                reply = "% Invalid input detected at '^' marker.\r\n"
+            else:
+                self.mode, self.armed = "(config-applet)", self.armed + 1
+        elif self.mode == "(config-applet)" and line != "end":
+            self.applet.append(line)
         elif line == "end":
             self.mode = ""
         elif self.mode:
@@ -693,6 +795,8 @@ class Shell:
         return False
 
     def create_process(self, **_):
+        # Every connection starts at a fresh prompt.
+        self.mode, self.out = "", "\r\nsw1" + (">" if self.user_mode else "#")
         return self
 
 

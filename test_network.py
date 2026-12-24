@@ -183,14 +183,16 @@ def test_snapshot(client, monkeypatch):
         "show port-security address",
         "show interface status err-disabled",
     ]
-    assert commands == inventory
+    # Only with the first of these polls (drivers.LinkMonitor).
+    cables = ["show interface", "show interface transceiver details"]
+    assert commands == inventory + cables
     assert client.get(path).json()["stamp"] is None
     monkeypatch.setenv("STRATUM_ROUTING", "1")
     for _ in range(2):
         with db.engine.begin() as c:
             db.run(c, "UPDATE devices SET due=0")
         assert asyncio.run(poll.once(driver))
-    assert commands == inventory + (inventory + list(routing.NX.values())) * 2
+    assert commands == inventory + cables + (inventory + list(routing.NX.values())) * 2
     data = client.get(path).json()
     assert data["tables"]["IPv4"][0]["protocol"] == "BGP"
     assert data["previous"]["BGP"][0]["prefixes"] == 30
