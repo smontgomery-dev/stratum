@@ -530,6 +530,24 @@ def test_a_second_administrator_approves(client, gated):
     assert "lab" in [a["name"] for a in gated.rows("cmdb/firewall/address")]
 
 
+def test_an_approved_change_waits_for_a_busy_firewall(client, gated):
+    allow(client, gated)
+    load(client, gated)
+    people("second")
+    require(client)
+    for name, value in (("lab", "10.7.0.1"), ("print", "10.7.0.2")):
+        r = do(client, gated, "addresses", values={"name": name, "value": value}, reason="Lab")  # fmt: skip
+        assert r.json()["asked"]
+    for asked in requests(client):
+        assert answer(client, "second", asked["id"]).is_success
+    # One is on its way; the other goes when the first is done.
+    assert sorted(r["state"] for r in requests(client)) == ["approved", "sent"]
+    work(gated)
+    work(gated)
+    names = [a["name"] for a in gated.rows("cmdb/firewall/address")]
+    assert "lab" in names and "print" in names
+
+
 def test_a_connector_cannot_store_what_the_page_does_not_know(client):
     good = {k: [] for k in fc.State.model_fields}
 

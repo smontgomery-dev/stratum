@@ -580,11 +580,12 @@ def _schedule(c, row):
 
 def advance(c, device=None):
     """Send approved port changes whose switch was busy, oldest approval first."""
+    kinds = ",".join(f"'{k}'" for k in SENT_ON_APPROVAL)
     waiting = (
         run(
             c,
-            """SELECT * FROM change_requests r WHERE state='approved'
-            AND kind IN ('port','vlan','vrf','switch','wireless','client','replace')
+            f"""SELECT * FROM change_requests r WHERE state='approved'
+            AND kind IN ({kinds})
             AND expires>:t AND (:d='' OR device=:d)
             AND NOT EXISTS (SELECT 1 FROM port_jobs j WHERE j.device=r.device
              AND j.state IN ('queued','sending'))

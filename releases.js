@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.19",
+    "date": "2026-12-24",
+    "id": "15fe1feba1ce",
+    "features": [],
+    "fixes": [
+      "An approved change to a firewall that is busy with another change is sent when the firewall is free. Before, it stayed at Approved until its approval ended."
+    ]
+  },
+  {
     "version": "2026.12.24.18",
     "date": "2026-12-24",
     "id": "58ed83df3830",

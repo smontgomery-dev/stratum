@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.19 · 2026-12-24 · `15fe1feba1ce`
+
+### Bug fixes
+
+- An approved change to a firewall that is busy with another change is sent when the firewall is free. Before, it stayed at Approved until its approval ended.
+
 ## 2026.12.24.18 · 2026-12-24 · `58ed83df3830`
 
 ### Features and improvements
