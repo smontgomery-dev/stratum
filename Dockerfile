@@ -13,7 +13,7 @@ COPY automations.py automation_catalog.py automations.js automations.css mail.py
 COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py vpn_clients.py vpnclients.js wan.py places.py places.tsv.gz sitemap.js wan.js map_data.js ./
 COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.json.gz utilities.json.gz internet.js outages.js ./
 COPY wan_speed.py speedtests.py receiver_ports.py listeners.py troubleshooting.js ./
-COPY reports.py report_layout.py pdf.py reports.js ./
+COPY reports.py report_layout.py pdf.py site_documentation.py documentation_layout.py reports.js ./
 COPY mobile.py web_push.py mobile.html mobile.js mobile.css mobile.webmanifest mobile_worker.js app-180.png app-192.png app-512.png app-maskable.png app-badge.png ./
 COPY flow_collector.py flow_analysis.py flows.js ./
 COPY device_capture.py device_tests.py device_tests.js ./

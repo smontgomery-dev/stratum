@@ -2166,6 +2166,7 @@ function drawOrgOverview() {
     const actions = [`<button data-site="${escapeText(s.name)}" data-do="open">Open${icon('arrow')}</button>`];
     if (accessible('site-clients')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="clients">Clients</button>`);
     if (accessible('vlans')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="vlans">VLANs</button>`);
+    if (admin && location.protocol!=='file:') actions.push(`<button data-site="${escapeText(s.name)}" data-do="document" title="Site documentation as a PDF" ${siteDocument.label(s.name) ? 'disabled' : ''}>${siteDocument.label(s.name) || 'PDF'}</button>`);
     if (canEdit) actions.push(`<button data-site="${escapeText(s.name)}" data-do="edit">Edit</button>`);
     if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`,
       `<button data-site="${escapeText(s.name)}" data-do="dhcp-agents">DHCP/DNS agents</button>`);
@@ -2183,7 +2184,7 @@ function drawOrgOverview() {
     summaryTiles([['Sites',locations.length],['Devices',devices.length],['Online',total('online'),'online'],
       ['Needs attention',total('issues'),'attention'],['Connectors offline',locations.filter(s=>s.remote && !s.connected).length,'attention']])+
     `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Sites</h2><span>${formatCount(rows.length)} of ${formatCount(locations.length)}</span></div>
-      ${downloads}<div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${body}</section>`;
+      ${downloads}<div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${siteDocument.line()}${body}</section>`;
   if (downloads) $('org-downloads').onclick = downloadConnectors;
   $('site-search').value = siteQuery;
   if (focused) { $('site-search').focus(); $('site-search').setSelectionRange(siteQuery.length,siteQuery.length) }
@@ -2196,6 +2197,7 @@ function drawOrgOverview() {
       case 'open': chooseSite(row.name); navigate('dashboard'); break;
       case 'clients': chooseSite(row.name); navigate('site-clients'); break;
       case 'vlans': chooseSite(row.name); navigate('vlans'); break;
+      case 'document': siteDocument.make(row.name); break;
       case 'edit': editSite(row); break;
       case 'connectors': manageConnectors(row); break;
       case 'dhcp-agents': clientDetail.manage(row.name); break;
@@ -2228,11 +2230,14 @@ function drawSiteSettings() {
     <section class="panel site-settings"><div class="panel-title"><h2>${objectIcon('locations')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>
       <dl class="facts">${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
+        ${admin && location.protocol!=='file:' ? `<button data-document ${siteDocument.label(row.name) ? 'disabled' : ''} title="Diagram, devices, cables, VLANs, IP ranges and ports in one PDF">${icon('download')}${siteDocument.label(row.name) || 'Site documentation (PDF)'}</button>` : ''}
         ${admin && location.protocol!=='file:' ? '<button data-go="site-ai">Local AI'+icon('arrow')+'</button>' : ''}
         ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div>
+      ${siteDocument.line(row.name)}
       <section id="site-notes" aria-label="Notes on this site" hidden></section></section>`;
   notesView.mount($('site-notes'),{kind:'site',site:row.name});
   $('directory').onclick = e => {
+    if (e.target.closest('[data-document]')) return siteDocument.make(row.name);
     const go = e.target.closest('[data-go]')?.dataset.go;
     if (!go) return;
     if (go==='connectors') return manageConnectors(row);

@@ -56,6 +56,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 Firewall logs by type — `claude/firewall-log-tabs` (migration **129**): Security › Firewall logs in seven tabs, `firewall_logs.py`, `firewall.js`, see [firewall.md](../firewall.md#the-tabs). Open: compare every tab with sam's FortiGate-60F.
 
+Site documentation — `claude/site-documentation` (no migration): **Site settings › Site documentation (PDF)**, `site_documentation.py`, `documentation_layout.py`, see [site-documentation.md](../site-documentation.md). Waits for sam's push and merge. Open: compare one document with a real site.
+
 What-if check — `claude/change-impact` (no migration): the box **What loses its connection** in every restart and port dialog, `impact.py`, `impact.js`, see [what-if.md](../what-if.md). Waits for sam's approval to merge. Open: compare with a real site, first a site with a known second path; port-channel members, which no poll reports yet; approvals of a whole rollout show no box.
 
 Hardening pass — `claude/hardening-pass` (no migration): encrypted off-box copies of system backups with a weekly restore check (`backup_offsite.py`, [system-backups.md](../system-backups.md)), firmware rollouts and single updates held for a second administrator, five new lab checklist items. Merged to main 2026-12-23. Open: a real bucket and a real NAS; the full restore check on PostgreSQL from the scheduler; restarts and Save to startup under approvals if sam wants them; the same route sweep for `claude/authentication` once merged; sam's three lab rounds on real gear.

@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.53 · 2026-12-23 · `9152f0948986`
+
+### Features and improvements
+
+- One click makes a PDF of a site with its network diagram, devices, cables, VLANs, IP ranges and port list. Open Site settings and choose Site documentation (PDF), or PDF in the list of sites.
+- The document is made for sharing: passwords, SNMP secrets, keys, notes and client names are left out.
+
+### Bug fixes
+
+- The buttons in the list of sites no longer overlap on narrower screens.
+
 ## 2026.12.23.52 · 2026-12-23 · `52c922fe0495`
 
 ### Features and improvements
