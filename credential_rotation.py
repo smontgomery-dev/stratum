@@ -212,7 +212,9 @@ def _why_not(row):
     if row["platform"] == "cbs":
         return "Cisco Business switches ask for the current password in a dialog. Change it by hand."
     if row["platform"] not in drivers.LOGIN_PLATFORMS:
-        name = port_config.ELSEWHERE.get(row["platform"], "this platform")
+        name = port_config.ELSEWHERE.get(row["platform"]) or platforms.NAMES.get(
+            row["platform"], "this platform"
+        )
         return f"Stratum does not change passwords on {name} yet."
     held = _login(row)
     if not held:

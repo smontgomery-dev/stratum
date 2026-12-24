@@ -4,7 +4,9 @@ An administrator can configure a switch without a CLI. Open one switch and choos
 
 ![The Configure page of one switch](switch-config.png)
 
-Stratum reads that switch and lists what it has. Choose **Add**, **Change** or **Remove**, fill in the form, and read the review. It says in plain words what will change and shows the exact configuration. **Apply** sends it to this switch only.
+It opens on **Ports**: every port with its state (up, down, turned off by an administrator, or blocked by the switch with the reason), its VLAN and what is connected to it, from the switch's last report. Filter by state or search for a port, a description or a connected device. Open a port to see what is connected, change its [settings](port-config.md), restart it, or turn a blocked port back on. **Change several ports at once** is under the list. The other topics are grouped on the left: **Network** (VLANs, IP interfaces, static routes, VRFs), **Links and protection** (port-channels, spanning tree, access lists) and **More** (routing protocols and the command line).
+
+In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **Change** or **Remove**, fill in the form, and read the review. It says in plain words what will change and shows the exact configuration. **Apply** sends it to this switch only.
 
 ## What each platform takes
 
@@ -55,4 +57,4 @@ It needs **Settings › Device writes › Port changes**. With [approvals](appro
 
 ## Tested with
 
-Simulated switches only (`test_switch_config.py`, `test_switch_vendors.py`, `test_console_relay.py`). No real switch has been configured from this page yet. Try each platform on a spare switch first.
+Simulated switches only (`test_switch_config.py`, `test_switch_vendors.py`, `test_port_vendors.py`, `test_console_relay.py`). No real switch has been configured from this page yet. Try each platform on a spare switch first.

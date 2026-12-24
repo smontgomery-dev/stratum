@@ -68,6 +68,7 @@ const platformRegistry = Object.freeze({
    "discovery",
    "offboard",
    "poll",
+   "port_config",
    "reference",
    "save_config",
    "scan",
@@ -358,6 +359,7 @@ const platformRegistry = Object.freeze({
    "discovery",
    "offboard",
    "poll",
+   "port_config",
    "reference",
    "scan",
    "switch_config"
@@ -486,6 +488,7 @@ const platformRegistry = Object.freeze({
    "discovery",
    "offboard",
    "poll",
+   "port_config",
    "reference",
    "scan",
    "switch_config"
@@ -561,6 +564,7 @@ const platformRegistry = Object.freeze({
    "discovery",
    "offboard",
    "poll",
+   "port_config",
    "reference",
    "routing",
    "scan",

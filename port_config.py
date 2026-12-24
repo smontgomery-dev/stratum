@@ -82,13 +82,13 @@ HINTS = {
     "fortiswitch": "a FortiGate REST API token with read/write access to WiFi & Switch, "
     "and to Network to create VLANs",
     "aoscx": "administrators group and https-server rest access-mode read-write",
+    "junos": "a login class that may configure, such as super-user",
+    "os10": "the sysadmin role",
+    "sonic": "a user that may run sudo config",
+    "aoss": "manager access",
 }
 # Where the others are configured today.
 ELSEWHERE = {
-    "junos": "Junos",
-    "aoss": "ArubaOS-Switch",
-    "os10": "Dell OS10",
-    "sonic": "SONiC",
     "snmp": "a switch polled over SNMP",
     "unifi-device": "UniFi",
     "meraki-ms": "Meraki",
@@ -677,7 +677,7 @@ def claim(c, uid, platform, *, ride=True):
             u=now() + LEASE,
             i=uid,
         )
-    if row["port"] == SWITCH:
+    if row["port"] == SWITCH or platform in drivers.PORT_OTHERS:
         import routing
 
         # These lines go over SSH on most platforms.
@@ -1026,6 +1026,8 @@ def _show(field, value):
             "routed": "Routed",
             "other": "Other",
         }[value]
+    if field in ("access_vlan", "native_vlan") and value is None:
+        return "None"  # A SONiC or Junos trunk without an untagged VLAN.
     if field in ("access_vlan", "native_vlan") or (
         field == "voice_vlan" and isinstance(value, int)
     ):
@@ -1110,6 +1112,40 @@ def plan(
             "A FortiSwitch trunk needs at least one allowed VLAN. Choose Access for a "
             "port with one VLAN.",
         )
+    if platform in drivers.PORT_OTHERS and after.get("mode") == "trunk":
+        # These keep the tagged VLANs of a port as a list.
+        listed = after["allowed_vlans"]
+        if listed == "all" and platform != "junos":
+            raise HTTPException(
+                422,
+                "List the VLANs this trunk carries under Allowed VLANs, such as "
+                "10,20,30-40. This switch has no setting for all of them.",
+            )
+        tagged = (
+            set()
+            if listed == "all"
+            else drivers.vlan_members(listed) - {after.get("native_vlan")}
+        )
+        if listed != "all" and not tagged:
+            raise HTTPException(
+                422,
+                "A trunk needs at least one allowed VLAN besides its native VLAN. "
+                "Choose Access for a port with one VLAN.",
+            )
+        if len(tagged) > drivers.PORT_TAGS and platform != "os10":
+            raise HTTPException(
+                422,
+                f"Stratum sets up to {drivers.PORT_TAGS} allowed VLANs on a port of "
+                "this switch.",
+            )
+        if after.get("native_vlan") is None and platform in ("os10", "aoss"):
+            raise HTTPException(422, "Enter the native VLAN.")
+    if (
+        platform in drivers.PORT_OTHERS
+        and after.get("mode") == "access"
+        and after.get("access_vlan") is None
+    ):
+        raise HTTPException(422, "Enter the VLAN.")
     if isinstance(after.get("description"), str):
         after["description"] = after["description"].strip()
     if after.get("storm") != before.get("storm") and after["storm"] != "off":

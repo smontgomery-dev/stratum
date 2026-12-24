@@ -1,0 +1,537 @@
+"""Port settings on Junos, OS10, SONiC and ArubaOS-Switch (drivers "ports of Junos,
+OS10, SONiC and ArubaOS-Switch"). Each simulated switch takes the documented lines
+the way the vendor describes them and shows its configuration again. No real switch
+is contacted."""
+
+import asyncio
+
+import httpx
+import pytest
+
+import drivers
+import port_config
+from test_app import login
+from test_port_config import ACCOUNT, ADDRESS, fast, ready  # noqa: F401
+from test_switch_config import HOST_KEY
+from test_switch_vendors import OS10, ArubaOS, Junos, Sonic, use  # noqa: F401
+
+PORTS = {
+    "junos": "ge-0/0/5",
+    "os10": "ethernet1/1/5",
+    "sonic": "Ethernet4",
+    "aoss": "5",
+}
+ALL = tuple(PORTS)
+
+
+class JunosPorts(Junos):
+    def __init__(self, **more):
+        super().__init__(**more)
+        family = "set interfaces {} unit 0 family ethernet-switching"
+        self.running += [
+            "set vlans VOICE vlan-id 20",
+            "set vlans GUESTS vlan-id 30",
+            "set vlans default vlan-id 1",
+            family.format("ge-0/0/5") + " interface-mode access",
+            family.format("ge-0/0/5") + " vlan members OFFICE",
+            family.format("ge-0/0/5") + " storm-control default",
+            'set interfaces ge-0/0/6 description "Uplink to core"',
+            "set interfaces ge-0/0/6 native-vlan-id 10",
+            family.format("ge-0/0/6") + " interface-mode trunk",
+            family.format("ge-0/0/6") + " vlan members OFFICE",
+            family.format("ge-0/0/6") + " vlan members 20-21",
+            "set interfaces ge-0/0/7 unit 0 family inet address 10.9.9.1/30",
+            "set interfaces ge-0/0/8 ether-options 802.3ad ae0",
+            "set interfaces interface-range DESKS member-range ge-0/0/10 to ge-0/0/20",
+            family.format("ge-0/0/12") + " vlan members OFFICE",
+            family.format("ge-0/0/9") + " vlan members NOWHERE",
+        ]
+
+
+class OS10Ports(OS10):
+    HEAD = r"interface (vlan|loopback|ethernet)[\d/]+$"
+
+    def __init__(self, **more):
+        super().__init__(**more)
+        self.sections.update(
+            {
+                "interface ethernet1/1/5": [
+                    "no shutdown",
+                    "switchport access vlan 10",
+                ],
+                "interface ethernet1/1/6": [
+                    "description Uplink to core",
+                    "no shutdown",
+                    "switchport mode trunk",
+                    "switchport access vlan 10",
+                    "switchport trunk allowed vlan 20-21",
+                ],
+                "interface ethernet1/1/7": ["no shutdown", "no switchport"],
+            }
+        )
+
+    def line(self, line):
+        if not self.where or not self.where.startswith("interface ethernet"):
+            return super().line(line)
+        if line == "exit":
+            self.where = None
+            return
+        held = self.sections[self.where]
+        off, rest = line.startswith("no "), line.removeprefix("no ")
+        allowed = "switchport trunk allowed vlan "
+        if rest.startswith(allowed):
+            # The list is added to, and taken from with "no".
+            now = set()
+            for x in held:
+                if x.startswith(allowed):
+                    now |= drivers.vlan_members(x.removeprefix(allowed))
+            change = drivers.vlan_members(rest.removeprefix(allowed))
+            mode = "switchport mode trunk" in held
+            assert mode, "allowed VLANs need trunk mode"
+            # A VLAN cannot be the access and a trunk VLAN of one port.
+            access = next(
+                (int(x.split()[-1]) for x in held if x.startswith("switchport access")),
+                1,
+            )
+            assert off or access not in change
+            now = now - change if off else now | change
+            held[:] = [x for x in held if not x.startswith(allowed)]
+            if now:
+                held.append(allowed + drivers.vlan_text(now))
+            return
+        if rest.startswith("switchport mode "):
+            assert not off
+            if rest.endswith("access"):
+                assert not any(x.startswith(allowed) for x in held)
+            held[:] = [x for x in held if not x.startswith("switchport mode")]
+            if rest.endswith("trunk"):
+                held.append(rest)
+            return
+        if rest.startswith("switchport access vlan "):
+            number = int(rest.split()[-1])
+            for x in held:
+                if x.startswith(allowed):
+                    assert number not in drivers.vlan_members(x.removeprefix(allowed))
+            held[:] = [x for x in held if not x.startswith("switchport access")]
+            held.append(rest)
+            return
+        key = rest.split()[0]
+        assert key in ("description", "shutdown"), line
+        held[:] = [x for x in held if x.removeprefix("no ").split()[0] != key]
+        if key == "shutdown" or not off:
+            held.append(line)
+
+    def take(self, line):
+        if line == "end":
+            self.where = None
+        out = super().take(line)
+        if self.where and self.where.startswith("interface ethernet"):
+            self.prompt = "sw1(conf-if-eth1/1/5)# "
+        return out
+
+
+class SonicPorts(Sonic):
+    def __init__(self, modes=True, **more):
+        super().__init__(**more)
+        mode = lambda m: {"mode": m} if modes else {}
+        self.data["VLAN"].update(
+            {"Vlan20": {"vlanid": "20"}, "Vlan21": {"vlanid": "21"}}
+        )
+        self.data["PORT"] = {
+            "Ethernet4": {"admin_status": "up", "speed": "25000", **mode("access")},
+            "Ethernet8": {"admin_status": "up", **mode("trunk")},
+            "Ethernet12": {"admin_status": "down", **mode("routed")},
+            "Ethernet16": {"admin_status": "up", **mode("routed")},
+        }
+        self.data["VLAN_MEMBER"] = {
+            "Vlan10|Ethernet4": {"tagging_mode": "untagged"},
+            "Vlan20|Ethernet8": {"tagging_mode": "tagged"},
+            "Vlan21|Ethernet8": {"tagging_mode": "tagged"},
+        }
+        self.data["INTERFACE"] = {"Ethernet16": {}, "Ethernet16|10.9.9.1/30": {}}
+        self.data["PORTCHANNEL_MEMBER"] = {}
+
+    def config(self, w):
+        ports, members = self.data["PORT"], self.data["VLAN_MEMBER"]
+        if w[0] == "interface" and w[1] in ("startup", "shutdown"):
+            ports[w[2]]["admin_status"] = "up" if w[1] == "startup" else "down"
+        elif w[:2] == ["switchport", "mode"]:
+            port = ports[w[3]]
+            if "mode" not in port:
+                return 2  # A release without the command.
+            mine = [k for k in members if k.endswith("|" + w[3])]
+            if w[2] == "access" and any(
+                members[k]["tagging_mode"] == "tagged" for k in mine
+            ):
+                return 2
+            port["mode"] = w[2]
+        elif w[:2] == ["vlan", "member"]:
+            untagged = "-u" in w
+            number, port = [x for x in w[3:] if x != "-u"]
+            key = f"Vlan{number}|{port}"
+            if w[2] == "del":
+                del members[key]
+            else:
+                assert "Vlan" + number in self.data["VLAN"] and key not in members
+                mode = ports[port].get("mode")
+                if mode == "routed" or (mode == "access" and not untagged):
+                    return 2
+                if untagged:
+                    assert not any(
+                        k.endswith("|" + port)
+                        and members[k]["tagging_mode"] == "untagged"
+                        for k in members
+                    )
+                members[key] = {"tagging_mode": "untagged" if untagged else "tagged"}
+        else:
+            return super().config(w)
+        return 0
+
+
+class ArubaPorts(ArubaOS):
+    HEAD = r"(vlan \d+|interface \S+)$"
+
+    def __init__(self, **more):
+        super().__init__(**more)
+        self.top = ["trunk 23-24 trk1 lacp"]
+        self.sections = {
+            "interface 6": ['name "Uplink to core"'],
+            "interface 7": ["disable"],
+            "vlan 1": ['name "DEFAULT_VLAN"', "no untagged 5-6", "untagged 1-4,7-24"],
+            "vlan 10": [
+                'name "OFFICE"',
+                "untagged 5-6",
+                "ip address 10.0.10.1 255.255.255.0",
+            ],
+            "vlan 20": ['name "VOICE"', "tagged 6,A1-A2"],
+            "vlan 21": ["tagged 6"],
+        }
+
+    def line(self, line):
+        off, rest = line.startswith("no "), line.removeprefix("no ")
+        word = rest.split()[0]
+        if not self.where or word not in (
+            "untagged",
+            "tagged",
+            "name",
+            "enable",
+            "disable",
+        ):
+            return super().line(line)
+        port = rest.split()[-1]
+        held = self.sections[self.where]
+        if self.where.startswith("interface"):
+            if word == "name":
+                held[:] = [x for x in held if not x.startswith("name")]
+                if not off:
+                    held.append(rest)
+            else:
+                held[:] = [x for x in held if x != "disable"]
+                if word == "disable":
+                    held.append("disable")
+            return
+        if word == "name":
+            return super().line(line)
+
+        def take(section, kind):
+            rows = self.sections[section]
+            for x in list(rows):
+                if x.split()[0] == kind:
+                    left = [p for p in ports(x) if p != port]
+                    rows.remove(x)
+                    if left:
+                        rows.append(f"{kind} " + ",".join(left))
+
+        if off:
+            assert port in members(self, self.where, word), line
+            others = [
+                s
+                for s in self.sections
+                if s.startswith("vlan")
+                and s != self.where
+                and (
+                    port in members(self, s, "tagged")
+                    or port in members(self, s, "untagged")
+                )
+            ]
+            assert others, "a port stays in one VLAN"
+            take(self.where, word)
+            return
+        if word == "untagged":
+            for section in self.sections:
+                if section.startswith("vlan"):
+                    take(section, "untagged")
+        take(self.where, "tagged")
+        take(self.where, "untagged")
+        held.append(f"{word} {port}")
+
+
+def ports(line):
+    out = []
+    for item in line.split(None, 1)[1].split(","):
+        a, _, b = item.partition("-")
+        if b and a.isdecimal():
+            out += [str(n) for n in range(int(a), int(b) + 1)]
+        elif b:
+            out += [a[0] + str(n) for n in range(int(a[1:]), int(b[1:]) + 1)]
+        else:
+            out.append(a)
+    return out
+
+
+def members(switch, section, kind):
+    return [
+        p for x in switch.sections[section] if x.split()[0] == kind for p in ports(x)
+    ]
+
+
+SWITCHES = {x.platform: x for x in (JunosPorts, OS10Ports, SonicPorts, ArubaPorts)}
+
+
+@pytest.fixture
+def job(use):  # noqa: F811
+    def send(switch, port=None, kind="read", **more):
+        use(switch)
+        transport = httpx.MockTransport(switch) if switch.platform == "aoss" else None
+        return asyncio.run(
+            drivers.port_job(
+                switch.platform,
+                ADDRESS,
+                ACCOUNT,
+                {
+                    "kind": kind,
+                    "port": port or PORTS[switch.platform],
+                    "host_key": HOST_KEY,
+                    **more,
+                },
+                transport,
+            )
+        )
+
+    return send
+
+
+def change(job, switch, port=None, **values):
+    before = job(switch, port)["config"]
+    after = drivers.port_settled(switch.platform, {**before, **values})
+    done = job(switch, port, "apply", before=before, after=after)
+    return before, after, done
+
+
+@pytest.mark.parametrize("platform", ALL)
+def test_read_an_access_port_and_a_trunk(job, platform):
+    switch = SWITCHES[platform]()
+    c = job(switch)
+    assert c["code"] == "read"
+    c = c["config"]
+    assert (c["mode"], c["access_vlan"], c["enabled"]) == ("access", 10, True)
+    assert c["description"] == (None if platform == "sonic" else "")
+    assert c["voice_vlan"] is None and c["speed"] is None and c["channel"] is None
+    trunk = {
+        "junos": "ge-0/0/6",
+        "os10": "ethernet1/1/6",
+        "sonic": "Ethernet8",
+        "aoss": "6",
+    }
+    t = job(switch, trunk[platform])["config"]
+    assert t["mode"] == "trunk" and t["allowed_vlans"] == "20-21"
+    # SONiC keeps a trunk without an untagged VLAN.
+    assert t["native_vlan"] == (None if platform == "sonic" else 10)
+    if platform != "sonic":
+        assert t["description"] == "Uplink to core"
+    assert not switch.sent
+
+
+@pytest.mark.parametrize("platform", ALL)
+def test_change_an_access_port_and_put_it_back(job, platform):
+    switch = SWITCHES[platform]()
+    text = {} if platform == "sonic" else {"description": "Printer room 2"}
+    before, after, done = change(job, switch, access_vlan=20, enabled=False, **text)
+    assert done == {"code": "applied", "config": after}, switch.sent
+    assert after["access_vlan"] == after["native_vlan"] == 20
+    again = job(switch, None, "apply", before=before, after=after)
+    assert again["code"] == "changed"
+    back = job(switch, None, "apply", before=after, after=before)
+    assert back == {"code": "applied", "config": before}
+    same = job(switch, None, "apply", before=before, after=before)
+    assert same["code"] == "unchanged"
+
+
+@pytest.mark.parametrize("platform", ALL)
+def test_access_to_trunk_and_back(job, platform):
+    switch = SWITCHES[platform]()
+    before, after, done = change(job, switch, mode="trunk", allowed_vlans="10,20-21")
+    # The untagged VLAN stays what it was and is not also carried tagged.
+    assert done == {"code": "applied", "config": after}, switch.sent
+    assert (after["native_vlan"], after["allowed_vlans"]) == (10, "20-21")
+    _, wider, done = change(job, switch, native_vlan=20, allowed_vlans="10,21")
+    assert done["code"] == "applied", switch.sent
+    assert (wider["native_vlan"], wider["allowed_vlans"]) == (20, "10,21")
+    _, flat, done = change(job, switch, mode="access", access_vlan=10)
+    assert done["code"] == "applied", switch.sent
+    assert flat == before
+
+
+def test_lines_are_the_documented_ones():
+    lines = drivers.port_lines
+    access = lambda p, **v: drivers.port_settled(
+        p, {**drivers.port_defaults(p), "mode": "access", "access_vlan": 10, **v}
+    )
+    trunk = lambda p: access(p, mode="trunk", native_vlan=10, allowed_vlans="20-21")
+    assert lines("os10", "ethernet1/1/5", access("os10"), trunk("os10")) == [
+        "interface ethernet1/1/5",
+        " switchport mode trunk",
+        " switchport trunk allowed vlan 20-21",
+    ]
+    assert lines(
+        "os10", "ethernet1/1/5", trunk("os10"), access("os10", enabled=False)
+    ) == [
+        "interface ethernet1/1/5",
+        " no switchport trunk allowed vlan 20-21",
+        " switchport mode access",
+        " shutdown",
+    ]
+    family = "interfaces ge-0/0/5 unit 0 family ethernet-switching"
+    assert lines("junos", "ge-0/0/5", access("junos"), trunk("junos")) == [
+        f"delete {family} vlan members",
+        f"set {family} interface-mode trunk",
+        "set interfaces ge-0/0/5 native-vlan-id 10",
+        f"set {family} vlan members 10",
+        f"set {family} vlan members 20",
+        f"set {family} vlan members 21",
+    ]
+    assert lines(
+        "junos", "ge-0/0/5", trunk("junos"), access("junos", description="Desk 5")
+    ) == [
+        'set interfaces ge-0/0/5 description "Desk 5"',
+        f"delete {family} vlan members",
+        f"set {family} interface-mode access",
+        "delete interfaces ge-0/0/5 native-vlan-id",
+        f"set {family} vlan members 10",
+    ]
+    assert lines("sonic", "Ethernet4", access("sonic"), trunk("sonic")) == [
+        "sudo config switchport mode trunk Ethernet4",
+        "sudo config vlan member add 20 Ethernet4",
+        "sudo config vlan member add 21 Ethernet4",
+    ]
+    assert lines(
+        "sonic",
+        "Ethernet4",
+        access("sonic"),
+        access("sonic", access_vlan=20, enabled=False),
+    ) == [
+        "sudo config vlan member del 10 Ethernet4",
+        "sudo config vlan member add -u 20 Ethernet4",
+        "sudo config interface shutdown Ethernet4",
+    ]
+    assert lines("aoss", "5", access("aoss"), trunk("aoss")) == [
+        "vlan 20", " tagged 5", "exit", "vlan 21", " tagged 5", "exit",
+    ]  # fmt: skip
+    assert lines("aoss", "5", trunk("aoss"), access("aoss", access_vlan=20, description="Desk 5")) == [
+        "interface 5", ' name "Desk 5"', "exit",
+        "vlan 20", " untagged 5", "exit", "vlan 21", " no tagged 5", "exit",
+    ]  # fmt: skip
+    for platform, port in PORTS.items():
+        assert drivers.port_name(platform, port) == port
+        for bad in ("Vlan10", "irb.10", "vlan 10", "5; reload", "Trk1", "lo0.0", ""):
+            assert drivers.port_name(platform, bad) is None
+
+
+def test_what_stratum_cannot_tell_is_left_alone(job):
+    switch = JunosPorts()
+    read = lambda port: job(switch, port)["config"]
+    assert read("ge-0/0/7")["mode"] == "routed"
+    assert read("ge-0/0/8")["channel"] == "ae0"
+    # A port of an interface range, a VLAN nobody defined, a port without switching.
+    for port in ("ge-0/0/12", "ge-0/0/9", "ge-0/0/3"):
+        c = read(port)
+        assert c["mode"] == "other", port
+        assert not drivers.other_port_valid("junos", c, {**c, "mode": "access"})
+        assert drivers.other_port_valid("junos", c, {**c, "description": "x"})
+    assert "mode" not in port_config.editable("junos", read("ge-0/0/12"))
+    assert job(OS10Ports(), "ethernet1/1/7")["config"]["mode"] == "routed"
+    old = SonicPorts(modes=False)
+    # Before SONiC 202311 a port has no mode to set, so only on and off is offered.
+    c = job(old)["config"]
+    assert c["mode"] == "other" and c["enabled"]
+    assert job(SonicPorts(), "Ethernet16")["config"]["mode"] == "routed"
+    assert job(ArubaPorts(), "23")["config"]["channel"] == "trk1"
+    assert job(ArubaPorts(), "A2")["config"]["allowed_vlans"] == "20"
+    assert job(ArubaPorts(), "7")["config"]["enabled"] is False
+
+
+@pytest.mark.parametrize("platform", ALL)
+def test_a_refused_line_leaves_the_port_as_it_was(job, platform):
+    switch = SWITCHES[platform](refuse="2[01]")
+    kept = job(switch)["config"]
+    _, _, done = change(job, switch, mode="trunk", allowed_vlans="20-21")
+    assert done["code"] in ("rejected", "reverted"), done
+    assert done["config"] == kept
+
+
+def test_junos_takes_a_cut_off_change_back(job):
+    """Every Junos change is committed with a timer, so a link is guarded."""
+    switch = JunosPorts(lost=True)
+    before = job(switch, "ge-0/0/6")["config"]
+    after = drivers.port_settled("junos", {**before, "allowed_vlans": "20"})
+    done = job(switch, "ge-0/0/6", "apply", before=before, after=after, undo="must")
+    assert "commit confirmed 3" not in switch.sent  # commits are not counted as lines
+    assert done["undo"] == "armed" and done["code"] != "applied"
+    assert switch.before is not None  # The switch still holds the way back.
+    for platform in ("os10", "sonic", "aoss"):
+        other = SWITCHES[platform]()
+        b = job(other)["config"]
+        a = drivers.port_settled(platform, {**b, "enabled": False})
+        out = job(other, None, "apply", before=b, after=a, undo="must")
+        assert out["code"] == "no_undo" and not other.sent
+
+
+@pytest.mark.parametrize("platform", ALL)
+def test_bounce(job, platform, monkeypatch):
+    monkeypatch.setattr(drivers, "BOUNCE_WAIT", 0)
+    switch = SWITCHES[platform]()
+    before = job(switch)["config"]
+    done = job(switch, None, "bounce")
+    assert done == {"code": "applied", "config": before}
+    words = ("disable", "enable", "shutdown", "startup")
+    # Off, and on again.
+    assert sum(any(w in x for w in words) for x in switch.sent) == 2
+
+
+@pytest.mark.parametrize("platform", ALL)
+def test_review_in_the_console(client, platform):
+    login(client)
+    port = PORTS[platform]
+    uid = ready(client, platform, [{"port": port, "vlan": "10"}])
+    view = client.get(f"/devices/{uid}/port-config", params={"port": port}).json()
+    assert view["supported"] and not view["blocked"]
+    assert ("description" in view["features"]) is (platform != "sonic")
+    before = drivers.port_settled(
+        platform,
+        {
+            **drivers.port_defaults(platform),
+            "mode": "access",
+            "access_vlan": 10,
+        },
+    )
+    plan = lambda **s: port_config.plan(
+        platform, port, {}, before, port_config.Settings(**s), vlans=[10, 20, 21]
+    )
+    made = plan(mode="trunk", allowed_vlans="10,20-21")
+    assert made["after"]["native_vlan"] == 10
+    assert made["after"]["allowed_vlans"] == "20-21"
+    assert [c["field"] for c in made["changes"]] == [
+        "mode",
+        "native_vlan",
+        "allowed_vlans",
+    ][::1] or [c["field"] for c in made["changes"]] == ["mode", "allowed_vlans"]
+    assert made["lines"]
+    with pytest.raises(Exception, match="at least one allowed VLAN"):
+        plan(mode="trunk", allowed_vlans="10")
+    if platform == "junos":
+        assert (
+            plan(mode="trunk", allowed_vlans="all")["after"]["allowed_vlans"] == "all"
+        )
+    else:
+        with pytest.raises(Exception, match="List the VLANs"):
+            plan(mode="trunk", allowed_vlans="all")

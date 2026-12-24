@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.51 · 2026-12-23 · `491449246902`
+
+### Features and improvements
+
+- Configure on a switch opens on its ports. Each port shows whether it is up, down, turned off or blocked and why, its VLAN and what is connected to it. Open a port to change its settings, restart it, or turn a blocked port back on.
+- Port settings also work on Juniper Junos, Dell OS10, SONiC and ArubaOS-Switch: description, on or off, access or trunk and the VLANs.
+- One way in: Configure holds the ports, several ports at once, VLANs, VRFs and the command line, grouped by what they are for.
+
 ## 2026.12.23.50 · 2026-12-23 · `0fe1b4cc850c`
 
 ### Features and improvements

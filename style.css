@@ -2907,10 +2907,10 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #port-config {width:min(600px,96vw)}
 #port-config .dialog-head>svg {color:var(--accent);width:21px;height:21px}
 #port-config #port-config-context {margin:4px 0 18px;color:var(--muted)}
-#port-config label {display:block;font-size:13px;font-weight:550;margin-top:14px}
-#port-config label small {display:inline;font-weight:400;color:var(--muted);margin-left:4px}
-#port-config select {display:block;width:100%;margin-top:7px;padding:10px 13px;font-size:14px}
-#port-config p {margin:0}
+:is(#port-config,.pc-host) label {display:block;font-size:13px;font-weight:550;margin-top:14px}
+:is(#port-config,.pc-host) label small {display:inline;font-weight:400;color:var(--muted);margin-left:4px}
+:is(#port-config,.pc-host) select {display:block;width:100%;margin-top:7px;padding:10px 13px;font-size:14px}
+:is(#port-config,.pc-host) p {margin:0}
 .pc-row {display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:16px}
 .pc-label {font-size:13px;font-weight:550}
 .pc-seg button {min-height:35px;padding:0 16px;font-size:13px}
@@ -2921,15 +2921,15 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .pc-more {margin-top:16px;border-top:1px solid var(--border);padding-top:12px}
 .pc-more summary {cursor:pointer;font-size:13px;font-weight:600;color:var(--secondary)}
 .pc-more pre {margin:10px 0 0;background:var(--base);border:1px solid var(--border);border-radius:8px;padding:12px 15px;font:13px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
-#port-config label.pc-check {display:flex;gap:11px;align-items:flex-start;font-weight:400;line-height:1.5;cursor:pointer}
+:is(#port-config,.pc-host) label.pc-check {display:flex;gap:11px;align-items:flex-start;font-weight:400;line-height:1.5;cursor:pointer}
 .pc-check input {width:16px;height:16px;margin:3px 0 0;flex:none;accent-color:var(--accent);padding:0}
 .pc-check b {font-weight:600}
 .pc-grid .pc-check {grid-column:1/-1}
-#port-config .pc-note {font-size:13px;line-height:1.5;padding:10px 13px;border:1px solid var(--border);border-radius:9px;background:var(--base);color:var(--secondary);margin:0 0 10px}
-#port-config .pc-note b {display:block;color:var(--text);font-size:14px;margin-bottom:2px}
-#port-config .pc-note.warn {border-color:var(--yellow);color:var(--text)}
-#port-config .pc-note.failed {border-color:var(--red)}
-#port-config .pc-note.ok {border-color:var(--green)}
+:is(#port-config,.pc-host) .pc-note {font-size:13px;line-height:1.5;padding:10px 13px;border:1px solid var(--border);border-radius:9px;background:var(--base);color:var(--secondary);margin:0 0 10px}
+:is(#port-config,.pc-host) .pc-note b {display:block;color:var(--text);font-size:14px;margin-bottom:2px}
+:is(#port-config,.pc-host) .pc-note.warn {border-color:var(--yellow);color:var(--text)}
+:is(#port-config,.pc-host) .pc-note.failed {border-color:var(--red)}
+:is(#port-config,.pc-host) .pc-note.ok {border-color:var(--green)}
 .pc-lead {font-size:14px!important;margin-bottom:12px!important}
 .pc-how {color:var(--muted);font-size:12px!important;margin-top:12px!important}
 .pc-changes {width:100%;border-collapse:collapse;font-size:13px;margin-bottom:12px}
@@ -2941,17 +2941,17 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .pc-wait {display:flex;gap:14px;align-items:flex-start;padding:8px 0 4px}
 .pc-wait p {color:var(--muted);font-size:13px;margin-top:3px!important}
 .pc-spinner {width:20px;height:20px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--accent);animation:task-spin .9s linear infinite;flex:none;margin-top:2px}
-#port-config .actions {margin-top:22px;flex-wrap:wrap;gap:8px}
-#port-config .pc-link {margin-right:auto;border:0;background:none;color:var(--accent);padding:0;font-size:13px;min-height:0}
-#port-config .pc-link:hover {text-decoration:underline;background:none}
+:is(#port-config,.pc-host) .actions {margin-top:22px;flex-wrap:wrap;gap:8px}
+:is(#port-config,.pc-host) .pc-link {margin-right:auto;border:0;background:none;color:var(--accent);padding:0;font-size:13px;min-height:0}
+:is(#port-config,.pc-host) .pc-link:hover {text-decoration:underline;background:none}
 .pc-grid [hidden]+label,.pc-grid label {min-width:0}
-#port-config .pc-hint {color:var(--muted);font-size:12px;margin-top:10px}
+:is(#port-config,.pc-host) .pc-hint {color:var(--muted);font-size:12px;margin-top:10px}
 .pc-summary ul {list-style:none;margin:16px 0 0;padding:10px 13px;border:1px solid var(--accent-line,var(--border));border-radius:9px;background:var(--tint);font-size:13px;display:grid;gap:4px}
 .pc-summary li {overflow-wrap:anywhere}
 .pc-summary li span {display:inline-block;min-width:118px;color:var(--secondary)}
-#port-config .pc-note.warn,#port-config .pc-note.ok,#port-config .pc-note.failed {color:var(--text)}
-#port-config form>.pc-note {margin:0 0 4px}
-#port-config #pc-warning {margin:12px 0 0}
+:is(#port-config,.pc-host) .pc-note.warn,#port-config .pc-note.ok,#port-config .pc-note.failed {color:var(--text)}
+:is(#port-config,.pc-host) form>.pc-note {margin:0 0 4px}
+:is(#port-config,.pc-host) #pc-warning {margin:12px 0 0}
 #pc-apply .pc-spinner {width:14px;height:14px;margin:0;border-color:color-mix(in srgb,var(--on-accent) 35%,transparent);border-top-color:var(--on-accent)}
 .pc-more .pc-link {margin-top:14px}
 @media (prefers-reduced-motion:reduce) {.pc-spinner {animation:none}}
@@ -2961,25 +2961,54 @@ button.danger.primary {background:var(--red);color:var(--text)}
   .pc-row {flex-direction:column;align-items:stretch}
   .pc-seg {display:flex}
   .pc-seg button {flex:1}
-  #port-config .actions button:not(.pc-link) {flex:1}
-  #port-config .pc-link {flex-basis:100%;justify-content:flex-start;margin-bottom:6px}
+  :is(#port-config,.pc-host) .actions button:not(.pc-link) {flex:1}
+  :is(#port-config,.pc-host) .pc-link {flex-basis:100%;justify-content:flex-start;margin-bottom:6px}
 }
 
 /* Configure switch dialog (switchsetup.js) */
-#switch-setup {width:min(940px,96vw)}
+#switch-setup {width:min(1080px,96vw)}
 #switch-setup .dialog-head>svg {color:var(--accent);width:21px;height:21px}
 #switch-setup #switch-setup-context {margin:4px 0 18px;color:var(--muted)}
 #switch-setup p {margin:0}
 #switch-setup h3 {margin:0;font-size:16px;text-transform:none;letter-spacing:0;color:var(--text)}
 #switch-setup label {display:block;font-size:13px;font-weight:550;margin-top:14px;min-width:0}
 #switch-setup select {padding:10px 13px}
-.ss-frame {display:grid;grid-template-columns:176px minmax(0,1fr);gap:24px;min-height:440px}
+.ss-frame {display:grid;grid-template-columns:190px minmax(0,1fr);gap:24px;min-height:min(560px,70dvh)}
+.ss-group {font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);font-weight:600;padding:14px 11px 4px}
+.ss-asof {color:var(--muted);font-size:12px}
+.ss-filter {display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.ss-filter .segmented button {min-height:33px;padding:0 12px;font-size:13px;gap:7px}
+.ss-filter small {display:inline;margin:0;color:var(--muted);font-variant-numeric:tabular-nums}
+#switch-setup .ss-filter input {flex:1;min-width:170px;margin:0;padding:7px 12px;font-size:13px}
+#ss-pane tbody tr:has(.ss-open) {cursor:pointer}
+#ss-pane tbody tr:has(.ss-open):hover {background:var(--tint)}
+#ss-pane .ss-open {border:0;background:none;padding:0;min-height:0;font-weight:650;color:var(--text)}
+#ss-pane td:last-child svg {color:var(--muted)}
+.ss-state.admin,.ss-state.down {color:var(--secondary)}
+.ss-state.blocked {color:var(--red);font-weight:600}
+.ss-port {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.ss-port>span:last-child {color:var(--secondary);font-size:13px}
+.ss-step {display:flex;gap:2px}
+#ss-bounce {margin-left:auto;min-height:33px;font-size:13px}
+#ss-doing .pc-note {margin-bottom:14px}
+#ss-doing .pc-note p {margin-top:4px}
+#ss-doing .actions {margin-top:12px}
+#switch-setup {min-height:min(690px,94dvh)}
+#switch-setup h4 {margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);font-weight:600}
+.ss-conn {border:1px solid var(--border);border-radius:10px;background:var(--base);padding:12px 14px;margin-bottom:18px}
+.ss-conn>div {display:grid;grid-template-columns:auto 1fr;gap:0 10px;align-items:center;font-size:13px;padding:4px 0}
+.ss-conn>div svg {grid-row:1/3;color:var(--accent)}
+.ss-conn>div small {margin:0;color:var(--muted);overflow-wrap:anywhere}
+.ss-conn>div small:empty {display:none}
+#switch-setup .pc-link {border:0;background:none;color:var(--accent);padding:0;font-size:13px;min-height:0;display:inline-flex}
+.pc-host .pc-row:first-child,.pc-host form>label:first-child {margin-top:0}
+.ss-whole [data-pc-close] {display:none}
 .ss-nav {display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--border);padding-right:14px}
 .ss-nav button {display:flex;justify-content:space-between;align-items:center;border:0;background:none;color:var(--secondary);padding:0 11px;min-height:36px;font-size:13px;text-align:left}
 .ss-nav button:hover {background:var(--tint)}
 .ss-nav button[aria-current] {background:var(--tint);color:var(--accent);font-weight:600}
 .ss-nav small {margin:0;color:var(--muted);font-variant-numeric:tabular-nums}
-#ss-more {margin-top:auto;color:var(--muted)}
+#ss-more,#ss-console {color:var(--muted)}
 .ss-head {display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
 .ss-head h3 {margin-right:auto!important}
 #ss-pane {min-width:0}
@@ -3018,6 +3047,7 @@ button.danger.primary {background:var(--red);color:var(--text)}
   .ss-frame {grid-template-columns:minmax(0,1fr);gap:14px;min-height:0}
   .ss-nav {flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border);padding:0 0 8px}
   .ss-nav button {flex:none;gap:6px}
+  .ss-group {display:none}
   #ss-more {margin-top:0}
 }
 
@@ -3157,7 +3187,7 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .pc-progress .ok em {color:var(--green)}
 .pc-progress .failed em {color:var(--red)}
 .pc-progress .ready em,.pc-progress .busy em {color:var(--text)}
-#port-config .pc-lead.pc-hint {margin:0 0 4px}
+:is(#port-config,.pc-host) .pc-lead.pc-hint {margin:0 0 4px}
 /* Infrastructure › Virtual hosts (virtual.js) */
 .vm-tiles {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 16px}
 .vm-tiles b {display:block;font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -3242,7 +3272,7 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .device-links {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
 #pc-form .pc-vlans {max-height:min(38dvh,320px);overflow:auto;margin-bottom:18px}
 #pc-form .pc-vlans td small {display:block;color:var(--muted)}
-#port-config .pc-plan {border:0;margin:0;padding:0}
+:is(#port-config,.pc-host) .pc-plan {border:0;margin:0;padding:0}
 /* Overview › Getting started (setup_guide.js) and its strip on other pages */
 .guide {max-width:880px}
 .guide-head {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:start;margin-bottom:20px}
