@@ -59,4 +59,4 @@ When some switches could not be changed, choose **Try again**, or **Finish witho
 
 ## For developers
 
-`credential_rotation.py` keeps rotations and hands out work, `drivers.login_job` does one switch, at the server or at the connector, as a `port_jobs` row with the port `(Login)` and no secret in it. `outcome` receives only a code. Tables: `credential_rotations`, `credential_items` and `snmp_credentials.pending` (migration 127). Tests: `test_credential_rotation.py`.
+`credential_rotation.py` keeps rotations and hands out work, `drivers.login_job` does one switch, at the server or at the connector, as a `port_jobs` row with the port `(Login)` and no secret in it. `outcome` receives only a code. Tables: `credential_rotations`, `credential_items` and `snmp_credentials.pending` (migration 128). Tests: `test_credential_rotation.py`.
