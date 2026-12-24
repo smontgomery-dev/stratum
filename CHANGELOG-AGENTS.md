@@ -20,7 +20,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - API and data — none. No class, id or colour variable was renamed and the menu is unchanged.
 - Migrations: none.
 - Checks — `node --check` on every script; `test_deploy.py`, `test_release_notes.py`, `test_app.py`, `test_setup_guide.py` (80 passed, 2 skipped); all 68 pages walked in Chrome in the offline demo and signed in on a temporary server, at 1440 and 390 wide, with no script error and no sideways page scroll; all 19 themes applied from the picker with 19 distinct headers; text contrast of the six new themes scanned on every demo page (4.5:1 or better). `tests/browser.cjs` stops at line 330 (`#console-key`) on main as well, before the theme step, so its updated theme step was checked by a separate script. Not run: the full Python suite, PostgreSQL, image build.
-- Watch — `.table-scroll` now scrolls sideways everywhere (it had no rule of its own on 8 of 13 pages). `.ops details>summary` draws its own chevron except for `.audit-row` and `.ns-client`; a new disclosure with its own marker must join that exception. `#account-settings` is hidden in the wide sidebar; the name row opens the account page.
+- Watch — `.table-scroll` now scrolls sideways everywhere (it had no rule of its own on 8 of 13 pages). `.ops details>summary` draws its own chevron except for `.audit-row`, `.ns-client`, `.auth-line`, `.net-settings` and `.auto-menu`; a new disclosure with its own marker must join that exception. `#account-settings` is hidden in the wide sidebar; the name row opens the account page.
 
 ## 2026-12-23 · Claude · DHCP/DNS agent hardening
 

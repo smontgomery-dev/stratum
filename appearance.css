@@ -545,16 +545,16 @@ header .site .illustrated {width:22px;height:22px}
 #matches small {color:var(--muted);font-weight:500}
 
 /* Disclosure rows on operations pages: one chevron instead of the browser's triangle. */
-.ops details:not(.audit-row,.ns-client)>summary {
+.ops details:not(.audit-row,.ns-client,.auth-line)>summary {
   cursor:pointer;list-style:none;position:relative;padding-left:20px
 }
-.ops details:not(.audit-row,.ns-client)>summary::-webkit-details-marker {display:none}
-.ops details:not(.audit-row,.ns-client)>summary::before {
+.ops details:not(.audit-row,.ns-client,.auth-line)>summary::-webkit-details-marker {display:none}
+.ops details:not(.audit-row,.ns-client,.auth-line)>summary::before {
   content:'';position:absolute;left:3px;top:calc(.7em - 4px);width:6px;height:6px;
   border:solid var(--muted);border-width:0 1.75px 1.75px 0;transform:rotate(-45deg);transition:transform .12s
 }
-.ops details[open]:not(.audit-row,.ns-client)>summary::before {transform:rotate(45deg);top:calc(.7em - 6px)}
-.ops details:not(.audit-row,.ns-client)>summary:hover::before {border-color:var(--text)}
+.ops details[open]:not(.audit-row,.ns-client,.auth-line)>summary::before {transform:rotate(45deg);top:calc(.7em - 6px)}
+.ops details:not(.audit-row,.ns-client,.auth-line)>summary:hover::before {border-color:var(--text)}
 @media(prefers-reduced-motion:reduce) { .ops details>summary::before {transition:none} }
 
 /* Firmware inventory: name, release and state on one line. */
@@ -596,3 +596,6 @@ header .site .illustrated {width:22px;height:22px}
 #shell:not(.compact) #sidebar .account-links svg {width:16px;height:16px}
 /* Menu entries fade out under the site selector instead of being cut in half. */
 #sidebar nav {mask-image:linear-gradient(#0000,#000 9px,#000 calc(100% - 9px),#0000)}
+/* Disclosures that already carry their own icon keep it. */
+.ops details:is(.net-settings,.auto-menu):not(.audit-row)>summary::before {content:none}
+.ops details.auto-menu:not(.audit-row)>summary {padding-left:6px}
