@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.13 · 2026-12-24 · `8ac9312b0534`
+
+### Bug fixes
+
+- When an account signs in but has nothing to open, the sign-in page says why and who can fix it: an organization still being set up, a suspended organization, or no site it can open. Before, it said only "Organization access unavailable".
+- Reloading the sign-in page after that no longer shows "Server unavailable" with the form locked, so another account can sign in.
+
 ## 2026.12.24.12 · 2026-12-24 · `1791d922a921`
 
 ### Features and improvements
