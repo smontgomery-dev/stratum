@@ -421,17 +421,23 @@ def test_both_ends_of_a_cable_are_one():
 
 def test_a_waiting_change_says_what_to_ask():
     row = {"kind": "port", "device": "d"}
+    now = {"enabled": True, "mode": "access", "access_vlan": 1, "poe": "auto"}
 
-    def effect(fields, **after):
-        payload = {"port": "Gi1", "fields": fields, "job": {"after": after}}
-        found = approvals._impact(row, payload)
-        return found and found["effect"]
+    def cuts(**after):
+        """The ports a stored change takes down, and how."""
+        job = {"before": now, "after": {**now, **after}}
+        asked = approvals._impact(row, {"port": "Gi1", "job": job})
+        assert asked["targets"] == [{"device": "d", "port": "Gi1"}]
+        change = impact.Change(**asked["change"])
+        ports, effect, _ = impact._cuts(change, "Gi1")
+        return effect if ports else None
 
-    assert effect(["enabled"], enabled=False) == "shut"
-    assert effect(["enabled"], enabled=True) is None
-    assert effect(["access_vlan"], enabled=True) == "change"
-    assert effect(["poe"], poe="off") == "change"
-    assert effect(["description"]) is None
+    assert cuts(enabled=False) == "shut"
+    assert cuts(access_vlan=2) == cuts(poe="off") == "change"
+    assert cuts(description="x") is None
+    now["enabled"] = False
+    assert cuts(enabled=True) is cuts(access_vlan=2) is None
+    assert approvals._impact(row, {"port": "Gi1"}) is None
     assert approvals._impact(row, {"port": "Gi1", "bounce": True}) == {
         "effect": "bounce",
         "targets": [{"device": "d", "port": "Gi1"}],
@@ -441,3 +447,20 @@ def test_a_waiting_change_says_what_to_ask():
         "targets": [{"device": "d"}],
     }
     assert approvals._impact({"kind": "vlan", "device": "d"}, {}) is None
+    several = approvals._impact(
+        {"kind": "rollout", "device": None}, {"request": {"waves": [["a"], ["b", "c"]]}}
+    )["several"]
+    assert [(q["title"], len(q["targets"])) for q in several] == [
+        ("Pilot", 1),
+        ("Wave 2", 2),
+    ]
+    wizard = {"kind": "guard", "device": None}
+    ask = lambda kind, members: approvals._impact(
+        wizard, {"intent": {"kind": kind, "members": members}}
+    )
+    assert ask("port_vlan", {"d": ["Gi1"]}) == {
+        "effect": "change",
+        "targets": [{"device": "d", "port": "Gi1"}],
+    }
+    assert ask("poe", {"d": ["Gi1"]})["effect"] == "bounce"
+    assert ask("lacp", {"d": []})["effect"] == "depends"

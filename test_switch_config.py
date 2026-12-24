@@ -1191,7 +1191,9 @@ def test_a_second_administrator(team, shell):  # noqa: F811
     (row,) = requests(team)
     assert row["kind"] == "switch" and row["title"] == "Add port-channel 5"
     assert row["devices"][0]["lines"] == plan["lines"]
-    assert row["impact"]["targets"][0]["port"] == "Ethernet1"
+    asked = row["impact"]
+    assert asked["change"]["after"]["members"] == ["Ethernet1"]
+    assert team.post("/impact", json=asked).json()["ports"]["total"] == 1
     assert answer(team, "second", row["id"]).is_success
     assert work(switch) and "Port-Channel5" in switch.ifaces
     (row,) = requests(team)

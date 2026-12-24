@@ -238,7 +238,11 @@ actions.bounce = async b => {
   // What goes with it (impact.py). The bounce does not wait for the answer.
   const box = $('loses');
   api('impact', {targets:[{device:device.id, port:b.dataset.port}], effect:'bounce'})
-    .then(r => { box.innerHTML = `<p><b>${esc(r.summary)}</b></p>${r.alerts.map(a => `<p class="error">${esc(a)}</p>`).join('')}` })
+    .then(r => {
+      const lists = [['services', 'Services'], ['networks', 'Networks'], ['ports', 'Ports'], ['devices', 'Downstream devices'], ['access_points', 'Access points'], ['phones', 'Phones'], ['machines', 'Virtual machines'], ['clients', 'Clients']].filter(([k]) => r[k].total);
+      box.innerHTML = `<p><b>${esc(r.summary)}</b></p>${r.alerts.map(a => `<p class="error">${esc(a)}</p>`).join('')}
+        ${lists.length ? `<details><summary>Change impact</summary><dl>${lists.map(([k, label]) => `<dt>${label}</dt><dd>${r[k].total}: ${esc(r[k].items.slice(0, 5).map(i => i.name).join(', '))}${r[k].total > 5 ? '…' : ''}</dd>`).join('')}</dl></details>` : ''}`;
+    })
     .catch(() => {});
 };
 actions.confirm = async b => {
