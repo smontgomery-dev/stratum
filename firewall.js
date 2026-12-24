@@ -493,9 +493,14 @@ const firewallView = (() => {
         <p>To compare, open https://${esc(d.address)} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>
         ${typeof admin !== 'undefined' && admin ? `<button type="button" class="primary" data-api-trust="${esc(a.fingerprint)}" data-api-device="${esc(d.id)}">Trust this certificate and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
   }
+  // The API is only read after SNMP answers, so a failed poll says nothing about a stored key.
+  function apiUnread(d, key) {
+    return typeof admin !== 'undefined' && admin ? `<p class="report-note">The ${key} is used only after SNMP answers, so this poll did not try it. One saved under Edit is kept.</p>` : '';
+  }
   // Palo Alto: how reading the GlobalProtect users with the optional API key went.
   function panosApi(d) {
     const a = d.latest?.api_read;
+    if (!a && d.latest?.status === 'error') return apiUnread(d, 'PAN-OS API key');
     if (!a) return typeof admin !== 'undefined' && admin ? '<p class="report-note">Add a PAN-OS API key under Edit to see who is connected to GlobalProtect. SNMP only gives the number of users.</p>' : '';
     if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'firewall', 'The names of GlobalProtect users are not read until you trust it.');
     const why = {ok:'GlobalProtect users are read with the PAN-OS API key.',
@@ -507,6 +512,7 @@ const firewallView = (() => {
   }
   function routingApi(d) {
     const a = d.latest?.api_read;
+    if (!a && d.latest?.status === 'error') return apiUnread(d, 'REST API token');
     if (!a) return typeof admin !== 'undefined' && admin ? `<p class="report-note">Add a REST API token under Edit to bring in the FortiSwitches and FortiAPs this FortiGate manages, and its full routing table and neighbors. Without it, routing is read over SNMP, which on FortiOS leaves out OSPF and often BGP neighbors.</p>` : '';
     if (a.state === 'ok') return `<p class="report-note">Routing is read over the FortiOS REST API.</p>`;
     if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'FortiGate', 'Routing is read over SNMP until you trust it.');

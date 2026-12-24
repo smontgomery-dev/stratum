@@ -1370,6 +1370,13 @@ $('device-report').addEventListener('click', async event => {
 });
 
 let faceSize;
+// Who ran a failed poll: the device must allow, and be reachable from, that computer.
+function polledFrom(v) {
+  const from = v.polled_from;
+  if (v.status!=='error' || !from) return '';
+  return '<p class="report-note">'+(from.connector ? 'This poll ran from the site connector <b>'+escapeText(from.connector)+'</b>'+
+    (from.address ? ' ('+escapeText(from.address)+')' : '') : 'This poll ran from the Stratum server, not from a site connector')+'.</p>';
+}
 function switchReport(d,history) {
   const v = d.latest;
   const list = v.ports;
@@ -1383,7 +1390,7 @@ function switchReport(d,history) {
     </div>
     ${switchFace.render(d)}
     <div id="port-info" aria-live="polite">Select a port to see discovered devices and link history.</div></div>
-    ` : v.status==='error' && v.fingerprint ? trustBox(d) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
+    ` : v.status==='error' && v.fingerprint ? trustBox(d) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>'+polledFrom(v);
   const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
   ])) : '<p>Waiting for the first poll.</p>';
@@ -3180,7 +3187,7 @@ function editDevice(d) {
       secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
   // FortiGate: an optional REST API token for routing, FortiSwitches and FortiAPs.
   // Palo Alto: an optional API key for the users of GlobalProtect.
-  const palo = d.platform==='panos', forti = d.platform==='fortigate' || palo, hasApi = forti && !!d.latest?.api_read;
+  const palo = d.platform==='panos', forti = d.platform==='fortigate' || palo, hasApi = forti && (!!d.latest?.api_read || d.latest?.status==='error');
   const rest = forti ?
     (palo ? secret('PAN-OS API key (optional)','api_token','Shows who is connected to GlobalProtect. Use the key of an administrator whose role allows only Operational Requests in the XML API. Network, Client VPN lists the steps. Leave empty to keep the stored one.').replace('maxlength="500"','maxlength="2000"') : secret('FortiOS REST API token (optional)','api_token','Adds the FortiSwitches and FortiAPs this FortiGate manages, and its routing table and neighbors. On the FortiGate: System, Administrators, Create New, REST API Admin, with the site connector as a trusted host. Its profile needs Read on Network and WiFi & Switch, or Read/Write on both to configure switch ports and VLANs from Stratum. Read on VPN adds who is connected to its client VPN. Leave empty to keep the stored one.'))+
     field(palo?'API HTTPS port':'REST API HTTPS port','api_port','','inputmode="numeric" maxlength="5" placeholder="443 or unchanged"')+

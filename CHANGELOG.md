@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.20 · 2026-12-24 · `54ac24f95746`
+
+### Features and improvements
+
+- A failed poll says where it ran from: the site connector with its address, or the Stratum server.
+
+### Bug fixes
+
+- A firewall that does not answer SNMP no longer asks for a REST API token or API key that is already saved, and Edit can remove a saved one while SNMP fails.
+
 ## 2026.12.24.19 · 2026-12-24 · `15fe1feba1ce`
 
 ### Bug fixes

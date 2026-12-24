@@ -703,8 +703,20 @@ async def once(driver: Monitor | None = None):
         await clock_and_restart(
             d, credentials, result, getattr(driver, "transport", None)
         )
+    if result.get("status") == "error":
+        result = from_server(result)
     await asyncio.to_thread(record, d, result)
     return True
+
+
+def from_server(result):
+    """A failed poll this server ran itself. The drivers' texts name a site connector."""
+    reason = result.get("reason")
+    if isinstance(reason, str):
+        reason = reason.replace(
+            "allowed from the connector", "allowed from the Stratum server"
+        )
+    return dict(result, reason=reason, polled_from={"connector": None, "address": None})
 
 
 async def clock_and_restart(d, credentials, result, transport=None):
