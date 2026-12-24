@@ -209,13 +209,60 @@ def console_legacy() -> bool:
     return os.getenv("STRATUM_CONSOLE_LEGACY", "on") != "off"
 
 
+class _ShellLogin:
+    """Answers a login the switch asks for inside the shell, once, at its start.
+
+    A Cisco Business switch without ``ip ssh password-auth`` (the factory setting)
+    lets every SSH client in and asks "User Name:" and "Password:" in the shell, so
+    the console would open on a login prompt. The questions count only as the first
+    thing the switch says, in that order; anything else hands the shell over as it is,
+    and so does a refused login, which then shows on the screen.
+    """
+
+    USER = re.compile(r"(?i)^\s*user ?name: ?$")
+    PASSWORD = re.compile(r"(?i)^\s*password: ?$")
+    ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+    def __init__(self, proc, username, password):
+        self._proc = proc
+        self._username = username
+        self._steps = [(self.USER, username), (self.PASSWORD, password)]
+        self._heard = ""
+
+    def __getattr__(self, name):
+        return getattr(self._proc, name)
+
+    @property
+    def stdout(self):
+        return self
+
+    async def read(self, n=-1):
+        block = await self._proc.stdout.read(n)
+        if not self._steps or not block:
+            return block
+        self._heard += block
+        text = self.ESCAPES.sub("", self._heard).replace("\r", "").strip("\n")
+        if len(self._steps) == 1:
+            # The switch echoes the name before it asks for the password.
+            text = text.removeprefix(self._username)
+        pattern, answer = self._steps[0]
+        if pattern.match(text):
+            self._steps.pop(0)
+            self._heard = ""
+            self._proc.stdin.write(answer + "\n")
+        elif len(text) > 40 or text.count("\n") > 1:
+            self._steps = []
+        return block
+
+
 @contextlib.asynccontextmanager
 async def console_shell(address, username, password, known_hosts, legacy=True):
     """One interactive shell on a switch for the remote console: (process, old).
 
     The same call for every platform, from the server and from a site connector.
     The host key is pinned by the caller. The login answers a password prompt or
-    a keyboard-interactive one (TACACS+ and RADIUS logins, Arista, Junos). When
+    a keyboard-interactive one (TACACS+ and RADIUS logins, Arista, Junos), and one
+    the shell asks itself (Cisco Business). When
     the switch shares no modern algorithm, one more attempt adds LEGACY_SSH and
     old is True, so the caller can say so.
     """
@@ -253,7 +300,7 @@ async def console_shell(address, username, password, known_hosts, legacy=True):
                 ) as proc,
             ):
                 entered = True
-                yield proc, old
+                yield _ShellLogin(proc, username, password), old
             return
         except asyncssh.KeyExchangeFailed:
             if entered or old or not legacy:
@@ -12357,6 +12404,7 @@ PORT_CODES = (
     "no_undo",
     "undoing",
     "undone",
+    "ssh_key",
 )
 PORT_BASE = (
     "description",
@@ -12947,6 +12995,10 @@ class _Undo:
     def follow(self, earlier):
         """Take over a change that was sent over an earlier connection."""
 
+    def untouched(self):
+        """Whether what lies beside the item is as it was before the change."""
+        return True
+
 
 class _PortCli(_Undo):
     """Read one interface section and send interface lines over a vendor's API."""
@@ -12974,6 +13026,10 @@ class _PortCli(_Undo):
 
     async def confirm(self):
         """Keep the change. Only EOS holds it open."""
+
+    def undo(self, before, after):
+        """The lines the switch runs to put `before` back, or None."""
+        return undo_lines(self.platform, self.name, before, after)
 
 
 class _PortNexus(_PortCli):
@@ -13028,7 +13084,7 @@ class _PortNexus(_PortCli):
         return True, await self.show("show scheduler config")
 
     async def arm(self, before, after):
-        lines = undo_lines(self.platform, self.name, before, after)
+        lines = self.undo(before, after)
         # The switch's own clock, in its own time zone, is what its scheduler uses.
         clock = re.search(
             r"(\d\d):(\d\d):(\d\d)\.\d+ .*?([A-Z][a-z]{2}) +(\d{1,2}) (\d{4})",
@@ -13234,7 +13290,7 @@ class _PortIos(_PortCli):
         return [x.strip() for x in text.replace("\r", "").splitlines()[1:]]
 
     async def arm(self, before, after):
-        lines = undo_lines(self.platform, self.name, before, after)
+        lines = self.undo(before, after)
         if not lines:
             raise PortProblem("no_undo")
         await self.disarm()
@@ -14068,6 +14124,8 @@ def _port_failure(exc):
     status = getattr(getattr(exc, "response", None), "status_code", None)
     if status in (401, 403) or isinstance(exc, (asyncssh.PermissionDenied, Denied)):
         return "refused"
+    if isinstance(exc, asyncssh.HostKeyNotVerifiable):
+        return "ssh_key"
     if status is not None or isinstance(
         exc, (ValueError, KeyError, TypeError, AttributeError, StopIteration)
     ):
@@ -14295,13 +14353,19 @@ async def client_block(platform, address, account, job, transport=None):
 #   settings back when a site loses the server but its connector reaches the switch.
 
 
-async def _port_guarded(platform, connect, job, before, after, alive):
+async def _port_guarded(
+    platform, connect, job, before, after, alive, valid=None, whole=None
+):
     """Apply a change that can cut Stratum off. connect() opens the switch; alive(since),
     at a connector site, tells whether the server was reached after that moment.
 
     job["undo"]: "must" sends nothing unless the switch holds the undo, "try" goes on
     without one, "skip" does not ask for one. "must" and "skip" are for links, which are
-    checked again after a few seconds."""
+    checked again after a few seconds. valid checks the values instead of port_valid.
+    whole: the switch takes all of a change or nothing."""
+    valid = valid or port_valid
+    if whole is None:
+        whole = platform in ("iosxe", "eos", "aoscx", "fortiswitch")
     armed = sent = False
     config = problem = None
     port = None
@@ -14317,7 +14381,7 @@ async def _port_guarded(platform, connect, job, before, after, alive):
                     config = await port.read()
                     if config != before:
                         return result("changed", config)
-                    if not port_valid(platform, before, after):
+                    if not valid(platform, before, after):
                         return result("unsupported", config)
                     if job["undo"] != "skip":
                         code = "no_undo"
@@ -14346,7 +14410,7 @@ async def _port_guarded(platform, connect, job, before, after, alive):
                         await port.apply(before, after)
                     except PortProblem as exc:
                         problem = exc.code
-                        if platform in ("iosxe", "eos", "aoscx", "fortiswitch"):
+                        if whole:
                             # The switch checks the whole change before taking any of it.
                             await port.disarm()
                             return result(problem, config)
@@ -14369,11 +14433,11 @@ async def _port_guarded(platform, connect, job, before, after, alive):
                             return result("applied", config)
                         if good:
                             problem = "undone"
-                        if config != before:
+                        if config != before or not again.untouched():
                             with contextlib.suppress(PortProblem):
                                 await again.restore(before, config)
                             config = await again.read()
-                            if config != before:
+                            if config != before or not again.untouched():
                                 # A switch that holds the undo gets the last word.
                                 return result("undoing" if armed else "partial", config)
                             problem = problem or "reverted"
@@ -15018,6 +15082,1406 @@ async def vrf_job(platform, address, account, job, transport=None):
         return result("unconfirmed" if sent else _port_failure(exc))
 
 
+# ---------------------------------------------------------------- configuring a switch
+# VLANs, IP interfaces, static routes, port-channels, spanning tree and access lists of
+# one switch, for an administrator who does not know its commands (switch_config.py).
+#
+# A read turns the running configuration into plain items and drops the text: nothing
+# else of it leaves this module. A change names one item as it was and as it should be.
+# The item is read again first, changed, and read back over a new connection, with the
+# undo the switch holds by itself ("Safe undo" above) for everything that can cut it off.
+#
+# NX-OS and EOS take the lines over their APIs. IOS, IOS XE and AOS-CX take them over
+# SSH, to a switch whose host key was confirmed.
+#
+# Vendor references (checked 2026-12-24):
+# - Static routes: rm_templates/static_routes.py of cisco.ios and cisco.nxos, and
+#   eos_static_routes of arista.eos. NX-OS keeps the routes of a VRF in its context.
+# - LAGs: cisco.nxos nxos_lag_interfaces ("channel-group N force"), and netlab's
+#   lag/eos.j2 and lag/arubacx.j2.
+# - AOS-CX: "ip helper-address", "vrf attach" and "ip route" as in netlab's initial and
+#   routing arubacx.j2. "no page" and the prompt as in the aoscx Ansible terminal plugin.
+# - Spanning tree: "spanning-tree vlan-id N priority" on EOS as in netlab's stp/eos.j2.
+SWITCH = "(Switch)"  # port_jobs.port of these jobs. No port has this name.
+_LAYER3 = ("vlans", "interfaces", "routes")
+SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
+    "iosxe": (*_LAYER3, "lags", "stp", "acls", "routing"),
+    "ios": (*_LAYER3, "lags", "stp", "acls", "routing"),
+    "nxos": (*_LAYER3, "lags", "stp", "acls"),
+    "eos": (*_LAYER3, "lags", "stp", "acls", "routing"),
+    "aoscx": (*_LAYER3, "lags"),
+}
+SWITCH_SHOWS = {
+    "ios": ("show running-config", "show vlan brief", "show ip access-lists"),
+}
+STP_MODES = {
+    "ios": ("rapid-pvst", "mst", "pvst"),
+    "nxos": ("rapid-pvst", "mst"),
+    "eos": ("mstp", "rapid-pvst"),
+}
+STP_WHOLE = ("mst", "mstp")  # One priority for the switch, not one for each VLAN.
+STP_DEFAULT = 32768
+LAG_MAX = {"ios": 128, "nxos": 4096, "eos": 2000, "aoscx": 256}
+LAG_MEMBERS = 8
+RELAYS = 8
+ACL_RULES = 60  # Each is a line of the undo that the switch holds.
+ACL_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,62}")
+ROUTE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,49}")
+UNDO_LINES = 200
+# Port names a switch prints in place of the number.
+ACL_PORTS = {
+    "ftp-data": 20,
+    "ftp": 21,
+    "ssh": 22,
+    "telnet": 23,
+    "smtp": 25,
+    "tacacs": 49,
+    "domain": 53,
+    "bootps": 67,
+    "bootpc": 68,
+    "tftp": 69,
+    "www": 80,
+    "http": 80,
+    "pop3": 110,
+    "sunrpc": 111,
+    "ntp": 123,
+    "netbios-ns": 137,
+    "netbios-dgm": 138,
+    "netbios-ss": 139,
+    "imap": 143,
+    "imap4": 143,
+    "snmp": 161,
+    "snmptrap": 162,
+    "bgp": 179,
+    "ldap": 389,
+    "https": 443,
+    "isakmp": 500,
+    "syslog": 514,
+    "ldaps": 636,
+}
+_IFACE_KINDS = (
+    ("management", r"mgmt\d*|management\d+(?:/\d+)?|(?:gigabit|fast)ethernet0(?:/0)?"),
+    ("vlan", r"vlan ?\d+"),
+    ("loopback", r"loopback ?\d+"),
+    ("lag", r"(?:port-channel|lag) ?\d+"),
+)
+
+
+def _syntax(platform):
+    return "ios" if platform == "iosxe" else platform
+
+
+def _ip(text):
+    return str(ipaddress.IPv4Address(text))
+
+
+def _net(address, mask):
+    return str(ipaddress.IPv4Network(f"{address}/{mask}"))
+
+
+def switch_kind(platform, name):
+    """vlan, loopback, lag, management or port. None for anything else."""
+    for kind, pattern in _IFACE_KINDS:
+        if re.fullmatch(pattern, name.lower()):
+            return kind
+    return "port" if port_name(_syntax(platform), name) == name else None
+
+
+def switch_name(platform, kind, number):
+    """The name of an interface as this platform writes it in its configuration."""
+    if platform == "aoscx":
+        return f"{kind} {number}"
+    word = {
+        "vlan": "Vlan",
+        "loopback": "loopback" if platform == "nxos" else "Loopback",
+        "lag": {"nxos": "port-channel", "eos": "Port-Channel"}.get(
+            platform, "Port-channel"
+        ),
+    }[kind]
+    return f"{word}{number}"
+
+
+def _sections(text):
+    """The configuration as (head, lines below it)."""
+    out: list[tuple[str, list[str]]] = []
+    for raw in str(text).replace("\r", "").splitlines():
+        if not raw.strip() or raw.strip() == "!":
+            continue
+        if raw[:1].isspace() and out:
+            out[-1][1].append(raw.strip())
+        else:
+            out.append((raw.strip(), []))
+    return out
+
+
+def _switch_iface(platform, name, kind, lines):
+    """An IP interface, with the names of the settings Stratum leaves alone."""
+    row = {
+        "name": name,
+        "kind": kind,
+        "enabled": True,
+        "description": "",
+        "vrf": "",
+        "address": "",
+        "secondary": [],
+        "relays": [],
+        "acl_in": "",
+        "acl_out": "",
+        "other": [],
+    }
+    member = {"ios": "vrf forwarding", "nxos": "vrf member", "aoscx": "vrf attach"}
+    vrf = member.get(platform, r"vrf(?: forwarding)?")
+    relay = "ip dhcp relay address" if platform == "nxos" else "ip helper-address"
+    other = set()
+    for line in lines:
+        if line.startswith("description "):
+            row["description"] = line[12:].strip()[:240]
+        elif found := re.fullmatch(rf"{vrf} (\S+)", line):
+            row["vrf"] = "" if found[1] == "default" else found[1]
+        elif found := re.fullmatch(r"ip vrf forwarding (\S+)", line):
+            row["vrf"] = found[1]
+            other.add("ip vrf")  # The older form, which Stratum does not write.
+        elif found := re.fullmatch(
+            r"ip address (\d[\d.]+)(?: |/)(\d[\d.]*)( secondary)?", line
+        ):
+            address = str(ipaddress.IPv4Interface(f"{found[1]}/{found[2]}"))
+            if found[3]:
+                row["secondary"].append(address)
+            else:
+                row["address"] = address
+        elif found := re.fullmatch(rf"{relay} (\d+\.\d+\.\d+\.\d+)", line):
+            row["relays"].append(found[1])
+        elif platform != "aoscx" and (
+            found := re.fullmatch(r"ip access-group (\S+) (in|out)", line)
+        ):
+            row["acl_" + found[2]] = found[1]
+        elif not re.match(
+            r"no |shutdown$|exit$|routing$|switchport$|(channel-group|lag|speed|duplex"
+            r"|mtu|negotiation|load-interval|logging|snmp|switchport|spanning-tree|cdp|lldp) ?",
+            line,
+        ):
+            # The words that name a setting. Its value can be a secret.
+            other.add(" ".join(line.split()[:2])[:40])
+    # New interfaces of these start shut, and say when they are not.
+    shut = (platform == "nxos" and kind in ("vlan", "port")) or (
+        platform == "aoscx" and kind == "port"
+    )
+    row["enabled"] = "no shutdown" in lines if shut else "shutdown" not in lines
+    row["other"] = sorted(other)[:20]
+    return row
+
+
+def _switch_port(platform, name, lines):
+    """The switch port settings of an interface section (a port or a LAG)."""
+    if platform != "aoscx":
+        body = "\n".join([f"interface {name}", *(" " + x for x in lines)])
+        port = port_parse(platform, name, body)
+        if platform == "nxos" and any(x.startswith("ip address ") for x in lines):
+            port["mode"] = "routed"
+        return port
+    port = port_defaults(platform)
+    port["enabled"] = "no shutdown" in lines
+    if "no routing" not in lines and not any(
+        x.startswith(("vlan ", "lag ")) for x in lines
+    ):
+        # A switch port always names its VLAN.
+        port["mode"] = "routed"
+    allowed: set[int] = set()
+    for line in lines:
+        if found := re.fullmatch(r"vlan access (\d+)", line):
+            port["access_vlan"] = int(found[1])
+        elif found := re.fullmatch(r"vlan trunk native (\d+)", line):
+            port.update(mode="trunk", native_vlan=int(found[1]))
+        elif found := re.fullmatch(r"vlan trunk allowed (\S+)", line):
+            allowed |= vlan_members(found[1])
+            port["mode"] = "trunk"
+        elif line.startswith("vlan "):
+            port["mode"] = "other"
+        elif found := re.fullmatch(r"lag (\d+)", line):
+            port["channel"] = int(found[1])
+        elif line.startswith("description "):
+            port["description"] = line[12:].strip()
+    if port["mode"] == "trunk":
+        port["allowed_vlans"] = vlan_text(allowed) if allowed else "all"
+    return port
+
+
+def _switch_routes(platform, vrf, lines):
+    """The static routes among these lines. "ip route" also begins a few settings that
+    are not routes."""
+    out = []
+    for line in lines:
+        if line.startswith("ip route "):
+            with contextlib.suppress(ValueError, IndexError):
+                out.append(_switch_route(platform, vrf, line.split()[2:]))
+    return out
+
+
+def _switch_route(platform, vrf, words):
+    """One "ip route" line. locked: it has settings Stratum does not carry over."""
+    row = {
+        "vrf": vrf,
+        "prefix": "",
+        "next_hop": "",
+        "name": "",
+        "distance": None,
+        "locked": False,
+    }
+    words = list(words)
+    if platform != "nxos" and words[:1] == ["vrf"]:
+        row["vrf"], words = words[1], words[2:]
+    first = words.pop(0)
+    if "/" in first:
+        row["prefix"] = str(ipaddress.IPv4Network(first))
+    else:
+        row["prefix"] = _net(first, words.pop(0))
+    row["next_hop"] = words.pop(0)
+    try:
+        row["next_hop"] = _ip(row["next_hop"])
+    except ValueError:
+        row["locked"] = True  # Out of an interface, or dropped.
+    while words:
+        word = words.pop(0)
+        if word.isdecimal():
+            row["distance"] = int(word)
+        elif word == "distance" and words:
+            row["distance"] = int(words.pop(0))
+        elif word == "name" and words:
+            row["name"] = words.pop(0)[:50]
+        elif word == "vrf" and words and platform == "aoscx":
+            row["vrf"] = words.pop(0)
+        else:
+            row["locked"] = True
+    if row["distance"] == 1:
+        row["distance"] = None
+    if row["vrf"] == "default":
+        row["vrf"] = ""
+    return row
+
+
+def _acl_endpoint(words):
+    word = words.pop(0)
+    if word == "any":
+        return "any"
+    if word == "host":
+        return _ip(words.pop(0)) + "/32"
+    if "/" in word:
+        found = str(ipaddress.IPv4Network(word))
+        return "any" if found == "0.0.0.0/0" else found
+    wild = ipaddress.IPv4Address(words.pop(0))
+    # A wildcard with holes is not a network: ValueError.
+    return _net(word, str(ipaddress.IPv4Address(int(wild) ^ 0xFFFFFFFF)))
+
+
+def _acl_port(word):
+    port = int(word) if word.isdecimal() else ACL_PORTS[word]
+    if not 0 < port < 65536:
+        raise ValueError("port")
+    return str(port)
+
+
+def acl_rule(line):
+    """One rule of an access list. ValueError or KeyError when it says something the
+    form has no field for: such a list is shown and not edited."""
+    words = re.sub(r"\s*\((?:\d+|estimate)[^)]*match(?:es)?\)$", "", line).split()
+    rule = {
+        "seq": int(words.pop(0)),
+        "action": words.pop(0),
+        "protocol": words.pop(0),
+        "source": _acl_endpoint(words),
+        "destination": "any",
+        "port": "",
+        "established": False,
+        "log": False,
+    }
+    if rule["action"] not in ("permit", "deny") or rule["protocol"] not in (
+        "ip",
+        "tcp",
+        "udp",
+        "icmp",
+    ):
+        raise ValueError("rule")
+    rule["destination"] = _acl_endpoint(words)
+    while words:
+        word = words.pop(0)
+        if word == "eq" and not rule["port"]:
+            rule["port"] = _acl_port(words.pop(0))
+        elif word == "range" and not rule["port"]:
+            rule["port"] = f"{_acl_port(words.pop(0))}-{_acl_port(words.pop(0))}"
+        elif word in ("established", "log") and not rule[word]:
+            rule[word] = True
+        else:
+            raise ValueError("rule")
+    return rule
+
+
+def _switch_acl(name, lines, plain=True):
+    rules: list[dict] | None = []
+    if not plain:
+        rules = None
+    for line in lines if plain else ():
+        try:
+            assert rules is not None
+            rules.append(acl_rule(line))
+        except (ValueError, KeyError, IndexError):
+            rules = None
+            break
+    if rules is not None and len(rules) > ACL_RULES:
+        rules = None
+    # None: Stratum shows the list and leaves it alone.
+    return {"name": name, "rules": rules, "count": len(lines)}
+
+
+def _natural(text):
+    return [int(x) if x.isdecimal() else x.lower() for x in re.split(r"(\d+)", text)]
+
+
+def switch_state(platform, replies):
+    """The items of a switch, and the lines of its interfaces for an undo."""
+    platform = _syntax(platform)
+    parts = _sections(replies[0])
+    if not any(
+        re.match(r"(?:hostname|version|interface|!?Current configuration)\b", head)
+        for head, _ in parts
+    ):
+        raise PortProblem("unreadable")
+    raw: dict[str, list[str]] = {}
+    vlans: dict[int, str] = {}
+    state: dict = {
+        "vlans": [],
+        "interfaces": [],
+        "routes": [],
+        "lags": [],
+        "ports": [],
+        "stp": None,
+        "acls": [],
+        "vrfs": [],
+        "routing": None,
+        "gateway": False,
+    }
+    stp = {"mode": {"eos": "mstp", "nxos": "rapid-pvst"}.get(platform, "pvst")}
+    whole, each = STP_DEFAULT, {}
+    acls, channels = {}, {}
+    if platform in ("ios", "eos"):
+        state["routing"] = False
+    for head, lines in parts:
+        if found := re.fullmatch(r"interface (\S.*)", head):
+            raw[found[1]] = lines
+        elif found := re.fullmatch(r"vlan ([\d,-]+)", head):
+            for number in vlan_members(found[1]):
+                vlans.setdefault(number, "")
+            name = next((x[5:].strip() for x in lines if x.startswith("name ")), "")
+            if name and found[1].isdecimal():
+                vlans[int(found[1])] = name.strip('"')
+        elif found := re.fullmatch(
+            r"(?:vrf (?:definition|context|instance)|vrf) (\S+)", head
+        ):
+            state["vrfs"].append(found[1])
+            if platform == "nxos":
+                state["routes"] += _switch_routes(platform, found[1], lines)
+        elif head.startswith("ip route "):
+            state["routes"] += _switch_routes(platform, "", [head])
+        elif head == "ip routing":
+            state["routing"] = True
+        elif head.startswith("ip default-gateway "):
+            state["gateway"] = True
+        elif found := re.fullmatch(r"spanning-tree mode (\S+)", head):
+            stp["mode"] = found[1]
+        elif found := re.fullmatch(
+            r"spanning-tree (vlan|vlan-id|mst) (\S+) priority (\d+)", head
+        ):
+            if found[1] != "mst":
+                each.update(dict.fromkeys(vlan_members(found[2]), int(found[3])))
+            elif found[2] == "0":
+                whole = int(found[3])
+        elif platform in ("nxos", "eos") and (
+            found := re.fullmatch(r"ip access-list (standard )?(\S+)", head)
+        ):
+            acls[found[2]] = _switch_acl(found[2], lines, not found[1])
+    if platform == "ios":
+        vlans, table = {}, replies[1]
+        # The switch also shows lists of its own, which are not in its configuration.
+        named = {
+            head.split()[3 if head.startswith("ip ") else 1]
+            for head, _ in parts
+            if re.match(
+                r"(?:ip access-list (?:extended|standard)|access-list) \S", head
+            )
+        }
+        for found in re.finditer(r"(?m)^(\d{1,4}) +(\S+) +(?:active|sus|act)", table):
+            vlans[int(found[1])] = found[2]
+        for head, lines in _sections(replies[2]):
+            found = re.fullmatch(r"(Extended|Standard) IP access list (\S+)", head)
+            if found and found[2] in named:
+                # Numbered lists are written another way.
+                plain = found[1] == "Extended" and bool(ACL_NAME.fullmatch(found[2]))
+                acls[found[2]] = _switch_acl(found[2], lines, plain)
+    if platform in STP_MODES:
+        state["stp"] = {
+            "mode": stp["mode"],
+            "priority": whole,
+            "vlans": stp_rows(each),
+        }
+    state["vlans"] = [
+        {"id": n, "name": "" if name.upper() == f"VLAN{n:04d}" else name}
+        for n, name in sorted(vlans.items())
+        if n not in range(1002, 1006)
+    ]
+    for name, lines in raw.items():
+        kind = switch_kind(platform, name)
+        if kind in ("vlan", "loopback", "management"):
+            state["interfaces"].append(_switch_iface(platform, name, kind, lines))
+        elif kind in ("port", "lag"):
+            port = channels[name] = _switch_port(platform, name, lines)
+            if port["mode"] == "routed" and port["channel"] is None:
+                state["interfaces"].append(_switch_iface(platform, name, "port", lines))
+            if kind == "port":
+                state["ports"].append(
+                    {k: port[k] for k in ("mode", "channel", "enabled")}
+                    | {"name": name}
+                )
+    for name, port in channels.items():
+        if switch_kind(platform, name) != "lag":
+            continue
+        number = int(re.sub(r"\D", "", name))
+        members = [p["name"] for p in state["ports"] if p["channel"] == number]
+        state["lags"].append(
+            {
+                "id": number,
+                "description": port["description"],
+                # "" for a LAG without members: the mode is a setting of the members.
+                "lacp": _lag_mode(platform, raw[name], raw, members),
+                "members": sorted(members, key=_natural),
+                **{k: port[k] for k in LAG_VLANS},
+            }
+        )
+    state["interfaces"].sort(key=lambda r: _natural(r["name"]))
+    state["lags"].sort(key=lambda r: r["id"])
+    state["ports"].sort(key=lambda r: _natural(r["name"]))
+    state["routes"].sort(key=lambda r: (r["vrf"], ipaddress.ip_network(r["prefix"])))
+    state["acls"] = sorted(acls.values(), key=lambda r: _natural(r["name"]))
+    return state, raw
+
+
+LAG_VLANS = ("mode", "access_vlan", "native_vlan", "allowed_vlans")
+
+
+def _lag_mode(platform, lines, raw, members):
+    """active, passive or on (without LACP). mixed: the members do not agree."""
+    if platform == "aoscx":
+        found = {x.split()[-1] for x in lines if x.startswith("lacp mode ")}
+    else:
+        found = set()
+        for name in members:
+            line = next((x for x in raw[name] if x.startswith("channel-group ")), "")
+            mode = re.search(r" mode (\S+)", line)
+            found.add(mode[1] if mode else "on")
+    return (
+        found.pop()
+        if len(found) == 1
+        else "mixed"
+        if found
+        else "on"
+        if platform == "aoscx"
+        else ""
+    )
+
+
+def stp_rows(each):
+    """{VLAN: priority} as rows, without the VLANs on the default priority."""
+    groups: dict[int, set[int]] = {}
+    for vlan, priority in each.items():
+        if priority != STP_DEFAULT:
+            groups.setdefault(priority, set()).add(vlan)
+    return [
+        {"vlans": vlan_text(v) if len(v) < 4094 else "1-4094", "priority": p}
+        for p, v in sorted(groups.items())
+    ]
+
+
+def _stp_each(rows):
+    return {v: row["priority"] for row in rows for v in vlan_members(row["vlans"])}
+
+
+def switch_key(topic, item):
+    """What names an item of a topic. {} (no item) has no name."""
+    if not item or topic in ("stp", "routing"):
+        return ""
+    if topic == "routes":
+        return "|".join((item["vrf"], item["prefix"], item["next_hop"]))
+    return str(item["id"] if topic in ("vlans", "lags") else item["name"])
+
+
+def switch_item(state, topic, key):
+    """The item with this name as the switch has it, or {}."""
+    if topic == "routing":
+        return {"enabled": state["routing"]}
+    if topic == "stp":
+        return state["stp"] or {}
+    found = [x for x in state[topic] if switch_key(topic, x) == key]
+    # Two routes that differ only in their distance are not one item.
+    return found[0] if len(found) == 1 else {"twice": True} if found else {}
+
+
+def switch_now(state, topic, before, after):
+    """The item a change is about, as the switch has it now."""
+    old, new = switch_key(topic, before), switch_key(topic, after)
+    found = switch_item(state, topic, old or new)
+    if old and new and old != new:
+        # A route that moves: the old one gone and the new one there.
+        moved = switch_item(state, topic, new)
+        if moved:
+            return {"twice": True} if found else moved
+    return found
+
+
+# ---- lines
+
+
+def _list_lines(start, end, text):
+    """A VLAN list on lines short enough for IOS (254 characters)."""
+    lines, part = [], ""
+    for item in text.split(","):
+        if part and len(part) + len(item) > 180:
+            lines.append(f"{start} {part}{end}")
+            part = ""
+        part += ("," if part else "") + item
+    return [*lines, f"{start} {part}{end}"]
+
+
+def _vlan_lines(platform, before, after):
+    if not after:
+        return [f"no vlan {before['id']}"]
+    return [
+        f"vlan {after['id']}",
+        *([f" name {after['name']}"] if after["name"] else [" no name"] * bool(before)),
+        "exit",
+    ]
+
+
+def _iface_lines(platform, before, after):
+    was = before or {**after, "vrf": "", "address": "", "secondary": []}
+    name, kind = was["name"], was["kind"]
+    if not after:
+        if kind != "port":
+            return [f"no interface {name}"]
+        # Back to a switch port, shut until somebody chose its VLAN.
+        back = ["no routing"] if platform == "aoscx" else ["switchport"]
+        clear = _iface_lines(
+            platform,
+            before,
+            {
+                **before,
+                "vrf": "",
+                "address": "",
+                "secondary": [],
+                "relays": [],
+                "acl_in": "",
+                "acl_out": "",
+                "enabled": False,
+            },
+        )
+        return [*(clear or [f"interface {name}"]), *(" " + x for x in back)]
+    if not before:
+        was.update(description="", relays=[], acl_in="", acl_out="", enabled=None)
+    out = []
+    if not before and kind == "port":
+        out.append("routing" if platform == "aoscx" else "no switchport")
+    relay = "ip dhcp relay address" if platform == "nxos" else "ip helper-address"
+    # Taken away before the VRF changes: most platforms drop them with the address.
+    out += [f"no {relay} {x}" for x in was["relays"] if x not in after["relays"]]
+    out += [
+        f"no ip access-group {was['acl_' + way]} {way}"
+        for way in ("in", "out")
+        if was["acl_" + way] and not after["acl_" + way]
+    ]
+    moved = was["vrf"] != after["vrf"]
+    if moved:
+        word = {"ios": "vrf forwarding", "nxos": "vrf member", "aoscx": "vrf attach"}
+        word = word.get(platform, "vrf")
+        old = f" {was['vrf']}" if platform in ("nxos", "aoscx") else ""
+        out.append(f"{word} {after['vrf']}" if after["vrf"] else f"no {word}{old}")
+    if was["description"] != after["description"]:
+        text = after["description"]
+        out.append(f"description {text}" if text else "no description")
+
+    def address(text):
+        if platform != "ios":
+            return "ip address " + text
+        found = ipaddress.IPv4Interface(text)
+        return f"ip address {found.ip} {found.netmask}"
+
+    # Changing the VRF takes the addresses off the interface.
+    if after["address"] and (moved or was["address"] != after["address"]):
+        out.append(address(after["address"]))
+    elif was["address"] and not after["address"] and not moved:
+        out.append(
+            "no ip address" if platform != "aoscx" else "no " + address(was["address"])
+        )
+    if moved:
+        out += [address(x) + " secondary" for x in after["secondary"]]
+    out += [f"{relay} {x}" for x in after["relays"] if moved or x not in was["relays"]]
+    for way in ("in", "out"):
+        old, new = was["acl_" + way], after["acl_" + way]
+        if new and (moved or old != new):
+            out.append(f"ip access-group {new} {way}")
+    if was["enabled"] != after["enabled"]:
+        out.append("no shutdown" if after["enabled"] else "shutdown")
+    if not out:
+        return []
+    top = []
+    if platform == "nxos":
+        if not before and kind == "vlan":
+            top.append("feature interface-vlan")
+        if after["relays"] and not was["relays"]:
+            top.append("feature dhcp")
+    return [*top, f"interface {name}", *(" " + x for x in out)]
+
+
+def _route_line(platform, r):
+    distance = f" {r['distance']}" if r["distance"] else ""
+    name = f" name {r['name']}" if r["name"] else ""
+    vrf = f"vrf {r['vrf']} " if r["vrf"] else ""
+    if platform == "nxos":
+        return f"ip route {r['prefix']} {r['next_hop']}{name}{distance}"
+    if platform == "aoscx":
+        distance = distance and " distance" + distance
+        return f"ip route {r['prefix']} {r['next_hop']}{distance} {vrf}".strip()
+    where = r["prefix"]
+    if platform == "ios":
+        net = ipaddress.IPv4Network(where)
+        where = f"{net.network_address} {net.netmask}"
+    return f"ip route {vrf}{where} {r['next_hop']}{distance}{name}"
+
+
+def _same_route(before, after):
+    return switch_key("routes", before) == switch_key("routes", after)
+
+
+def _route_lines(platform, before, after):
+    out = []
+    # The new route comes first, so its destination is never without one. A route with
+    # the same destination and next hop is replaced in place.
+    if after:
+        out.append((after["vrf"], _route_line(platform, after)))
+    if before and (platform == "eos" or not _same_route(before, after)):
+        # EOS can hold a route twice, with two distances. It takes both lines together.
+        old = "no " + _route_line(platform, {**before, "name": ""})
+        out.insert(0 if platform == "eos" else len(out), (before["vrf"], old))
+    if platform != "nxos":
+        return [line for _, line in out]
+    lines = []
+    for vrf, line in out:
+        lines += [f"vrf context {vrf}", " " + line, " exit"] if vrf else [line]
+    return lines
+
+
+def _lag_lines(platform, before, after):
+    number = (before or after)["id"]
+    name = switch_name(platform, "lag", number)
+    leave = "no lag " + str(number) if platform == "aoscx" else "no channel-group"
+    old = before.get("members", [])
+    new = after.get("members", [])
+    out = []
+    for port in old:
+        if port not in new:
+            # Shut first: two live cables without a LAG are a loop.
+            out += [f"interface {port}", " shutdown", " " + leave]
+    if not after:
+        return [*out, f"no interface {name}"]
+    body = []
+    if before.get("description", "") != after["description"]:
+        text = after["description"]
+        body.append(f"description {text}" if text else "no description")
+    if platform == "nxos" and after["lacp"] in ("active", "passive"):
+        out[:0] = [] if before.get("lacp") else ["feature lacp"]
+    if not before:
+        body.append("no routing" if platform == "aoscx" else "switchport")
+        blank = dict(port_defaults(platform), mode="other", allowed_vlans="none")
+        blank.update(access_vlan=None, native_vlan=None)
+        wanted = {**blank, **{k: after[k] for k in LAG_VLANS}}
+        for key in ("native_vlan", "allowed_vlans"):
+            if after["mode"] == "access":
+                wanted[key] = blank[key]
+        if after["mode"] == "trunk":
+            wanted["access_vlan"] = blank["access_vlan"]
+        body += [x.strip() for x in port_lines(platform, name, blank, wanted)[1:]]
+        if platform == "aoscx" and after["lacp"] != "on":
+            body.append("lacp mode " + after["lacp"])
+        body.append("no shutdown")
+    if body:
+        out += [f"interface {name}", *(" " + x for x in body)]
+    for port in new:
+        if port in old:
+            continue
+        lines = []
+        if platform == "ios":
+            # IOS keeps a member out of the LAG when its VLANs differ.
+            lines.append("switchport")
+            if after["mode"] == "trunk":
+                lines += [
+                    f"switchport trunk native vlan {after['native_vlan']}",
+                    *_list_vlans(after["allowed_vlans"]),
+                    "switchport mode trunk",
+                ]
+            else:
+                lines += [
+                    f"switchport access vlan {after['access_vlan']}",
+                    "switchport mode access",
+                ]
+        if platform == "aoscx":
+            lines.append(f"lag {number}")
+        else:
+            force = " force" if platform == "nxos" else ""
+            mode = "" if force and after["lacp"] == "on" else f" mode {after['lacp']}"
+            lines.append(f"channel-group {number}{force}{mode}")
+        lines.append("no shutdown")
+        out += [f"interface {port}", *(" " + x for x in lines)]
+    return out
+
+
+def _list_vlans(text):
+    first, *rest = _list_lines("", "", text)
+    word = "switchport trunk allowed vlan"
+    return [word + first, *(f"{word} add{x}" for x in rest)]
+
+
+def _stp_lines(platform, before, after):
+    out = []
+    if before["mode"] != after["mode"]:
+        out.append(f"spanning-tree mode {after['mode']}")
+    if before["priority"] != after["priority"]:
+        value = after["priority"]
+        out.append(
+            f"spanning-tree mst 0 priority {value}"
+            if value != STP_DEFAULT
+            else "no spanning-tree mst 0 priority"
+        )
+    old, new = _stp_each(before["vlans"]), _stp_each(after["vlans"])
+    word = "spanning-tree " + ("vlan-id" if platform == "eos" else "vlan")
+    groups: dict[int | None, set[int]] = {}
+    for vlan in old.keys() | new.keys():
+        if old.get(vlan) != new.get(vlan):
+            groups.setdefault(new.get(vlan), set()).add(vlan)
+    for priority, vlans in groups.items():
+        text = vlan_text(vlans) if len(vlans) < 4094 else "1-4094"
+        out += (
+            _list_lines(word, f" priority {priority}", text)
+            if priority is not None
+            else _list_lines("no " + word, " priority", text)
+        )
+    return out
+
+
+def acl_line(platform, rule):
+    """A rule as an administrator would type it."""
+
+    def place(text):
+        if text == "any":
+            return "any"
+        net = ipaddress.IPv4Network(text)
+        if net.prefixlen == 32:
+            return f"host {net.network_address}"
+        if platform == "ios":
+            return f"{net.network_address} {net.hostmask}"
+        return text
+
+    words = [
+        str(rule["seq"]),
+        rule["action"],
+        rule["protocol"],
+        place(rule["source"]),
+        place(rule["destination"]),
+    ]
+    if rule["port"]:
+        low, _, high = rule["port"].partition("-")
+        words.append(f"range {low} {high}" if high else f"eq {low}")
+    words += [x for x in ("established", "log") if rule[x]]
+    return " ".join(words)
+
+
+def _acl_lines(platform, before, after):
+    head = "ip access-list " + ("extended " if platform == "ios" else "")
+    if not after:
+        return [f"no {head}{before['name']}"]
+    new = [acl_line(platform, r) for r in after["rules"]]
+    if not before:
+        return [head + after["name"], *(" " + x for x in new)]
+    same = {acl_line(platform, r) for r in before["rules"]} & set(new)
+    gone = [
+        f"no {r['seq']}" for r in before["rules"] if acl_line(platform, r) not in same
+    ]
+    body = [*gone, *(x for x in new if x not in same)]
+    if body and platform != "eos":
+        # These take one line at a time. Without these two rules, which let everything
+        # through, a list in use could cut off the connection that is changing it. They
+        # are two because IOS ignores a rule that repeats another, such as "permit ip any
+        # any" at the end. EOS takes all lines together.
+        half = " 127.255.255.255" if platform == "ios" else "/1"
+        body = [
+            f"1 permit ip 0.0.0.0{half} any",
+            f"2 permit ip 128.0.0.0{half} any",
+            *body,
+            "no 1",
+            "no 2",
+        ]
+    return [head + after["name"], *(" " + x for x in body)] if body else []
+
+
+def _routing_lines(platform, before, after):
+    if before == after:
+        return []
+    return ["ip routing" if after["enabled"] else "no ip routing"]
+
+
+_SWITCH_LINES = {
+    "vlans": _vlan_lines,
+    "interfaces": _iface_lines,
+    "routes": _route_lines,
+    "lags": _lag_lines,
+    "stp": _stp_lines,
+    "acls": _acl_lines,
+    "routing": _routing_lines,
+}
+
+
+def switch_lines(platform, topic, before, after):
+    """The configuration lines that turn `before` into `after`. {} is no item."""
+    return _SWITCH_LINES[topic](_syntax(platform), before, after)
+
+
+def switch_undo(platform, topic, before, after, raw):
+    """The lines that put `before` back, from the interface sections read before the
+    change where the items do not say everything. None when Stratum has none."""
+    platform = _syntax(platform)
+    lines: list[str] = []
+
+    def section(name, *reset):
+        """An interface as it was. reset: a switch port, from its defaults, or on AOS-CX
+        after the lines given here."""
+        held = raw.get(name, [])
+        if reset and platform != "aoscx":
+            lines.append(f"default interface {name}")
+        lines.append(f"interface {name}")
+        if reset and platform == "aoscx":
+            lines.extend(f" {x}" for x in reset if x)
+        lines.extend(" " + x for x in held)
+        if reset and "shutdown" not in held and "no shutdown" not in held:
+            lines.append(" shutdown" if platform == "aoscx" else " no shutdown")
+
+    if topic == "lags":
+        name = switch_name(platform, "lag", (before or after)["id"])
+        old, new = before.get("members", []), after.get("members", [])
+        if before:
+            section(name)
+            if not before["description"]:
+                lines.append(" no description")
+        for port in new:
+            if port not in old:
+                section(port, f"no lag {after['id']}")
+        for port in old:
+            if port not in new:
+                section(port, "")
+        if not before:
+            lines.append(f"no interface {name}")
+    elif topic == "interfaces" and (before or after)["kind"] == "port":
+        if before and after:
+            lines += switch_lines(platform, topic, after, before)
+        else:
+            name = (before or after)["name"]
+            section(name, "no description", "routing" if before else "no routing")
+    elif topic == "interfaces" and not after:
+        section(before["name"])
+    else:
+        lines += switch_lines(platform, topic, after, before)
+    # These have a meaning of their own in the undo a switch holds.
+    if len(lines) > UNDO_LINES or any(re.search(r'["?;|$\\]', x) for x in lines):
+        return None
+    return lines or None
+
+
+# ---- what may be sent
+
+
+def _address_ok(text, host=True):
+    """10.0.0.1/24, an address a switch can have."""
+    try:
+        found = ipaddress.IPv4Interface(text)
+    except ValueError:
+        return False
+    size = found.network.prefixlen
+    ends = (found.network.network_address, found.network.broadcast_address)
+    return (
+        str(found) == text
+        and size >= 8
+        and not (found.is_multicast or found.is_loopback or found.is_unspecified)
+        and (size >= 31 or found.ip not in ends)
+    )
+
+
+def _host_ok(text):
+    try:
+        found = ipaddress.IPv4Address(text)
+    except ValueError:
+        return False
+    return str(found) == text and not (
+        found.is_multicast or found.is_unspecified or found.is_loopback
+    )
+
+
+def _net_ok(text):
+    try:
+        return str(ipaddress.IPv4Network(text)) == text
+    except ValueError:
+        return False
+
+
+def _vlan_ok(value):
+    return type(value) is int and 1 <= value <= 4094
+
+
+def _list_ok(text):
+    try:
+        return isinstance(text, str) and vlan_text(vlan_members(text)) == text
+    except ValueError:
+        return False
+
+
+def _text_ok(text, limit=64):
+    return (
+        isinstance(text, str)
+        and len(text) <= limit
+        and text == text.strip()
+        and bool(PORT_TEXT.fullmatch(text))
+    )
+
+
+def _vrf_ok(name):
+    return name == "" or isinstance(name, str) and bool(VRF_NAME.fullmatch(name))
+
+
+def _port_ok(text):
+    found = re.fullmatch(r"([1-9]\d{0,4})(?:-([1-9]\d{0,4}))?", text)
+    if not found:
+        return False
+    low, high = int(found[1]), int(found[2] or 65535)
+    return low <= 65535 and high <= 65535 and (not found[2] or low < high)
+
+
+def _rule_ok(r):
+    return (
+        set(r)
+        == {
+            "seq",
+            "action",
+            "protocol",
+            "source",
+            "destination",
+            "port",
+            "established",
+            "log",
+        }
+        and type(r["seq"]) is int
+        and 2 < r["seq"] <= 2147483647
+        and r["action"] in ("permit", "deny")
+        and r["protocol"] in ("ip", "tcp", "udp", "icmp")
+        and all(r[k] == "any" or _net_ok(r[k]) for k in ("source", "destination"))
+        and isinstance(r["port"], str)
+        and (r["port"] == "" or r["protocol"] in ("tcp", "udp") and _port_ok(r["port"]))
+        and type(r["established"]) is bool
+        and type(r["log"]) is bool
+        and not (r["established"] and r["protocol"] != "tcp")
+    )
+
+
+def _item_ok(platform, topic, x):
+    kind = lambda name: switch_kind(platform, name)
+    if topic == "vlans":
+        return (
+            set(x) == {"id", "name"}
+            and _vlan_ok(x["id"])
+            and x["id"] not in (1, *range(1002, 1006))
+            and (x["name"] == "" or bool(VLAN_LABEL.fullmatch(x["name"])))
+        )
+    if topic == "interfaces":
+        return (
+            set(x) == set(_switch_iface(platform, "", "", []))
+            and x["kind"] in ("vlan", "loopback", "port")
+            and kind(x["name"]) in (x["kind"], "lag" if x["kind"] == "port" else "")
+            and type(x["enabled"]) is bool
+            and _text_ok(x["description"])
+            and _vrf_ok(x["vrf"])
+            and (x["address"] == "" or _address_ok(x["address"]))
+            and all(map(_address_ok, x["secondary"]))
+            and not (x["secondary"] and not x["address"])
+            and len(x["relays"]) <= RELAYS
+            and len(set(x["relays"])) == len(x["relays"])
+            and all(map(_host_ok, x["relays"]))
+            and all(
+                x[k] == ""
+                or platform in STP_MODES
+                and bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", x[k]))
+                for k in ("acl_in", "acl_out")
+            )
+        )
+    if topic == "routes":
+        return (
+            set(x) == {"vrf", "prefix", "next_hop", "name", "distance", "locked"}
+            and x["locked"] is False
+            and _vrf_ok(x["vrf"])
+            and _net_ok(x["prefix"])
+            and _host_ok(x["next_hop"])
+            and (
+                x["name"] == ""
+                or platform != "aoscx"
+                and bool(ROUTE_NAME.fullmatch(x["name"]))
+            )
+            and (
+                x["distance"] is None
+                or type(x["distance"]) is int
+                and 2 <= x["distance"] <= 255
+            )
+        )
+    if topic == "lags":
+        return (
+            set(x) == {"id", "description", "lacp", "members", *LAG_VLANS}
+            and type(x["id"]) is int
+            and 1 <= x["id"] <= LAG_MAX[platform]
+            and _text_ok(x["description"])
+            and x["lacp"]
+            in (
+                ("active", "passive", "on")
+                if x["members"] or platform == "aoscx"
+                else ("",)
+            )
+            and len(x["members"]) <= LAG_MEMBERS
+            and x["members"] == sorted(set(x["members"]), key=_natural)
+            and all(kind(p) == "port" for p in x["members"])
+            and x["mode"] in ("access", "trunk")
+            and _vlan_ok(x["access_vlan"])
+            and _vlan_ok(x["native_vlan"])
+            and _list_ok(x["allowed_vlans"])
+        )
+    if topic == "stp":
+        rows = x["vlans"]
+        fits = lambda p: type(p) is int and p in range(0, 61441, 4096)
+        return (
+            set(x) == {"mode", "priority", "vlans"}
+            and x["mode"] in STP_MODES[platform]
+            and fits(x["priority"])
+            and all(
+                set(r) == {"vlans", "priority"}
+                and fits(r["priority"])
+                and bool(vlan_members(r["vlans"]))
+                for r in rows
+            )
+            and stp_rows(_stp_each(rows)) == rows
+        )
+    if topic == "acls":
+        rules = x["rules"]
+        return (
+            set(x) == {"name", "rules", "count"}
+            and bool(ACL_NAME.fullmatch(x["name"]))
+            and isinstance(rules, list)
+            and 0 < len(rules) <= ACL_RULES
+            and x["count"] == len(rules)
+            and all(map(_rule_ok, rules))
+            and [r["seq"] for r in rules] == sorted({r["seq"] for r in rules})
+        )
+    return set(x) == {"enabled"} and type(x["enabled"]) is bool
+
+
+def switch_valid(platform, topic, before, after):
+    """True when this is a change Stratum makes: every value that becomes part of a
+    command is checked here, on the side that sends it."""
+    platform = _syntax(platform)
+    try:
+        if topic not in SWITCH_TOPICS.get(platform, ()) or before == after:
+            return False
+        if not isinstance(before, dict) or not isinstance(after, dict):
+            return False
+        # The switch wrote these texts. A change that keeps them does not send them.
+        texts = {"interfaces": "description", "lags": "description", "vlans": "name"}
+        plain = {texts[topic]: ""} if topic in texts else {}
+        if before and not after:
+            if topic in ("stp", "routing"):
+                return False
+            if topic == "interfaces" and before["kind"] != "port":
+                # Removed by its name. What it holds is not sent.
+                return before["kind"] in ("vlan", "loopback") and (
+                    switch_kind(platform, before["name"]) == before["kind"]
+                )
+            if topic == "acls":
+                return bool(ACL_NAME.fullmatch(before["name"]))
+            if topic == "lags":
+                blank = {**port_defaults(platform), "mode": "access"}
+                plain.update({k: blank[k] for k in LAG_VLANS})
+                plain["lacp"] = "on" if before["members"] else ""
+                if platform == "aoscx":
+                    plain["lacp"] = "on"
+            return _item_ok(platform, topic, {**before, **plain})
+        kept = plain if before and all(before[k] == after[k] for k in plain) else {}
+        if not _item_ok(platform, topic, {**after, **kept}):
+            return False
+        if not before:
+            return topic not in ("stp", "routing")
+        same = {
+            "vlans": ("id",),
+            "interfaces": ("name", "kind", "secondary", "other"),
+            "lags": ("id", *LAG_VLANS),
+            "acls": ("name",),
+        }.get(topic, ())
+        if any(before[k] != after[k] for k in same):
+            return False
+        if topic == "lags" and len({before["lacp"], after["lacp"]} - {""}) > 1:
+            return False
+        # The old values are part of "no ..." lines and of the undo.
+        return topic == "routing" or _item_ok(platform, topic, {**before, **plain})
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+# ---- the connection
+
+
+class _SwitchShell(_PortIos):
+    """An SSH command line for whole configurations (IOS, IOS XE, AOS-CX)."""
+
+    ROOM = 4 * 1024 * 1024
+    SURE = re.compile(r"[(\[]y/n[)\]]\?? ?$", re.IGNORECASE)
+    ANSWER = re.compile(rf"{_PortIos.PROMPT.pattern}|(?i:{SURE.pattern})")
+    ANSI = re.compile(r"\x1b(?:\[[0-9;?]*[A-Za-z]|[=>78HMDE])")
+
+    def __init__(self, platform, proc):
+        super().__init__(platform, "", proc)
+        self.host = None
+
+    async def _until(self, prompt, seconds):
+        text = ""
+        async with asyncio.timeout(seconds):
+            while True:
+                block = await self.proc.stdout.read(65536)
+                if not block or len(text) > self.ROOM:
+                    raise ConnectionError()
+                text += block
+                # Only the end can hold the prompt.
+                tail = self.ANSI.sub("", text[-400:]).replace("\r", "")
+                if prompt.search(tail):
+                    return self.ANSI.sub("", text).replace("\r", "")
+
+    async def _line(self, line=None):
+        if line is not None:
+            self.proc.stdin.write(line + "\n")
+        text = await self._until(self.ANSWER, 20)
+        if self.SURE.search(text):
+            # AOS-CX asks this for some lines. The administrator reviewed them.
+            self.proc.stdin.write("y\n")
+            text += await self._until(self.PROMPT, 20)
+        if line is not None:
+            text = text.partition("\n")[2]  # The line itself comes back first.
+        if PORT_DENIED.search(text):
+            raise PortProblem("refused")
+        return text
+
+    async def show(self, line):
+        if not self.host:
+            last = (await self._line()).rstrip().rsplit("\n", 1)[-1].strip()
+            if not last.endswith("#"):
+                raise PortProblem("refused")
+            self.host = re.compile(rf"(?:^|\n){re.escape(last)} ?$")
+            await self._line(
+                "no page" if self.platform == "aoscx" else "terminal length 0"
+            )
+        self.proc.stdin.write(line + "\n")
+        return await self._until(self.host, 45)
+
+
+class _SwitchAdapter(_Undo):
+    """One item of a switch, as port_job's guarded change reads and writes it."""
+
+    def __init__(self, platform, job, shell, rest=None):
+        self.platform, self.shell, self.rest = platform, shell, rest
+        self.topic = job.get("topic")
+        self.before, self.wanted = job.get("before"), job.get("after")
+        self.state: dict = {}
+        self.raw: dict = {}  # The interface sections before the change.
+        self.now: dict = {}
+
+    async def load(self):
+        syntax = _syntax(self.platform)
+        shows = SWITCH_SHOWS.get(syntax, ("show running-config",))
+        replies = [await self.shell.show(line) for line in shows]
+        self.state, self.now = switch_state(syntax, replies)
+        self.raw = self.raw or self.now
+
+    def untouched(self):
+        """The ports that join or leave a LAG are not part of it."""
+        if self.topic != "lags":
+            return True
+        plain = lambda raw, name: set(raw.get(name, [])) - {"no shutdown"}
+        return all(
+            plain(self.raw, name) == plain(self.now, name)
+            for item in (self.before, self.wanted)
+            for name in item.get("members", [])
+        )
+
+    async def read(self):
+        await self.load()
+        return switch_now(self.state, self.topic, self.before, self.wanted)
+
+    async def apply(self, before, after):
+        if self.topic == "lags":
+            free = {p["name"]: p for p in self.state["ports"]}
+            for name in after.get("members", []):
+                port = free.get(name)
+                if name not in before.get("members", []) and (
+                    not port or port["channel"] is not None or port["mode"] == "routed"
+                ):
+                    raise PortProblem("changed")
+        lines = switch_lines(self.platform, self.topic, before, after)
+        if self.platform == "eos":
+            await self.shell.hold(lines)
+        else:
+            await self.shell.send(lines)
+
+    def undo(self, before, after):
+        return switch_undo(self.platform, self.topic, before, after, self.raw)
+
+    async def arm(self, before, after):
+        if self.rest:
+            return await self.rest.arm(before, after)
+        self.shell.undo = self.undo
+        await self.shell.arm(before, after)
+
+    async def disarm(self):
+        await (self.rest or self.shell).disarm()
+
+    async def tidy(self):
+        await (self.rest or self.shell).tidy()
+
+    def follow(self, earlier):
+        self.raw = earlier.raw
+        if self.rest:
+            self.rest.armed = earlier.rest.armed
+        else:
+            self.shell.follow(earlier.shell)
+
+    async def restore(self, before, after):
+        if self.platform == "eos":
+            return await self.shell.restore(before, after)
+        if self.topic == "lags" or "twice" in after:
+            after = self.wanted
+        lines = self.undo(before, after)
+        if lines:
+            await self.shell.send(lines)
+
+    async def confirm(self):
+        await self.shell.confirm()
+
+
+@contextlib.asynccontextmanager
+async def _switch_adapter(platform, address, account, job, transport):
+    if platform in ("nxos", "eos"):
+        async with _port_adapter(
+            platform, address, account, "", None, transport
+        ) as shell:
+            yield _SwitchAdapter(platform, job, shell)
+        return
+    username, password = account
+    trusted = ssh_trust(job.get("host_key"))
+    if trusted is None:
+        hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+        trusted = hosts if hosts and Path(hosts).is_file() else None
+    if trusted is None:
+        raise PortProblem("ssh_key")
+    async with (
+        ssh_connect(
+            address,
+            username=username,
+            password=password,
+            known_hosts=trusted,
+            config=None,
+            agent_path=None,
+            client_keys=None,
+            preferred_auth="password",
+            connect_timeout=8,
+            login_timeout=8,
+        ) as session,
+        session.create_process(
+            term_type="vt100", term_size=(250, 48), encoding="utf-8"
+        ) as proc,
+    ):
+        shell = _SwitchShell(_syntax(platform), proc)
+        if platform != "aoscx":
+            yield _SwitchAdapter(platform, job, shell)
+            return
+        # The undo of AOS-CX, "checkpoint auto", belongs to the session that set it on
+        # the command line. Over REST it does not.
+        async with ArubaCX(transport).client(address, username, password) as client:
+            yield _SwitchAdapter(platform, job, shell, _PortAruba("", client))
+
+
+async def switch_job(platform, address, account, job, transport=None, alive=None):
+    """Read what a switch has configured, or change one item of it.
+
+    job: {"op": "read"|"apply", "topic", "before", "after", "undo", "host_key"}.
+    Returns the shape of port_job, with every item of the switch under "settings" and
+    the host key to confirm under "offer", and never raises."""
+    before, after = job.get("before"), job.get("after")
+    last: list[_SwitchAdapter] = []
+
+    @contextlib.asynccontextmanager
+    async def connect():
+        async with _switch_adapter(platform, address, account, job, transport) as at:
+            last.append(at)
+            yield at
+
+    async def finish(result):
+        state = next((x.state for x in reversed(last) if x.state), None)
+        # The last read counts only when it came after the change.
+        if result["code"] in ("unconfirmed", "undoing", "refused", "unreachable"):
+            state = None
+        out = {**result, "config": None, "settings": state}
+        if out["code"] == "ssh_key":
+            out["offer"] = await ssh_offer(address)
+            if not out["offer"]:
+                out["code"] = "unreachable"
+        return out
+
+    if platform not in SWITCH_TOPICS:
+        return await finish({"code": "unsupported"})
+    if not permitted(address):
+        return await finish({"code": "outside"})
+    if job.get("op") == "apply" and job.get("kind") != "check":
+        if not switch_valid(platform, job.get("topic"), before, after):
+            return await finish({"code": "unsupported"})
+        return await finish(
+            await _port_guarded(
+                platform,
+                connect,
+                job,
+                before,
+                after,
+                alive,
+                valid=switch_valid_item(job["topic"]),
+                whole=platform == "eos",
+            )
+        )
+    try:
+        async with asyncio.timeout(PORT_TIMEOUT), connect() as at:
+            await at.load()
+            if job.get("kind") == "check":
+                with contextlib.suppress(Exception):
+                    await at.tidy()
+            return await finish({"code": "read"})
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        return await finish({"code": _port_failure(exc)})
+
+
+def switch_valid_item(topic):
+    return lambda platform, before, after: switch_valid(platform, topic, before, after)
+
+
 async def port_job(platform, address, account, job, transport=None, alive=None):
     """Read a port, or apply reviewed settings to it.
 
@@ -15033,6 +16497,8 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
         return await vlans_job(platform, address, account, job, transport)
     if job.get("kind") in ("vrfs", "vrf"):
         return await vrf_job(platform, address, account, job, transport)
+    if job.get("port") == SWITCH:
+        return await switch_job(platform, address, account, job, transport, alive)
     if platform not in PORT_FEATURES:
         return {"code": "unsupported", "config": None}
     if job.get("kind") == "vlan":

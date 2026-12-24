@@ -38,6 +38,8 @@ PORT_SECURITY = "port_security"  # Secure MAC counts and lock state.
 SAVE_CONFIG = "save_config"  # Save running to startup on request (config_save.py).
 PORT_CONFIG = "port_config"  # Configure a port from the console (port_config.py).
 VRFS = "vrfs"  # List and add VRFs from the console (vrfs.py).
+# VLANs, IP interfaces, routes and more from the console (switch_config.py).
+SWITCH_CONFIG = "switch_config"
 
 CAPABILITIES = {
     POLL: "Inventory and port polling",
@@ -58,6 +60,7 @@ CAPABILITIES = {
     SAVE_CONFIG: "Save running config to startup",
     PORT_CONFIG: "Port configuration from the console",
     VRFS: "VRFs: list and add",
+    SWITCH_CONFIG: "VLANs, IP interfaces, routes and port-channels from the console",
 }
 
 
@@ -123,6 +126,7 @@ REGISTRY: dict[str, Platform] = {
                 SAVE_CONFIG,
                 PORT_CONFIG,
                 VRFS,
+                SWITCH_CONFIG,
             ),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
@@ -139,7 +143,15 @@ REGISTRY: dict[str, Platform] = {
             "eos",
             None,
             443,
-            _caps(*_SWITCH, ROUTING, DISCOVERY, SAVE_CONFIG, PORT_CONFIG, VRFS),
+            _caps(
+                *_SWITCH,
+                ROUTING,
+                DISCOVERY,
+                SAVE_CONFIG,
+                PORT_CONFIG,
+                VRFS,
+                SWITCH_CONFIG,
+            ),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",
@@ -164,6 +176,7 @@ REGISTRY: dict[str, Platform] = {
                 SAVE_CONFIG,
                 PORT_CONFIG,
                 VRFS,
+                SWITCH_CONFIG,
             ),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
@@ -196,7 +209,7 @@ REGISTRY: dict[str, Platform] = {
             "ios",
             None,
             22,
-            _caps(*_SWITCH, ROUTING, SAVE_CONFIG, PORT_CONFIG, VRFS),
+            _caps(*_SWITCH, ROUTING, SAVE_CONFIG, PORT_CONFIG, VRFS, SWITCH_CONFIG),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",
@@ -258,7 +271,7 @@ REGISTRY: dict[str, Platform] = {
             "aoscx",
             None,
             443,
-            _caps(*_SWITCH, DISCOVERY, SAVE_CONFIG, PORT_CONFIG, VRFS),
+            _caps(*_SWITCH, DISCOVERY, SAVE_CONFIG, PORT_CONFIG, VRFS, SWITCH_CONFIG),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",

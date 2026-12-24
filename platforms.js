@@ -39,6 +39,7 @@ const platformRegistry = Object.freeze({
    "reference",
    "save_config",
    "scan",
+   "switch_config",
    "vrfs"
   ],
   "label": "HPE Aruba AOS-CX",
@@ -168,6 +169,7 @@ const platformRegistry = Object.freeze({
    "routing",
    "save_config",
    "scan",
+   "switch_config",
    "vrfs"
   ],
   "label": "Arista EOS",
@@ -285,6 +287,7 @@ const platformRegistry = Object.freeze({
    "routing",
    "save_config",
    "scan",
+   "switch_config",
    "vrfs"
   ],
   "label": "Catalyst IOS",
@@ -322,6 +325,7 @@ const platformRegistry = Object.freeze({
    "routing",
    "save_config",
    "scan",
+   "switch_config",
    "vrfs"
   ],
   "label": "Catalyst IOS XE",
@@ -437,6 +441,7 @@ const platformRegistry = Object.freeze({
    "routing",
    "save_config",
    "scan",
+   "switch_config",
    "vrfs"
   ],
   "label": "Cisco NX-OS",

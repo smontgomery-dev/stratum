@@ -4,6 +4,8 @@ Off until an organization's administrator turns it on. While it is on, the place
 that send configuration to a device call required() and, instead of sending, ask():
 
 - port:    a port change (port_config.change). Sent as soon as it is approved.
+- switch:  a change on the Configure page of a switch (switch_config.change). Sent as
+           soon as it is approved.
 - vlan:    a VLAN on a FortiGate (port_config.add_vlan). Sent as soon as it is approved.
 - guard:   a ChangeGuard deployment (changeguard.enqueue). It arms a 60 second timer
            that somebody must confirm, so the requester starts it once it is approved.
@@ -54,7 +56,7 @@ START = 24 * 3600  # An approved change that was not started or could not be sen
 KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
 BULK = 200  # Ports in one bulk change.
-SENT_ON_APPROVAL = ("port", "vlan", "vrf", "client", "replace")
+SENT_ON_APPROVAL = ("port", "vlan", "vrf", "switch", "client", "replace")
 STARTED = ("guard", "vpc")
 # Put on the schedule as the requester the moment they are approved.
 SCHEDULED = ("rollout", "firmware")
@@ -62,6 +64,7 @@ KINDS = {
     "port": "Port change",
     "vlan": "New VLAN",
     "vrf": "New VRF",
+    "switch": "Switch configuration",
     "client": "Client quarantine",
     "rotation": "Password rotation",
     "replace": "Ports of a replaced switch",
@@ -569,7 +572,8 @@ def advance(c, device=None):
         run(
             c,
             """SELECT * FROM change_requests r WHERE state='approved'
-            AND kind IN ('port','vlan','vrf','client','replace') AND expires>:t AND (:d='' OR device=:d)
+            AND kind IN ('port','vlan','vrf','switch','client','replace')
+            AND expires>:t AND (:d='' OR device=:d)
             AND NOT EXISTS (SELECT 1 FROM port_jobs j WHERE j.device=r.device
              AND j.state IN ('queued','sending'))
             AND NOT EXISTS (SELECT 1 FROM reserved_devices g WHERE g.device=r.device)
@@ -792,6 +796,9 @@ def _impact(row, payload):
             effect = None
         target = {"device": row["device"], "port": payload.get("port")}
         return effect and {"effect": effect, "targets": [target]}
+    if row["kind"] == "switch" and row["device"] and payload.get("ports"):
+        targets = [{"device": row["device"], "port": p} for p in payload["ports"]]
+        return {"effect": "change", "targets": targets}
     if row["kind"] == "firmware" and row["device"]:
         return {"effect": "restart", "targets": [{"device": row["device"]}]}
     return None

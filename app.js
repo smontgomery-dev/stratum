@@ -1589,7 +1589,9 @@ async function inspect(id,requested) {
   $('switch-routes').hidden=fortiManaged;
   $('switch-vlans').hidden=!fortiManaged;
   $('switch-vlans').onclick=()=>portConfig.vlans(d);
-  $('switch-vrfs').hidden=!portConfig.vrfCapable(d);
+  // Configure opens everything of one switch where Stratum can write it, VRFs included.
+  const setup=admin&&switchSetup.capable(d);
+  $('switch-vrfs').hidden=setup||!portConfig.vrfCapable(d);
   $('switch-vrfs').onclick=()=>portConfig.vrfs(d);
   $('switch-ports').hidden=!(admin||preview())||!portConfig.capable(d)||!d.latest.ports?.length;
   $('switch-ports').onclick=()=>portConfig.several(d);
@@ -1600,7 +1602,7 @@ async function inspect(id,requested) {
   // Everyone who can see a switch can read its command guide. It changes nothing.
   $('switch-commands').hidden=!commandHelper.supports(d.platform);
   $('switch-commands').onclick=()=>commandHelper.open(d.platform);
-  $('switch-config').onclick=()=>configureSwitch(d,$('ports')?.dataset.selected);
+  $('switch-config').onclick=()=>setup?switchSetup.open(d):configureSwitch(d,$('ports')?.dataset.selected);
   $('terminal-dock').hidden=isController(d) || isFirewall(d) || isUps(d) || isHost(d) || merakiManaged || $('switch-console').hidden;
   $('terminal-host').textContent=d.address+' · SSH';
   $('terminal-open').onclick=$('switch-console').onclick=()=>openConsole(d);

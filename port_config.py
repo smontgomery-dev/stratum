@@ -124,6 +124,7 @@ MESSAGES = {
     "undoing": "Stratum lost contact after the change. The switch puts the previous settings back by itself within about 4 minutes. Stratum then reads the port again and shows the result here.",
     "undone": "The change cut Stratum off, so the previous settings were put back.",
     "undo_unknown": "Stratum lost contact after the change and could not read the port since. The switch was set to put the previous settings back by itself. Check that you can reach it.",
+    "ssh_key": "Stratum does not trust this switch's SSH key yet. Nothing was sent.",
     "quarantine_off": "Quarantine is off on the FortiGate. Turn it on there (config user quarantine, set quarantine enable) and try again. Nothing was sent.",
 }
 assert set(drivers.PORT_CODES) <= set(MESSAGES)
@@ -182,6 +183,24 @@ VRF_MESSAGES = {
     "lost": "The poller did not report back. Read the VRFs again to see what is on the switch.",
     "old": "The site connector is too old for VRFs. It updates itself to this server's version; try again after it has.",
 }
+# Reading and changing a switch's configuration (switch_config.py).
+SWITCH_MESSAGES = {
+    "read": "Configuration read from the switch.",
+    "applied": "Applied and confirmed on the switch.",
+    "unchanged": "The switch already has these settings. Nothing was sent.",
+    "changed": "This was changed on the switch in the meantime. Nothing was sent. Look at the current settings and try again.",
+    "rejected": "The switch did not accept the change, and it has its previous settings. Its model, license or a setting it already has may not allow it.",
+    "reverted": "The switch did not take the whole change, so Stratum put the previous settings back.",
+    "partial": "The change was only partly applied and the previous settings could not be fully restored. Check the switch.",
+    "unconfirmed": "The change was sent but Stratum could not read the switch afterwards. Read it again to see what it has.",
+    "unreachable": "The switch could not be reached on the connection this needs. Nothing was sent. Cisco IOS, IOS XE and AOS-CX need SSH open from Stratum, or from the site connector.",
+    "unreadable": "Stratum could not read this switch's configuration.",
+    "unsupported": "Stratum could not do this here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "lost": "The poller did not report back. Read the switch again to see what it has.",
+    "undoing": "Stratum lost contact after the change. The switch puts the previous settings back by itself within about 4 minutes. Stratum then reads it again and shows the result here.",
+    "undo_unknown": "Stratum lost contact after the change and could not read the switch since. It was set to put the previous settings back by itself. Check that you can reach it.",
+    "old": "The site connector is too old for this. It updates itself to this server's version; try again after it has.",
+}
 # Blocking one client happens on its wireless controller, console or FortiGate.
 BLOCK_MESSAGES = {
     "applied": "Done and confirmed on the controller.",
@@ -212,12 +231,15 @@ LOGINS = "(Login)"
 VLANSET = "(VLAN list)"
 # The port_jobs.port of listing or adding VRFs (vrfs.py).
 VRFS = "(VRFs)"
+# The port_jobs.port of reading or changing the switch's configuration (switch_config.py).
+SWITCH = drivers.SWITCH
 # Requests about the whole switch, as the audit log names them.
 WHOLE = {
     VLANS: "VLAN change",
     CLIENTS: "Client block",
     VRFS: "VRF change",
     VLANSET: "VLAN change",
+    SWITCH: "Switch change",
 }
 
 
@@ -331,6 +353,9 @@ class Outcome(BaseModel):
     config: Stored | None = None
     undo: Literal["armed", "none"] | None = None
     vrfs: list[Vrf] | None = Field(None, max_length=4096)
+    # Checked by switch_config.clean, for that job only.
+    settings: dict | None = None
+    offer: str | None = Field(None, max_length=2000)
     saved: str | None = Field(None, max_length=20)
 
 
@@ -480,6 +505,8 @@ def _job(platform, row):
             words = {**MESSAGES, **VLANSET_MESSAGES}
         elif row["port"] == VRFS:
             words = {**MESSAGES, **VRF_MESSAGES}
+        elif row["port"] == SWITCH:
+            words = {**MESSAGES, **SWITCH_MESSAGES}
         elif _bounces(row["job"]):
             words = {**MESSAGES, **BOUNCE_MESSAGES}
         shown = "undo_unknown" if code == "undoing" and row["finished"] else code
@@ -641,6 +668,11 @@ def claim(c, uid, platform, *, ride=True):
             u=now() + LEASE,
             i=uid,
         )
+    if row["port"] == SWITCH:
+        import routing
+
+        # IOS, IOS XE and AOS-CX take these lines over SSH.
+        job["host_key"] = routing.host_key(c, uid)
     return {
         "id": row["id"],
         "kind": row["kind"],
@@ -867,6 +899,10 @@ def record(c, uid, outcome, *, error=False):
                 config = None
                 if parsed.vrfs is not None:
                     config = {"vrfs": [v.model_dump() for v in parsed.vrfs]}
+            if row["port"] == SWITCH:
+                import switch_config
+
+                config = switch_config.clean(parsed)
             if row["port"] in (VLANS, CLIENTS, VLANSET):
                 config = None
             elif code in ("read", "applied") and config is None:
@@ -880,6 +916,15 @@ def record(c, uid, outcome, *, error=False):
             code, config = "undoing", None
         elif job["bounce"]:
             code = "applied" if config and config["enabled"] else "partial"
+        elif row["port"] == SWITCH:
+            found = drivers.switch_now(
+                config["settings"], job["topic"], job["before"], job["after"]
+            )
+            code = "applied" if found == job["after"] else "partial"
+            if found == job["before"]:
+                code = "undone"
+            elif code == "applied" and job.get("save"):
+                saved = "unconfirmed"
         elif config == job["after"]:
             # The change arrived and stayed. Only the answer was lost.
             code, saved = "applied", "unconfirmed" if job.get("save") else None
@@ -904,6 +949,16 @@ def record(c, uid, outcome, *, error=False):
         t=now(),
         id=row["id"],
     )
+    if row["port"] == SWITCH and config and "settings" in config:
+        # Only the newest configuration is kept.
+        run(
+            c,
+            """UPDATE port_jobs SET result=NULL WHERE device=:i AND port=:p
+            AND id<>:id AND result IS NOT NULL""",
+            i=uid,
+            p=SWITCH,
+            id=row["id"],
+        )
     if row["kind"] == "apply":
         _audit(c, uid, row, code, held)
         import quarantine
@@ -1589,6 +1644,10 @@ def send_approved(c, user, row, payload):
         import vrfs
 
         return vrfs.send(c, user, row, payload)
+    if "switch" in payload:
+        import switch_config
+
+        return switch_config.send(c, user, row, payload)
     if "vlan" in payload:
         return _send_vlan(c, user, row, payload["vlan"])
     return _send(c, user, row, payload["port"], payload["job"], payload["fields"])

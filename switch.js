@@ -22,6 +22,8 @@ function portPolicy(kind,p) {
   if(tagged.length>24||new Set(tagged).size!==tagged.length)throw Error('Enter up to 24 distinct tagged VLANs.');
   return {mode:create?'new-trunk':'trunk',native,tagged:tagged.join(',')};
 }
+// Releases this form writes commands for. They are pasted or sent to the console.
+const writesCommands=d=>d.platform==='nxos'&&/^10\.3\(/.test(d.latest.release)||d.platform==='iosxe'&&/^17\.12(?:\.|$)/.test(d.latest.release);
 function configureSwitch(d,selectedPort,kind='Interface') {
   if (!d || isController(d) || !(admin||routingDemo)) return;
   const nx=d.platform==='nxos' && /^10\.3\(/.test(d.latest.release);

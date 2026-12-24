@@ -87,6 +87,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
 - [replace-switch.md](replace-switch.md) — replace a failed switch: VLANs and ports back from the last backup, and a check of every link.
 - [approvals.md](approvals.md) — Configuration › Approvals: a second administrator signs off port and configuration changes.
+- [switch-config.md](switch-config.md) — configure one switch from the console: VLANs, IP interfaces, routes, port-channels, spanning tree and access lists.
 - [vrfs.md](vrfs.md) — see a switch's VRFs and add one, per platform.
 - [what-if.md](what-if.md) — what a restart or port change would disconnect, shown before it is sent.
 - [safe-undo.md](safe-undo.md) — the switch puts a change back by itself when it cut Stratum off: which switches, what it needs, limits.

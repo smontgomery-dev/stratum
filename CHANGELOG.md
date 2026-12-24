@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.49 · 2026-12-23 · `a50c6d825ed5`
+
+### Features and improvements
+
+- Administrators can configure a switch without a command line. Open a switch and choose Configure for VLANs, IP interfaces, static routes, port-channels, spanning tree, access lists and VRFs. Works on Cisco IOS XE, IOS, Nexus, Arista EOS and HPE Aruba CX.
+- Every change shows a plain review first, and the switch undoes a change that cuts Stratum off.
+
+### Bug fixes
+
+- The command line console signs in by itself on Cisco Business switches that ask for the login after connecting.
+
 ## 2026.12.23.48 · 2026-12-23 · `1e47657d8f78`
 
 ### Features and improvements
