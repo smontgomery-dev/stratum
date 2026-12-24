@@ -53,8 +53,8 @@ import connection_checks
 import connector_address
 import connector_updates
 import connectors
-import credential_rotation
 import console_relay
+import credential_rotation
 import dbfailover
 import device_pages
 import device_tests
