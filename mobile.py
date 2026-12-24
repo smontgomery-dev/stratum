@@ -68,7 +68,7 @@ TITLES = {
     "authentication": ("Sign-in problem", "Sign-in problem over"),
     "quarantine": ("Quarantine problem", "Quarantine in order"),
     "threat": ("Client is a threat", "Threat dealt with"),
-    "intrusion": ("Intrusion detected", "Not seen for a day"),
+    "intrusion": ("Intrusion detection", "Intrusion detection: over"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works

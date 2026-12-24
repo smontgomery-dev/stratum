@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import threading
+import time
 
 import httpx
 import pytest
@@ -92,7 +93,7 @@ def running(site, few):  # noqa: F811
 
 def matched(identity, uid, *matches, engine=None, **more):
     at = decrypted.now()
-    ready = {"code": "running", "loaded": 2, "failed": 0, "missed": 0, "problems": []}
+    ready = {"code": "running", "loaded": 2, "failed": 0, "missed": 0, "problems": [], "up": 60, "seen": 5000, "lost": 0}  # fmt: skip
     return exchange(
         identity,
         {
@@ -265,7 +266,7 @@ while True:
         if "nonsense" in line:
             log.write('Error: detect-parse: unknown rule keyword \'nonsense\'.\n')
             log.write(f'Error: detect: error parsing signature "{line}" from file /run/stratum-ids/custom.rules at line {i}\n')
-    log.write("Info: detect: 2 rule files processed. 2 rules successfully loaded, 1 rules failed, 0\n")
+    log.write("Info: detect: 2 rule files processed. 4 rules successfully loaded, 1 rules failed, 0\n")
     log.flush()
     out = socket.socket(socket.AF_UNIX)
     out.connect("matches")
@@ -273,12 +274,21 @@ while True:
         assert packets.read(24)[:4] == b"\xd4\xc3\xb2\xa1"
         while head := packets.read(16):
             data = packets.read(struct.unpack("<I", head[8:12])[0])
+            if b"check.invalid" in data and not os.path.exists("deaf"):
+                out.sendall(json.dumps({"event_type": "alert", "src_ip": "192.0.2.1", "dest_ip": "192.0.2.2",
+                    "alert": {"signature_id": 999999}}).encode() + b"\n")
             if b"/a?x=1" in data:
                 out.sendall(json.dumps({"event_type": "alert", "src_ip": "203.0.113.9", "dest_ip": "10.20.0.5",
                     "flow": {"src_ip": "10.20.0.5", "dest_ip": "203.0.113.9", "src_port": 50000, "dest_port": 443},
                     "alert": {"signature_id": 2000001, "signature": "x"},
                     "http": {"hostname": "Www.Example.com:443", "url": "/a?x=HUSH"}}).encode() + b"\n")
     out.close()
+    log.close()
+    try:
+        with open("log", "w") as log:  # waits for a reader, like the shell in the container
+            log.write("engine ended 0\n")
+    except BrokenPipeError:
+        pass
 """
 
 
@@ -290,6 +300,7 @@ def engine(monkeypatch, tmp_path):
         os.mkfifo(folder / name)
     monkeypatch.setenv("CONNECTOR_IDS", str(folder))
     monkeypatch.setattr(probe.Engine, "RETRY", 0.3)
+    monkeypatch.setattr(probe.Engine, "ABSENT", 1)
     script = tmp_path / "engine.py"
     script.write_text(STAND_IN)
     runs = []
@@ -343,14 +354,78 @@ def test_matches_come_back_through_the_helper(raw, quick, engine, monkeypatch, t
     (match, *_) = until(ours)
     assert match[:4] == [2000001, CLIENT, "www.example.com", 443]
     assert "HUSH" not in json.dumps(list(reader.queue))
-    # It stops, and a new one takes over.
+    assert reader._good() == rules["sha256"]
+    # The self-check never shows as a match.
+    assert probe.CHECK not in {m[0] for m in ours()}
+    # It stops, and a new one takes over. Without any traffic this is noticed too.
     process.kill()
     process.wait()
-    inject(talk((True, GET), (False, PAGE)) * 3)
     until(lambda: state() in ("failed", "absent", "starting"), 20)
     engine()
     until(lambda: state() == "running", 20)
+    # Rules it cannot start with: back to the last good ones.
+    newer, write = gzip.compress(MILD.encode()), probe.Engine._write
+
+    def refuse(self):
+        if self.rules == newer:
+            raise ValueError("rules")
+        write(self)
+
+    monkeypatch.setattr(probe.Engine, "_write", refuse)
+    update = {**rules, "sha256": hashlib.sha256(newer).hexdigest(), "size": len(newer)}
+    reader.configure("lo", update)
+    assert reader.missing() == update
+    reader.store(update, newer)
+    until(lambda: reader.refused == update["sha256"], 20)
+    until(lambda: state() == "running", 30)
+    assert reader.state["engine"]["rules"] == rules["sha256"]
+    assert reader.missing() is None  # kept, so it is not downloaded every minute
     reader.configure(None)
+
+
+@linux
+def test_an_engine_that_detects_nothing_is_started_again(engine, monkeypatch, tmp_path):
+    """It runs and takes packets, and does not find the self-check."""
+    monkeypatch.setattr(probe, "CHECK_EVERY", 0.2)
+    monkeypatch.setattr(probe, "CHECK_LATE", 1.5)
+    folder = tmp_path / "ids"
+    engine()
+    e = probe.Engine(gzip.compress(BAD.encode()), "")
+
+    def became(code, why=""):
+        def look():
+            e.check(time.time())
+            about = e.status()
+            return about["code"] == code and about["why"] == why
+
+        until(look, 20)
+
+    became("running")
+    assert e.status()["checked"] <= 1 and not e.harvest()
+    (folder / "deaf").touch()
+    became("failed", "silent")
+    (folder / "deaf").unlink()
+    became("running")
+    assert e.status()["tries"] == 0
+    e.close()
+
+
+def test_the_share_that_was_not_compared():
+    class Fake:
+        missed = 0
+
+        def status(self):
+            return {"missed": self.missed}
+
+    from collections import deque
+
+    watch, fake, recent = probe.Observer(), Fake(), deque()
+    assert probe._status(watch, 5, fake, recent)["engine"] == {"missed": 0, "seen": 0, "lost": 0}  # fmt: skip
+    watch.stats["frames"], fake.missed = 90, 3
+    about = probe._status(watch, 15, fake, recent)["engine"]
+    assert (about["seen"], about["lost"]) == (100, 13)
+    recent[0] = (recent[0][0] - probe.SPAN - 1, *recent[0][1:])
+    assert probe._status(watch, 15, fake, recent)["engine"]["lost"] == 0
 
 
 def test_only_names_and_numbers_leave_a_match():
@@ -369,6 +444,17 @@ def test_only_names_and_numbers_leave_a_match():
     assert ask(alert={"signature_id": "5"}) is None
     assert ask(flow={"src_ip": "HUSH", "dest_ip": "x"}) is None
     assert probe._match(b"\xff{") is None and probe._match(b"[]") is None
+
+
+def test_many_matches_take_several_reports(monkeypatch, tmp_path):
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    monkeypatch.setattr(probe, "HELD", 2500)
+    e = probe.Engine(b"", "", folder=str(tmp_path))
+    for i in range(3000):
+        e._count((i + 1, CLIENT, "a.example.com", 443))
+    assert e.crowded() and e.status()["more"] == 500
+    assert [len(e.harvest()) for _ in range(4)] == [1000, 1000, 500, 0]
+    assert not e.crowded()
 
 
 def test_a_slow_engine_costs_packets_not_memory(monkeypatch, tmp_path):
@@ -407,6 +493,9 @@ def test_matches_are_added_up_and_named(running):
     # Nonsense and rules that are gone are left out; an unknown number keeps its number.
     matched(identity, "b3", hit(1000009), hit("x"), hit(-1), hit(client="<b>"), hit(host="a b"), hit(port=70000), [1], hit(9))  # fmt: skip
     assert [r["name"] for r in shown(client)["rows"]][2:] == ["Rule 9"]
+    matched(identity, "b3b", hit(probe.TRIAL, host="example.com"))
+    assert "detection works" in str(shown(client)["rows"])
+    sql("DELETE FROM intrusion_matches WHERE sid=:s", s=probe.TRIAL)
     # Off: nothing is added, and the connector gets no rules.
     client.post("/intrusion/settings", json={"site": SITE, "enabled": False})
     assert "intrusion" not in exchange(identity)["config"]["decrypted"]
@@ -424,6 +513,12 @@ def test_old_and_too_many_matches_go(running, monkeypatch):
     with db.engine.begin() as c:
         intrusion.prune(c)
     assert [r["host"] for r in shown(client)["rows"]] == [f"h{i}.example.com" for i in range(3)]  # fmt: skip
+    # Many mild ones never push out a serious one.
+    matched(identity, "b2", *(hit(2000002, host=f"m{i}.example.com") for i in range(9)))
+    with db.engine.begin() as c:
+        intrusion.prune(c)
+    assert {r["severity"] for r in shown(client)["rows"]} == {"high"}
+    assert len(shown(client)["rows"]) == 3
     sql("UPDATE intrusion_matches SET last_seen=last_seen-:n", n=400 * 86400)
     with db.engine.begin() as c:
         intrusion.prune(c)
@@ -510,7 +605,7 @@ def test_a_serious_match_raises_one_alert(running):
 
     def found():
         with db.engine.connect() as c:
-            return [(k, down) for k, _, down, _ in intrusion.alerts(c, "default", SITE)]
+            return [(k, down) for k, _, down, _ in intrusion.alerts(c, "default", SITE) if k != "engine"]  # fmt: skip
 
     assert found() == [(f"2000001/{CLIENT}", True)]
     sql("UPDATE intrusion_matches SET last_seen=last_seen-90000")
@@ -545,3 +640,113 @@ def test_only_administrators(running):
         ("ignored/x/delete", {}),
     ):
         assert client.post("/intrusion/" + path, json=body).status_code == 403
+
+
+# ------------------------------------------------------------------ when it does not work
+
+
+def about(console):
+    (row,) = listed(console)["sites"]
+    return row
+
+
+def alarm():
+    with db.engine.connect() as c:
+        ((_, _, down, words),) = [a for a in intrusion.alerts(c, "default", SITE) if a[0] == "engine"]  # fmt: skip
+    return words[0] if down else None
+
+
+def back(seconds):
+    """As if this much time had passed since the last reports."""
+    sql("UPDATE intrusion_sites SET worked=worked-:n,changed=changed-:n", n=seconds)
+
+
+def test_a_time_without_detection_is_remembered(running):
+    client, _, identity = running
+    assert alarm() is None and shown(client)["gaps"] == []
+    matched(identity, "b1")
+    assert about(client)["state"] == "running" and about(client)["worked"]
+    matched(identity, "b2", engine={"code": "failed", "why": "memory", "tries": 1})
+    row = about(client)
+    assert row["state"] == "failed" and "memory" in row["text"]
+    # It starts again: still not working, for the same reason.
+    matched(identity, "b3", engine={"code": "starting"})
+    assert about(client)["state"] == "failed" and "memory" in about(client)["text"]
+    assert alarm() is None  # a moment is no alert
+    back(1000)
+    (gap,) = shown(client)["gaps"]
+    assert gap["ended"] is None and gap["why"] == "the engine ran out of memory"
+    assert "ran out of memory" in alarm()
+    matched(identity, "b4")
+    (gap,) = shown(client)["gaps"]
+    assert 900 < gap["ended"] - gap["began"] < 1000 and "memory" in gap["why"]
+    assert alarm() is None
+    # The connector was away, and its engine worked all the time: nothing was missed.
+    back(1000)
+    assert "not connected" in alarm()
+    ready = {"code": "running", "loaded": 2, "seen": 5000, "lost": 0}
+    matched(identity, "b5", engine={**ready, "up": 5000})
+    assert len(shown(client)["gaps"]) == 1 and alarm() is None
+    # The copy could not be read.
+    at = decrypted.now()
+    exchange(identity, {"status": {"code": "interface", "interface": "ens224"}, "clock": at})  # fmt: skip
+    assert about(client)["state"] == "waiting"
+    back(1000)
+    assert "could not read the copy" in alarm()
+    # Turned off on purpose is not a fault.
+    client.post("/intrusion/settings", json={"site": SITE, "enabled": False})
+    with db.engine.connect() as c:
+        assert not list(intrusion.alerts(c, "default", SITE))
+
+
+def test_never_installed_raises_the_alert(running):
+    client, _, _ = running
+    back(1000)
+    assert "not connected" in alarm()
+    assert shown(client)["gaps"][0]["ended"] is None
+
+
+def test_overload_and_silence_are_not_all_clear(running):
+    client, _, identity = running
+    ready = {"code": "running", "loaded": 2, "up": 60}
+    matched(identity, "b1", engine={**ready, "seen": 5000, "lost": 500})
+    assert about(client)["state"] == "partial" and "10%" in about(client)["text"]
+    assert "overloaded" in alarm()
+    matched(identity, "b2", engine={**ready, "seen": 5000, "lost": 40})
+    assert about(client)["state"] == "running" and alarm() is None
+    sql("UPDATE decrypted_sites SET heard=heard-:n", n=90000)
+    assert about(client)["state"] == "quiet"
+    assert "no decrypted traffic" in alarm()
+
+
+def test_a_bad_update_keeps_the_rules(running):
+    client, _, identity = running
+    before = exchange(identity)["config"]["decrypted"]["intrusion"]["sha256"]
+
+    def due(seconds=90000):
+        sql("UPDATE intrusion_rules SET claimed=claimed-:n,checked=checked-:n", n=seconds)  # fmt: skip
+
+    shrunk = archive({"emerging-malware.rules": BAD})
+    for answer in (served(shrunk), served(b"<html>"), served(b"", 404)):
+        due()
+        assert not intrusion.refresh(answer[0])
+        now_ = exchange(identity)["config"]["decrypted"]["intrusion"]["sha256"]
+        assert now_ == before
+    matched(identity, "b1")
+    row = about(client)
+    assert row["state"] == "running"
+    assert ["HTTP 404" in n and "days old" in n for n in row["notes"]] == [True]
+    # Newer rules that the engine did not start with.
+    ready = {"code": "running", "loaded": 2, "up": 60, "rules": "b" * 64}
+    due(0)
+    sql("UPDATE intrusion_rules SET checked=:t,changed=:t-3600", t=db.now())
+    matched(identity, "b2", engine=ready)
+    assert "uses the ones before" in about(client)["notes"][0]
+
+
+def test_a_rule_that_matches_everyone_raises_few_alerts(running):
+    _, _, identity = running
+    matched(identity, "b1", *(hit(client=f"10.20.0.{i}") for i in range(10, 40)))
+    with db.engine.connect() as c:
+        keys = [k for k, *_ in intrusion.alerts(c, "default", SITE)]
+    assert len(keys) == 2 + intrusion.MANY and "2000001/more" in keys

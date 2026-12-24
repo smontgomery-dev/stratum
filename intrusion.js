@@ -12,7 +12,7 @@ const intrusionView = (() => {
   const ago = at => { const s = Math.max(0,now()-at); return s < 120 ? 'just now' : s < 5400 ? Math.round(s/60)+' min ago' : s < 172800 ? Math.round(s/3600)+' h ago' : date(at) };
   const tones = {high:'error',medium:'partial',low:'stale'}, words = {high:'Serious',medium:'Medium',low:'Low'};
   const badge = v => `<span class="badge ${tones[v]}">${words[v]}</span>`;
-  const badges = {running:['online','Running'],starting:['stale','Starting'],waiting:['pending','Waiting'],command:['partial','One step left'],failed:['error','Not running'],needs:['stale','Off'],off:['stale','Off']};
+  const badges = {running:['online','Running'],partial:['partial','Overloaded'],quiet:['partial','No traffic'],starting:['stale','Starting'],waiting:['pending','Waiting'],command:['partial','One step left'],failed:['error','Not running'],needs:['stale','Off'],off:['stale','Off']};
 
   let held = {key:'',at:0,list:null,data:null};
   function again(fresh) {
@@ -35,14 +35,16 @@ const intrusionView = (() => {
       : `<button type="button" data-turn="${esc(s.site)}" class="${s.enabled ? '' : 'primary'}">${s.enabled ? 'Turn off' : 'Turn on'}</button>`;
     return `<article class="flow-site"><div class="op-row"><b>${esc(s.site)}</b><span class="badge ${tone}">${word}</span>${button}</div>
       <p>${esc(s.text)}${s.enabled && s.connector ? ` <small>${esc(s.connector)}</small>` : ''}</p>
-      ${s.missed ? `<p><small>${formatCount(s.missed)} packets were not compared, because the engine was busy.</small></p>` : ''}
+      ${s.enabled && s.worked ? `<p><small>Last proof that it detects: ${ago(s.worked)}. Every minute it has to find a harmless test.</small></p>` : ''}
+      ${s.state==='running' ? `<p><small>To try it, open <a href="https://example.com/stratum-detection-test" target="_blank" rel="noopener">example.com/stratum-detection-test</a> on a computer behind the firewall. A match shows here within two minutes. The address itself does not exist, and that is fine.</small></p>` : ''}
+      ${s.notes.map(n => `<p class="ids-note">${esc(n)}</p>`).join('')}
       ${s.command ? `<div class="cap-command"><code>${esc(s.command)}</code><button type="button" data-copy>Copy</button></div>` : ''}</article>`;
   }
 
   function turn(s) {
     if (s.enabled) return opUI.panel('Turn off intrusion detection · '+s.site,`<p>Traffic at ${esc(s.site)} is no longer compared with rules. Matches so far stay until they are too old.</p><footer>${opUI.action('Turn off',true)}</footer>`,
       async () => { await api('intrusion/settings',{site:s.site,enabled:false}); $('guide').close(); again(true) });
-    opUI.panel('Turn on intrusion detection · '+s.site,`<p>Suricata compares this site's decrypted traffic with the free Emerging Threats Open rules and with your own rules. It runs beside the connector and needs about 2 GB of free memory there.</p>
+    opUI.panel('Turn on intrusion detection · '+s.site,`<p>Suricata compares this site's decrypted traffic with the free Emerging Threats Open rules and with your own rules. It runs beside the connector and needs about 1 GB of free memory there.</p>
       <p>Stratum keeps the rule, the client, the site and the time of a match. The content that matched stays at the site and is not stored.</p>
       <p>A match is a warning. The traffic is a copy, so nothing is blocked.</p><footer>${opUI.action('Turn on',true)}</footer>`,
       async () => { await api('intrusion/settings',{site:s.site,enabled:true}); $('guide').close(); again(true) });
@@ -74,12 +76,35 @@ const intrusionView = (() => {
       });
   }
 
+  const clock = at => new Date(at*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  // What the page must not hide: sites without detection now, and times without it.
+  function health(d,list) {
+    const on = list.sites.filter(s => s.enabled), bad = on.filter(s => s.state!=='running');
+    const gaps = d.gaps.filter(g => g.ended);
+    if (!on.length) return '';
+    const now_ = bad.map(s => {
+      const g = d.gaps.find(x => !x.ended && x.site===s.site);
+      return `<p><b>${esc(s.site)}</b> ${esc(s.text)}${g ? ` Nothing has been compared since ${esc(clock(g.began))}.` : ''}</p>`;
+    }).join('');
+    const failing = bad.some(s => !['starting','quiet','partial'].includes(s.state));
+    return `${bad.length ? `<div class="ids-health ${failing ? 'bad' : 'part'}" role="status"><strong>${failing ? 'Intrusion detection is not working' : bad.every(s => s.state==='starting') ? 'Intrusion detection is starting' : 'Intrusion detection does not see everything'}</strong>${now_}</div>` : ''}
+      ${gaps.length ? `<details class="ids-gaps"><summary>${gaps.length===1 ? 'One time' : gaps.length+' times'} without detection in this period</summary><ul>${gaps.map(g => `<li><b>${esc(g.site)}</b> ${esc(clock(g.began))} to ${esc(clock(g.ended))}: ${esc(g.why)}.</li>`).join('')}</ul></details>` : ''}`;
+  }
+
+  function quiet(d,list) {
+    const on = list.sites.filter(s => s.enabled), works = on.filter(s => s.state==='running');
+    if (!on.length) return 'Nothing is compared yet. Turn it on for a site below.';
+    if (state.severity && Object.values(d.counts).some(Boolean)) return 'No matches of this severity in this period.';
+    if (works.length < on.length) return 'No matches, but not everything was compared. This does not mean that all is well.';
+    return d.gaps.length ? 'No matches in the times when traffic was compared.' : `No matches. All traffic that arrived was compared${on.length > 1 ? ` at ${on.length} sites` : ''}.`;
+  }
+
   function found(d,list) {
     const total = Object.values(d.counts).reduce((a,b) => a+b,0);
     const rows = d.rows.filter(r => !state.severity || r.severity===state.severity);
     const pick = [['','All',total],...Object.entries(words).map(([k,w]) => [k,w,d.counts[k]])];
     const many = !$('site').value && list.sites.length > 1;
-    const body = !rows.length ? `<p class="net-quiet">${list.sites.some(s => s.enabled) ? 'No matches in this period.' : 'Nothing is compared yet. Turn it on for a site below.'}</p>`
+    const body = !rows.length ? `<p class="net-quiet">${esc(quiet(d,list))}</p>`
       : table(['Severity','Rule','Client',...(many ? ['Site'] : []),'Seen with','Times','Last',''],rows.map(r => [badge(r.severity),`${esc(r.name)}<small>${r.own ? 'Your rule' : 'Rule '+r.sid}</small>`,
         `${esc(r.client_name || r.client)}${r.client_name ? `<small>${esc(r.client)}</small>` : ''}`,...(many ? [esc(r.site)] : []),`${esc(r.host || '–')}${r.port!==443 ? `<small>Port ${r.port}</small>` : ''}`,formatCount(r.hits),esc(ago(r.last_seen)),`<button type="button" data-ignore="${d.rows.indexOf(r)}">Ignore…</button>`]));
     return `<section class="panel hist flows"><div class="hist-head"><div class="segmented" role="group" aria-label="Severity">${pick.map(([k,w,n]) => `<button type="button" data-severity="${k}" aria-pressed="${k===state.severity}">${w} ${formatCount(n)}</button>`).join('')}</div>
@@ -109,7 +134,7 @@ const intrusionView = (() => {
     const key = JSON.stringify([list,data,state]);
     if (root.key===key && root.children.length) return;
     root.key = key;
-    root.innerHTML = `${found(data,list)}<h2>Where it runs</h2>${list.sites.map(siteBlock).join('') || '<p>Add a site with a connector first.</p>'}<h2>Rules</h2>${own(list)}${ignored(list)}`;
+    root.innerHTML = `${health(data,list)}${found(data,list)}<h2>Where it runs</h2>${list.sites.map(siteBlock).join('') || '<p>Add a site with a connector first.</p>'}<h2>Rules</h2>${own(list)}${ignored(list)}`;
     const on = (selector,act) => root.querySelectorAll(selector).forEach(e => { e.onclick = () => act(e) });
     const show = change => { Object.assign(state,change); again() };
     on('[data-severity]',e => show({severity:e.dataset.severity}));

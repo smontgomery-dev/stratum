@@ -171,6 +171,12 @@ HISTORY: tuple[History, ...] = (
         key=("tenant", "site", "kind", "client", "host", "detail"),
     ),
     History(
+        "intrusion_gaps",
+        ("tenant", "site", "began", "ended", "why"),
+        column="ended",
+        key=("tenant", "site", "began"),
+    ),
+    History(
         "intrusion_matches",
         ("last_seen", "tenant", "site", "sid", "client", "host", "port"),
         column="last_seen",

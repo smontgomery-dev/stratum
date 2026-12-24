@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.7",
+    "date": "2026-12-24",
+    "id": "a490277b42d8",
+    "features": [
+      "Security › Intrusion detection compares the decrypted traffic of a FortiGate or Palo Alto with the free Emerging Threats Open rules and with your own rules. It names the client, the site and the rule, can alert on serious matches, and recommends those clients for quarantine. It detects and does not block, needs a site connector in Docker with 1 GB of free memory, and is off until an administrator turns it on."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.24.6",
     "date": "2026-12-24",
     "id": "684aca672dfc",

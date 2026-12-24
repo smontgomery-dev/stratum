@@ -20,6 +20,7 @@ import base64
 import gzip
 import hashlib
 import io
+import json
 import logging
 import re
 import secrets
@@ -50,7 +51,13 @@ UNPACKED = 256 * 1024 * 1024
 FEWEST = 5000  # fewer rules than this is a broken download, not an update
 OWN = (1_000_000, 1_999_999)  # numbers for an organization's own rules
 OWN_MOST = 200
-MATCHES = 5000  # per site; the oldest go first
+MATCHES = 5000  # per site
+GAP = 300  # seconds without detection worth telling
+ALARM = 900  # and worth an alert
+QUIET = DAY  # no decrypted traffic for this long raises the alert too
+LOST = 0.01  # share of packets the engine may miss before the page says so
+STALE = 3 * DAY  # rules this old are said
+MANY = 5  # clients with an alert of their own per rule; one more alert has the rest
 IDS = "sudo STRATUM_IDS=1 sh /opt/stratum-site/install.sh"
 SEVERITIES = ("high", "medium", "low")
 Severity = Literal["high", "medium", "low"]
@@ -169,6 +176,12 @@ def refresh(transport=None):
         return False
     try:
         text, count = chosen(_download(transport))
+        with db.engine.connect() as c:
+            before = run(c, "SELECT count FROM intrusion_rules WHERE id=1").scalar()
+        if before and count < before * 0.6:
+            raise ValueError(
+                f"Only {count:,} rules arrived, and there were {before:,}. Keeping those"
+            )
         # Without a time in it, the same rules give the same file.
         packed = gzip.compress(text.encode(), 9, mtime=0)
         if len(packed) > packet_probe.RULES:
@@ -284,7 +297,18 @@ def _engine(raw):
     if not isinstance(raw, dict) or raw.get("code") not in packet_probe.ENGINE_CODES:
         return None
     out: dict = {"code": raw["code"]}
-    for key in ("loaded", "failed", "missed"):
+    out["why"] = raw["why"] if raw.get("why") in packet_probe.ENGINE_WHYS else ""
+    for key in (
+        "loaded",
+        "failed",
+        "missed",
+        "tries",
+        "up",
+        "checked",
+        "seen",
+        "lost",
+        "more",
+    ):
         value = raw.get(key)
         out[key] = value if type(value) is int and 0 <= value < 2**53 else 0
     sha = raw.get("rules")
@@ -296,6 +320,50 @@ def _engine(raw):
         if isinstance(p, list) and len(p) == 2 and type(p[0]) is int and isinstance(p[1], str)
     ]  # fmt: skip
     return out
+
+
+def report(c, where, engine):
+    """Keep when the engine last worked, and write down each time it did not."""
+    on = run(
+        c,
+        """SELECT worked,why FROM intrusion_sites WHERE tenant=:t AND site=:s
+        AND enabled=1""",
+        **where,
+    ).first()
+    if on is None:
+        return
+    t = now()
+    if engine is None or engine["code"] != "running":
+        why = "reader" if engine is None else engine["why"] or engine["code"]
+        # A failed engine that starts again still failed.
+        if why == "starting" and on.why:
+            return
+        if why != on.why:
+            run(
+                c,
+                "UPDATE intrusion_sites SET why=:w WHERE tenant=:t AND site=:s",
+                w=why,
+                **where,
+            )
+        return
+    # It may have worked all along while the connector could not say so.
+    since = t - engine["up"]
+    if on.worked is not None and since - on.worked > GAP:
+        run(
+            c,
+            """INSERT INTO intrusion_gaps(tenant,site,began,ended,why)
+            VALUES(:t,:s,:b,:e,:w) ON CONFLICT(tenant,site,began) DO NOTHING""",
+            b=on.worked,
+            e=since,
+            w=on.why or "connector",
+            **where,
+        )
+    run(
+        c,
+        "UPDATE intrusion_sites SET worked=:n,why=NULL WHERE tenant=:t AND site=:s",
+        n=t,
+        **where,
+    )
 
 
 def store(c, where, raw, skew=0):
@@ -332,6 +400,8 @@ def store(c, where, raw, skew=0):
     rows = []
     for (sid, client, host, port), (hits, last) in sorted(kept.items()):
         about = own.get(sid) if OWN[0] <= sid <= OWN[1] else shared.get(sid)
+        if sid == packet_probe.TRIAL:
+            about = ("Test page opened: detection works from the firewall to here", "low")  # fmt: skip
         if about is None:
             if OWN[0] <= sid <= OWN[1]:
                 continue  # deleted while the report was on its way
@@ -365,29 +435,42 @@ def store(c, where, raw, skew=0):
 def prune(c):
     run(
         c,
+        "DELETE FROM intrusion_gaps WHERE ended<:cut",
+        cut=now() - history.seconds("decrypted"),
+    )
+    run(
+        c,
         "DELETE FROM intrusion_matches WHERE last_seen<:cut",
         cut=now() - history.seconds("decrypted"),
     )
     for r in run(
         c,
-        """SELECT tenant,site FROM intrusion_matches GROUP BY tenant,site
+        """SELECT tenant,site,COUNT(*) AS n FROM intrusion_matches GROUP BY tenant,site
         HAVING COUNT(*)>:n""",
         n=MATCHES,
     ).all():
+        # The least serious go first, and of those the oldest.
+        over = r.n - MATCHES
         where = {"t": r.tenant, "s": r.site}
-        oldest = run(
-            c,
-            """SELECT last_seen FROM intrusion_matches WHERE tenant=:t AND site=:s
-            ORDER BY last_seen DESC LIMIT 1 OFFSET :n""",
-            n=MATCHES,
-            **where,
-        ).scalar()
-        run(
-            c,
-            "DELETE FROM intrusion_matches WHERE tenant=:t AND site=:s AND last_seen<=:o",
-            o=oldest,
-            **where,
-        )
+        for level in reversed(SEVERITIES):
+            if over <= 0:
+                break
+            until = run(
+                c,
+                """SELECT last_seen FROM intrusion_matches WHERE tenant=:t AND site=:s
+                AND severity=:v ORDER BY last_seen LIMIT 1 OFFSET :n""",
+                n=over - 1,
+                v=level,
+                **where,
+            ).scalar()
+            over -= run(
+                c,
+                """DELETE FROM intrusion_matches WHERE tenant=:t AND site=:s
+                AND severity=:v AND (:o=0 OR last_seen<=:o)""",
+                o=until or 0,
+                v=level,
+                **where,
+            ).rowcount
 
 
 # ------------------------------------------------------------------ settings
@@ -437,7 +520,8 @@ def save(user, data: Setup):
             c,
             """INSERT INTO intrusion_sites(tenant,site,enabled,changed,actor)
             VALUES(:t,:s,:e,:n,:a) ON CONFLICT(tenant,site) DO UPDATE SET
-            enabled=excluded.enabled,changed=excluded.changed,actor=excluded.actor""",
+            enabled=excluded.enabled,changed=excluded.changed,actor=excluded.actor,
+            worked=NULL,why=NULL""",
             e=int(data.enabled),
             n=now(),
             a=user["name"],
@@ -615,7 +699,8 @@ def unignore(user, uid):
 
 def clear(c, where):
     """Security › Decrypted traffic › Delete stored data takes the matches too."""
-    run(c, "DELETE FROM intrusion_matches WHERE tenant=:t AND site=:s", **where)
+    for table in ("intrusion_matches", "intrusion_gaps"):
+        run(c, f"DELETE FROM {table} WHERE tenant=:t AND site=:s", **where)
 
 
 # ------------------------------------------------------------------ console
@@ -624,8 +709,28 @@ NOT_IGNORED = """NOT EXISTS(SELECT 1 FROM intrusion_ignored i WHERE i.tenant=m.t
  AND i.sid=m.sid AND i.site IN ('',m.site) AND i.client IN ('',m.client))"""
 
 
+FAILED = {
+    "memory": "The engine was stopped by the system, most likely because the connector's computer has too little memory. It needs about 1 GB.",
+    "rules": "The engine could not read the rules.",
+    "silent": "The engine runs, but it did not find the test that Stratum sends it every minute.",
+}
+FELL = (*FAILED, "ended", "failed")
+# Why a time has no detection.
+BREAKS = {
+    "memory": "the engine ran out of memory",
+    "rules": "the engine could not read the rules",
+    "silent": "the engine did not find Stratum's test",
+    "ended": "the engine stopped",
+    "failed": "the engine stopped",
+    "absent": "the engine was not installed",
+    "starting": "the engine was starting",
+    "reader": "the connector could not read the copy",
+    "connector": "the connector was not connected",
+}
+
+
 def _state(on, reader, status, rules):
-    """(state, sentence) of a site."""
+    """(state, sentence) of a site. Only "running" means that traffic is compared."""
     if not reader["enabled"]:
         return "needs", "Turn on Decrypted traffic for this site first. It is what the rules look at."  # fmt: skip
     if not on:
@@ -644,20 +749,49 @@ def _state(on, reader, status, rules):
             return "starting", "Sending the rules to the connector."
         return "command", "The connector cannot run rules yet. This needs the connector in Docker, with the current install. Run the command below on its computer."  # fmt: skip
     if engine["code"] == "absent":
-        return "command", "The detection engine is not installed next to the connector. Run the command below on its computer."  # fmt: skip
+        return "command", "The detection engine is not installed next to the connector, or its container is stopped. Run the command below on its computer."  # fmt: skip
+    if engine["code"] == "failed" or (
+        engine["code"] == "starting" and on["why"] in FELL
+    ):
+        why = FAILED.get(engine["why"] or on["why"], "The engine stopped.")
+        return "failed", why + " It is started again by itself."
     if engine["code"] == "starting":
         return "starting", "The engine is reading its rules. This takes up to a minute."
-    if engine["code"] == "failed":
-        return "failed", "The engine stopped and is started again. It needs about 2 GB of free memory on the connector's computer."  # fmt: skip
     if reader["state"] != "reading":
-        return "waiting", f"Ready with {engine['loaded']:,} rules. " + reader["text"]
+        return "quiet", f"The engine is ready with {engine['loaded']:,} rules, but it gets nothing to compare. " + reader["text"]  # fmt: skip
+    if engine["seen"] >= 1000 and engine["lost"] > engine["seen"] * LOST:
+        share = max(1, round(100 * engine["lost"] / engine["seen"]))
+        return "partial", f"The connector's computer is overloaded: {share}% of the packets of the last 10 minutes were not compared."  # fmt: skip
     return "running", f"Comparing traffic with {engine['loaded']:,} rules."
+
+
+def _notes(state, status, rules):
+    """What is worth knowing although it works."""
+    out = []
+    if not rules or not rules["sha256"]:
+        return out
+    t = now()
+    if rules["checked"] and rules["checked"] < t - STALE:
+        days = (t - rules["checked"]) // DAY
+        why = f" ({rules['error']})" if rules["error"] else ""
+        out.append(f"The rules are {days} days old. Newer ones could not be downloaded{why}.")  # fmt: skip
+    engine = status.get("engine") or {}
+    if (
+        state in ("running", "partial", "quiet")
+        and engine.get("rules")
+        and engine["rules"] != rules["sha256"]
+        and rules["changed"] < t - 1800
+    ):
+        out.append("The engine could not start with the newest rules and uses the ones before.")  # fmt: skip
+    if engine.get("more"):
+        out.append(f"{engine['more']:,} matches came too fast to be kept. Ignore or turn off a rule that matches ordinary traffic.")  # fmt: skip
+    if engine.get("failed", 0) > max(100, engine.get("loaded", 0) // 10):
+        out.append(f"The engine did not accept {engine['failed']:,} rules.")
+    return out
 
 
 def listing(user, site=""):
     """Sites and their engines, the shared rules, own rules and what is ignored."""
-    import json
-
     readers = decrypted.listing(user, site)["sites"]
     t = user["tenant"]
     with db.engine.connect() as c:
@@ -696,7 +830,8 @@ def listing(user, site=""):
                     "state": state,
                     "text": text,
                     "command": IDS if state == "command" else "",
-                    "missed": engine.get("missed", 0),
+                    "notes": _notes(state, status, rules) if on else [],
+                    "worked": on["worked"] if on else None,
                     "connector": reader["connector_name"],
                 }
             )
@@ -786,6 +921,7 @@ def matches(user, site="", hours=24):
                 {r["client"] for r in rows if r["site"] == place},
             )
             names |= {f"{place}|{ip}": name for ip, name in found.items()}
+        gaps = _breaks(c, user["tenant"], where["s"], since)
     for r in rows:
         r["client_name"] = names.get(f"{r['site']}|{r['client']}", "")
         r["own"] = OWN[0] <= r["sid"] <= OWN[1]
@@ -794,6 +930,7 @@ def matches(user, site="", hours=24):
         "rows": rows,
         "counts": {k: counts.get(k, 0) for k in SEVERITIES},
         "ignored": hidden,
+        "gaps": gaps,
     }
 
 
@@ -815,17 +952,86 @@ def serious(c, tenant, site="", since=0):
     )
 
 
-def alerts(c, tenant, site):
-    """key, label, down, words: one alert per rule and client, over after a quiet day."""
-    seen = set()
-    for r in serious(c, tenant, site, now() - 7 * DAY):
-        key = f"{r['sid']}/{r['client']}"
-        if key in seen:
-            continue
-        seen.add(key)
-        yield (
-            key,
-            f"{r['name']}: {r['client']}",
-            r["last_seen"] >= now() - DAY,
-            (f" · seen with {r['host'] or 'an unknown site'}", " · not seen for a day"),
+def _breaks(c, tenant, site, since):
+    """Times without detection: the ones that ended, and one for each that goes on."""
+    where = {"t": tenant, "s": site, "cut": since}
+    out = [
+        {"site": r.site, "began": r.began, "ended": r.ended, "why": r.why}
+        for r in run(
+            c,
+            """SELECT site,began,ended,why FROM intrusion_gaps WHERE tenant=:t
+            AND (:s='' OR site=:s) AND ended>=:cut ORDER BY began DESC LIMIT 50""",
+            **where,
         )
+    ]
+    for r in run(
+        c,
+        """SELECT site,changed,worked,why FROM intrusion_sites WHERE tenant=:t
+        AND (:s='' OR site=:s) AND enabled=1 ORDER BY site""",
+        t=tenant,
+        s=site,
+    ):
+        began = r.worked or r.changed
+        if began < now() - GAP:
+            out.insert(
+                0,
+                {"site": r.site, "began": began, "ended": None, "why": r.why or "connector"},
+            )  # fmt: skip
+    return [{**g, "why": BREAKS.get(g["why"], BREAKS["failed"])} for g in out]
+
+
+def _broken(c, tenant, site):
+    """Alert: a site where nothing is compared, although it should be."""
+    on = run(
+        c,
+        """SELECT i.changed,i.worked,i.why,d.heard,d.status FROM intrusion_sites i
+        JOIN decrypted_sites d ON d.tenant=i.tenant AND d.site=i.site
+        WHERE i.tenant=:t AND i.site=:s AND i.enabled=1""",
+        t=tenant,
+        s=site,
+    ).first()
+    if on is None:
+        return
+    t, why = now(), ""
+    engine = json.loads(on.status or "{}").get("engine") or {}
+    if (on.worked or on.changed) < t - ALARM:
+        why = BREAKS.get(on.why or "connector", BREAKS["failed"])
+    elif (on.heard or on.changed) < t - QUIET:
+        why = "no decrypted traffic has arrived for a day"
+    elif engine.get("seen", 0) >= 1000 and engine["lost"] > engine["seen"] * LOST * 5:
+        why = "the connector's computer is overloaded and skips packets"
+    yield (
+        "engine",
+        "Intrusion detection",
+        bool(why),
+        (f" · not working: {why}", " · works again"),
+    )
+
+
+def alerts(c, tenant, site):
+    """key, label, down, words: detection that does not work, and one alert per rule and
+    client, over after a quiet day. A rule that matches many clients is often a bad rule:
+    those share one alert."""
+    yield from _broken(c, tenant, site)
+    clients: dict[int, list] = {}
+    for r in serious(c, tenant, site, now() - 7 * DAY):
+        held = clients.setdefault(r["sid"], [])
+        if all(r["client"] != other["client"] for other in held):
+            held.append(r)
+    for sid, held in clients.items():
+        # Oldest first, so that a client keeps its alert when others join.
+        held.sort(key=lambda r: (r["first_seen"], r["client"]))
+        for r in held[:MANY]:
+            yield (
+                f"{sid}/{r['client']}",
+                f"{r['name']}: {r['client']}",
+                r["last_seen"] >= now() - DAY,
+                (f" · seen with {r['host'] or 'an unknown site'}", " · not seen for a day"),
+            )  # fmt: skip
+        if more := held[MANY:]:
+            yield (
+                f"{sid}/more",
+                f"{more[0]['name']}: more clients",
+                any(r["last_seen"] >= now() - DAY for r in more),
+                (" · check whether the rule is wrong", " · not seen for a day"),
+            )

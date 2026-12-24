@@ -172,6 +172,7 @@ KINDS = {
             ("decrypted_usage", "bucket", 0),
             ("decrypted_findings", "last_seen", 0),
             ("intrusion_matches", "last_seen", 0),
+            ("intrusion_gaps", "ended", 0),
         ),
         compact=7,
         roomy=30,

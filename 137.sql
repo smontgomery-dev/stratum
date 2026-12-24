@@ -3,9 +3,15 @@
 CREATE TABLE intrusion_rules(
   id INTEGER PRIMARY KEY, sha256 TEXT, size INTEGER, count INTEGER, body TEXT,
   changed INTEGER, checked INTEGER, claimed INTEGER, error TEXT);
+-- worked: when the engine last proved that it detects. why: what it says since then.
 CREATE TABLE intrusion_sites(
   tenant TEXT NOT NULL, site TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
-  changed INTEGER NOT NULL, actor TEXT NOT NULL, PRIMARY KEY(tenant,site));
+  changed INTEGER NOT NULL, actor TEXT NOT NULL, worked INTEGER, why TEXT,
+  PRIMARY KEY(tenant,site));
+-- Times without detection, so that a quiet page is not read as a quiet network.
+CREATE TABLE intrusion_gaps(
+  tenant TEXT NOT NULL, site TEXT NOT NULL, began INTEGER NOT NULL, ended INTEGER NOT NULL,
+  why TEXT NOT NULL, PRIMARY KEY(tenant,site,began));
 -- An organization's own rules. sid is unique in the installation.
 CREATE TABLE intrusion_custom(
   sid INTEGER PRIMARY KEY, tenant TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL,

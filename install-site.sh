@@ -47,7 +47,7 @@
 #
 # STRATUM_IDS=1 adds intrusion detection with Suricata (Security > Intrusion detection).
 # Docker only. It starts one more container, without a network, and turns packet capture
-# on, because that service reads the traffic. It needs about 2 GB of free memory.
+# on, because that service reads the traffic. It needs about 1 GB of free memory.
 # STRATUM_IDS=0 removes it and leaves packet capture on.
 #
 # Behind a Cloudflare Access policy, pass a service token:
@@ -770,8 +770,8 @@ case ${STRATUM_IDS:-} in
             *) fail "Intrusion detection needs a 64-bit computer (x86-64 or arm64)." ;;
         esac
         memory=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null || echo)
-        [ -z "$memory" ] || [ "$memory" -ge 1500 ] ||
-            say "Only $memory MB of memory is free. Intrusion detection needs about 2 GB and may stop again and again."
+        [ -z "$memory" ] || [ "$memory" -ge 900 ] ||
+            say "Only $memory MB of memory is free. Intrusion detection needs about 1 GB and may stop again and again."
         store COMPOSE_PROFILES capture,ids
         ;;
     0)

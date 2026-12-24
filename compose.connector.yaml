@@ -111,6 +111,7 @@ services:
         while :; do
         if [ -p go ] && read -r job < go; then
         suricata -c suricata.yaml -r traffic -k none --runmode single -l /tmp > log 2>&1;
+        echo "engine ended $$?" > log;
         fi;
         sleep 1;
         done

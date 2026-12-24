@@ -275,6 +275,7 @@ def _state(c, where, held, status):
 
     if engine := intrusion._engine(status.get("engine")):
         shown["engine"] = engine
+    intrusion.report(c, where, engine if code == "reading" else None)
     before = json.loads(held.status or "{}").get("connections", 0)
     # Counted from when the reader started, so any other number is news.
     moved = shown.get("connections", 0) not in (0, before)
