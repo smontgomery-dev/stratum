@@ -1402,6 +1402,18 @@ def save_snmp(user, data: SnmpSettings):
             s=data.site,
         ).first():
             raise HTTPException(404, "Site unavailable")
+        if run(
+            c,
+            """SELECT 1 FROM snmp_credentials WHERE tenant=:t AND site=:s
+            AND pending IS NOT NULL""",
+            t=user["tenant"],
+            s=data.site,
+        ).first():
+            raise HTTPException(
+                409,
+                "The switches of this site are changing to new SNMP secrets. Finish that "
+                "under Configuration › Switch passwords first.",
+            )
         run(
             c,
             "DELETE FROM snmp_credentials WHERE tenant=:t AND site=:s",
@@ -1451,7 +1463,8 @@ def snmp_config(c, remote) -> dict:
     row = (
         run(
             c,
-            "SELECT username,auth,priv,secret,updated FROM snmp_credentials WHERE tenant=:t AND site=:s",
+            """SELECT username,auth,priv,secret,pending,updated FROM snmp_credentials
+            WHERE tenant=:t AND site=:s""",
             t=remote["tenant"],
             s=remote["site"],
         )
@@ -1470,8 +1483,21 @@ def snmp_config(c, remote) -> dict:
             "auth_password": auth_secret,
             "priv_password": priv_secret,
         }
+        if row["pending"]:
+            # The site's switches are changing to new secrets (credential_rotation.py):
+            # both pairs are good until the last one has. Older connectors ignore this.
+            auth_secret, priv_secret = json.loads(
+                db.vault().decrypt(row["pending"].encode())
+            )
+            config["next"] = {
+                "auth_password": auth_secret,
+                "priv_password": priv_secret,
+            }
     marker = json.dumps(
-        [row["username"], row["auth"], row["priv"], row["secret"]] if row else []
+        [row["username"], row["auth"], row["priv"], row["secret"]]
+        + ([row["pending"]] if row["pending"] else [])
+        if row
+        else []
     )
     config["digest"] = hashlib.sha256(marker.encode()).hexdigest()[:32]
     return config

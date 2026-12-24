@@ -128,6 +128,7 @@ class Setting(BaseModel):
         "ports",
         "capture",
         "quarantine",
+        "logins",
     ] = "save_startup"
 
 
@@ -139,6 +140,7 @@ WRITE_NAMES = {
     "ports": "Port changes",
     "capture": "Packet capture on switches",
     "quarantine": "Block clients on controllers",
+    "logins": "Password changes on switches",
 }
 # On until a platform administrator turns them off: port changes (port_config.py),
 # and the remote console, which is how administrators work on their switches.

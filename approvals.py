@@ -17,6 +17,8 @@ that send configuration to a device call required() and, instead of sending, ask
            few hours.
 - client:  a client quarantine, or its early release (quarantine.py). Sent as soon as
            it is approved.
+- rotation: new passwords or SNMP secrets on many switches (credential_rotation.py).
+           Starts as soon as it is approved.
 - policy:  turning approvals off again. One person cannot switch the rule off.
 
 Rules that hold for every kind:
@@ -58,6 +60,7 @@ KINDS = {
     "port": "Port change",
     "vlan": "New VLAN",
     "client": "Client quarantine",
+    "rotation": "Password rotation",
     "guard": "Configuration change",
     "vpc": "vPC setup",
     "rollout": "Firmware rollout",
@@ -437,6 +440,19 @@ def _decide(c, user, rid, approve, note):
         _push(c, _lookup(c, user, rid))
     elif approve and kind in SCHEDULED:
         _schedule(c, _lookup(c, user, rid))
+    elif approve and kind == "rotation":
+        import credential_rotation
+
+        row = _lookup(c, user, rid)
+        why = credential_rotation.approved(c, row, _open(row))
+        _move(
+            c,
+            row,
+            "approved",
+            "failed" if why else "done",
+            result=why or "Started. Follow it under Configuration, Switch passwords.",
+            finished=now(),
+        )
 
 
 def cancel(user, rid):

@@ -53,6 +53,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [ipam.md](ipam.md) — Network → IP addresses: subnets, DHCP scope use, address conflicts and their alerts.
 - [client-profiles.md](client-profiles.md) — Network › Clients, click a client: vendor from the MAC address, every IP address and user of a device, where it has been, its sign-ins, traffic and findings.
 - [client-quarantine.md](client-quarantine.md) — Quarantine a client from its profile: move it to an isolated VLAN, shut its port or block it on the controller, with a timer, release and alerts.
+- [credential-rotation.md](credential-rotation.md) — Configuration › Switch passwords: change the login or the SNMP user on many switches, how each platform is kept from locking you out, and what to do when one switch needs you.
 - [dhcp-dns-agent.md](dhcp-dns-agent.md) — DHCP/DNS agent (connector MSI role, pushes to the on-site connector), client IPs, names and device types, and the client drill-down.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
 - [recommendations.md](recommendations.md) — rules engine and optional AI review (checked by test_recommendations).

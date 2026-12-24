@@ -53,6 +53,7 @@ import connection_checks
 import connector_address
 import connector_updates
 import connectors
+import credential_rotation
 import console_relay
 import dbfailover
 import device_pages
@@ -634,6 +635,11 @@ def operations_script():
 @app.get("/diagram.js", include_in_schema=False)
 def diagram_script():
     return FileResponse(ASSETS / "diagram.js", media_type="application/javascript")
+
+
+@app.get("/rotation.js", include_in_schema=False)
+def rotation_script():
+    return FileResponse(ASSETS / "rotation.js", media_type="application/javascript")
 
 
 @app.get("/approvals.js", include_in_schema=False)
@@ -3723,6 +3729,12 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
             access.enrollment_target(c, user, d["site"], address, create_site=False)
         secret = d["secret"]
         if username or password or token is not None or data.api_port:
+            if credential_rotation.open_item(c, uid):
+                raise HTTPException(
+                    409,
+                    "The password of this switch is being changed. See Configuration › "
+                    "Switch passwords.",
+                )
             try:
                 old_user, old_password = json.loads(vault().decrypt(secret.encode()))
             except (ValueError, TypeError, InvalidToken):
@@ -4075,6 +4087,34 @@ def port_config_change(uid: str, data: port_config.Change, user: ScopedUser):
 @app.post("/port-changes")
 def port_changes_ask(data: port_config.Bulk, user: ScopedUser):
     return port_config.bulk(user, data)
+
+
+# ---------------------------------------------------------------- switch passwords
+
+
+@app.get("/credentials")
+def credentials_page(user: ScopedUser):
+    return credential_rotation.listing(user)
+
+
+@app.post("/credentials/logins")
+def credentials_logins(data: credential_rotation.Logins, user: ScopedUser):
+    return credential_rotation.rotate_logins(user, data)
+
+
+@app.post("/credentials/snmp")
+def credentials_snmp(data: credential_rotation.Snmp, user: ScopedUser):
+    return credential_rotation.rotate_snmp(user, data)
+
+
+@app.post("/credentials/{rid}/step")
+def credentials_step(rid: str, data: credential_rotation.Step, user: ScopedUser):
+    return credential_rotation.step(user, rid, data)
+
+
+@app.post("/credentials/{rid}/show")
+def credentials_show(rid: str, data: credential_rotation.Reveal, user: ScopedUser):
+    return credential_rotation.reveal(user, rid, data)
 
 
 # ---------------------------------------------------------------- change approvals

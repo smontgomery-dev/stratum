@@ -16,6 +16,7 @@ import backups
 import config_reader
 import config_save
 import connection_checks
+import credential_rotation
 import dbfailover
 import device_tests
 import events
@@ -868,6 +869,7 @@ async def main():
         ipam.worker(),
         lan_threats.worker(),
         quarantine.worker(),
+        credential_rotation.worker(),
         netsearch.worker(),
         dbfailover.worker(),
         port_worker(),
