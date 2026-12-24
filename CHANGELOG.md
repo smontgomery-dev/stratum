@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.53 · 2026-12-23 · `dc24971f91ad`
+
+### Features and improvements
+
+- Port-channels can be added, changed and removed on Dell OS10 switches from the Configure page.
+
+### Bug fixes
+
+- The name of a port that joins a port-channel is checked as a port name on Junos, OS10, SONiC, ArubaOS-Switch and Cisco Business.
+
 ## 2026.12.23.52 · 2026-12-23 · `c032cfbef92a`
 
 ### Features and improvements

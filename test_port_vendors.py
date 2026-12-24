@@ -49,7 +49,7 @@ class JunosPorts(Junos):
 
 
 class OS10Ports(OS10):
-    HEAD = r"interface (vlan|loopback|ethernet)[\d/]+$"
+    HEAD = r"interface (vlan|loopback|ethernet|port-channel)[\d/]+$"
 
     def __init__(self, **more):
         super().__init__(**more)
@@ -67,17 +67,59 @@ class OS10Ports(OS10):
                     "switchport trunk allowed vlan 20-21",
                 ],
                 "interface ethernet1/1/7": ["no shutdown", "no switchport"],
+                "interface ethernet1/1/8": ["no shutdown", "switchport access vlan 1"],
+                "interface ethernet1/1/9": ["shutdown", "switchport access vlan 1"],
+                "interface ethernet1/1/10": [
+                    "no shutdown",
+                    "no switchport",
+                    "channel-group 3 mode active",
+                ],
+                "interface port-channel3": [
+                    "description To the firewall",
+                    "no shutdown",
+                    "switchport mode trunk",
+                    "switchport access vlan 10",
+                    "switchport trunk allowed vlan 20",
+                ],
             }
         )
 
     def line(self, line):
-        if not self.where or not self.where.startswith("interface ethernet"):
+        if line.startswith("no interface port-channel "):
+            # As the Dell role writes it, with a space. A port-channel in use stays.
+            name = "interface port-channel" + line.split()[-1]
+            assert not self.members(name), "still has members"
+            del self.sections[name]
+            return
+        if line.startswith("interface port-channel") and line not in self.sections:
+            self.sections[line] = ["no shutdown", "switchport access vlan 1"]
+        ports = ("interface ethernet", "interface port-channel")
+        if not self.where or not self.where.startswith(ports):
             return super().line(line)
         if line == "exit":
             self.where = None
             return
         held = self.sections[self.where]
         off, rest = line.startswith("no "), line.removeprefix("no ")
+        if rest.startswith("channel-group"):
+            joined = [x for x in held if x.startswith("channel-group")]
+            if off:
+                assert joined, "not a member"
+                held[:] = [x for x in held if x not in (*joined, "no switchport")]
+                held.append("switchport access vlan 1")
+                return
+            number, _, mode = rest.split()[1:]
+            assert mode in ("on", "active", "passive") and not joined
+            assert f"interface port-channel{number}" in self.sections
+            # A port with VLANs of its own is refused.
+            assert not any(x.startswith("switchport trunk") for x in held), held
+            held[:] = [x for x in held if not x.startswith("switchport")]
+            held += ["no switchport", rest]
+            return
+        assert not any(x.startswith("channel-group") for x in held) or rest in (
+            "shutdown",
+            "description",
+        ), "a member takes its VLANs from the port-channel"
         allowed = "switchport trunk allowed vlan "
         if rest.startswith(allowed):
             # The list is added to, and taken from with "no".
@@ -117,10 +159,17 @@ class OS10Ports(OS10):
             return
         key = rest.split()[0]
         assert key in ("description", "shutdown", "mtu"), line
-        assert not (key == "mtu" and off), "no Dell page shows this line"
         held[:] = [x for x in held if x.removeprefix("no ").split()[0] != key]
         if key == "shutdown" or not off:
             held.append(line)
+
+    def members(self, name):
+        number = name.removeprefix("interface port-channel")
+        return [
+            k.removeprefix("interface ")
+            for k, v in self.sections.items()
+            if any(x.startswith(f"channel-group {number} ") for x in v)
+        ]
 
     def take(self, line):
         if line == "end":
@@ -564,7 +613,7 @@ def test_mtu(job):
         }[platform]
         assert line in switch.sent, switch.sent
         back = drivers.port_settled(platform, {**after, "mtu": "default"})
-        assert drivers.other_port_valid(platform, after, back) is (platform == "junos")
+        assert drivers.other_port_valid(platform, after, back) is (platform != "sonic")
         assert not drivers.port_valid(platform, after, {**after, "mtu": 900})
         assert not drivers.port_valid(platform, after, {**after, "mtu": "9000"})
     switch = SWITCHES["junos"]()
@@ -620,3 +669,192 @@ def test_mtu_in_the_review():
         "junos", {**drivers.port_defaults("junos"), "access_vlan": 10, "mtu": 9000}
     )
     assert plan("junos", junos, mtu="default")["after"]["mtu"] == "default"
+
+
+# ---------------------------------------------------------------- port-channels
+
+
+@pytest.fixture
+def whole(use):  # noqa: F811
+    """A job on the whole switch, as the Configure page sends it."""
+
+    def send(switch, topic=None, before=None, after=None):
+        use(switch)
+        task = {"op": "read", "kind": "switch"}
+        if topic:
+            task.update(
+                op="apply", topic=topic, before=before, after=after, undo="skip"
+            )
+        return asyncio.run(
+            drivers.port_run(
+                switch.platform,
+                ADDRESS,
+                ACCOUNT,
+                {"port": drivers.SWITCH, "host_key": HOST_KEY, **task},
+                None,
+            )
+        )
+
+    return send
+
+
+def test_os10_port_channels(whole):
+    switch = OS10Ports()
+    start = whole(switch)["settings"]
+    assert start["lags"] == [
+        {
+            "id": 3,
+            "description": "To the firewall",
+            "lacp": "active",
+            "members": ["ethernet1/1/10"],
+            "mode": "trunk",
+            "access_vlan": 10,
+            "native_vlan": 10,
+            "allowed_vlans": "20",
+        }
+    ]
+    ports = {p["name"]: p for p in start["ports"]}
+    assert ports["ethernet1/1/10"]["channel"] == 3
+    assert ports["ethernet1/1/8"] == {
+        "name": "ethernet1/1/8",
+        "mode": "access",
+        "channel": None,
+        "enabled": True,
+    }
+    assert ports["ethernet1/1/7"]["mode"] == "routed"
+    new = {
+        "id": 5,
+        "description": "Storage",
+        "lacp": "active",
+        "members": ["ethernet1/1/8", "ethernet1/1/9"],
+        "mode": "trunk",
+        "access_vlan": 10,
+        "native_vlan": 10,
+        "allowed_vlans": "20-21",
+    }
+    assert drivers.switch_valid("os10", "lags", {}, new)
+    assert drivers.switch_lines("os10", "lags", {}, new) == [
+        "interface port-channel5",
+        " description Storage",
+        " switchport mode trunk",
+        " switchport access vlan 10",
+        " switchport trunk allowed vlan 20-21",
+        " no shutdown",
+        "exit",
+        "interface ethernet1/1/8",
+        " channel-group 5 mode active",
+        " no shutdown",
+        "exit",
+        "interface ethernet1/1/9",
+        " channel-group 5 mode active",
+        " no shutdown",
+        "exit",
+    ]
+    done = whole(switch, "lags", {}, new)
+    assert done["code"] == "applied", (done, switch.sent)
+    assert new in whole(switch)["settings"]["lags"]
+    # One port leaves, and is shut so that two cables cannot form a loop.
+    fewer = {**new, "members": ["ethernet1/1/8"], "description": ""}
+    assert drivers.switch_lines("os10", "lags", new, fewer) == [
+        "interface ethernet1/1/9",
+        " shutdown",
+        " no channel-group",
+        "exit",
+        "interface port-channel5",
+        " no description",
+        "exit",
+    ]
+    assert whole(switch, "lags", new, fewer)["code"] == "applied"
+    held = switch.sections["interface ethernet1/1/9"]
+    assert "shutdown" in held and "channel-group 5 mode active" not in held
+    # Its VLANs are changed as those of a port.
+    assert not drivers.switch_valid("os10", "lags", fewer, {**fewer, "mode": "access"})
+    assert drivers.switch_lines("os10", "lags", fewer, {}) == [
+        "interface ethernet1/1/8",
+        " shutdown",
+        " no channel-group",
+        "exit",
+        "no interface port-channel 5",
+    ]
+    assert whole(switch, "lags", fewer, {})["code"] == "applied"
+    end = whole(switch)["settings"]
+    assert end["lags"] == start["lags"]
+    for bad in (
+        {**new, "id": 129},
+        {**new, "members": ["ethernet1/1/8; reload"]},
+        {**new, "lacp": "auto"},
+        {**new, "description": "x\ny"},
+    ):
+        assert not drivers.switch_valid("os10", "lags", {}, bad), bad
+    # A port that joined something else since the review is not taken.
+    taken = {**new, "members": ["ethernet1/1/10"]}
+    assert whole(switch, "lags", {}, taken)["code"] == "changed"
+
+
+def test_os10_port_channel_settings_and_refusal(whole, job):
+    switch = OS10Ports()
+    _, after, done = change(job, switch, "port-channel3", allowed_vlans="20-21")
+    assert done == {"code": "applied", "config": after}, switch.sent
+    assert switch.sent[0] == "interface port-channel3"
+    # The switch refuses the second member: the first is taken out again.
+    switch = OS10Ports(refuse="ethernet1/1/9")
+    start = whole(switch)["settings"]
+    new = {
+        "id": 5,
+        "description": "",
+        "lacp": "on",
+        "members": ["ethernet1/1/8", "ethernet1/1/9"],
+        "mode": "access",
+        "access_vlan": 20,
+        "native_vlan": 20,
+        "allowed_vlans": "none",
+    }
+    done = whole(switch, "lags", {}, new)
+    # The way back needs that port too, so Stratum says that part of it stayed.
+    assert done["code"] == "partial", done
+    left = next(x for x in whole(switch)["settings"]["lags"] if x["id"] == 5)
+    assert left["members"] == [] and len(start["lags"]) == 1
+    assert "shutdown" in switch.sections["interface ethernet1/1/8"]
+
+
+def test_os10_port_channel_from_the_form():
+    import switch_config
+
+    state = {
+        "ports": [
+            {
+                "name": f"ethernet1/1/{n}",
+                "mode": "access",
+                "channel": None,
+                "enabled": True,
+            }
+            for n in (8, 9)
+        ],
+        "lags": [],
+    }
+    form = switch_config.LagForm(
+        id=5,
+        members=["ethernet1/1/9", "ethernet1/1/8"],
+        lacp="active",
+        mode="trunk",
+        native_vlan=10,
+        allowed_vlans="10,20-21",
+    )
+    item = switch_config._lag_item("os10", state, form, {})
+    assert (item["native_vlan"], item["allowed_vlans"]) == (10, "20-21")
+    assert item["access_vlan"] == 10 and drivers.switch_valid("os10", "lags", {}, item)
+    for bad in ("all", "10"):
+        with pytest.raises(Exception, match="VLAN"):
+            switch_config._lag_item(
+                "os10", state, form.model_copy(update={"allowed_vlans": bad}), {}
+            )
+    one = switch_config._lag_item(
+        "os10", state, form.model_copy(update={"mode": "access", "access_vlan": 20}), {}
+    )
+    assert (one["access_vlan"], one["native_vlan"], one["allowed_vlans"]) == (
+        20,
+        20,
+        "none",
+    )
+    with pytest.raises(Exception, match="1 to 128"):
+        switch_config._lag_item("os10", state, form.model_copy(update={"id": 200}), {})

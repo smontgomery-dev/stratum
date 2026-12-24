@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.53",
+    "date": "2026-12-23",
+    "id": "dc24971f91ad",
+    "features": [
+      "Port-channels can be added, changed and removed on Dell OS10 switches from the Configure page."
+    ],
+    "fixes": [
+      "The name of a port that joins a port-channel is checked as a port name on Junos, OS10, SONiC, ArubaOS-Switch and Cisco Business."
+    ]
+  },
+  {
     "version": "2026.12.23.52",
     "date": "2026-12-23",
     "id": "c032cfbef92a",

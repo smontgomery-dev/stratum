@@ -632,13 +632,24 @@ def _lag_item(platform, state, form, before):
     # What the switch reports for the settings the other mode uses.
     item.update(mode=form.mode, access_vlan=1, native_vlan=1, allowed_vlans="all")
     if form.mode == "access":
-        return {**item, "access_vlan": form.access_vlan}
+        item["access_vlan"] = form.access_vlan
+        return drivers.other_settled(item) if platform in drivers.PORT_OTHERS else item
     try:
         allowed = drivers.vlan_text(drivers.vlan_members(form.allowed_vlans))
     except ValueError:
         raise bad("Allowed VLANs are a list such as 10,20,30-40, or all.") from None
     if allowed == "none":
         raise bad("Allow at least one VLAN.")
+    if platform in drivers.PORT_OTHERS:
+        # These keep the tagged VLANs as a list, apart from the untagged one.
+        if allowed == "all" and platform != "junos":
+            raise bad("List the VLANs this port-channel carries, such as 10,20,30-40.")
+        item = drivers.other_settled(
+            {**item, "native_vlan": form.native_vlan, "allowed_vlans": allowed}
+        )
+        if item["allowed_vlans"] == "none":
+            raise bad("Allow at least one VLAN besides the native VLAN.")
+        return item
     if (
         platform == "aoscx"
         and allowed != "all"

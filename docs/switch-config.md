@@ -29,8 +29,11 @@ In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **C
 | DHCP relay | — | ✓ | — | ✓ | — |
 | VRF of an interface or route | ✓ | ✓ | ✓ | — | — |
 | Static routes, one next hop each | ✓ | ✓ | ✓, without distance | ✓ | ✓ |
+| Port-channels | — | ✓, numbers 1 to 128 | — | — | — |
 | IP routing on or off | — | — | — | ✓ | ✓ |
 | The switch can undo a change by itself | ✓ | — | — | — | — |
+
+Port-channels on these five: Dell OS10 has them, with LACP active, passive or always on; its VLANs are changed under **Ports** like those of a port. A port that leaves is shut down first. OS10 cannot undo by itself, so when the switch refuses a line in the middle, Stratum takes back what it can and says what stayed. Cisco Business is left out because no Cisco page that could be read shows how a port leaves a port-channel. Junos, SONiC and ArubaOS-Switch are still open.
 
 The page leaves out what the platform does not take. Settings and interfaces it cannot change are shown and left alone. OSPF, BGP, HSRP, VRRP and DHCP servers are not covered.
 

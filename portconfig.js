@@ -136,7 +136,7 @@ const portConfig = (() => {
     const fixed = ['routed','other'].includes(config.mode);
     // Junos, OS10, SONiC and ArubaOS-Switch keep a port's tagged VLANs as a list (drivers.PORT_OTHERS).
     const listed = ['junos','os10','sonic','aoss'].includes(ctx.d.platform);
-    const mtuDefault = ['iosxe','junos'].includes(ctx.d.platform); // drivers.MTU_DEFAULT
+    const mtuDefault = ['iosxe','junos','os10'].includes(ctx.d.platform); // drivers.MTU_DEFAULT
     const member = config.channel != null;
     const modes = [['access','Access'],['trunk','Trunk']];
     if (config.mode === 'dynamic') modes.unshift(['dynamic','Automatic']);
