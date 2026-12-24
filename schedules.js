@@ -343,12 +343,12 @@ const scheduled = (() => {
     state.picker = keep;
   }
 
-  const loses = () => impact.slot([{device:state.device.id}], 'restart');
+  const affects = (html, label) => impact.tabs(html, [{device:state.device.id}], 'restart', null, label);
   // ------------------------------------------------------------ restart tab
   function restartView() {
     const r = state.restart, d = state.device;
-    if (r.support === 'manual') return `<p>Stratum cannot restart ${esc(platforms[d.platform] || d.platform)} through its API.
-      Run <code>${esc(r.detail)}</code> in the Remote console at the time you want.</p>${loses()}`;
+    if (r.support === 'manual') return affects(`<p>Stratum cannot restart ${esc(platforms[d.platform] || d.platform)} through its API.
+      Run <code>${esc(r.detail)}</code> in the Remote console at the time you want.</p>`, 'Schedule');
     if (r.support === 'unifi') return `<p>${esc(r.detail)}</p>`;
     if (r.support !== 'api') return '<p>Stratum cannot restart this device.</p>';
     const pending = r.pending;
@@ -361,7 +361,8 @@ const scheduled = (() => {
       ${r.history.map(h=>`<div class="task-past">${chip(h.state)}<span>${esc(localLabel(h))} · ${esc(h.reason)} · ${esc(h.actor)}</span>
       <small>${esc(h.outcome || (h.cancelled_by ? 'Cancelled by '+h.cancelled_by : ''))}</small></div>`).join('')}</details>` : '';
     const restarting = ['sending','sent','down'].includes(pending?.state);
-    return head + blocked + zoneBlock(r) + (state.editZone ? zoneEditor(r) : '') + (restarting ? '' : loses() + clockBlock(r)) + card + form + past;
+    const all = head + blocked + zoneBlock(r) + (state.editZone ? zoneEditor(r) : '') + (restarting ? '' : clockBlock(r)) + card + form + past;
+    return restarting ? all : affects(all, 'Schedule');
   }
 
   function restartCard(p, r) {
@@ -416,7 +417,8 @@ const scheduled = (() => {
     const past = s.history?.length ? `<details class="task-history"><summary>Earlier updates (${s.history.length})</summary>
       ${s.history.map(h=>`<div class="task-past">${chip(h.state)}<span>${esc(h.image.version)} · ${esc(localLabel(h))} · ${esc(h.actor)}</span>
       <small>${esc(h.detail)}</small></div>`).join('')}</details>` : '';
-    return lead + zoneBlock(s) + (state.editZone ? zoneEditor(s) : '') + (reloading ? '' : loses() + clockBlock(r)) + card + form + past;
+    const all = lead + zoneBlock(s) + (state.editZone ? zoneEditor(s) : '') + (reloading ? '' : clockBlock(r)) + card + form + past;
+    return reloading ? all : affects(all, 'Schedule');
   }
 
   function updateCard(p, s) {

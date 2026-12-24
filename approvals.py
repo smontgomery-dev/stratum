@@ -780,28 +780,65 @@ def _outcome(c, row, jobs):
 
 
 def _impact(row, payload):
-    """What impact.py is asked about a waiting change, or None when it cuts nothing."""
-    if row["kind"] == "port" and row["device"]:
-        fields = set(payload.get("fields") or [])
-        after = (payload.get("job") or {}).get("after") or {}
+    """What impact.py is asked about a waiting change, or None when it affects nothing.
+    A rollout has one question for each wave, in "several"."""
+    kind, uid = row["kind"], row["device"]
+    whole = [{"device": uid}]
+    if kind == "port" and uid:
+        target = [{"device": uid, "port": payload.get("port")}]
         if payload.get("bounce"):
-            effect = "bounce"
-        elif "enabled" in fields:
-            effect = "shut" if after.get("enabled") is False else None
-        elif (fields & {"mode", "access_vlan", "native_vlan", "allowed_vlans"}) or (
-            "poe" in fields and after.get("poe") == "off"
-        ):
-            effect = "change"
-        else:
-            effect = None
-        target = {"device": row["device"], "port": payload.get("port")}
-        return effect and {"effect": effect, "targets": [target]}
-    if row["kind"] == "switch" and row["device"] and payload.get("ports"):
-        targets = [{"device": row["device"], "port": p} for p in payload["ports"]]
-        return {"effect": "change", "targets": targets}
-    if row["kind"] == "firmware" and row["device"]:
-        return {"effect": "restart", "targets": [{"device": row["device"]}]}
+            return {"effect": "bounce", "targets": target}
+        job = payload.get("job") or {}
+        sides = {"before": job.get("before"), "after": job.get("after")}
+        change = {"topic": "port", **sides}
+        if not all(sides.values()):
+            return None
+        return {"effect": "change", "targets": target, "change": change}
+    if kind == "switch" and uid and payload.get("switch"):
+        item = {k: payload["switch"][k] for k in ("topic", "before", "after")}
+        return {"effect": "change", "targets": whole, "change": item}
+    if kind == "firmware" and uid:
+        return {"effect": "restart", "targets": whole}
+    if kind == "console" and uid:
+        return {"effect": "depends", "targets": whole}
+    if kind == "rollout":
+        waves = (payload.get("request") or {}).get("waves") or []
+        return {
+            "several": [
+                {
+                    "title": f"Wave {n}" if n > 1 else "Pilot",
+                    "effect": "restart",
+                    "targets": [{"device": i} for i in wave],
+                }
+                for n, wave in enumerate(waves, 1)
+            ]
+        }
+    if kind == "guard":
+        intent = payload.get("intent") or {}
+        return _wizard(intent.get("kind"), intent.get("members") or {})
+    if kind == "vpc":
+        setup = (payload.get("stage") or {}).get("setup") or {}
+        ends = (("primary", "first"), ("secondary", "second"))
+        ports = [
+            {"device": setup[d], "port": p}
+            for d, own in ends
+            if setup.get(d)
+            for p in setup.get(own, ())
+        ]
+        return {"effect": "change", "targets": ports} if ports else None
     return None
+
+
+def _wizard(kind, members):
+    """As workflows.js: chosen ports change, and without any the whole device counts."""
+    ports = [{"device": d, "port": p} for d, own in members.items() for p in own]
+    if ports:
+        effect = "bounce" if kind == "poe" else "change"
+        return {"effect": effect, "targets": ports}
+    if not members:
+        return None
+    effect = "restart" if kind in ("restart", "firmware") else "depends"
+    return {"effect": effect, "targets": [{"device": d} for d in members]}
 
 
 def _public(c, user, row, jobs):

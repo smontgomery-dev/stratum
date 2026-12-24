@@ -237,8 +237,7 @@ const switchSetup = (() => {
       const {plan} = await api(url, {port:p.port});
       if (mine !== run) return;
       box.innerHTML = `<div class="pc-note warn"><b>${lifts ? 'Turn '+esc(p.port)+' back on?' : 'Restart '+esc(p.port)+'?'}</b>
-        <p>Stratum shuts the port and turns it on again. ${plan.warnings.map(esc).join(' ')}${lifts ? ' If what caused the block is still there, the switch blocks the port again.' : ''}</p>
-        ${impact.slot([{device:d.id, port:p.port}], 'bounce')}
+        ${impact.tabs(`<p>Stratum shuts the port and turns it on again. ${plan.warnings.map(esc).join(' ')}${lifts ? ' If what caused the block is still there, the switch blocks the port again.' : ''}</p>`, [{device:d.id, port:p.port}], 'bounce')}
         ${plan.approval ? '<label>Reason for the approver<input id="ss-reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
         <div class="actions"><button type="button" id="ss-no">Cancel</button><button type="button" class="primary" id="ss-yes">${plan.approval ? 'Send for approval' : label}</button></div></div>`;
       $('ss-no').onclick = () => { portConfig.release(); port(p.port) };
@@ -483,12 +482,11 @@ const switchSetup = (() => {
     if (mine !== run) return;
     const add = !plan.changes.some(c => c.before), gone = change.remove;
     const label = gone ? 'Remove' : 'Apply';
-    pane().innerHTML = `<form id="ss-form" novalidate><h3>${esc(plan.title)}</h3>
+    pane().innerHTML = `<form id="ss-form" novalidate><h3 class="ci-keep">${esc(plan.title)}</h3>${impact.tabs(`
       <table class="pc-changes"><tbody>${plan.changes.map(c => `<tr><th>${esc(c.label)}</th><td>${add ? esc(c.after) : gone ? esc(c.before) : `<s>${esc(c.before || 'None')}</s> ${esc(c.after)}`}</td></tr>`).join('')}</tbody></table>
       ${plan.warnings.map(w => `<div class="pc-note warn">${esc(w)}</div>`).join('')}
-      ${plan.ports.length ? impact.slot(plan.ports.map(port => ({device:d.id, port})), 'change') : ''}
       ${without ? '<div class="pc-note warn">Without automatic undo: if this cuts Stratum off, somebody has to put the settings back at the switch.</div>' : plan.undo_note ? `<p class="pc-hint">${esc(plan.undo_note)}</p>` : ''}
-      <details class="pc-more"><summary>Show commands</summary><pre>${esc(plan.lines.join('\n'))}</pre></details>
+      <details class="pc-more"><summary>Show commands</summary><pre>${esc(plan.lines.join('\n'))}</pre></details>`, [{device:d.id}], 'change', {topic:change.topic, before:plan.before, after:plan.after})}
       ${view.can_save ? '<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so it survives a restart</span></label>' : ''}
       ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       ${plan.needs_confirm || without ? '<label class="pc-check pc-confirm"><input type="checkbox" name="confirm"><span>I have read this and want to continue</span></label>' : ''}

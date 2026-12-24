@@ -354,11 +354,18 @@ const startWorkflow=(()=>{
         <a download="guard-grants.json" href="data:application/json;charset=utf-8,${encodeURIComponent(data)}">Download inactive template</a>
         <pre>${esc(data)}</pre></details>`;
     }
+    // The Change impact tab: the chosen ports, or without any all that relies on the device.
+    function affects(plan,html){
+      if(bootstrap)return html;
+      const members=Object.entries(plan.intent.members||{}),ports=members.flatMap(([device,list])=>list.map(port=>({device,port})));
+      if(ports.length)return impact.tabs(html,ports,kind==='poe'?'bounce':'change');
+      return impact.tabs(html,(members.length?members.map(([id])=>id):plan.devices.map(d=>d.id)).filter(Boolean).map(device=>({device})),['restart','firmware'].includes(kind)?'restart':'depends');
+    }
     function review(plan){
       const manual=referenceKinds.includes(kind);
       if(!bootstrap&&admin&&!plan.apply_blocked&&!manual){
         const nx=plan.devices.some(d=>d.platform==='nxos');
-        const f=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+
+        const f=panel(title,heading(4,'ChangeGuard review')+affects(plan,diff(plan)+grantTemplate(plan))+
           `<div class="guard-peer"><b>60-second automatic rollback</b>
           ${plan.delivery?`<p>Via <b>${esc(plan.delivery.name)}</b> · Outbound TLS on TCP 443</p><p>This connector applies and confirms the change. If it disconnects, let the timers expire. A standby can verify recovery.</p>`:''}
           <p>Applying starts a timer on each device. Confirm before the cutoff or the switches revert. Keep recovery access available. A connection loss during confirmation can leave a partial change.</p>
@@ -382,7 +389,7 @@ const startWorkflow=(()=>{
       const label=bootstrap?'Create site':'Approve rehearsal';
       const unifiRun=typeof plan.unifi_run==='string';
       const unifiNote=unifiRun?'<p class="guard-note">'+(plan.unifi_run?esc(plan.unifi_run):'After approval you can send this '+(kind==='poe'?'PoE power-cycle':'restart')+' through the UniFi console\'s API. Nothing else is sent.')+'</p>':'';
-      const shown=panel(title,heading(4,'ChangeGuard review')+diff(plan)+(['restart','firmware','poe'].includes(kind)?impact.slot(Object.entries(plan.intent.members||{}).flatMap(([device,ports])=>kind==='poe'?ports.map(port=>({device,port})):[{device}]),kind==='poe'?'bounce':'restart'):'')+grantTemplate(plan)+unifiNote+(unifiRun?'':manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.devices.some(d=>applies(plan,d))?'<p class="guard-note">Use <b>Apply to switch</b> above to run the lines through the remote console. Approving below only keeps a record of the plan.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      const shown=panel(title,heading(4,'ChangeGuard review')+affects(plan,diff(plan)+grantTemplate(plan))+unifiNote+(unifiRun?'':manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.devices.some(d=>applies(plan,d))?'<p class="guard-note">Use <b>Apply to switch</b> above to run the lines through the remote console. Approving below only keeps a record of the plan.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
         const saved=await api('change-plans',{...x,approve:plan.digest});
         await sync();

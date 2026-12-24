@@ -15,6 +15,9 @@ Three steps:
 - The clients: where netsearch.py last placed each one. Those on a port or access point
   that is gone lose their connection.
 
+impact_scope.py adds what else depends on it: networks, services and ports, and changes
+that cut no cable, such as a gateway address or an access list.
+
 It says what it does not know: devices without a known cable, neighbors that are not in
 Stratum, old reports. Nothing here reads or changes a device.
 """
@@ -27,12 +30,15 @@ from collections import defaultdict
 from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import db
+import impact_scope
 import issues
 import netsearch
 import platforms
+import port_config
+import switch_config
 from db import now, run
 from tenancy import require_admin, scope
 
@@ -57,10 +63,43 @@ class Target(BaseModel):
     port: str | None = Field(None, min_length=1, max_length=120)
 
 
+class Change(BaseModel):
+    """One item before and after, as the Configure page and the port form review it."""
+
+    model_config = ConfigDict(extra="forbid")
+    topic: Literal[
+        "vlans",
+        "interfaces",
+        "routes",
+        "lags",
+        "stp",
+        "acls",
+        "routing",
+        "vrfs",
+        "port",
+    ]
+    before: dict = Field(default_factory=dict)
+    after: dict = Field(default_factory=dict)
+
+
+ITEMS = {
+    "vlans": switch_config.VlanItem,
+    "interfaces": switch_config.InterfaceItem,
+    "routes": switch_config.RouteItem,
+    "lags": switch_config.LagItem,
+    "stp": switch_config.StpItem,
+    "acls": switch_config.AclItem,
+    "routing": switch_config.RoutingForm,
+    "port": port_config.Stored,
+}
+
+
 class Question(BaseModel):
     model_config = ConfigDict(extra="forbid")
     targets: list[Target] = Field(min_length=1, max_length=2000)
-    effect: Literal["restart", "shut", "bounce", "change"] = "restart"
+    # "depends" is for command lines Stratum cannot read: all that relies on the device.
+    effect: Literal["restart", "shut", "bounce", "change", "depends"] = "restart"
+    change: Change | None = None
 
 
 # ------------------------------------------------------------------ names
@@ -530,7 +569,7 @@ def _seen(c, net):
     for site in net.sites:
         for r in run(
             c,
-            """SELECT p.site,p.mac,p.device,p.kind,p.port,p.how,p.ip,p.name,
+            """SELECT p.site,p.mac,p.device,p.kind,p.port,p.how,p.ip,p.name,p.vlan,
             a.name AS nickname FROM client_places p LEFT JOIN client_aliases a
             ON a.tenant=p.tenant AND a.site=p.site AND a.mac=p.mac
             WHERE p.tenant=:t AND p.site=:s AND p.last_seen>=:cut
@@ -548,7 +587,7 @@ def _seen(c, net):
 class Hanging:
     """Access points, phones, virtual machines and clients that go with the cut."""
 
-    def __init__(self, net, cut, seen):
+    def __init__(self, net, cut, seen, only=None):
         self.net, self.cut = net, cut
         self.points: list[dict] = []
         self.phones: list[dict] = []
@@ -557,14 +596,20 @@ class Hanging:
         self.maybe = 0  # on a port-channel, which can have members elsewhere
         self.orphans = 0  # access points that keep power but lose their controller
         self.others: list[dict] = []  # neighbors that are not in Stratum
+        self.hit: set[tuple] = set()  # (site, mac) of every client and machine above
         self.ends = defaultdict(set)
         for x in net.cables:
             for end, port, far in x.ends():
                 if port:
                     self.ends[end, port_key(port)].add(far)
+        self.known: set[tuple] = set()  # port-channels whose member ports are known
+        self.unsure = 0  # clients whose VLAN is not known, when only some VLANs stop
         self._access_points()
         self._neighbors()
-        self._clients(seen)
+        if only is not None:
+            self.unsure = len(self.phones) + len(self.points)
+            self.points, self.phones, self.orphans, self.others = [], [], 0, []
+        self._clients(seen, only)
 
     def _where(self, device, port):
         name = self.net.nodes[device].name
@@ -640,10 +685,12 @@ class Hanging:
                     if d.id not in self.cut.lost:
                         self.others.append(item)
 
-    def _clients(self, seen):
+    def _clients(self, seen, only=None):
         cut, nodes = self.cut, self.net.nodes
         for r in seen:
             if r["device"] not in nodes or r["ip"] in self.net.by_address:
+                continue
+            if only is not None and r["vlan"] not in only:
                 continue
             item = {
                 "name": r["nickname"] or r["name"] or r["ip"] or r["mac"],
@@ -653,21 +700,21 @@ class Hanging:
             }
             if r["kind"] == "virtual":
                 if cut.gone(r["device"]):
-                    self.machines.append(item)
+                    self._lose(self.machines, item, r)
                 continue
             if r["kind"] == "wireless":
                 on = (r["device"], r["port"]) in self.lost_points
                 if on or (
                     cut.gone(r["device"]) and nodes[r["device"]].platform not in CLOUD
                 ):
-                    self.clients.append(item)
+                    self._lose(self.clients, item, r)
                 continue
             key = port_key(r["port"])
             far = self.ends.get((r["device"], key))
             if far:
                 # Learned over a cable to another device: it is somewhere behind that one.
                 if all(cut.gone(i) for i in far):
-                    self.clients.append(item)
+                    self._lose(self.clients, item, r)
                 continue
             if not cut.gone(r["device"], r["port"]):
                 continue
@@ -679,7 +726,11 @@ class Hanging:
             ):
                 self.maybe += 1
                 continue
-            self.clients.append(item)
+            self._lose(self.clients, item, r)
+
+    def _lose(self, group, item, r):
+        group.append(item)
+        self.hit.add((r["site"], r["mac"]))
 
 
 def _connectors(c, net, seen):
@@ -737,8 +788,56 @@ def _tunnels(c, net, dead):
 # ------------------------------------------------------------------ the answer
 
 
-def assess(c, user, targets, effect="restart"):
-    """What a change disconnects. ``targets`` is [(device id, port or None)]."""
+def _item(change):
+    """The change with both sides checked, so a stored or sent one can be trusted."""
+    model = ITEMS.get(change.topic)
+    try:
+        for side in (change.before, change.after) if model else ():
+            if side:
+                model.model_validate(side)
+    except ValidationError:
+        raise HTTPException(422, "This change cannot be read") from None
+    if not change.before and change.topic in ("port", "stp"):
+        raise HTTPException(422, "This change cannot be read")
+    if not (change.before or change.after):
+        raise HTTPException(422, "This change cannot be read")
+    return change
+
+
+def _cuts(change, port):
+    """What one change takes down: (ports, effect, VLANs or None). VLANs are given when
+    only those stop on a trunk and everything else on it goes on."""
+    old, new = change.before, change.after
+    if change.topic == "lags":
+        before, after = old.get("members", []), new.get("members", [])
+        return sorted(set(before) ^ set(after)), "change" if new else "shut", None
+    if change.topic == "interfaces" and (old or new)["kind"] == "port":
+        # A port that becomes routed, or a switch port again. Its address is in the scope.
+        return ([] if old and new else [(old or new)["name"]]), "change", None
+    if change.topic != "port":
+        return [], "change", None
+    if not new.get("enabled", True):
+        return ([port] if old.get("enabled") is not False else []), "shut", None
+    if old.get("enabled") is False:
+        return [], "change", None
+    changed = {k for k in old if old[k] != new.get(k)}
+    if changed & {"mode", "access_vlan", "native_vlan", "speed", "duplex"} or (
+        "poe" in changed and new.get("poe") == "off"
+    ):
+        return [port], "change", None
+    if "allowed_vlans" in changed:
+        before = impact_scope.vlans(old["allowed_vlans"])
+        after = impact_scope.vlans(new.get("allowed_vlans"))
+        if before is None or after is None:
+            return [port], "change", None
+        if before - after:
+            return [port], "change", before - after
+    return [], "change", None
+
+
+def assess(c, user, targets, effect="restart", change=None):
+    """What a change disconnects and affects. ``targets`` is [(device id, port or None)],
+    ``change`` one item of the first of them."""
     asked = []
     for uid, port in targets:
         row = (
@@ -755,14 +854,36 @@ def assess(c, user, targets, effect="restart"):
         if not row or not _may_see(user, row["site"]):
             raise HTTPException(404, "Device not found")
         asked.append((uid, port, row["site"]))
-    net = Network(c, user["tenant"], {s for _, _, s in asked})
+    only = None
+    subject = {uid for uid, _, _ in asked}
+    if change:
+        uid, port, site = asked[0]
+        if len(asked) > 1 or (change.topic == "port") != bool(port):
+            raise HTTPException(422, "Ask about one change at a time")
+        found, effect, only = _cuts(_item(change), port)
+        asked = [(uid, p, site) for p in found]
+    net = Network(c, user["tenant"], {row[2] for row in asked} or {site})
     seen = _seen(c, net)
     net.place(seen)
     down = {uid for uid, port, _ in asked if not port}
     ports = [(uid, port) for uid, port, _ in asked if port and uid not in down]
+    known = set()  # port-channels whose member ports are known
+    for uid, port in list(ports):
+        if netsearch._AGGREGATE.match(port):
+            found = impact_scope.members(c, uid, port)
+            ports += [(uid, p) for p in found if (uid, p) not in ports]
+            known |= {(uid, port)} if found else set()
     cut = Cut(net, down, ports, _exits(c, net))
-    hang = Hanging(net, cut, seen)
-    return _answer(c, user, net, cut, hang, ports, effect, _connectors(c, net, seen))
+    hang = Hanging(net, cut, seen, only)
+    hang.known = known
+    if only is not None:
+        # Devices behind a trunk only notice a VLAN when their own address is in it.
+        held = {r["ip"]: r["vlan"] for r in seen if r["ip"]}
+        cut.lost = {i for i in cut.lost if held.get(net.nodes[i].address) in only}
+        cut.internet = set()
+    connectors = _connectors(c, net, seen)
+    more = impact_scope.Scope(c, user, net, cut, hang, seen, subject, effect, change)
+    return _answer(c, user, net, cut, hang, ports, effect, connectors, more)
 
 
 def _may_see(user, site):
@@ -778,8 +899,9 @@ def _list(user, items):
     return {"total": len(items), "items": shown[:SHOWN]}
 
 
-def _answer(c, user, net, cut, hang, ports, effect, connectors):
+def _answer(c, user, net, cut, hang, ports, effect, connectors, more):
     nodes = net.nodes
+    state = "may" if effect in ("change", "depends") else "lost"
     dropped = [nodes[i] for i in cut.lost if not nodes[i].offline]
     devices = _list(
         user,
@@ -800,18 +922,70 @@ def _answer(c, user, net, cut, hang, ports, effect, connectors):
         "machines": _list(user, hang.machines),
         "clients": _list(user, hang.clients),
     }
-    alerts = _alerts(c, user, net, cut, ports, effect, connectors)
+    alerts = (
+        []
+        if effect == "depends"
+        else _alerts(c, user, net, cut, ports, effect, connectors)
+    )
+    alerts += [text for site, text in more.alerts if _may_see(user, site)]
     phrase = _phrase(dropped, groups)
     any_ = any(g["total"] for g in groups.values())
+    lost = any(x["state"] == "lost" for x in (*more.networks, *more.services))
+    touched = bool(more.networks or more.services or more.devices or more.clients)
+    reach = [
+        count(len(items), one)
+        for items, one in (
+            (more.networks, "network"),
+            (more.services, "service"),
+            (more.devices, "device"),
+            (more.clients, "client"),
+        )
+        if items
+    ]
+    if more.summary:
+        summary = more.summary
+    elif effect == "depends":
+        summary = _relies(phrase, any_, reach, [nodes[i].name for i in cut.down])
+    elif any_ or not reach:
+        summary = _summary(phrase, any_, effect, len(cut.down), len(ports))
+    else:
+        summary = f"{listed(reach, 9)} can be affected."
+    # Named with what the cut takes, after it: affected, though still connected.
+    for key, items in (("devices", more.devices), ("clients", more.clients)):
+        for item in groups[key]["items"]:
+            item["state"] = state
+        extra = _list(user, items)
+        groups[key]["total"] += extra["total"]
+        groups[key]["items"] = (groups[key]["items"] + extra["items"])[:SHOWN]
+    for key in ("access_points", "phones", "machines"):
+        for item in groups[key]["items"]:
+            item["state"] = state
+    high = bool(alerts or dropped or lost) and effect != "depends"
     return {
         "effect": effect,
-        "level": "high" if alerts or devices["total"] else "some" if any_ else "none",
-        "summary": _summary(phrase, any_, effect, len(cut.down), len(ports)),
+        "level": "high" if high else "some" if any_ or touched else "none",
+        "summary": summary,
         "alerts": alerts,
+        "networks": _list(user, more.networks),
+        "services": _list(user, more.services),
+        "ports": _list(user, more.ports),
         **groups,
         "kept": sorted(_kept(user, net, cut)),
-        "notes": _notes(user, net, cut, hang, ports),
+        "notes": _notes(user, net, cut, hang, ports) + list(dict.fromkeys(more.notes)),
     }
+
+
+def _relies(phrase, any_, reach, names):
+    """For command lines: what relies on the device, without saying what they break."""
+    who = listed(names)
+    parts = phrase[0] if any_ else listed(reach[:2], 9)
+    if not parts:
+        return f"Stratum sees nothing else that relies on {who}."
+    one = phrase[1] == 1 if any_ else reach[:2] == [parts] and parts.startswith("1 ")
+    return (
+        f"{parts} {'relies' if one else 'rely'} on {who}. Stratum cannot tell from command "
+        "lines which of them this changes."
+    )
 
 
 def _phrase(dropped, groups):
@@ -843,6 +1017,7 @@ def _summary(phrase, any_, effect, down, ports):
             "shut": "when this is off",
             "bounce": "",
             "change": "from this",
+            "depends": "",
         }[effect]
         return (
             f"Stratum sees nothing else that loses its connection {what}".strip() + "."
@@ -1025,7 +1200,9 @@ def _notes(user, net, cut, hang, ports):
     channels = [
         p
         for i, p in ports
-        if netsearch._AGGREGATE.match(p) and not hang.ends.get((i, port_key(p)))
+        if netsearch._AGGREGATE.match(p)
+        and not hang.ends.get((i, port_key(p)))
+        and (i, p) not in hang.known
     ]
     if channels:
         out.append(
@@ -1044,6 +1221,12 @@ def _notes(user, net, cut, hang, ports):
         out.append(
             f"Stratum does not know which port leads to {listed(sorted(unsure))}. If it is this one, "
             "that loses its connection too."
+        )
+    if hang.unsure:
+        out.append(
+            f"{count(hang.unsure, 'phone or access point', 'phones and access points')} behind this port "
+            f"{'is' if hang.unsure == 1 else 'are'} not listed, because Stratum does not know which VLANs "
+            "they use."
         )
     if hang.maybe:
         out.append(
@@ -1082,4 +1265,5 @@ def check(user, data: Question):
     """The answer for a dialog, before anything is sent."""
     require_admin(user)
     with db.engine.connect() as c:
-        return assess(c, user, [(t.device, t.port) for t in data.targets], data.effect)
+        targets = [(t.device, t.port) for t in data.targets]
+        return assess(c, user, targets, data.effect, data.change)

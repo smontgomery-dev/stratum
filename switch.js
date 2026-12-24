@@ -207,6 +207,8 @@ function configureSwitch(d,selectedPort,kind='Interface') {
         $('config-note').textContent='Demo changes last until the page reloads.';
       }
       $('config-open').hidden=attachment;
+      const onPort=!$('config-port-label').hidden||params.scope;
+      impact.live($('config-review'),[onPort?{device:d.id,port:params.scope||port}:{device:d.id}],onPort?'change':'depends',null,'Commands');
       $('config-review').hidden=false;
       form.hidden=true;
       panel.scrollTop=0;
