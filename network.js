@@ -57,6 +57,7 @@ async function routingPage() {
   const device=activeRouter();
   // Firewalls are read over SNMP only: no configuration plans or console from here.
   $('route-edit').hidden=$('route-console').hidden=!(admin||routingDemo)||!!device&&isFirewall(device);
+  $('route-vrfs').hidden=!portConfig.vrfCapable(device);
   $('route-tools').hidden=!device;
   $('route-refresh').hidden=!device||routingDemo||!admin;
   $('route-refresh').disabled=!device || device.until_at>now() || !device.due;
@@ -290,3 +291,4 @@ $('route-next').onclick=()=>{routeState.offset+=pageSize;drawRouting()};
 $('route-prev').onclick=()=>{routeState.offset=Math.max(0,routeState.offset-pageSize);drawRouting()};
 $('route-edit').onclick=()=>configureSwitch(activeRouter(),null,routingProtocols.includes($('route-protocol').value)?$('route-protocol').value:'Static');
 $('route-console').onclick=()=>openConsole(activeRouter());
+$('route-vrfs').onclick=()=>portConfig.vrfs(activeRouter());

@@ -57,6 +57,8 @@ Hardening pass — `claude/hardening-pass` (no migration): encrypted off-box cop
 
 Replace a failed switch — `claude/replace-switch` (migration **126**): **Replace** puts VLANs and ports back from the last backup and checks the links, `replacement.py`, see [replace-switch.md](../replace-switch.md). Open: the first replacement of a real switch, in the lab, per platform.
 
+VRFs — `claude/vrf-management` (no migration): `vrfs.py`, `drivers.vrf_job`, see [vrfs.md](../vrfs.md). Open PR into main, waits for sam. Open: one VRF on a spare real switch of each platform; moving routed interfaces into a VRF with their addresses kept; removing a VRF.
+
 Notes — `claude/notes` (migration **117**): notes on sites, devices, ports, access points, VLANs and clients, Operations › Notes, see [notes.md](../notes.md). Merged to main 2026-12-23. Open: nothing known; notes in the phone app if sam wants them.
 
 Bulk port changes — `claude/bulk-port-changes` (migration **119**): one approval for many ports, trunk VLAN add and remove, undo, see [port-config.md](../port-config.md#several-ports-at-once). Merged to main 2026-12-23. Open: a bulk VLAN and PoE change on spare ports of a real switch.

@@ -52,13 +52,14 @@ START = 24 * 3600  # An approved change that was not started or could not be sen
 KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
 BULK = 200  # Ports in one bulk change.
-SENT_ON_APPROVAL = ("port", "vlan", "client", "replace")
+SENT_ON_APPROVAL = ("port", "vlan", "vrf", "client", "replace")
 STARTED = ("guard", "vpc")
 # Put on the schedule as the requester the moment they are approved.
 SCHEDULED = ("rollout", "firmware")
 KINDS = {
     "port": "Port change",
     "vlan": "New VLAN",
+    "vrf": "New VRF",
     "client": "Client quarantine",
     "replace": "Ports of a replaced switch",
     "guard": "Configuration change",
@@ -552,7 +553,7 @@ def advance(c, device=None):
         run(
             c,
             """SELECT * FROM change_requests r WHERE state='approved'
-            AND kind IN ('port','vlan','client','replace') AND expires>:t AND (:d='' OR device=:d)
+            AND kind IN ('port','vlan','vrf','client','replace') AND expires>:t AND (:d='' OR device=:d)
             AND NOT EXISTS (SELECT 1 FROM port_jobs j WHERE j.device=r.device
              AND j.state IN ('queued','sending'))
             AND NOT EXISTS (SELECT 1 FROM reserved_devices g WHERE g.device=r.device)
