@@ -69,6 +69,10 @@ try:
 except ImportError:  # releases from before the outer install updated itself
     outer_update = None
 try:
+    import outer_linux
+except ImportError:  # only the Linux service install has it
+    outer_linux = None  # type: ignore[assignment]
+try:
     import synthetic_probe
 except ImportError:  # installs from before synthetic monitoring
     synthetic_probe = None  # type: ignore[assignment]
@@ -1530,7 +1534,11 @@ def outer_ready(runtime):
     ):
         return
     if runtime.kind in outer_update.FILES:
-        OUTER["own"] = outer_update.Courier(runtime.state, runtime.kind)
+        # The Linux service says where its updater writes; the others are known.
+        place = os.getenv("OUTER_STATUS") if outer_linux else None
+        OUTER["own"] = outer_update.Courier(
+            runtime.state, runtime.kind, Path(place) if place else None
+        )
     OUTER["agents"] = outer_update.Courier(
         Path(runtime.state) / "for-agents", "windows"
     )

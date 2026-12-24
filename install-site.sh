@@ -76,11 +76,9 @@ RUN_USER=${STRATUM_SITE_USER:-stratum-site}
 STATE=${STRATUM_SITE_STATE:-/var/lib/stratum-site}
 UNITS=${STRATUM_SITE_UNITS:-/etc/systemd/system}
 HELPER=${STRATUM_SITE_HELPER:-/usr/local/bin/stratum-site}
-# uv builds the service's Python. One pinned release, checked before it runs.
-UV_VERSION=0.14.0
-UV_X86_64=faea6f7a44be208b108a0356a889cad02491e558920276c8622cf8c9d2caca08
-UV_AARCH64=b2e6fd5c9810c7a510850c23d53b673c46c38cbdf88c20c20a4e2f2fcc6c699c
 PYTHON_VERSION=3.12
+# site-service.sh works with the same places.
+export STRATUM_SITE_DIR="$DIR" STRATUM_SITE_STATE="$STATE" STRATUM_SITE_USER="$RUN_USER" STRATUM_SITE_UNITS="$UNITS"
 
 # ---------------------------------------------------------------- what is said
 # Every line goes to the screen and, with the time, to the log. Output of the
@@ -198,8 +196,7 @@ is_paired() { [ -f "$DIR/$SECRETS/cert.pem" ] && [ -f "$DIR/$SECRETS/key.pem" ];
 # before the code is asked for, so nobody wastes one.
 if [ "$MODE" = linux ]; then
     case $(uname -m) in
-        x86_64|amd64) UV_TARGET=x86_64-unknown-linux-musl UV_SHA256=$UV_X86_64 ;;
-        aarch64|arm64) UV_TARGET=aarch64-unknown-linux-musl UV_SHA256=$UV_AARCH64 ;;
+        x86_64|amd64|aarch64|arm64) ;;
         *) fail "The Linux service runs on 64-bit Intel, AMD and ARM computers, and this one is $(uname -m). Use the Docker install instead: copy the Docker line in Sites > Connectors" ;;
     esac
     if [ -z "${STRATUM_SITE_NO_SYSTEMD:-}" ] && { ! have systemctl || [ ! -d /run/systemd/system ]; }; then
@@ -458,28 +455,22 @@ if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
     STRATUM_SITE_FRESH=1 STRATUM_SITE_MODE=$MODE exec sh "$DIR/install.sh" "$HUB"
 fi
 
-if [ "$MODE" = docker ]; then
-    # The updater and this script must not work at the same time. This run also clears
-    # what the updater remembers of an update that went back.
-    UPDATER=${STRATUM_UPDATER_STATE:-/var/lib/stratum-site-updater}
-    mkdir -p "$UPDATER" "$DIR/updater"
-    chmod 700 "$UPDATER"
-    if have flock; then
-        exec 9>>"$UPDATER/lock"
-        flock -n 9 || { say "Waiting for an update that is being installed"; flock -w 3600 9; } ||
-            fail "An update is still being installed. Try again later"
-    fi
-    rm -f "$UPDATER/journal" "$UPDATER/runner.sh"
-    if [ -f "$UPDATER/state" ]; then
-        grep '^issued=' "$UPDATER/state" > "$UPDATER/state.new" || true
-        mv "$UPDATER/state.new" "$UPDATER/state"
-    fi
-    [ -z "$RELEASE_KEY" ] || printf '%s\n' "$RELEASE_KEY" > "$UPDATER/server.pub"
-elif have flock; then
-    # Two runs of this script at once would build over each other.
-    exec 9>>"$DIR/.install-lock"
-    flock -n 9 || fail "Another install is running on this computer. Wait for it to finish"
+# The updater and this script must not work at the same time. This run also clears
+# what the updater remembers of an update that went back.
+UPDATER=${STRATUM_UPDATER_STATE:-/var/lib/stratum-site-updater}
+mkdir -p "$UPDATER" "$DIR/updater"
+chmod 700 "$UPDATER"
+if have flock; then
+    exec 9>>"$UPDATER/lock"
+    flock -n 9 || { say "Waiting for an update that is being installed"; flock -w 3600 9; } ||
+        fail "An update is still being installed. Try again later"
 fi
+rm -f "$UPDATER/journal" "$UPDATER/runner.sh"
+if [ -f "$UPDATER/state" ]; then
+    grep '^issued=' "$UPDATER/state" > "$UPDATER/state.new" || true
+    mv "$UPDATER/state.new" "$UPDATER/state"
+fi
+[ -z "$RELEASE_KEY" ] || printf '%s\n' "$RELEASE_KEY" > "$UPDATER/server.pub"
 
 step "Downloading the connector from $HUB"
 if [ -f "$DIR/.bundle.tar.gz" ] && [ -n "${STRATUM_SITE_FRESH:-}" ]; then
@@ -516,37 +507,16 @@ if [ "$MODE" = docker ]; then
         { tail_log; fail "The image did not build. Check this computer's internet connection (Docker Hub and pypi.org), then run this again"; }
 else
     step "Building the connector's Python $PYTHON_VERSION (about 150 MB)"
-    mkdir -p "$DIR/runtime"
-    UV=${STRATUM_UV:-$DIR/runtime/uv}
-    if [ -z "${STRATUM_UV:-}" ] && ! "$UV" --version 2>/dev/null | grep -q "^uv $UV_VERSION "; then
-        url=https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UV_TARGET.tar.gz
-        curl -fsSL -o "$scratch/uv.tar.gz" "$url" 2>>"$LOG" ||
-            fail "Could not download uv from github.com. Allow this computer to reach github.com and pypi.org on TCP 443, or use the Docker install"
-        echo "$UV_SHA256  $scratch/uv.tar.gz" | sha256sum -c - >/dev/null 2>&1 ||
-            fail "The download of uv did not match its SHA-256. Nothing was installed"
-        tar -xzf "$scratch/uv.tar.gz" -C "$scratch"
-        install -m 755 "$scratch/uv-$UV_TARGET/uv" "$DIR/runtime/uv"
+    # site-service.sh, just downloaded and checked, builds beside the Python in use.
+    built=$(sh "$DIR/site-service.sh" build 2>>"$LOG") || true
+    runtime=$(printf '%s\n' "$built" | sed -n 's/^runtime=//p')
+    if [ -z "$runtime" ]; then
+        tail_log
+        words=$(printf '%s\n' "$built" | sed -n 's/^problem=//p')
+        fail "${words:-The Python environment could not be built.} Then run this again, or use the Docker install instead"
     fi
-    # Its own Python, in this folder: the computer's Python is not touched.
-    export UV_PYTHON_INSTALL_DIR="$DIR/runtime/python" UV_CACHE_DIR="$scratch/uv-cache" UV_NO_CONFIG=1
-    export UV_PYTHON_PREFERENCE=only-managed UV_NO_PROGRESS=1 UV_LINK_MODE=copy
-    quiet "uv python install" "$UV" python install --no-bin "$PYTHON_VERSION" ||
-        { tail_log; fail "Could not download Python $PYTHON_VERSION. Allow this computer to reach github.com on TCP 443, or use the Docker install"; }
-    rm -rf "$DIR/venv.next"
-    quiet "uv venv" "$UV" venv --python "$PYTHON_VERSION" "$DIR/venv.next" ||
-        { tail_log; fail "Could not make the Python environment in $DIR"; }
-    # Exactly the pinned packages, each checked against its SHA-256.
-    quiet "uv pip install" "$UV" pip install --python "$DIR/venv.next/bin/python" --require-hashes -r "$DIR/requirements-connector.lock" ||
-        { tail_log; fail "Could not install the Python packages. Allow this computer to reach pypi.org and files.pythonhosted.org on TCP 443, then run this again"; }
-    "$DIR/venv.next/bin/python" -c 'import cryptography, websockets, httpx, asyncssh' >>"$LOG" 2>&1 ||
-        { tail_log; fail "The Python environment does not work on this computer. Use the Docker install instead"; }
-    # Swap it in. The running service keeps its old files until it restarts below.
-    rm -rf "$DIR/venv.old"
-    [ ! -d "$DIR/venv" ] || mv "$DIR/venv" "$DIR/venv.old"
-    mv "$DIR/venv.next" "$DIR/venv"
-    # uv wrote the old path into the environment: say where it is now.
-    sed -i "s|$DIR/venv.next|$DIR/venv|g" "$DIR/venv/pyvenv.cfg" 2>/dev/null || true
-    rm -rf "$DIR/venv.old"
+    # The running service keeps its old files until it restarts below.
+    sh "$DIR/site-service.sh" swap "$runtime" || fail "The new Python could not be put in place in $DIR"
     say "$("$DIR/venv/bin/python" -V 2>&1) with the pinned packages, in $DIR/venv"
 fi
 
@@ -937,6 +907,8 @@ uninstall() {
     fi
     [ ! -f "$DIR/site-firewall.sh" ] || sh "$DIR/site-firewall.sh" remove || true
     if [ "$MODE" = linux ]; then
+        # The updater first, or it could start the service again.
+        [ ! -f "$DIR/site-service.sh" ] || STRATUM_SITE_UNITS=$UNITS sh "$DIR/site-service.sh" remove >/dev/null 2>&1 || true
         systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
         rm -f "${UNITS:?}/${SERVICE:?}.service"
         systemctl daemon-reload >/dev/null 2>&1 || true
@@ -963,6 +935,14 @@ case ${1:-status} in
     doctor|check) doctor ;;
     start|stop|restart) control "$1" ;;
     update|upgrade|rebuild) root update; exec sh "$DIR/install.sh" ;;
+    auto-update)
+        root auto-update
+        if [ "$MODE" = linux ]; then updater=site-service.sh; else updater=site-update.sh; fi
+        case ${2:-status} in
+            on|off|status) STRATUM_SITE_DIR=$DIR exec sh "$DIR/$updater" "${2:-status}" ;;
+            *) say "Use: sudo stratum-site auto-update on, off or status" >&2; exit 2 ;;
+        esac
+        ;;
     uninstall|remove) shift; uninstall "$@" ;;
     install-log) cat "$LOG" ;;
     help|-h|--help)
@@ -975,6 +955,7 @@ stratum-site: the Stratum site connector on this computer
   stratum-site install-log   what the installer did
   sudo stratum-site restart  also: start, stop
   sudo stratum-site update   rebuild with the current version from Stratum
+  sudo stratum-site auto-update off    no automatic updates; also: on, status
   sudo stratum-site uninstall
 HELP
         ;;
@@ -1043,7 +1024,7 @@ if [ "$MODE" = docker ]; then
         summary
         if quiet "site-update.sh install" sh "$DIR/site-update.sh" install; then
             say ""
-            say "Its image updates itself with Stratum. To turn that off: sudo sh $DIR/site-update.sh off"
+            say "It updates itself with Stratum. To turn that off: sudo stratum-site auto-update off"
         fi
     else
         compose logs --tail 30 connector >> "$LOG" 2>&1 || true
@@ -1055,93 +1036,9 @@ else
     mkdir -p "$STATE"
     chown -R "$RUN_USER" "$STATE" && chmod 700 "$STATE"
     chown -R "$RUN_USER" "$SECRETS" 2>/dev/null || true
-    # The ports it listens on: the published ones above, else the standard ones.
-    listen() {
-        value=$(setting "$1_PUBLISH")
-        case $value in
-            0.0.0.0:*) printf '%s' "${value##*:}" ;;
-            *) value=$(setting "$1_PORT"); printf '%s' "${value:-$2}" ;;
-        esac
-    }
-    intake=$(setting CONNECTOR_INTAKE)
-    old=$(umask); umask 077
-    {
-        line "# Written by install.sh from .env on every run. Change .env, then run: sudo stratum-site update"
-        line "CONNECTOR_KIND=native"
-        line "CONNECTOR_HOST=$HUB"
-        line "CONNECTOR_TRANSPORT=$TRANSPORT"
-        line "CONNECTOR_TLS=$DIR/$SECRETS"
-        line "CONNECTOR_STATE=$STATE"
-        line "MANAGEMENT_CIDRS=$(setting MANAGEMENT_CIDRS)"
-        line "DEVICE_KNOWN_HOSTS=$DIR/trust/known_hosts"
-        line "CONNECTOR_SYSLOG_TLS=$DIR/syslog-tls"
-        line "CONNECTOR_INTAKE=${intake:-udp,tls,snmp}"
-        line "CONNECTOR_INTAKE_PORTS=udp=$(listen INTAKE_UDP 514),tls=6514,snmp=$(listen INTAKE_SNMP 162)"
-        line "CONNECTOR_BUSY=$(setting INTAKE_BUSY)"
-        line "PYTHONDONTWRITEBYTECODE=1"
-        line "PYTHONUNBUFFERED=1"
-        value=$(setting STRATUM_LOG_FORMAT); line "STRATUM_LOG_FORMAT=${value:-text}"
-        value=$(setting STRATUM_LOG_LEVEL); line "STRATUM_LOG_LEVEL=${value:-info}"
-        value=$(setting STRATUM_ROUTING); line "STRATUM_ROUTING=${value:-1}"
-        for name in CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET CONNECTOR_LAN_ADDRESS DEVICE_CA CONNECTOR_PROXY \
-            CONNECTOR_SYSLOG_NAME CONNECTOR_SYSLOG_ADDRESSES; do
-            value=$(setting "$name")
-            [ -z "$value" ] || line "$name=$value"
-        done
-        [ -n "$TPM_GROUP" ] || line "CONNECTOR_KEY_STORE=file"
-    } > "$DIR/service.env"
-    umask "$old"
-    # Low ports (514, 162) without being root. Raw sockets only for packet capture,
-    # or where this computer does not let the service's group send pings.
-    rights=CAP_NET_BIND_SERVICE
-    raw=
-    [ "$(setting COMPOSE_PROFILES)" != capture ] || raw=1
-    group=$(id -g "$RUN_USER" 2>/dev/null || echo 0)
-    range=$(cat /proc/sys/net/ipv4/ping_group_range 2>/dev/null || echo "0 2147483647")
-    # shellcheck disable=SC2086 # two numbers
-    set -- $range
-    if [ "${1:-1}" -gt "$group" ] 2>/dev/null || [ "${2:-0}" -lt "$group" ] 2>/dev/null; then raw=1; fi
-    [ -z "$raw" ] || rights="$rights CAP_NET_RAW"
-    families="AF_INET AF_INET6 AF_UNIX AF_NETLINK"
-    [ -z "$raw" ] || families="$families AF_PACKET"
-    mkdir -p "$UNITS"
-    {
-        line "# Stratum site connector. Written by install.sh: changes here are replaced."
-        line "[Unit]"
-        line "Description=Stratum site connector"
-        line "Documentation=https://$HUB/"
-        line "After=network-online.target"
-        line "Wants=network-online.target"
-        line ""
-        line "[Service]"
-        line "Type=simple"
-        line "User=$RUN_USER"
-        line "Group=$(id -gn "$RUN_USER" 2>/dev/null || echo "$RUN_USER")"
-        [ -z "$TPM_GROUP" ] || line "SupplementaryGroups=$TPM_GROUP"
-        line "WorkingDirectory=$DIR"
-        line "EnvironmentFile=$DIR/service.env"
-        line "ExecStart=$DIR/venv/bin/python $DIR/connector_runtime.py"
-        line "Restart=on-failure"
-        line "RestartSec=10"
-        line "SyslogIdentifier=$SERVICE"
-        line "AmbientCapabilities=$rights"
-        line "CapabilityBoundingSet=$rights"
-        line "NoNewPrivileges=true"
-        line "ProtectSystem=strict"
-        line "ReadWritePaths=$STATE"
-        line "ProtectHome=true"
-        line "PrivateTmp=true"
-        line "ProtectKernelTunables=true"
-        line "ProtectKernelModules=true"
-        line "ProtectControlGroups=true"
-        line "RestrictAddressFamilies=$families"
-        line "RestrictSUIDSGID=true"
-        line "LockPersonality=true"
-        line ""
-        line "[Install]"
-        line "WantedBy=multi-user.target"
-    } > "$UNITS/$SERVICE.service"
-    [ -z "$raw" ] || note "The service may open raw sockets (packet capture, or pings on this computer need it)"
+    [ "$(setting SERVICE_TPM_GROUP)" = "$TPM_GROUP" ] || store SERVICE_TPM_GROUP "$TPM_GROUP"
+    quiet "site-service.sh unit" sh "$DIR/site-service.sh" unit ||
+        { tail_log; fail "Could not write the service file in $UNITS"; }
     if [ -n "${STRATUM_SITE_NO_SYSTEMD:-}" ]; then
         say "The service file is written to $UNITS/$SERVICE.service and was not started (STRATUM_SITE_NO_SYSTEMD)."
         summary
@@ -1170,8 +1067,10 @@ else
             if [ "$tries" -le 30 ]; then connected_note yes; else connected_note no; fi
             summary
             say ""
-            say "It takes connector updates from Stratum by itself. For a new Python or"
-            say "packages, Stratum says when to run: sudo stratum-site update"
+            if quiet "site-service.sh install" sh "$DIR/site-service.sh" install; then
+                say "It updates itself with Stratum. To turn that off: sudo stratum-site auto-update off"
+            fi
+            sh "$DIR/site-service.sh" tidy || true
         else
             journalctl -u "$SERVICE" -n 30 --no-pager -o cat >> "$LOG" 2>&1 || true
             tail_log

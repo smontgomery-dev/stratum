@@ -85,7 +85,12 @@ def test_connector_downloads(client, monkeypatch):
     assert response.content == package_connector.bundle()
     with ZipFile(io.BytesIO(response.content)) as archive:
         # Installed and updated by hand: it has no updater.
-        updater = {"site-update.sh", "site-update.ps1"}
+        updater = {
+            "site-update.sh",
+            "site-update.ps1",
+            "site-service.sh",
+            "outer_linux.py",
+        }
         assert set(archive.namelist()) == (set(site_install.BUNDLE) - updater) | {
             ".dockerignore",
             "README.md",

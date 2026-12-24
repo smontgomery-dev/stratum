@@ -45,7 +45,7 @@ class Signer:
         given = files or (
             {"connector.msi": FIRST, "agent.msi": SECOND}
             if kind == "windows"
-            else {"outer.tar.gz": FIRST}
+            else {outer_update.FILES[kind][0]: FIRST}
         )
         return {
             "format": 1,
@@ -198,11 +198,12 @@ def server(client, signer, monkeypatch, tmp_path):
         ("connector.msi", FIRST),
         ("agent.msi", SECOND),
         ("outer.tar.gz", FIRST),
+        ("linux.tar.gz", FIRST),
     ):
         (root / outer_update.SOURCES[name]).write_bytes(data)
 
     def ship(version=NEW, key=None):
-        for kind in ("windows", "docker"):
+        for kind in ("windows", "docker", "native"):
             manifest = signer.manifest(version, kind)
             (root / f"outer-{kind}.json").write_text(
                 json.dumps(
@@ -225,7 +226,7 @@ def outer(version=OLD, kind="windows", **extra):
         "state": "idle",
         "problem": None,
         "rejected": [],
-        "wants": "connector.msi" if kind == "windows" else "outer.tar.gz",
+        "wants": outer_update.FILES[kind][0],
         **extra,
     }
 
@@ -288,6 +289,60 @@ def test_only_a_signed_install_is_offered(client, server):
     # Garbage from a site is ignored, not stored and not an error.
     for bad in ("x", {"kind": "mac"}, outer(problem=5)):
         assert "outer" not in hub.exchange(a, says(bad))
+
+
+def test_the_linux_service_gets_its_own_install(client, server):
+    import connector_hub as hub
+    import connectors
+
+    a = connectors.authenticate("cert-a", prepare(client)["code"])
+    b = pair(client)
+    # Python run by hand has no such install: nothing to offer, nothing to nag about.
+    assert "outer" not in hub.exchange(a, says(kind="native"))
+    assert client.get(STATUS).json()["connectors"][0]["update"] == "current"
+    # The first of its kind goes, whatever Windows computers do.
+    assert hub.exchange(b, says(outer()))["outer"]
+    hub.exchange(b, says(outer(NEW)))
+    offer = hub.exchange(a, says(outer(kind="native"), "native"))["outer"]
+    assert offer["manifest"]["kind"] == "native"
+    assert set(offer["manifest"]["files"]) == {"linux.tar.gz"}
+    note = client.get(STATUS).json()["connectors"][0]["update_note"]
+    assert note == f"Installing the Linux service {NEW}."
+    hub.exchange(a, says(outer(NEW, "native"), "native"))
+    assert client.get(STATUS).json()["connectors"][0]["update"] == "current"
+
+
+def test_the_linux_updater_checks_what_it_takes(signer, tmp_path, monkeypatch, capsys):
+    import outer_linux
+
+    source, target = tmp_path / "outer", tmp_path / "work"
+    source.mkdir()
+    target.mkdir()
+    key = tmp_path / "server.pub"
+    key.write_text(signer.server_key + "\n")
+    monkeypatch.setattr(outer_update, "PUBLISHERS", (public(signer.owner),))
+    (source / hashlib.sha256(FIRST).hexdigest()).write_bytes(FIRST)
+
+    def take(offer, issued="0"):
+        (source / "offer.json").write_text(json.dumps(offer))
+        code = outer_linux.main(
+            ["take", str(source), str(target), "--key", str(key), "--issued", issued]
+        )
+        lines = capsys.readouterr().out.splitlines()
+        return code, dict(line.split("=", 1) for line in lines)
+
+    code, said = take(signer.offer(kind="native"))
+    assert code == 0 and said["version"] == NEW and said["retry"] == "0"
+    assert said["installed"] == outer_linux.VERSION
+    assert (target / "linux.tar.gz").read_bytes() == FIRST
+    for offer, issued, words in (
+        (signer.offer(kind="docker"), "0", "malformed"),
+        (signer.offer(kind="native"), "1001", "older"),
+        (signer.offer("2026.1.1.1", kind="native"), "0", "too old"),
+        (signer.offer(kind="native", owner=Signer().owner), "0", "publisher key"),
+    ):
+        code, said = take(offer, issued)
+        assert code == 1 and words in said["problem"] and "version" not in said
 
 
 def test_one_computer_first_then_one_per_site(client, server, monkeypatch):

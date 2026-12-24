@@ -18,17 +18,18 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import connector_release
 import connectors
+import outer_linux  # noqa: F401 (adds the kind "native")
 import outer_update
 from db import now, run
 
 ROOT = Path(__file__).resolve().parent
 OFFER_SECONDS = 2400  # download, install, ten minutes to confirm, and going back
-NAMES = {"windows": "Windows app", "docker": "Docker image"}
+NAMES = {"windows": "Windows app", "docker": "Docker image", "native": "Linux service"}
 
 
 class Reported(BaseModel):
     model_config = ConfigDict(extra="ignore", hide_input_in_errors=True)
-    kind: Literal["windows", "docker"]
+    kind: Literal["windows", "docker", "native"]
     version: str | None = Field(default=None, max_length=20)
     updater: bool = False
     state: str | None = Field(default=None, max_length=20, pattern=r"^[a-z]+$")
@@ -384,6 +385,8 @@ def describe(row, kind, policy, t, agent=False):
     if not row.outer_updater:
         if row.outer_version:
             return "blocked", f"The {what} cannot update itself: its updater is not running."  # fmt: skip
+        if kind == "native":
+            return None  # the ZIP package run by hand: nothing to run once
         if agent:
             return None  # an agent brings its own first installer with its next release
         return (

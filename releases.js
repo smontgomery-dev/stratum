@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.3",
+    "date": "2026-12-24",
+    "id": "f38bf7b11b0e",
+    "features": [
+      "A connector installed as a Linux service updates its Python, packages and service file by itself with Stratum, and goes back by itself when the new version does not connect.",
+      "`sudo stratum-site auto-update off` stops the automatic updates of the install on one computer, for the Linux service and for Docker."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.24.2",
     "date": "2026-12-24",
     "id": "726d300e4461",

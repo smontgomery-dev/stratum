@@ -58,6 +58,7 @@ def test_linux_service_install_pairs_and_connects(client, monkeypatch):
         "STRATUM_SITE_HELPER": str(helper),
         "STRATUM_SITE_LOG": str(log),
         "STRATUM_SITE_USER": USER,
+        "STRATUM_UPDATER_STATE": str(top / "updater"),
         "STRATUM_SITE_NO_SYSTEMD": "1",
         # Ports nothing else here holds, and no root-only ones.
         "STRATUM_SYSLOG_PORT": "5514",

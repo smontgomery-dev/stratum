@@ -84,10 +84,13 @@
 !install-site.sh
 !site-firewall.sh
 !site-update.sh
+!site-service.sh
 !site-update.ps1
 !outer-windows.json
 !outer-docker.json
 !stratum-outer-docker.tar.gz
+!outer-native.json
+!stratum-outer-linux.tar.gz
 !install-site.ps1
 !workflows.js
 !flows.js

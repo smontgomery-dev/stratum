@@ -546,6 +546,7 @@ def test_site_script_installs_a_linux_service(tmp_path):
         "STRATUM_SITE_UNITS": (tmp_path / "units").as_posix(),
         "STRATUM_SITE_USER": "site-user",
         "STRATUM_SITE_TPM": "0",
+        "STRATUM_UPDATER_STATE": (tmp_path / "updater").as_posix(),
     }
     result, env, calls = run(
         arguments=("--linux",),

@@ -57,7 +57,7 @@ Both lines install everything they need, show six numbered steps and end when th
 | Needs | 64-bit Intel, AMD or ARM with systemd. No Docker | Any Linux with Docker, also 32-bit Raspberry Pi OS. Docker Engine and Compose are installed if missing |
 | Installs | Its own Python 3.12 and the pinned packages in `/opt/stratum-site`, each checked by SHA-256. The computer's Python is not touched | The image, built on the computer |
 | Reaches out to | The hub, `github.com` (uv and Python) and `pypi.org` | The hub, Docker Hub and `pypi.org` |
-| Updates | Connector code by itself. A new Python or packages with `sudo stratum-site update` | Connector code and the image by themselves ([automatic updates](#automatic-updates)) |
+| Updates | Connector code, Python and packages by themselves ([automatic updates](#automatic-updates-of-the-install-itself)) | Connector code and the image by themselves ([automatic updates](#automatic-updates)) |
 
 Both also install `curl`, `tar` and `iproute2` when missing, with `apt`, `dnf`, `yum` or `zypper`, allow syslog through ufw or firewalld from the site's networks only, and leave a port another program holds alone, saying which program it is. A computer keeps the kind it was installed with: to change, run `sudo stratum-site uninstall` and paste the other line with a new setup code.
 
@@ -84,6 +84,7 @@ Afterwards the computer has one command for both kinds:
 | `stratum-site doctor` | Checks DNS, TCP 443 to the hub, the clock, the pairing, the service and disk space, with the next step for each failure |
 | `sudo stratum-site restart` | Also `start` and `stop` |
 | `sudo stratum-site update` | Rebuilds with the hub's current version. No new code |
+| `sudo stratum-site auto-update off` | No automatic updates of the install on this computer. Also `on` and `status` |
 | `sudo stratum-site uninstall` | Removes the service or container, the pairing, the folder and the firewall rules |
 | `stratum-site install-log` | Shows the install log |
 
@@ -240,22 +241,23 @@ Connectors keep themselves on the central version. Each one reports the version 
 
 ## Automatic updates of the install itself
 
-The section above replaces the connector's own code. The rest of an install (the Windows app, or the Docker image, Compose file and scripts) changes rarely, and updates itself too, with a second signature that no Stratum server can make. How it is protected is in [connector-security.md](connector-security.md#updates-of-the-install-itself).
+The section above replaces the connector's own code. The rest of an install (the Windows app, the Docker image with its Compose file and scripts, or the Linux service with its Python) changes rarely, and updates itself too, with a second signature that no Stratum server can make. How it is protected is in [connector-security.md](connector-security.md#updates-of-the-install-itself).
 
 | Install | What updates it | First time |
 |---|---|---|
 | Windows site connector | The service **Stratum Updater** (`StratumUpdater`) | Run the new installer once |
 | Windows DHCP/DNS agent | The same service | Arrives by itself with a normal release |
-| Linux, Raspberry Pi | A systemd timer (or cron), every minute as root | `sudo sh /opt/stratum-site/install.sh` once |
+| Linux service (`linux.sh`) | A systemd timer, every minute as root (`site-service.sh`) | From the first install |
+| Linux, Raspberry Pi with Docker | A systemd timer (or cron), every minute as root | `sudo sh /opt/stratum-site/install.sh` once |
 | Docker Desktop | A scheduled task of the person who installed it, while signed in | `C:\ProgramData\StratumSite\install.ps1` once |
 | ZIP package, plain Python | Nothing: update by hand | |
 
 - **Order:** a connector's code goes first. Then one computer in the whole installation takes the new install, and the others wait until it runs it. After that one computer at a time at each site, the standby before the active connector.
 - **Going back:** the new version has ten minutes to reach Stratum. Otherwise the old one is put back and the new one waits for **Retry update**. If the old one cannot reach Stratum either, it was an outage, and the update is tried again after six hours. A power cut continues where it stopped. The very first self-updating Windows app of a DHCP/DNS agent has only Windows Installer's own undo.
 - **Policy:** the site's setting applies. At a manual site **Update** covers the code and the install. `CONNECTOR_UPDATES=0` stops both everywhere.
-- **Off on one computer:** Linux `sudo sh /opt/stratum-site/site-update.sh off`; Docker Desktop `site-update.ps1 off`; Windows, as administrator: `reg add "HKLM\SOFTWARE\Stratum\Site Connector" /v UpdaterOff /d 1`. Delete the value, or use `on`, to turn it on again.
+- **Off on one computer:** Linux `sudo stratum-site auto-update off` (without that command `sudo sh /opt/stratum-site/site-update.sh off`); Docker Desktop `site-update.ps1 off`; Windows, as administrator: `reg add "HKLM\SOFTWARE\Stratum\Site Connector" /v UpdaterOff /d 1`. Delete the value, or use `on`, to turn it on again.
 - **Logs:** Linux `journalctl -u stratum-site-update` and `/var/lib/stratum-site-updater/*.log`; Windows `C:\Program Files\Stratum Site Connector\Updater\install.log`.
-- **Needs:** a Docker site builds its image, so it must reach Docker Hub and PyPI. The old connector keeps working during the build. `.env`, certificates and pairing are never touched.
+- **Needs:** a Docker site builds its image, so it must reach Docker Hub and PyPI. A Linux service builds its Python in a new folder beside the one in use, from github.com and PyPI. The old connector keeps working during the build. `.env`, certificates and pairing are never touched.
 
 ## Certificate rotation
 

@@ -1,18 +1,20 @@
 """Build, sign and check the outer installs that update themselves.
 
 The outer install is everything around the agents' own code: the Windows app, or
-the Docker image with its Compose file and scripts. It changes rarely, and only the
-owner of Stratum can sign it. Signing happens on the owner's Windows computer:
+the Docker image with its Compose file and scripts, or the Linux service with its
+Python. It changes rarely, and only the owner of Stratum can sign it. Signing
+happens on the owner's Windows computer:
 
     python outer_build.py keys --spare D:\\stratum-spare.pem   once: both keys
     python outer_build.py build docker                          stratum-outer-docker.tar.gz
+    python outer_build.py build native                          stratum-outer-linux.tar.gz
     python windows/build.py                                     both Windows installers
     python outer_build.py sign windows docker                   asks for approval each time
     python outer_build.py check                                 what a release must pass
 
-When a file listed in inputs() changes, raise WINDOWS or DOCKER in outer_version.py
-to the Stratum release it will ship in, build and sign again. test_outer_build.py
-fails until that is done. This module is never part of an install.
+When a file listed in inputs() changes, raise WINDOWS or DOCKER in outer_version.py,
+or VERSION in outer_linux.py, to the Stratum release it will ship in, build and sign
+again. test_outer_build.py fails until that is done. This module is never part of an install.
 """
 
 import argparse
@@ -24,6 +26,7 @@ import shutil
 import sys
 from pathlib import Path
 
+import outer_linux  # adds the kind "native"
 import outer_update
 import outer_version
 
@@ -44,6 +47,12 @@ DOCKER = (
     "site-update.sh",
     "site-update.ps1",
 )
+LINUX = (
+    "outer_linux.py",
+    "requirements-connector.lock",
+    "site-firewall.sh",
+    "site-service.sh",
+)
 # A build in an environment that also holds the server's packages is twice the size.
 CLEAN_BYTES = 32 * 1024 * 1024
 BASE = re.compile(r"^FROM (python:[\w.-]+)@(sha256:[0-9a-f]{64})$", re.MULTILINE)
@@ -54,6 +63,8 @@ def inputs(kind):
     a Windows checkout may have others."""
     if kind == "docker":
         names = [*DOCKER, *OWN_CODE]
+    elif kind == "native":
+        names = [*LINUX, *OWN_CODE]
     else:
         names = [
             *(
@@ -76,7 +87,11 @@ def inputs(kind):
 
 
 def version(kind):
-    return getattr(outer_version, kind.upper())
+    return (
+        outer_linux.VERSION
+        if kind == "native"
+        else getattr(outer_version, kind.upper())
+    )
 
 
 def manifest(kind):
@@ -145,11 +160,13 @@ def problems(kind):
     return found
 
 
-def build_docker():
+def build_package(kind):
+    """The Docker or Linux service install: the files a site downloads, in one archive."""
     import site_install
 
-    (ROOT / outer_update.SOURCES["outer.tar.gz"]).write_bytes(site_install.bundle())
-    write("docker", "")  # not signed yet: never offered
+    (name,) = outer_update.FILES[kind]
+    (ROOT / outer_update.SOURCES[name]).write_bytes(site_install.bundle())
+    write(kind, "")  # not signed yet: never offered
 
 
 def take_windows():
@@ -291,14 +308,14 @@ def main(argv=None):
     if options.command == "keys":
         make_keys(options.spare)
     elif options.command == "build":
-        build_docker() if options.kind == "docker" else take_windows()
+        take_windows() if options.kind == "windows" else build_package(options.kind)
     elif options.command == "sign":
         signer = spare_signer(options.spare) if options.spare else owner_signer()
         for kind in options.kinds:
             sign(kind, signer)
     else:
         found = [p for kind in outer_update.FILES for p in problems(kind)]
-        print("\n".join(found) or "Both outer installs are signed and current.")
+        print("\n".join(found) or "The outer installs are signed and current.")
         return bool(found)
     return 0
 

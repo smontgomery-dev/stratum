@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.3 · 2026-12-24 · `f38bf7b11b0e`
+
+### Features and improvements
+
+- A connector installed as a Linux service updates its Python, packages and service file by itself with Stratum, and goes back by itself when the new version does not connect.
+- `sudo stratum-site auto-update off` stops the automatic updates of the install on one computer, for the Linux service and for Docker.
+
 ## 2026.12.24.2 · 2026-12-24 · `726d300e4461`
 
 ### Features and improvements

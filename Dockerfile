@@ -23,11 +23,11 @@ COPY ping_probe.py pings.py pings.js ./
 COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connector_keys.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
-COPY connector.py connector_runtime.py connector_release.py connector_updates.py outer_update.py outer_version.py outer_release.py ./
+COPY connector.py connector_runtime.py connector_release.py connector_updates.py outer_update.py outer_version.py outer_linux.py outer_release.py ./
 # What remote sites download from the hub (site_install.py).
-COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 site-firewall.sh site-update.sh site-update.ps1 requirements-connector.lock ./
+COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 site-firewall.sh site-update.sh site-update.ps1 site-service.sh requirements-connector.lock ./
 # Platform admin downloads. Only the connector guides pass .dockerignore.
-COPY package_connector.py Stratum-Site-Connector-x64.msi Stratum-DHCP-DNS-Agent-x64.msi outer-windows.json outer-docker.json stratum-outer-docker.tar.gz ./
+COPY package_connector.py Stratum-Site-Connector-x64.msi Stratum-DHCP-DNS-Agent-x64.msi outer-windows.json outer-docker.json stratum-outer-docker.tar.gz outer-native.json stratum-outer-linux.tar.gz ./
 COPY docs/ ./docs/
 COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js portconfig.js switchsetup.js operations.js diagram.js diagrams.py monitor.js settings.js signin_setup.js discovery.js siteclients.js clientdetail.js vlans.js schedules.js rollouts.js reboots.py software_updates.py firmware_rollouts.py routing.py gateway.py console_grants.py console_relay.py ./
 COPY switch_models.js visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./

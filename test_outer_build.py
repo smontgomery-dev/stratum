@@ -24,7 +24,7 @@ def test_the_shipped_install_is_signed_and_current(kind):
 
 def test_every_file_a_release_does_not_replace_is_watched():
     replaced = {f"{m}.py" for m in connector_runtime.MODULES + connector_runtime.EXTRA}
-    watched = set(outer_build.inputs("docker"))
+    watched = {*outer_build.inputs("docker"), *outer_build.inputs("native")}
     unwatched = set(site_install.BUNDLE) - replaced - watched
     # The names and versions the .lock file was made from.
     assert unwatched == {"requirements-connector.txt"}
@@ -41,12 +41,12 @@ def test_the_image_is_pinned():
 
 @pytest.fixture
 def checkout(tmp_path, monkeypatch):
-    for name in outer_build.inputs("docker"):
+    for name in {*outer_build.inputs("docker"), *outer_build.inputs("native")}:
         (tmp_path / name).write_bytes((outer_build.ROOT / name).read_bytes())
     monkeypatch.setattr(outer_build, "ROOT", tmp_path)
     key = ec.generate_private_key(ec.SECP256R1())
     monkeypatch.setattr(outer_update, "PUBLISHERS", (public(key),))
-    outer_build.build_docker()
+    outer_build.build_package("docker")
     return tmp_path, lambda data: key.sign(data, ec.ECDSA(hashes.SHA256()))
 
 
@@ -74,7 +74,7 @@ def test_a_change_needs_a_new_signature(checkout, monkeypatch):
     with pytest.raises(SystemExit, match="Build docker again"):
         outer_build.sign("docker", signer)
 
-    outer_build.build_docker()
+    outer_build.build_package("docker")
     other = ec.generate_private_key(ec.SECP256R1())
     with pytest.raises(outer_update.Refused):
         outer_build.sign("docker", lambda d: other.sign(d, ec.ECDSA(hashes.SHA256())))
@@ -94,7 +94,7 @@ def test_the_keys_go_into_the_source(checkout, tmp_path, monkeypatch):
     monkeypatch.setattr("getpass.getpass", lambda _: "a long enough phrase")
     sign = outer_build.spare_signer(tmp_path / "spare.pem")
     monkeypatch.setattr(outer_update, "PUBLISHERS", (first, second))
-    outer_build.build_docker()
+    outer_build.build_package("docker")
     outer_build.sign("docker", sign)
     assert outer_build.problems("docker") == []
     with pytest.raises(FileExistsError):

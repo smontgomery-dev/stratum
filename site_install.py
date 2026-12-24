@@ -35,6 +35,7 @@ BUNDLE = (
     "connector_enroll.py",
     "outer_update.py",
     "outer_version.py",
+    "outer_linux.py",
     "drivers.py",
     "config_reader.py",
     "wireless.py",
@@ -61,6 +62,7 @@ BUNDLE = (
     "site-firewall.sh",
     "site-update.sh",
     "site-update.ps1",
+    "site-service.sh",
 )
 SCRIPTS = {
     "install.sh": "install-site.sh",
