@@ -11,6 +11,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Fix — The Connectors page shows its icon when there are no connectors yet.
 - How — `connectors.js` asked for an icon named `server`, which `icons` in app.js does not have.
 - API and data — none. Migrations: none.
+- Tests — `test_unifi_hosted.py::test_two_customers_with_the_same_private_addresses` failed about every second run: it expected the first console to be polled first, but the ids that decide it are random.
 - Checks — every page of the menu opened in Chromium at desktop and phone width, no errors.
 
 ## 2026-12-24 · Claude · Change UniFi through its controller

@@ -764,8 +764,13 @@ def test_two_customers_with_the_same_private_addresses(client, monkeypatch):
         with db.engine.begin() as c:
             db.run(c, "UPDATE devices SET due=0 WHERE platform='unifi'")
     devices = client.get("/inventory").json()["devices"]
-    first, second = (
-        sorted(d["address"] for d in devices if d["parent"] == uid) for uid in consoles
+    # Whichever console is polled first keeps the plain addresses.
+    first, second = sorted(
+        (
+            sorted(d["address"] for d in devices if d["parent"] == uid)
+            for uid in consoles
+        ),
+        key=lambda kept: "/" in kept[0],
     )
     assert first == ["10.10.1.1", "10.10.1.2", "10.10.1.3"]
     assert [a.split("/")[0] for a in second] == first
