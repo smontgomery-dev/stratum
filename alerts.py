@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import alert_channels
 import assets
+import capacity
 import db
 import events
 import ipam
@@ -47,6 +48,7 @@ class Rule(BaseModel):
         "lifecycle",
         "authentication",
         "quarantine",
+        "capacity",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
     # worker), or "ch:<id>" for a channel
@@ -365,6 +367,7 @@ def evaluate():
                 "synthetic",
                 "authentication",
                 "quarantine",
+                "capacity",
             ):
                 if k == "synthetic":
                     found = synthetics.alerts(c, t, s, old)
@@ -376,6 +379,8 @@ def evaluate():
                     found = lan_threats.alerts(c, t, s)
                 elif k == "quarantine":
                     found = quarantine.alerts(c, t, s)
+                elif k == "capacity":
+                    found = capacity.alerts(c, t, s, old)
                 elif k == "agent":
                     import client_identity
 

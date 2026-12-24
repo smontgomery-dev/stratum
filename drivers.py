@@ -860,6 +860,28 @@ def secure_entries(table, ports, *, nexus=False):
         return None
 
 
+def poe_unit(unit, used, budget):
+    """Power over Ethernet of one switch or stack member, in watts. A unit without a
+    budget delivers no power and is left out."""
+    try:
+        used, budget = float(used), float(budget)
+    except (TypeError, ValueError):
+        return None
+    if not (0 < budget <= 100000 and 0 <= used <= 100000):
+        return None
+    return {
+        "unit": str(unit)[:20],
+        "used": round(used, 1),
+        "budget": round(budget, 1),
+    }
+
+
+def poe_units(rows):
+    """What a poll reports as "poe": every unit that delivers power, or nothing."""
+    found = [r for r in rows if r][:32]
+    return {"poe": found} if found else {}
+
+
 def xe_security_error(row):
     ext = row.get("intf-ext-state")
     if not isinstance(ext, dict) or ext.get("error-type") != "port-error-disable":
@@ -926,6 +948,9 @@ class Catalyst(StructuredMonitor):
     LLDP = "Cisco-IOS-XE-lldp-oper:lldp-entries"
     CDP = "Cisco-IOS-XE-cdp-oper:cdp-neighbor-details"
     ARP = "Cisco-IOS-XE-arp-oper:arp-data"
+    # The switch's own power budget per stack member or module, as `show power inline`
+    # has it. A switch without PoE answers 404.
+    POE = "Cisco-IOS-XE-poe-oper:poe-oper-data/poe-module"
     # Interface configuration, of which only the switchport mode and access VLAN are kept.
     SWITCHPORT = "Cisco-IOS-XE-native:native/interface"
 
@@ -1146,6 +1171,28 @@ class Catalyst(StructuredMonitor):
         except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
             config = None
         switchports(config, result["ports"])
+        try:
+            async with asyncio.timeout_at(
+                min(deadline, asyncio.get_running_loop().time() + 4)
+            ):
+                rows = await yang(client, self.POE, "Cisco-IOS-XE-poe-oper:poe-module")
+            result.update(
+                poe_units(
+                    poe_unit(
+                        r.get("module"), r.get("used-power"), r.get("available-power")
+                    )
+                    for r in rows
+                )
+            )
+        except (
+            TimeoutError,
+            httpx.HTTPError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ):
+            pass
 
     async def config_table(self, client):
         async with client.stream(
@@ -2213,7 +2260,34 @@ class ArubaCX(ArubaSession):
                     for row, _ in self.rows(reply, {"mac", "ip_address"})
                     if str(row.get("state", "")).lower() not in ("failed", "incomplete")
                 ]
-        return aruba_tables(result["ports"], found["lldp"], found["mac"], found["arp"])
+        power = {}
+        if loop.time() <= deadline:
+            # An extra: whatever goes wrong with it must not cost the tables above.
+            with contextlib.suppress(httpx.HTTPError, ValueError, TypeError):
+                power = await self.power(client)
+        return {
+            **aruba_tables(result["ports"], found["lldp"], found["mac"], found["arp"]),
+            **power,
+        }
+
+    async def power(self, client):
+        """PoE drawn and available per chassis, which is a stack member."""
+        reply = await self._optional(
+            client, "/system/subsystems", depth="2", attributes="poe_power"
+        )
+        if not isinstance(reply, dict):
+            return {}
+        return poe_units(
+            poe_unit(
+                name.split(",", 1)[1],
+                poe.get("drawn_power"),
+                poe.get("available_power"),
+            )
+            for key, row in sorted(reply.items())
+            for name in [unquote(str(key))]
+            for poe in [row.get("poe_power") if isinstance(row, dict) else None]
+            if name.startswith("chassis,") and isinstance(poe, dict)
+        )
 
     async def configuration(self, client):
         raw = await self._read(
@@ -5757,6 +5831,7 @@ class FortiFabric:
             "release": release,
             "fortilink": self.text(link),
             "ports": ports,
+            **self.power(row if online else {}),
             "neighbors": neighbors,
             "learned": learned,
             "vlans": None
@@ -5768,6 +5843,20 @@ class FortiFabric:
             ][:1000],
             **self.health(self.match("health", row) if online else {}),
         }
+
+    @staticmethod
+    def power(row):
+        """What all ports deliver together, against the switch's PoE budget."""
+        ports = row.get("ports")
+        drawn = [
+            p["port_power"]
+            for p in (ports if isinstance(ports, list) else [])
+            if isinstance(p, dict)
+            and isinstance(p.get("port_power"), (int, float))
+            and p["port_power"] >= 0
+        ]
+        budget = row.get("max_poe_budget")
+        return poe_units([poe_unit("1", sum(drawn), budget)]) if drawn else {}
 
     def health(self, row):
         """CPU, memory and temperature. FortiSwitchOS reports them per performance group."""
@@ -7704,6 +7793,10 @@ class SnmpSwitch(SnmpFirewall):
         "station",
     )
     LEARNED_LIMIT = 8192
+    # POWER-ETHERNET-MIB (RFC 3621) pethMainPsePower and pethMainPseConsumptionPower,
+    # in watts per stack member or module.
+    POE_BUDGET = "1.3.6.1.2.1.105.1.3.1.1.2"
+    POE_USED = "1.3.6.1.2.1.105.1.3.1.1.4"
 
     async def read(self, session):
         system = await session.get(self.SYSTEM + n for n in ("1.0", "3.0", "5.0"))
@@ -7743,7 +7836,16 @@ class SnmpSwitch(SnmpFirewall):
         result["_learned"] = await self.optional(
             self.learned, session, bridge.get("ports", {}), by_index
         )
+        result.update(await self.optional(self.power, session) or {})
         return result
+
+    async def power(self, session):
+        budgets = await session.walk(self.POE_BUDGET, 64)
+        used = await session.walk(self.POE_USED, 64) if budgets else {}
+        return poe_units(
+            poe_unit(i, used.get(i), budgets[i])
+            for i in sorted(budgets, key=_index_key)
+        )
 
     async def optional(self, method, *args):
         try:

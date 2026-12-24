@@ -67,6 +67,7 @@ When a rule changes, bump `CRITERIA_VERSION` in `recommendations.py` and update 
 |---|---|---|
 | `uplink_utilization` · Uplink running hot | Medium, High at 90% | An infrastructure link above 70% of its speed now and in at least 20% of samples over 24 hours (90% raises the severity). |
 | `port_exhaustion` · Access ports nearly full | Low | 90% or more of the access ports on a switch are connected. |
+| `capacity_forecast` · Capacity runs out soon | High when full, Medium under 30 days, Low under 90 | An uplink, PoE budget or DHCP range that is full now (high), or will be within 30 days (medium) or 90 days (low) if it keeps growing as measured. |
 | `slow_access_ports` · Ports negotiated at 100 Mb/s or less | Low | Connected ports at 10 or 100 Mb/s (old devices or cabling). |
 | `member_load` · Device CPU or memory high | Medium | CPU or memory above 85% on the last poll. |
 
