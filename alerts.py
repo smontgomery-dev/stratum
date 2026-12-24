@@ -20,6 +20,7 @@ import auto_quarantine
 import capacity
 import db
 import events
+import intrusion
 import ipam
 import lan_threats
 import mail as organization_mail
@@ -50,6 +51,7 @@ class Rule(BaseModel):
         "authentication",
         "quarantine",
         "threat",
+        "intrusion",
         "capacity",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
@@ -370,6 +372,7 @@ def evaluate():
                 "authentication",
                 "quarantine",
                 "threat",
+                "intrusion",
                 "capacity",
             ):
                 if k == "synthetic":
@@ -384,6 +387,8 @@ def evaluate():
                     found = quarantine.alerts(c, t, s)
                 elif k == "threat":
                     found = auto_quarantine.alerts(c, t, s, old)
+                elif k == "intrusion":
+                    found = intrusion.alerts(c, t, s)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
                 elif k == "agent":

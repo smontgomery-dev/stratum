@@ -187,6 +187,45 @@ def outer_start(host, port, context, folder, which, offer, name=None):
         )
 
 
+# The download of detection rules, one at a time (packet_probe.Engine).
+RULES: dict = {"task": None, "after": 0.0}
+
+
+async def rules_fetch(host, port, context, folder, rules):
+    """Download the detection rules that the site settings name."""
+    data = bytearray()
+    try:
+        async with outbound(host, port, context, folder) as ws:
+            await ws.send("rules:" + rules["sha256"])
+            header = json.loads(await asyncio.wait_for(ws.recv(), 15))
+            if header.get("size") != rules["size"]:
+                raise ValueError()
+            while isinstance(frame := await asyncio.wait_for(ws.recv(), 120), bytes):
+                data += frame
+                if len(data) > rules["size"]:
+                    raise ValueError()
+        await asyncio.to_thread(DECRYPTED.store, rules, bytes(data))
+    except (OSError, ValueError, TimeoutError, WebSocketException) as problem:
+        # A plain line: a new event would change events.py, and with it the installers.
+        logging.getLogger(__name__).warning(
+            "The detection rules could not be downloaded (%s). Trying again.",
+            type(problem).__name__,
+        )
+
+
+async def rules_start(host, port, context, folder):
+    task = RULES["task"]
+    if DECRYPTED is None or time.monotonic() < RULES["after"]:
+        return
+    if task is not None and not task.done():
+        return
+    RULES["after"] = time.monotonic() + 60
+    if rules := await asyncio.to_thread(DECRYPTED.missing):
+        RULES["task"] = asyncio.create_task(
+            rules_fetch(host, port, context, folder, rules)
+        )
+
+
 # Internet speed tests (speedtests.py on the server): one at a time, in threads.
 SPEED = wan_speed.Runner() if wan_speed is not None else None
 
@@ -523,7 +562,10 @@ def apply_config(data, intake=None, save=True):
     copied = data.get("decrypted")
     if DECRYPTED is not None:
         try:
-            DECRYPTED.configure(DECRYPTED.settings(copied))
+            rules = DECRYPTED.detection(copied)
+            if STATE["path"]:
+                DECRYPTED.folder = str(Path(STATE["path"]) / "rules")
+            DECRYPTED.configure(DECRYPTED.settings(copied), rules)
         except ValueError:
             copied = None
             DECRYPTED.configure(None)
@@ -866,6 +908,9 @@ async def _channel(
                 raise TypeError()
             if "config" in jobs:
                 apply_config(jobs.pop("config"), intake)
+                RULES["after"] = 0.0
+            if not leaving:
+                await rules_start(host, port, context, folder)
             if jobs.pop("rotate", None) is True and rotation.writable:
                 await rotation.start()
             if "renewed" in jobs and rotation.request is not None:

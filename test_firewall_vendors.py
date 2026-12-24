@@ -8,6 +8,10 @@ FORTINET-FORTIGATE-MIB), not captured from devices. Addresses are documentation 
 """
 
 import asyncio
+import json
+import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -1063,3 +1067,24 @@ def test_every_firewall_platform_is_registered_everywhere():
         assert f'data-vendor="{vendor[1]}"' in page, key
         if vendor[1] != "other":
             assert __import__("re").search(rf"\b{vendor[1]}: ", marks), vendor[1]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not available")
+def test_a_failed_poll_does_not_ask_for_a_stored_api_token():
+    """The API is read after SNMP answers: a failed poll says nothing about the token."""
+    source = Path("firewall.js").read_text("utf-8")
+    start = source.index("  // The API is only read after SNMP answers")
+    body = source[start : source.index("  document.addEventListener('click'", start)]
+    script = (
+        "const esc=String,admin=true,trustApi=()=>'';"
+        + body
+        + "const show=s=>[routingApi({latest:{status:s}}),panosApi({latest:{status:s}})];"
+        "console.log(JSON.stringify([show('error'),show('online')]))"
+    )
+    done = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True, timeout=30
+    )
+    failed, answered = json.loads(done.stdout)
+    for text in failed:
+        assert "only after SNMP answers" in text and "Add a" not in text
+    assert "Add a REST API token" in answered[0] and "Add a PAN-OS" in answered[1]

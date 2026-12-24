@@ -78,6 +78,7 @@ import gateway
 import history
 import hub_traffic
 import impact
+import intrusion
 import ipam
 import isp
 import issues
@@ -785,6 +786,11 @@ def pings_script():
 @app.get("/device_tests.js", include_in_schema=False)
 def device_tests_js():
     return FileResponse(ASSETS / "device_tests.js", media_type="application/javascript")
+
+
+@app.get("/intrusion.js", include_in_schema=False)
+def intrusion_js():
+    return FileResponse(ASSETS / "intrusion.js", media_type="application/javascript")
 
 
 @app.get("/decrypted.js", include_in_schema=False)
@@ -5589,6 +5595,50 @@ def decrypted_settings(data: decrypted.Setup, user: ScopedUser):
 @app.post("/decrypted/clear")
 def decrypted_clear(data: decrypted.Clear, user: ScopedUser):
     return decrypted.clear(user, data)
+
+
+# ------------------------------------------- intrusion detection (intrusion.py)
+
+
+@app.get("/intrusion")
+def intrusion_list(user: ScopedUser, site: str = ""):
+    """Sites with their detection engine, the rules, and what is ignored."""
+    return intrusion.listing(user, site)
+
+
+@app.get("/intrusion/matches")
+def intrusion_matches(
+    user: ScopedUser,
+    site: str = "",
+    hours: Annotated[int, Query(ge=1, le=720)] = 24,
+):
+    return intrusion.matches(user, site, hours)
+
+
+@app.post("/intrusion/settings")
+def intrusion_settings(data: intrusion.Setup, user: ScopedUser):
+    return intrusion.save(user, data)
+
+
+@app.post("/intrusion/rules")
+def intrusion_rule(data: intrusion.Rule, user: ScopedUser):
+    """Add a detection rule of your own, or change one."""
+    return intrusion.save_rule(user, data)
+
+
+@app.post("/intrusion/rules/{sid}/delete")
+def intrusion_rule_delete(sid: int, user: ScopedUser):
+    return intrusion.delete_rule(user, sid)
+
+
+@app.post("/intrusion/ignored")
+def intrusion_ignore(data: intrusion.Ignore, user: ScopedUser):
+    return intrusion.ignore(user, data)
+
+
+@app.post("/intrusion/ignored/{uid}/delete")
+def intrusion_unignore(uid: str, user: ScopedUser):
+    return intrusion.unignore(user, uid)
 
 
 # ------------------------------------------- synthetic monitoring (synthetics.py)

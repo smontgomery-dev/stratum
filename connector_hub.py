@@ -36,6 +36,7 @@ import firewall_logs
 import flow_analysis
 import guard_remote
 import hub_traffic
+import intrusion
 import listeners
 import outer_release
 import packet_captures
@@ -338,6 +339,12 @@ def accept(c, remote, kind, report):
         if reboots.sending(c, device["id"]):
             result["_restart"] = restarted if isinstance(restarted, dict) else None
             device = dict(device, restart=True)
+        if result.get("status") == "error":
+            # Two connectors can share a site: say which one got no answer.
+            result["polled_from"] = {
+                "connector": remote["name"],
+                "address": remote.get("lan_address"),
+            }
         poll.record(device, result, connection=c)
         connectors.delivered(c, remote["id"])
 
@@ -720,6 +727,21 @@ async def outer_stream(ws, certificate: bytes, hello: str):
     await send_file(ws, path, offset, fingerprint)
 
 
+async def rules_stream(ws, certificate: bytes, hello: str):
+    """Send the detection rules (intrusion.py). The site settings name their checksum."""
+    sha = hello.partition(":")[2]
+    fingerprint = hashlib.sha256(certificate).hexdigest()
+    allowed = await asyncio.to_thread(connectors.known, fingerprint)
+    data = await asyncio.to_thread(intrusion.file, sha) if allowed else None
+    if data is None:
+        raise PermissionError()
+    await ws.send(json.dumps({"size": len(data), "sha256": sha}))
+    for start in range(0, len(data), FILE_BLOCK):
+        await ws.send(data[start : start + FILE_BLOCK])
+    await ws.send(json.dumps({"done": True}))
+    await asyncio.to_thread(hub_traffic.download, fingerprint, len(data))
+
+
 async def relay_stream(ws, certificate: bytes, until: int):
     """The connection over which this server signs in to the site's devices."""
     fingerprint = hashlib.sha256(certificate).hexdigest()
@@ -764,6 +786,10 @@ async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
         if hello.startswith("outer:"):
             # The install around the connector (outer_release.py).
             await outer_stream(ws, certificate, hello)
+            return
+        if hello.startswith("rules:"):
+            # Detection rules for the engine beside the connector.
+            await rules_stream(ws, certificate, hello)
             return
         identity = await asyncio.to_thread(
             connectors.authenticate,

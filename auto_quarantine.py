@@ -50,6 +50,7 @@ import config_save
 import connector_pki
 import db
 import impact
+import intrusion
 import lan_threats
 import port_config
 import quarantine
@@ -77,6 +78,7 @@ KINDS = {
     "dhcp": "Unknown DHCP server",
     "arp": "ARP spoofing",
     "address": "Talks to a known bad address",
+    "intrusion": "Matches a detection rule",
 }
 WHY = {
     "dhcp": (
@@ -111,6 +113,17 @@ WHY = {
             "Lists can be wrong or late: an address may have a new owner, or serve many sites at "
             "once. Look at what the client runs. If it is harmless, mark it as expected in "
             "Security › Suspicious clients."
+        ),
+    ),
+    "intrusion": (
+        (
+            "The rule describes traffic of malware or of a successful attack. The connector saw "
+            "it inside the client's decrypted web traffic."
+        ),
+        (
+            "Rules can match harmless programs that behave the same way. Look at the site and "
+            "at what the client runs. If it is harmless, choose Ignore in Security › Intrusion "
+            "detection."
         ),
     ),
 }
@@ -542,6 +555,45 @@ def _addresses(c, tenant, t):
     return out.values()
 
 
+def _intrusions(c, tenant, t):
+    """Clients with serious matches in Security › Intrusion detection. Never clear: a
+    rule can be wrong, so a person decides."""
+    groups: dict[tuple, list] = defaultdict(list)
+    for r in intrusion.serious(c, tenant, since=t - DAY):
+        if not threat_feeds._public_ip(r["client"]):
+            groups[r["site"], r["client"]].append(r)
+    out: dict[tuple, dict] = {}
+    for (site, ip), items in groups.items():
+        last = max(r["last_seen"] for r in items)
+        mac, _ = _owner(c, tenant, site, ip, last)
+        if not mac:
+            continue
+        rules = [
+            {k: r[k] for k in ("sid", "name", "host", "hits")}
+            | {"last": r["last_seen"]}
+            for r in items
+        ]
+        first = min(r["first_seen"] for r in items)
+        held = out.get((site, mac))
+        if held:  # the client had two addresses
+            held["last"], held["first"] = max(held["last"], last), min(held["first"], first)  # fmt: skip
+            held["detail"]["count"] += len(rules)
+            held["detail"]["rules"] = (held["detail"]["rules"] + rules)[:12]
+            held["detail"]["ips"].append(ip)
+            continue
+        out[site, mac] = {
+            "site": site,
+            "mac": mac,
+            "ip": ip,
+            "severity": "high",
+            "clear": False,
+            "first": first,
+            "last": last,
+            "detail": {"rules": rules[:12], "count": len(rules), "ips": [ip]},
+        }
+    return out.values()
+
+
 def find(c, t, kinds):
     """One look at every organization for these kinds of threat."""
     caught = _caught(c, t) if {"dhcp", "arp"} & set(kinds) else {}
@@ -553,6 +605,8 @@ def find(c, t, kinds):
                 if kind == "dhcp"
                 else _arp(c, tenant, caught)
                 if kind == "arp"
+                else _intrusions(c, tenant, t)
+                if kind == "intrusion"
                 else _addresses(c, tenant, t)
             )
             for x in items:
@@ -1035,7 +1089,7 @@ async def worker():
             if t - looked >= LOOK:
                 looked, kinds = t, ["dhcp", "arp"]
             if t - fed >= FEEDS:
-                fed, kinds = t, [*kinds, "address"]
+                fed, kinds = t, [*kinds, "address", "intrusion"]
             await asyncio.to_thread(work, t, tuple(kinds))
         except Exception:
             LOG.exception("Looking for clients to quarantine failed.")
@@ -1076,6 +1130,10 @@ def summary(kind, d):
             f"Sent forged ARP packets for {_count(f.get('count') or 1, 'address', 'addresses')}. "
             "The switch blocked them."
         )
+    if kind == "intrusion":
+        x = d["rules"][0]
+        more = f" and {d['count'] - 1} more" if d["count"] > 1 else ""
+        return f"{x['name']}, seen with {x['host'] or 'an unknown site'}{more}."
     x = d["listed"][0]
     more = f" and {d['count'] - 1} more" if d["count"] > 1 else ""
     verb = "Looked up" if x["kind"] == "domain" else "Contacts"
@@ -1322,6 +1380,11 @@ def _reasons(row, d, names):
                 out.append(("Blocked by ARP inspection", f"{times} on {by}"))
             if f.get("own"):
                 out.append(("Its own address", ", ".join(f["own"][:4])))
+        return out
+    if row["kind"] == "intrusion":
+        for x in d["rules"]:
+            times = _count(x["hits"], "time")
+            out.append(("Rule", f"{x['name']} ({x['sid']}), {times} with {x['host']}"))
         return out
     for x in d["listed"]:
         what = "Domain" if x["kind"] == "domain" else "Address"

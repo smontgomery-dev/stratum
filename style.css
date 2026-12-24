@@ -4319,6 +4319,20 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .dec-kind summary small {color:var(--muted)}
 .dec-kind .table-scroll {margin:0}
 .ops .dec-kind>p {margin:8px 0;font-size:13px;max-width:90ch}
+/* Security › Intrusion detection (intrusion.js) */
+.ops td small.ids-refused {color:var(--red)}
+.ids-found td:nth-child(2) {min-width:220px;white-space:normal;overflow-wrap:anywhere}
+.ids-own {margin-top:12px}
+.ops .ids-found .net-quiet {margin:0;padding:16px 20px}
+.ids-health {margin:0 0 16px;padding:13px 16px;border:1px solid var(--yellow);border-radius:10px;font-size:13.5px}
+.ids-health.bad {border-color:var(--red);background:var(--error-bg)}
+.ids-health strong {display:block;color:var(--yellow)}
+.ids-health.bad strong {color:var(--red)}
+.ops .ids-health p {margin:6px 0 0;max-width:100ch;color:var(--text)}
+.ids-gaps {margin:0 0 16px;font-size:13px}
+.ids-gaps summary {cursor:pointer;color:var(--yellow)}
+.ids-gaps ul {margin:8px 0 0;padding-left:20px;display:grid;gap:5px}
+.ops p.ids-note {color:var(--yellow);font-size:13px}
 .dec-guide>summary {cursor:pointer;font-weight:600}
 .dec-guide>.op-row {margin-top:12px}
 .dec-guide ol {margin:14px 0;padding-left:20px;display:grid;gap:8px;max-width:90ch;font-size:13.5px}

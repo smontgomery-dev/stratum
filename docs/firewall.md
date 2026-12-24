@@ -101,6 +101,10 @@ On a real FortiGate-60F, SNMP gave the IPv4 table but no OSPF neighbors and an e
 
 With a token, each poll sends four GET requests (`/api/v2/monitor/router/ipv4`, `ipv6`, `bgp/neighbors`, `ospf/neighbors`) with the token in the Authorization header, never in the URL. The first read reports the FortiGate's certificate fingerprint on the device panel; the token is not sent until an administrator trusts it there (or the certificate chains to `DEVICE_CA`). A refused token, an unreachable API or a monitor the release lacks falls back to the SNMP tables, and the device panel says which. The token is stored encrypted with the SNMP credentials, is never logged, and can be removed in Edit. Health, interfaces and VPN tunnels stay on SNMP.
 
+The API is read only after SNMP answers. While SNMP fails, the device panel says so and a saved token is kept.
+
+**No SNMP answer** means the request was sent and nothing came back within 6 seconds. The panel names the site connector that ran the failed poll with its address, or says that the Stratum server ran it. Allow SNMP from that computer, on the interface that holds the polled address (`append allowaccess snmp` on a FortiGate). To see whether the request arrives, leave `diagnose sniffer packet any 'udp port 161' 4 0 l` running on the FortiGate and choose **Poll now**.
+
 A table the firewall does not publish shows as **Unavailable**; a MIB that answers with nothing configured (bgpLocalAs set with no peers, or ospfAdminStat answered) shows as **None seen**. Palo Alto routing needs the PAN-OS XML API, which Stratum does not use yet.
 
 People connected to the client VPN are on **Network › Client VPN**, see [client-vpn.md](client-vpn.md).
