@@ -1,4 +1,9 @@
-"""Site assignments and certificate-bound connector sessions in the full install."""
+"""Site assignments and certificate-bound connector sessions in the full install.
+
+Administrators of the whole organization manage the connectors of its sites. Every
+statement is limited to the caller's organization. A connector gets the sign-in
+details of the devices at its site, so site administrators cannot pair one.
+"""
 
 import hashlib
 import secrets
@@ -72,7 +77,7 @@ def active(c, tenant, site, t):
 
 
 def status(user, site):
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.connect() as c:
         params = {"tenant": user["tenant"], "site": site}
         found = run(
@@ -183,7 +188,9 @@ def status(user, site):
         hub = run(
             c, "SELECT certificate_expires FROM hub_status WHERE name='hub'"
         ).first()
-        hub_expires = hub.certificate_expires if hub else None
+        # The hub serves every organization: its certificate concerns whoever runs it.
+        shown = hub and user["platform_admin"]
+        hub_expires = hub.certificate_expires if shown else None
         return {
             "remote": found.failover is not None,
             # The hub's own server certificate, as read when the hub last started.
@@ -303,7 +310,7 @@ def lock_site(c, tenant, site):
 
 
 def issue(user, data):
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     tenant, site = user["tenant"], data.site
     code = secrets.token_urlsafe(32)
     uid = secrets.token_hex(16)
@@ -356,7 +363,7 @@ def issue(user, data):
 
 
 def revoke(user, uid):
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         row = run(
             c,
@@ -386,7 +393,7 @@ def uninstall(user, uid):
     work from now on. An offline connector stays listed until it confirms or an
     administrator chooses Forget.
     """
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         row = run(
             c,
@@ -408,7 +415,7 @@ def uninstall(user, uid):
 
 def forget(user, uid):
     """Remove a connector that is gone or offline: revoke its certificate and drop it from the site."""
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         row = run(
             c,
@@ -443,7 +450,7 @@ def uninstalled(c, remote):
 
 
 def restore(user, site):
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         lock_site(c, user["tenant"], site)
         params = {"t": user["tenant"], "s": site}
@@ -772,7 +779,7 @@ def promote(certificate):
 
 def request_rotation(user, uid):
     """An administrator asks a connector to rotate at its next check-in."""
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         row = run(
             c,
@@ -878,7 +885,7 @@ def delivered(c, uid):
 
 
 def failover(user, data):
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         lock_site(c, user["tenant"], data.site)
         if not run(
@@ -895,7 +902,7 @@ def failover(user, data):
 
 def prefer(user, uid):
     """Make one paired connector the first choice. The others keep their pairing order."""
-    tenancy.require_admin(user, platform=True)
+    tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
         row = run(
             c,

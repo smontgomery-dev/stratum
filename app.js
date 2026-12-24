@@ -160,6 +160,8 @@ const directoryPages = ['organizations','locations','members','site'];
 const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','synthetics','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
+// Manages the whole organization: a platform administrator, or Full organization access.
+let organizationAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
 // return to the same view. The hash leaves relative asset and API paths intact behind a proxy prefix.
 const routeKeys = ['org','site','q','state','sort','dir','device','port','wall','platform'];
@@ -394,6 +396,7 @@ function showConsole(result) {
   tenant = currentUser.tenant || '';
   locations = result.sites || [];
   admin = result.user.role === 'admin';
+  organizationAdmin = admin && !currentUser.scope;
   document.querySelectorAll('.platform').forEach(el=>el.hidden=!platformAdmin);
   $('vpc-open').hidden = !admin && location.protocol!=='file:';
   enrollmentEnabled = result.enrollment_enabled;
@@ -2172,7 +2175,7 @@ function drawOrgOverview() {
     if (accessible('vlans')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="vlans">VLANs</button>`);
     if (admin && location.protocol!=='file:') actions.push(`<button data-site="${escapeText(s.name)}" data-do="document" title="Site documentation as a PDF" ${siteDocument.label(s.name) ? 'disabled' : ''}>${siteDocument.label(s.name) || 'PDF'}</button>`);
     if (canEdit) actions.push(`<button data-site="${escapeText(s.name)}" data-do="edit">Edit</button>`);
-    if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`,
+    if (organizationAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`,
       `<button data-site="${escapeText(s.name)}" data-do="dhcp-agents">DHCP/DNS agents</button>`);
     if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
     return [statusBadge(h.state),
@@ -2236,7 +2239,7 @@ function drawSiteSettings() {
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
         ${admin && location.protocol!=='file:' ? `<button data-document ${siteDocument.label(row.name) ? 'disabled' : ''} title="Diagram, devices, cables, VLANs, IP ranges and ports in one PDF">${icon('download')}${siteDocument.label(row.name) || 'Site documentation (PDF)'}</button>` : ''}
         ${admin && location.protocol!=='file:' ? '<button data-go="site-ai">Local AI'+icon('arrow')+'</button>' : ''}
-        ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div>
+        ${organizationAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div>
       ${siteDocument.line(row.name)}
       <section id="site-notes" aria-label="Notes on this site" hidden></section></section>`;
   notesView.mount($('site-notes'),{kind:'site',site:row.name});
@@ -2396,17 +2399,21 @@ function manageConnectors(site) {
     };
     mark('site', network, network ? site.networks
       : 'The IPv4 network of the switches this connector will poll, such as 10.42.50.0/24.'
-        + (setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''));
+        + (platformAdmin ? setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''
+          : setup.organization_networks ? ' It must be inside your organization’s networks: ' + setup.organization_networks + '.'
+          : ' Your organization has no networks yet. Ask a platform administrator to add them, then come back here.'));
     mark('hub', hub, {
       ready: 'Connectors dial this server on TCP 443.',
       manual: 'Runs with your own certificates. Save the code in the site’s pairing-code file; the Windows app needs the built-in certificates.',
       starting: 'Starting. This takes a few seconds after Stratum starts.',
       down: 'It is set up but not running, so connectors cannot pair. Run the command below on the server; it restarts the hub and says what is wrong.',
-      off: 'Connectors have no address to reach this server. Run the command below on the server; it asks for the address.'
+      off: 'Connectors have no address to reach this server. Run the command below on the server; it asks for the address.',
+      ...(platformAdmin ? {} : {down:'It is not running, so connectors cannot pair. Ask a platform administrator to start it.',
+        off:'This server has no address for connectors yet. Ask a platform administrator to set it up.'})
     }[setup.hub] || '', setup.hub === 'down' ? 'error' : 'pending');
     const networkForm = $('site-network');
-    networkForm.hidden = network;
-    box.querySelector('.setup-command').hidden = hub || setup.hub === 'starting';
+    networkForm.hidden = network || (!platformAdmin && !setup.organization_networks);
+    box.querySelector('.setup-command').hidden = hub || setup.hub === 'starting' || !platformAdmin;
     box.hidden = network && hub && (setup.hub === 'ready' || remote);
     return network && hub;
   }

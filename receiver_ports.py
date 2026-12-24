@@ -274,7 +274,7 @@ def senders(c, tenant, site="", scope=""):
 
 def view(user, site=""):
     """Ports of every connector the administrator can see. Read only for those who
-    may not change connector settings (connectors.py: platform administrators)."""
+    may not change connector settings (connectors.py: organization administrators)."""
     from tenancy import require_admin
 
     require_admin(user)
@@ -299,7 +299,7 @@ def view(user, site=""):
                 else []
             )
     return {
-        "can_change": bool(user["platform_admin"]),
+        "can_change": bool(user["role"] == "admin" and not user["scope"]),
         "opened": OPENED,
         "connectors": listed,
     }
@@ -309,7 +309,7 @@ def save(user, uid, data: Ports):
     from tenancy import audit, require_admin
 
     # The same right as every other connector setting (connectors.py).
-    require_admin(user, platform=True)
+    require_admin(user, organization=True)
     given = data.model_fields_set
     if not given:
         raise HTTPException(422, "Give a syslog or a trap port.")

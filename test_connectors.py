@@ -203,6 +203,106 @@ def test_permissions_and_expiry(client):
     assert client.post("/connectors", json=PAIR).status_code == 403
 
 
+def test_organization_administrators_manage_their_own(client):
+    """Full organization access is enough. Site administrators, other organizations
+    and read-only accounts are refused on every route."""
+    import connectors
+    import db
+
+    first = prepare(client)
+    connectors.authenticate("cert1", first["code"])
+    secret = "only-for-testing"
+    people = {
+        "olivia": {"access": "full"},
+        "sid": {"access": "none", "sites": [{"site": SITE, "privilege": "full"}]},
+        "rita": {"access": "read"},
+    }
+    for name, access in people.items():
+        body = {"username": name, "password": secret, **access}
+        assert client.post("/members", json=body).is_success
+    created = client.post(
+        "/organizations",
+        json={
+            "name": "Other",
+            "collector": "east",
+            "networks": "",
+            "administrator": {"username": "otto", "password": secret},
+        },
+    )
+    assert created.is_success, created.text
+    other = created.json()["id"]
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            "INSERT INTO hub_status(name,certificate_expires,updated) VALUES('hub',9,9)",
+        )
+    assert client.get(STATUS).json()["hub"]["certificate_expires"] == 9
+
+    def routes(uid):
+        one = f"/connectors/{uid}/"
+        return [
+            ("/connectors", dict(PAIR, name="branch-9")),
+            (one + "prefer", {}),
+            (one + "rotate", {}),
+            (one + "update", {}),
+            (one + "ports", {"syslog": 5514}),
+            ("/connectors/failover", {"site": SITE, "mode": "standby"}),
+            ("/connectors/updates", {"site": SITE, "mode": "manual"}),
+            ("/connectors/patch", {"site": SITE}),
+            (one + "uninstall", {}),
+            (one + "revoke", {}),
+            (one + "forget", {}),
+            ("/connectors/local", {"name": SITE}),
+        ]
+
+    def state():
+        with db.engine.connect() as c:
+            return [
+                [tuple(r) for r in db.run(c, "SELECT * FROM " + table)]
+                for table in ("site_connectors", "remote_sites")
+            ]
+
+    before = state()
+    for name in ("sid", "rita"):
+        login(client, name)
+        assert client.get(STATUS).status_code == 403
+        for path, body in routes(first["id"]):
+            assert client.post(path, json=body).status_code == 403, (name, path)
+    # Another organization's administrator: neither from their own organization nor
+    # by asking for this one.
+    login(client, "otto")
+    assert client.get(STATUS).status_code == 404
+    for path, body in routes(first["id"]):
+        assert client.post(path, json=body).status_code == 404, path
+        asked = client.post(
+            path, json=body, headers={"X-Stratum-Organization": "default"}
+        )
+        assert asked.status_code == 403, path
+    assert state() == before
+
+    login(client, "olivia")
+    seen = client.get(STATUS).json()
+    assert [c["id"] for c in seen["connectors"]] == [first["id"]]
+    # What belongs to the whole server stays with platform administrators.
+    assert seen["hub"] == {"certificate_expires": None, "certificate": None}
+    assert seen["setup"]["server_networks"] == ""
+    assert seen["setup"]["organization_networks"] == "192.0.2.0/24"
+    second = client.post("/connectors", json=dict(PAIR, name="branch-2"))
+    assert second.is_success and second.json()["code"]
+    assert client.post(f"/connectors/{second.json()['id']}/forget", json={}).is_success
+    for path, body in routes(first["id"])[1:10]:
+        done = client.post(path, json=body)
+        assert done.is_success, (path, done.text)
+    assert client.get(STATUS).json()["connectors"] == []
+    assert client.post("/connectors/local", json={"name": SITE}).is_success
+    assert "issue connector code" in client.get("/audit").text
+    # Only a platform administrator brings in networks the organization lacks.
+    wider = {"name": SITE, "networks": "192.0.2.0/25, 198.51.100.0/24"}
+    assert client.post("/sites?original=" + SITE, json=wider).status_code == 422
+    asked = client.get(STATUS, headers={"X-Stratum-Organization": other})
+    assert asked.status_code == 403
+
+
 def test_loopback(client, monkeypatch, tmp_path):
     import connection_checks
     import connector

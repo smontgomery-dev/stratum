@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.4 · 2026-12-24 · `92a436c8b74d`
+
+### Features and improvements
+
+- Administrators with Full access to an organization can set up, update and remove the site connectors of their own organization.
+- Getting started shows the site connector step to organization administrators too.
+
 ## 2026.12.24.3 · 2026-12-24 · `f38bf7b11b0e`
 
 ### Features and improvements

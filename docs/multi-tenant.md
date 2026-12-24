@@ -28,7 +28,7 @@ Organizations and sites are identified internally by immutable ids (`organizatio
 | Remote console, wizards, ChangeGuard plans | all (device-write settings still apply) | org | assigned sites | no | no |
 | Credentials and configuration backups | all | org | assigned sites | no | no |
 | Create and edit sites | all | org | no | no | no |
-| Site connectors | all | org | assigned sites (view) | no | no |
+| Site connectors (create, manage, remove) | all | org | no | no | no |
 | Add and remove organization administrators | all | own org | no | no | no |
 | Grant site administrator | all | own org | no | no | no |
 | Grant read-only / monitor-only | all | own org | own sites | no | no |
