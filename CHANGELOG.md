@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.5 · 2026-12-24 · `345ddd1484dd`
+
+### Features and improvements
+
+- Add device asks one question for Ubiquiti: is the UniFi equipment managed through Ubiquiti's cloud, by a controller hosted somewhere else, or by a console on the site's own network. Each answer opens the right setup. **Something else, or I am not sure** explains how to tell, and what to do with a switch that has no controller.
+- A UniFi switch now shows what a Cisco switch shows: every address learned on each port with its VLAN, IP address and name, neighbors with the port on both ends (other vendors' switches included), its serial number, and the traffic of each client over time. This needs a sign-in at the controller (user name and password, or its API key); Ubiquiti's cloud does not report switch ports or VLANs of clients.
+
 ## 2026.12.24.4 · 2026-12-24 · `cf268e852c84`
 
 ### Features and improvements
