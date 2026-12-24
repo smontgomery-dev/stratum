@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.1 · 2026-12-24 · `aca8b31c2c39`
+
+### Features and improvements
+
+- The Windows app, the Docker image and the Linux install of a site update themselves with Stratum, and go back by themselves when the new version does not connect. Each site connector needs its installer run once more; pairings stay.
+- Every agent shows the Stratum version it runs, also in the Windows tray icon, its settings and Installed apps.
+- The Linux install checks for everything it uses and installs what is missing: curl, tar, the tools that find busy ports and keep updates apart, Docker and Docker Compose. It works with apt, dnf, yum and zypper.
+- Installing a site connector is three steps: copy the setup code, download the installer on the site computer, and paste the code when it asks. On Linux that is one short command, and the code is no longer part of it.
+- The Windows setup opens on a single page that asks for the setup code. The code names your Stratum server, so there is no address to type.
+
+### Bug fixes
+
+- DHCP/DNS agents at a site set to manual updates wait for Update, like its connectors.
+
 ## 2026.12.23.58 · 2026-12-23 · `574f024b6dd3`
 
 ### Features and improvements

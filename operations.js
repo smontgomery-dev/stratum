@@ -7,7 +7,7 @@ const healthLabels = {online:'Healthy',partial:'Degraded',error:'Action needed',
 const connectorLabels = {connected:['online','Connected'],offline:['stale','Offline'],pending:['pending','Pending'],expired:['error','Expired']};
 const updateLabels = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],
   queued:['pending','Update queued'],available:['partial','Update available'],rolled_back:['error','Update rolled back'],
-  incompatible:['error','Needs reinstall'],blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
+  incompatible:['error','Needs reinstall'],installer:['partial','Installer needed once'],blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
 // States an administrator can fix from Health by asking for a patch now.
 const patchable = {available:'Patch now',queued:'Patch now',rolled_back:'Retry update'};
 const runtimes = {docker:'Docker',windows:'Windows service',native:'Python'};
@@ -63,7 +63,8 @@ function siteHealth(site) {
       (known && site.remote ? 'site connectors' : 'polling worker')+' and management network.'});
   }
   const outdated = {rolled_back:'its update was rolled back',incompatible:'it needs a reinstall to update',
-    blocked:'it cannot write its update folder',unknown:'it predates automatic updates and needs one reinstall'};
+    blocked:'it cannot write its update folder',unknown:'it predates automatic updates and needs one reinstall',
+    installer:'the new installer has to be run on its computer once'};
   for (const c of siteConnectors(site) || []) {
     if (outdated[c.update])
       issues.push({tone:'stale',site,text:`Connector ${c.name} is not on the central version: ${outdated[c.update]}.`});

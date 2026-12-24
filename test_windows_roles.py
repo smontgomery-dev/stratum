@@ -140,6 +140,7 @@ def test_adding_the_agent_leaves_the_connector_alone(host):
 
 
 def test_saving_the_connector_leaves_the_agent_alone(host, monkeypatch, tmp_path):
+    import connector  # noqa: F401 - takes the real tls before the stand-in below
     import connector_link
 
     host.service.save_agent(host.agent, "code", pairing(), host.site)

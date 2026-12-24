@@ -1,0 +1,27 @@
+{
+ "inputs": {
+  "Dockerfile.connector": "3651bdfb054ae4e35fd13614283e638626601bd4a9680ea303d95d27add258ee",
+  "compose.connector.yaml": "4e255338337174b7ef8f0d46abc20b35422b69207e1f7674727202fb0a19137f",
+  "connector_enroll.py": "5bf1e30cbe6b26644747dc8f10c77a4c06db8741693a53960dbdb0d8dbb98c8a",
+  "connector_runtime.py": "72ad20ee7af52800d82af4bc74a18cc42dcf12aa1b9403ccc041d3d0f6396cfc",
+  "events.py": "9d6fb4fb93985969037a4d2a8e3c36e9a8423da694900a458d0af8c94d08dbee",
+  "outer_update.py": "28ba8dc2db0e6dea4b9ebe2db2e5310c0729dec3ea521a5730349297cb624bd2",
+  "outer_version.py": "12b96a75c0874cac7cd3bde6e03a4b58456ec04987ae9cae69340245b660cd14",
+  "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
+  "site-firewall.sh": "bc8f46e6d04a199a5be3085b796143bbec68e82757cdaa8d9daadf0298940aa4",
+  "site-update.ps1": "ea9e017ce2c030dc36ada872fd118337b8fe64ba12537c0075f26f3932a3e1ab",
+  "site-update.sh": "772a44ed3addb57d56890690ab4789946f08c91965f37de0e5c75d5faa6e44a5"
+ },
+ "manifest": {
+  "files": {
+   "outer.tar.gz": {
+    "sha256": "e8c262e003bb1d54df9e3f3180e9d5da2a5a310aa33ee551a65acdd5a0719219",
+    "size": 352990
+   }
+  },
+  "format": 1,
+  "kind": "docker",
+  "version": "2026.12.24.1"
+ },
+ "signature": "MEUCIQDq5UJJfuam7NBrOUWZ0mhnyAOV9sulYyTddNVjYJ3zuwIgZ+eV+qclOxUiIzNyiNFDpiIwvc3F+CwNEg60FRIvzYU="
+}

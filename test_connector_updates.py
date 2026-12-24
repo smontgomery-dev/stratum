@@ -75,7 +75,10 @@ def test_hub_offers_one_connector_at_a_time(client, monkeypatch):
     import connector_hub as hub
     import connector_release
     import connectors
+    import outer_release
 
+    # The code only: the signed installs around it have test_outer_update.py.
+    monkeypatch.setattr(outer_release, "target", lambda kind: None)
     first = prepare(client)
     second = client.post("/connectors", json=dict(PAIR, name="branch-2")).json()
     a = connectors.authenticate("cert-a", first["code"])

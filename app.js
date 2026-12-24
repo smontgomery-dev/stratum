@@ -2304,6 +2304,7 @@ function manageConnectors(site) {
     $('copy-code').textContent = 'Copy';
     $('connector-install').hidden = true;
     $('install-command').value = '';
+    $('setup-code').value = $('install-linux').value = '';
   }
   // One-line site installs carry the pairing code, so they are shown once like the code.
   function showInstall(install,expires) {
@@ -2339,6 +2340,29 @@ function manageConnectors(site) {
     };
     $('install-os').querySelector('[data-os="app"]').hidden = !install.app;
     pick(/Windows/.test(navigator.userAgent) && install.app ? 'app' : 'linux');
+    // The short way: one code, one download, and the installer asks for the code.
+    const hub = install.host, simple = install.simple;
+    $('setup-code').value = install.app;
+    $('setup-code-help').textContent = 'Works once, until ' + date(expires) + '. It is shown only now.';
+    $('install-msi').href = install.msi || './connectors/download/Stratum-Site-Connector-x64.msi';
+    $('copy-msi-link').hidden = !install.msi;
+    $('install-linux-row').hidden = !simple;
+    $('install-linux').value = simple || '';
+    $('install-run-help').textContent = simple
+      ? 'Windows: run the installer. Linux (Ubuntu, Debian, Raspberry Pi OS): paste the command into a terminal. It installs Docker if it is missing.'
+      : 'Windows: run the installer. Linux: use the one-line command under Other ways to install, which carries the code.';
+    $('install-done-help').textContent = 'The connector then connects out to ' + hub + ' on TCP 443 and shows as Connected in this list. Nothing else to set up.';
+    $('install-more').open = false;
+    const copies = (button, text) => {
+      $(button).textContent = button === 'copy-msi-link' ? 'Copy link' : 'Copy';
+      $(button).onclick = async () => {
+        try { await navigator.clipboard.writeText(text()); $(button).textContent = 'Copied' }
+        catch { message('connector-error','Select the text and copy it with your keyboard.') }
+      };
+    };
+    copies('copy-setup-code', () => $('setup-code').value);
+    copies('copy-linux', () => $('install-linux').value);
+    copies('copy-msi-link', () => install.msi);
     $('connector-install').hidden = false;
   }
   // How to take an uninstalled connector off its host. Nothing here runs remotely.
@@ -2381,7 +2405,7 @@ function manageConnectors(site) {
   }
   function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[],setup}) {
     const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
-      available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],
+      available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],installer:['partial','Installer needed once'],
       blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
     const states = {connected:['online','Connected'], offline:['stale','Offline'], pending:['pending','Pending'], expired:['error','Expired']};
     const roles = {active:'Active · polling',standby:'Standby · ready to take over',sharing:'Sharing the polling'};
@@ -2470,7 +2494,7 @@ function manageConnectors(site) {
     const ready = readiness(setup, remote);
     $('connector-help').textContent = !ready ? 'Finish the steps below, then name the connector and create its setup code here.' :
       remote ? 'Only paired connectors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
-      'Name the connector and create a setup code. You get a code to paste into the Windows app and a one-line install command for Linux. Creating a code moves monitoring of this site to its connectors; polling pauses until one pairs.';
+      'Name the connector and create a setup code. Then download the installer on the site computer, run it and paste the code. Creating a code moves monitoring of this site to its connectors; polling pauses until one pairs.';
     $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
     form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;

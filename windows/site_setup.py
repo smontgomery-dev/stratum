@@ -1,12 +1,13 @@
 """Guided first-time setup for the Windows site connector.
 
-Welcome, hub address, setup code, connect (pair, test, save, start, confirm)
+Setup code (it names the hub), connect (pair, test, save, start, confirm)
 and a finish page with the live status. Pairing goes through site_pairing, so
 the method can change without touching these pages. The work itself is in
 Setup, which has no window and is tested on its own.
 """
 
 import asyncio
+import contextlib
 import json
 import shutil
 import socket
@@ -30,7 +31,7 @@ RED = "#ff937e"
 AMBER = "#ffcf50"
 PORT = 443
 
-PAGES = ("Welcome", "Hub", "Setup code", "Connect", "Finish")
+PAGES = ("Setup code", "Connect", "Finish")
 STEPS = (
     ("pair", "Check the hub's identity and pair this site"),
     ("test", "Test the secure connection"),
@@ -208,6 +209,17 @@ def agent_code(clipboard):
     return text
 
 
+def connector_code(clipboard):
+    """A whole connector setup code from the clipboard, or "" (never anything else)."""
+    text = (clipboard or "").strip()
+    if len(text) > 400:
+        return ""
+    try:
+        return text if site_pairing.read_code(text).host else ""
+    except ValueError:
+        return ""
+
+
 def opens_as_agent(hint, code, roles, connector_paired):
     """Start on the DHCP/DNS agent page: the agent installer was run, an agent
     setup code was copied, or this is a DHCP or DNS server that is not already a
@@ -270,7 +282,11 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
     root.title("Stratum Site Connector setup")
     root.configure(bg=BG)
     root.resizable(False, False)
-    root.geometry("760x500")
+    # The text grows with the display scaling of Windows, so the window must too.
+    grow = max(1.0, float(root.tk.call("tk", "scaling")) * 72 / 96)
+    width = min(int(760 * grow), root.winfo_screenwidth())
+    height = min(int(500 * grow), root.winfo_screenheight() - int(70 * grow))
+    root.geometry(f"{width}x{height}")
     try:
         root.iconbitmap(default=str(site_status.ICONS / "brand.ico"))
         mark = tk.PhotoImage(file=str(site_status.ICONS / "brand.png"))
@@ -279,6 +295,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
     pool = ThreadPoolExecutor(max_workers=1)
     setup = Setup()
     state = {"page": 0, "busy": False, "next": None, "host": "", "secret": ""}
+    state["pasted"] = ""
     outcome = {"value": None}
 
     def font(size=10, bold=False):
@@ -293,7 +310,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
             font=font(size, bold),
             anchor="w",
             justify="left",
-            wraplength=wrap,
+            wraplength=int(wrap * grow),
             **kw,
         )
 
@@ -337,7 +354,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
         return widget
 
     # Left rail with the steps, content on the right, buttons at the bottom.
-    rail = tk.Frame(root, bg=PANEL, width=200, padx=20, pady=22)
+    rail = tk.Frame(root, bg=PANEL, width=int(200 * grow), padx=20, pady=22)
     rail.pack(side="left", fill="y")
     rail.pack_propagate(False)
     if mark:
@@ -350,14 +367,18 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
         item = label(rail, name, 10, DIM)
         item.pack(anchor="w", pady=4)
         marks.append(item)
+    label(rail, "Version " + site_status.version(), 9, DIM).pack(
+        side="bottom", anchor="w"
+    )
     side = tk.Frame(root, bg=BG, padx=30, pady=24)
     side.pack(side="left", fill="both", expand=True)
+    # The buttons and the message first: on a small screen the page gives way.
+    actions = tk.Frame(side, bg=BG)
+    actions.pack(side="bottom", fill="x")
+    message = label(side, "", 9, DIM)
+    message.pack(side="bottom", fill="x", pady=(6, 8))
     content = tk.Frame(side, bg=BG)
     content.pack(fill="both", expand=True)
-    message = label(side, "", 9, DIM)
-    message.pack(fill="x", pady=(6, 8))
-    actions = tk.Frame(side, bg=BG)
-    actions.pack(fill="x")
     back = button(actions, "Back", lambda: go(state["page"] - 1))
     back.pack(side="left")
     forward = button(actions, "Next", lambda: state["next"](), True)
@@ -408,42 +429,9 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
             )
         clear()
         back.configure(text="Back", command=lambda: go(state["page"] - 1))
-        if 0 < state["page"] < 3:
-            back.pack(side="left")
-        else:
-            back.pack_forget()
-        [welcome, hub, code, connect, finish][state["page"]]()
-
-    def welcome():
-        heading(
-            "Set up this site",
-            "This connects the computer to your Stratum hub so it can monitor the switches at this site. "
-            "It only connects out, on TCP 443. Nothing needs to reach this computer.",
-        )
-        for line in (
-            "1.  In Stratum, open Sites, choose this site and then Connectors.",
-            "2.  Enter a name for this connector and choose Create pairing code.",
-            "3.  Copy the setup code for the Windows app. Then choose Next here.",
-        ):
-            label(content, line, 10).pack(anchor="w", pady=3)
-        forward.configure(text="Next")
-        state["next"] = lambda: go(1)
-        extra.configure(text="Use my own certificates", command=advanced)
-        extra.pack(side="right", padx=8)
-        # The other role of this app, for a Windows DHCP or DNS server.
-        label(
-            content,
-            "This computer is also the DHCP/DNS agent. Setting up the connector leaves it running."
-            if agent_paired
-            else "Is this a Windows DHCP or DNS server? It can run the DHCP/DNS agent too.",
-            10,
-            DIM,
-        ).pack(anchor="w", pady=(18, 4))
-        button(
-            content,
-            "DHCP/DNS agent settings" if agent_paired else "Set up the DHCP/DNS agent",
-            agent,
-        ).pack(anchor="w")
+        # Only a failed pairing offers Back, to paste another code.
+        back.pack_forget()
+        [code, connect, finish][state["page"]]()
 
     def agent(text=""):
         clear()
@@ -570,49 +558,33 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
         outcome["value"] = "menu"
         close()
 
-    def hub():
-        heading(
-            "Where is your Stratum hub?",
-            "The name sites use to reach Stratum, as shown on the Connectors page. "
-            "If you copy the whole setup code, this is filled in for you.",
-        )
-        entry = field(content, state["host"])
-        entry.focus_set()
-        label(content, "For example stratum.example.net", 9, DIM).pack(
-            anchor="w", pady=(6, 0)
-        )
-
-        def submit():
-            host = entry.get().strip().lower()
-            # https:// marks a hub published through Cloudflare Tunnel, as the
-            # Connectors page of a tunnel hub shows it.
-            tunnel = host.startswith("https://")
-            host = host.removeprefix("https://").rstrip("/")
-            state["transport"] = "tunnel" if tunnel else "tls"
-            state["host"] = host
-            say(f"Checking {host} on TCP {PORT}…" if host else "")
-            background(
-                lambda: check_host(host),
-                lambda error, reason: (
-                    say("Something went wrong. Try again.", RED)
-                    if error
-                    else say(reason, RED)
-                    if reason
-                    else go(2)
-                ),
-            )
-
-        forward.configure(text="Next")
-        state["next"] = submit
-        entry.bind("<Return>", lambda _: submit())
-
     def code():
         heading(
             "Paste the setup code",
-            setup.method.hint,
+            "In Stratum, open Sites > Connectors, choose Create setup code and copy it. "
+            "It names your Stratum hub, works once and lasts one hour. This computer "
+            "then connects out to the hub on TCP 443. Nothing needs to reach it.",
         )
-        box = field(content, state["secret"], lines=4)
+        box = field(content, state["pasted"], lines=4)
         box.focus_set()
+        if state["pasted"]:
+            say("The setup code you copied in Stratum is filled in. Choose Connect.")
+        extra.configure(text="Use my own certificates", command=advanced)
+        extra.pack(side="right", padx=8)
+        # The other role of this app, for a Windows DHCP or DNS server.
+        label(
+            content,
+            "This computer is also the DHCP/DNS agent. Setting up the connector leaves it running."
+            if agent_paired
+            else "Is this a Windows DHCP or DNS server? It can run the DHCP/DNS agent too.",
+            10,
+            DIM,
+        ).pack(anchor="w", pady=(18, 4))
+        button(
+            content,
+            "DHCP/DNS agent settings" if agent_paired else "Set up the DHCP/DNS agent",
+            agent,
+        ).pack(anchor="w")
 
         def submit():
             pasted = box.get("1.0", "end").strip()
@@ -625,10 +597,15 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
             except ValueError as exc:
                 say(str(exc), RED)
                 return
-            if parsed.host and parsed.host != state["host"]:
-                state["host"] = parsed.host
-            if parsed.transport:
-                state["transport"] = parsed.transport
+            if not parsed.host:
+                say(
+                    "Paste the whole setup code, which starts with the hub's name. "
+                    "In Stratum choose Copy next to the setup code.",
+                    RED,
+                )
+                return
+            state["pasted"] = pasted
+            state["host"], state["transport"] = parsed.host, parsed.transport
             state["secret"], state["routing"] = parsed.secret, True
             # Another program may hold UDP 514 or 162. Ask before the service starts.
             import site_firewall
@@ -647,7 +624,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
                 )
                 return
             state["ports"] = ports
-            go(3)
+            go(1)
 
         forward.configure(text="Connect")
         state["next"] = submit
@@ -713,7 +690,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
                     ask_networks()
                 if "pair" not in setup.done:
                     # The code was not used. Go back to fix the address or code.
-                    back.configure(command=lambda: go(2))
+                    back.configure(command=lambda: go(0))
                     back.pack(side="left")
                 forward.configure(text="Try again")
                 state["next"] = start
@@ -721,7 +698,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
             state["status"] = code
             good = code in ("connected", "standby")
             mark("confirm", "✓" if good else "!", GREEN if good else AMBER)
-            go(4)
+            go(2)
 
         forward.configure(text="Try again")
         state["next"] = start
@@ -788,6 +765,8 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
     if opens_as_agent(agent_hint, copied, server_roles(), connector_paired):
         agent(copied)
     else:
+        with contextlib.suppress(tk.TclError):
+            state["pasted"] = connector_code(root.clipboard_get())
         go(0)
     root.mainloop()
     pool.shutdown(wait=False)

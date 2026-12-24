@@ -177,10 +177,10 @@ agents.
 
 The release carries all of the agent's own code (`dhcp_role.py`: everything under *When
 something goes wrong* except the next sentence). The Windows app around it (the service,
-the tray and setup windows, the installer's firewall rules) is installed by the MSI and
-does not change with a release, for the agent as for the connector: the new tray words,
-the lines in the Windows Application log and the immediate stop during a read need the
-0.10.1 installer on the server, which keeps the pairing. An agent paired
+the tray and setup windows, the installer's firewall rules) updates itself separately,
+with a second signature: see
+[updates of the install itself](connectors.md#automatic-updates-of-the-install-itself).
+An agent whose app cannot do that yet installs the first app that can by itself. An agent paired
 by 0.7.0 or later updates this way; `test_agent_hardening.py` runs it end to end
 (installed code, signed release through a real `Listener`, report with the new version).
 

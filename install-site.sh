@@ -1,15 +1,23 @@
 #!/bin/sh
 # Stratum site connector for Linux and Raspberry Pi (x86-64, arm64, armv7).
 #
-# Your Stratum hub serves this script. Copy the one-line command from
-# Sites > Connectors in the console. It installs curl if it is missing and checks
-# this file's SHA-256 before running it.
+# Your Stratum hub serves this script. In Sites > Connectors create a setup code,
+# then on the site computer:
+#
+#   wget -O install.sh https://HUB/stratum/site/install.sh
+#   sudo sh install.sh                      asks for the setup code, installs and pairs
+#
+# The code is read from the terminal, so it is not in the shell history or the
+# process list. STRATUM_SETUP_CODE=... gives it to an unattended install instead.
+# The one-line command from Sites > Connectors still works: it carries the code,
+# installs curl if it is missing and checks this file's SHA-256 before running it.
 #
 #   sudo sh stratum-site.sh HUB TOKEN       install and pair
 #   sudo sh /opt/stratum-site/install.sh    rebuild with the hub's current version
+#   sudo sh /opt/stratum-site/site-update.sh off    no automatic updates of the image
 #   sudo sh /opt/stratum-site/site-firewall.sh remove    take back the syslog firewall rules
 #
-# Installs Docker and Compose if they are missing, pairs with a key made on this
+# Installs what is missing (curl, tar, iproute2, Docker and Compose), pairs with a key made on this
 # host, starts the connector and waits for it to connect. It dials out to the hub on TCP 443. If ufw or firewalld is
 # active, it allows syslog (UDP 514) from this site's management networks only
 # (site-firewall.sh). STRATUM_SYSLOG_FROM=10.1.0.0/16,... chooses other networks.
@@ -27,6 +35,14 @@ umask 022
 
 BUNDLE_SHA256=@BUNDLE_SHA256@
 HUB_PIN='@HUB_PIN@'
+# This hub's name and the SHA-256 of its certificate authority, for a run that
+# asks for the setup code. Both are public. Empty in a copy the hub did not serve.
+HUB_DEFAULT='@HUB@'
+CA_PIN='@CA_PIN@'
+case $HUB_DEFAULT in @*) HUB_DEFAULT= ;; esac
+case $CA_PIN in @*) CA_PIN= ;; esac
+# The public key this Stratum server signs updates with.
+RELEASE_KEY='@RELEASE_KEY@'
 # tls: the hub answers on TCP 443 itself. tunnel: through Cloudflare Tunnel.
 TRANSPORT=@TRANSPORT@
 DIR=${STRATUM_SITE_DIR:-/opt/stratum-site}
@@ -53,8 +69,43 @@ TOKEN=${2:-}
 if [ -z "$HUB" ] && [ -f "$DIR/.env" ]; then
     HUB=$(sed -n 's/^CONNECTOR_HOST=//p' "$DIR/.env" | tail -n 1)
 fi
-[ -n "$HUB" ] || fail "Usage: sudo sh stratum-site.sh HUB TOKEN (copy it from Sites > Connectors)"
+prompted=
+if [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ] &&
+    ! { [ -f "$DIR/$SECRETS/cert.pem" ] && [ -f "$DIR/$SECRETS/key.pem" ]; }; then
+    # Not paired yet and no code on the command line: ask for it, before anything
+    # is installed. /dev/tty, so it also works when this script itself is piped in.
+    answer=${STRATUM_SETUP_CODE:-}
+    if [ -z "$answer" ]; then
+        { : </dev/tty; } 2>/dev/null ||
+            fail "No terminal to ask for the setup code. Set STRATUM_SETUP_CODE, or use the one-line command from Sites > Connectors"
+        say "In Stratum, open Sites > Connectors and choose Create setup code."
+        printf 'Paste the setup code here, then press Enter: ' >/dev/tty
+        read -r answer </dev/tty || answer=
+    fi
+    # "[https://]HUB CODE.PIN" as the console shows it, or the code alone.
+    answer=$(printf '%s' "$answer" | tr -d '\r' | tr -s ' \t' '  ' | sed 's/^ //; s/ $//')
+    [ -n "$answer" ] || fail "No setup code was entered. Nothing was changed"
+    case $answer in
+        *' '*' '*) fail "That is not a setup code. Copy it again in Sites > Connectors" ;;
+        *' '*)
+            named=${answer%% *}; named=${named#https://}; named=${named%/}
+            [ -n "$HUB" ] || HUB=$(printf '%s' "$named" | tr 'A-Z' 'a-z')
+            TOKEN=${answer#* }
+            ;;
+        *) TOKEN=$answer ;;
+    esac
+    case $TOKEN in *.*) ;; *) [ -z "$CA_PIN" ] || TOKEN=$TOKEN.$CA_PIN ;; esac
+    case $TOKEN in
+        *[!A-Za-z0-9._-]*|.*|*.) fail "That is not a setup code. Copy it again in Sites > Connectors" ;;
+        *.*) ;;
+        *) fail "Paste the whole setup code from Sites > Connectors, which starts with the hub's name" ;;
+    esac
+    prompted=1
+fi
+[ -n "$HUB" ] || HUB=$HUB_DEFAULT
+[ -n "$HUB" ] || fail "Download this script from your Stratum hub (see Sites > Connectors), or run: sudo sh stratum-site.sh HUB TOKEN"
 case $HUB in *[!A-Za-z0-9.-]*) fail "The hub address looks wrong: $HUB" ;; esac
+[ -z "$prompted" ] || say "Setting up this site with $HUB."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
@@ -74,33 +125,71 @@ apt_update() {
 apt_install() {
     DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q "$@" </dev/null
 }
-# The package is docker-compose-plugin from Docker, docker-compose-v2 on Ubuntu and
-# docker-compose on Debian. Take the first that this computer offers.
-apt_compose() {
-    for package in docker-compose-plugin docker-compose-v2 docker-compose; do
-        if apt_install "$package" >/dev/null 2>&1; then return 0; fi
-    done
-    return 1
+# Everything this script and the updater call that a small install can lack, and
+# the package each comes in. apt (Ubuntu, Debian, Raspberry Pi OS), dnf, yum, zypper.
+PKG=
+for manager in apt-get dnf yum zypper; do
+    if have "$manager"; then PKG=$manager; break; fi
+done
+pkg_install() {
+    case $PKG in
+        apt-get) apt_install "$@" ;;
+        dnf|yum) "$PKG" install -y -q "$@" </dev/null ;;
+        zypper) zypper --non-interactive --quiet install "$@" </dev/null ;;
+        *) return 1 ;;
+    esac
 }
+package_of() {
+    case $1 in
+        sha256sum) echo coreutils ;;
+        flock) echo util-linux ;;
+        ss) case $PKG in apt-get|zypper) echo iproute2 ;; *) echo iproute ;; esac ;;
+        *) echo "$1" ;;
+    esac
+}
+compose_ready() { docker compose version >/dev/null 2>&1 || have docker-compose; }
 
-step "Checking Docker"
-if ! have docker || ! have curl || { ! docker compose version >/dev/null 2>&1 && ! have docker-compose; }; then
-    ! have apt-get || apt_update || say "Continuing with the package lists this computer already has"
+step "Checking what this computer needs"
+# curl downloads, tar and gzip unpack, sha256sum checks the download, ss finds ports
+# other programs hold, flock keeps this script and the updater apart.
+missing=
+for tool in curl tar gzip sha256sum ss flock; do
+    have "$tool" || missing="$missing $tool"
+done
+if [ -n "$missing" ] || ! have docker || ! compose_ready; then
+    [ "$PKG" != apt-get ] || apt_update || say "Continuing with the package lists this computer already has"
 fi
-if ! have curl; then
-    { have apt-get && apt_install curl ca-certificates; } || fail "Install curl, then run this again"
+if [ -n "$missing" ]; then
+    packages=
+    for tool in $missing; do packages="$packages $(package_of "$tool")"; done
+    have curl || packages="$packages ca-certificates"
+    say "Installing:$packages"
+    # shellcheck disable=SC2086 # a list of package names
+    if ! pkg_install $packages >/dev/null 2>&1; then
+        # One of them has another name here: take the others.
+        for package in $packages; do pkg_install "$package" >/dev/null 2>&1 || true; done
+    fi
 fi
+for tool in curl tar gzip sha256sum; do
+    have "$tool" || fail "This computer has no $tool and it could not be installed. Install $tool, then run this again"
+done
+have ss || say "Without ss (package iproute2) ports that other programs hold are not noticed."
 if ! have docker; then
     say "Installing Docker Engine (get.docker.com)"
     if ! { curl -fsSL https://get.docker.com -o "$scratch/docker.sh" && sh "$scratch/docker.sh" </dev/null; }; then
         # 32-bit Raspberry Pi OS may be past Docker's own packages. Use the distribution's.
         say "Using this computer's own Docker packages instead"
-        { have apt-get && apt_install docker.io; } || fail "Could not install Docker. Install it, then run this again"
+        case $PKG in apt-get) package=docker.io ;; *) package=docker ;; esac
+        { pkg_install "$package" && have docker; } || fail "Could not install Docker. Install it, then run this again"
     fi
 fi
-if ! docker compose version >/dev/null 2>&1 && ! have docker-compose && have apt-get; then
+if ! compose_ready; then
     say "Installing Docker Compose"
-    apt_compose || true
+    # docker-compose-plugin from Docker, docker-compose-v2 on Ubuntu, docker-compose
+    # elsewhere. Take the first that this computer offers.
+    for package in docker-compose-plugin docker-compose-v2 docker-compose; do
+        if pkg_install "$package" >/dev/null 2>&1 && compose_ready; then break; fi
+    done
 fi
 have systemctl && systemctl enable --now docker >/dev/null 2>&1 || true
 # A TPM 2.0 on this host: the connector keeps its private key inside it, where
@@ -146,6 +235,23 @@ if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
     STRATUM_SITE_FRESH=1 exec sh "$DIR/install.sh" "$HUB"
 fi
 
+# The updater and this script must not work at the same time. This run also clears
+# what the updater remembers of an update that went back.
+UPDATER=${STRATUM_UPDATER_STATE:-/var/lib/stratum-site-updater}
+mkdir -p "$UPDATER" "$DIR/updater"
+chmod 700 "$UPDATER"
+if have flock; then
+    exec 9>>"$UPDATER/lock"
+    flock -n 9 || { say "Waiting for an update that is being installed"; flock -w 3600 9; } ||
+        fail "An update is still being installed. Try again later"
+fi
+rm -f "$UPDATER/journal" "$UPDATER/runner.sh"
+if [ -f "$UPDATER/state" ]; then
+    grep '^issued=' "$UPDATER/state" > "$UPDATER/state.new" || true
+    mv "$UPDATER/state.new" "$UPDATER/state"
+fi
+[ -z "$RELEASE_KEY" ] || printf '%s\n' "$RELEASE_KEY" > "$UPDATER/server.pub"
+
 step "Downloading the connector"
 if [ -f "$DIR/.bundle.tar.gz" ] && [ -n "${STRATUM_SITE_FRESH:-}" ]; then
     mv "$DIR/.bundle.tar.gz" "$scratch/bundle.tar.gz"
@@ -161,13 +267,18 @@ else
     else
         set -- -fsSk --pinnedpubkey "$HUB_PIN"
     fi
-    curl "$@" -H "X-Stratum-Pair: $code" \
+    # From a file: the code stays out of the process list.
+    (umask 077; printf 'X-Stratum-Pair: %s\n' "$code" > "$scratch/pair")
+    curl "$@" -H "@$scratch/pair" \
         -o "$scratch/bundle.tar.gz" "https://$HUB/stratum/site/bundle.tar.gz" ||
-        fail "Could not download from $HUB on TCP 443. Check the address and the firewall"
+        fail "Could not download from $HUB. A setup code works once, for one hour: create a new one in Sites > Connectors. Otherwise check that this computer can reach $HUB on TCP 443"
+    rm -f "$scratch/pair"
 fi
 echo "$BUNDLE_SHA256  $scratch/bundle.tar.gz" | sha256sum -c - >/dev/null 2>&1 ||
     fail "The download did not match. Nothing was changed"
-tar -xzf "$scratch/bundle.tar.gz" -C "$DIR"
+# -m: today's time on every file. The archive has none, and Docker does not read a
+# file again when its size and time are the ones it saw in the build before.
+tar -xmzf "$scratch/bundle.tar.gz" -C "$DIR"
 case $SELF in "$DIR/install.sh") ;; *) cp "$SELF" "$DIR/install.sh" ;; esac
 
 step "Building the connector image (a few minutes on a Raspberry Pi)"
@@ -379,8 +490,11 @@ if compose ps --status running --services 2>/dev/null | grep -qx connector; then
     [ -z "$traps_at" ] || say "Point SNMPv3 traps at this host on UDP $traps_at."
     [ -z "$busy" ] || say "Not open because the port is taken: ${busy#,}"
     say "In Stratum, Sites > Connectors shows it as Connected within a minute."
+    if sh "$DIR/site-update.sh" install; then
+        say "Its image updates itself with Stratum. To turn that off: sudo sh $DIR/site-update.sh off"
+    fi
     say "Folder: $DIR    Logs: cd $DIR && docker compose -f compose.connector.yaml logs connector"
-    say "To remove it later, uninstall it in Stratum, then: cd $DIR && sudo sh site-firewall.sh remove && docker compose -f compose.connector.yaml down -v"
+    say "To remove it later, uninstall it in Stratum, then: cd $DIR && sudo sh site-firewall.sh remove && sudo sh site-update.sh remove && docker compose -f compose.connector.yaml down -v"
 else
     fail "The connector did not start. See: cd $DIR && docker compose -f compose.connector.yaml logs connector"
 fi

@@ -10,22 +10,20 @@ The bundled x64 MSI 0.4.0 came from [Windows build 50418116671](https://github.c
 
 Version 0.3.0 and later pair with a setup code, so there are no certificate files to prepare. This needs a hub with [built-in certificates](connectors.md#one-line-site-install).
 
-1. In Stratum, open **Sites → Connectors** for the site, enter a connector name and choose **Create pairing code**. Pick the **Windows app** tab and choose **Copy setup code**. It holds the hub address and a one-time code, and works for one hour.
-2. Run the MSI on the site computer: **Welcome**, then **Install**. On the last page keep **Open the guided setup now** ticked and choose **Finish**. Approve administrator access.
-3. The guided setup walks through five steps:
-   - **Welcome** explains what you need.
-   - **Hub** asks for the hub address and checks that it answers on TCP 443. A pasted setup code fills it in.
-   - **Setup code**: paste the code from step 1. Routing reads follow the Stratum server setting.
-   - **Connect** pairs, tests the secure connection, saves the settings, starts the service and waits for the hub to confirm, showing each step as it goes. If something fails it says why and offers **Try again**. A failed hub identity check never sends the code.
+1. In Stratum, open **Sites → Connectors** for the site, enter a connector name and choose **Create setup code**. Choose **Copy** next to the code. It holds the hub address and a one-time code, and works for one hour.
+2. On the site computer, download the installer (**Download the installer**, or open the link from **Copy link**) and run it: **Welcome**, then **Install**. On the last page keep **Open the guided setup now** ticked and choose **Finish**. Approve administrator access.
+3. The setup asks for one thing:
+   - **Setup code**: paste the code from step 1 and choose **Connect**. A code copied on the same computer is filled in already. The code names the hub, so there is no address to type.
+   - **Connect** pairs, tests the secure connection, saves the settings, starts the service and waits for the hub to confirm, showing each step as it goes. If something fails it says why and offers **Try again**, or **Back** to paste another code. A failed hub identity check never sends the code.
    - **Finish** shows the live status, the connector name, the hub and the networks it monitors.
 
-The site makes its own private key and only sends a certificate request, after it has checked the hub's CA against the fingerprint in the setup code. The networks come from the site's settings in Stratum. If the site has none yet, the setup asks for them. To run it again, open **Stratum Site Connector** from Start and choose **Guided setup**. **Use my own certificates** on the welcome page, or **Advanced settings** at the end, opens the certificate-folder settings described below.
+The site makes its own private key and only sends a certificate request, after it has checked the hub's CA against the fingerprint in the setup code. The networks come from the site's settings in Stratum. If the site has none yet, the setup asks for them. To run it again, open **Stratum Site Connector** from Start and choose **Guided setup**. **Use my own certificates** on the first page, or **Advanced settings** at the end, opens the certificate-folder settings described below.
 
 ![Guided setup finish page with simulated pairing](windows-setup.png)
 
 How a site pairs lives in `windows/site_pairing.py`. The setup only calls a method's `pair(host, secret, folder, transport=...)`, so another method can be added there without changing the pages.
 
-On a tunnel hub the setup code starts with `https://`, for example `https://stratum.example.net CODE.FINGERPRINT`. That tells the app to pair, test and run through the tunnel (`"transport": "tunnel"` in `Site\connection.json`), where the hub proves its key inside the connection. Typing `https://` before the name on the **Hub** page does the same. Without it the app uses direct mutual TLS, as before.
+On a tunnel hub the setup code starts with `https://`, for example `https://stratum.example.net CODE.FINGERPRINT`. That tells the app to pair, test and run through the tunnel (`"transport": "tunnel"` in `Site\connection.json`), where the hub proves its key inside the connection. Without it the app uses direct mutual TLS, as before.
 
 ## Where the private key is kept
 
@@ -74,7 +72,7 @@ Use **Stop service** and **Start service** in the menu for maintenance. To chang
 - The service name is `StratumSiteConnector` and its display name is `Stratum Site Connector`. It runs as `LocalService` with its own service SID. Inspect with `Get-Service -Name StratumSiteConnector`.
 - The configuration tool copies the selected material into the protected `Site` directory beneath the installation folder, normally `C:\Program Files\Stratum Site Connector\Site`. Administrators and SYSTEM manage the files. The service can read its configuration, write the status file and delete the used code. The configuration tool never displays the saved private key or pairing code.
 - **Test hub** failures usually indicate DNS, trust, clock, TCP routing or TLS termination problems. If the service reconnects but pairing is rejected, verify the registration has not been revoked and the code is still valid. A pairing code cannot be reused with another certificate.
-- The connector keeps its own code on the central version by itself. See [automatic connector updates](connectors.md#automatic-connector-updates). While it switches, the menu shows **Installing a connector update from the hub**. An MSI is only needed when the console says **Needs reinstall**.
+- The connector keeps its own code on the central version by itself. See [automatic connector updates](connectors.md#automatic-connector-updates). While it switches, the menu shows **Installing a connector update from the hub**. The app around it [updates itself too](connectors.md#automatic-updates-of-the-install-itself), through the service **Stratum Updater**. An MSI is only needed when the console says **Installer needed once** or **Needs reinstall**.
 - To upgrade, close the menu, exit any running tray icons and install the newer MSI. From 0.2.1 the installer keeps the saved profile, certificates and `updates` folder, restores the service SID that a reinstall would drop, and starts the service, so a paired site reconnects by itself. With no saved profile the service stops again at once and waits for **Save & connect**. To decommission, exit the tray icon, revoke the site connector centrally and uninstall it through Windows **Installed apps**. The protected site settings survive removal for upgrades. Securely retire the remaining `Site` directory and source credentials when decommissioning the host.
 - The site keeps completed monitoring results only in memory within the job lifetime. A WAN failure pauses new reads. For redundancy, install the MSI on a second Windows computer at the site with its own certificate folder and pair it as a backup. See [redundant connectors](connectors.md#redundant-connectors-at-one-site). In active/standby mode the waiting host's menu shows **Standby**.
 

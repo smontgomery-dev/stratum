@@ -12,6 +12,8 @@ FILES = (
     "site_guard.py",
     "wizard_commands.py",
     "connector_runtime.py",
+    "outer_update.py",
+    "outer_version.py",
     "connector_link.py",
     "connector_keys.py",
     "events.py",
@@ -31,6 +33,7 @@ FILES = (
     "routing.py",
     "wireless.py",
     "requirements-connector.txt",
+    "requirements-connector.lock",
     "Dockerfile.connector",
     "compose.connector.yaml",
     "site-firewall.sh",
@@ -57,7 +60,7 @@ def bundle() -> bytes:
 
         for name in FILES:
             add(name, (ROOT / name).read_bytes())
-        add(".dockerignore", "**\n!*.py\n!requirements-connector.txt\n")
+        add(".dockerignore", "**\n!*.py\n!requirements-connector.lock\n")
         add(
             "README.md",
             """# Stratum site connector

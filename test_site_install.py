@@ -186,9 +186,13 @@ def test_loopback_enrollment(client, monkeypatch, tmp_path):
     async def exercise():
         async with connector_hub.listener(HOST, 0, folder, True) as server:
             port = server.sockets[0].getsockname()[1]
-            # Downloads need a pending code or a paired certificate.
-            assert (await asyncio.to_thread(get, port, "install.sh"))[0] == 403
-            assert (await asyncio.to_thread(get, port, "install.sh", "x" * 43))[
+            # install.sh asks for the code itself and holds public values only.
+            status, body = await asyncio.to_thread(get, port, "install.sh")
+            assert status == 200 and pairing["code"].encode() not in body
+            # Everything else needs a pending code or a paired certificate.
+            assert (await asyncio.to_thread(get, port, "bundle.tar.gz"))[0] == 403
+            assert (await asyncio.to_thread(get, port, "install.ps1"))[0] == 403
+            assert (await asyncio.to_thread(get, port, "bundle.tar.gz", "x" * 43))[
                 0
             ] == 403
             assert (await asyncio.to_thread(get, port, "nothing"))[0] == 404
@@ -222,9 +226,9 @@ def test_loopback_enrollment(client, monkeypatch, tmp_path):
                     again,
                     port,
                 )
-            assert (await asyncio.to_thread(get, port, "install.sh", pairing["code"]))[
-                0
-            ] == 403
+            assert (
+                await asyncio.to_thread(get, port, "bundle.tar.gz", pairing["code"])
+            )[0] == 403
             # The paired certificate fetches updates and connects as usual.
             out = tmp_path / "out"
             out.mkdir()
@@ -281,6 +285,8 @@ def site_script(tmp_path):
     (stubs / "curl").write_text(
         "#!/bin/sh\n"
         f'echo "curl $*" >> "{log.as_posix()}"\n'
+        # A header given as @file is the pairing code, kept off the command line.
+        f'for a in "$@"; do case $a in @*) cat "${{a#@}}" >> "{log.as_posix()}" ;; esac; done\n'
         'while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
         f'cp "{(tmp_path / "bundle").as_posix()}" "$out"\n'
     )
@@ -315,9 +321,9 @@ def site_script(tmp_path):
     path = tmp_path / "stratum-site.sh"
     path.write_text(script, newline="\n")
 
-    def run(**environment):
+    def run(arguments=("hub.example.net", "code." + "a" * 64), **environment):
         result = subprocess.run(
-            [bash, path.name, "hub.example.net", "code." + "a" * 64],
+            [bash, path.name, *arguments],
             cwd=tmp_path,
             env={
                 "PATH": os.pathsep.join((stubs.as_posix(), "/usr/bin", "/bin")),
@@ -346,7 +352,9 @@ def test_site_script_runs_with_stubs(tmp_path):
     run, target = site_script(tmp_path)
     result, _, calls = run()
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "--pinnedpubkey" in calls and "X-Stratum-Pair: code" in calls
+    assert "--pinnedpubkey" in calls and "X-Stratum-Pair: code\n" in calls
+    # The code is sent from a file: it never appears on curl's command line.
+    assert not [i for i in calls.splitlines() if "curl" in i and "code" in i]
     assert "docker build" in calls
     # Syslog is allowed from the site's networks before the connector starts.
     rule = "ufw allow from 192.0.2.0/25 to any port 514 proto udp"
@@ -358,6 +366,168 @@ def test_site_script_runs_with_stubs(tmp_path):
     # Kept for rebuilds, also when the script was started by a relative name.
     kept = (target / "install.sh").read_text()
     assert kept == (tmp_path / "stratum-site.sh").read_text()
+
+
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        "https://hub.example.net code." + "a" * 64,
+        "  Hub.Example.NET   code." + "a" * 64 + " \r",
+    ],
+)
+def test_site_script_asks_for_the_setup_code(tmp_path, pasted):
+    """sudo sh install.sh with no arguments: the code comes from the person (here
+    from STRATUM_SETUP_CODE, as an unattended install gives it)."""
+    run, target = site_script(tmp_path)
+    result, values, calls = run((), STRATUM_SETUP_CODE=pasted)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Setting up this site with hub.example.net." in result.stdout
+    assert "X-Stratum-Pair: code\n" in calls
+    assert "https://hub.example.net/stratum/site/bundle.tar.gz" in calls
+    assert "connector_enroll.py" in calls
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    assert "a" * 64 not in (target / ".env").read_text()
+    assert "a" * 64 not in result.stdout + result.stderr
+    # Paired now: the same command later never asks again.
+    (target / "connector-secrets" / "site" / "cert.pem").touch()
+    (target / "connector-secrets" / "site" / "key.pem").touch()
+    result, _, _ = run(())
+    assert "setup code" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "pasted,said",
+    [
+        ("", "No terminal to ask"),
+        ("one two three", "not a setup code"),
+        ("hub.example.net bad;code." + "a" * 64, "not a setup code"),
+        ("c" * 43, "whole setup code"),
+    ],
+)
+def test_site_script_refuses_what_is_not_a_code(tmp_path, pasted, said):
+    run, target = site_script(tmp_path)
+    result, _, calls = run((), STRATUM_SETUP_CODE=pasted)
+    assert result.returncode == 1 and said in result.stderr
+    # Nothing was installed, downloaded or written.
+    assert not calls and not target.exists()
+
+
+def test_served_script_knows_its_hub(client, monkeypatch):
+    """The copy a hub serves pairs with that hub, and takes the bare code too."""
+    import connector_pki
+    import site_install
+
+    monkeypatch.setenv("CONNECTOR_HOST", "hub.example.net")
+    connector_pki.hub_folder()
+    script = site_install.script("install.sh").decode()
+    assert "HUB_DEFAULT='hub.example.net'" in script
+    assert f"CA_PIN='{connector_pki.pin()}'" in script
+    assert "@HUB@" not in script and "@CA_PIN@" not in script
+    assert site_install.OPEN == {"install.sh"}
+    # Tunnel: the short commands. Direct: only the one-liner that pins the hub key.
+    (connector_pki.root() / "enrollment").write_text("hub.example.net\n")
+    assert "simple" not in site_install.commands("x" * 43)
+    monkeypatch.setenv("CONNECTOR_TUNNEL", "1")
+    short = site_install.commands("x" * 43)
+    assert short["simple"] == (
+        "wget -O install.sh https://hub.example.net/stratum/site/install.sh"
+        " && sudo sh install.sh"
+    )
+    assert short["msi"] == (
+        "https://hub.example.net/stratum/site/Stratum-Site-Connector-x64.msi"
+    )
+    assert short["app"].startswith("https://hub.example.net " + "x" * 43 + ".")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a POSIX tool folder")
+@pytest.mark.parametrize(
+    "manager,packages",
+    [
+        ("apt-get", "curl tar iproute2 util-linux ca-certificates"),
+        ("dnf", "curl tar iproute util-linux ca-certificates"),
+        ("zypper", "curl tar iproute2 util-linux ca-certificates"),
+    ],
+)
+def test_site_script_installs_what_is_missing(tmp_path, manager, packages):
+    """A small install without curl, tar, ss or flock: the script adds them with
+    the computer's own package manager before it does anything else."""
+    run, _ = site_script(tmp_path)
+    stubs, pool, bare = tmp_path / "bin", tmp_path / "pool", tmp_path / "bare"
+    pool.mkdir()
+    bare.mkdir()
+    absent = {"curl", "tar", "ss", "flock", "apt-get", "dnf", "yum", "zypper"}
+    for folder in ("/bin", "/usr/bin"):
+        for tool in Path(folder).iterdir():
+            skip = tool.name in absent | {"docker", "docker-compose"}
+            if not skip and not (bare / tool.name).exists():
+                (bare / tool.name).symlink_to(tool)
+    # What the package manager brings: the stand-ins, and the real tar and flock.
+    for name in ("curl", "ss"):
+        (stubs / name).rename(pool / name)
+    for name in ("tar", "flock"):
+        (pool / name).symlink_to(shutil.which(name))
+    log = tmp_path / "calls"
+    (stubs / manager).write_text(
+        f'#!/bin/sh\necho "{manager} $*" >> "{log.as_posix()}"\n'
+        'case " $* " in *" install "*) ;; *) exit 0 ;; esac\n'
+        'for word in "$@"; do case $word in\n'
+        "  iproute|iproute2) word=ss ;; util-linux) word=flock ;; esac\n"
+        f'  [ ! -e "{pool.as_posix()}/$word" ] || '
+        f'cp -P "{pool.as_posix()}/$word" "{stubs.as_posix()}/$word"; done\n',
+        newline="\n",
+    )
+    (stubs / manager).chmod(0o755)
+    path = os.pathsep.join((stubs.as_posix(), bare.as_posix()))
+    result, values, calls = run(PATH=path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"Installing: {packages}" in result.stdout
+    installed = [
+        i for i in calls.splitlines() if i.startswith(manager) and " install " in i
+    ]
+    assert installed and installed[0].endswith(packages)
+    # Asked for before the first download, and nothing is asked for twice.
+    assert calls.index(installed[0]) < calls.index("curl ")
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    result, _, calls = run(PATH=path)
+    assert result.returncode == 0 and "Installing:" not in result.stdout
+
+
+def test_site_script_says_what_it_could_not_install(tmp_path):
+    """No package manager it knows: it names the missing tool and changes nothing."""
+    run, target = site_script(tmp_path)
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    absent = {"curl", "apt-get", "dnf", "yum", "zypper", "docker", "docker-compose"}
+    for folder in ("/bin", "/usr/bin"):
+        for tool in Path(folder).iterdir():
+            if tool.name not in absent and not (bare / tool.name).exists():
+                (bare / tool.name).symlink_to(tool)
+    (tmp_path / "bin" / "curl").unlink()
+    path = os.pathsep.join(((tmp_path / "bin").as_posix(), bare.as_posix()))
+    result, _, _ = run(PATH=path)
+    assert result.returncode == 1
+    assert "has no curl and it could not be installed" in result.stderr
+    assert not target.exists()
+
+
+def test_open_downloads_through_the_tunnel(client, monkeypatch):
+    """What a site computer may fetch with no code and no sign-in: the script that
+    asks for the code, and the Windows app. Never the connector bundle."""
+    import connector_hub
+    import site_install
+
+    assert client.get("/stratum/site/install.sh").status_code == 404
+    monkeypatch.setattr(connector_hub, "tunnel_enabled", lambda: True)
+    client.cookies.clear()
+    script = client.get("/stratum/site/install.sh")
+    assert script.status_code == 200 and script.content.startswith(b"#!/bin/sh")
+    assert client.get("/stratum/site/bundle.tar.gz").status_code == 403
+    assert client.get("/stratum/site/install.ps1").status_code == 403
+    assert client.get("/stratum/site/api.py").status_code == 404
+    app = client.get("/stratum/site/" + site_install.WINDOWS)
+    assert app.status_code == 200
+    assert app.content == (site_install.ROOT / site_install.WINDOWS).read_bytes()
+    assert site_install.WINDOWS in app.headers["content-disposition"]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="runs the command in a POSIX shell")

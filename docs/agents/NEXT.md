@@ -54,6 +54,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Agent installs that update themselves — merged to main 2026-12-24 (migration **124**), see [connector-security.md](../connector-security.md). Open: every site connector needs its installer run once; a real Docker Desktop, and a restart of the computer in the middle of an update.
+
 Automatic quarantine — `claude/auto-quarantine` (migration **131**): recommendations with their evidence, phone, and acting without a person (off by default), `auto_quarantine.py`, see [auto-quarantine.md](../auto-quarantine.md). Open: a real rogue DHCP server behind DHCP snooping on a spare switch, first with a person, then with acting turned on.
 
 Firewall logs by type — `claude/firewall-log-tabs` (migration **129**): Security › Firewall logs in seven tabs, `firewall_logs.py`, `firewall.js`, see [firewall.md](../firewall.md#the-tabs). Open: compare every tab with sam's FortiGate-60F.

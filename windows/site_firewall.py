@@ -18,6 +18,8 @@ import subprocess
 import winreg
 from pathlib import Path
 
+import installer_names
+
 TITLE = "Stratum Site Connector"
 EXE = "StratumConnector.exe"
 # The rule's name before the ports could be changed (MSI 0.4.0 to 0.8.0).
@@ -30,7 +32,7 @@ ALTERNATES = {"syslog": (5514, 5140, 10514), "traps": (5162, 10162)}
 RESERVED = (6514, 6516)
 DEFAULT = "LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 # Who may send, in netsh remoteip form. Kept over upgrades and repairs.
-KEY = r"SOFTWARE\Stratum\Site Connector"
+KEY = installer_names.PLACE
 VALUE = "SyslogFrom"
 PORT_VALUES = ("SyslogPort", "TrapPort")
 # Written by the receiver (site_receiver.KEPT_PORTS) in its state folder.

@@ -134,6 +134,8 @@ class Panel:
             cursor="hand2",
         )
         action.pack(fill="x")
+        self.version = label(card, "", 9, DIM)
+        self.version.pack(fill="x", pady=(10, 0))
         action.bind("<Return>", lambda _: self.open_settings())
         root.bind(
             "<Return>",
@@ -154,6 +156,7 @@ class Panel:
             settings(self.agent)
 
     def update(self, found):
+        self.version.configure(text="Version " + site_status.version())
         both = len(found) > 1
         self.name.configure(text="Connector and agent" if both else found[0][0])
         for index, (row, state, detail) in enumerate(self.rows):
@@ -184,6 +187,7 @@ class Panel:
         if root.winfo_viewable():
             root.withdraw()
             return
+        self.version.configure(text="Version " + site_status.version())
         root.update_idletasks()
         cursor = gui.GetCursorPos()
         area = win32api.GetMonitorInfo(

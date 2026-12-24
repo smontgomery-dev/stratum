@@ -124,7 +124,7 @@ def test_site_pairs_and_connects_on_the_connector_port(client, monkeypatch, tmp_
             for port in (dashboard, sites):
                 assert (await asyncio.to_thread(get, port, "/health"))[0] == 200
             # 403: the site files are there and want a pairing code. 404: not here.
-            path = "/stratum/site/install.sh"
+            path = "/stratum/site/bundle.tar.gz"
             assert (await asyncio.to_thread(get, sites, path))[0] == 403
             assert (await asyncio.to_thread(get, dashboard, path))[0] == 404
             with pytest.raises(InvalidStatus):

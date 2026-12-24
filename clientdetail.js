@@ -477,6 +477,7 @@ const clientDetail = (() => {
   let servers = null, issued = null, chosen = '', downloads = null;
   const AGENT_MSI = 'Stratum-DHCP-DNS-Agent-x64.msi', CONNECTOR_MSI = 'Stratum-Site-Connector-x64.msi';
   const sites = () => locations.map(s=>s.name).filter(Boolean).sort(collator.compare);
+  const appStates = {queued:'Windows app update queued',available:'Windows app update available',requested:'Windows app update requested',rolled_back:'Windows app update rolled back',blocked:'Windows app cannot update'};
   const states = {reporting:['online','Reporting'],quiet:['pending','Quiet'],waiting:['pending','Waiting for setup'],expired:['error','Setup code expired']};
 
   // site: the site whose connectors screen opened this (else the selected site).
@@ -521,7 +522,7 @@ const clientDetail = (() => {
       return [
         `<b>${esc(s.name)}</b><small>${esc(where || 'Not paired yet')}</small>`,
         esc(s.site),
-        `<span class="badge ${tone}">${esc(label)}</span>${s.last_seen ? ` <small>${ago(s.last_seen)}${s.version ? ' · version '+esc(s.version) : s.agent ? ' · agent '+esc(s.agent) : ''}${s.update==='updating' ? ` <span title="This agent updates itself through its site connector, usually within minutes of the connector's own update. Nothing to do on the server.">(updating to ${esc(servers.release || 'the new version')})</span>` : s.update==='current' ? ' (up to date)' : ''}</small>` : ''}`,
+        `<span class="badge ${tone}">${esc(label)}</span>${s.last_seen ? ` <small>${ago(s.last_seen)}${s.version ? ' · version '+esc(s.version) : s.agent ? ' · agent '+esc(s.agent) : ''}${s.update==='updating' ? ` <span title="This agent updates itself through its site connector, usually within minutes of the connector's own update. Nothing to do on the server.">(updating to ${esc(servers.release || 'the new version')})</span>` : s.update==='current' ? ' (up to date)' : appStates[s.update] ? ` (${appStates[s.update]})` : ''}</small>` : ''}${s.update_note ? `<small>${esc(s.update_note)}</small>` : ''}`,
         `${formatCount(s.leases)} ${s.leases===1?'lease':'leases'} · ${formatCount(s.names)} ${s.names===1?'name':'names'}${s.problem ? `<small class="warn-text">${esc(s.problem)}</small>` : ''}`,
         `<div class="drill-row-actions"><button data-dhcp-code="${esc(s.id)}">New setup code</button><button class="danger" data-dhcp-remove="${esc(s.id)}">Remove</button></div>`
       ];

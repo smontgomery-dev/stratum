@@ -35,6 +35,7 @@ import firewall_logs
 import flow_analysis
 import guard_remote
 import listeners
+import outer_release
 import packet_captures
 import pings
 import poll
@@ -352,6 +353,12 @@ def exchange(identity, message):
         rotation = rotate(c, remote, identity, message)
         guarded = guard_remote.heartbeat(c, remote, message, info)
         update = None if guarded else connector_updates.offer(c, remote, info)
+        # The install around the connector's code: one at a time, never together.
+        outer = (
+            None
+            if guarded or update or leaving
+            else outer_release.for_connector(c, remote, message.get("outer"))
+        )
         # A standby still delivers results for leases it already holds, but claims
         # nothing new until the preferred connector is gone. A connector that is
         # about to restart on an update also claims nothing new.
@@ -439,6 +446,8 @@ def exchange(identity, message):
             jobs["role"] = remote["role"]
         if update:
             jobs["update"] = update
+        if outer:
+            jobs["outer"] = outer
         jobs.update(rotation)
         if "config" in message:
             # Connectors from 2026-12-19 on report the settings they run with.
@@ -590,7 +599,8 @@ async def downloads(connection, request):
     """Site install files over the hub's TLS. Anything but the connector path.
 
     Only a pending pairing code (X-Stratum-Pair) or a paired client certificate
-    may download them. The site checks every file's SHA-256 before using it.
+    may download them, except install.sh, which holds public values only and asks
+    for the code itself. The site checks the bundle's SHA-256 before using it.
     """
     if request.path == PATH:
         return None
@@ -613,7 +623,7 @@ async def downloads(connection, request):
         )
         return respond(status, body, kind, proof)
     code = request.headers.get("X-Stratum-Pair", "")
-    allowed = await asyncio.to_thread(
+    allowed = name in site_install.OPEN or await asyncio.to_thread(
         connectors.known if certificate else connectors.waiting,
         hashlib.sha256(certificate).hexdigest() if certificate else code,
     )
@@ -648,6 +658,26 @@ async def console_stream(ws, certificate: bytes, hello: str):
 
 
 SOFTWARE_FRAME = 1024 * 1024
+
+
+async def outer_stream(ws, certificate: bytes, hello: str):
+    """Send a file of the signed outer install, from an offset. Which computer may
+    install it was decided in the exchange; the file itself is no secret."""
+    _, sha, start = hello.split(":", 2)
+    offset = int(start) if start.isdecimal() else 0
+    allowed = await asyncio.to_thread(
+        connectors.known, hashlib.sha256(certificate).hexdigest()
+    )
+    found = await asyncio.to_thread(outer_release.file, sha) if allowed else None
+    if not found or offset > found[1]:
+        raise PermissionError()
+    path, size = found
+    await ws.send(json.dumps({"size": size, "sha256": sha, "offset": offset}))
+    with path.open("rb") as source:
+        source.seek(offset)
+        while block := await asyncio.to_thread(source.read, SOFTWARE_FRAME):
+            await ws.send(block)
+    await ws.send(json.dumps({"done": True}))
 
 
 async def software_stream(ws, certificate: bytes, hello: str):
@@ -706,6 +736,10 @@ async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
         if hello.startswith("software:"):
             # A software image for a stage step this connector holds.
             await software_stream(ws, certificate, hello)
+            return
+        if hello.startswith("outer:"):
+            # The install around the connector (outer_release.py).
+            await outer_stream(ws, certificate, hello)
             return
         identity = await asyncio.to_thread(
             connectors.authenticate,
@@ -860,7 +894,7 @@ def tunnel_download(path: str, headers):
             hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
         )
     else:
-        allowed = connectors.waiting(code)
+        allowed = name in site_install.OPEN or connectors.waiting(code)
     if not allowed:
         return (
             403,

@@ -645,6 +645,21 @@
       <button type="button" id="add-dhcp-agent" class="primary"><i data-icon="plus"></i>Add DHCP/DNS agent</button>
     </section>
     <section id="connector-install" hidden>
+      <ol id="install-steps">
+        <li><strong>Copy the setup code</strong>
+          <div class="install-row"><input readonly spellcheck="false" id="setup-code" autocomplete="off" aria-label="Setup code"><button type="button" id="copy-setup-code" class="primary">Copy</button></div>
+          <small id="setup-code-help"></small>
+        </li>
+        <li><strong>Install on the site computer</strong>
+          <div class="install-row"><span>Windows</span><a id="install-msi" class="button" download><i data-icon="download"></i>Download the installer</a><button type="button" id="copy-msi-link" hidden>Copy link</button></div>
+          <div class="install-row" id="install-linux-row"><span>Linux</span><textarea readonly spellcheck="false" id="install-linux" rows="2" aria-label="Linux install command"></textarea><button type="button" id="copy-linux">Copy</button></div>
+          <small id="install-run-help"></small>
+        </li>
+        <li><strong>Paste the code when it asks</strong>
+          <small id="install-done-help"></small>
+        </li>
+      </ol>
+      <details id="install-more"><summary>Other ways to install</summary>
       <div class="install-head">
         <label for="install-command">Run this on the site machine</label>
         <div id="install-os" role="tablist" aria-label="Site operating system">
@@ -657,6 +672,7 @@
       <label id="install-host-label" hidden>Where is the site computer?<select id="install-host"></select></label>
       <div class="install-actions"><button type="button" id="copy-install" class="primary">Copy command</button><small id="install-help"></small></div>
       <button type="button" id="show-manual" class="link-button">Manual install with your own certificates</button>
+      </details>
     </section>
     <section id="connector-code" hidden>
       <label for="pairing-code">One-time pairing code</label>

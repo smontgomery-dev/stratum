@@ -326,7 +326,11 @@ def test_sites_pair_and_connect_through_tunnel(client, monkeypatch, tmp_path):
             status, html, headers = await asyncio.to_thread(console)
             assert status == 200 and b'id="login"' in html
             assert "frame-ancestors 'none'" in headers["content-security-policy"]
-            assert (await asyncio.to_thread(get, "install.sh"))[0] == 403
+            # install.sh asks for the setup code itself. The rest needs a code.
+            status, body = await asyncio.to_thread(get, "install.sh")
+            assert status == 200 and pairing["code"].encode() not in body
+            assert (await asyncio.to_thread(get, "bundle.tar.gz"))[0] == 403
+            assert (await asyncio.to_thread(get, "install.ps1"))[0] == 403
             assert (await asyncio.to_thread(get, "nothing"))[0] == 404
             ok, body = await asyncio.to_thread(
                 get, "bundle.tar.gz", {"X-Stratum-Pair": pairing["code"]}

@@ -65,6 +65,10 @@ try:
 except ImportError:  # installs from before the Authentication pages
     radius_collector = None  # type: ignore[assignment]
 try:
+    import outer_update
+except ImportError:  # releases from before the outer install updated itself
+    outer_update = None
+try:
     import synthetic_probe
 except ImportError:  # installs from before synthetic monitoring
     synthetic_probe = None  # type: ignore[assignment]
@@ -576,6 +580,55 @@ async def download_image(host, port, context, folder, job, report):
     os.replace(partial, final)
     (place / "verified").write_text(job["sha256"])
     return final
+
+
+# The outer install (outer_update.py): this computer's own, and one that is handed
+# on to a DHCP/DNS agent of the site. Made in run(); None without the launcher.
+OUTER: dict = {"own": None, "agents": None, "tasks": {}}
+
+
+async def outer_fetch(host, port, context, folder, courier):
+    """Download an offered outer install from the hub, going on where it stopped."""
+    trouble = "The update could not be downloaded from Stratum. It is tried again."
+    for attempt in range(5):
+        if attempt:
+            await asyncio.sleep(30 * attempt)
+        try:
+            partial, offset = await asyncio.to_thread(courier.prepare)
+            size = courier.entry["size"]
+            if partial is not None and offset < size:
+                async with outbound(host, port, context, folder) as ws:
+                    await ws.send(f"outer:{courier.entry['sha256']}:{offset}")
+                    header = json.loads(await asyncio.wait_for(ws.recv(), 15))
+                    if header.get("size") != size or header.get("offset") != offset:
+                        raise OSError(trouble)
+                    with partial.open("ab") as out:
+                        while True:
+                            frame = await asyncio.wait_for(ws.recv(), 120)
+                            if isinstance(frame, str):
+                                break
+                            offset += len(frame)
+                            if offset > size:
+                                raise OSError(trouble)
+                            out.write(frame)
+            await asyncio.to_thread(courier.finish, partial)
+            return
+        except (OSError, ValueError, TimeoutError, WebSocketException) as problem:
+            if type(problem) is OSError and problem.args and len(problem.args) == 1:
+                trouble = str(problem)
+    courier.drop(trouble)
+
+
+def outer_start(host, port, context, folder, which, offer, name=None):
+    courier, task = OUTER[which], OUTER["tasks"].get(which)
+    if courier is None or not isinstance(offer, dict):
+        return
+    if task is not None and not task.done():
+        return
+    if courier.apply(offer, name):
+        OUTER["tasks"][which] = asyncio.create_task(
+            outer_fetch(host, port, context, folder, courier)
+        )
 
 
 async def software_step(host, port, context, folder, job):
@@ -1156,6 +1209,12 @@ async def _channel(
                 message["version"] = runtime.describe()
                 if hold:
                     message["hold"] = True
+            own = OUTER["own"]
+            if own is not None and not leaving:
+                message["outer"] = own.report()
+                if own.holding():
+                    # An install is about to replace this program: take nothing new.
+                    message["hold"] = True
             if leaving:
                 # Uninstall requested: finish the jobs in hand, then confirm and stop.
                 message["hold"] = True
@@ -1289,6 +1348,20 @@ async def _channel(
                             guard.start(jobs.pop("guard"))
                         )
             exchanges += 1
+            if OUTER["own"] is not None:
+                OUTER["own"].answered()
+            outer_start(host, port, context, ident, "own", jobs.pop("outer", None))
+            chosen = agents.outer if agents is not None else None
+            if chosen and chosen.pop("fresh", False):
+                outer_start(
+                    host,
+                    port,
+                    context,
+                    ident,
+                    "agents",
+                    chosen["offer"],
+                    chosen["name"],
+                )
             offer = jobs.pop("update", None)
             if runtime is not None:
                 if exchanges == CONFIRM_AFTER:
@@ -1301,6 +1374,22 @@ async def _channel(
                 testing = any(m and (m["busy"] or m["report"]) for m in (speed, pinged))
                 if hold and not pending and not testing:
                     raise runtime.Restart()
+                idle = not pending and not testing and not software_message()["busy"]
+                if (
+                    own is not None
+                    and own.ready
+                    and own.handed is None
+                    and idle
+                    and message.get("hold")
+                    and runtime.mode != "trial"
+                ):
+                    # The hub gives out nothing more, and nothing is under way.
+                    try:
+                        # The status stays "connected": the updater replaces only an
+                        # install that works, and it may still refuse this one.
+                        await asyncio.to_thread(own.hand_over)
+                    except OSError:
+                        own.drop("The update folder is not writable.")
             # The hub names a standby role when another connector covers the site.
             role = ROLES.get(jobs.pop("role", "active"), "connected")
             if role != shown:
@@ -1431,6 +1520,22 @@ def agent_release(runtime):
     return version, AGENT_RELEASE["bundle"]
 
 
+def outer_ready(runtime):
+    """Set up what brings outer installs, where the launcher keeps a state folder."""
+    OUTER.update(own=None, agents=None, tasks={})
+    if (
+        outer_update is None
+        or runtime is None
+        or not getattr(runtime, "writable", False)
+    ):
+        return
+    if runtime.kind in outer_update.FILES:
+        OUTER["own"] = outer_update.Courier(runtime.state, runtime.kind)
+    OUTER["agents"] = outer_update.Courier(
+        Path(runtime.state) / "for-agents", "windows"
+    )
+
+
 async def agent_listener(intake, runtime):
     """Listen for this site's DHCP/DNS agents on TCP 6516, or None when it cannot."""
     if dhcp_role is None or site_receiver is None:
@@ -1446,6 +1551,7 @@ async def agent_listener(intake, runtime):
             release=lambda: agent_release(runtime),
             state=STATE.get("path"),
         )
+        listener.courier = OUTER["agents"]
         port = int(os.getenv("CONNECTOR_AGENT_PORT", "") or dhcp_role.PORT)
     except (OSError, ssl.SSLError, ValueError) as exc:
         note(
@@ -1503,6 +1609,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
         intake.request_ports(CONFIG["ports"])
         await intake.start()
         tune_intake(intake)
+    outer_ready(runtime)
     agents = await agent_listener(intake, runtime)
     try:
         while True:

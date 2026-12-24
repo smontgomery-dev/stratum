@@ -71,6 +71,8 @@ services:
       - ./syslog-tls:/syslog-tls:ro
       # Signed connector updates from the hub and the pinned release key.
       - updates:/state
+      # What the host's updater says about this image (site-update.sh).
+      - ./updater:/updater:ro
       # Where the capture service below answers, when it runs.
       - capture:/run/stratum-capture:ro
 

@@ -81,3 +81,17 @@ The Windows app also bundles CPython 3.12, pywin32 312 (service, tray, file perm
 - The legacy SSH set for old switches uses SHA-1 and CBC. It is limited to the remote console and to a pinned host key.
 - SNMPv2c, when chosen, sends its community string in clear text on the site network.
 - The MSI is not code-signed, so Windows SmartScreen may warn on first run. The console shows its SHA-256 next to the download.
+
+## Updates of the install itself
+
+Installing software takes SYSTEM or root, so a hacked server alone must not be enough. `outer_update.py` accepts an install only with both:
+
+1. **The publisher's signature** (ECDSA P-256) over the manifest: kind, version, and the size and SHA-256 of each file. The private key is in the Windows key storage of the owner of Stratum, cannot be exported and asks for its password at each use. A second, spare key is kept offline. `PUBLISHERS` in the install lists both public keys; no setting changes them.
+2. **The Stratum server's signature** (the Ed25519 key that signs connector releases) over that manifest and the time of the offer. An older offer is refused, and so is a version below the installed one's `MINIMUM`.
+
+- The connector downloads the file without extra rights. The updater copies it out of the connector's reach and checks the copy. It listens on nothing and takes no commands.
+- The updater keeps its own copy of the server's public key: `Updater\server.pub` (Windows, SYSTEM and administrators only) or `/var/lib/stratum-site-updater/server.pub` (root only). A Windows administrator who pairs the computer again resets it.
+- On Linux the check runs in the installed image, without network. No container gets the Docker socket. The connector reads the updater's status through a read-only mount.
+- The Python image is pinned by digest and the packages by hash. The optional Debian package `tpm2-tools` is checked by Debian's own signatures.
+
+To make a new install, on the owner's Windows computer: raise `WINDOWS` or `DOCKER` in `outer_version.py`, then `python windows/build.py`, `python outer_build.py build windows`, `python outer_build.py build docker`, `python outer_build.py sign windows docker` and `python outer_build.py check`. `test_outer_build.py` fails while a file of an install has changed without that.

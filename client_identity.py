@@ -40,6 +40,7 @@ import re
 import secrets
 import struct
 from collections.abc import Iterable
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -552,7 +553,10 @@ def listing(user, site=""):
             c,
             f"""SELECT d.id,d.site,d.name,d.address,d.hostname,d.created,d.actor,d.last_seen,
             d.agent,d.leases,d.names,d.scopes,d.problem,d.paired,d.pair_expires,
-            d.code_version,s.name AS connector FROM dhcp_servers d LEFT JOIN site_connectors s ON s.id=d.connector
+            d.code_version,d.outer_version,d.outer_updater,d.outer_state,d.outer_problem,
+            d.outer_rejected,d.outer_offered,d.outer_offered_at,d.outer_requested,
+            r.updates AS policy,s.name AS connector FROM dhcp_servers d
+            LEFT JOIN remote_sites r ON r.tenant=d.tenant AND r.site=d.site LEFT JOIN site_connectors s ON s.id=d.connector
             WHERE {where} ORDER BY d.site,d.name""",
             **params,
         ).mappings()
@@ -571,6 +575,7 @@ def listing(user, site=""):
             servers.append(item)
         import connector_release
         import connector_updates
+        import outer_release
 
         # An agent is named like a connector: by the Stratum version its code
         # shipped with. It is current when it runs the release Stratum offers.
@@ -590,6 +595,23 @@ def listing(user, site=""):
                 if code == target
                 else "updating"
             )
+            # Then the Windows app around that code (outer_release.py).
+            around = (
+                outer_release.describe(
+                    SimpleNamespace(**item),
+                    "windows",
+                    item["policy"] or "auto",
+                    t,
+                    agent=True,
+                )
+                if item["paired"]
+                else None
+            )
+            for key in [k for k in item if k.startswith("outer_") or k == "policy"]:
+                item.pop(key)
+            item["update_note"] = None
+            if around and item["update"] == "current":
+                item["update"], item["update_note"] = around
     import dhcp_role
 
     return {
@@ -790,14 +812,35 @@ def exchange(c, remote, payload) -> dict:
     agents = _agents(c, tenant, site)
     if payload.get("digest") != agents["digest"] or paired:
         reply["agents"] = agents
+    import outer_release
+
+    outer = outer_release.for_agents(c, remote, payload.get("agents_seen"))
+    if outer:
+        reply["outer"] = outer
     if "release" in payload and payload["release"] is None and agents["list"]:
         # A connector on the code it was installed with has no release to hand to
-        # its agents: give it ours, so they update like every other agent.
+        # its agents: give it ours, so they update like every other agent. At a
+        # site set to manual updates only when the connector runs that release
+        # itself: its agents never get ahead of what an administrator installed.
         import connector_release
 
-        if connector_release.enabled():
+        if connector_release.enabled() and _follows(c, remote):
             reply["release"] = connector_release.current(2)
     return {"dhcp": reply} if reply else {}
+
+
+def _follows(c, remote):
+    import connector_release
+
+    row = run(
+        c,
+        """SELECT r.updates,s.code_version FROM site_connectors s
+        LEFT JOIN remote_sites r ON r.tenant=s.tenant AND r.site=s.site WHERE s.id=:i""",
+        i=remote["id"],
+    ).first()
+    return row is None or (
+        row.updates != "manual" or row.code_version == connector_release.version(2)
+    )
 
 
 _CODE = re.compile(r"^(?:[0-9a-f]{64}|installed)$")

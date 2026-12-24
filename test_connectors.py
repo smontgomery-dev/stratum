@@ -54,17 +54,20 @@ def test_connector_downloads(client, monkeypatch):
     info = client.get(catalog).json()
     # The installer in the repository is the one the Windows sources describe:
     # the download once kept serving 0.4.0 after the sources moved to 0.5.0.
-    import re
     from pathlib import Path
 
     import api
+    import outer_version
 
     msi = Path("Stratum-Site-Connector-x64.msi").read_bytes()
     assert info["windows"] == hashlib.sha256(msi).hexdigest()
-    source = Path("windows/installer.py").read_text(encoding="utf-8")
-    version = re.search(r'^VERSION = "([0-9.]+)"$', source, re.MULTILINE).group(1)
-    assert api.WINDOWS_CONNECTOR_VERSION == version
-    assert info["windows_version"] == version and version.encode() in msi
+    source = Path("windows/installer_names.py").read_text(encoding="utf-8")
+    assert "def msi_version" in source
+    year, month, day, build = map(int, outer_version.WINDOWS.split("."))
+    # What Windows Installer compares (installer_names.msi_version).
+    version = f"{year - 2000}.{month}.{day * 1000 + build}"
+    assert info["windows_version"] == outer_version.WINDOWS
+    assert version.encode() in msi and outer_version.WINDOWS.encode() in msi
     # The DHCP/DNS Agent installer is built from the same sources and release.
     agent = Path(api.WINDOWS_AGENT).read_bytes()
     assert info["agent"] == hashlib.sha256(agent).hexdigest() != info["windows"]
@@ -81,7 +84,9 @@ def test_connector_downloads(client, monkeypatch):
         assert hashlib.sha256(response.content).hexdigest() == info[kind]
     assert response.content == package_connector.bundle()
     with ZipFile(io.BytesIO(response.content)) as archive:
-        assert set(archive.namelist()) == set(site_install.BUNDLE) | {
+        # Installed and updated by hand: it has no updater.
+        updater = {"site-update.sh", "site-update.ps1"}
+        assert set(archive.namelist()) == (set(site_install.BUNDLE) - updater) | {
             ".dockerignore",
             "README.md",
             "docs/connectors.md",
