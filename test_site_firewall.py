@@ -162,6 +162,43 @@ def test_ufw_rules_follow_the_site_and_leave_others_alone(host):
     assert host.rules() == [ssh, own]
 
 
+def test_linux_service_opens_all_its_ports(host):
+    """Docker opens what it publishes past ufw. The service has only these rules."""
+    more = {
+        "INTAKE_SNMP_PUBLISH": "0.0.0.0:162",
+        "INTAKE_TLS_PUBLISH": "0.0.0.0:6514",
+        "AGENT_PUBLISH": "0.0.0.0:6516",
+    }
+    host.env(networks="192.0.2.0/25", SITE_MODE="docker", **more)
+    host.run()
+    udp = ufw_rule("192.0.2.0/25")
+    assert host.rules() == [udp]
+    host.env(networks="192.0.2.0/25", SITE_MODE="linux", **more)
+    out = host.run()
+    tls, agents = (
+        udp.replace("514 proto udp", f"{p} proto tcp") for p in ("6514", "6516")
+    )
+    traps = udp.replace("514", "162")
+    assert host.rules() == [udp, traps, tls, agents]
+    assert "Allowed TCP 6516 from 192.0.2.0/25 in ufw" in out
+    host.run()
+    assert host.rules() == [udp, traps, tls, agents]
+    # Other syslog senders do not get at the port for DHCP/DNS agents, nor lose it.
+    host.env(networks="192.0.2.0/25", SITE_MODE="linux", SYSLOG_FROM="none", **more)
+    host.run()
+    assert host.rules() == [agents]
+    host.env(networks="0.0.0.0/0", SITE_MODE="linux", SYSLOG_FROM="none", **more)
+    host.run()
+    assert host.rules() == []
+    host.ufw(False)
+    host.firewalld()
+    host.env(networks="192.0.2.0/25", SITE_MODE="linux", **more)
+    host.run()
+    assert 'port port="6516" protocol="tcp" accept' in host.rules("fw-permanent")[-1]
+    host.run("remove")
+    assert host.rules("fw-permanent") == host.rules("fw-runtime") == []
+
+
 @pytest.mark.parametrize("value", ["0.0.0.0/0", "10.0.0.0/8,0.0.0.0/0", "any;reboot"])
 def test_never_opens_to_every_address(host, value):
     host.env(SYSLOG_FROM=value)

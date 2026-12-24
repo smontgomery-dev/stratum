@@ -1,25 +1,25 @@
 {
  "inputs": {
-  "connector_enroll.py": "5bf1e30cbe6b26644747dc8f10c77a4c06db8741693a53960dbdb0d8dbb98c8a",
+  "connector_enroll.py": "477d94bfce5818c86348bd7546af3a677906077f165aba1eb334d517e0b24968",
   "connector_runtime.py": "72ad20ee7af52800d82af4bc74a18cc42dcf12aa1b9403ccc041d3d0f6396cfc",
   "events.py": "9d6fb4fb93985969037a4d2a8e3c36e9a8423da694900a458d0af8c94d08dbee",
-  "outer_linux.py": "9cdce38290d6a01c8869941d739ab4f6a498b9da0578784f053b4aa31ea6a8b6",
+  "outer_linux.py": "b8591d18804f17c3ff4dc30b81b7d8110e062bb98a891ea6efda0b78c8fa6c09",
   "outer_update.py": "28ba8dc2db0e6dea4b9ebe2db2e5310c0729dec3ea521a5730349297cb624bd2",
-  "outer_version.py": "12b96a75c0874cac7cd3bde6e03a4b58456ec04987ae9cae69340245b660cd14",
+  "outer_version.py": "96e2fe64e9e8077761df6424ec09eacd022b77aacf966e9a4a8bac6c9dd41bbd",
   "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
-  "site-firewall.sh": "bc8f46e6d04a199a5be3085b796143bbec68e82757cdaa8d9daadf0298940aa4",
-  "site-service.sh": "45a9d79acf945006b849dc818b210e579f5d4ed344a2abf87fa0c16776d1b465"
+  "site-firewall.sh": "c9940f8693da49fee030aac051f127c42c4d246ff58ca2e87b8732344f61f432",
+  "site-service.sh": "ce743d772115580c385b81b1b9ebd85833771534b0d842f48d649e83c85f7f33"
  },
  "manifest": {
   "files": {
    "linux.tar.gz": {
-    "sha256": "409b6a197bbf1e59b14e899b3547472e0325eef72f904b9fd93fd9703b09c765",
-    "size": 417270
+    "sha256": "673a4615c1899af0f84d1846705a12edfe5829098570fcc775d76d758d8f9f2d",
+    "size": 418839
    }
   },
   "format": 1,
   "kind": "native",
-  "version": "2026.12.24.3"
+  "version": "2026.12.24.7"
  },
- "signature": "MEYCIQDDkh2makdiWtMLS6elz+56SgQDythYl/tpe3oEsHjiBQIhAOVNoKy/Bj5WWyh9DAKh4IgrNwNDDgqMWSL2u0R6U7PV"
+ "signature": ""
 }

@@ -327,6 +327,8 @@ watching() {
     status watching
     if confirmed watching; then
         finish "" no
+        # Ports this version is the first to open. Only where a firewall is active.
+        sh "$DIR/site-firewall.sh" apply >"$STATE/firewall.log" 2>&1 || true
         sh "$DIR/site-service.sh" install >/dev/null 2>&1 || true
     else
         put journal phase restoring reason "It did not reach Stratum within 10 minutes."
