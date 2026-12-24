@@ -1,12 +1,51 @@
 # Cisco Meraki
 
-Stratum reads a Meraki organization through the Meraki Dashboard API. Every MS switch and MX security appliance in it shows up on Devices with its status, firmware, ports or uplinks, and wired clients. Meraki syslog becomes events, and open dashboard alerts become issues, like they do for other switches. Stratum never changes anything in the dashboard.
+Stratum reads Meraki through the Meraki Dashboard API. Paste one API key, match each Meraki network to a site, and its switches, MX appliances, access points, clients and VLANs appear at that site. Meraki syslog becomes events, and open dashboard alerts become issues, like they do for other switches. Stratum never changes anything in the dashboard.
 
-## Add an organization
+## Match networks to sites
 
-1. In the Meraki dashboard, turn on **Organization › Settings › Dashboard API access**.
-2. Create an API key under **My profile › API access**. An organization administrator with read-only access is enough. Keys belong to a person, so use a service account if you can.
-3. In Stratum, open **Add device**, choose **Switch** or **Firewall**, then **Cisco Meraki**.
+Open **Devices → Add device → Cisco Meraki → Match networks to sites** and choose **Start guided setup**. Only an administrator who sees every site can run it. Nothing is installed at the customer's site.
+
+1. **API key.** Choose the dashboard you sign in to and paste a Dashboard API key. In the Meraki dashboard it is under **Organization → Configure → API & Webhooks → API keys and access → Generate API key**, or under your name, **My profile → API access**.
+   - An administrator with **read-only** access to the organization is enough.
+   - One key covers every organization its administrator can open, so one key can bring in all your customers.
+   - An administrator who signs in through single sign-on cannot create a key. Use one with an email address and password. Each administrator can have two keys, and Meraki shows a key once.
+2. **Match networks.** Stratum lists every network by organization, with its MX appliances, switches, access points, clients of the last day and offline devices. For each one choose a Stratum site, a new site, or **Do not import**.
+   - Networks whose name, or organization, is already a Stratum site are matched for you. **Match all by name** creates a site for each of the others.
+   - Several networks can go to one site. For a customer with several networks, the choice next to the customer's name sends all of them to one site.
+   - An organization with its API access turned off is named in a note, with where to turn it on.
+3. **First read.** The first poll starts at once and the counts appear as they arrive. You can close the window.
+
+Each matched network is one device named `meraki-<network>` at its site, listed on Devices and under Wireless. Its MS switches and MX appliances are devices under it. Access points, SSIDs and wireless clients are under **Wireless**, all clients under **Clients**, and VLANs with their subnets under **Network → VLANs**. Moving the network to another site moves its devices with the next poll.
+
+To change the key, open a matched network and choose **Update API key**. Every network that used the old key gets the new one. If the new key does not reach some of them, Stratum says how many.
+
+Run the setup again at any time to add networks. The ones that are already read are marked.
+
+### What a matched network reads
+
+| Data | Dashboard API v1 | How often |
+|---|---|---|
+| Networks, devices, status, addresses, uplinks, switch ports, alerts | the organization reads [below](#what-is-read) | each poll, once per organization |
+| SSIDs, channels, channel width and power per access point | `GET /organizations/{id}/wireless/ssids/statuses/byDevice` | each poll, once per organization |
+| Channel utilization | `GET /organizations/{id}/wireless/devices/channelUtilization/byDevice` | each poll, once per organization |
+| Clients seen in the last 30 minutes; the online ones count | `GET /networks/{id}/clients` | each poll, per network |
+| VLANs and subnets of the MX | `GET /networks/{id}/appliance/vlans`, or `singleLan` without VLANs | every 15 minutes |
+| LLDP and CDP neighbors of the switches | `GET /organizations/{id}/switch/ports/topology/discovery/byDevice` | every 15 minutes |
+
+**Request limit.** Meraki allows 10 requests a second per organization, shared by every tool that reads it. Networks of one organization share one read, and Stratum spreads its requests to about half of that limit. When Meraki answers `429`, every read of that organization waits as long as Meraki asks.
+
+Wi-Fi passphrases are never read: Stratum does not call the one SSID endpoint that contains them.
+
+**Same private addresses.** Two customers may both use 192.168.1.2. Both switches are added.
+
+## Add one whole organization
+
+**One whole organization** reads the MS switches and MX appliances of an organization as one entry, without Wi-Fi, VLANs or a site per network. An organization is read one way or the other: delete this entry before you match its networks.
+
+1. In the Meraki dashboard, check that API access is on under **Organization › Configure › API & Webhooks**. It is on by default.
+2. Create an API key there, or under **My profile › API access**. An organization administrator with read-only access is enough. Keys belong to a person, so use a service account if you can.
+3. In Stratum, open **Add device**, choose **Switch** or **Firewall**, then **Cisco Meraki** and **One whole organization**.
 4. Fill in:
    - **Organization name in Stratum**: any device name, for example `meraki-hq`.
    - **Dashboard API host**: `api.meraki.com`. Use `api.meraki.ca` (Canada), `api.meraki.cn` (China), `api.meraki.in` (India) or `api.gov-meraki.com` (Government) for those dashboards.
@@ -65,6 +104,9 @@ Meraki lines (`1 <epoch> <device> <category> <message>`) are read for:
 
 ## Not yet
 
-- MR access points, MV cameras and MG gateways are not read.
-- Port traffic rates, LLDP/CDP neighbors and uptime are not in the org-wide reads, so they show as unavailable.
+- Signal strength, retries and roaming of single wireless clients are not read. For an SSID on several bands, the client's band is not known.
+- MV cameras, MG gateways and MT sensors are listed with their status only.
+- MR access points need **Match networks to sites**; a whole organization entry does not read them.
+- Port traffic rates and uptime are not in the organization reads, so they show as unavailable.
+- The guided setup has run against simulated dashboards built from Meraki's published API document (v1.77.0), not yet against a real one.
 - Auto VPN tunnel status per peer is not read yet (`/organizations/{id}/appliance/vpn/statuses`).

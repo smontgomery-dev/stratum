@@ -266,12 +266,15 @@ def test_organization_administrators_manage_their_own(client):
     for name in ("sid", "rita"):
         login(client, name)
         assert client.get(STATUS).status_code == 403
+        assert client.get("/connectors/overview").status_code == 403
         for path, body in routes(first["id"]):
             assert client.post(path, json=body).status_code == 403, (name, path)
     # Another organization's administrator: neither from their own organization nor
     # by asking for this one.
     login(client, "otto")
     assert client.get(STATUS).status_code == 404
+    listed = client.get("/connectors/overview").json()
+    assert listed["connectors"] == [] and listed["setup"]["server_networks"] == ""
     for path, body in routes(first["id"]):
         assert client.post(path, json=body).status_code == 404, path
         asked = client.post(
@@ -283,6 +286,14 @@ def test_organization_administrators_manage_their_own(client):
     login(client, "olivia")
     seen = client.get(STATUS).json()
     assert [c["id"] for c in seen["connectors"]] == [first["id"]]
+    # The Connectors page says the same as the site's own dialog, and nothing secret.
+    listed = client.get("/connectors/overview").json()
+    assert listed["setup"] == seen["setup"]
+    (row,) = listed["connectors"]
+    assert (row["site"], row["name"]) == (SITE, seen["connectors"][0]["name"])
+    for key in ("id", "state", "version", "update", "last_seen"):
+        assert row[key] == seen["connectors"][0][key], key
+    assert "cert1" not in str(row) and first["code"] not in str(row)
     # What belongs to the whole server stays with platform administrators.
     assert seen["hub"] == {"certificate_expires": None, "certificate": None}
     assert seen["setup"]["server_networks"] == ""

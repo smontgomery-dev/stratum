@@ -1,0 +1,465 @@
+"""A simulated Meraki dashboard for tests and lab checks. Never used in production.
+
+Answers follow the response examples of Meraki's published OpenAPI document
+(github.com/meraki/openapi, v1.77.0). One key sees four organizations, as an MSP's
+would: a customer with one network, one with two clinics that use the same private
+addresses, one that keeps firewall, switches and Wi-Fi in separate networks, and one
+with API access turned off. Lists page with a ``Link`` header, a second key sees only
+the first organization, and more than ``limit`` requests a second to one organization
+are answered with 429, as the real dashboard does.
+"""
+
+import re
+import time
+
+import httpx
+
+KEY = "lab-dashboard-key"
+SMALL_KEY = "lab-key-one-customer"
+HARBOR, LAKESIDE, SUMMIT, MILL = "100001", "100002", "100003", "100004"
+ORGANIZATIONS = {
+    HARBOR: "Harbor Dental",
+    LAKESIDE: "Lakeside Veterinary Group",
+    SUMMIT: "Summit Law",
+    MILL: "Old Mill Bakery",
+}
+# id: (organization, name, first octets of its LAN, switches, access points, appliance)
+NETWORKS = {
+    "L_1001": (HARBOR, "Harbor Dental", "10.10.1", 2, 3, True),
+    "L_2001": (LAKESIDE, "North Clinic", "192.168.1", 1, 2, True),
+    "L_2002": (LAKESIDE, "South Clinic", "192.168.1", 1, 2, True),
+    "N_3001": (SUMMIT, "Summit Law - appliance", "172.16.5", 0, 0, True),
+    "N_3002": (SUMMIT, "Summit Law - switch", "172.16.5", 3, 0, False),
+    "N_3003": (SUMMIT, "Summit Law - wireless", "172.16.5", 0, 6, False),
+    "N_4001": (MILL, "Old Mill Bakery", "10.40.1", 1, 1, True),
+}
+VLANS = [
+    (1, "Office", "1"),
+    (20, "Phones", "20"),
+    (30, "Cameras", "30"),
+    (90, "Guest", "90"),
+]
+PORT_VLANS = (1, 1, 20, 20, 30, 1, 40, 1)
+PEOPLE = ("front-desk", "reception-pc", "printer", "ipad", "phone", "laptop", "camera")
+
+
+class Dashboard:
+    def __init__(self, *, page=None, limit=None, refuse=()):
+        self.page = page
+        self.limit = limit
+        self.refuse = refuse  # Paths (regular expressions) answered with 403.
+        self.requests: list = []
+        self.recent: dict = {}
+        self.networks = dict(NETWORKS)
+        self.vlans_off = {"N_3001"}
+        self.offline = {"Q2SW-1001-0002"}
+
+    def transport(self):
+        return httpx.MockTransport(self.answer)
+
+    # ------------------------------------------------------------- inventory
+    def devices(self, organization):
+        rows = []
+        for uid, (org, name, lan, switches, points, appliance) in self.networks.items():
+            if org != organization:
+                continue
+            digits = uid[2:]
+            number = int(digits)
+            kinds = [("appliance", "MX", "MX68", 1, "wired-19-1-7")] * appliance
+            kinds += [("switch", "SW", "MS130-24P", n + 1, "switch-17-1-4") for n in range(switches)]  # fmt: skip
+            kinds += [("wireless", "AP", "MR46", n + 1, "wireless-31-1-6") for n in range(points)]  # fmt: skip
+            for kind, code, model, n, firmware in kinds:
+                last = {"MX": 1, "SW": 10, "AP": 20}[code] + n - 1
+                spot = {"MX": "gateway", "SW": f"switch-{n}", "AP": f"ap-{n}"}[code]
+                rows.append(
+                    {
+                        "name": f"{name.split()[0].lower()}-{spot}",
+                        "serial": f"Q2{code}-{digits}-{n:04}",
+                        "mac": f"e0:55:3d:{number // 256:02x}:{number % 256:02x}:{last:02x}",
+                        "networkId": uid,
+                        "productType": kind,
+                        "model": model,
+                        "lanIp": f"{lan}.{last}",
+                        "firmware": firmware,
+                        "tags": [],
+                    }
+                )
+        return rows
+
+    def clients(self, uid):
+        organization, _, lan, *_ = self.networks[uid]
+        devices = [d for d in self.devices(organization) if d["networkId"] == uid]
+        rows = []
+        for place, d in enumerate(devices):
+            if d["serial"] in self.offline:
+                continue
+            count = {"switch": 6, "wireless": 5, "appliance": 1}[d["productType"]]
+            for n in range(count):
+                wifi = d["productType"] == "wireless"
+                vlan = VLANS[n % 3][0] if not wifi else (90 if n > 2 else 1)
+                third = next(v[2] for v in VLANS if v[0] == vlan)
+                # Without a matching VLAN, everything is on the network's one LAN.
+                subnet = lan if vlan == 1 else f"{lan.rsplit('.', 1)[0]}.{third}"
+                rows.append(
+                    {
+                        "id": f"k{uid}{place}{n}",
+                        "mac": f"22:33:{int(uid[2:]) // 256:02x}:{int(uid[2:]) % 256:02x}:{place:02x}:{n:02x}",
+                        "ip": f"{subnet}.{50 + place * 10 + n}",
+                        "description": f"{PEOPLE[(place + n) % 7]}-{place}{n}",
+                        "manufacturer": "Apple" if wifi else "Dell",
+                        "os": None,
+                        "user": None,
+                        "vlan": str(vlan),
+                        "ssid": ("Guest" if n > 2 else "Office") if wifi else None,
+                        "switchport": None if wifi else str(n + 1),
+                        "status": "Offline" if n == 4 else "Online",
+                        "recentDeviceSerial": d["serial"],
+                        "recentDeviceName": d["name"],
+                        "recentDeviceConnection": "Wireless" if wifi else "Wired",
+                    }
+                )
+        return rows
+
+    # --------------------------------------------------------------- answers
+    def error(self, status, text, **headers):
+        return httpx.Response(status, json={"errors": [text]}, headers=headers)
+
+    def paged(self, request, rows, wrap=False):
+        size = min(int(request.url.params.get("perPage", 1000)), self.page or 10**6)
+        start = int(request.url.params.get("startingAfter", 0))
+        batch, headers = rows[start : start + size], {}
+        if start + size < len(rows):
+            following = request.url.copy_set_param("startingAfter", str(start + size))
+            headers["Link"] = f'<{request.url}>; rel=first, <{following}>; rel="next"'
+        left = {"total": len(rows), "remaining": max(0, len(rows) - start - size)}
+        body = {"items": batch, "meta": {"counts": {"items": left}}} if wrap else batch
+        return httpx.Response(200, json=body, headers=headers)
+
+    def answer(self, request):
+        self.requests.append(request)
+        assert request.method == "GET"
+        if request.url.host != "api.meraki.com":
+            return self.error(401, "Invalid API key")
+        key = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if key not in (KEY, SMALL_KEY):
+            return self.error(401, "Invalid API key")
+        seen = [HARBOR] if key == SMALL_KEY else list(ORGANIZATIONS)
+        path = request.url.path.removeprefix("/api/v1")
+        if any(re.search(p, path) for p in self.refuse):
+            return self.error(403, "Access to this resource is forbidden")
+        if path == "/organizations":
+            rows = [
+                {"id": o, "name": ORGANIZATIONS[o], "api": {"enabled": o != MILL}}
+                for o in seen
+            ]
+            return self.paged(request, rows)
+        found = re.fullmatch(r"/(organizations|networks)/([^/]+)(/.*)?", path)
+        if not found:
+            return self.error(404, "Not found")
+        kind, uid, rest = found[1], found[2], found[3] or ""
+        if kind == "networks" and uid not in self.networks:
+            return self.error(404, "Not found")
+        org = uid if kind == "organizations" else self.networks[uid][0]
+        if org not in seen or org == MILL:
+            return self.error(404, "Not found")
+        if self.limit:
+            stamp = time.monotonic()
+            recent = [t for t in self.recent.get(org, []) if t > stamp - 1]
+            self.recent[org] = [*recent, stamp]
+            if len(recent) >= self.limit:
+                return self.error(429, "Rate limit exceeded", **{"Retry-After": "1"})
+        if kind == "networks":
+            return self.network(request, uid, rest)
+        return self.organization(request, org, rest)
+
+    def network(self, request, uid, rest):
+        _, _, lan, *_, appliance = self.networks[uid]
+        if rest == "/clients":
+            return self.paged(request, self.clients(uid))
+        if rest == "/appliance/vlans" and appliance:
+            if uid in self.vlans_off:
+                return self.error(400, "VLANs are not enabled for this network")
+            base = lan.rsplit(".", 1)[0]
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": str(n),
+                        "name": name,
+                        "subnet": f"{lan if n == 1 else base + '.' + third}.0/24",
+                        "applianceIp": f"{lan if n == 1 else base + '.' + third}.1",
+                        "dhcpHandling": "Run a DHCP server",
+                    }
+                    for n, name, third in VLANS
+                ],
+            )
+        if rest == "/appliance/singleLan" and appliance:
+            return httpx.Response(
+                200, json={"subnet": f"{lan}.0/24", "applianceIp": f"{lan}.1"}
+            )
+        return self.error(404, "Not found")
+
+    def organization(self, request, org, rest):
+        wanted = request.url.params.get_list("networkIds[]")
+        devices = [
+            d for d in self.devices(org) if not wanted or d["networkId"] in wanted
+        ]
+        of = lambda kind: [d for d in devices if d["productType"] == kind]
+        place = lambda d: {
+            "id": d["networkId"],
+            "name": self.networks[d["networkId"]][1],
+        }
+        status = lambda d: "offline" if d["serial"] in self.offline else "online"
+        if rest == "":
+            return httpx.Response(200, json={"id": org, "name": ORGANIZATIONS[org]})
+        if rest == "/networks":
+            rows = [
+                {
+                    "id": uid,
+                    "organizationId": org,
+                    "name": n[1],
+                    "productTypes": [
+                        k
+                        for k, on in (
+                            ("appliance", n[5]),
+                            ("switch", n[3]),
+                            ("wireless", n[4]),
+                        )
+                        if on
+                    ],
+                }
+                for uid, n in self.networks.items()
+                if n[0] == org
+            ]
+            if org == SUMMIT:
+                # Phones managed by Systems Manager are no network hardware.
+                rows.append({"id": "N_3009", "organizationId": org, "name": "Phones", "productTypes": ["systemsManager"]})  # fmt: skip
+            return self.paged(request, rows)
+        if rest == "/devices":
+            return self.paged(request, devices)
+        if rest == "/devices/availabilities":
+            return self.paged(
+                request,
+                [
+                    {
+                        "serial": d["serial"],
+                        "status": status(d),
+                        "network": {"id": d["networkId"]},
+                        "productType": d["productType"],
+                    }
+                    for d in devices
+                ],
+            )
+        if rest == "/devices/statuses":
+            return self.paged(
+                request,
+                [
+                    {
+                        "serial": d["serial"],
+                        "status": status(d),
+                        "lanIp": d["lanIp"],
+                        "publicIp": "198.51.100.10",
+                        "networkId": d["networkId"],
+                    }
+                    for d in devices
+                ],
+            )
+        if rest == "/summary/top/networks/byStatus":
+            return self.paged(
+                request,
+                [
+                    {
+                        "networkId": uid,
+                        "name": n[1],
+                        "clients": {"counts": {"total": len(self.clients(uid))}},
+                    }
+                    for uid, n in self.networks.items()
+                    if n[0] == org
+                ],
+            )
+        if rest == "/appliance/uplink/statuses":
+            return self.paged(
+                request,
+                [
+                    {
+                        "networkId": d["networkId"],
+                        "serial": d["serial"],
+                        "highAvailability": {"enabled": False, "role": "primary"},
+                        "uplinks": [
+                            {
+                                "interface": "wan1",
+                                "status": "active",
+                                "ip": "203.0.113.2",
+                                "gateway": "203.0.113.1",
+                                "publicIp": "198.51.100.10",
+                                "ipAssignedBy": "static",
+                            },
+                            {"interface": "wan2", "status": "ready", "ip": None},
+                        ],
+                    }
+                    for d in of("appliance")
+                ],
+            )
+        if rest == "/devices/uplinksLossAndLatency":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "networkId": d["networkId"],
+                        "serial": d["serial"],
+                        "uplink": "wan1",
+                        "ip": "198.51.100.8",
+                        "timeSeries": [{"lossPercent": 0.0, "latencyMs": 14.0}],
+                    }
+                    for d in of("appliance")
+                ],
+            )
+        if rest in ("/switch/ports/statuses/bySwitch", "/switch/ports/bySwitch"):
+            live = "statuses" in rest
+            rows = []
+            for d in of("switch"):
+                up = d["serial"] not in self.offline
+                ports = []
+                for n in range(1, 29):
+                    on = up and (n % 3 != 0 or n < 7 or n == 25)
+                    ports.append(
+                        {
+                            "portId": str(n),
+                            "enabled": True,
+                            "status": "Connected" if on else "Disconnected",
+                            "isUplink": n == 25,
+                            "errors": [],
+                            "warnings": [],
+                            "speed": ("10 Gbps" if n > 24 else "1 Gbps") if on else "",
+                            "duplex": "full" if on else "",
+                            "poe": {"isAllocated": on and n < 9},
+                            "securePort": {"active": False},
+                        }
+                        if live
+                        else {
+                            "portId": str(n),
+                            "name": {25: "Uplink", 1: "Front desk"}.get(n),
+                            "enabled": True,
+                            "type": "trunk" if n > 20 else "access",
+                            "vlan": 1 if n > 20 else PORT_VLANS[n % 8],
+                        }
+                    )
+                rows.append(
+                    {
+                        "serial": d["serial"],
+                        "name": d["name"],
+                        "network": place(d),
+                        "ports": ports,
+                    }
+                )
+            return self.paged(request, rows, wrap=live)
+        if rest == "/switch/ports/topology/discovery/byDevice":
+            rows = []
+            for d in of("switch"):
+                near = [x for x in devices if x["networkId"] == d["networkId"]]
+                gateway = [x for x in near if x["productType"] == "appliance"]
+                points = [x for x in near if x["productType"] == "wireless"]
+                heard = [(25, x) for x in gateway]
+                if d["serial"].endswith("0001"):
+                    heard += [(n + 1, x) for n, x in enumerate(points)]
+                rows.append(
+                    {
+                        "serial": d["serial"],
+                        "network": place(d),
+                        "ports": [
+                            {
+                                "portId": str(n),
+                                "cdp": [],
+                                "lldp": [
+                                    {
+                                        "name": "System name",
+                                        "value": f"{x['model']} - {x['name']}",
+                                    },
+                                    {"name": "Chassis ID", "value": x["mac"]},
+                                    {"name": "Port ID", "value": "0"},
+                                    {
+                                        "name": "System capabilities",
+                                        "value": "Two-port MAC Relay, WLAN Access Point"
+                                        if x["productType"] == "wireless"
+                                        else "Bridge, Router",
+                                    },
+                                    {"name": "Management address", "value": x["lanIp"]},
+                                ],
+                            }
+                            for n, x in heard
+                        ],
+                    }
+                )
+            return self.paged(request, rows, wrap=True)
+        if rest == "/wireless/ssids/statuses/byDevice":
+            rows = []
+            for place_, d in enumerate(of("wireless")):
+                sets = []
+                for number, (name, bands) in enumerate(
+                    (("Office", ("2.4", "5")), ("Guest", ("5",)))
+                ):
+                    for band in bands:
+                        sets.append(
+                            {
+                                "bssid": d["mac"],
+                                "ssid": {
+                                    "name": name,
+                                    "number": number,
+                                    "enabled": True,
+                                    "advertised": True,
+                                },
+                                "radio": {
+                                    "band": band,
+                                    "channel": (1, 6, 11)[place_ % 3]
+                                    if band == "2.4"
+                                    else (36, 52, 149)[place_ % 3],
+                                    "channelWidth": 20 if band == "2.4" else 40,
+                                    "power": 15,
+                                    "isBroadcasting": True,
+                                    "index": "0" if band == "2.4" else "1",
+                                },
+                            }
+                        )
+                rows.append(
+                    {
+                        "serial": d["serial"],
+                        "name": d["name"],
+                        "network": place(d),
+                        "basicServiceSets": sets,
+                    }
+                )
+            return self.paged(request, rows, wrap=True)
+        if rest == "/wireless/devices/channelUtilization/byDevice":
+            return self.paged(
+                request,
+                [
+                    {
+                        "serial": d["serial"],
+                        "mac": d["mac"],
+                        "network": {"id": d["networkId"]},
+                        "byBand": [
+                            {"band": "2.4", "total": {"percentage": 41.2}},
+                            {"band": "5", "total": {"percentage": 12.7}},
+                        ],
+                    }
+                    for d in of("wireless")
+                ],
+            )
+        if rest == "/assurance/alerts":
+            rows = [
+                {
+                    "id": "a" + d["serial"],
+                    "network": place(d),
+                    "categoryType": "connectivity",
+                    "deviceType": "MR",
+                    "type": "ap_became_repeater",
+                    "title": "Access point became a repeater",
+                    "severity": "warning",
+                    "startedAt": "2026-12-24T15:00:00Z",
+                    "scope": {"devices": [{"serial": d["serial"]}]},
+                }
+                for d in devices
+                if d["serial"] == "Q2AP-1001-0003"
+            ]
+            return self.paged(request, rows)
+        return self.error(404, "Not found")

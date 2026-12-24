@@ -15,6 +15,7 @@ import re
 import secrets
 
 import issues
+import talkers
 from db import run, vault
 from drivers import permitted, uptime_seconds
 
@@ -68,7 +69,7 @@ def sample(member, names, addresses):
         "status": status,
         "model": member.get("model"),
         "hostname": member.get("name"),
-        "serial": None,
+        "serial": member.get("serial"),
         "release": member.get("firmware"),
         "uptime_seconds": uptime_seconds(member.get("uptime"))
         if status != "error"
@@ -91,7 +92,10 @@ def sample(member, names, addresses):
         },
     }
     uplink = member.get("uplink")
-    if uplink and uplink in names:
+    if member.get("neighbors") and status != "error":
+        # LLDP from the controller's own device report: both ports, other vendors too.
+        result["neighbors"] = member["neighbors"]
+    elif uplink and uplink in names:
         # The Integration API names the upstream device but not the ports on either end.
         result["neighbors"] = [
             {
@@ -135,6 +139,31 @@ def usable(c, console, address):
     )
 
 
+def hosted_address(c, console, member, current=None):
+    """What to store as the address of a hosted controller's switch or gateway.
+
+    Stratum never connects to it. Customers use the same private addresses, so one
+    that is taken, and a device that reports none, is told apart by its UniFi id.
+    """
+    own = member.get("address")
+    try:
+        own = str(ipaddress.IPv4Address(own))
+    except (ValueError, TypeError):
+        own = None
+    for address in (own, f"{own or 'none'}/{member['id'][:40]}"):
+        if not address:
+            continue
+        taken = run(
+            c,
+            "SELECT id FROM devices WHERE collector=:p AND address=:a",
+            p=console["collector"],
+            a=address,
+        ).scalar()
+        if taken is None or taken == current:
+            return address
+    return None
+
+
 def device_name(c, tenant, wanted, member, current=None):
     base = re.sub(r"[^\w.-]+", "-", wanted or "unifi").strip("-")[:56] or "unifi"
     for name in (base, f"{base}-{member[:6]}"):
@@ -153,6 +182,31 @@ def watch(c, uid, latest, payload, stamp):
             issues.observe(c, uid, json.loads(latest or "{}"), payload, stamp)
     except Exception:  # noqa: BLE001 - never lose the console poll
         logging.getLogger(__name__).warning("UniFi issue tracking skipped")
+
+
+def traffic(c, uid, tenant, latest, payload, stamp, entries):
+    """Traffic of the clients on a UniFi switch's edge ports, as for any switch."""
+    if not entries or not any(p.get("rx_bps") is not None for p in payload.get("ports") or []):
+        return
+    try:
+        with c.begin_nested():
+            before = json.loads(latest or "{}").get("stamp")
+            limit = 3 * talkers.interval()
+            seconds = (
+                min(stamp - before, limit)
+                if isinstance(before, int) and 0 < stamp - before
+                else talkers.interval()
+            )
+            talkers.store(
+                c,
+                uid,
+                tenant,
+                stamp,
+                seconds,
+                talkers.wired(payload["ports"], payload.get("neighbors"), entries),
+            )
+    except Exception:
+        logging.getLogger(__name__).warning("UniFi client traffic skipped", exc_info=True)
 
 
 def sync(c, console_id, result, stamp, wired=None, due=None):
@@ -204,11 +258,41 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
         row = existing.get(key)
         payload = sample(m, names, addresses)
         payload["stamp"] = stamp
+        # The MAC table of this switch, in the shape every switch stores it. The
+        # Network API names the switch; port and VLAN come from the controller's
+        # client and device reports when it allows them.
+        entries = None
+        if wired is not None:
+            entries = [
+                {
+                    "port": w.get("port"),
+                    "mac": w["mac"],
+                    "vlan": w.get("vlan"),
+                    "ip": w["ip"],
+                    "name": w["name"],
+                }
+                for w in wired.get(key, [])
+            ]
+            payload["learned_count"] = len(entries)
+            on_port: dict = {}
+            for w in entries:
+                if w["port"]:
+                    on_port[w["port"]] = on_port.get(w["port"], 0) + 1
+            if on_port and payload.get("ports"):
+                payload["ports"] = [
+                    dict(p, mac_count=on_port.get(p["port"], 0)) for p in payload["ports"]
+                ]
+        hosted = "/" in console["address"]
+        if hosted:
+            # Shown, never contacted: any address will do, and two customers may share it.
+            address = hosted_address(c, console, m, row.id if row else None)
         if row is None:
-            if not address or not usable(c, console, address):
+            if hosted and address:
+                pass
+            elif not address or not usable(c, console, address):
                 notes.append(f"{m.get('name') or 'device'} has no permitted address")
                 continue
-            if run(
+            elif run(
                 c,
                 "SELECT 1 FROM devices WHERE collector=:p AND address=:a",
                 p=console["collector"],
@@ -240,8 +324,10 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
         else:
             uid = row.id
             watch(c, uid, row.latest, payload, stamp)
-            moved = (
-                address
+            traffic(c, uid, console["tenant"], row.latest, payload, stamp, entries)
+            moved = bool(hosted and address and address != row.address) or (
+                not hosted
+                and address
                 and address != row.address
                 and usable(c, console, address)
                 and not run(
@@ -260,19 +346,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
                 i=uid,
             )
         run(c, "DELETE FROM wired_reports WHERE device=:d", d=uid)
-        if wired is not None:
-            # Encrypted like other wired reports. The Network API names the switch;
-            # the port and VLAN come from legacy stat/sta when the console allows it.
-            entries = [
-                {
-                    "port": w.get("port"),
-                    "mac": w["mac"],
-                    "vlan": w.get("vlan"),
-                    "ip": w["ip"],
-                    "name": w["name"],
-                }
-                for w in wired.get(key, [])
-            ]
+        if entries is not None:
             run(
                 c,
                 "INSERT INTO wired_reports(device,stamp,expires,encrypted) VALUES(:d,:t,:e,:x)",

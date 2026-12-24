@@ -117,3 +117,12 @@ def test_onboarding_is_global_only_and_discard(client):
         a["hostname"] != "contoso.example.com"
         for a in client.get("/settings/authentication/access").json()["apps"]
     )
+
+
+def test_a_draft_opens_without_the_steps_that_are_left(client):
+    login(client)
+    tenant = client.post("/onboarding", json={"name": "Quick"}).json()["id"]
+    assert client.post(f"/onboarding/{tenant}/finish").status_code == 409
+    done = client.post(f"/onboarding/{tenant}/finish?skip=true")
+    assert done.is_success and done.json()["status"] == "active"
+    assert client.get("/onboarding").json() == []

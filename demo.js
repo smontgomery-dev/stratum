@@ -995,6 +995,8 @@ Two findings look deliberate rather than accidental. The rest are most likely do
           {...base,address:'10.20.0.40',platform:null,status:'error',reason:'Connection failed. Check reachability and the collector\u2019s trust settings.'}
         ]}];
     }
+    if (route === 'connectors/overview') return {setup:{hub:'ready'},connectors:tenant!=='demo' ? [] : Object.keys(connectors).flatMap(site=>
+      window.previewData('connectors?site='+encodeURIComponent(site),tenant).connectors.map(c=>({...c,site})))};
     if (route === 'connectors') {
       const site = new URLSearchParams(query).get('site');
       const list = tenant==='demo' && connectors[site] || [];

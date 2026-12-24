@@ -58,7 +58,7 @@ Generated from `platforms.REGISTRY`. A ✓ means Stratum has code for it on that
 | Offboarding undo lines | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Discovery scans | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Test connection | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | ✓ | ✓ | ✓ |
-| Wireless APs, SSIDs and clients | — | — | — | — | — | — | — | — | — | — | ✓ | ✓ | ✓ | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Wireless APs, SSIDs and clients | — | — | — | — | — | — | — | — | — | — | ✓ | ✓ | ✓ | — | — | — | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Wireless setup wizard | — | — | — | — | — | — | — | — | — | — | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Wired client list from the controller | — | — | — | — | — | — | — | — | — | — | — | — | ✓ | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Port security | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
@@ -66,6 +66,7 @@ Generated from `platforms.REGISTRY`. A ✓ means Stratum has code for it on that
 | Port configuration from the console | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | VRFs: list and add | ✓ | ✓ | ✓ | — | ✓ | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | VLANs, IP interfaces and routes from the console | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Wi-Fi networks, tags and access points from the console | — | — | — | — | — | — | — | — | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 
 | ACL support | NX-OS | EOS | IOS XE | SONiC | Catalyst IOS | Cisco Business | Junos | OS10 | AOS-CX | AOS-S | Catalyst 9800 | ArubaOS 8 | UniFi | SNMP | FortiOS | FortiSwitch | FortiAP | Meraki Dashboard | ASA | FTD | PAN-OS | Fireware | SonicOS | SFOS | pfSense | OPNsense | Gaia | Junos OS | RouterOS | CloudGen | Firewall | UPS | ESXi | Proxmox VE | Hyper-V |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

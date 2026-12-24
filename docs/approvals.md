@@ -22,6 +22,7 @@ sudo ./stratumctl approvals-off "Organization name"
 | Putting back the VLANs and ports of a [replaced switch](replace-switch.md) | One request for the whole switch. Starts at once, one port after another. |
 | A new VLAN on a FortiSwitch's FortiGate | Sent at once. |
 | A new [VRF](vrfs.md) | Sent at once. |
+| A change to the [Wi-Fi of a Catalyst 9800](wireless-config.md), and restarting one of its access points | Sent at once. The request never shows a Wi-Fi password. |
 | A [client quarantine](client-quarantine.md), and releasing it before its timer | Sent at once. The timer is approved with the quarantine. |
 | A [password rotation](credential-rotation.md) | Started at once. The request names the switches, never the passwords. |
 | **Apply with ChangeGuard**, and a vPC deployment | The requester selects **Start change** within 24 hours, because somebody has to confirm it before the 60 second rollback timer ends. |
