@@ -34,6 +34,7 @@ import events
 import firewall_logs
 import flow_analysis
 import guard_remote
+import hub_traffic
 import listeners
 import outer_release
 import packet_captures
@@ -470,6 +471,8 @@ def exchange(identity, message):
         )
         if radius is not None:
             jobs["radius"] = radius
+        # How much this exchange carried, both ways (hub_traffic.py).
+        hub_traffic.record(c, remote, remote.pop("traffic"), jobs)
         return jobs
 
 
@@ -660,24 +663,35 @@ async def console_stream(ws, certificate: bytes, hello: str):
 SOFTWARE_FRAME = 1024 * 1024
 
 
+async def send_file(ws, path, offset, fingerprint):
+    sent = 0
+    try:
+        with path.open("rb") as source:
+            source.seek(offset)
+            while block := await asyncio.to_thread(source.read, SOFTWARE_FRAME):
+                await ws.send(block)
+                sent += len(block)
+        await ws.send(json.dumps({"done": True}))
+    finally:
+        try:
+            await asyncio.to_thread(hub_traffic.download, fingerprint, sent)
+        except Exception:  # counting never breaks a download
+            logging.getLogger(__name__).debug("Download not counted", exc_info=True)
+
+
 async def outer_stream(ws, certificate: bytes, hello: str):
     """Send a file of the signed outer install, from an offset. Which computer may
     install it was decided in the exchange; the file itself is no secret."""
     _, sha, start = hello.split(":", 2)
     offset = int(start) if start.isdecimal() else 0
-    allowed = await asyncio.to_thread(
-        connectors.known, hashlib.sha256(certificate).hexdigest()
-    )
+    fingerprint = hashlib.sha256(certificate).hexdigest()
+    allowed = await asyncio.to_thread(connectors.known, fingerprint)
     found = await asyncio.to_thread(outer_release.file, sha) if allowed else None
     if not found or offset > found[1]:
         raise PermissionError()
     path, size = found
     await ws.send(json.dumps({"size": size, "sha256": sha, "offset": offset}))
-    with path.open("rb") as source:
-        source.seek(offset)
-        while block := await asyncio.to_thread(source.read, SOFTWARE_FRAME):
-            await ws.send(block)
-    await ws.send(json.dumps({"done": True}))
+    await send_file(ws, path, offset, fingerprint)
 
 
 async def software_stream(ws, certificate: bytes, hello: str):
@@ -698,11 +712,7 @@ async def software_stream(ws, certificate: bytes, hello: str):
     await ws.send(
         json.dumps({"size": image["size"], "sha256": image["sha256"], "offset": offset})
     )
-    with path.open("rb") as source:
-        source.seek(offset)
-        while block := await asyncio.to_thread(source.read, SOFTWARE_FRAME):
-            await ws.send(block)
-    await ws.send(json.dumps({"done": True}))
+    await send_file(ws, path, offset, fingerprint)
 
 
 # A session lasts at most this long, then the site reconnects at once. Each

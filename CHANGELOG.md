@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.4 · 2026-12-24 · `6bcb4997dd7a`
+
+### Features and improvements
+
+- Connector traffic has a Projected view: how much each client site will send and receive over its connector in the coming months, with the likely range, month by month and by type of traffic.
+- A site without history gets an estimate from its number of devices, and you can work out the traffic of a new site or of added devices before connecting them.
+
 ## 2026.12.24.3 · 2026-12-24 · `f38bf7b11b0e`
 
 ### Features and improvements
