@@ -3822,6 +3822,28 @@ button.danger.primary {background:var(--red);color:var(--text)}
   .auth-log .hist-tools form.auth-seek {flex:1 1 100%}
 }
 
+/* Security › Firewall rules (firewall_rules.js) */
+.fwr-bar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.ops .fwr-days {display:flex;flex-direction:row;margin:0;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.fwr-days select {width:auto}
+.fwr-tile {display:block;text-align:left;border:0;border-radius:0;background:transparent;cursor:pointer;height:auto}
+.fwr-tile[aria-pressed=true] {background:var(--tint)}
+.fwr-card.medium svg {color:var(--yellow)}
+.fwr-card.low svg {color:var(--muted)}
+.fwr-card .badge {margin-left:4px}
+.fwr-path {display:block;margin-top:3px}
+.fwr-kept {list-style:none;margin:0;padding:0 18px}
+.fwr-kept li {display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 0;border-top:1px solid var(--line)}
+.fwr-kept small {display:block;color:var(--muted)}
+.ops .fwr-find {display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px;padding:0 18px 12px}
+.ops .fwr-find label {display:flex;flex-direction:row;margin:0;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.fwr-find input {flex:1 1 220px;max-width:420px}
+.fwr-find select {width:auto}
+.ops .fwr-find button {width:auto;margin:0}
+.fwr-firewalls .vpnc-name {justify-self:start}
+.fwr-table td {vertical-align:top}
+.fwr-foot {margin:12px 4px 0;color:var(--muted);font-size:12.5px;max-width:100ch}
+
 /* Client VPN (vpnclients.js) */
 .vpnc .hist-chart {padding:0 20px 14px}
 .vpnc {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}

@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.1 · 2026-12-24 · `336da12bce75`
+
+### Features and improvements
+
+- Security › Firewall rules lists the FortiGate rules you can clean up, with the reason and what to do: rules nothing uses, rules hidden behind an earlier rule, rules that are too open and rules that are switched off.
+- Stratum remembers when each firewall rule was last used, also on models such as the FortiGate-60F that forget it at every restart.
+- You can keep a rule as it is with a reason. It comes back when the rule changes.
+
 ## 2026.12.23.50 · 2026-12-23 · `0fe1b4cc850c`
 
 ### Features and improvements

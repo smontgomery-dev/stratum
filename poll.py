@@ -21,6 +21,7 @@ import credential_rotation
 import dbfailover
 import device_tests
 import events
+import firewall_rules
 import firmware_rollouts
 import fortinet
 import history
@@ -310,6 +311,7 @@ def record(d, result, *, connection=None):
     routing_report = result.pop("_routing", None)
     vpn = result.pop("_vpn", None)
     remote_users = result.pop("_vpn_clients", None)
+    policies = result.pop("_rules", None)
     host = result.pop("_esxi", None)
     links = result.pop("_links", None)
     if host is not None:
@@ -560,6 +562,22 @@ def record(d, result, *, connection=None):
                             vpn_clients.sync(c, dict(named), remote_users, t)
                 except Exception:  # noqa: BLE001 - client VPN must not cost the poll result
                     logging.getLogger(__name__).warning("Client VPN tracking skipped")
+            if policies is not None:
+                try:
+                    with c.begin_nested():
+                        named = (
+                            run(
+                                c,
+                                "SELECT id,tenant,site FROM devices WHERE id=:i",
+                                i=d["id"],
+                            )
+                            .mappings()
+                            .first()
+                        )
+                        if named:
+                            firewall_rules.sync(c, dict(named), policies, result, t)
+                except Exception:  # noqa: BLE001 - rules must not cost the poll result
+                    logging.getLogger(__name__).warning("Firewall rules skipped")
             if routing_report:
                 run(
                     c,

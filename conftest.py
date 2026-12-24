@@ -75,6 +75,7 @@ def client(monkeypatch, request):
         import drivers
 
         drivers._links_read.clear()
+        drivers._rules_read.clear()
         import cf_access
 
         cf_access.reset()
