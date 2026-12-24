@@ -1606,7 +1606,8 @@ async function inspect(id,requested) {
   $('offboard').onclick = () => offboardView.offboard(d);
   $('delete-device').hidden = !admin || !!d.parent || location.protocol==='file:';
   $('delete-device').onclick = () => offboardView.remove(d);
-  $('replace-hardware').onclick = () => offboardView.replace(d);
+  $('replace-hardware').onclick = () => replacementView.begin(d);
+  replacementView.status(d);
   saveStartup.show(d);
   scheduled.detailStatus(d);
   assetView.detail(d);

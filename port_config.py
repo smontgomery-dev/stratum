@@ -141,6 +141,17 @@ VLAN_MESSAGES = {
     "unsupported": "Stratum could not find this switch's FortiLink on the FortiGate. Nothing was sent.",
     "lost": "The poller did not report back. Check the FortiGate before trying again.",
 }
+# Creating the VLANs a replaced switch had (replacement.py).
+VLANSET_MESSAGES = {
+    "applied": "VLANs created and confirmed on the switch.",
+    "unchanged": "The switch already has these VLANs.",
+    "rejected": "The switch did not accept the VLANs.",
+    "partial": "The switch created only some of the VLANs. Check its VLAN list.",
+    "unconfirmed": "The VLANs were sent but Stratum could not read the list afterwards.",
+    "unreadable": "Stratum could not read the switch's VLAN list. Nothing was sent.",
+    "unsupported": "The site connector is too old to create VLANs. It updates itself to this server's version; try again after it has.",
+    "lost": "The poller did not report back. Try again: VLANs that exist are left alone.",
+}
 # Blocking one client happens on its wireless controller, console or FortiGate.
 BLOCK_MESSAGES = {
     "applied": "Done and confirmed on the controller.",
@@ -165,6 +176,8 @@ THROUGH_PARENT = ("fortiswitch",)
 VLANS = "(VLANs)"
 # The port_jobs.port of blocking a client, or lifting the block (quarantine.py).
 CLIENTS = "(Client)"
+# The port_jobs.port of creating the VLANs a replaced switch had (replacement.py).
+VLANSET = "(VLAN list)"
 
 
 class Settings(BaseModel):
@@ -372,6 +385,8 @@ def _job(platform, row):
             words = {**MESSAGES, **VLAN_MESSAGES}
         elif row["port"] == CLIENTS:
             words = {**MESSAGES, **BLOCK_MESSAGES}
+        elif row["port"] == VLANSET:
+            words = {**MESSAGES, **VLANSET_MESSAGES}
         elif _bounces(row["job"]):
             words = {**MESSAGES, **BOUNCE_MESSAGES}
         message = words.get(code, words["unconfirmed"]).format(
@@ -686,7 +701,7 @@ def record(c, uid, outcome, *, error=False):
             code = parsed.code
             saved = parsed.saved if parsed.saved in drivers.SAVE_CODES else None
             config = parsed.config.model_dump() if parsed.config else None
-            if row["port"] in (VLANS, CLIENTS):
+            if row["port"] in (VLANS, CLIENTS, VLANSET):
                 config = None
             elif code in ("read", "applied") and config is None:
                 code = "unreadable" if code == "read" else "unconfirmed"
@@ -708,15 +723,21 @@ def record(c, uid, outcome, *, error=False):
         t=now(),
         id=row["id"],
     )
-    if row["kind"] != "apply":
-        return
+    if row["kind"] == "apply":
+        _record_change(c, uid, row, code, bounced)
+    import replacement
+
+    replacement.job_done(c, row["id"])
+
+
+def _record_change(c, uid, row, code, bounced):
     device = run(c, "SELECT tenant,site FROM devices WHERE id=:i", i=uid).first()
     if device:
         log(
             c,
             "stratum",
-            f"{'VLAN change' if row['port'] == VLANS else 'Client block' if row['port'] == CLIENTS else 'Port bounce' if bounced else 'Port change'} {code or 'not sent'}",
-            uid if row["port"] in (VLANS, CLIENTS) else f"{uid} {row['port']}",
+            f"{'VLAN change' if row['port'] in (VLANS, VLANSET) else 'Client block' if row['port'] == CLIENTS else 'Port bounce' if bounced else 'Port change'} {code or 'not sent'}",
+            uid if row["port"] in (VLANS, CLIENTS, VLANSET) else f"{uid} {row['port']}",
             device[0],
             device[1],
         )
@@ -1329,6 +1350,10 @@ def _send_vlan(c, user, row, wanted):
 def send_approved(c, user, row, payload):
     """Queue exactly the change a second administrator approved (approvals.py). The
     driver reads the port again first and stops when it is not as it was reviewed."""
+    if "replacement" in payload:
+        import replacement
+
+        return replacement.send_approved(c, user, row, payload)
     if payload.get("bounce"):
         return _send_bounce(c, user, row, payload["port"])
     if "vlan" in payload:

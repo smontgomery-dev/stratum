@@ -35,6 +35,7 @@ import port_config
 import quarantine
 import read_api
 import reboots
+import replacement
 import reports
 import routing
 import software_updates
@@ -833,6 +834,8 @@ async def schedule_worker():
                 software_updates.expire(c)
             with engine.begin() as c:
                 firmware_rollouts.advance(c)
+            with engine.begin() as c:
+                replacement.advance(c)
         except Exception:  # noqa: BLE001 - retried on the next turn
             logging.getLogger(__name__).warning("Scheduled task check skipped")
         await asyncio.sleep(20)

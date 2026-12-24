@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.1",
+    "date": "2026-12-24",
+    "id": "f4864d68b261",
+    "features": [
+      "Replacing a failed switch now puts its VLANs and port settings back from the last backup, one port at a time with a check after each. Open the switch and choose Replace.",
+      "After a replacement, Stratum lists every link that is missing, slower than before or connected to something else, until all are back."
+    ],
+    "fixes": [
+      "Replacing a switch that no longer answers keeps its port descriptions and serial number.",
+      "Config backups of Cisco IOS XE switches now keep trunk and PortFast settings that were left out."
+    ]
+  },
+  {
     "version": "2026.12.23.22",
     "date": "2026-12-23",
     "id": "0155ae01bac6",

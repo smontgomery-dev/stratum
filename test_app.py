@@ -214,6 +214,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./ipam.js",
         "./lan_threats.js",
         "./quarantine.js",
+        "./replacement.js",
         "./netsearch.js",
         "./notes.js",
         "./assets.js",

@@ -401,3 +401,22 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 .approval-ports b{min-width:130px;font-weight:550}.approval-ports span:not(.badge){color:var(--muted);overflow-wrap:anywhere}
 .approval-ports em{margin-left:auto;font-style:normal;text-align:right}.approval-ports em small{display:block;color:var(--muted);max-width:300px}
 @media(max-width:600px){.approval-ports li{flex-wrap:wrap;gap:3px 12px}.approval-ports span:not(.badge){order:3;flex-basis:100%}}
+
+/* Putting ports back after a hardware swap (replacement.js) */
+.replace-units {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:4px 0 14px}
+.replace-units > div {display:grid;gap:3px;border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.replace-units span {font-size:12.5px;color:var(--muted)}
+#replacement details {margin:10px 0}
+#replacement summary {cursor:pointer}
+#replacement progress {width:100%;height:8px;accent-color:var(--accent)}
+.replace-map {display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 16px}
+.replace-map label {display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:8px;margin:0}
+.replace-held {display:flex;gap:10px;align-items:flex-start;margin:12px 0}
+.replace-held input {width:auto;margin:3px 0 0;flex:none}
+.replace-held small {display:block}
+.replace-check h3 {display:flex;gap:10px;align-items:center;margin:20px 0 10px}
+.replace-check td small {display:inline-block;margin:2px 0 0}
+.replace-ports {list-style:none;padding:0;margin:8px 0;columns:2 260px}
+.replace-ports li {display:flex;justify-content:space-between;gap:8px;padding:4px 0;break-inside:avoid}
+.replace-state {display:flex;gap:10px;align-items:center}
+.replace-state[hidden] {display:none}
