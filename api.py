@@ -125,6 +125,7 @@ import tenancy as access
 import threat_feeds
 import threat_intel
 import timeline
+import traffic_forecast
 import unifi_actions
 import updates
 import virtual
@@ -5041,6 +5042,19 @@ def connector_traffic(user: ScopedUser, site: str = "", hours: int = 24):
     Global administrators only, like the page."""
     access.require_admin(user, platform=True)
     return hub_traffic.summary(user, site=site, hours=hours)
+
+
+@app.get("/traffic/projection")
+def connector_projection(user: ScopedUser, everyone: bool = False):
+    """What each site's connector traffic will grow to (traffic_forecast.py)."""
+    access.require_admin(user, platform=True)
+    return traffic_forecast.overview(user, everyone=everyone)
+
+
+@app.get("/traffic/projection/site")
+def connector_projection_site(user: ScopedUser, site: str, organization: str = ""):
+    access.require_admin(user, platform=True)
+    return traffic_forecast.detail(user, site, organization)
 
 
 @app.get("/firewalls/summary")

@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.9",
+    "date": "2026-12-24",
+    "id": "7d16993891c3",
+    "features": [
+      "Connector traffic has a Projected view: how much each client site will send and receive over its connector in the coming months, with the likely range, month by month and by type of traffic.",
+      "A site without history gets an estimate from its number of devices, and you can work out the traffic of a new site or of added devices before connecting them."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.24.8",
     "date": "2026-12-24",
     "id": "7323061e702d",
