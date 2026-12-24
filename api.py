@@ -4847,6 +4847,39 @@ def firewall_summary(
     return firewall_logs.summary(user, site=site, hours=hours, firewall=firewall)
 
 
+@app.get("/firewalls/traffic")
+def firewall_traffic(
+    user: ScopedUser,
+    site: str = "",
+    hours: int = 24,
+    firewall: str = "",
+    action: Literal["", "allow", "block"] = "",
+    q: Annotated[str, Query(max_length=120)] = "",
+    offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
+    until: Annotated[int, Query(ge=0, le=2**40)] = 0,
+):
+    return firewall_logs.traffic(user, site, hours, firewall, action, q, offset, until)
+
+
+@app.get("/firewalls/events/{group}")
+def firewall_events(
+    group: Literal["security", "vpn", "admin"],
+    user: ScopedUser,
+    site: str = "",
+    hours: int = 24,
+    firewall: str = "",
+    type: Annotated[str, Query(max_length=20)] = "",
+    severity: Literal["", "critical", "high", "medium", "low", "info"] = "",
+    action: Literal["", "allow", "block", "ok", "failed"] = "",
+    q: Annotated[str, Query(max_length=120)] = "",
+    offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
+    until: Annotated[int, Query(ge=0, le=2**40)] = 0,
+):
+    return firewall_logs.events(
+        user, group, site, hours, firewall, type, severity, action, q, offset, until
+    )
+
+
 # ------------------------------------------- real device tests (device_tests.py)
 
 

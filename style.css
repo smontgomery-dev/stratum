@@ -3787,3 +3787,36 @@ button.danger.primary {background:var(--red);color:var(--text)}
  .vpnc .auth-seek input[type=search] {flex-basis:100%}
  .vpnc .auth-seek select {flex:1}
 }
+
+/* Firewall logs by type (firewall.js) */
+.fwlog {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.fwlog>* {margin:0}
+.fwlog h2:not(.panel *) {margin:4px 0 0}
+#fwlog-firewalls summary {display:flex;align-items:center;gap:12px;cursor:pointer}
+.fwlog-bar {display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+.fwlog-bar .segmented {max-width:100%;overflow-x:auto}
+.fwlog-bar .segmented button {flex:none;white-space:nowrap}
+.fwlog-bar>span {display:flex;flex-wrap:wrap;gap:12px}
+.ops .fwlog-bar label {display:flex;align-items:center;gap:8px;margin:0}
+.fwlog-bar select {width:auto;margin:0}
+#fwlog-firewalls summary svg {width:14px;height:14px;margin-left:auto;color:var(--muted)}
+#fwlog-firewalls[open] summary svg {transform:rotate(180deg)}
+.fwlog-tiles {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
+.ops .fwlog-tile {display:grid;gap:3px;height:auto;padding:14px 16px;text-align:left;justify-content:start;justify-items:start;align-content:start;white-space:normal;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.ops .fwlog-tile:hover {border-color:var(--accent)}
+.fwlog-tile small,.fwlog-tile span {color:var(--muted);font-size:12px;font-weight:400}
+.fwlog-tile b {font-size:25px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+.fwlog-tile b.error {color:var(--red)}
+.fwlog-chart {display:flex;align-items:flex-end;gap:2px;height:96px;padding:6px 20px 0}
+.fwlog-chart span {display:flex;flex-direction:column;justify-content:flex-end;flex:1;min-width:0;height:100%}
+.fwlog-chart i,.fwlog-legend span::before {background:color-mix(in srgb,var(--accent) 45%,var(--panel))}
+.fwlog-chart i {display:block}
+.fwlog-chart i.is-blocked,.fwlog-legend .is-blocked::before {background:var(--red)}
+.fwlog-legend {display:flex;gap:16px;margin:8px 20px 4px;color:var(--muted);font-size:12px}
+.fwlog-legend span::before {content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:2px}
+.fwlog-filters {display:flex;flex-wrap:wrap;gap:0 14px;margin-top:-6px}
+.fwlog .auth-line summary span .badge {margin-left:6px}
+@media (max-width:700px) {
+ .fwlog-bar>span {width:100%}
+ .fwlog-bar label {flex:1}
+}

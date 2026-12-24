@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.1",
+    "date": "2026-12-24",
+    "id": "f9a37c5f0f33",
+    "features": [
+      "Security › Firewall logs is split by type: Overview, Traffic log, Security events, VPN, Admin and system, DNS and DHCP.",
+      "The traffic log can be searched by address, host name, port, application or firewall rule, and shows allowed and blocked connections.",
+      "Security events show the threat, its severity, where it came from, the rule and whether the firewall blocked it.",
+      "Firewall sign-ins and configuration changes have their own tab, with who made them and from where."
+    ],
+    "fixes": [
+      "FortiGate high availability, routing, user and system messages were dropped. They are kept now."
+    ]
+  },
+  {
     "version": "2026.12.23.22",
     "date": "2026-12-23",
     "id": "0155ae01bac6",
