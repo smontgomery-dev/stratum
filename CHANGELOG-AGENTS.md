@@ -17,17 +17,22 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — On this branch with `claude/vrf-management` (46f2fe0) and `claude/change-impact` (1d0048c) merged in: full suite on SQLite 2,264 passed, 39 skipped, none failed. On PostgreSQL 16: safe undo, port configuration, quarantine, VRFs, saves, backups, what-if and approvals, 169 passed. `tests/safe_undo.cjs` (new: Apply to switch and the port dialog in Chrome against simulated switches), `tests/switch_face.cjs`, `node --check` on every script, ruff (one finding, in test_mail.py, as on main), mypy finds nothing new in drivers.py and connector.py. Not run: `tests/browser.cjs` (known to stop early on main), image build, real switches.
 - Next — Try it on one spare switch per platform (docs/safe-undo.md, Limits).
 - Watch — AOS-CX reverts the whole configuration, the others only the port or the plan. Names on the switch: `STRATUM-UNDO` (ports), `STRATUM-PLAN` (Apply to switch). Port job kinds without an `undo` key get no undo.
-## 2026-12-23 · Claude · See and add VRFs
 
-- Branch `claude/vrf-management` · base `8072e80` (main) · tip is the commit adding this entry. Waits for sam's approval to merge.
-- Feature — VRFs on a switch and on Network › Routing: see a switch's VRFs with their interfaces, and add one on Cisco IOS XE, IOS and NX-OS, Arista EOS and HPE Aruba AOS-CX. Stratum shows the configuration first, checks the result and removes the VRF again if the switch did not take all of it.
-- Feature — For Juniper Junos, Dell OS10 and SONiC, Stratum writes the VRF commands to paste.
-- How — `drivers.vrf_job` (job kinds `vrfs` and `vrf` inside `port_job`), `vrfs.py` for the plan and requests, `portConfig.vrfs` in `portconfig.js`. Jobs use `port_jobs` with the port name `(VRFs)`. `_PortNexus`, `_PortArista` and `_PortIos` gained `show(line)`, and `_PortArista.hold(lines)` is the commit-timer part of `apply`.
-- API and data — `GET` and `POST /devices/{id}/vrfs`, `POST /devices/{id}/vrfs/read`. A poller's outcome may carry `vrfs`. Approval kind `vrf`. Platform capability `vrfs`. An older connector answers `unsupported` and the dialog says it is still updating.
-- Migrations: none.
-- Checks — Full suite on SQLite (2,217 passed, 39 skipped); `test_vrfs.py` on PostgreSQL 16; ruff, `node --check`; clicked through in Chromium against simulated switches, desktop and phone. Not run: image build, `tests/browser.cjs`, real switches.
-- Next — One VRF on a spare real switch of each platform, then moving routed interfaces into a VRF with their addresses kept, and removing a VRF.
-- Watch — Follows the Port changes switch in Settings › Device writes, which is on by default. See [docs/vrfs.md](docs/vrfs.md).
+## 2026-12-23 · Claude · Alert email: Stratum registers its own Microsoft app
+
+- Branch `claude/project-thread-omtj9p` · base `6f835fd` (2026.12.22.15 alert email, itself on main `bb2373c`) · tip is the commit adding this entry. Local only, not pushed.
+- Feature — Sign in with Microsoft now sets itself up: sign in once as a Microsoft 365 administrator and Stratum registers its app, permissions and secret for you.
+- Feature — Alerts warns 30 days before the Microsoft sign-in app's secret expires, and Renew with Microsoft replaces it.
+- How:
+  - `mail.setup_start` asks for a device code with Microsoft Graph Command Line Tools (`14d82eec-…`), scopes `Application.ReadWrite.All DelegatedPermissionGrant.ReadWrite.All`, no `offline_access`. The device code is sealed in `mail_oauth_flows` (pending `{"setup": "microsoft"}`; `callback` refuses such rows).
+  - `mail.setup_poll` checks the token once per call; on success it runs `_register` with the token in memory only: `POST /applications` (AzureADMultipleOrgs, redirect, delegated Mail.Send/User.Read/offline_access/openid/email), `addPassword` (730, 365, 180, 90 days until a policy accepts), `POST /servicePrincipals`, `POST /oauth2PermissionGrants` AllPrincipals (best effort). Deletes the app again if no secret can be added. Renewal reuses `object_id`, adds a secret, removes the old `key_id`, adds the redirect if missing.
+  - Saved in `mail_apps.microsoft` with `object_id`, `key_id`, `secret_expires`, `consented`; `save_apps` keeps those while the client ID and secret are unchanged. `mail.secret_notice` → `GET /mail` `notice` (platform administrators).
+  - Console: card Sign in with Microsoft with no app → `mailMicrosoftSetup` (code, devicelogin tab, waits, then "Now sign in to the mailbox"); Sign-in apps panel puts the manual steps under "Set it up by hand".
+- API and data: `POST /mail/apps/microsoft/setup`, `POST /mail/apps/microsoft/setup/check {id}` → `waiting | done | failed`. No migration.
+- Checks: pytest test_mail (11, also on PostgreSQL), test_alerts, test_automations, test_app, test_administration; ruff; node --check; browser on a local server with a fake Microsoft (code panel, done state, Sign-in apps panel). Not run against a real Microsoft tenant.
+- Next — Sam: on the dev server (https), Alerts › Email delivery › Sign in with Microsoft, sign in as an administrator.
+- Watch — Tenants that block the device code flow with Conditional Access fall back to the manual steps; the message says so.
+
 ## 2026-12-23 · Claude · What a change would disconnect
 
 - Branch `claude/change-impact` · base `8072e80` (main) · tip is the commit adding this entry. Waits for sam's approval to merge.
@@ -39,6 +44,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — `test_impact.py` (19) on SQLite, 18 of them on PostgreSQL 16 too; full suite on SQLite in four parts: 2,212 passed, 39 skipped, 0 failed; `ruff check` and `ruff format` on the changed files; Chrome on a simulated site: port form, several ports, restart, rollout waves (review answer simulated), approval, phone app, 390 px, no page errors; 500 switches with 20,000 clients answer in 0.5 s. Not run: a real network, the UniFi wizard in a browser, `tests/browser.cjs`, image smoke.
 - Next — Compare the list with a real site before trusting it, first where the second path is known. Port-channel members are not in any poll, so shutting a port-channel itself says it cannot tell. The approval of a whole rollout shows no box yet.
 - Watch — `claude/safe-undo` changes `portconfig.js` (one line under the warnings) and `port_config.py`; the GUI and themes thread changes `style.css`. This branch adds `showImpact` and `#pc-impact` to `portconfig.js` and the `.impact` block at the end of `style.css`.
+
+## 2026-12-23 · Claude · See and add VRFs
+
+- Branch `claude/vrf-management` · base `8072e80` (main) · tip is the commit adding this entry. Waits for sam's approval to merge.
+- Feature — VRFs on a switch and on Network › Routing: see a switch's VRFs with their interfaces, and add one on Cisco IOS XE, IOS and NX-OS, Arista EOS and HPE Aruba AOS-CX. Stratum shows the configuration first, checks the result and removes the VRF again if the switch did not take all of it.
+- Feature — For Juniper Junos, Dell OS10 and SONiC, Stratum writes the VRF commands to paste.
+- How — `drivers.vrf_job` (job kinds `vrfs` and `vrf` inside `port_job`), `vrfs.py` for the plan and requests, `portConfig.vrfs` in `portconfig.js`. Jobs use `port_jobs` with the port name `(VRFs)`. `_PortNexus`, `_PortArista` and `_PortIos` gained `show(line)`, and `_PortArista.hold(lines)` is the commit-timer part of `apply`.
+- API and data — `GET` and `POST /devices/{id}/vrfs`, `POST /devices/{id}/vrfs/read`. A poller's outcome may carry `vrfs`. Approval kind `vrf`. Platform capability `vrfs`. An older connector answers `unsupported` and the dialog says it is still updating.
+- Migrations: none.
+- Checks — Full suite on SQLite (2,217 passed, 39 skipped); `test_vrfs.py` on PostgreSQL 16; ruff, `node --check`; clicked through in Chromium against simulated switches, desktop and phone. Not run: image build, `tests/browser.cjs`, real switches.
+- Next — One VRF on a spare real switch of each platform, then moving routed interfaces into a VRF with their addresses kept, and removing a VRF.
+- Watch — Follows the Port changes switch in Settings › Device writes, which is on by default. See [docs/vrfs.md](docs/vrfs.md).
 
 ## 2026-12-23 · Claude · DHCP/DNS agent hardening
 
