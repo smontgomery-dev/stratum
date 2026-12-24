@@ -1357,6 +1357,8 @@ def plan(
             ),
             None,
         )
+        if bad == "description" and platform == "unifi-device":
+            raise HTTPException(422, "The description has up to 64 characters.")
         if bad == "description":
             raise HTTPException(
                 422,

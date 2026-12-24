@@ -298,7 +298,7 @@ def test_restarting_the_power_of_a_port_changes_no_setting(way):
             {"cmd": "power-cycle", "mac": way.switch["mac"], "port_idx": 4}
         ]
     else:
-        assert way.console.actions == [("office-switch port 4", {"action": "POWER_CYCLE"})]  # fmt: skip
+        assert way.console.actions == [("garage-switch port 4", {"action": "POWER_CYCLE"})]  # fmt: skip
     assert not [w for w in way.book.writes if w[0] == "PUT"]
     assert way.job("Port 20" if way.kind.startswith("login") else "Port 6", "bounce")["code"] == "no_poe"  # fmt: skip
 

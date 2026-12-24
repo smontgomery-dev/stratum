@@ -1210,7 +1210,7 @@ class Controller:
                 {"subsystem": "lan", "status": "ok", "num_adopted": switches, "num_sw": switches, "num_disconnected": 0, "num_user": sum(s["is_wired"] for s in stations)},
             ],
             "networkconf": [
-                {"_id": lan, "name": "Default", "purpose": "corporate", "ip_subnet": f"{net}.1.1/24", "vlan_enabled": False, "dhcpd_enabled": True},
+                {"_id": lan, "name": "Default", "purpose": "corporate", "attr_hidden_id": "LAN", "attr_no_delete": True, "ip_subnet": f"{net}.1.1/24", "vlan_enabled": False, "dhcpd_enabled": True},
                 {"_id": voice, "name": "Voice", "purpose": "corporate", "ip_subnet": f"{net}.20.1/24", "vlan_enabled": True, "vlan": 20},
                 {"_id": f"lan{octet:02d}00000000000000000030"[:24], "name": "Guest Wi-Fi", "purpose": "guest", "ip_subnet": f"{net}.30.1/24", "vlan_enabled": True, "vlan": "30"},
                 {"_id": f"lan{octet:02d}00000000000000000099"[:24], "name": "Internet 1", "purpose": "wan", "wan_type": "dhcp"},

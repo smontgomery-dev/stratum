@@ -177,7 +177,7 @@ def allow(user, uid, data: Access):
             run(
                 c,
                 """INSERT INTO firewall_access(device,config,web,web_users,web_port,actor,stamp)
-                VALUES(:i,:config,0,'[]',NULL,:a,:t) ON CONFLICT(device) DO UPDATE SET
+                VALUES(:i,:config,0,'[]',443,:a,:t) ON CONFLICT(device) DO UPDATE SET
                 config=excluded.config,actor=excluded.actor,stamp=excluded.stamp""",
                 i=row["id"],
                 config=int(data.config),

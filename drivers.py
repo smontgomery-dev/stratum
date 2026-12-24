@@ -13857,7 +13857,12 @@ def port_valid(platform, before, after):
         "description": lambda x: (
             isinstance(x, str)
             and x == x.strip()
-            and PORT_TEXT.fullmatch(x)
+            and (
+                # A name in a request, never on a command line.
+                len(x) <= 64 and x.isprintable()
+                if platform == "unifi-device"
+                else PORT_TEXT.fullmatch(x)
+            )
             and not (forti and len(x) > 63)
         ),
         "enabled": lambda x: type(x) is bool,
@@ -19260,10 +19265,9 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
     name = port_name(platform, job.get("port"))
     if not name:
         return {"code": "unsupported", "config": None}
-    if not permitted(address) and not (
-        # The hub reads hosted controllers itself. Their addresses are public names.
-        platform == "unifi-device" and UniFiHosted.applies(address)
-    ):
+    # The hub reads hosted controllers itself. Their addresses are public names.
+    hosted = platform == "unifi-device" and UniFiHosted.applies(address)
+    if not hosted and not permitted(address):
         return {"code": "outside", "config": None}
     if job.get("kind") == "bounce" and platform == "unifi-device":
         return await unifi_config.cycle(address, account, job, transport)
