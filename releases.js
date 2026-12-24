@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.24.1",
+    "date": "2026-12-24",
+    "id": "af875e3b4bc6",
+    "features": [
+      "Outages names the electric utilities that serve the site's county and says whether each one's reports arrive. For Consumers Energy, DTE and Great Lakes Energy it also has the phone number and a link to the outage map."
+    ],
+    "fixes": [
+      "Power outages are read from the national feed (ODIN) itself, with its public copy as the fallback, so they return as soon as either one publishes again."
+    ]
+  },
+  {
     "version": "2026.12.23.50",
     "date": "2026-12-23",
     "id": "0fe1b4cc850c",

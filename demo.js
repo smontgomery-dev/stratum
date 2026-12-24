@@ -884,7 +884,7 @@ Two findings look deliberate rather than accidental. The rest are most likely do
         const at=s.position, [county,state,isp]=where[s.name]||[];
         const found=at && reports[s.name] || none();
         return {site:s.name,position:at,place:at?{county:county||null,state:state||null,country:'US'}:null,provider:isp?{asn:64500,name:isp}:null,
-          counts:Object.fromEntries(Object.entries(found).map(([k,v])=>[k,v.filter(x=>x.ongoing!==false).length])),...(s.name===site?found:{})};
+          counts:Object.fromEntries(Object.entries(found).map(([k,v])=>[k,v.filter(x=>x.ongoing!==false).length])),...(s.name===site?{...found,utilities:at&&county?[{name:'Prairie Power',page:'https://example.com/',phone:null,state:'reports',outages:found.power.length?20:0,received:end-300},{name:'Lake Electric Coop',page:null,phone:null,state:'none',outages:null,received:null}]:[]}:{})};
       })};
     }
     if (route === 'inventory') {

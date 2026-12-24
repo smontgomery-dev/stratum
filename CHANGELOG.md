@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.1 · 2026-12-24 · `af875e3b4bc6`
+
+### Features and improvements
+
+- Outages names the electric utilities that serve the site's county and says whether each one's reports arrive. For Consumers Energy, DTE and Great Lakes Energy it also has the phone number and a link to the outage map.
+
+### Bug fixes
+
+- Power outages are read from the national feed (ODIN) itself, with its public copy as the fallback, so they return as soon as either one publishes again.
+
 ## 2026.12.23.50 · 2026-12-23 · `0fe1b4cc850c`
 
 ### Features and improvements

@@ -83,15 +83,22 @@ def event(code, name, start, end, source="bgp"):
     }
 
 
-def web(asked, broken=(), asof=None):
+def told(at):
+    return datetime.datetime.fromtimestamp(at, datetime.UTC).isoformat()
+
+
+def web(asked, broken=(), asof=None, direct=None):
     def answer(request):
         url = str(request.url)
         asked.append(url)
         if any(b in url for b in broken):
             return httpx.Response(503)
+        if "odin.ornl.gov" in url:
+            if direct is None:
+                return httpx.Response(404, text="404 page not found")
+            return httpx.Response(200, json=direct["/status" in url])
         if "opendatasoft" in url and "/exports/" not in url:
-            told = datetime.datetime.fromtimestamp(asof or db.now(), datetime.UTC)
-            about = {"data_processed": told.isoformat()}
+            about = {"data_processed": told(asof or db.now())}
             return httpx.Response(200, json={"metas": {"default": about}})
         if "opendatasoft" in url:
             return httpx.Response(200, json=ODIN)
@@ -159,8 +166,8 @@ def test_reports_are_matched_to_the_site(sites):
     with web(asked) as client:
         outages.refresh(client)
         outages.refresh(client)  # nothing is due again yet
-    # Power and its age, weather, two countries' states, two questions.
-    assert len(asked) == 6 + 1
+    # Power itself, its copy and the age of that, weather, two countries' states, two questions.
+    assert len(asked) == 7 + 1
     # Nothing about the sites leaves: no name and no position.
     assert not any(w in u for u in asked for w in ("41.8", "87.6", "Chicago", "43.6"))
     answer = sites.get("/outages?site=Chicago").json()
@@ -200,7 +207,7 @@ def test_a_failed_source_keeps_the_last_report_and_says_so(sites):
     asked = []
     with web(asked, broken=("opendatasoft", "weather.gov")) as client:
         outages.refresh(client)
-    assert len(asked) == 1  # the weather waits before it is tried again
+    assert len(asked) == 2  # the weather waits before it is tried again
     after = sites.get("/outages?site=Chicago").json()
     assert after["sources"]["power"]["failed"] and after["sources"]["power"]["stale"]
     assert next(s for s in after["sites"] if s["site"] == "Chicago")["power"]
@@ -221,7 +228,7 @@ def test_a_source_that_stopped_publishing_is_not_shown_as_current(sites):
 def test_changed_layout_is_an_error_and_not_a_quiet_area():
     def answer(request):
         if "/exports/" not in str(request.url):
-            about = {"data_processed": "2026-12-22T10:00:00+00:00"}
+            about = {"data_processed": told(db.now())}
             return httpx.Response(200, json={"metas": {"default": about}})
         return httpx.Response(200, json=[{"region": "Cook", "out": 5}])
 
@@ -260,3 +267,102 @@ def test_what_stratum_sees_itself(sites):
     )
     assert other["ongoing"] and 650 < other["km"] < 750
     assert rows["Toronto"]["counts"]["seen"] == 1
+
+
+def utility(eia, name, at, outages=0):
+    return {
+        "eiaId": eia,
+        "name": name,
+        "receivedDate": told(at),
+        "totalOutages": outages,
+        "hasError": False,
+    }
+
+
+def county(fips, meters, *utilities):
+    names = []
+    for eia, name in utilities:
+        names.append({"name": name, "nameType": "UtilityName"})
+        names.append({"name": eia, "nameType": "UtilityId"})
+    return {"communityDescriptor": fips, "metersAffected": meters, "names": names}
+
+
+CONSUMERS, GREAT_LAKES = ("4254", "CONSUMERS ENERGY CO"), ("38084", "GREAT LAKES")
+MUSKEGON = {"latitude": 43.23, "longitude": -86.24}
+
+
+def muskegon(client, asked, direct, **options):
+    client.post("/sites", json={"name": "Lake"})
+    client.post("/sites/Lake/position", json=MUSKEGON)
+    with web(asked, direct=direct, **options) as source:
+        outages.refresh(source)
+    answer = client.get("/outages?site=Lake").json()
+    here = next(s for s in answer["sites"] if s["site"] == "Lake")
+    return answer["sources"]["power"], here
+
+
+def test_power_is_read_from_odin_itself(sites):
+    t, asked = db.now(), []
+    rows = [
+        county("26121", 1200, CONSUMERS, GREAT_LAKES),
+        county("26139", 3, ("1", "Silent")),
+        county("99999", 5, CONSUMERS),
+    ]
+    status = [
+        utility(*CONSUMERS, t - 300, 9),
+        utility(*GREAT_LAKES, t - 90000, 1),
+        utility("1", "Silent", t - 90000, 1),
+    ]
+    source, here = muskegon(sites, asked, ({"outage": rows}, status))
+    assert not source["old"] and source["asof"] == t - 300
+    (home,) = here["power"]  # the silent utility's last figures are left out
+    assert (home["county"], home["customers"], home["incidents"]) == (
+        "Muskegon",
+        1200,
+        None,
+    )
+    assert home["utilities"] == ["Consumers Energy", "Great Lakes Energy Coop"]
+    first, second = here["utilities"]
+    assert (first["name"], first["state"]) == ("Consumers Energy", "reports")
+    assert first["page"] == "https://www.consumersenergy.com/outagemap"
+    assert second["state"] == "silent"
+    assert not any("opendatasoft" in url for url in asked)
+    assert not any("43.2" in url or "26121" in url for url in asked)
+
+
+def test_a_utility_that_reports_nothing_usable_is_named(sites):
+    status = [utility(*CONSUMERS, db.now(), 4)]
+    _, here = muskegon(sites, [], ({"outage": []}, status))
+    assert here["power"] == []
+    assert [u["state"] for u in here["utilities"]] == ["unplaced", "none"]
+
+
+def test_with_every_power_source_silent_the_utility_is_still_shown(sites):
+    asked, asof = [], db.now() - 15 * 86400
+    source, here = muskegon(sites, asked, None, asof=asof)
+    assert source["old"] and source["asof"] == asof and here["power"] == []
+    assert [u["state"] for u in here["utilities"]] == [None, None]
+    assert not any("/exports/" in url for url in asked)  # old figures stay there
+
+
+def test_the_newer_of_two_old_power_reports_counts(client):
+    t = db.now()
+    direct = ({"outage": []}, [utility(*CONSUMERS, t - 86400)])
+    with web([], direct=direct, asof=t - 9 * 86400) as source:
+        assert outages.power(source)["asof"] == t - 86400
+    with web([], direct=direct, asof=t - 60) as source:
+        assert outages.power(source)["asof"] == t - 60
+    strange = ({"outage": [county("ZZ", 5, CONSUMERS)]}, [utility(*CONSUMERS, t)])
+    with (
+        web([], broken=("opendatasoft",), direct=strange) as source,
+        pytest.raises(httpx.HTTPError),
+    ):
+        outages.power(source)
+
+
+def test_utility_names_are_shortened():
+    from utility_data import tidy
+
+    assert tidy("Consumers Energy Co - (MI)") == "Consumers Energy"
+    assert tidy("Entergy Texas Inc.") == "Entergy Texas"
+    assert tidy("Public Service Co of Colorado") == "Public Service Co of Colorado"
