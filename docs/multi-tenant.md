@@ -77,7 +77,7 @@ Cloudflare's `sub` is the same for the same email across every application in a 
 
 ## Onboarding (phase 7)
 
-Organizations › Add organization opens the New customer wizard (`onboarding.py`, migration 073). The organization exists from step 1 as a `draft`, which is closed to its own people. The wizard saves after every step, and any Global administrator can continue or discard a draft from Organizations › Onboarding drafts. It never asks for Cloudflare API credentials: the sign-in step shows the Entra and Cloudflare values that someone sets by hand.
+Organizations › Add organization is one form, and the organization is open at once. For a customer that signs in at its own address, **Use the guided setup** in that form opens the six-step wizard (`onboarding.py`, migration 073). There the organization exists from step 1 as a `draft`, which is closed to its own people. The wizard saves after every step, and any Global administrator can open it as it is, continue or discard a draft from Organizations › Onboarding drafts. It never asks for Cloudflare API credentials: the sign-in step shows the Entra and Cloudflare values that someone sets by hand.
 
 ## Connector and data isolation review (phase 8)
 

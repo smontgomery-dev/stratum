@@ -684,6 +684,8 @@ def device(user, uid):
             | {
                 "neighbor": neighbors.get(p["port"]),
                 "bounce": not blocked
+                # On UniFi a bounce is the power of the port, off and on.
+                and (row["platform"] != "unifi-device" or bool(p.get("poe")))
                 and bool(drivers.port_name(row["platform"], p["port"]))
                 and not drivers.port_channel(p["port"]),
             }

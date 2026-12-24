@@ -18,6 +18,7 @@ import connectors
 import console_relay
 import db
 import drivers
+import port_config
 import radius_collector
 import site_jobs
 import site_receiver
@@ -53,6 +54,11 @@ async def nexus(reader, writer, seen):
                 for k, _, v in (line.partition(":") for line in head.split("\r\n")[1:])
             }
             sent = await reader.readexactly(int(fields.get("content-length", 0)))
+            if "x-api-key" in fields:  # a UniFi console asks for a better key
+                seen.append((fields["x-api-key"], head.split()[1]))
+                writer.write(b"HTTP/1.1 401 No\r\nContent-Length: 0\r\n\r\n")
+                await writer.drain()
+                continue
             command = json.loads(sent)["ins_api"]["input"]
             login_ = base64.b64decode(fields["authorization"].split()[1]).decode()
             seen.append((login_, command))
@@ -235,6 +241,39 @@ def test_a_poll_signs_in_from_the_server(lab):
     lab.nothing_leaked()
     [shown] = lab.client.get("/connectors?site=" + SITE).json()["connectors"]
     assert shown["relay"] in (True, None)
+
+
+def test_a_unifi_api_key_stays_on_the_server(lab):
+    """Polls and changes of a UniFi console on the site's own network."""
+    pin, key = pinned(lab), "Unifi-Never-At-The-Edge"
+    sealed = db.vault().encrypt(json.dumps([f"default;pin={pin}", key]).encode())
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET platform='unifi',secret=:s", s=sealed.decode())
+
+    def read_settings():
+        with db.engine.begin() as c:
+            sql = "SELECT * FROM devices WHERE address=:a"
+            row = db.run(c, sql, a=device["address"]).mappings().one()
+            job = {"kind": "unifi", "op": "read"}
+            port_config._queue(c, {"name": "sam"}, row, port_config.UNIFI, "read", job)
+
+    def outcome():
+        with db.engine.connect() as c:
+            return db.run(c, "SELECT code FROM port_jobs").scalar()
+
+    async def exercise():
+        async with lab.running():
+            await until(sample)
+            assert (polls := len(lab.seen)) and lab.dialled
+            read_settings()
+            await until(outcome)
+            assert len(lab.seen) > polls
+
+    asyncio.run(exercise())
+    assert {k for k, _ in lab.seen} == {key}, lab.seen
+    assert key.encode() not in lab.said()
+    assert base64.b64encode(key.encode()) not in lab.said()
+    lab.nothing_leaked()
 
 
 def test_radius_is_checked_and_answered_from_the_server(lab, monkeypatch):

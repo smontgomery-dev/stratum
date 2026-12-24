@@ -29,7 +29,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [cisco-business.md](cisco-business.md) — Cisco Business 250 and 350 over SSH, and the 220 series over SNMP.
 - [snmp-switches.md](snmp-switches.md) — any switch polled over SNMPv3 from standard MIBs, next to the vendor APIs.
 - [unifi.md](unifi.md) — Ubiquiti UniFi consoles.
-- [meraki.md](meraki.md) — Cisco Meraki organizations: MS switches and MX appliances through the Dashboard API, Meraki syslog and SNMP traps.
+- [meraki.md](meraki.md) — Cisco Meraki: match the networks of every customer to sites with one API key; MS switches and MX appliances through the Dashboard API, Meraki syslog and SNMP traps.
 - [switch-face.md](switch-face.md) — how the switch face is drawn per model, and how to add a model.
 - [discovery.md](discovery.md) — passive discovery, switch settings and scans.
 
@@ -95,6 +95,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [replace-switch.md](replace-switch.md) — replace a failed switch: VLANs and ports back from the last backup, and a check of every link.
 - [approvals.md](approvals.md) — Configuration › Approvals: a second administrator signs off port and configuration changes.
 - [switch-config.md](switch-config.md) — configure one switch from the console: VLANs, IP interfaces, routes, port-channels, spanning tree and access lists.
+- [wireless-config.md](wireless-config.md) — configure the Wi-Fi of a Catalyst 9800: networks, tags, profiles, access points and radios.
 - [vrfs.md](vrfs.md) — see a switch's VRFs and add one, per platform.
 - [what-if.md](what-if.md) — the Change impact tab: services, networks, ports, downstream devices and clients a change can affect, shown before it is sent.
 - [safe-undo.md](safe-undo.md) — the switch puts a change back by itself when it cut Stratum off: which switches, what it needs, limits.

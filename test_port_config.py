@@ -1349,7 +1349,8 @@ def test_registry_matches_drivers():
     import platforms
 
     offered = set(platforms.with_capability(platforms.PORT_CONFIG))
-    assert offered == set(drivers.PORT_FEATURES) == set(port_config.HINTS)
+    assert offered == set(drivers.PORT_FEATURES)
+    assert set(port_config.HINTS) == offered | set(drivers.WIFI_PLATFORMS)
     for platform in platforms.REGISTRY:
         ok, why = port_config.support(platform)
         assert ok == (platform in offered) and (ok or why), platform

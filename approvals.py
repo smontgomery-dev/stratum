@@ -6,6 +6,8 @@ that send configuration to a device call required() and, instead of sending, ask
 - port:    a port change (port_config.change). Sent as soon as it is approved.
 - switch:  a change on the Configure page of a switch (switch_config.change). Sent as
            soon as it is approved.
+- wireless: a change to the Wi-Fi of a controller (wireless_config.change). Sent as
+           soon as it is approved.
 - vlan:    a VLAN on a FortiGate (port_config.add_vlan). Sent as soon as it is approved.
 - guard:   a ChangeGuard deployment (changeguard.enqueue). It arms a 60 second timer
            that somebody must confirm, so the requester starts it once it is approved.
@@ -56,7 +58,7 @@ START = 24 * 3600  # An approved change that was not started or could not be sen
 KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
 BULK = 200  # Ports in one bulk change.
-SENT_ON_APPROVAL = ("port", "vlan", "vrf", "switch", "firewall", "client", "replace")
+SENT_ON_APPROVAL = ("port", "vlan", "vrf", "switch", "firewall", "wireless", "unifi", "client", "replace")
 STARTED = ("guard", "vpc")
 # Put on the schedule as the requester the moment they are approved.
 SCHEDULED = ("rollout", "firmware")
@@ -66,6 +68,8 @@ KINDS = {
     "vrf": "New VRF",
     "switch": "Switch configuration",
     "firewall": "Firewall configuration",
+    "wireless": "Wi-Fi configuration",
+    "unifi": "UniFi networks and Wi-Fi",
     "client": "Client quarantine",
     "rotation": "Password rotation",
     "replace": "Ports of a replaced switch",
@@ -528,6 +532,14 @@ def _push(c, row):
         import firewall_config
 
         why = firewall_config.blocked(c, user, device, True)
+    elif row["kind"] == "wireless":
+        import wireless_config
+
+        why = wireless_config.refused(c, user, device)
+    elif row["kind"] == "unifi":
+        import unifi_settings
+
+        why = unifi_settings.blocked(c, user, device, True)
     else:
         why = port_config._blocked(c, user, device, row["kind"] == "switch")
     if why:
@@ -573,11 +585,12 @@ def _schedule(c, row):
 
 def advance(c, device=None):
     """Send approved port changes whose switch was busy, oldest approval first."""
+    kinds = ",".join(f"'{k}'" for k in SENT_ON_APPROVAL)
     waiting = (
         run(
             c,
-            """SELECT * FROM change_requests r WHERE state='approved'
-            AND kind IN ('port','vlan','vrf','switch','client','replace')
+            f"""SELECT * FROM change_requests r WHERE state='approved'
+            AND kind IN ({kinds})
             AND expires>:t AND (:d='' OR device=:d)
             AND NOT EXISTS (SELECT 1 FROM port_jobs j WHERE j.device=r.device
              AND j.state IN ('queued','sending'))

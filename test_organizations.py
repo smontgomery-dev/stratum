@@ -316,3 +316,29 @@ def test_delete_organization(client):
         ).first()
     assert client.post("/organizations/delete", json=gone).status_code == 404
     assert client.get("/inventory").is_success
+
+
+def test_new_organization_starts_with_a_site_and_an_administrator(client):
+    login(client)
+    body = {
+        "name": "Wingtip",
+        "site": {"name": "Seattle", "location": "Seattle, WA"},
+        "administrator": {"username": "wendy", "password": TEST_PASS},
+    }
+    made = client.post("/organizations", json=body)
+    assert made.status_code == 201, made.text
+    login(client, "wendy")
+    seen = client.get("/inventory").json()
+    assert seen["user"]["tenant"] == made.json()["id"]
+    assert [(s["name"], s["location"]) for s in seen["sites"]] == [
+        ("Seattle", "Seattle, WA")
+    ]
+    # All or nothing: an administrator who is refused leaves no organization behind.
+    login(client)
+    refused = {
+        **body,
+        "name": "Half",
+        "administrator": {"username": "nobody-yet"},
+    }
+    assert client.post("/organizations", json=refused).status_code >= 400
+    assert "Half" not in client.get("/organizations/overview").text

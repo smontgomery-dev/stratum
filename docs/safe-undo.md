@@ -14,7 +14,7 @@ If a change cuts Stratum off from a switch, the switch puts its previous setting
 | Cisco Business 250/350 | No | Not offered | Nothing on the switch |
 | FortiSwitch through its FortiGate | No | Not offered | Nothing on the switch |
 
-On the last two nothing puts the settings back when a change cuts the switch or its site off from Stratum. The site connector used to do that, but it no longer has the switch's password ([why](connectors.md#passwords-stay-on-the-server)). You then need another way in, and the page says so before you confirm. Switches whose ports Stratum cannot configure (Junos, ArubaOS-Switch, Dell OS10, SONiC, UniFi, Meraki, SNMP) are not covered. Catalyst 9300 17.12 and Nexus 9000 10.3 wizards deployed with [ChangeGuard](changeguard.md) keep the timed rollback they had.
+On the last two, nothing puts the settings back when a change cuts the switch or its site off from Stratum. The site connector used to do that, but it no longer has the switch's password ([why](connectors.md#passwords-stay-on-the-server)). You then need another way in, and the page says so before you confirm. The same goes for a change to a [FortiGate](firewall-config.md) or through a [UniFi controller](unifi.md#changing-unifi-from-stratum): Stratum puts the old settings back as long as it still reaches the site, or reaches it again within a short time. Switches whose ports Stratum cannot configure (Junos, ArubaOS-Switch, Dell OS10, SONiC, UniFi, Meraki, SNMP) are not covered. Catalyst 9300 17.12 and Nexus 9000 10.3 wizards deployed with [ChangeGuard](changeguard.md) keep the timed rollback they had.
 
 ## Port changes
 

@@ -25,6 +25,8 @@
   <script defer src="./portconfig.js"></script>
   <script defer src="./switchsetup.js"></script>
   <script defer src="./firewallsetup.js"></script>
+  <script defer src="./wirelesssetup.js"></script>
+  <script defer src="./unifisetup.js"></script>
   <script defer src="./operations.js"></script>
   <script defer src="./diagram.js"></script>
   <script defer src="./issues.js"></script>
@@ -54,6 +56,7 @@
   <script defer src="./syslog.js"></script>
   <script defer src="./firewall.js"></script>
   <script defer src="./traffic.js"></script>
+  <script defer src="./connectors.js"></script>
   <script defer src="./recommendations.js"></script>
   <link rel="stylesheet" href="./automations.css">
   <script defer src="./automations.js"></script>
@@ -97,6 +100,7 @@
   <script defer src="./pings.js"></script>
   <script defer src="./offboard.js"></script>
   <script defer src="./unifi_hosted.js"></script>
+  <script defer src="./meraki_networks.js"></script>
   <link rel="stylesheet" href="./appearance.css">
   <link rel="stylesheet" href="./local_ai.css">
 </head>
@@ -179,6 +183,8 @@
         <details class="nav-group nav-more" data-more="overview" open>
           <summary title="Overview"><span>Overview</span><i data-icon="down"></i></summary>
           <button data-page="setup" title="Getting started" hidden><i data-nav-icon="setup"></i><span>Getting started</span><small id="setup-count" hidden></small></button>
+          <button data-page="locations" title="Sites: every site in this organization"><i data-nav-icon="locations"></i><span>Sites</span></button>
+          <button data-page="connectors" title="Connectors: the programs that watch your sites" hidden><i data-nav-icon="connectors"></i><span>Connectors</span><small id="connectors-count" hidden></small></button>
           <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
@@ -558,6 +564,7 @@
     </form>
   </dialog>
   <dialog id="unifi-hosted" aria-labelledby="uh-title"><form id="uh-body" method="dialog" novalidate></form></dialog>
+  <dialog id="meraki-networks" aria-labelledby="mk-title"><form id="mk-body" method="dialog" novalidate></form></dialog>
   <dialog id="scope-picker" aria-label="Organizations and sites">
     <div class="scope-tabs" role="tablist" aria-label="Switch scope">
       <button role="tab" id="org-tab" aria-controls="scope-panel"><i data-nav-icon="organizations"></i>Organizations</button>
@@ -566,6 +573,7 @@
     <div id="scope-panel" role="tabpanel">
       <label class="field"><i data-icon="search"></i><input type="search" id="scope-query" autocomplete="off" maxlength="120"></label>
       <div id="scope-results"></div>
+      <button id="scope-add"></button>
       <button id="scope-directory"></button>
     </div>
     <button class="icon" aria-label="Close switcher" data-close><i data-icon="close"></i></button>
@@ -786,9 +794,15 @@
         <button id="switch-save" hidden title="Copy the running configuration to the startup configuration"><i data-icon="archive"></i>Save to startup</button>
         <button id="switch-console" class="primary" aria-controls="terminal-panel" aria-expanded="false"><i data-icon="console"></i>Remote console</button>
       </div>
+      <div id="unifi-actions" hidden>
+        <button id="unifi-config" class="primary" title="Networks, Wi-Fi and who may change them, through the UniFi controller"><i data-icon="configure"></i>Networks and Wi-Fi</button>
+      </div>
       <div id="firewall-actions" hidden>
         <button id="firewall-config" title="Rules, addresses, services and who may change them"><i data-icon="configure"></i>Configure</button>
         <button id="firewall-web" class="primary" title="Open the firewall's own web page through Stratum"><i data-icon="desktop"></i>Web page</button>
+      </div>
+      <div id="wireless-actions" hidden>
+        <button id="wireless-config" class="primary" title="Wi-Fi networks, tags and access points, and who may change them"><i data-icon="configure"></i>Configure</button>
       </div>
     </div>
     <div class="alert" id="detail-error" role="alert" hidden></div>
@@ -800,6 +814,7 @@
     <div id="inspection">
       <div id="device-report"></div>
       <div id="terminal-dock" hidden>
+        <p id="terminal-lost" class="pc-note warn" hidden>UniFi devices take their settings from their controller. Anything you set in this console is lost at the next update or restart. Use Configure on a port, or VLANs, instead.</p>
         <button id="terminal-open" aria-expanded="false" aria-controls="terminal-panel">
           <i data-icon="console"></i><strong>Terminal</strong><span id="terminal-host"></span>
           <span class="open-label">Open terminal</span><i data-icon="down"></i>
@@ -835,6 +850,7 @@
       <button class="icon" aria-label="Close access point" data-close><i data-icon="close"></i></button>
     </div>
     <div id="ap-meta"></div>
+    <div class="switch-bar" id="ap-actions" hidden><button type="button" id="ap-config"><i data-icon="configure"></i>Configure</button></div>
     <p id="ap-message" role="status"></p>
     <div id="ap-content" hidden>
       <h3>Channel utilization</h3>

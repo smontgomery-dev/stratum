@@ -14,6 +14,7 @@ const portConfig = (() => {
     eos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe','speed','duplex','mtu'].includes(f)),
     aoscx:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans'],
     cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','poe','storm'],
+    'unifi-device':['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','speed','duplex','poe','storm'],
   };
   const WAIT = 180000;
   const UNDOING = 25*60000; // Longer than port_config.UNDO_UNTIL.
@@ -32,8 +33,9 @@ const portConfig = (() => {
     $('port-config-context').textContent = context;
     if (!$('port-config').open) $('port-config').showModal();
   };
-  // A FortiSwitch is configured through the FortiGate that manages it.
-  const capable = d => !!d && (!d.parent || d.platform === 'fortiswitch') && (platformRegistry[d.platform]?.capabilities || []).includes('port_config');
+  // A FortiSwitch is configured through the FortiGate that manages it, a UniFi switch
+  // through its controller. The ports of a UniFi gateway carry its internet connection.
+  const capable = d => !!d && (!d.parent || d.platform === 'fortiswitch' || (d.platform === 'unifi-device' && d.latest?.unifi_member?.role !== 'gateway')) && (platformRegistry[d.platform]?.capabilities || []).includes('port_config');
   // Ports with settings of their own: not VLAN interfaces, loopbacks and the like.
   const physical = p => !/^(vlan|vl|loopback|lo|tunnel|tu|nve|null|mgmt|bdi|vxlan|bluetooth|appgigabit)[-\s]?\d/i.test(p.port);
   const pending = job => ['queued','sending'].includes(job?.state);
@@ -100,7 +102,14 @@ const portConfig = (() => {
   }
   function blocked(view) {
     problem('Port changes are not available', view.blocked,
-      view.can_enable ? '<button type="button" class="primary" id="pc-enable">Turn on port changes</button>' : '');
+      view.can_enable ? '<button type="button" class="primary" id="pc-enable">Turn on port changes</button>'
+        : view.can_allow ? '<button type="button" class="primary" id="pc-allow">Allow changes for this controller</button>' : '');
+    // One switch for a whole UniFi controller (unifi_settings.py).
+    if ($('pc-allow')) $('pc-allow').onclick = async e => {
+      e.target.disabled = true;
+      try { await api('devices/'+ctx.d.id+'/unifi-config/access', {config:true}); read() }
+      catch (err) { problem('Changes are still off', err.message) }
+    };
     if ($('pc-enable')) $('pc-enable').onclick = async e => {
       e.target.disabled = true;
       try { await api('settings/device-writes', {enabled:true, name:'ports'}); read() }
@@ -138,18 +147,22 @@ const portConfig = (() => {
     // Junos, OS10, SONiC and ArubaOS-Switch keep a port's tagged VLANs as a list (drivers.PORT_OTHERS).
     const listed = ['junos','os10','sonic','aoss'].includes(ctx.d.platform);
     const mtuDefault = ['iosxe','junos','os10'].includes(ctx.d.platform); // drivers.MTU_DEFAULT
-    const member = config.channel != null;
+    const member = config.channel != null, unifi = ctx.d.platform === 'unifi-device';
+    const own = unifi ? 'Custom (set in UniFi)' : 'Custom (set on the switch)';
     const modes = [['access','Access'],['trunk','Trunk']];
     if (config.mode === 'dynamic') modes.unshift(['dynamic','Automatic']);
     const hints = [];
-    if (member) hints.push(`Part of port-channel ${escapeText(config.channel)}: VLANs are set on the port-channel.`);
+    if (unifi && member) hints.push('Part of a link aggregation. Everything but its description is set in UniFi.');
+    else if (member) hints.push(`Part of port-channel ${escapeText(config.channel)}: VLANs are set on the port-channel.`);
+    if (unifi && !config.enabled) hints.push('UniFi keeps no VLAN for a port that is off. Choose it when you turn the port on.');
     if (config.mode === 'routed') hints.push('Routed port: VLANs do not apply.');
-    if (config.mode === 'other') hints.push('This port uses a special mode set on the switch, so its VLANs are not changed here.');
-    const more = ['voice_vlan','edge','bpdu_guard','speed','duplex','poe','storm','mtu'].filter(f => has(f) && !member && !(fixed && ['voice_vlan','edge','bpdu_guard'].includes(f)));
+    if (unifi && config.mode === 'other') hints.push('A port profile or a special mode in UniFi sets this port, so only its description changes here.');
+    else if (config.mode === 'other') hints.push('This port uses a special mode set on the switch, so its VLANs are not changed here.');
+    const more = ['voice_vlan','edge','bpdu_guard','speed','duplex','poe','storm','mtu'].filter(f => has(f) && !member && !(unifi && !can(f)) && !(fixed && ['voice_vlan','edge','bpdu_guard'].includes(f)));
     const speeds = [['auto','Automatic'], ...view.speeds.map(s => [s, speedName(s)])];
-    if (config.speed === 'custom') speeds.unshift(['custom','Custom (set on the switch)']);
+    if (config.speed === 'custom') speeds.unshift(['custom',own]);
     const poe = [['auto','On'],['off','Off']];
-    if (config.poe === 'custom') poe.unshift(['custom','Custom (set on the switch)']);
+    if (config.poe === 'custom') poe.unshift(['custom', own]);
     const other = ['nxos','iosxe'].includes(ctx.d.platform);
     draw(`<form id="pc-form" novalidate>
       ${note ? `<div class="pc-note ${note.ok ? 'ok' : 'failed'}" role="${note.ok ? 'status' : 'alert'}">${escapeText(note.text)}${note.without ? '<br><button type="button" id="pc-without">Apply without automatic undo</button>' : ''}</div>` : ''}
@@ -165,16 +178,17 @@ const portConfig = (() => {
       ${hints.map(n => `<p class="pc-hint">${n}</p>`).join('')}
       <p class="pc-hint" id="pc-vlan-hint" hidden></p>
       ${more.length || view.can_save || other ? `<details class="pc-more"><summary>More settings</summary><div class="pc-grid">
-        ${more.includes('voice_vlan') ? `<label>Voice VLAN${vlanInput('voice_vlan', Number.isInteger(v.voice_vlan) ? v.voice_vlan : '', !can('voice_vlan'), v.voice_vlan==='custom' ? 'Custom (set on the switch)' : 'None')}</label>` : ''}
+        ${more.includes('voice_vlan') ? `<label>Voice VLAN${vlanInput('voice_vlan', Number.isInteger(v.voice_vlan) ? v.voice_vlan : '', !can('voice_vlan'), v.voice_vlan==='custom' ? own : 'None')}</label>` : ''}
         ${more.includes('poe') ? `<label>PoE<select name="poe">${options(poe, v.poe)}</select></label>` : ''}
         ${more.includes('speed') ? `<label>Speed<select name="speed">${options(speeds, v.speed)}</select></label>` : ''}
         ${more.includes('duplex') ? `<label>Duplex<select name="duplex">${options([['auto','Automatic'],['full','Full'],['half','Half']], v.duplex)}</select></label>` : ''}
         ${more.includes('bpdu_guard') ? `<label>BPDU guard<select name="bpdu_guard"${can('bpdu_guard')?'':' disabled'}>${options([...(ctx.d.platform === 'fortiswitch' ? [] : [['default','Switch default']]),['on','On'],['off','Off']], v.bpdu_guard)}</select></label>` : ''}
-        ${more.includes('storm') ? `<label>Storm control %<input name="storm" inputmode="decimal" autocomplete="off" value="${escapeText(['off','custom'].includes(v.storm) ? '' : v.storm)}" placeholder="${v.storm==='custom' ? 'Custom (set on the switch)' : 'Off'}"></label>` : ''}
+        ${more.includes('storm') ? `<label>Storm control %<input name="storm" inputmode="decimal" autocomplete="off" value="${escapeText(['off','custom'].includes(v.storm) ? '' : v.storm)}" placeholder="${v.storm==='custom' ? own : 'Off'}"></label>` : ''}
         ${more.includes('mtu') ? `<label>MTU (bytes)<input name="mtu" inputmode="numeric" autocomplete="off" value="${escapeText(v.mtu === 'default' ? '' : v.mtu ?? '')}" placeholder="${mtuDefault ? 'Switch default' : '1280 to 9216'}"></label>` : ''}
         ${more.includes('edge') ? `<label class="pc-check"><input type="checkbox" name="edge"${v.edge?' checked':''}${can('edge')?'':' disabled'}><span>Edge port (PortFast): for end devices only</span></label>` : ''}
         ${view.can_save ? `<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so the change survives a restart</span></label>` : ''}
       </div>${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}</details>` : ''}
+      ${unifi && !preview() && ['auto','custom'].includes(config.poe) && ctx.p.poe ? '<div id="pc-power"><button type="button" class="pc-link" id="pc-cycle">Restart the power of this port (PoE)</button></div>' : ''}
       <datalist id="pc-vlans">${view.vlans.map(id => `<option value="${id}">`).join('')}</datalist>
       <div id="pc-summary" class="pc-summary" aria-live="polite"></div>
       ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
@@ -257,6 +271,7 @@ const portConfig = (() => {
     f.oninput = refresh;
     refresh();
     if ($('pc-other')) $('pc-other').onclick = () => { shut(); configureSwitch(ctx.d, ctx.port, portMode(ctx.p) === 'Trunk' ? 'Trunk' : 'Interface') };
+    if ($('pc-cycle')) $('pc-cycle').onclick = () => cycle(config);
     if (note?.without) $('pc-without').onclick = () => { again = note.without; confirmed = true; f.requestSubmit() };
     f.onsubmit = async e => {
       e.preventDefault();
@@ -314,6 +329,33 @@ const portConfig = (() => {
         if (button.isConnected) button.disabled = false;
       }
     };
+  }
+
+  // The power of a UniFi port off and on. Its settings stay (port_config.bounce).
+  async function cycle(config) {
+    const base = 'devices/'+ctx.d.id+'/port-bounce', box = $('pc-power'), mine = ++run;
+    const fail = text => { if (mine === run) box.innerHTML = `<div class="pc-note failed" role="alert">${escapeText(text)}</div>` };
+    try {
+      const {plan} = await api(base, {port:ctx.port});
+      if (mine !== run) return;
+      box.innerHTML = `<div class="pc-note warn"><b>Restart the power of ${escapeText(ctx.port)}?</b><p>${plan.warnings.map(escapeText).join(' ')}</p>
+        <div class="actions"><button type="button" id="pc-no">Cancel</button><button type="button" class="primary" id="pc-yes">${plan.approval ? 'Send for approval' : 'Restart power'}</button></div></div>`;
+      $('pc-no').onclick = () => form(config);
+      $('pc-yes').onclick = async () => {
+        try {
+          const sent = await api(base, {port:ctx.port, confirm:true});
+          if (mine !== run) return;
+          if (sent.asked) { approvalsView.refresh(); return form(config, {ok:true, text:sent.asked.message}) }
+          waiting('Restarting the power of '+ctx.port+'…', 'The controller tells the switch.');
+          const found = await follow(sent, mine);
+          if (!found) return;
+          ctx.view = found;
+          const said = {ok:found.job.state === 'done', text:found.job.message};
+          if (found.job.config) return form(found.job.config, said);
+          problem('The power was not restarted', said.text);
+        } catch (err) { fail(err.message) }
+      };
+    } catch (err) { fail(err.message) }
   }
 
   // ---------------------------------------------------------------- VLANs of a FortiSwitch
@@ -526,10 +568,11 @@ const portConfig = (() => {
     if (fields.includes('enabled') && !after.enabled) warnings.push('Shutting the port down disconnects whatever is plugged in.');
     if (fields.some(f => ['mode','access_vlan','native_vlan'].includes(f))) warnings.push('Connected devices lose the network for a few seconds.');
     return {changes:fields.map(f => ({field:f, label:FIELDS[f], before:show(f, before[f]), after:show(f, after[f])})),
-      lines:['interface '+port, ...order.filter(f => fields.includes(f)).map(f => line[f]()).filter(Boolean).map(x => ' '+x)],
+      lines:d.platform === 'unifi-device' ? [] : ['interface '+port, ...order.filter(f => fields.includes(f)).map(f => line[f]()).filter(Boolean).map(x => ' '+x)],
       warnings, needs_confirm:uplink, save:false, after,
       undo_note:!uplink ? '' : ['iosxe','ios','nxos','eos','aoscx'].includes(d.platform)
         ? 'If this cuts Stratum off, the switch puts the previous settings back by itself within about 4 minutes.'
+        : d.platform === 'unifi-device' ? 'If the switch stops reporting to its controller, Stratum puts the previous settings back in the controller.'
         : 'This switch cannot undo a change by itself. If this cuts Stratum off, you need another way to reach it.'};
   }
 

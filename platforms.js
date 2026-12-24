@@ -109,6 +109,7 @@ const platformRegistry = Object.freeze({
    "poll",
    "save_config",
    "wireless",
+   "wireless_config",
    "wireless_plan"
   ],
   "label": "Catalyst 9800",
@@ -375,7 +376,8 @@ const platformRegistry = Object.freeze({
   "capabilities": [
    "check",
    "poll",
-   "wired_clients"
+   "wired_clients",
+   "wireless"
   ],
   "label": "Cisco Meraki Dashboard",
   "name": "Meraki Dashboard",
@@ -649,7 +651,8 @@ const platformRegistry = Object.freeze({
   "api": "UniFi Network API",
   "capabilities": [
    "acl_plan",
-   "poll"
+   "poll",
+   "port_config"
   ],
   "label": "Ubiquiti UniFi",
   "name": "UniFi",

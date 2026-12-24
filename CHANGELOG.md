@@ -2,6 +2,76 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.22 · 2026-12-24 · `bd2846fae5fb`
+
+### Bug fixes
+
+- The Connectors page shows its icon when there are no connectors yet.
+
+## 2026.12.24.21 · 2026-12-24 · `3c337e0a8d26`
+
+### Bug fixes
+
+- The Connectors page shows its icon when there are no connectors yet.
+
+## 2026.12.24.20 · 2026-12-24 · `b201033fed7c`
+
+### Features and improvements
+
+- An administrator can change the ports of a UniFi switch, its networks and its Wi-Fi from Stratum, for a console on site, a hosted controller and Ubiquiti's cloud. Every change goes through the UniFi controller, so it is still there after a restart. It is off until it is allowed for that controller.
+- **What works here** on a UniFi console lists what Stratum cannot change and why. The Remote console of a UniFi device says that what is typed there is lost.
+
+## 2026.12.24.19 · 2026-12-24 · `15fe1feba1ce`
+
+### Bug fixes
+
+- An approved change to a firewall that is busy with another change is sent when the firewall is free. Before, it stayed at Approved until its approval ended.
+
+## 2026.12.24.18 · 2026-12-24 · `58ed83df3830`
+
+### Features and improvements
+
+- An administrator can change the Wi-Fi of a Catalyst 9800 in Stratum: networks and their security, policy, site and RF tags, their profiles, and the name, location, tags, channels, power and restart of access points. The review says how many devices lose Wi-Fi, and the old settings go back when a change goes wrong. It is off until it is allowed for that controller.
+
+## 2026.12.24.17 · 2026-12-24 · `cc592f6eb587`
+
+### Features and improvements
+
+- Add a site straight from the site list at the top of the menu. The form asks for a name and an address, then offers to set up a connector or add a device.
+- Adding an organization is one short form instead of six steps, with an optional first site and first administrator, and the organization is open right away.
+- Connectors have their own page under Overview: every connector with its state and version, the sites without one, and Add connector.
+- Sites is in the menu, and each row on Sites and Organizations has Open and one menu for everything else.
+- An organization left in Onboarding drafts can be opened to its people with one button.
+
+### Bug fixes
+
+- Discarding an onboarding draft works again.
+
+## 2026.12.24.16 · 2026-12-24 · `b8138ab961ae`
+
+### Features and improvements
+
+- Add device asks one question for Ubiquiti: is the UniFi equipment managed through Ubiquiti's cloud, by a controller hosted somewhere else, or by a console on the site's own network. Each answer opens the right setup. **Something else, or I am not sure** explains how to tell, and what to do with a switch that has no controller.
+- A UniFi switch now shows what a Cisco switch shows: every address learned on each port with its VLAN, IP address and name, neighbors with the port on both ends (other vendors' switches included), its serial number, and the traffic of each client over time. This needs a sign-in at the controller (user name and password, or its API key); Ubiquiti's cloud does not report switch ports or VLANs of clients.
+
+### Bug fixes
+
+- A UniFi switch on a hosted controller is no longer left out when another customer uses the same private address.
+- Wired clients of UniFi switches show on Clients and VLANs.
+
+## 2026.12.24.15 · 2026-12-24 · `f281b47b2fad`
+
+### Features and improvements
+
+- Meraki customers can be added with one API key: Add device, Cisco Meraki, Match networks to sites opens a guided setup that lists every network of every organization the key reaches and lets you match each one to a site, or create the sites in one click.
+- Each matched Meraki network brings in its switches, MX appliances, access points, SSIDs, wired and wireless clients, and its VLANs with their subnets. The first read runs at once and the setup shows the counts as they arrive.
+- Update API key on a Meraki network changes the key for every network that used the old one.
+- The VLANs page shows the names and subnets that UniFi and Meraki report for their VLANs.
+
+### Bug fixes
+
+- Wired clients of UniFi and Meraki switches appear on Clients and VLANs.
+
 ## 2026.12.24.14 · 2026-12-24 · `6f87d17479df`
 
 ### Features and improvements

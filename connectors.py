@@ -121,12 +121,7 @@ def status(user, site):
             ORDER BY priority,expires,id""",
             **params,
         ):
-            if not item.certificate:
-                state = "pending" if item.expires > t else "expired"
-            elif item.session_id and item.last_seen > t - OFFLINE_SECONDS:
-                state = "connected"
-            else:
-                state = "offline"
+            state = connection_state(item, t)
             role = None
             if state == "connected":
                 role = (
@@ -212,6 +207,48 @@ def status(user, site):
             "connectors": entries,
             "uninstalled": removed,
         }
+
+
+def listing(user):
+    """Every connector of the organization, by site. Its dialog has the details."""
+    tenancy.require_admin(user, organization=True)
+    t = now()
+    with db.engine.connect() as c:
+        release = connector_updates.central()
+        rows = run(
+            c,
+            """SELECT k.*,r.updates FROM site_connectors k LEFT JOIN remote_sites r
+            ON r.tenant=k.tenant AND r.site=k.site
+            WHERE k.tenant=:t AND k.revoked IS NULL AND k.uninstalled IS NULL
+            ORDER BY k.site,k.priority,k.expires,k.id""",
+            t=user["tenant"],
+        ).all()
+        named = connector_updates.labels(c, [r.code_version for r in rows])
+    return [
+        {
+            "id": r.id,
+            "site": r.site,
+            "name": r.name,
+            "state": connection_state(r, t),
+            "last_seen": r.last_seen,
+            "expires": None if r.certificate else r.expires,
+            "address": r.lan_address,
+            **{
+                k: v
+                for k, v in versions(r, release, r.updates or "auto", t, named).items()
+                if k in ("version", "update", "runtime")
+            },
+        }
+        for r in rows
+    ]
+
+
+def connection_state(item, t):
+    if not item.certificate:
+        return "pending" if item.expires > t else "expired"
+    if item.session_id and item.last_seen > t - OFFLINE_SECONDS:
+        return "connected"
+    return "offline"
 
 
 def uninstall_state(item, state, t):

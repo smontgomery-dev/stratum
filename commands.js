@@ -372,7 +372,7 @@ const commandHelper=(()=>{
     },
     unifi:{
       examples:{interface:'Port 10',mac:'00:50:56:ab:cd:ef'},
-      mode:'UniFi switches are configured in UniFi Network, not the CLI. The controller overwrites changes made over SSH at the next provision. Labels below follow UniFi Network 9.',
+      mode:'UniFi switches are configured through their controller, not the CLI. Configure on a port and VLANs on the switch do that from Stratum. Changes made over SSH are lost at the next provision or restart. Labels below follow UniFi Network 9.',
       docs:['UniFi Help Center','https://help.ui.com/'],
       tasks:{
         version:{lines:['info'],ui:['UniFi Devices, select the switch, Overview shows model, firmware and uptime.'],note:'info runs in a device SSH session with the device SSH credentials from Settings, System.'},

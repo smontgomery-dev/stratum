@@ -744,6 +744,11 @@ class UniFiPort(Record):
     speed_mbps: int | None
     max_mbps: int | None
     poe: UniFiPoE | None
+    # From legacy stat/device, where the console allows it. Newer connectors only.
+    name: str | None = Field(default=None, max_length=64)
+    vlan: int | None = Field(default=None, ge=1, le=4094)
+    rx_bps: int | None = Field(default=None, ge=0, le=10**13)
+    tx_bps: int | None = Field(default=None, ge=0, le=10**13)
 
 
 class UniFiRadio(Record):
@@ -773,6 +778,8 @@ class UniFiDevice(Record):
     ports: list[UniFiPort] | None = Field(max_length=128)
     radios: list[UniFiRadio] | None = Field(max_length=8)
     clients: int | None
+    serial: str | None = Field(default=None, max_length=40)
+    neighbors: list[Neighbor] | None = Field(default=None, max_length=128)
 
 
 class UniFiWan(Record):
@@ -862,12 +869,14 @@ def managed(found):
 def normalize(payload, platform, *, routing_enabled=False):
     if not isinstance(payload, dict):
         raise TypeError()
-    if platform == "unifi":
+    # A console that could not be read has a reason and nothing else.
+    failed = payload.get("status") == "error" and "unifi" not in payload
+    if platform == "unifi" and not failed:
         console = UniFiConsole.model_validate(payload)
         if not console.reports.keys() <= {ap.id for ap in console.access_points or []}:
             raise ValueError()
         return console.model_dump(by_alias=True, exclude_unset=True)
-    if platform in ("c9800", "aos8"):
+    if platform in ("c9800", "aos8", "unifi"):
         controller = Controller.model_validate(payload)
         if not controller.reports.keys() <= {
             ap.id for ap in controller.access_points or []

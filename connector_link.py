@@ -396,12 +396,18 @@ class SecureChannel:
         return data
 
     async def recv(self):
-        return (await self.recv_bytes()).decode("utf-8")
+        data, binary = await self._message()
+        return data if binary else data.decode("utf-8")
 
     async def recv_bytes(self):
-        """One message as it was sent, for frames that are not text (the relay)."""
+        """The bytes of one message, also from a peer that does not mark them (the
+        relay expects nothing else)."""
+        return (await self._message())[0]
+
+    async def _message(self):
+        """(bytes, whether the peer marked them as such)."""
         if not self.frag:
-            return await self._open()
+            return await self._open(), False
         parts, size = [], 0
         while True:
             record = await self._open()
@@ -411,10 +417,8 @@ class SecureChannel:
             if size > self.limit:
                 raise TunnelRefused()
             parts.append(record[1:])
-            if record[:1] == BINARY:
-                return b"".join(parts)
-            if record[:1] == LAST:
-                return b"".join(parts)
+            if record[:1] != MORE:
+                return b"".join(parts), record[:1] == BINARY
 
     async def close(self, code=1000, reason=""):
         await self.link.close(code, reason)

@@ -244,15 +244,17 @@ function portSheet(name) {
   const rows = [['State', p.state], ['Description', p.description], ['Speed', p.speed], ['VLAN', p.vlan], ['Connected to', p.neighbor]].filter(x => x[1] || x[1] === 0);
   sheet(`<h2 id="sheet-title">${esc(name)}</h2><small>${esc(device.name)}</small>
     <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    ${p.bounce ? `<button type="button" class="primary wide" data-do="bounce" data-port="${esc(name)}">Bounce port</button>` : device.blocked ? `<p><small>${esc(device.blocked)}</small></p>` : ''}${close}`);
+    ${p.bounce ? `<button type="button" class="primary wide" data-do="bounce" data-port="${esc(name)}">${powers() ? 'Restart power (PoE)' : 'Bounce port'}</button>` : device.blocked ? `<p><small>${esc(device.blocked)}</small></p>` : ''}${close}`);
 }
+// A UniFi controller restarts the power of a port, not the port itself.
+const powers = () => device.platform === 'unifi-device';
 actions.port = b => portSheet(b.dataset.port);
 actions.bounce = async b => {
   const {plan} = await api(`devices/${encodeURIComponent(device.id)}/port-bounce`, {port:b.dataset.port});
-  sheet(`<h2 id="sheet-title">Bounce ${esc(b.dataset.port)}?</h2><small>${esc(device.name)} shuts the port down and turns it back on after a few seconds.</small>
+  sheet(`<h2 id="sheet-title">${powers() ? 'Restart the power of' : 'Bounce'} ${esc(b.dataset.port)}?</h2><small>${esc(device.name)} ${powers() ? 'turns the PoE power of this port off and on' : 'shuts the port down and turns it back on after a few seconds'}.</small>
     <ul>${plan.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul><div id="loses" role="status"></div>
     ${plan.approval ? '<p>Your organization asks a second administrator to approve this first.</p><label class="setting">Reason<input id="reason" maxlength="300"></label>' : ''}
-    <button type="button" class="danger wide" data-do="confirm" data-port="${esc(b.dataset.port)}">${plan.approval ? 'Ask for approval' : 'Bounce port'}</button><button type="button" class="wide" data-do="close">Cancel</button>`);
+    <button type="button" class="danger wide" data-do="confirm" data-port="${esc(b.dataset.port)}">${plan.approval ? 'Ask for approval' : powers() ? 'Restart power' : 'Bounce port'}</button><button type="button" class="wide" data-do="close">Cancel</button>`);
   // What goes with it (impact.py). The bounce does not wait for the answer.
   const box = $('loses');
   api('impact', {targets:[{device:device.id, port:b.dataset.port}], effect:'bounce'})
@@ -266,8 +268,8 @@ actions.bounce = async b => {
 actions.confirm = async b => {
   const port = b.dataset.port, uid = device.id;
   const sent = await api(`devices/${encodeURIComponent(uid)}/port-bounce`, {port, confirm:true, reason:$('reason')?.value || ''});
-  if (sent.asked) return sheet(`<h2 id="sheet-title">Waiting for approval</h2><p>The port is bounced as soon as a second administrator approves it.</p>${close}`);
-  sheet(`<h2 id="sheet-title">Bouncing ${esc(port)}…</h2><p role="status">This takes about 15 seconds. It goes on if you close this.</p>${close}`);
+  if (sent.asked) return sheet(`<h2 id="sheet-title">Waiting for approval</h2><p>It happens as soon as a second administrator approves it.</p>${close}`);
+  sheet(`<h2 id="sheet-title">${powers() ? 'Restarting' : 'Bouncing'} ${esc(port)}…</h2><p role="status">This takes about 15 seconds. It goes on if you close this.</p>${close}`);
   const marker = $('sheet-error'), id = sent.job.id;
   let undoing = false;
   for (let i = 0; i < (undoing ? 750 : 150); i++) {

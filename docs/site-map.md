@@ -8,7 +8,7 @@ The map is a side panel on the left, with the internet connection beside it and 
 
 Every site you may open is a dot in the colour of its health: online, needs attention, offline, no poll yet or no devices. Offline sites pulse. Sites close together form a circle whose ring shows the mix; click it to zoom in. Click a dot for the device counts, the site's internet address and **Open site**. The coloured counts at the top filter by state; point at one for its name. Zoom with the buttons or Ctrl and the mouse wheel, drag to move, and use **Hide** to fold it away in this browser.
 
-**Where a site is.** Create site and the New site wizard ask for one of the two:
+**Where a site is.** Add site and the New site wizard ask for one of the two:
 
 | You give | The pin lands on |
 |---|---|

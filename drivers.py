@@ -4737,6 +4737,91 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
         except ValueError:
             return None
 
+    def legacy_devices(self, rows):
+        """Per device MAC, what only legacy stat/device reports: the serial number, port
+        names and traffic, LLDP neighbors with both ports, and the MAC table of each port."""
+        out: dict = {}
+        for row in rows or []:
+            address = wireless.mac(row.get("mac"))
+            if not address:
+                continue
+            ports: dict = {}
+            learned: list = []
+            uplinks = set()
+            table = row.get("port_table")
+            for p in table[:128] if isinstance(table, list) else []:
+                idx = self.number(p.get("port_idx"), 1, 512) if isinstance(p, dict) else None
+                if not isinstance(idx, int):
+                    continue
+                rx = self.number(p.get("rx_bytes-r"), 0, 10**11)
+                tx = self.number(p.get("tx_bytes-r"), 0, 10**11)
+                ports[idx] = {
+                    "name": self.text(p.get("name"), 64),
+                    "rx_bps": None if rx is None else round(rx * 8),
+                    "tx_bps": None if tx is None else round(tx * 8),
+                }
+                if p.get("is_uplink") is True:
+                    uplinks.add(f"Port {idx}")
+                macs = p.get("mac_table")
+                for m in macs[:512] if isinstance(macs, list) else []:
+                    mac = wireless.mac(m.get("mac")) if isinstance(m, dict) else None
+                    if mac and len(learned) < 4000:
+                        learned.append(
+                            {
+                                "port": f"Port {idx}",
+                                "mac": mac,
+                                "vlan": wireless.number(m.get("vlan"), 1, 4094),
+                                "ip": self.address(m.get("ip")),
+                                "name": self.text(m.get("hostname"), 64),
+                            }
+                        )
+            neighbors = []
+            lldp = row.get("lldp_table")
+            for n in lldp[:128] if isinstance(lldp, list) else []:
+                idx = (
+                    self.number(n.get("local_port_idx"), 1, 512)
+                    if isinstance(n, dict)
+                    else None
+                )
+                if not isinstance(idx, int):
+                    continue
+                neighbors.append(
+                    {
+                        "port": f"Port {idx}",
+                        "mac": wireless.mac(n.get("chassis_id")),
+                        "name": self.text(n.get("chassis_name"), 64)
+                        or self.text(n.get("chassis_id"), 64),
+                        "remote_port": self.text(n.get("port_id"), 64),
+                    }
+                )
+            out[address] = {
+                "serial": self.text(row.get("serial"), 40),
+                "ports": ports,
+                "neighbors": neighbors,
+                "learned": learned,
+                "uplinks": uplinks,
+            }
+        return out
+
+    def neighbors(self, extra, by_mac):
+        """LLDP neighbors of one device in the shape every switch reports them."""
+        kinds = {"ap": ["access-point"], "switch": ["bridge"], "gateway": ["router"]}
+        out = []
+        for n in extra["neighbors"]:
+            peer = by_mac.get(n["mac"])
+            out.append(
+                {
+                    "port": n["port"],
+                    "remote_name": peer["name"] if peer else n["name"],
+                    "remote_address": peer["address"] if peer else None,
+                    "remote_port": n["remote_port"],
+                    "protocol": "LLDP",
+                    "platform": "UniFi" if peer else None,
+                    "capabilities": kinds.get(peer["role"], []) if peer else [],
+                }
+            )
+        return out
+
     def stations(self, rows):
         """Per-MAC extras from legacy stat/sta: switch port, VLAN, SSID, channel, signal."""
         out: dict = {}
@@ -4832,11 +4917,38 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
                 links.append({"name": label, "status": "unknown"})
         return links[:8] or None
 
-    def wired(self, devices, clients, extras):
-        """Wired clients per UniFi switch or gateway, with the port when known."""
+    def wired(self, devices, clients, extras, legacy=None):
+        """Wired clients per UniFi switch or gateway, with the port when known.
+
+        The client list comes first. The MAC table of each edge port (legacy
+        stat/device) fills in a missing port or VLAN and adds addresses that the
+        controller does not list as clients, as a switch's own MAC table would.
+        """
         if clients is None:
             return None
         owners = {d["id"] for d in devices if d["role"] in ("switch", "gateway")}
+        legacy = legacy or {}
+        known = {wireless.mac(c.get("macAddress")) for c in clients}
+        wireless_clients = {
+            wireless.mac(c.get("macAddress"))
+            for c in clients
+            if c.get("type") == "WIRELESS"
+        }
+        tables: dict = {}  # MAC to (device, entry), from ports with no switch behind them
+        for uid in owners:
+            extra = legacy.get(self.macs.get(uid))
+            if not extra:
+                continue
+            trunks = extra["uplinks"] | {n["port"] for n in extra["neighbors"]}
+            for entry in extra["learned"]:
+                if entry["port"] in trunks or entry["mac"] in legacy:
+                    continue
+                if entry["mac"] in wireless_clients:
+                    continue
+                # A MAC seen on two edge ports is behind an unmanaged switch somewhere.
+                tables[entry["mac"]] = (
+                    None if entry["mac"] in tables else (uid, entry)
+                )
         out: dict = {}
         seen = set()
         for c in clients:
@@ -4850,15 +4962,24 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
             extra = extras.get(address) or {}
             if extra.get("switch") not in (None, self.macs.get(owner)):
                 extra = {}
+            table = tables.get(address)
+            table = table[1] if table and table[0] == owner else {}
             out.setdefault(owner, []).append(
                 {
                     "mac": address,
-                    "name": self.text(c.get("name"), 64),
-                    "ip": self.address(c.get("ipAddress")),
-                    "port": extra.get("port"),
-                    "vlan": extra.get("vlan"),
+                    "name": self.text(c.get("name"), 64) or table.get("name"),
+                    "ip": self.address(c.get("ipAddress")) or table.get("ip"),
+                    "port": extra.get("port") or table.get("port"),
+                    "vlan": extra.get("vlan") or table.get("vlan"),
                 }
             )
+        for address, found in tables.items():
+            if found is None or address in known or address in seen:
+                continue
+            owner, entry = found
+            if len(out.get(owner, ())) < 2000:
+                seen.add(address)
+                out.setdefault(owner, []).append(dict(entry))
         return out
 
     def reports(self, overview, devices, clients, extras, busy=None):
@@ -5028,6 +5149,7 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
         complete = True
         clients_failed = False
         legacy_seen = False
+        legacy_rows: dict = {}
         busy: dict = {}
         vlans: list | None = []
         self.macs: dict = {}
@@ -5121,14 +5243,16 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
                     health = await self.legacy(client, reference, "health")
                     if health is not None:
                         stations = await self.legacy(client, reference, "sta")
-                    if stations and any(r.get("essid") for r in stations):
-                        # How busy each radio's channel is. The largest of the extras,
-                        # so it is the first to go when the time runs out.
+                    if stations is not None:
+                        # Serial numbers, port names, LLDP neighbors, MAC tables and how
+                        # busy each radio's channel is. The largest of the extras, so
+                        # it is the first to go when the time runs out.
                         with contextlib.suppress(TimeoutError):
                             async with asyncio.timeout_at(deadline - 1):
                                 air = await self.legacy(client, reference, "device")
                 legacy_seen = legacy_seen or health is not None
                 busy.update(self.airtime(air))
+                legacy_rows.update(self.legacy_devices(air))
                 reads.append((site, overview, clients, wans, health, stations))
         return self.assemble(
             version,
@@ -5142,6 +5266,7 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
             legacy_seen=legacy_seen,
             busy=busy,
             vlans=vlans if self.hosted is not None and modern else None,
+            legacy=legacy_rows,
         )
 
     def networks(self, rows):
@@ -5180,8 +5305,13 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
         busy=None,
         vlans=None,
         notes=(),
+        legacy=None,
     ):
-        """One console sample from what was read: Network API rows, whoever fetched them."""
+        """One console sample from what was read: Network API rows, whoever fetched them.
+
+        ``legacy`` is legacy_devices(): what the Network API leaves out of a device.
+        """
+        legacy = legacy or {}
         complete = broadcasts is not None
         broadcasts = broadcasts or []
         busy = busy or {}
@@ -5252,9 +5382,23 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
                         else None,
                     }
                 )
+        by_mac = {self.macs.get(d["id"]): d for d in devices}
+        for d in devices:
+            extra = legacy.get(self.macs.get(d["id"]))
+            if not extra:
+                continue
+            d["serial"] = extra["serial"]
+            d["neighbors"] = self.neighbors(extra, by_mac)
+            for port in d["ports"] or []:
+                more = extra["ports"].get(int(port["port"].split()[-1]))
+                if more:
+                    port.setdefault("vlan", None)
+                    for key, value in more.items():
+                        if port.get(key) is None:
+                            port[key] = value
         aps = [d for d in devices if d["role"] == "ap"]
         reports = self.reports(all_rows, devices, all_clients, extras, busy)
-        wired_by_device = self.wired(devices, all_clients, extras)
+        wired_by_device = self.wired(devices, all_clients, extras, legacy)
         missing = []
         if skipped:
             missing.append(f"details for {skipped} devices")
@@ -5401,8 +5545,44 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
         return True
 
 
+UNIFI_ACTION_PROBLEMS = {
+    "refused": "The controller refused. The account stored for it needs the Site Admin role.",
+    "offline": "The device is not connected to its controller now.",
+    "gone": "The console no longer reports this device.",
+    "no_poe": "This port does not deliver PoE.",
+    "rejected": "The controller did not accept the action.",
+}
+
+
 async def run_unifi_action(job, transport=None):
     """Send one approved UniFi action job. Returns {"ok", "reason"} with fixed text only."""
+    account = (job["username"], job["password"])
+    if (
+        UniFiHosted.applies(job["address"])
+        and UniFiHosted.account(job["username"])[0] != UniFiHosted.KEY
+    ):
+        import unifi_config
+
+        try:
+            async with asyncio.timeout(25):
+                await unifi_config.action(
+                    job["address"],
+                    account,
+                    job["device"],
+                    job["kind"],
+                    job.get("port"),
+                    transport,
+                )
+            return {"ok": True, "reason": None}
+        except PortProblem as exc:
+            return {
+                "ok": False,
+                "reason": UNIFI_ACTION_PROBLEMS.get(
+                    exc.code, "The controller could not be reached."
+                ),
+            }
+        except Exception:  # noqa: BLE001 - never return controller text
+            return {"ok": False, "reason": "The controller could not be reached."}
     try:
         await asyncio.wait_for(
             UniFi(transport).action(
@@ -13291,7 +13471,7 @@ UNDO_FIELDS = (
     "mtu",
 )
 # Bouncing a port: how long it stays shut (PoE devices lose power), and the longest the
-# whole job may take, inside connector.LIMITS["port"].
+# whole job may take, inside site_jobs.LIMITS["port"].
 BOUNCE_WAIT = 5
 BOUNCE_TIMEOUT = 85
 PORT_CODES = (
@@ -13318,6 +13498,15 @@ PORT_CODES = (
     "undoing",
     "undone",
     "ssh_key",
+    # Through a UniFi controller (unifi_config.py).
+    "offline",
+    "uplink",
+    "voice",
+    "key_refused",
+    "no_poe",
+    "limit",
+    "gone",
+    "in_use",
 )
 PORT_BASE = (
     "description",
@@ -13359,9 +13548,14 @@ PORT_FEATURES = {
     # SONiC has no command for a description.
     "sonic": (*PORT_BASE[1:], "mtu"),
     "aoss": PORT_BASE,
+    "unifi-device": (*PORT_BASE, "speed", "duplex", "poe", "storm"),
 }
 # One VLAN setting serves as the access VLAN or as the trunk's native VLAN.
-ONE_TAG = ("aoscx", "fortiswitch", "junos", "os10", "sonic", "aoss")
+ONE_TAG = ("aoscx", "fortiswitch", "junos", "os10", "sonic", "aoss", "unifi-device")
+# Storm control takes whole percentages. The next ones check the whole change before
+# taking any of it.
+PORT_PERCENT = ("cbs", "unifi-device")
+PORT_WHOLE = ("iosxe", "eos", "aoscx", "fortiswitch", "unifi-device")
 # The largest frame of a port, in bytes. "default" is a port without the setting, which
 # IOS XE, Junos and OS10 ("no mtu") can be put back to. NX-OS and SONiC always hold a
 # number.
@@ -13439,6 +13633,8 @@ def port_name(platform, name):
     if platform == "fortiswitch":
         # port1, or a trunk with the name an administrator gave it (15 characters).
         return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,14}", name) else None
+    if platform == "unifi-device":
+        return name if re.fullmatch(r"Port [1-9]\d{0,2}", name) else None
     if platform in _OTHER_PORTS:
         return name if re.fullmatch(_OTHER_PORTS[platform], name) else None
     return None
@@ -13446,7 +13642,7 @@ def port_name(platform, name):
 
 def port_channel(name):
     """True for an aggregate (port-channel or LAG) rather than a physical port."""
-    return bool(re.match(r"(?i)po(?!rt\d)|lag", str(name or "")))
+    return bool(re.match(r"(?i)po(?!rt ?\d)|lag", str(name or "")))
 
 
 def vlan_members(text):
@@ -13641,6 +13837,10 @@ def port_settled(platform, config):
         return config
     if platform == "fortiswitch":
         config = forti_settled(config)
+    if platform == "unifi-device":
+        import unifi_config
+
+        return unifi_config.settled(config)
     if platform in PORT_OTHERS:
         return other_settled(config)
     if config.get("mode") == "trunk":
@@ -13693,7 +13893,12 @@ def port_valid(platform, before, after):
         "description": lambda x: (
             isinstance(x, str)
             and x == x.strip()
-            and PORT_TEXT.fullmatch(x)
+            and (
+                # A name in a request, never on a command line.
+                len(x) <= 64 and x.isprintable()
+                if platform == "unifi-device"
+                else PORT_TEXT.fullmatch(x)
+            )
             and not (forti and len(x) > 63)
         ),
         "enabled": lambda x: type(x) is bool,
@@ -13703,7 +13908,7 @@ def port_valid(platform, before, after):
         "allowed_vlans": lambda x: (
             isinstance(x, str)
             and vlan_text(vlan_members(x)) == x
-            and not (forti and x == "none")
+            and not (platform in ("fortiswitch", "unifi-device") and x == "none")
         ),
         "voice_vlan": lambda x: x == "off" or vlan(x),
         "edge": lambda x: type(x) is bool,
@@ -13728,7 +13933,7 @@ def port_valid(platform, before, after):
         (x == "default" and platform in MTU_DEFAULT)
         or (type(x) is int and PORT_MTU[0] <= x <= PORT_MTU[1])
     )
-    if platform == "cbs":
+    if platform in PORT_PERCENT:
         # Whole percentages only.
         rules["storm"] = lambda x: (
             x == "off" or (isinstance(x, str) and bool(re.fullmatch(r"[1-9]\d?", x)))
@@ -13782,6 +13987,8 @@ def port_lines(platform, name, before, after):
     """
     if platform == "fortiswitch":
         return _forti_lines(name, before, after)
+    if platform == "unifi-device":
+        return []  # A request to the controller. There is no command to show.
     if platform in PORT_OTHERS:
         return other_port_lines(platform, name, before, after)
     changed = port_diff(platform, before, after)
@@ -15028,6 +15235,14 @@ async def _port_adapter(
         async with forti_login(address, account, transport) as api:
             yield _PortForti(name, api, member)
         return
+    if platform == "unifi-device":
+        import unifi_config
+
+        async with unifi_config.port_adapter(
+            address, account, name, member, transport
+        ) as port:
+            yield port
+        return
     if platform == "ios":
         async with (
             ssh_connect(
@@ -15236,6 +15451,15 @@ async def _block_adapter(platform, address, account, mac, member, transport):
     if platform == "fortigate":
         async with forti_login(address, account, transport) as api:
             yield _BlockForti(api, mac, member)
+    elif (
+        platform == "unifi"
+        and UniFiHosted.applies(address)
+        and UniFiHosted.account(username)[0] != UniFiHosted.KEY
+    ):
+        import unifi_config
+
+        async with unifi_config.sites(address, account, transport) as found:
+            yield unifi_config.Block(found, mac)
     elif platform == "unifi":
         unifi = UniFi(transport)
         async with unifi.client(address, password, UniFiTarget(username)) as client:
@@ -15260,7 +15484,8 @@ async def client_block(platform, address, account, job, transport=None):
         or type(wanted) is not bool
     ):
         return result("unsupported")
-    if not permitted(address):
+    hosted = platform == "unifi" and UniFiHosted.applies(address)
+    if not hosted and not permitted(address):
         return result("outside")
     sent = False
     try:
@@ -15285,6 +15510,966 @@ async def client_block(platform, address, account, job, transport=None):
             return result("applied" if blocked == wanted else "rejected")
     except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
         return result("unconfirmed" if sent else _port_failure(exc))
+
+
+# ---------------------------------------------------------------- Wi-Fi of a Catalyst 9800
+# Reads what a Catalyst 9800 has configured for its Wi-Fi, and changes one item of it
+# (wireless_config.py): a network (WLAN), a policy profile, a policy, site or RF tag, an RF
+# profile, or an access point. Fixed RESTCONF paths of the published models only:
+#
+# - Cisco-IOS-XE-wireless-wlan-cfg, -site-cfg, -rf-cfg and -ap-cfg hold the configuration.
+#   GET leaves out what has its default, so the defaults of the models are filled in here.
+# - Cisco-IOS-XE-wireless-access-point-cfg-rpc sets the name, location and radios of an
+#   access point, and -cmd-rpc restarts it. Both take the access point's name.
+# - Cisco-IOS-XE-wireless-access-point-oper says what each access point has now.
+# (YangModels vendor/cisco/xe 1731 to 17181; checked 2026-12-24.)
+#
+# The item is read first and must be as it was reviewed. Only what differs is sent. It is
+# read back, and put back when the controller did not take all of it. A passphrase is
+# never reported: only whether the network has one.
+WIFI = "(Wi-Fi)"  # port_jobs.port of these jobs. No port has this name.
+WIFI_PLATFORMS = ("c9800",)
+# Off, change and on again, a slow read-back and putting it back. Inside
+# site_jobs.LIMITS["port"], with room for the save.
+WIFI_TIMEOUT = 100
+WIFI_TOPICS = (
+    "wlans",
+    "policies",
+    "policy_tags",
+    "site_tags",
+    "rf_tags",
+    "rf_profiles",
+    "aps",
+)
+_WIFI_WLAN = "Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data/"
+_WIFI_SITE = "Cisco-IOS-XE-wireless-site-cfg:site-cfg-data/"
+_WIFI_RF = "Cisco-IOS-XE-wireless-rf-cfg:rf-cfg-data/"
+_WIFI_AP = "Cisco-IOS-XE-wireless-ap-cfg:ap-cfg-data/ap-tags/ap-tag"
+_WIFI_OPER = "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/"
+_WIFI_RPC = "Cisco-IOS-XE-wireless-access-point-cfg-rpc"
+_WIFI_CMD = "Cisco-IOS-XE-wireless-access-point-cmd-rpc"
+# topic: (list, its key)
+WIFI_LISTS = {
+    "wlans": (_WIFI_WLAN + "wlan-cfg-entries/wlan-cfg-entry", "profile-name"),
+    "policies": (_WIFI_WLAN + "wlan-policies/wlan-policy", "policy-profile-name"),
+    "policy_tags": (_WIFI_WLAN + "policy-list-entries/policy-list-entry", "tag-name"),
+    "site_tags": (_WIFI_SITE + "site-tag-configs/site-tag-config", "site-tag-name"),
+    "rf_tags": (_WIFI_RF + "rf-tags/rf-tag", "tag-name"),
+    "rf_profiles": (_WIFI_RF + "rf-profiles/rf-profile", "name"),
+}
+# As the models of all releases allow it: printable, without a space at either end.
+WIFI_NAME = re.compile(r"[!-~](?:[ -~]{0,30}[!-~])?")
+WIFI_TEXT = re.compile(r"[ -~]*")
+WIFI_SSID = re.compile(r"[ -~]{1,32}")
+WIFI_AP_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}")  # 17.3 allows no more than this.
+WIFI_KEY = re.compile(r"[ -~]{8,63}|[0-9A-Fa-f]{64}")
+WIFI_DEFAULTS = {
+    "policies": "default-policy-profile",
+    "policy_tags": "default-policy-tag",
+    "site_tags": "default-site-tag",
+    "rf_tags": "default-rf-tag",
+}
+_AKM = "auth-key-mgmt-"
+# security: (WPA2, WPA3, protected frames, key methods that are on)
+WIFI_SECURITY: dict[str, tuple] = {
+    "open": (False, False, "disabled", ()),
+    "owe": (False, True, "required", ("akm-owe",)),
+    "psk2": (True, False, "disabled", (_AKM + "psk",)),
+    "psk23": (True, True, "optional", (_AKM + "psk", _AKM + "sae")),
+    "sae": (False, True, "required", (_AKM + "sae",)),
+    "dot1x2": (True, False, "disabled", (_AKM + "dot1x",)),
+    "dot1x23": (True, True, "optional", (_AKM + "dot1x", _AKM + "dot1x-sha256")),
+    "dot1x3": (False, True, "required", (_AKM + "dot1x-sha256",)),
+}
+WIFI_KEYED = ("psk2", "psk23", "sae")
+WIFI_SIGNED = ("dot1x2", "dot1x23", "dot1x3")
+_WIFI_AKMS = (
+    _AKM + "dot1x",
+    _AKM + "dot1x-sha256",
+    _AKM + "psk",
+    _AKM + "sae",
+    "akm-owe",
+)
+# Beside the key method, and not shown. They go when the security changes.
+_WIFI_EXTRA = tuple(_AKM + x for x in ("ft-dot1x", "ft-psk", "ft-sae", "psk-sha256"))
+# With any of these the security is left to the controller's own pages.
+_WIFI_OTHER = (
+    "wpa1-enabled",
+    "wep-enabled",
+    "osen",
+    "mpsk-enable",
+    "easy-psk",
+    "transition-mode-wlan-id",
+    _AKM + "cckm",
+    *(f"rsn-cipher-suite-{x}" for x in ("gcmp128", "gcmp256", "ccmp256")),
+)
+WIFI_BANDS = {
+    "2.4": (1, "band-2-dot-4-ghz", "dot11-2-dot-4-ghz-band"),
+    "5": (2, "band-5-ghz", "dot11-5-ghz-band"),
+    "6": (4, "band-6-ghz", "dot11-6-ghz-band"),
+}
+WIFI_CHANNELS = {
+    "2.4": tuple(range(1, 15)),
+    "5": (*range(36, 65, 4), *range(100, 145, 4), *range(149, 174, 4)),
+    "6": tuple(range(1, 234, 4)),
+}
+_WIFI_RADIOS = {
+    "radio-80211bg": "2.4",
+    "radio-80211a": "5",
+    "radio-80211-6ghz": "6",
+}
+WIFI_WIDTHS = ("20", "40", "80", "160", "best")
+_WIFI_ISOLATE = "p2p-blocking-action-"
+# What a radio does now. It changes by itself, so it takes no part in any comparison.
+WIFI_LIVE = ("on_channel", "width", "dbm", "levels")
+
+
+def _wifi_text(value, size=255):
+    good = isinstance(value, str) and len(value) <= size and value.isprintable()
+    return value if good else ""
+
+
+def _wifi_int(value, default, low=0, high=2**31):
+    """Counters come as numbers, or as text for the larger types."""
+    if isinstance(value, str) and re.fullmatch(r"-?\d{1,10}", value):
+        value = int(value)
+    return value if type(value) is int and low <= value <= high else default
+
+
+def _wifi_band(value):
+    return next((b for b, x in WIFI_BANDS.items() if value in x), "")
+
+
+def _wifi_security(row):
+    on = lambda leaf, default=False: row.get(leaf, default) is True
+    if any(row.get(leaf) not in (None, False, 0) for leaf in _WIFI_OTHER):
+        return "other"
+    wpa2, wpa3 = on("wpa2-enabled", True), on("wpa3-enabled")
+    if not on("security-wpa", True) or not (wpa2 or wpa3):
+        return "open"
+    used = {k for k in _WIFI_AKMS if on(k, k == _AKM + "dot1x")}
+    # Fast roaming and SHA-256 forms of a key method count as that method.
+    for extra, akm in zip(_WIFI_EXTRA, ("dot1x", "psk", "sae", "psk"), strict=True):
+        if on(extra):
+            used.add(_AKM + (akm + "-sha256" if akm == "dot1x" and wpa3 else akm))
+    if wpa2 and used and used <= {_AKM + "dot1x", _AKM + "dot1x-sha256"}:
+        return "dot1x23" if wpa3 else "dot1x2"
+    for name, (two, three, _, akms) in WIFI_SECURITY.items():
+        if (two, three) == (wpa2, wpa3) and used == set(akms):
+            return name
+    return "other"
+
+
+def _wifi_wlan(row):
+    vap = _child(row, "apf-vap-id-data")
+    policies = _child(row, "wlan-radio-policies").get("wlan-radio-policy")
+    bands = sorted({_wifi_band(_child(x).get("band")) for x in policies or []} - {""})
+    old = str(row.get("radio-policy") or "").removeprefix("apf-vap-radio-")
+    if not bands and old not in ("", "all"):
+        bands = {"80211a-only": ["5"], "80211ag-only": ["2.4", "5"]}.get(old, ["2.4"])
+    isolate = str(vap.get("p2p-block-action") or _WIFI_ISOLATE + "none")
+    isolate = isolate.removeprefix(_WIFI_ISOLATE)
+    return {
+        "name": _wifi_text(row.get("profile-name"), 32),
+        "id": _wifi_int(row.get("wlan-id"), 0, 1, 4096),
+        "ssid": wireless.ssid(vap.get("ssid")) or "",
+        "description": _wifi_text(row.get("description")),
+        "enabled": vap.get("wlan-status") is True,
+        "hidden": vap.get("broadcast-ssid") is False,
+        "isolate": isolate if isolate in ("none", "drop") else "other",
+        "security": _wifi_security(row),
+        "has_key": bool(row.get("psk")),
+        "auth": _wifi_text(row.get("authentication-list")),
+        "portal": row.get("webauth-enabled") is True,
+        "bands": bands,
+        # What has to go when the security changes.
+        "extra": [k for k in _WIFI_EXTRA if row.get(k) is True],
+        "h2e": row.get("sae-pwe-mode") not in (None, "both-h2e-hnp"),
+    }
+
+
+def _wifi_policy(row):
+    timeout = _child(row, "wlan-timeout")
+    return {
+        "name": _wifi_text(row.get("policy-profile-name"), 32),
+        "description": _wifi_text(row.get("description")),
+        "enabled": row.get("status") is True,
+        "vlan": _wifi_text(str(row.get("interface-name", "1")), 32),
+        "session": _wifi_int(timeout.get("session-timeout"), 1800, 0, 86400),
+        "idle": _wifi_int(timeout.get("idle-timeout"), 300, 15, 100000),
+    }
+
+
+def _wifi_policy_tag(row):
+    maps = _child(row, "wlan-policies").get("wlan-policy") or []
+    return {
+        "name": _wifi_text(row.get("tag-name"), 32),
+        "description": _wifi_text(row.get("description")),
+        "maps": sorted(
+            (
+                {
+                    "wlan": _wifi_text(x.get("wlan-profile-name"), 32),
+                    "policy": _wifi_text(x.get("policy-profile-name"), 32),
+                }
+                for x in maps
+            ),
+            key=lambda x: x["wlan"],
+        ),
+    }
+
+
+def _wifi_site_tag(row):
+    local = row.get("is-local-site", True) is not False
+    flex = row.get("flex-profile", "default-flex-profile")
+    return {
+        "name": _wifi_text(row.get("site-tag-name"), 32),
+        "description": _wifi_text(row.get("description")),
+        "join": _wifi_text(row.get("ap-join-profile", "default-ap-profile"), 32),
+        "local": local,
+        "flex": "" if local else _wifi_text(flex, 32),
+    }
+
+
+_WIFI_RF_LEAVES = {
+    "2.4": ("dot11b-rf-profile-name", "default_rf_24gh"),
+    "5": ("dot11a-rf-profile-name", "default_rf_5gh"),
+    "6": ("dot11-6ghz-rf-prof-name", "default-rf-profile-6ghz"),
+}
+
+
+def _wifi_rf_tag(row):
+    get = lambda band: _wifi_text(row.get(*_WIFI_RF_LEAVES[band]), 32)
+    return {
+        "name": _wifi_text(row.get("tag-name"), 32),
+        "description": _wifi_text(row.get("description")),
+        "rf24": get("2.4"),
+        "rf5": get("5"),
+        "rf6": get("6"),
+    }
+
+
+def _wifi_rf_profile(row):
+    width = str(row.get("rf-dca-chan-width") or "rf-dca-chan-width-best")
+    width = width.removeprefix("rf-dca-chan-width-").removesuffix("-mhz")
+    return {
+        "name": _wifi_text(row.get("name"), 32),
+        "description": _wifi_text(row.get("description")),
+        "band": _wifi_band(row.get("band")),
+        "enabled": row.get("status") is True,
+        "power_min": _wifi_int(row.get("tx-power-min"), -10, -10, 30),
+        "power_max": _wifi_int(row.get("tx-power-max"), 30, -10, 30),
+        "width": width if width in WIFI_WIDTHS else "other",
+    }
+
+
+def _wifi_ap(row, tags, radios):
+    """tags: the access point's own entry in the configuration, or None. Without one a
+    rule or the default of the controller gives it its tags."""
+    info, static = _child(row, "tag-info"), _child(row, "device-detail", "static-info")
+    found = _child(info, "resolved-tag-info")
+    given = tags or {}
+
+    def tag(kind, box, leaf):
+        if tags is not None:
+            return _wifi_text(given.get(f"{kind}-tag") or f"default-{kind}-tag", 32)
+        told = _child(info, box).get(leaf) or found.get(f"resolved-{kind}-tag")
+        return _wifi_text(told, 32)
+
+    return {
+        "id": wireless.mac(row.get("wtp-mac")) or "",
+        "wired": wireless.mac(_child(static, "board-data").get("wtp-enet-mac")) or "",
+        "name": _wifi_text(row.get("name"), 64),
+        "model": _wifi_text(_child(static, "ap-models").get("model"), 64),
+        "location": _wifi_text(_child(row, "ap-location").get("location"), 256),
+        "enabled": _child(row, "ap-state").get("ap-admin-state")
+        != "adminstate-disabled",
+        "policy_tag": tag("policy", "policy-tag-info", "policy-tag-name"),
+        "site_tag": tag("site", "site-tag", "site-tag-name"),
+        "rf_tag": tag("rf", "rf-tag", "rf-tag-name"),
+        "pinned": tags is not None,
+        "radios": sorted(
+            filter(None, map(_wifi_radio, radios)), key=lambda r: r["slot"]
+        ),
+    }
+
+
+def _wifi_radio(row):
+    slot = _wifi_int(row.get("radio-slot-id"), None, 0, 3)
+    active = _wifi_band(row.get("current-active-band"))
+    own = _WIFI_RADIOS.get(row.get("radio-type"))
+    if slot is None or not (active or own):
+        return None
+    channel = _child(row, "phy-ht-cfg", "cfg-data")
+    power, levels = {}, {}
+    for part in row.get("radio-band-info") or []:
+        power = power or _child(part, "phy-tx-pwr-cfg", "cfg-data")
+        levels = levels or _child(part, "phy-tx-pwr-lvl-cfg", "cfg-data")
+    on = _wifi_int(channel.get("curr-freq"), 0, 0, 233)
+    level = _wifi_int(power.get("current-tx-power-level"), 0, 0, 8)
+    fixed = channel.get("phy-ht-cfg-config-type") == "customized"
+    held = power.get("phy-tx-power-config-type") == "customized"
+    return {
+        "slot": slot,
+        "band": own if own and active in ("", own) else active,
+        # A radio that can move between bands is set on the controller.
+        "flexible": not (own and active in ("", own)),
+        "enabled": row.get("admin-state") != "disabled",
+        "channel": on if fixed and on else "auto",
+        "power": level if held and level else "auto",
+        "levels": _wifi_int(levels.get("num-supp-power-levels"), 8, 1, 8),
+        "on_channel": on or None,
+        "width": _wifi_int(channel.get("chan-width"), None, 20, 320),
+        "dbm": _wifi_int(levels.get("curr-tx-power-in-dbm"), None, -30, 40),
+    }
+
+
+_WIFI_READ = {
+    "wlans": _wifi_wlan,
+    "policies": _wifi_policy,
+    "policy_tags": _wifi_policy_tag,
+    "site_tags": _wifi_site_tag,
+    "rf_tags": _wifi_rf_tag,
+    "rf_profiles": _wifi_rf_profile,
+}
+
+
+def wifi_key(topic, item):
+    return str(item.get("id" if topic == "aps" else "name") or "")
+
+
+def wifi_settled(topic, item):
+    """An item without what changes by itself."""
+    if topic != "aps" or not item:
+        return item or {}
+    radios = [
+        {k: v for k, v in r.items() if k not in WIFI_LIVE}
+        for r in item.get("radios") or []
+    ]
+    return {**item, "radios": radios}
+
+
+def _wifi_fields(topic, before, after):
+    return {k for k in after if after[k] != before.get(k)}
+
+
+_WIFI_TAGS = ("policy_tag", "site_tag", "rf_tag")
+
+
+def wifi_valid(topic, before, after, key=""):
+    """Whether a change is one this driver sends. The server says why not; this stops a
+    job that did not come from its review."""
+    if topic not in WIFI_TOPICS or not (before or after):
+        return False
+    if before and after and wifi_key(topic, before) != wifi_key(topic, after):
+        return False
+    if key and (topic != "wlans" or not WIFI_KEY.fullmatch(key)):
+        return False
+    own = WIFI_DEFAULTS.get(topic)
+    if topic == "aps":
+        return bool(before and after) and _wifi_ap_valid(before, after)
+    if not WIFI_NAME.fullmatch(wifi_key(topic, before or after)):
+        return False
+    if topic == "policy_tags" and (before or after)["name"] == own:
+        return False  # The controller keeps this one itself.
+    if not after:
+        return (before["name"]) != own
+    changed = _wifi_fields(topic, before, after)
+    text = [after[k] for k in ("description", "auth") if k in changed]
+    if not all(map(WIFI_TEXT.fullmatch, text)):
+        return False
+    if topic == "wlans":
+        if before and changed & {"id", "bands", "portal", "extra", "h2e"}:
+            return False
+        if "security" in changed and "other" in (
+            after["security"],
+            before.get("security"),
+        ):
+            return False
+        keyed = after["security"] in WIFI_KEYED
+        return (
+            1 <= after["id"] <= 4096
+            and ("ssid" not in changed or bool(WIFI_SSID.fullmatch(after["ssid"])))
+            and ("isolate" not in changed or after["isolate"] in ("none", "drop"))
+            and (keyed or not key)
+            and (not keyed or bool(key) or bool(before.get("has_key")))
+        )
+    if topic == "policies":
+        return bool(WIFI_NAME.fullmatch(after["vlan"]))
+    if topic == "policy_tags":
+        names = [x["wlan"] for x in after["maps"]]
+        return (
+            len(names) <= 16
+            and len(set(names)) == len(names)
+            and all(WIFI_NAME.fullmatch(v) for x in after["maps"] for v in x.values())
+        )
+    if topic == "site_tags":
+        given = [after["join"], *([] if after["local"] else [after["flex"]])]
+        return all(WIFI_NAME.fullmatch(x) for x in given)
+    if topic == "rf_tags":
+        return all(WIFI_NAME.fullmatch(after[k]) for k in ("rf24", "rf5", "rf6"))
+    return (
+        after["band"] in WIFI_BANDS
+        and not (before and "band" in changed)
+        and after["power_min"] <= after["power_max"]
+        and ("width" not in changed or after["width"] in WIFI_WIDTHS)
+    )
+
+
+def _wifi_ap_valid(before, after):
+    changed = _wifi_fields(
+        "aps", wifi_settled("aps", before), wifi_settled("aps", after)
+    )
+    if changed - {"name", "location", "enabled", "radios", "pinned", *_WIFI_TAGS}:
+        return False
+    if changed & {*_WIFI_TAGS, "pinned"}:
+        # The access point leaves for a minute, so nothing else can be read back then.
+        return (
+            not changed - {*_WIFI_TAGS, "pinned"}
+            and bool(CLIENT_MAC.fullmatch(after["wired"]))
+            and after["pinned"]
+            and all(WIFI_NAME.fullmatch(after[t]) for t in _WIFI_TAGS)
+        )
+    if "name" in changed and not WIFI_AP_NAME.fullmatch(after["name"]):
+        return False
+    if "location" in changed and not re.fullmatch(r"[ -~]{1,256}", after["location"]):
+        return False
+    if len(before["radios"]) != len(after["radios"]):
+        return False
+    for old, new in zip(before["radios"], after["radios"], strict=True):
+        moved = {k for k in new if new[k] != old.get(k)} - set(WIFI_LIVE)
+        if moved - {"enabled", "channel", "power"} or (moved and old["flexible"]):
+            return False
+        if "channel" in moved and (
+            new["channel"] not in ("auto", *WIFI_CHANNELS[new["band"]])
+        ):
+            return False
+        if "power" in moved and (
+            new["power"] not in ("auto", *range(1, old["levels"] + 1))
+        ):
+            return False
+    return True
+
+
+def _wifi_wlan_body(before, after, key):
+    changed = _wifi_fields("wlans", before, after)
+    body: dict = {}
+    if not before:
+        body["wlan-id"] = after["id"]
+    if "description" in changed and (before or after["description"]):
+        body["description"] = after["description"]
+    vap: dict = {}
+    if "ssid" in changed:
+        vap["ssid"] = after["ssid"]
+    if "enabled" in changed:
+        vap["wlan-status"] = after["enabled"]
+    if "hidden" in changed:
+        vap["broadcast-ssid"] = not after["hidden"]
+    if "isolate" in changed:
+        vap["p2p-block-action"] = _WIFI_ISOLATE + after["isolate"]
+    if vap:
+        body["apf-vap-id-data"] = vap
+    if "security" in changed:
+        two, three, frames, akms = WIFI_SECURITY[after["security"]]
+        body |= {
+            "security-wpa": two or three,
+            "wpa2-enabled": two,
+            "wpa2-aes": two or three,
+            "wpa3-enabled": three,
+            "pmf-options": "apf-vap-pmf-" + frames,
+            **{k: k in akms for k in _WIFI_AKMS},
+            **dict.fromkeys(before.get("extra") or (), False),
+        }
+        if after["security"] in ("owe", "psk23", "sae"):
+            body["ft-mode"] = "dot11r-disabled"
+        if before.get("h2e") and _AKM + "sae" not in akms:
+            body["sae-pwe-mode"] = "both-h2e-hnp"
+    if "auth" in changed:
+        body["authentication-list"] = after["auth"]
+    if key:
+        body |= {
+            "psk": key,
+            "psk-type": "clear",
+            "psk-key-type": "key-hex" if len(key) == 64 else "key-ascii",
+        }
+    return body
+
+
+def _wifi_body(topic, before, after, key=""):
+    """The leaves of a configuration entry that a change sets."""
+    if topic == "wlans":
+        return _wifi_wlan_body(before, after, key)
+    changed = _wifi_fields(topic, before, after)
+    if not before and not after["description"]:
+        changed.discard("description")
+    out: dict = {}
+    if "description" in changed:
+        out["description"] = after["description"]
+    if topic == "policies":
+        if "enabled" in changed:
+            out["status"] = after["enabled"]
+        if "vlan" in changed:
+            out["interface-name"] = after["vlan"]
+        times = {f"{k}-timeout": after[k] for k in ("session", "idle") if k in changed}
+        if times:
+            out["wlan-timeout"] = times
+    elif topic == "policy_tags":
+        old = {x["wlan"]: x["policy"] for x in before.get("maps") or []}
+        rows = [
+            {"wlan-profile-name": x["wlan"], "policy-profile-name": x["policy"]}
+            for x in after["maps"]
+            if old.get(x["wlan"]) != x["policy"]
+        ]
+        if rows:
+            out["wlan-policies"] = {"wlan-policy": rows}
+    elif topic == "site_tags":
+        if "local" in changed:
+            out["is-local-site"] = after["local"]
+        if "join" in changed:
+            out["ap-join-profile"] = after["join"]
+        if "flex" in changed and not after["local"]:
+            out["flex-profile"] = after["flex"]
+    elif topic == "rf_tags":
+        for field, band in (("rf24", "2.4"), ("rf5", "5"), ("rf6", "6")):
+            leaf, default = _WIFI_RF_LEAVES[band]
+            if field in changed and (before or after[field] != default):
+                out[leaf] = after[field]
+    else:
+        if not before:
+            out["band"] = WIFI_BANDS[after["band"]][2]
+        if "enabled" in changed:
+            out["status"] = after["enabled"]
+        for field, leaf in (
+            ("power_min", "tx-power-min"),
+            ("power_max", "tx-power-max"),
+        ):
+            if field in changed:
+                out[leaf] = after[field]
+        if "width" in changed:
+            width = after["width"]
+            out["rf-dca-chan-width"] = "rf-dca-chan-width-" + (
+                width if width == "best" else f"{width}-mhz"
+            )
+    return out
+
+
+def _wifi_step(method, path, row=None):
+    return {"method": method, "path": "/restconf/" + path, "body": row}
+
+
+def _wifi_entry(topic, name):
+    return f"data/{WIFI_LISTS[topic][0]}={quote(name, safe='')}"
+
+
+def _wifi_row(topic, name, values):
+    path, field = WIFI_LISTS[topic]
+    label = path.split(":")[0] + ":" + path.split("/")[-1]
+    return {label: {field: name, **values}}
+
+
+def _wifi_call(rpc, name, /, module=_WIFI_RPC, **values):
+    return _wifi_step(
+        "POST",
+        f"operations/{module}:{rpc}",
+        {f"{module}:input": {**values, "ap-name": name}},
+    )
+
+
+def _wifi_ap_steps(before, after):
+    changed = _wifi_fields(
+        "aps", wifi_settled("aps", before), wifi_settled("aps", after)
+    )
+    name, steps = before["name"], []
+    if changed & {*_WIFI_TAGS, "pinned"}:
+        tags = {t.replace("_", "-"): after[t] for t in _WIFI_TAGS}
+        path = f"data/{_WIFI_AP}={quote(after['wired'], safe='')}"
+        row = {
+            "Cisco-IOS-XE-wireless-ap-cfg:ap-tag": {"ap-mac": after["wired"], **tags}
+        }
+        return [_wifi_step("PUT", path, row)]
+    if "location" in changed:
+        steps.append(_wifi_call("set-ap-location", name, location=after["location"]))
+    if "enabled" in changed:
+        mode = "enabled" if after["enabled"] else "disabled"
+        steps.append(_wifi_call("set-ap-admin-state", name, mode="admin-state-" + mode))
+    for old, new in zip(before["radios"], after["radios"], strict=True):
+        slot, (number, word, _) = new["slot"], WIFI_BANDS[new["band"]]
+        at = {"slot-id": slot, "band": number}
+        if new["enabled"] != old["enabled"]:
+            mode = "enabled" if new["enabled"] else "disabled"
+            steps.append(
+                _wifi_call(
+                    "set-ap-slot-admin-state", name, mode="admin-state-" + mode, **at
+                )
+            )
+        if new["channel"] != old["channel"]:
+            named = {"slot-id": slot, "band": word}
+            if new["channel"] == "auto":
+                steps.append(_wifi_call("set-ap-slot-phy-ht-customize", name, **named))
+            elif new["band"] == "6":
+                steps.append(
+                    _wifi_call(
+                        "set-rad-slot-phy-ht-chan", name, chan=new["channel"], **at
+                    )
+                )
+            else:
+                steps.append(
+                    _wifi_call(
+                        "set-ap-slot-phy-ht-chan", name, chan=new["channel"], **named
+                    )
+                )
+        if new["power"] != old["power"]:
+            if new["power"] == "auto":
+                steps.append(
+                    _wifi_call(
+                        "set-ap-slot-tx-power-customize", name, mode="config-auto", **at
+                    )
+                )
+            else:
+                level = {"tx-power-level": new["power"]}
+                steps.append(
+                    _wifi_call("set-ap-slot-tx-power-level", name, **level, **at)
+                )
+    if "name" in changed:
+        # Last: every call before it names the access point.
+        steps.append(_wifi_call("set-ap-name", name, name=after["name"]))
+    return steps
+
+
+def wifi_steps(topic, before, after, key=""):
+    """The requests of a change, in order: what the review shows and what is sent."""
+    if topic == "aps":
+        return _wifi_ap_steps(before, after)
+    name = wifi_key(topic, before or after)
+    path = _wifi_entry(topic, name)
+    if not after:
+        return [_wifi_step("DELETE", path)]
+    body = _wifi_body(topic, before, after, key)
+    if not before:
+        return [_wifi_step("PUT", path, _wifi_row(topic, name, body))]
+    steps = []
+    if topic == "policy_tags":
+        kept = {x["wlan"] for x in after["maps"]}
+        steps += [
+            _wifi_step(
+                "DELETE",
+                f"{path}/wlan-policies/wlan-policy={quote(x['wlan'], safe='')}",
+            )
+            for x in before["maps"]
+            if x["wlan"] not in kept
+        ]
+    if not body:
+        return steps
+    if topic in ("wlans", "policies") and before["enabled"]:
+        state = lambda on: _wifi_row(
+            topic,
+            name,
+            {"apf-vap-id-data": {"wlan-status": on}}
+            if topic == "wlans"
+            else {"status": on},
+        )
+        quiet = _wifi_fields(topic, before, after) <= {"description", "enabled"}
+        if not quiet or key:
+            # Off while it changes: the controller takes some settings only then, and
+            # clients sign in again to the new ones.
+            vap = body.pop("apf-vap-id-data", {})
+            vap.pop("wlan-status", None)
+            body.pop("status", None)
+            if vap:
+                body["apf-vap-id-data"] = vap
+            steps.append(_wifi_step("PATCH", path, state(False)))
+            steps.append(_wifi_step("PATCH", path, _wifi_row(topic, name, body)))
+            if after["enabled"]:
+                steps.append(_wifi_step("PATCH", path, state(True)))
+            return steps
+    return [*steps, _wifi_step("PATCH", path, _wifi_row(topic, name, body))]
+
+
+def wifi_restart(name):
+    return [_wifi_call("ap-reset", name, module=_WIFI_CMD)]
+
+
+class _WifiCatalyst:
+    LIMIT = 16 * 1024 * 1024
+    POINTS = (
+        "wtp-mac;name;device-detail/static-info(board-data/wtp-enet-mac;ap-models/model);"
+        "ap-location/location;ap-state/ap-admin-state;tag-info"
+    )
+    RADIOS = (
+        "wtp-mac;radio-slot-id;radio-type;admin-state;current-active-band;"
+        "phy-ht-cfg/cfg-data;radio-band-info(phy-tx-pwr-cfg/cfg-data;"
+        "phy-tx-pwr-lvl-cfg/cfg-data)"
+    )
+
+    def __init__(self, client):
+        self.client = client
+        self.sent = False
+
+    async def rows(self, path, fields=""):
+        """A list, or the one entry a key names. Nothing there is an empty list."""
+        label = path.split(":")[0] + ":" + path.split("/")[-1].split("=")[0]
+        url = "/restconf/data/" + path + (f"?fields={fields}" if fields else "")
+        async with self.client.stream(
+            "GET", url, headers=YANG_JSON, timeout=30
+        ) as reply:
+            if reply.status_code in (204, 404):
+                return []
+            if fields and reply.status_code in (400, 501):
+                found = None
+            else:
+                reply.raise_for_status()
+                data = bytearray()
+                async for chunk in reply.aiter_bytes(65536):
+                    data.extend(chunk)
+                    if len(data) > self.LIMIT:
+                        raise PortProblem("unreadable")
+                found = json.loads(data)[label]
+        if found is None:
+            # Without the filter the reply is only longer.
+            return await self.rows(path)
+        found = found if isinstance(found, list) else [found]
+        return [x for x in found if isinstance(x, dict)]
+
+    async def load(self):
+        state: dict = {}
+        for topic, (path, _) in WIFI_LISTS.items():
+            read = _WIFI_READ[topic]
+            state[topic] = [x for x in map(read, await self.rows(path)) if x["name"]]
+        names = lambda rows, leaf: sorted(
+            {n for x in rows if (n := _wifi_text(x.get(leaf), 32))}
+        )
+        site = await self.rows(_WIFI_SITE + "ap-cfg-profiles/ap-cfg-profile")
+        state["joins"] = names(site, "profile-name")
+        state["aps"] = await self.points()
+        return state
+
+    async def points(self):
+        try:
+            points = await self.rows(_WIFI_OPER + "capwap-data", self.POINTS)
+            radios = await self.rows(_WIFI_OPER + "radio-oper-data", self.RADIOS)
+            tags = await self.tags()
+        except (httpx.TransportError, PortProblem, KeyError, ValueError):
+            return None  # The configuration is still worth showing.
+        held: dict[str, list] = {}
+        for r in radios:
+            held.setdefault(str(r.get("wtp-mac")).lower(), []).append(r)
+        found = [self.point(p, tags, held) for p in points]
+        return [x for x in found if x["id"] and x["name"]]
+
+    async def tags(self):
+        rows = await self.rows(_WIFI_AP)
+        return {wireless.mac(x.get("ap-mac")): x for x in rows}
+
+    @staticmethod
+    def point(row, tags, held):
+        board = _child(row, "device-detail", "static-info", "board-data")
+        own = tags.get(wireless.mac(board.get("wtp-enet-mac")))
+        return _wifi_ap(row, own, held.get(str(row.get("wtp-mac")).lower(), []))
+
+    async def item(self, topic, like):
+        """(the item as it is now or {}, its raw entry). like names it."""
+        key = wifi_key(topic, like)
+        if topic != "aps":
+            found = await self.rows(_wifi_entry(topic, key).removeprefix("data/"))
+            return (_WIFI_READ[topic](found[0]), found[0]) if found else ({}, None)
+        path = "capwap-data=" + quote(key, safe="")
+        found = await self.rows(_WIFI_OPER + path)
+        mac = quote(like["wired"], safe="")
+        entry = await self.rows(f"{_WIFI_AP}={mac}") if like["wired"] else []
+        tags = entry[0] if entry else None
+        if not found:
+            return {}, tags
+        radios = []
+        for slot in range(4):
+            place = f"radio-oper-data={quote(key, safe='')},{slot}"
+            radios += await self.rows(_WIFI_OPER + place)
+        return _wifi_ap(found[0], tags, radios), tags
+
+    async def free(self, topic, before, after):
+        """Whether nothing came to use an item since it was reviewed for removal, and
+        no other network took the number of a new one."""
+        if topic == "wlans" and not before:
+            rows = await self.rows(WIFI_LISTS["wlans"][0])
+            return all(_wifi_wlan(x)["id"] != after["id"] for x in rows)
+        if after or topic == "aps":
+            return True
+        name = before["name"]
+        if topic in ("wlans", "policies"):
+            rows = await self.rows(WIFI_LISTS["policy_tags"][0])
+            side = "wlan" if topic == "wlans" else "policy"
+            return all(
+                m[side] != name for x in rows for m in _wifi_policy_tag(x)["maps"]
+            )
+        if topic == "rf_profiles":
+            rows = await self.rows(WIFI_LISTS["rf_tags"][0])
+            return all(name not in _wifi_rf_tag(x).values() for x in rows)
+        leaf = topic.removesuffix("s").replace("_", "-")
+        return all(x.get(leaf) != name for x in (await self.tags()).values())
+
+    async def alone(self, point):
+        """Whether the name an access point is addressed by is only its own."""
+        rows = await self.rows(_WIFI_OPER + "capwap-data", "wtp-mac;name")
+        return [
+            wireless.mac(x.get("wtp-mac"))
+            for x in rows
+            if x.get("name") == point["name"]
+        ] == [point["id"]]
+
+    async def send(self, step):
+        self.sent = True
+        reply = await self.client.request(
+            step["method"],
+            step["path"],
+            headers=YANG_JSON,
+            json=step["body"],
+            timeout=30,
+        )
+        _http_port_problem(reply)
+
+    async def restore(self, topic, before, after, now_, raw):
+        """Put an item back: its entry exactly as it was read, or without it none."""
+        if topic == "aps":
+            if raw is None and before["pinned"] != after["pinned"]:
+                path = f"data/{_WIFI_AP}={quote(after['wired'], safe='')}"
+                return await self.send(_wifi_step("DELETE", path))
+            for step in _wifi_ap_steps(now_ or after, before):
+                await self.send(step)
+            return None
+        path = _wifi_entry(topic, wifi_key(topic, before or after))
+        if raw is None:
+            return await self.send(_wifi_step("DELETE", path)) if now_ else None
+        return await self.send(
+            _wifi_step("PUT", path, _wifi_row(topic, wifi_key(topic, before), raw))
+        )
+
+
+def _wifi_wanted(topic, before, after, key):
+    """The item as it reads once the change is in."""
+    out = dict(after)
+    if key:
+        out["has_key"] = True
+    if topic == "wlans" and after and before.get("security") != after["security"]:
+        out["extra"] = []
+        out["h2e"] = bool(before.get("h2e")) and after["security"] in ("sae", "psk23")
+    return out
+
+
+async def _wifi_apply(at, topic, before, after, key):
+    """One reviewed change. Returns an outcome code."""
+
+    def same(a, b):
+        return wifi_settled(topic, a) == wifi_settled(topic, b)
+
+    now_, raw = await at.item(topic, before or after)
+    if not same(now_, before) or not await at.free(topic, before, after):
+        return "changed"
+    steps = wifi_steps(topic, before, after, key)
+    if not steps:
+        return "unchanged"
+    # After new tags the access point is away. Its entry in the configuration counts.
+    tagged = topic == "aps" and _wifi_fields(topic, before, after) & {
+        *_WIFI_TAGS,
+        "pinned",
+    }
+    if topic == "aps" and not tagged and not await at.alone(before):
+        return "changed"
+
+    async def look():
+        found, entry = await at.item(topic, before or after)
+        if tagged and not found:
+            tags = entry or {}
+            found = {**after, **{t: tags.get(t.replace("_", "-")) for t in _WIFI_TAGS}}
+        return found
+
+    wanted = _wifi_wanted(topic, before, after, key)
+    sent, problem = 0, ""
+    for step in steps:
+        try:
+            await at.send(step)
+        except PortProblem as exc:
+            problem = exc.code
+            break
+        except httpx.HTTPError:
+            problem, sent = "unconfirmed", sent + 1
+            break
+        sent += 1
+    if problem and not sent:
+        return problem
+    for wait in PORT_RETRY:
+        # What an access point says about itself follows a few seconds later.
+        await asyncio.sleep(wait)
+        try:
+            now_ = await look()
+        except (httpx.TransportError, httpx.HTTPStatusError):
+            now_ = None
+            continue
+        if problem or same(now_, wanted):
+            break
+    if now_ is None:
+        return "unconfirmed"
+    if not problem and same(now_, wanted):
+        return "applied"
+    with contextlib.suppress(PortProblem):
+        await at.restore(topic, before, after, now_, raw)
+    for wait in PORT_RETRY[:3]:
+        await asyncio.sleep(wait)
+        now_ = await look()
+        if same(now_, before):
+            return "rejected" if problem and problem != "unconfirmed" else "reverted"
+    return "partial"
+
+
+async def wifi_job(platform, address, account, job, transport=None):
+    """Read the Wi-Fi of a controller, or change one item of it.
+
+    job: {"op": "read"|"apply"|"restart", "topic", "before", "after", "key"}. Returns the
+    shape of port_job with everything read under "settings", and never raises."""
+    op, topic = job.get("op"), job.get("topic")
+    before, after = job.get("before") or {}, job.get("after") or {}
+    key = str(job.get("key") or "")
+
+    def result(code, state=None):
+        return {"code": code, "config": None, "settings": state}
+
+    if platform not in WIFI_PLATFORMS or op not in ("read", "apply", "restart"):
+        return result("unsupported")
+    if not permitted(address):
+        return result("outside")
+    if op == "apply" and not wifi_valid(topic, before, after, key):
+        return result("unsupported")
+    username, password = account
+    at = None
+    try:
+        async with (
+            asyncio.timeout(WIFI_TIMEOUT),
+            HttpsMonitor(transport).client(address, username, password) as client,
+        ):
+            at = _WifiCatalyst(client)
+            if op == "read":
+                return result("read", await at.load())
+            if op == "restart":
+                now_, _ = await at.item("aps", before)
+                if now_.get("name") != before["name"] or not await at.alone(before):
+                    return result("changed")
+                for step in wifi_restart(before["name"]):
+                    await at.send(step)
+                return result("applied")
+            code = await _wifi_apply(at, topic, before, after, key)
+            state = None
+            with contextlib.suppress(Exception):
+                state = await at.load()
+            points = (state or {}).get("aps")
+            if (
+                topic == "aps"
+                and code == "applied"
+                and points is not None
+                and after["id"] not in [x["id"] for x in points]
+            ):
+                points.append(after)  # On its way back with its new tags.
+            return result(code, state)
+    except PortProblem as exc:
+        return result(exc.code)
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        return result("unconfirmed" if at and at.sent else _port_failure(exc))
 
 
 # ---------------------------------------------------------------- Safe undo
@@ -15320,7 +16505,7 @@ async def _port_guarded(
     whole: the switch takes all of a change or nothing."""
     valid = valid or port_valid
     if whole is None:
-        whole = platform in ("iosxe", "eos", "aoscx", "fortiswitch")
+        whole = platform in PORT_WHOLE
     armed = sent = False
     config = problem = None
     port = None
@@ -19042,7 +20227,8 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
     Returns {"code": one of PORT_CODES, "config": normalized settings or None} and never
     raises. "config" is what the port holds at the end, when that could be read.
     A FortiSwitch is reached through its FortiGate: address and account are the
-    FortiGate's and job["member"] is the switch's serial number."""
+    FortiGate's and job["member"] is the switch's serial number. A UniFi device is
+    changed at its controller in the same way, never on the device itself."""
     if job.get("kind") == "block":
         return await client_block(platform, address, account, job, transport)
     if job.get("kind") == "vlans":
@@ -19057,8 +20243,19 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
         return await firewall_device.run_job(
             platform, address, account, job, transport, alive
         )
+    if job.get("port") == WIFI:
+        return await wifi_job(platform, address, account, job, transport)
     if job.get("port") == SWITCH:
         return await switch_job(platform, address, account, job, transport, alive)
+    if job.get("port") == "(UniFi)" or platform == "unifi-device":
+        try:
+            import unifi_config
+        except ImportError:  # An install that has not taken this release yet.
+            return {"code": "unsupported", "config": None}
+        if job.get("port") == "(UniFi)":
+            return await unifi_config.run_job(
+                platform, address, account, job, transport, alive
+            )
     if platform not in PORT_FEATURES:
         return {"code": "unsupported", "config": None}
     if job.get("kind") == "vlan":
@@ -19066,8 +20263,12 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
     name = port_name(platform, job.get("port"))
     if not name:
         return {"code": "unsupported", "config": None}
-    if not permitted(address):
+    # The hub reads hosted controllers itself. Their addresses are public names.
+    hosted = platform == "unifi-device" and UniFiHosted.applies(address)
+    if not hosted and not permitted(address):
         return {"code": "outside", "config": None}
+    if job.get("kind") == "bounce" and platform == "unifi-device":
+        return await unifi_config.cycle(address, account, job, transport)
     if job.get("kind") == "bounce":
         return await _port_bounce(platform, address, account, name, job, transport)
     before, after = job.get("before"), port_settled(platform, job.get("after"))
@@ -19094,6 +20295,8 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
         and isinstance(after, dict)
         and set(port_diff(platform, before, after)) & set(UNDO_FIELDS)
     ):
+        if platform == "unifi-device" and job["undo"] == "skip":
+            alive = unifi_config.stays(address, account, job, transport, alive)
         return await _port_guarded(
             platform, connect, job, before, after, alive, valid, whole or None
         )
@@ -19120,7 +20323,7 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
                     await adapter.apply(before, after)
                 except PortProblem as exc:
                     problem = exc.code
-                    if whole or platform in ("iosxe", "eos", "aoscx", "fortiswitch"):
+                    if whole or platform in PORT_WHOLE:
                         # The switch checks the whole change before taking any of it.
                         return {"code": problem, "config": config}
                 for wait in PORT_RETRY:
@@ -19256,6 +20459,8 @@ async def port_run(platform, address, account, job, transport=None, alive=None):
     limit = BOUNCE_TIMEOUT if job.get("kind") == "bounce" else PORT_TIMEOUT
     if job.get("undo"):
         limit = UNDO_TIMEOUT
+    if job.get("port") == WIFI:
+        limit = WIFI_TIMEOUT
     try:
         async with asyncio.timeout(limit + 5):
             result = await port_job(platform, address, account, job, transport, alive)
@@ -19329,7 +20534,7 @@ LOGIN_SNMP = {
 LOGIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}")
 # No spaces, quotes, "?", ";", "$" or "\": a password is one word on every CLI.
 LOGIN_PASSWORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+=@:/!-]{7,127}")
-# With the save after it, inside connector.LIMITS["port"].
+# With the save after it, inside site_jobs.LIMITS["port"].
 LOGIN_TIMEOUT = 70
 # The password in use now may be typed again on a CLI to put it back.
 LOGIN_OLD = re.compile(r"[!-~]{1,128}")

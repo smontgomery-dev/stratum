@@ -260,6 +260,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await page.innerText('#enroll-profiles'),/SmartFabric OS10[\s\S]*RESTCONF · 443/);
     // UniFi consoles take a UniFi site and an API key, and skip the switch identity test.
     await page.click('[data-vendor=ubiquiti]');
+    await page.click('[data-way=local]');
     assert.equal(await page.inputValue('#platform'),'unifi');
     await page.click('#save');
     assert.equal(await page.innerText('#enroll-title'),'Add UniFi console');
@@ -578,19 +579,28 @@ with tempfile.TemporaryDirectory() as folder:
     await openDirectory('org');
     await page.click('#create');
     await page.fill('#editor [name=name]','Branch offices');
-    await page.fill('#editor [name=networks]','192.0.2.128/25');
+    await page.click('.more-options summary');
+    await page.click('[data-net=open]');
+    await page.fill('[data-net=address]','192.0.2.128/25');
+    await page.click('[data-net=add]');
     await page.click('#apply');
     await page.waitForFunction(()=>document.querySelector('#tenant')?.selectedOptions[0]?.text==='Branch offices');
     await openDirectory('site');
     await page.click('#create');
     await page.fill('#editor [name=name]','Downtown');
     await page.fill('#editor [name=location]','Campus');
+    await page.click('.more-options summary');
     await page.fill('#editor [name=tags]','branch retail');
-    await page.fill('#editor [name=networks]','192.0.2.128/26');
+    await page.click('[data-net=open]');
+    await page.fill('[data-net=address]','192.0.2.128/26');
+    await page.click('[data-net=add]');
+    await page.click('#apply');
+    await page.waitForSelector('.next-choice');
     await page.click('#apply');
     await page.locator('#directory .org-link[data-site="Downtown"]').waitFor();
     assert.match(await page.locator('#directory tr',{hasText:'Downtown'}).innerText(),/branch[\s\S]*retail/);
     await shot('org-overview');
+    await page.click('nav [data-page=connectors]');
     await page.click('#org-downloads');
     await page.waitForSelector('#download-msi');
     await shot('connector-downloads');
@@ -603,6 +613,7 @@ with tempfile.TemporaryDirectory() as folder:
       await download.delete();
     }
     await page.click('#downloads [data-close]');
+    await openDirectory('site');
     await page.click('[data-do=connectors]');
     await page.click('#site-downloads');
     await page.waitForSelector('#download-zip');
