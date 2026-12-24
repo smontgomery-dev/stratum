@@ -39,11 +39,55 @@ The connector name and **Create setup code** appear only when both are done, so 
 1. **Copy the setup code.** It is one line, `https://HUB CODE.FINGERPRINT`, works once and lasts one hour.
 2. **Install on the site computer.**
    - Windows: choose **Download the installer** (or **Copy link** and open the link on the site computer) and run it.
-   - Linux (Ubuntu, Debian, Raspberry Pi OS): `wget -O install.sh https://HUB/stratum/site/install.sh && sudo sh install.sh`. No `wget`? `curl -fsSo install.sh https://HUB/stratum/site/install.sh` does the same.
-   The script installs what the computer lacks before anything else: `curl`, `tar`, `iproute2`, Docker Engine and Docker Compose, with `apt`, `dnf`, `yum` or `zypper`. If it cannot install something it names it and changes nothing.
+   - Linux, as a system service: `wget -qO- https://HUB/stratum/site/linux.sh | sudo sh`
+   - Linux or Raspberry Pi, in Docker: `wget -qO- https://HUB/stratum/site/docker.sh | sudo sh`
+
+   No `wget`? `curl -fsSL URL | sudo sh` does the same. Each line is the whole install: see [Linux: a service or Docker](#linux-a-service-or-docker).
 3. **Paste the code when it asks.** The connector pairs, connects out to the hub on TCP 443 and shows as **Connected** in the dialog.
 
 The Linux script and the Windows installer are the same for every site and hold no code or key, so the hub serves them without a sign-in. The script reads the code from the terminal: it is not in the command, the shell history or the process list. For an unattended install set `STRATUM_SETUP_CODE` instead. The Linux command is offered when the hub has a public certificate ([Cloudflare Tunnel](cloudflare-tunnel.md)). A hub with only its own certificates shows the [one-line install](#one-line-site-install) for Linux, which pins the hub's key.
+
+### Linux: a service or Docker
+
+Both lines install everything they need, show six numbered steps and end when the connector is connected. Choose by what the computer is for:
+
+| | Linux service (`linux.sh`) | Docker (`docker.sh`) |
+|---|---|---|
+| Runs as | systemd service `stratum-site`, user `stratum-site`, never root | A container, restarted by Docker |
+| Needs | 64-bit Intel, AMD or ARM with systemd. No Docker | Any Linux with Docker, also 32-bit Raspberry Pi OS. Docker Engine and Compose are installed if missing |
+| Installs | Its own Python 3.12 and the pinned packages in `/opt/stratum-site`, each checked by SHA-256. The computer's Python is not touched | The image, built on the computer |
+| Reaches out to | The hub, `github.com` (uv and Python) and `pypi.org` | The hub, Docker Hub and `pypi.org` |
+| Updates | Connector code by itself. A new Python or packages with `sudo stratum-site update` | Connector code and the image by themselves ([automatic updates](#automatic-updates)) |
+
+Both also install `curl`, `tar` and `iproute2` when missing, with `apt`, `dnf`, `yum` or `zypper`, allow syslog through ufw or firewalld from the site's networks only, and leave a port another program holds alone, saying which program it is. A computer keeps the kind it was installed with: to change, run `sudo stratum-site uninstall` and paste the other line with a new setup code.
+
+What you see:
+
+```text
+[1/6] Checking what this computer needs
+[2/6] Downloading the connector from HUB
+[3/6] Building the connector's Python 3.12 (about 150 MB)
+[4/6] Pairing with HUB
+[5/6] Setting up ports and the firewall
+[6/6] Starting the connector
+Connected to Stratum.
+```
+
+Output of the programs it runs (package manager, Docker, uv) goes to `/var/log/stratum-site-install.log` with times, not to the screen. When a step fails, the screen shows the step, the last lines of that program and one sentence on what to do. The log never holds the setup code or a setting. Running the same line again is safe.
+
+Afterwards the computer has one command for both kinds:
+
+| Command | What it does |
+|---|---|
+| `stratum-site status` | Is it running, connected and paired; which ports it listens on |
+| `stratum-site logs -f` | What the connector is doing (journal or container log) |
+| `stratum-site doctor` | Checks DNS, TCP 443 to the hub, the clock, the pairing, the service and disk space, with the next step for each failure |
+| `sudo stratum-site restart` | Also `start` and `stop` |
+| `sudo stratum-site update` | Rebuilds with the hub's current version. No new code |
+| `sudo stratum-site uninstall` | Removes the service or container, the pairing, the folder and the firewall rules |
+| `stratum-site install-log` | Shows the install log |
+
+`sudo sh install.sh --linux` or `--docker` does the same from a downloaded `https://HUB/stratum/site/install.sh`, and `--help` lists the options. `STRATUM_SITE_LOG` chooses another log file.
 
 **Other ways to install** in the dialog has the one-line installs that carry the code, Docker on Windows, and the manual install. A hub with operator certificates shows **Create pairing code** for the site's `pairing-code` file instead.
 
@@ -65,7 +109,7 @@ Behind [Cloudflare Tunnel](cloudflare-tunnel.md), sites connect to the tunnel ho
 This is the easy path. The hub runs its own certificate authority and each site pairs with one command. Steps 1 to 3 below are for operator-managed certificates instead.
 
 1. On the central host, turn on the hub with the address sites will use: `./stratumctl set-hub stratum.example.net` (or `--hub` when installing). Allow **TCP 443** to it from the sites. The hub creates its CA and server certificate in the state volume on first start.
-2. In **Sites → Connectors**, enter a connector name and choose **Create pairing code**. The dialog shows a ready-to-paste command on the **Linux · one command** and **Windows · Docker** tabs, with the code filled in. It works once, for one hour. **Wizards → Connector setup** shows the same command. If the hub has a LAN address as well, choose where the site computer is and the command uses the matching address.
+2. In **Sites → Connectors**, enter a connector name and choose **Create pairing code**. The dialog shows a ready-to-paste command on the **Linux · with the code**, **Docker · with the code** and **Windows · Docker** tabs, with the code filled in. It works once, for one hour. **Wizards → Connector setup** shows the same command. If the hub has a LAN address as well, choose where the site computer is and the command uses the matching address.
 3. Paste it on the site host. On Ubuntu, Debian and Raspberry Pi OS (64-bit or 32-bit) use root or a user with `sudo`. A minimal install without `curl` or `sudo` is fine: the command adds `curl` itself, and root needs no `sudo`. Windows needs an administrator PowerShell.
 
 The command downloads the site installer from your hub and checks its SHA-256 before running it. The installer installs Docker and Docker Compose if they are missing (Docker Desktop on Windows; on Linux from Docker, or from the distribution's own packages when Docker's site is unreachable), waits for a new machine's own background updates to finish, downloads and checks the connector bundle, builds the image for the host's CPU (x86-64, arm64 or armv7), pairs, writes `.env` with the site's management networks, starts the connector and says when it is connected. It lives in `/opt/stratum-site` or `C:\ProgramData\StratumSite`.
@@ -77,11 +121,11 @@ How pairing stays safe:
 - The code is spent in the same database transaction that records the new certificate, so it yields one connector at most. Only its hash is stored.
 - The hub serves the connector bundle and `install.ps1` only to a pending code or a paired connector. `install.sh` holds public values only (the hub's name and key fingerprints) and is served to anyone, so it can ask for the code itself. The separate console downloads require an administrator session; they hold no pairing code, key or site profile.
 
-To rebuild a site later, run `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, use the `trust` folder there as in step 5 below.
+To rebuild a site later, run `sudo stratum-site update`, which is `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, use the `trust` folder there as in step 5 below.
 
 The Windows app pairs through its [guided setup](windows-connector.md#guided-setup-recommended), with the setup code from the **Windows app** tab on direct TLS hubs.
 
-Limits: Client certificates are short-lived and [rotate on their own](#certificate-rotation), so a connected site never needs pairing again for expiry. Pair again only if a connector stays offline until its certificate expires (45 days by default). Docker Desktop on Windows starts only after a user signs in. The Linux command has been run on Ubuntu 22.04 and 24.04. It has not been run on a real Debian, Raspberry Pi or Windows host yet.
+Limits: Client certificates are short-lived and [rotate on their own](#certificate-rotation), so a connected site never needs pairing again for expiry. Pair again only if a connector stays offline until its certificate expires (45 days by default). Docker Desktop on Windows starts only after a user signs in. The Docker install has been run on Ubuntu 22.04 and 24.04. The Linux service install has been run on Ubuntu 24.04 up to a connected connector, but its systemd service has only been checked with `systemd-analyze verify`, not started on a real host yet. Neither has been run on a real Debian, Fedora or Raspberry Pi host yet. A Linux service does not update its Python or packages by itself.
 
 ## 1. Prepare the installation
 
@@ -142,7 +186,7 @@ A native site host can install `requirements-connector.txt` and run `python conn
 
 ## Remove a site connector
 
-In Stratum, open **Sites > Connectors** and choose **Uninstall** for the connector. It finishes its current work, confirms, and its pairing is revoked. It then stays idle and reports that it was uninstalled. On a Docker or Raspberry Pi site host, remove it with:
+In Stratum, open **Sites > Connectors** and choose **Uninstall** for the connector. It finishes its current work, confirms, and its pairing is revoked. It then stays idle and reports that it was uninstalled. On a Linux or Raspberry Pi site host, remove it with `sudo stratum-site uninstall`. An install from before that command existed:
 
 ```sh
 cd /opt/stratum-site

@@ -287,8 +287,10 @@ def site_script(tmp_path):
         f'echo "curl $*" >> "{log.as_posix()}"\n'
         # A header given as @file is the pairing code, kept off the command line.
         f'for a in "$@"; do case $a in @*) cat "${{a#@}}" >> "{log.as_posix()}" ;; esac; done\n'
-        'while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
-        f'cp "{(tmp_path / "bundle").as_posix()}" "$out"\n'
+        'while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; last=$1; shift; done\n'
+        # The hub's install.sh, for a run that was piped in. Else the bundle.
+        f'case $last in */install.sh) cp "{(tmp_path / "stratum-site.sh").as_posix()}" "$out" ;;\n'
+        f'  *) cp "{(tmp_path / "bundle").as_posix()}" "$out" ;; esac\n'
     )
     (stubs / "docker").write_text(
         "#!/bin/sh\n"
@@ -321,19 +323,27 @@ def site_script(tmp_path):
     path = tmp_path / "stratum-site.sh"
     path.write_text(script, newline="\n")
 
-    def run(arguments=("hub.example.net", "code." + "a" * 64), **environment):
+    def run(
+        arguments=("hub.example.net", "code." + "a" * 64), piped=False, **environment
+    ):
+        # piped: as "wget -qO- .../linux.sh | sudo sh", the script on standard input.
         result = subprocess.run(
-            [bash, path.name, *arguments],
+            [bash, "-s", "--", *arguments] if piped else [bash, path.name, *arguments],
             cwd=tmp_path,
             env={
                 "PATH": os.pathsep.join((stubs.as_posix(), "/usr/bin", "/bin")),
                 "TMPDIR": tmp_path.as_posix(),
                 **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if os.name == "nt" else {}),
                 "STRATUM_SITE_DIR": target.as_posix(),
+                # Its log and the stratum-site command, away from this computer's own.
+                "STRATUM_SITE_LOG": (tmp_path / "install.log").as_posix(),
+                "STRATUM_SITE_HELPER": (
+                    tmp_path / "helper" / "stratum-site"
+                ).as_posix(),
                 "SECRETS_DIR": (target / "connector-secrets" / "site").as_posix(),
                 **environment,
             },
-            stdin=subprocess.DEVNULL,
+            **({"input": script} if piped else {"stdin": subprocess.DEVNULL}),
             capture_output=True,
             text=True,
             timeout=120,
@@ -366,6 +376,235 @@ def test_site_script_runs_with_stubs(tmp_path):
     # Kept for rebuilds, also when the script was started by a relative name.
     kept = (target / "install.sh").read_text()
     assert kept == (tmp_path / "stratum-site.sh").read_text()
+
+
+def test_site_script_logs_steps_and_writes_the_command(tmp_path):
+    """Numbered steps on the screen, the same with times in a log that never holds
+    the code, and the stratum-site command for afterwards."""
+    run, target = site_script(tmp_path)
+    result, env, _ = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    for number, title in enumerate(
+        (
+            "Checking what this computer needs",
+            "Downloading the connector from hub.example.net",
+            "Building the connector image",
+            "Pairing with hub.example.net",
+            "Setting up ports and the firewall",
+            "Starting the connector",
+        ),
+        1,
+    ):
+        assert f"[{number}/6] {title}" in result.stdout
+    assert "as a Docker container" in result.stdout
+    assert "Connected to Stratum." in result.stdout
+    assert env["SITE_MODE"] == "docker"
+    log = (tmp_path / "install.log").read_text()
+    assert "[6/6] Starting the connector" in log and "install.sh finished" in log
+    assert re.search(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  \[1/6\] ", log, re.MULTILINE)
+    # Neither the code nor a setting from .env is in the log.
+    assert "a" * 64 not in log and "code." not in log
+    assert "MANAGEMENT_CIDRS=" not in log
+    assert (tmp_path / "install.log").stat().st_mode & 0o077 == 0
+    helper = tmp_path / "helper" / "stratum-site"
+    assert "sudo stratum-site uninstall" in result.stdout
+    said = subprocess.run(
+        ["sh", helper, "status"],
+        env={
+            "PATH": os.pathsep.join(((tmp_path / "bin").as_posix(), "/usr/bin", "/bin"))
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert said.returncode == 0, said.stdout + said.stderr
+    assert "Docker container" in said.stdout
+    assert "Running and connected to Stratum" in said.stdout
+    assert "Syslog       UDP 514 and TLS 6514" in said.stdout
+    # A second run is an update: it says so, gets the hub's current files over the
+    # paired certificate (here the stub hands them over) and keeps the pairing.
+    for name in ("cert.pem", "key.pem"):
+        (target / "connector-secrets" / "site" / name).write_text("stub\n")
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        docker.read_text().replace(
+            "#!/bin/sh\n",
+            '#!/bin/sh\ncase "$*" in *" fetch "*) for a in "$@"; do case $a in *:/out) '
+            f'cp "{(tmp_path / "stratum-site.sh").as_posix()}" "${{a%:/out}}/install.sh"; '
+            f'cp "{(tmp_path / "bundle").as_posix()}" "${{a%:/out}}/bundle.tar.gz" ;; '
+            "esac; done ;; esac\n",
+            1,
+        ),
+        newline="\n",
+    )
+    result, env, _ = run(arguments=())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Updating the Stratum site connector (a Docker container)" in result.stdout
+    assert "Already paired. The pairing is kept." in result.stdout
+    assert result.stdout.count("[1/6] ") == 1
+    # The other kind of install is refused here, with the way out.
+    result, env, _ = run(arguments=("--linux",))
+    assert result.returncode == 1
+    assert "already runs the connector as a docker install" in result.stderr
+    assert "sudo stratum-site uninstall" in result.stderr
+    assert env["SITE_MODE"] == "docker"
+
+
+def test_site_script_piped_into_the_shell(tmp_path):
+    """wget -qO- .../docker.sh | sudo sh: there is no file to keep, so the script
+    for later rebuilds comes from the hub."""
+    run, target = site_script(tmp_path)
+    result, env, calls = run(
+        arguments=(), piped=True, STRATUM_SETUP_CODE="hub.example.net code." + "a" * 64
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Setting up this site with hub.example.net." in result.stdout
+    assert env["SITE_MODE"] == "docker" and "up -d --force-recreate" in calls
+    kept = (target / "install.sh").read_text()
+    assert kept == (tmp_path / "stratum-site.sh").read_text()
+
+
+def test_site_script_says_where_it_stopped(tmp_path):
+    """A program that fails in the middle: the step, the last lines and the log."""
+    run, _ = site_script(tmp_path)
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        docker.read_text().replace(
+            "#!/bin/sh\n",
+            '#!/bin/sh\ncase "$*" in build*) echo "no route to registry"; exit 1 ;; esac\n',
+        ),
+        newline="\n",
+    )
+    result, _, _ = run()
+    assert result.returncode == 1
+    assert "[3/6] Building the connector image" in result.stdout
+    assert "no route to registry" in result.stderr
+    assert "Error: The image did not build." in result.stderr
+    assert "Details are in " + (tmp_path / "install.log").as_posix() in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("arguments", "environment", "said"),
+    [
+        (("--linux",), {"STRATUM_SITE_ARCH": "armv7l"}, "Use the Docker install"),
+        (("--linux",), {}, "needs systemd"),
+        (("--both",), {}, "Unknown option --both"),
+        ((), {"STRATUM_SITE_MODE": "podman"}, "must be linux or docker"),
+    ],
+)
+def test_site_script_refuses_before_it_asks(tmp_path, arguments, environment, said):
+    """What cannot work is said before a setup code is asked for or spent."""
+    run, target = site_script(tmp_path)
+    (tmp_path / "bin" / "uname").write_text(
+        '#!/bin/sh\n[ "$1" != -m ] || { echo "${STRATUM_SITE_ARCH:-x86_64}"; exit; }\n'
+        "echo Linux\n",
+        newline="\n",
+    )
+    (tmp_path / "bin" / "uname").chmod(0o755)
+    # No systemd here: the stub answers that it is not running.
+    (tmp_path / "bin" / "systemctl").write_text("#!/bin/sh\nexit 1\n", newline="\n")
+    (tmp_path / "bin" / "systemctl").chmod(0o755)
+    result, _, calls = run(arguments=arguments, **environment)
+    assert result.returncode == 1 and said in result.stderr
+    assert "curl" not in calls and not (target / ".env").exists()
+
+
+def test_site_script_installs_a_linux_service(tmp_path):
+    """--linux with stand-ins for uv, Python and the user tools: no Docker is called,
+    the connector's settings and its systemd service are written, and the setup code
+    reaches the pairing in the environment only."""
+    run, target = site_script(tmp_path)
+    stubs, log = tmp_path / "bin", tmp_path / "calls"
+    python = (
+        "#!/bin/sh\n"
+        f'echo "python $*" >> "{log.as_posix()}"\n'
+        'case "$*" in -V) echo "Python 3.12.0" ;;\n'
+        f'  *connector_enroll.py) echo "token ${{STRATUM_TOKEN:+given}}" >> "{log.as_posix()}"\n'
+        '    printf "192.0.2.0/25\\n" > "$SECRETS_DIR/networks"\n'
+        '    echo "Stratum site connector paired as branch-1." ;; esac\n'
+    )
+    (tmp_path / "python").write_text(python, newline="\n")
+    files = {
+        # uv: "venv" makes the environment, everything else only says it ran.
+        "uv": (
+            f'#!/bin/sh\necho "uv $*" >> "{log.as_posix()}"\n'
+            '[ "$1" = venv ] || exit 0\nfor a in "$@"; do last=$a; done\n'
+            f'mkdir -p "$last/bin" && cp "{(tmp_path / "python").as_posix()}" "$last/bin/python"'
+            ' && chmod 755 "$last/bin/python"\n'
+        ),
+        "runuser": f'#!/bin/sh\necho "runuser $1 $2" >> "{log.as_posix()}"\nshift 3\nexec "$@"\n',
+        "docker": f'#!/bin/sh\necho "docker $*" >> "{log.as_posix()}"\nexit 1\n',
+    }
+    for name, text in files.items():
+        (stubs / name).write_text(text, newline="\n")
+        (stubs / name).chmod(0o755)
+    settings = {
+        "STRATUM_UV": (stubs / "uv").as_posix(),
+        "STRATUM_SITE_NO_SYSTEMD": "1",
+        "STRATUM_SITE_STATE": (tmp_path / "state").as_posix(),
+        "STRATUM_SITE_UNITS": (tmp_path / "units").as_posix(),
+        "STRATUM_SITE_USER": "site-user",
+        "STRATUM_SITE_TPM": "0",
+    }
+    result, env, calls = run(
+        arguments=("--linux",),
+        STRATUM_SETUP_CODE=("hub.example.net code." + "a" * 64),
+        **settings,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "as a system service" in result.stdout
+    assert "[3/6] Building the connector's Python" in result.stdout
+    assert "Stratum site connector paired as branch-1." in result.stdout
+    # Docker is neither installed nor used. (site-firewall.sh only looks for a volume.)
+    assert not re.search(r"^docker (?!volume inspect)", calls, re.MULTILINE)
+    assert "get.docker.com" not in calls
+    assert "uv python install --no-bin 3.12" in calls
+    assert "--require-hashes -r " in calls
+    # Paired as the service's user, with the code in the environment only.
+    assert "runuser -u site-user" in calls and "token given" in calls
+    assert "code." not in calls.replace("X-Stratum-Pair: code", "")
+    assert "code." not in (tmp_path / "install.log").read_text()
+    assert env["SITE_MODE"] == "linux" and env["INTAKE_UDP_PUBLISH"] == "0.0.0.0:514"
+    assert "TPM_DEVICE" not in env
+    service = (target / "service.env").read_text().splitlines()
+    assert "CONNECTOR_KIND=native" in service
+    assert "CONNECTOR_HOST=hub.example.net" in service
+    assert "MANAGEMENT_CIDRS=192.0.2.0/25" in service
+    assert "CONNECTOR_INTAKE_PORTS=udp=514,tls=6514,snmp=162" in service
+    assert "CONNECTOR_KEY_STORE=file" in service
+    assert f"CONNECTOR_STATE={(tmp_path / 'state').as_posix()}" in service
+    assert (target / "service.env").stat().st_mode & 0o077 == 0
+    unit = (tmp_path / "units" / "stratum-site.service").read_text()
+    assert "User=site-user" in unit and "Restart=on-failure" in unit
+    assert f"EnvironmentFile={target.as_posix()}/service.env" in unit
+    assert f"ReadWritePaths={(tmp_path / 'state').as_posix()}" in unit
+    assert "CAP_NET_BIND_SERVICE" in unit and "ProtectSystem=strict" in unit
+    # Syslog is allowed through the firewall as for Docker.
+    assert "ufw allow from 192.0.2.0/25 to any port 514 proto udp" in calls
+    # Another port for syslog reaches the service's settings on the next run.
+    for name in ("cert.pem", "key.pem"):
+        (target / "connector-secrets" / "site" / name).write_text("stub\n")
+    # The second half of an update: the files were fetched by the first half.
+    shutil.copy(tmp_path / "bundle", target / ".bundle.tar.gz")
+    result, env, _ = run(
+        arguments=(), STRATUM_SITE_FRESH="1", STRATUM_SYSLOG_PORT="5514", **settings
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "CONNECTOR_INTAKE_PORTS=udp=5514,tls=6514,snmp=162"
+        in (target / "service.env").read_text()
+    )
+    # The Docker line on this computer is refused, with the way out.
+    result, _, _ = run(arguments=("--docker",), **settings)
+    assert result.returncode == 1 and "as a linux install" in result.stderr
+
+
+def test_site_script_help(tmp_path):
+    run, target = site_script(tmp_path)
+    result, _, calls = run(arguments=("--help",))
+    assert result.returncode == 0 and not calls and not target.exists()
+    assert "--linux" in result.stdout and "--docker" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -423,16 +662,23 @@ def test_served_script_knows_its_hub(client, monkeypatch):
     assert "HUB_DEFAULT='hub.example.net'" in script
     assert f"CA_PIN='{connector_pki.pin()}'" in script
     assert "@HUB@" not in script and "@CA_PIN@" not in script
-    assert site_install.OPEN == {"install.sh"}
+    assert site_install.OPEN == {"install.sh", "linux.sh", "docker.sh"}
     # Tunnel: the short commands. Direct: only the one-liner that pins the hub key.
     (connector_pki.root() / "enrollment").write_text("hub.example.net\n")
     assert "simple" not in site_install.commands("x" * 43)
     monkeypatch.setenv("CONNECTOR_TUNNEL", "1")
     short = site_install.commands("x" * 43)
+    # One line each: a system service on Linux itself, or a Docker container.
     assert short["simple"] == (
-        "wget -O install.sh https://hub.example.net/stratum/site/install.sh"
-        " && sudo sh install.sh"
+        "wget -qO- https://hub.example.net/stratum/site/linux.sh | sudo sh"
     )
+    assert short["docker"] == (
+        "wget -qO- https://hub.example.net/stratum/site/docker.sh | sudo sh"
+    )
+    # The same script three times, with the kind of install filled in.
+    assert "MODE_DEFAULT='linux'" in site_install.script("linux.sh").decode()
+    assert "MODE_DEFAULT='docker'" in site_install.script("docker.sh").decode()
+    assert "MODE_DEFAULT=''" in script
     assert short["msi"] == (
         "https://hub.example.net/stratum/site/Stratum-Site-Connector-x64.msi"
     )

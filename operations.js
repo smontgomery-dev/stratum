@@ -10,7 +10,7 @@ const updateLabels = {current:['online','Up to date'],updating:['pending','Updat
   incompatible:['error','Needs reinstall'],installer:['partial','Installer needed once'],blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
 // States an administrator can fix from Health by asking for a patch now.
 const patchable = {available:'Patch now',queued:'Patch now',rolled_back:'Retry update'};
-const runtimes = {docker:'Docker',windows:'Windows service',native:'Python'};
+const runtimes = {docker:'Docker',windows:'Windows service',native:'Linux service'};
 const connectorDetail = new Map();
 let connectorRound = 0;
 

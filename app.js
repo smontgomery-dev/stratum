@@ -2304,7 +2304,7 @@ function manageConnectors(site) {
     $('copy-code').textContent = 'Copy';
     $('connector-install').hidden = true;
     $('install-command').value = '';
-    $('setup-code').value = $('install-linux').value = '';
+    $('setup-code').value = $('install-linux').value = $('install-docker').value = '';
   }
   // One-line site installs carry the pairing code, so they are shown once like the code.
   function showInstall(install,expires) {
@@ -2315,13 +2315,14 @@ function manageConnectors(site) {
       ? 'Anywhere, through '+h.host : 'On the server’s network, through '+h.host)}</option>`).join('');
     const pick = os => {
       const host = hosts[Number(choice.value)||0];
-      $('install-host-label').hidden = hosts.length<2 || !(os==='app' || os==='linux' && host.linux);
-      $('install-command').value = os==='app' && host ? host.code : os==='linux' && host?.linux || install[os];
+      $('install-host-label').hidden = hosts.length<2 || !(os==='app' || host[os]);
+      $('install-command').value = os==='app' && host ? host.code : host?.[os] || install[os];
       $('copy-install').textContent = os==='app' ? 'Copy setup code' : 'Copy command';
       $('install-help').textContent = ({
         app:'Install the Stratum Site Connector MSI on the site computer and paste this into its guided setup.',
         windows:'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the connector.',
-        linux:'The full install in one line, with this site’s setup code filled in. Paste it into a terminal on Ubuntu, Debian or Raspberry Pi OS, as root or a user with sudo. It installs what is missing (curl, Docker), downloads the connector from this server, pairs it and starts it.'
+        service:'The whole install in one line, with this site’s setup code filled in, so it asks nothing. Paste it into a terminal on a 64-bit Linux with systemd (Ubuntu, Debian, Raspberry Pi OS, Fedora, RHEL), as root or a user with sudo. It runs the connector as a system service with its own Python, and needs no Docker.',
+        linux:'The whole install in one line, with this site’s setup code filled in, so it asks nothing. Paste it into a terminal on Linux or a Raspberry Pi, as root or a user with sudo. It installs Docker if it is missing and runs the connector in a container.'
       })[os] + ' Works once, until ' + date(expires) + '.'
         + (hosts.length===1 && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hosts[0].host)
           ? ' '+hosts[0].host+' is a private address, so this works only from networks that can reach the server directly. For sites elsewhere, see docs/connectors.md#reach-the-hub-from-other-sites.' : '');
@@ -2339,7 +2340,7 @@ function manageConnectors(site) {
       catch { message('connector-error','Copy the selected command with your keyboard.') }
     };
     $('install-os').querySelector('[data-os="app"]').hidden = !install.app;
-    pick(/Windows/.test(navigator.userAgent) && install.app ? 'app' : 'linux');
+    pick(/Windows/.test(navigator.userAgent) && install.app ? 'app' : install.service ? 'service' : 'linux');
     // The short way: one code, one download, and the installer asks for the code.
     const hub = install.host, simple = install.simple;
     $('setup-code').value = install.app;
@@ -2348,9 +2349,11 @@ function manageConnectors(site) {
     $('copy-msi-link').hidden = !install.msi;
     $('install-linux-row').hidden = !simple;
     $('install-linux').value = simple || '';
+    $('install-docker-row').hidden = !install.docker;
+    $('install-docker').value = install.docker || '';
     $('install-run-help').textContent = simple
-      ? 'Windows: run the installer. Linux (Ubuntu, Debian, Raspberry Pi OS): paste the command into a terminal. It installs Docker if it is missing.'
-      : 'Windows: run the installer. Linux: use the one-line command under Other ways to install, which carries the code.';
+      ? 'Windows: run the installer. Linux: paste one of the two lines into a terminal. “Linux” runs the connector as a system service and needs no Docker. “Docker” runs it in a container and installs Docker if it is missing. Both install everything they need and show each step.'
+      : 'Windows: run the installer. Linux: use a one-line command under Other ways to install, which carries the code.';
     $('install-done-help').textContent = 'The connector then connects out to ' + hub + ' on TCP 443 and shows as Connected in this list. Nothing else to set up.';
     $('install-more').open = false;
     const copies = (button, text) => {
@@ -2362,6 +2365,7 @@ function manageConnectors(site) {
     };
     copies('copy-setup-code', () => $('setup-code').value);
     copies('copy-linux', () => $('install-linux').value);
+    copies('copy-docker', () => $('install-docker').value);
     copies('copy-msi-link', () => install.msi);
     $('connector-install').hidden = false;
   }
@@ -2369,7 +2373,10 @@ function manageConnectors(site) {
   function hostCleanup(runtime) {
     const steps = runtime==='windows'
       ? '<p>On the site computer open Settings › Apps, find Stratum Site Connector and choose Uninstall.</p>'
-      : `<p>Linux or Raspberry Pi:</p><code>cd /opt/stratum-site &amp;&amp; { [ ! -f site-firewall.sh ] || sudo sh site-firewall.sh remove; } &amp;&amp; sudo docker compose -f compose.connector.yaml down -v --rmi local &amp;&amp; cd / &amp;&amp; sudo rm -rf /opt/stratum-site</code>
+      : runtime==='native'
+      ? '<p>On the site computer:</p><code>sudo stratum-site uninstall</code>'
+      : `<p>Linux or Raspberry Pi:</p><code>sudo stratum-site uninstall</code>
+        <p>An install from before that command existed:</p><code>cd /opt/stratum-site &amp;&amp; { [ ! -f site-firewall.sh ] || sudo sh site-firewall.sh remove; } &amp;&amp; sudo docker compose -f compose.connector.yaml down -v --rmi local &amp;&amp; cd / &amp;&amp; sudo rm -rf /opt/stratum-site</code>
         <p>Windows with Docker Desktop (PowerShell as administrator):</p><code>cd $env:ProgramData\\StratumSite; docker compose -f compose.connector.yaml down -v --rmi local; cd \\; Remove-Item -Recurse -Force $env:ProgramData\\StratumSite</code>`;
     return `<details><summary>Remove it from the host</summary>${steps}<small>Use the folder you installed into if you changed it.</small></details>`;
   }
@@ -2450,7 +2457,7 @@ function manageConnectors(site) {
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
       const [utone,ulabel] = updateStates[c.update] || [];
-      const version = c.update ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Python'}[c.runtime]||c.runtime) : ''}
+      const version = c.update ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Linux service'}[c.runtime]||c.runtime) : ''}
         <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
       const update = ['available','queued','rolled_back'].includes(c.update) ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
       const leaving = c.uninstall ? `<p class="uninstall-note"><span class="badge pending">Uninstalling</span> ${escapeText(c.uninstall==='unsupported'

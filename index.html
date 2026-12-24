@@ -653,6 +653,7 @@
         <li><strong>Install on the site computer</strong>
           <div class="install-row"><span>Windows</span><a id="install-msi" class="button" download><i data-icon="download"></i>Download the installer</a><button type="button" id="copy-msi-link" hidden>Copy link</button></div>
           <div class="install-row" id="install-linux-row"><span>Linux</span><textarea readonly spellcheck="false" id="install-linux" rows="2" aria-label="Linux install command"></textarea><button type="button" id="copy-linux">Copy</button></div>
+          <div class="install-row" id="install-docker-row"><span>Docker</span><textarea readonly spellcheck="false" id="install-docker" rows="2" aria-label="Docker install command"></textarea><button type="button" id="copy-docker">Copy</button></div>
           <small id="install-run-help"></small>
         </li>
         <li><strong>Paste the code when it asks</strong>
@@ -663,7 +664,8 @@
       <div class="install-head">
         <label for="install-command">Run this on the site machine</label>
         <div id="install-os" role="tablist" aria-label="Site operating system">
-          <button type="button" role="tab" data-os="linux" aria-selected="true">Linux · one command</button>
+          <button type="button" role="tab" data-os="service" aria-selected="true">Linux · with the code</button>
+          <button type="button" role="tab" data-os="linux" aria-selected="false">Docker · with the code</button>
           <button type="button" role="tab" data-os="app" aria-selected="false">Windows app</button>
           <button type="button" role="tab" data-os="windows" aria-selected="false">Windows · Docker</button>
         </div>

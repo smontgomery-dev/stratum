@@ -711,8 +711,8 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #install-steps .install-row {display:flex;gap:9px;align-items:center;margin-top:7px}
 #install-steps .install-row > span {flex:0 0 62px;color:var(--muted);font-size:12px}
 #install-steps .install-row[hidden] {display:none}
-#setup-code,#install-linux {font:12px var(--mono)}
-#install-linux {flex:1;min-width:0;resize:none;line-height:1.5;background:var(--input);border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);word-break:break-all}
+#setup-code,#install-linux,#install-docker {font:12px var(--mono)}
+#install-linux,#install-docker {flex:1;min-width:0;resize:none;line-height:1.5;background:var(--input);border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);word-break:break-all}
 #install-msi {display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 12px;border:1px solid var(--border);border-radius:8px;color:var(--text);text-decoration:none;font-size:13px;font-weight:550}
 #install-msi:hover {border-color:var(--orange)}
 #install-more {font-size:12px;color:var(--muted)}

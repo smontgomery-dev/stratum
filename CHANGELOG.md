@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.24.2 · 2026-12-24 · `726d300e4461`
+
+### Features and improvements
+
+- A site connector installs on Linux with one line, in one of two ways: as a system service with no Docker, or in Docker. Sites > Connectors shows both lines. Each installs everything it needs and asks for the setup code.
+- The Linux install shows six numbered steps, says in one sentence what to do when a step fails, and writes everything it does to `/var/log/stratum-site-install.log`. The setup code is never in that log.
+- The new `stratum-site` command on a site computer shows whether the connector is running and connected, follows its log, checks the connection to Stratum (`stratum-site doctor`), updates it and uninstalls it.
+
 ## 2026.12.24.1 · 2026-12-24 · `aca8b31c2c39`
 
 ### Features and improvements

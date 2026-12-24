@@ -62,16 +62,25 @@ BUNDLE = (
     "site-update.sh",
     "site-update.ps1",
 )
-SCRIPTS = {"install.sh": "install-site.sh", "install.ps1": "install-site.ps1"}
+SCRIPTS = {
+    "install.sh": "install-site.sh",
+    # The same script with the kind of install chosen: a system service, or Docker.
+    "linux.sh": "install-site.sh",
+    "docker.sh": "install-site.sh",
+    "install.ps1": "install-site.ps1",
+}
+MODES = {"linux.sh": b"linux", "docker.sh": b"docker"}
 # The Windows app, the same file for every site. Offered by the API in tunnel mode.
 WINDOWS = "Stratum-Site-Connector-x64.msi"
 KINDS = {
     "install.sh": "text/x-shellscript; charset=utf-8",
+    "linux.sh": "text/x-shellscript; charset=utf-8",
+    "docker.sh": "text/x-shellscript; charset=utf-8",
     "install.ps1": "text/plain; charset=utf-8",
     "bundle.tar.gz": "application/gzip",
 }
 # Served to anyone: public values only. Everything else needs a code or a paired site.
-OPEN = frozenset({"install.sh"})
+OPEN = frozenset({"install.sh", "linux.sh", "docker.sh"})
 DOCKERIGNORE = b"**\n!*.py\n!requirements-connector.lock\n"
 _cache: dict[tuple, bytes] = {}
 
@@ -84,7 +93,7 @@ def served(path):
 def _stamp():
     return tuple(
         (name, (ROOT / name).stat().st_mtime_ns)
-        for name in (*BUNDLE, *SCRIPTS.values())
+        for name in (*BUNDLE, *set(SCRIPTS.values()))
     )
 
 
@@ -131,6 +140,7 @@ def script(name) -> bytes:
     # What "sudo sh install.sh" pairs with when it asks for the setup code itself.
     text = text.replace(b"@HUB@", (connector_pki.host() or "").encode())
     text = text.replace(b"@CA_PIN@", (connector_pki.pin() or "").encode())
+    text = text.replace(b"@MODE@", MODES.get(name, b""))
     # Whose updates this computer takes besides the publisher's (outer_update.py).
     key = connector_release.public_key() if connector_release.enabled() else None
     text = text.replace(b"@RELEASE_KEY@", (key or "").encode())
@@ -153,13 +163,14 @@ def enabled():
     )
 
 
-def linux_command(host, code, token):
+def linux_command(host, code, token, mode=""):
     """One paste for a bare Ubuntu, Debian or Raspberry Pi OS: it needs neither curl
     nor sudo to be there, works as root or with sudo, and leaves nothing behind.
 
     Everything sits in one pair of single quotes, so no shell expands it early. The
     space before the last quote lets the Windows app read a pasted command too."""
     trust = "-fsS" if tunnel() else f'-fsSk --pinnedpubkey "{connector_pki.hub_pin()}"'
+    flag = f" --{mode}" if mode else ""
     return (
         'sh -c \'set -e; s=; [ "$(id -u)" = 0 ] || s=sudo; '
         "command -v curl >/dev/null || { $s apt-get update -qq; "
@@ -168,7 +179,7 @@ def linux_command(host, code, token):
         f'curl {trust} -o $f -H "X-Stratum-Pair: {code}" https://{host}{PREFIX}install.sh'
         ' || { echo "No installer from Stratum. This command works once, for one hour."; exit 1; }; '
         f'echo "{sha256(script("install.sh"))}  $f" | sha256sum -c - >/dev/null; '
-        f"$s sh $f {host} {token} '"
+        f"$s sh $f{flag} {host} {token} '"
     )
 
 
@@ -195,14 +206,18 @@ def commands(code):
         "host": host,
         "pin": pin,
         "linux": linux,
+        # The same with the Linux service chosen instead of Docker.
+        "service": linux_command(host, code, token, "linux"),
         "windows": windows,
         "transport": "tunnel" if tunnel() else "tls",
     }
     # The Windows app's guided setup takes the address and token as one paste.
     if tunnel():
-        # Two steps on the site computer, and the code is asked for there: it is
-        # not in the command, the shell history or the process list.
-        result["simple"] = f"wget -O install.sh {url}install.sh && sudo sh install.sh"
+        # The code is asked for on the site computer: it is not in the command,
+        # the shell history or the process list. One line each: a system service
+        # on Linux itself, or a Docker container. wget is on Ubuntu, Debian and Raspberry Pi OS as installed.
+        result["simple"] = f"wget -qO- {url}linux.sh | sudo sh"
+        result["docker"] = f"wget -qO- {url}docker.sh | sudo sh"
         result["msi"] = f"{url}{WINDOWS}"
         # https:// tells the app to pair and run through the tunnel, where the
         # hub proves its key inside the channel instead of by TLS.
@@ -217,6 +232,7 @@ def commands(code):
                 "host": name,
                 "code": f"{name} {token}",
                 "linux": linux_command(name, code, token),
+                "service": linux_command(name, code, token, "linux"),
             }
             for name in [host, *connector_pki.aliases()]
         ]
