@@ -13,6 +13,7 @@ administrator turns it on.**
 | Unknown DHCP server | [DHCP and ARP](dhcp-arp.md): a server nobody approved hands out addresses, or a switch blocked it |
 | ARP spoofing | [DHCP and ARP](dhcp-arp.md): a device answers for the gateway, a server or other clients |
 | Talks to a known bad address | [Suspicious clients](suspicious-clients.md): a client contacts a botnet server or looks up its name, or gets through to an address a list rates as high |
+| Matches a detection rule | [Intrusion detection](intrusion-detection.md): a serious match in the decrypted traffic. Only recommended, never quarantined automatically |
 
 Each recommendation names one client. What belongs to the network is left out: gateways,
 managed devices, firewalls, DHCP, DNS and RADIUS servers, site connectors and Stratum itself.

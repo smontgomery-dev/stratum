@@ -30,10 +30,12 @@ import base64
 import binascii
 import collections
 import contextlib
+import hashlib
 import ipaddress
 import json
 import os
 import re
+import select
 import socket
 import struct
 import sys
@@ -1395,34 +1397,552 @@ class Observer:
         }
 
 
-def observe(interface, emit, stop):
+# ------------------------------------------------------------------ intrusion detection
+#
+# Suricata compares the same decrypted copy with detection rules. It runs in a container
+# of its own (compose.connector.yaml, "ids") without a network, without rights and with a
+# read-only file system. The capture helper writes the rules and the packets into a shared
+# folder and reads the matches back; nothing else goes in or out:
+#
+#   go       a pipe: one line starts a run
+#   traffic  a pipe: the packets, as a pcap stream. Closing it ends the run
+#   log      a pipe: what the engine says while it loads the rules
+#   matches  a socket: one JSON line per match
+#
+# A match holds page addresses and headers. _match() is the only place that sees them, and
+# it keeps a rule number, addresses, a site name and a port.
+
+ENGINE = "/run/stratum-ids"
+RULES = 16 * 1024 * 1024  # the packed rules
+UNPACKED = 128 * 1024 * 1024
+CUSTOM = 256 * 1024
+WAITING = 32 * 1024 * 1024  # packets the engine has not taken yet
+LOADING = 600  # seconds the engine may take to read its rules
+CHECK = 999_999  # the number of the rule that the self-check has to match
+CHECK_EVERY = 60  # seconds between two self-checks
+CHECK_LATE = 200  # without an answer for this long, the engine is started again
+SPAN = 600  # seconds that "seen" and "lost" cover
+MATCHES = 1000  # different matches in one report
+HELD = 10_000  # and that wait for the next ones
+ENGINE_CODES = ("absent", "starting", "running", "failed")
+# Why it failed: it ended, the system ended it for its memory, it did not take the
+# rules, or it runs and does not find the self-check.
+ENGINE_WHYS = ("ended", "memory", "rules", "silent")
+CHECK_RULE = f'alert http 192.0.2.1 any -> 192.0.2.2 any (msg:"Self-check"; http.host; content:"check.invalid"; sid:{CHECK}; rev:1;)\n'  # fmt: skip
+# A person opens https://example.com/stratum-detection-test behind the firewall, and the
+# match shows that everything from the firewall to the page works.
+TRIAL = 999_998
+TRIAL_RULE = f'alert http any any -> any any (msg:"Stratum test page"; http.uri; content:"/stratum-detection-test"; startswith; sid:{TRIAL}; rev:1;)\n'
+SETTINGS = """%YAML 1.1
+---
+vars:
+  address-groups:
+    HOME_NET: "[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,100.64.0.0/10,fc00::/7]"
+    EXTERNAL_NET: "!$HOME_NET"
+    HTTP_SERVERS: "$HOME_NET"
+    SMTP_SERVERS: "$HOME_NET"
+    SQL_SERVERS: "$HOME_NET"
+    DNS_SERVERS: "$HOME_NET"
+    TELNET_SERVERS: "$HOME_NET"
+    AIM_SERVERS: "$EXTERNAL_NET"
+    DC_SERVERS: "$HOME_NET"
+    DNP3_SERVER: "$HOME_NET"
+    DNP3_CLIENT: "$HOME_NET"
+    MODBUS_CLIENT: "$HOME_NET"
+    MODBUS_SERVER: "$HOME_NET"
+    ENIP_CLIENT: "$HOME_NET"
+    ENIP_SERVER: "$HOME_NET"
+  port-groups:
+    HTTP_PORTS: "[80,443,8080,8443]"
+    SHELLCODE_PORTS: "!80"
+    ORACLE_PORTS: 1521
+    SSH_PORTS: 22
+    DNP3_PORTS: 20000
+    MODBUS_PORTS: 502
+    FILE_DATA_PORTS: "[$HTTP_PORTS,110,143]"
+    FTP_PORTS: 21
+    GENEVE_PORTS: 6081
+    VXLAN_PORTS: 4789
+    TEREDO_PORTS: 3544
+    SIP_PORTS: "[5060,5061]"
+default-log-dir: /tmp
+stats:
+  enabled: no
+logging:
+  default-log-level: info
+  outputs:
+    - console:
+        enabled: yes
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: unix_stream
+      filename: FOLDER/matches
+      types:
+        - alert:
+            metadata:
+              app-layer: true
+              flow: true
+              rule:
+                metadata: false
+                raw: false
+stream:
+  midstream: true
+classification-file: FOLDER/empty
+reference-config-file: FOLDER/empty
+threshold-file: FOLDER/empty
+default-rule-path: FOLDER
+rule-files:
+  - check.rules
+  - base.rules
+  - custom.rules
+"""
+
+
+def check_frames(number):
+    """One small web request between two addresses that exist nowhere (RFC 5737). The
+    engine has to match it with CHECK_RULE, or it is not detecting anything."""
+    ends = (bytes([192, 0, 2, 1]), 20000 + number % 40000), (bytes([192, 0, 2, 2]), 443)
+    at, frames = [1000, 5000], []
+
+    def send(side, flags, data=b""):
+        (source, sport), (target, dport) = ends[side], ends[1 - side]
+        tcp = struct.pack("!HHIIBBHHH", sport, dport, at[side], 0 if flags == 2 else at[1 - side], 0x50, flags, 65000, 0, 0)  # fmt: skip
+        ip = struct.pack("!BBHHHBBH", 0x45, 0, 40 + len(data), 1, 0, 64, 6, 0)
+        frames.append(bytes(12) + b"\x08\0" + ip + source + target + tcp + data)
+        at[side] += len(data) + (1 if flags & 3 else 0)
+
+    for step in (
+        (0, 0x02), (1, 0x12), (0, 0x10),
+        (0, 0x18, b"GET / HTTP/1.1\r\nHost: check.invalid\r\n\r\n"), (1, 0x10),
+        (1, 0x18, b"HTTP/1.1 204 No Content\r\n\r\n"), (0, 0x10),
+        (0, 0x11), (1, 0x11), (0, 0x10),
+    ):  # fmt: skip
+        send(*step)
+    return frames
+
+
+def unzipped(data):
+    """The rules out of their gzip file. ValueError when it is not one or too large."""
+    reader = zlib.decompressobj(31)
+    try:
+        text = reader.decompress(data, UNPACKED)
+    except zlib.error:
+        raise ValueError("rules") from None
+    if not reader.eof:
+        raise ValueError("rules")
+    return text
+
+
+def _match(line):
+    """(rule, client, site name, port) of one match, or None. All else is dropped."""
+    try:
+        event = json.loads(line)
+        if event.get("event_type") != "alert":
+            return None
+        flow = event.get("flow") or {}
+        source = flow.get("src_ip") or event["src_ip"]
+        target = flow.get("dest_ip") or event["dest_ip"]
+        ports = [flow.get("src_port") or event.get("src_port") or 0]
+        ports.append(flow.get("dest_port") or event.get("dest_port") or 0)
+        if 0 < ports[0] < 1024 <= ports[1]:
+            # Seen from the middle, a connection can look turned around.
+            source, target = target, source
+            ports.reverse()
+        rule = event["alert"]["signature_id"]
+        if type(rule) is not int or not 0 < rule < 2**32 or type(ports[1]) is not int:
+            return None
+        client = str(ipaddress.ip_address(source))
+        server = str(ipaddress.ip_address(target))
+        name = (event.get("http") or {}).get("hostname")
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+    host = site_name(name.encode("utf-8", "replace")) if isinstance(name, str) else ""
+    return rule, client, host or server, ports[1]
+
+
+class Engine:
+    """The capture helper's side of the container with Suricata."""
+
+    LOADED = re.compile(r"(\d+) rules successfully loaded, (\d+) rules failed")
+    WRONG = re.compile(r"error parsing signature .* from file \S*?(\w+)\.rules at line (\d+)$")  # fmt: skip
+    ENDED = re.compile(r"^engine ended (\d+)$")
+    REASON = re.compile(r"^(?:\w+: )?Error: (?!detect: )[\w-]+: (.{1,300})")
+    RETRY = 20
+    ABSENT = 60  # seconds to wait for the container
+
+    def __init__(self, rules, custom, folder=None):
+        self.folder = folder or os.getenv("CONNECTOR_IDS", ENGINE)
+        self.rules, self.custom = rules, custom
+        self.lock, self.writing = threading.Lock(), threading.Lock()
+        self.code, self.why = "starting", ""
+        self.loaded = self.failed = self.missed = 0
+        self.more = 0  # matches that found no place
+        self.tries = 0  # starts in a row that never passed a self-check
+        self.checks = 0
+        self.since = self.proved = self.asked = 0.0
+        self.problems: list = []
+        self.found: dict = {}
+        self.pipe = None
+        self.waiting = bytearray()
+        self.stop = threading.Event()
+        self.broken = threading.Event()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def close(self):
+        self.stop.set()
+        self.broken.set()
+
+    # -------------------------------------------- called by the reader of the card
+
+    def frame(self, frame, moment):
+        """Hand a packet to the engine. It is dropped while the engine is not ready."""
+        if self.pipe is None:
+            return
+        if len(self.waiting) > WAITING:
+            self.missed += 1
+        else:
+            self._add(frame, moment)
+        if len(self.waiting) >= 65536:
+            self.pump()
+
+    def _add(self, frame, moment):
+        seconds, size = int(moment), len(frame)
+        self.waiting += struct.pack("<IIII", seconds, int((moment - seconds) * 1e6), size, size)  # fmt: skip
+        self.waiting += frame
+
+    def check(self, moment):
+        """Send the self-check when it is time. Called about once a second."""
+        tick = time.monotonic()
+        every = CHECK_EVERY if self.proved else min(5, CHECK_EVERY)
+        if self.pipe is None or tick - self.asked < every:
+            return
+        self.asked = tick
+        self.checks += 1
+        # Also when packets are being skipped: it goes behind the ones that wait.
+        for frame in check_frames(self.checks):
+            self._add(frame, moment)
+        self.pump()
+
+    def pump(self):
+        """Write what the engine takes right now. Never waits."""
+        # The lock: the pipe must not be closed, and its number used for something else,
+        # in the middle of a write.
+        with self.writing:
+            if self.pipe is None or not self.waiting:
+                return
+            try:
+                while self.waiting:
+                    done = os.write(self.pipe, bytes(self.waiting[: 1 << 18]))
+                    del self.waiting[:done]
+            except BlockingIOError:
+                pass
+            except OSError:
+                self.pipe = None
+                self.waiting.clear()
+                self.broken.set()
+
+    def status(self):
+        with self.lock:
+            return {
+                "code": self.code,
+                "why": self.why,
+                "tries": self.tries,
+                # Seconds it has been running without a break, and since the last check.
+                "up": int(time.monotonic() - self.since)
+                if self.code == "running"
+                else 0,
+                "checked": int(time.monotonic() - self.proved) if self.proved else 0,
+                "loaded": self.loaded,
+                "failed": self.failed,
+                "missed": self.missed,
+                "more": self.more,
+                "problems": list(self.problems),
+            }
+
+    def harvest(self):
+        """[rule, client, site name, port, times, last] since the last time, as many as
+        one report takes. The others wait: crowded()."""
+        with self.lock:
+            keys = list(self.found)[:MATCHES]
+            return [[*key, *self.found.pop(key)] for key in keys]
+
+    def crowded(self):
+        return len(self.found) >= MATCHES // 2
+
+    # -------------------------------------------- a thread of its own
+
+    def _path(self, name):
+        return os.path.join(self.folder, name)
+
+    def _run(self):
+        while not self.stop.is_set():
+            try:
+                self._session()
+            except (OSError, ValueError):
+                self._set("failed", "ended")
+            if self.stop.wait(self.RETRY):
+                return
+
+    def _set(self, code, why=""):
+        with self.lock:
+            self.code, self.why = code, why
+            if code == "failed":
+                self.tries += 1
+
+    def _session(self):
+        self._write()
+        # Both ends, so the engine never waits for a reader and this never sees an end.
+        log = os.open(self._path("log"), os.O_RDWR | os.O_NONBLOCK)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        pipe = None
+        try:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(self._path("matches"))
+            server.bind(self._path("matches"))
+            os.chmod(self._path("matches"), 0o666)
+            server.listen(1)
+            server.settimeout(5)
+            self._drain(log)
+            if not self._go():
+                self._set("absent")
+                return
+            self._drain(log)  # the end of the run before
+            self._set("starting")
+            with self.lock:
+                self.loaded, self.failed, self.problems = 0, 0, []
+            self.ended, self.proved, self.asked = None, 0.0, 0.0
+            threading.Thread(target=self._listen, args=(server,), daemon=True).start()
+            pipe = self._loaded(log)
+            if pipe is None or self.loaded <= self.failed:
+                if not self.stop.is_set():
+                    self._set("failed", self._reason(log, "rules"))
+                return
+            self.broken.clear()
+            self.waiting = bytearray()
+            self.pipe, opened = pipe, time.monotonic()
+            why = "ended"
+            # "starting" until the first self-check comes back (_count).
+            gone = select.poll()
+            gone.register(pipe, 0)  # only that nobody reads it any more
+            while not self.stop.is_set() and not self.broken.wait(1):
+                self._drain(log)
+                if self.ended is not None or gone.poll(0):
+                    break
+                if time.monotonic() - (self.proved or opened) > CHECK_LATE:
+                    why = "silent"
+                    break
+            if not self.stop.is_set():
+                self._set("failed", why if why == "silent" else self._reason(log, why))
+        finally:
+            with self.writing:
+                self.pipe = None
+            for held in (pipe, log):
+                if held is not None:
+                    os.close(held)
+            server.close()
+
+    def _reason(self, log, otherwise):
+        """Why the engine ended. Its container says so a moment later."""
+        for _ in range(20):
+            self._drain(log)
+            if self.ended is not None or self.stop.wait(0.1):
+                break
+        return "memory" if self.ended == 137 else otherwise
+
+    def _write(self):
+        """The rules, the settings and the pipes. The pipes stay: the engine's side
+        already waits on them."""
+        files = {
+            "check.rules": (CHECK_RULE + TRIAL_RULE).encode(),
+            "base.rules": unzipped(self.rules),
+            "custom.rules": self.custom.encode(),
+            "suricata.yaml": SETTINGS.replace("FOLDER", ENGINE).encode(),
+            "empty": b"",
+        }
+        os.chmod(self.folder, 0o755)
+        for name, data in files.items():
+            with open(self._path(name + ".new"), "wb") as out:
+                out.write(data)
+            os.chmod(self._path(name + ".new"), 0o644)
+            os.replace(self._path(name + ".new"), self._path(name))
+        for name in ("go", "traffic", "log"):
+            if not os.path.exists(self._path(name)):
+                os.mkfifo(self._path(name))
+            os.chmod(self._path(name), 0o666)
+
+    def _go(self):
+        """Tell the engine to start. False when nobody listens: it is not installed."""
+        end = time.monotonic() + self.ABSENT
+        while time.monotonic() < end:
+            try:
+                pipe = os.open(self._path("go"), os.O_WRONLY | os.O_NONBLOCK)
+            except OSError:  # nobody reads
+                # A run from before may still be loading, and then waits for packets.
+                # An empty stream ends it.
+                with contextlib.suppress(OSError):
+                    os.close(self._traffic())
+                if self.stop.wait(0.5):
+                    return False
+                continue
+            try:
+                os.write(pipe, b"go\n")
+            finally:
+                os.close(pipe)
+            return True
+        return False
+
+    def _traffic(self):
+        """The open pipe for packets. OSError while the engine is not reading it. A
+        header and a packet go first: a stream without them blocks it for a minute."""
+        frame = check_frames(0)[0]
+        start = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 262144, 1)
+        start += struct.pack("<IIII", int(time.time()), 0, len(frame), len(frame))
+        pipe = os.open(self._path("traffic"), os.O_WRONLY | os.O_NONBLOCK)
+        with contextlib.suppress(OSError, AttributeError):
+            import fcntl
+
+            fcntl.fcntl(pipe, fcntl.F_SETPIPE_SZ, 1 << 20)
+        try:
+            os.write(pipe, start + frame)
+        except OSError:
+            os.close(pipe)
+            raise
+        return pipe
+
+    def _loaded(self, log):
+        """The open pipe for packets once the engine has read its rules, or None."""
+        end, began = time.monotonic() + LOADING, time.monotonic()
+        while time.monotonic() < end and not self.stop.is_set():
+            self._drain(log)
+            try:
+                pipe = self._traffic()
+                self._drain(log)
+                return pipe
+            except OSError:
+                pass
+            if time.monotonic() - began > 3:
+                # It waits for the next start already, so this one ended early.
+                try:
+                    os.close(os.open(self._path("go"), os.O_WRONLY | os.O_NONBLOCK))
+                    return None
+                except OSError:
+                    pass
+            self.stop.wait(0.3)
+        return None
+
+    def _drain(self, log):
+        """Read what the engine says about its rules."""
+        text = getattr(self, "_rest", "")
+        with contextlib.suppress(BlockingIOError):
+            while block := os.read(log, 65536):
+                text += block.decode("utf-8", "replace")
+        *lines, self._rest = text[-1048576:].split("\n")
+        for line in lines:
+            if counted := self.LOADED.search(line):
+                with self.lock:
+                    # Without the two of check.rules.
+                    self.loaded = max(0, int(counted[1]) - 2)
+                    self.failed = int(counted[2])
+            elif ended := self.ENDED.match(line):
+                self.ended = int(ended[1])
+            elif wrong := self.WRONG.search(line):
+                rule = self._custom_rule(int(wrong[2])) if wrong[1] == "custom" else 0
+                if rule and len(self.problems) < 50:
+                    with self.lock:
+                        self.problems.append([rule, getattr(self, "_why", "")])
+                self._why = ""
+            elif reason := self.REASON.match(line):
+                self._why = reason[1]
+
+    def _custom_rule(self, line):
+        """The number of the custom rule on this line."""
+        found = re.search(r"\bsid:(\d{1,9});", ([""] + self.custom.split("\n"))[line])
+        return int(found[1]) if found else 0
+
+    def _listen(self, server):
+        with contextlib.suppress(OSError, ValueError):
+            while True:
+                try:
+                    s, _ = server.accept()
+                except TimeoutError:  # look whether the session closed it
+                    continue
+                with s, s.makefile("rb") as lines:
+                    while line := lines.readline(1 << 20):
+                        if key := _match(line):
+                            self._count(key)
+
+    def _count(self, key):
+        with self.lock:
+            if key[0] == CHECK:
+                self.proved = time.monotonic()
+                if self.code == "starting":
+                    self.code, self.since, self.tries = "running", self.proved, 0
+                return
+            seen = self.found.get(key)
+            if seen is None:
+                if len(self.found) >= HELD:
+                    self.more += 1
+                    return
+                seen = self.found[key] = [0, 0]
+            seen[0] += 1
+            seen[1] = int(time.time())
+
+
+def observe(interface, emit, stop, engine=None):
     """Read the copy on one card until told to stop. emit() takes each report."""
-    watch, dropped = Observer(), 0
+    watch, dropped, recent = Observer(), 0, collections.deque()
     with _listen(interface) as s:
-        s.settimeout(1)
+        s.settimeout(1 if engine is None else 0.2)
         told = sent = time.monotonic()
-        emit({"status": {**watch.stats, "dropped": 0}})
+        emit({"status": _status(watch, 0, engine, recent)})
         while not stop.is_set():
             try:
                 frame, _, _, place = s.recvmsg(WHOLE + 1)
                 # 4: sent by this host itself (PACKET_OUTGOING).
                 if place[2] != 4:
-                    watch.frame(frame, time.time())
+                    moment = time.time()
+                    watch.frame(frame, moment)
+                    if engine is not None:
+                        engine.frame(frame, moment)
             except TimeoutError:
                 watch.sweep(time.time())
+                if engine is not None:
+                    engine.pump()
             except OSError:
                 raise Problem("interface") from None
             tick = time.monotonic()
             if tick - told < STATUS:
                 continue
             told = tick
+            if engine is not None:
+                engine.check(time.time())
+                engine.pump()
             with contextlib.suppress(OSError):
                 dropped += struct.unpack("II", s.getsockopt(SOL_PACKET, STATISTICS, 8))[1]  # fmt: skip
-            emit({"status": {**watch.stats, "dropped": dropped}})
-            if tick - sent >= WINDOW:
+            emit({"status": _status(watch, dropped, engine, recent)})
+            if tick - sent >= WINDOW or (engine is not None and engine.crowded()):
                 sent = tick
-                if batch := watch.harvest(time.time()):
+                batch = watch.harvest(time.time())
+                if engine is not None and (matches := engine.harvest()):
+                    batch = batch or {"id": os.urandom(8).hex(), "at": int(time.time()), "rows": [], "found": []}  # fmt: skip
+                    batch["matches"] = matches
+                if batch:
                     emit({"batch": batch})
+
+
+def _status(watch, dropped, engine, recent):
+    out = {**watch.stats, "dropped": dropped}
+    if engine is None:
+        return out
+    # Packets of the last minutes, and how many of them the engine never got: dropped
+    # by the system before they were read, or skipped because the engine was behind.
+    now, about = time.monotonic(), engine.status()
+    recent.append((now, watch.stats["frames"] + dropped, dropped + about["missed"]))
+    while recent[0][0] < now - SPAN:
+        recent.popleft()
+    seen, lost = (recent[-1][i] - recent[0][i] for i in (1, 2))
+    return {**out, "engine": {**about, "seen": seen, "lost": lost}}
 
 
 def _framed(write):
@@ -1461,6 +1981,27 @@ class Mirror:
         self.state: dict = {}
         self.told = 0.0
         self.stop = threading.Event()
+        # Detection rules: {"sha256", "size", "custom"}, and the folder they are kept in.
+        self.rules: dict | None = None
+        self.folder: str | None = None
+        self.using = ""  # the checksum of the rules the engine got
+        self.refused = ""  # rules it could not start with
+
+    @staticmethod
+    def detection(value):
+        """The rules the hub names, or None for off. ValueError for anything else."""
+        rules = value.get("intrusion") if isinstance(value, dict) else None
+        if rules is None:
+            return None
+        rules = rules if isinstance(rules, dict) else {}
+        sha, size, custom = (rules.get(k) for k in ("sha256", "size", "custom"))
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+            raise ValueError("intrusion")
+        if type(size) is not int or not 0 < size <= RULES:
+            raise ValueError("intrusion")
+        if not isinstance(custom, str) or len(custom.encode()) > CUSTOM:
+            raise ValueError("intrusion")
+        return {"sha256": sha, "size": size, "custom": custom}
 
     @staticmethod
     def settings(value):
@@ -1472,10 +2013,83 @@ class Mirror:
             raise ValueError("decrypted")
         return name
 
-    def configure(self, interface):
+    def missing(self):
+        """The rules to download from the hub, or None."""
         with self.lock:
-            if interface == self.wanted:
+            rules = self.rules
+            if rules is None or self.wanted is None or self.folder is None:
+                return None
+        return None if self._packed(rules) else rules
+
+    def store(self, rules, data):
+        """Keep downloaded rules and start again with them. ValueError when damaged."""
+        if hashlib.sha256(data).hexdigest() != rules["sha256"]:
+            raise ValueError("rules")
+        unzipped(data)
+        assert self.folder is not None
+        os.makedirs(self.folder, exist_ok=True)
+        path = os.path.join(self.folder, rules["sha256"] + ".gz")
+        with open(path + ".new", "wb") as out:
+            out.write(data)
+        os.replace(path + ".new", path)
+        keep = {self._good(), rules["sha256"]}
+        for name in os.listdir(self.folder):
+            if name.endswith((".gz", ".new")) and name.partition(".")[0] not in keep:
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.join(self.folder, name))
+        with self.lock:
+            interface, same = self.wanted, self.rules == rules
+        if same and interface is not None:
+            self.configure(interface, rules, again=True)
+
+    def _good(self):
+        """The checksum of the last rules that passed a self-check, or an empty text."""
+        try:
+            with open(os.path.join(self.folder or "", "good"), encoding="ascii") as f:
+                sha = f.read(65).strip()
+        except (OSError, ValueError):
+            return ""
+        return sha if re.fullmatch(r"[0-9a-f]{64}", sha) else ""
+
+    def _packed(self, rules):
+        if self.folder is None:
+            return None
+        try:
+            with open(os.path.join(self.folder, rules["sha256"] + ".gz"), "rb") as f:
+                data = f.read(RULES + 1)
+        except OSError:
+            return None
+        return data if hashlib.sha256(data).hexdigest() == rules["sha256"] else None
+
+    def _choose(self, rules):
+        """The packed rules to run: the ones the hub names, or the last good ones while
+        those are not here yet or did not start."""
+        good = {"sha256": self._good()}
+        order = [good, rules] if rules["sha256"] == self.refused else [rules, good]
+        for one in order:
+            if one["sha256"] and (packed := self._packed(one)):
+                self.using = one["sha256"]
+                return packed
+        return None
+
+    def _judge(self, engine):
+        """Remember rules that work. Go back to them when newer ones do not start."""
+        good = self._good()
+        if engine.get("code") == "running" and self.using != good:
+            path = os.path.join(self.folder or "", "good")
+            with contextlib.suppress(OSError):
+                with open(path + ".new", "w", encoding="ascii") as out:
+                    out.write(self.using)
+                os.replace(path + ".new", path)
+        elif engine.get("tries", 0) >= 2 and good and self.using != good:
+            self.refused = self.using
+            raise Problem("rules")
+
+    def configure(self, interface, rules=None, again=False):
+        with self.lock:
+            if interface == self.wanted and rules == self.rules and not again:
                 return
+            self.rules = rules
             self.stop.set()
             self.wanted, self.told = interface, 0.0
             self.state = {"code": "starting"}
@@ -1486,12 +2100,15 @@ class Mirror:
             threading.Thread(target=self._run, args=(interface, self.stop), daemon=True).start()  # fmt: skip
 
     def _run(self, interface, stop):
+        soon = time.monotonic() + 60
         while not stop.is_set():
             try:
                 self._session(interface, stop)
                 code = "failed"
             except Problem as problem:
                 code = problem.code
+                if code == "rules":
+                    continue  # at once, with the last good ones
             except Exception:  # noqa: BLE001 - said as "failed", tried again
                 code = "failed"
             with self.lock:
@@ -1500,7 +2117,8 @@ class Mirror:
                 if self.state.get("code") != code:
                     self.told = 0.0
                 self.state = {"code": code}
-            stop.wait(self.RETRY)
+            # "running": the reader of a moment ago has not let go of the card yet.
+            stop.wait(min(2, self.RETRY) if code == "running" and time.monotonic() < soon else self.RETRY)  # fmt: skip
 
     def _session(self, interface, stop):
         if not sys.platform.startswith("linux"):
@@ -1510,12 +2128,19 @@ class Mirror:
                 s.settimeout(STATUS * 6)
                 s.connect(os.getenv("CONNECTOR_CAPTURE_SOCKET", SOCKET))
                 ask = {"op": "observe", "interface": interface}
+                rules = self.rules
+                packed = self._choose(rules) if rules else None
+                if rules and packed:
+                    custom = rules["custom"].encode()
+                    ask |= {"rules": len(packed), "custom": len(custom)}
                 s.sendall(json.dumps(ask).encode() + b"\n")
                 head, _ = struct.unpack("!II", _receive(s, 8))
                 answer = json.loads(_receive(s, min(head, 65536)))
                 if "code" in answer:
                     # A helper from before this feature does not know the request.
                     raise Problem("old" if answer["code"] == "failed" else answer["code"])  # fmt: skip
+                if packed and answer.get("rules"):
+                    s.sendall(packed + custom)
                 self._follow(lambda n: _receive(s, n), stop)
                 return
         except (FileNotFoundError, ConnectionRefusedError, PermissionError):
@@ -1558,6 +2183,9 @@ class Mirror:
                     if self.state.get("code") != "reading":
                         self.told = 0.0
                     self.state = {"code": "reading", **report["status"]}
+                    if self.rules and "engine" in self.state:
+                        self.state["engine"]["rules"] = self.using
+                        self._judge(self.state["engine"])
 
     def message(self):
         """What the next exchange carries, or None. A batch stays until delivered()."""
@@ -1632,7 +2260,7 @@ def _answer(s, busy, reading):
                 busy.release()
             body = pcap(packets, job["length"])
         elif request.get("op") == "observe":
-            _observed(s, request.get("interface"), reading)
+            _observed(s, request, reading)
             return
         else:
             raise Problem("failed")
@@ -1645,20 +2273,30 @@ def _answer(s, busy, reading):
     s.sendall(struct.pack("!II", len(head), len(body)) + head + body)
 
 
-def _observed(s, interface, reading):
-    """Read a decrypted copy for as long as the connector stays on the line."""
+def _observed(s, request, reading):
+    """Read a decrypted copy for as long as the connector stays on the line. With
+    "rules" it sends detection rules after the answer (Engine)."""
+    interface, engine = request.get("interface"), None
+    sizes = [request.get("rules", 0), request.get("custom", 0)]
+    if any(type(n) is not int or n < 0 for n in sizes) or sizes[0] > RULES or sizes[1] > CUSTOM:  # fmt: skip
+        raise Problem("failed")
     if not reading.acquire(blocking=False):
         raise Problem("running")
     try:
         _listen(interface).close()  # a wrong card is an answer, not a broken line
-        head = json.dumps({}).encode()
+        head = json.dumps({"rules": True} if sizes[0] else {}).encode()
         s.settimeout(30)
         s.sendall(struct.pack("!II", len(head), 0) + head)
+        if sizes[0]:
+            rules, custom = _receive(s, sizes[0]), _receive(s, sizes[1])
+            engine = Engine(rules, custom.decode("utf-8", "replace"))
         try:
-            observe(interface, _framed(s.sendall), threading.Event())
+            observe(interface, _framed(s.sendall), threading.Event(), engine)
         except Problem as problem:
             _framed(s.sendall)({"code": problem.code})
     finally:
+        if engine is not None:
+            engine.close()
         reading.release()
 
 

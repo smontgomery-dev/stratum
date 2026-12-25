@@ -6,7 +6,7 @@
 const adviceView = (() => {
   const {esc, panel, action, options} = opUI;
   const HOURS = [['1','1 hour'],['4','4 hours'],['8','8 hours'],['24','1 day'],['72','3 days'],['168','1 week']];
-  const GLYPH = {dhcp:'topology',arp:'sync',address:'warning'};
+  const GLYPH = {dhcp:'topology',arp:'sync',address:'warning',intrusion:'warning'};
   const state = {key:'',at:0,data:null,error:'',dismissed:false};
   let timer = 0;
   const allowed = () => admin && !preview();
