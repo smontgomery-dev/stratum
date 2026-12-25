@@ -423,7 +423,8 @@ def test_console_poll_creates_member_devices(client, monkeypatch):
         == 404
     )
     assert not asyncio.run(poll.once())
-    # A second poll updates the same child, and a device that disappears goes stale.
+    # A second poll updates the same child. One that disappears is about to be
+    # released (test_unifi_api.py).
     import db
 
     with db.engine.begin() as c:
@@ -432,7 +433,9 @@ def test_console_poll_creates_member_devices(client, monkeypatch):
     monkeypatch.setattr(sys.modules[__name__], "DEVICES", gone)
     assert asyncio.run(poll.once())
     devices = {d["name"]: d for d in client.get("/inventory").json()["devices"]}
-    assert devices["garage-switch"]["latest"]["status"] == "error"
+    latest = devices["garage-switch"]["latest"]
+    assert latest["status"] == "partial" and "ports" not in latest
+    assert latest["reason"].startswith("Removed from UniFi")
 
 
 def test_unifi_wizards_plan_without_device_writes(client, monkeypatch):

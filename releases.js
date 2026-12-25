@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.25.8",
+    "date": "2026-12-25",
+    "id": "c371561b3583",
+    "features": [
+      "A switch or gateway that you remove from UniFi is released from Stratum by itself, about ten minutes later. Its history is kept under Offboarded switches, and it is added again when UniFi adopts it again."
+    ],
+    "fixes": [
+      "A UniFi switch keeps its device and history in Stratum when the way its controller is read changes. Before, it could be added a second time."
+    ]
+  },
+  {
     "version": "2026.12.25.7",
     "date": "2026-12-25",
     "id": "a3f0ef2560a9",

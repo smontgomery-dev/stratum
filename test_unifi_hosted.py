@@ -797,6 +797,19 @@ def test_the_cloud_reads_every_detail_with_nothing_open_at_the_controller():
             return httpx.Response(404)
         if request.headers.get("x-api-key") != CLOUD_KEY:
             return httpx.Response(401, json={"code": "unauthorized"})
+        # The Network API of the same console: its site and its devices by id.
+        inside = request.url.path.removeprefix(prefix)
+        if inside == "network/integration/v1/sites":
+            rows = [
+                {"id": "site-uuid", "internalReference": "default", "name": "Harbor"}
+            ]
+            return httpx.Response(200, json={"data": rows, "totalCount": 1})
+        if inside == "network/integration/v1/sites/site-uuid/devices":
+            rows = [
+                {"id": "uuid-" + d["mac"].replace(":", ""), "macAddress": d["mac"]}
+                for d in controller.sites["default"]["device"]
+            ]
+            return httpx.Response(200, json={"data": rows, "totalCount": len(rows)})
         # What the connector does: the same request at the console's /proxy/.
         inner = httpx.Request(
             request.method,
@@ -821,8 +834,11 @@ def test_the_cloud_reads_every_detail_with_nothing_open_at_the_controller():
     wired = sample["_wired"][switch["id"]]
     assert all(w["port"] and w["vlan"] for w in wired)
     assert [n["vlan"] for n in sample["unifi"]["networks"]] == [1, 20, 30]
-    # Seven requests for the site, all through Ubiquiti, and the key went nowhere else.
-    assert len(asked) == 7 and controller.logins == 0
+    # A device has the id the Network API gives it, whichever way a poll reads it.
+    assert switch["id"] == "uuid-020a02000001"
+    assert set(sample["_wired"]) <= {d["id"] for d in sample["unifi"]["devices"]}
+    # Nine requests for the site, all through Ubiquiti, and the key went nowhere else.
+    assert len(asked) == 9 and controller.logins == 0
     assert all(r.url.host == "api.ui.com" for r in asked)
 
 
@@ -840,6 +856,7 @@ def test_a_console_that_refuses_the_classic_reads_is_still_read():
     # The page can say why a switch shows link and speed only, and a UniFi serial
     # number is the MAC address, so it is there all the same.
     assert sample["unifi"]["classic"] == "refused"
+    assert sample["unifi"]["listed"] is True
     assert all(
         d["serial"] and re.fullmatch(r"[0-9A-F]{12}", d["serial"])
         for d in sample["unifi"]["devices"]

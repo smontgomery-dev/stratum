@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.8 · 2026-12-25 · `c371561b3583`
+
+### Features and improvements
+
+- A switch or gateway that you remove from UniFi is released from Stratum by itself, about ten minutes later. Its history is kept under Offboarded switches, and it is added again when UniFi adopts it again.
+
+### Bug fixes
+
+- A UniFi switch keeps its device and history in Stratum when the way its controller is read changes. Before, it could be added a second time.
+
 ## 2026.12.25.7 · 2026-12-25 · `a3f0ef2560a9`
 
 ### Features and improvements

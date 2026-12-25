@@ -818,6 +818,7 @@ class UniFiSite(Record):
     wan: list[UniFiWan] | None = Field(default=None, max_length=16)
     legacy: bool | None = None
     classic: Literal["full", "refused", "timeout"] | None = None
+    listed: bool | None = None
 
 
 class UniFiWired(Record):

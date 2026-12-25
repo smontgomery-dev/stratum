@@ -90,7 +90,25 @@ After each console poll, Stratum creates or updates one device per UniFi switch 
 - When a console reads `all` UniFi sites, a member goes to the Stratum site with the same name as its UniFi site, if there is one. Otherwise it stays at the console's site.
 - A gateway on the console's own address (UDM, UCG, UX) is the console itself. It gets no separate device, and the diagram roots the site at the console. Gateways are recognised by the API's `gateway` feature, or by model (UDM, UDR, UCG, UXG, USG, UX, EFG) on releases that do not report it.
 - A device whose address is outside the permitted ranges or already registered is skipped, and the console's poll says why.
-- A device that the console stops reporting is marked **No longer reported by the UniFi console**.
+- A device that is removed from UniFi is released from Stratum by itself. See [Removing a device](#removing-a-device).
+
+### Removing a device
+
+Remove (forget) a switch or gateway in UniFi, and Stratum releases it at the next polls:
+
+1. The device shows **Removed from UniFi** while Stratum makes sure. It takes three complete device lists in a row without the device, over at least ten minutes.
+2. Stratum then offboards it: it leaves the device list, the counts, issues and alerts. Its history is kept under **Operations › Offboarded switches**, and the audit log names the console that released it.
+3. A device that is adopted again is added again, as a new device.
+
+Stratum keeps a device in these cases:
+
+- It is only offline. UniFi still lists it.
+- The console cannot be reached, refuses the API key or the sign-in, or sends an incomplete list. When the list is incomplete, a missing device shows **No longer reported by the UniFi console** and is an issue.
+- A change of one of its ports is still running. It is released after that.
+
+Stratum waits a full day when something else may explain it: the console lists no device at all, or a whole UniFi site is missing from the answer.
+
+The console itself is never released: when it is removed from UniFi Site Manager, Stratum only sees that it does not answer. Use **Offboard** on its page. A site connector must run this release or later, because older ones do not say whether a list is complete.
 
 ## What Stratum reads
 
@@ -148,7 +166,7 @@ Stratum stores what it reads from UniFi in the same records as for a Cisco switc
 | Traffic per client over time | Yes | Yes | No |
 | Port flaps, outages, firmware, uptime, CPU and memory | Yes | Yes | Yes |
 
-The middle column is what Stratum reads from the controller's classic reads (`stat/device`, `stat/sta`, `rest/networkconf`), seven requests per site. A sign-in with a **user name** always gets it. With an **API key**, at the controller or through **Ubiquiti's cloud**, Stratum asks for the same reads first (`Classic.with_key`): a UniFi OS console takes the key there on current releases. Where the controller refuses, Stratum reads the Network API alone and the site shows the right-hand column.
+The middle column is what Stratum reads from the controller's classic reads (`stat/device`, `stat/sta`, `rest/networkconf`), nine requests per site. A sign-in with a **user name** always gets it. With an **API key**, at the controller or through **Ubiquiti's cloud**, Stratum asks for the same reads first (`Classic.with_key`): a UniFi OS console takes the key there on current releases. Where the controller refuses, Stratum reads the Network API alone and the site shows the right-hand column.
 
 ### No open port at the controller
 
@@ -210,7 +228,7 @@ UniFi switches have no network command line, so Stratum offers none: their pages
 
 - Where UniFi reports traffic per port, the dashboard adds up the ports, as for any switch.
 - Where it does not (see the table above), it shows the traffic of the switch's **uplink**, says so, and cannot measure the traffic of single clients.
-- A switch that is offline in UniFi, also when it is first added, or that the console no longer reports, is a **Device unreachable** issue.
+- A switch that is offline in UniFi, also when it is first added, or that is missing from an incomplete device list, is a **Device unreachable** issue.
 - While the console itself cannot be read, its switches count as not answering once their last report is five minutes old.
 
 ## Troubleshooting
