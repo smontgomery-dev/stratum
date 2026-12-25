@@ -32,6 +32,8 @@ SPECIAL = {
 }  # fmt: skip
 # Judged by how a program calls itself, or by bytes that large downloads can contain too.
 UNSURE = {"USER_AGENTS", "SHELLCODE"}
+# Ideas for somebody who looks for traces. Never a reason to act alone.
+HINTS = {"HUNTING"}
 
 
 def _parts(rule):
@@ -47,6 +49,8 @@ def severity(rule):
     _, family, _, kind = _parts(rule)
     level = m[1] if (m := LEVEL.search(rule)) else ""
     sure = m[1] if (m := SURE.search(rule)) else ""
+    if family in HINTS:
+        return "low"
     if (
         kind in SERIOUS
         and family not in UNSURE

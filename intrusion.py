@@ -62,6 +62,7 @@ GAP = 300  # seconds without detection worth telling
 ALARM = 900  # and worth an alert
 QUIET = DAY  # no decrypted traffic for this long raises the alert too
 LOST = 0.01  # share of packets the engine may miss before the page says so
+MUSCLE = "Give it at least 4 processor cores and 8 GB of memory, then run the line for intrusion detection there again."  # fmt: skip
 STALE = 3 * DAY  # rules this old are said
 MANY = 5  # clients with an alert of their own per rule; one more alert has the rest
 IDS = "sudo STRATUM_IDS=1 sh /opt/stratum-site/install.sh"
@@ -76,8 +77,9 @@ SIDS = 100  # marked as normal at once
 # What can match in decrypted web traffic. TLS and DNS rules cannot, and the lists of bad
 # addresses are what threat_feeds.py already compares.
 PROTOCOLS = {"http", "http1", "http2", "tcp", "tcp-pkt", "smtp", "ftp", "ftp-data", "imap", "pop3"}  # fmt: skip
-# Rule files left out: remarks and ideas for a hunt, not detections, and old rules.
-SKIPPED = {"info", "hunting", "games", "deleted", "retired", "chat", "p2p", "inappropriate", "icmp", "ja3"}  # fmt: skip
+# Rule files left out: remarks, not detections, and old rules. Ideas for a hunt run, and
+# only the preset Everything shows them (intrusion_words.HINTS).
+SKIPPED = {"info", "games", "deleted", "retired", "chat", "p2p", "inappropriate", "icmp", "ja3"}  # fmt: skip
 # Keywords that run code or touch files on the connector's computer.
 REFUSED = re.compile(
     r"[(;]\s*(lua|luajit|luaxform|filestore|dataset|datarep|iprep|replace)\s*[:;]",
@@ -302,6 +304,7 @@ def _engine(raw):
         "seen",
         "lost",
         "more",
+        "memory",
     ):
         value = raw.get(key)
         out[key] = value if type(value) is int and 0 <= value < 2**53 else 0
@@ -814,7 +817,7 @@ VIEWS = {
 
 
 FAILED = {
-    "memory": "The engine was stopped by the system, most likely because the connector's computer has too little memory. It needs about 1 GB.",
+    "memory": "The engine was stopped by the system, most likely because the connector's computer has too little memory. It needs about 1 GB free, and more for a busy network.",
     "rules": "The engine could not read the rules.",
     "silent": "The engine runs, but it did not find the test that Stratum sends it every minute.",
 }
@@ -865,7 +868,7 @@ def _state(on, reader, status, rules):
         return "quiet", f"The engine is ready with {engine['loaded']:,} rules, but it gets nothing to compare. " + reader["text"]  # fmt: skip
     if engine["seen"] >= 1000 and engine["lost"] > engine["seen"] * LOST:
         share = max(1, round(100 * engine["lost"] / engine["seen"]))
-        return "partial", f"The connector's computer is overloaded: {share}% of the packets of the last 10 minutes were not compared."  # fmt: skip
+        return "partial", f"The connector's computer is overloaded: {share}% of the packets of the last 10 minutes were not compared. {MUSCLE}"  # fmt: skip
     return "running", f"Comparing traffic with {engine['loaded']:,} rules."
 
 
@@ -936,9 +939,10 @@ def listing(user, site=""):
                     "enabled": bool(on),
                     "state": state,
                     "text": text,
-                    "command": IDS if state == "command" else "",
+                    "command": IDS if state in ("command", "partial") else "",
                     "notes": _notes(state, status, rules) if on else [],
                     "worked": on["worked"] if on else None,
+                    "memory": engine.get("memory", 0),
                     "preset": names[on["preset"] if on else PRESETS["recommended"]],
                     "alerts": {
                         k: alert_channels.names(c, user, v)

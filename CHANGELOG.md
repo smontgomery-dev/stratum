@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.7 · 2026-12-25 · `e06c43b950bc`
+
+### Features and improvements
+
+- Intrusion detection uses the processors and memory of a bigger connector computer by itself. With 4 cores and 8 GB it keeps up with about 2 Gbit/s of decrypted traffic.
+- The page says Overloaded also when the engine's memory is full, says what the computer needs, and shows the line to run.
+- The preset Everything also shows 1,334 rules that give hints for a hunt. Recommended and Only clear threats do not change.
+
+### Bug fixes
+
+- Intrusion detection looks deeper into web pages and uploads over HTTP/1. Before, only the first 4 KB of each was compared with most rules. Now it is the first 1 MB, and 10 MB on a bigger computer.
+
 ## 2026.12.25.6 · 2026-12-25 · `fa93ab1845b4`
 
 ### Features and improvements

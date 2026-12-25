@@ -328,7 +328,9 @@ def engine(monkeypatch, tmp_path):
 
 
 @linux
-def test_matches_come_back_through_the_helper(raw, quick, engine, monkeypatch, tmp_path):  # noqa: F811  # fmt: skip
+@pytest.mark.parametrize("roomy", [True, False])
+def test_matches_come_back_through_the_helper(raw, quick, engine, monkeypatch, tmp_path, roomy):  # noqa: F811  # fmt: skip
+    monkeypatch.setattr(probe, "roomy", lambda: roomy)
     path = str(tmp_path / "capture.sock")
     monkeypatch.setenv("CONNECTOR_CAPTURE_SOCKET", path)
     ready = threading.Event()
@@ -433,11 +435,92 @@ def test_the_share_that_was_not_compared():
 
     watch, fake, recent = probe.Observer(), Fake(), deque()
     assert probe._status(watch, 5, fake, recent)["engine"] == {"missed": 0, "seen": 0, "lost": 0}  # fmt: skip
-    watch.stats["frames"], fake.missed = 90, 3
-    about = probe._status(watch, 15, fake, recent)["engine"]
+    fake.missed = 3
+    about = probe._status(watch, 15, fake, recent, 90)["engine"]
     assert (about["seen"], about["lost"]) == (100, 13)
     recent[0] = (recent[0][0] - probe.SPAN - 1, *recent[0][1:])
-    assert probe._status(watch, 15, fake, recent)["engine"]["lost"] == 0
+    assert probe._status(watch, 15, fake, recent, 90)["engine"]["lost"] == 0
+    # What a reader in another process missed is not what the engine missed.
+    watch.stats["dropped"] = 7
+    about = probe._status(watch, 15, fake, recent, 90)
+    assert about["dropped"] == 7 and about["engine"]["seen"] == 0
+
+
+def test_the_engine_gets_settings_for_its_memory():
+    import yaml
+
+    sizes = [yaml.safe_load(probe.settings_for(n)) for n in (1024, 2048, 4096, 8192)]
+    assert sizes[0] == sizes[1]
+    for memory, settings in zip((2048, 4096, 8192), sizes[1:]):
+        http = settings["app-layer"]["protocols"]["http"]
+        stream = settings["stream"]
+        held = [settings["flow"]["memcap"], stream["memcap"], stream["reassembly"]["memcap"], http["memcap"]]  # fmt: skip
+        units = {"mb": 1, "gb": 1024}
+        # Together with the rules (about 700 MB while it loads) it stays below the limit.
+        assert sum(int(v[:-2]) * units[v[-2:]] for v in held) + 700 < memory
+        # Without these lines Suricata looks at the first 4 KB of a page only.
+        limits = http["libhtp"]["default-config"]
+        assert limits["response-body-limit"] in ("1mb", "10mb")
+        assert limits["request-body-limit"] == limits["response-body-limit"]
+        assert settings["default-rule-path"] == probe.ENGINE
+        assert settings["outputs"][0]["eve-log"]["filename"] == probe.ENGINE + "/matches"  # fmt: skip
+
+
+def test_the_size_comes_from_the_installer(monkeypatch, tmp_path):
+    monkeypatch.setenv("CONNECTOR_IDS_MEMORY", str(tmp_path / "engine-memory"))
+    assert probe.Mirror._engine_memory() == 2048
+    for text, size in (("4096\n", 4096), ("8192", 8192), ("12", 2048), ("x", 2048), ("", 2048)):  # fmt: skip
+        (tmp_path / "engine-memory").write_text(text)
+        assert probe.Mirror._engine_memory() == size
+    assert [probe._memory(v) for v in (None, True, "4096", 4096)] == [2048, 2048, 2048, 4096]  # fmt: skip
+    # The system ended it for its memory: it goes on with the settings for less.
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    e = probe.Engine(b"", "", folder=str(tmp_path), memory=8192)
+    e._set("failed", "ended")
+    assert e.status()["memory"] == 8192
+    e._set("failed", "memory")
+    assert e.status()["memory"] == 2048
+
+
+def test_packets_the_engine_had_no_memory_for_count_as_not_compared():
+    stats = lambda **more: probe._skipped(json.dumps({"event_type": "stats", "stats": more}))  # fmt: skip
+    assert stats(tcp={"ssn_memcap_drop": 5, "segment_memcap_drop": 7}, http={"memcap": 1}, flow={}) == 13  # fmt: skip
+    assert stats() == 0 and stats(tcp=3) is None
+    assert probe._skipped(b'{"event_type":"alert"}') is None
+    assert probe._skipped(b"nonsense") is None
+
+
+@linux
+@pytest.mark.parametrize("roomy", [True, False])
+def test_both_readers_bring_every_packet_once(raw, monkeypatch, roomy):  # noqa: F811
+    monkeypatch.setattr(probe, "roomy", lambda: roomy)
+    sent = [bytes(12) + b"\x88\xb5" + i.to_bytes(4) + bytes(i * 37 % 1400) for i in range(600)]  # fmt: skip
+    got, start = [], time.time()
+    with probe._listen("lo") as s:
+        source = probe._source(s)
+        assert isinstance(source, probe.Ring if roomy else probe.Calls)
+        for i in range(0, 600, 50):
+            inject(sent[i : i + 50])
+            got += [x for x in source.read(0.2) if x[0][12:14] == b"\x88\xb5"]
+        end = time.monotonic() + 5
+        while len(got) < 600 and time.monotonic() < end:
+            got += [x for x in source.read(0.1) if x[0][12:14] == b"\x88\xb5"]
+        source.close()
+    assert [frame.rstrip(b"\0") for frame, _ in got] == [f.rstrip(b"\0") for f in sent]
+    assert all(start - 1 < moment < time.time() + 1 for _, moment in got)
+
+
+@linux
+def test_a_reader_apart_that_ends_is_noticed(raw, monkeypatch):  # noqa: F811
+    apart = probe.Apart("lo")
+    until(lambda: apart.stats.get("frames") is not None)
+    apart.sweep(0)
+    apart.process.kill()
+    until(lambda: apart.code)
+    with pytest.raises(probe.Problem) as told:
+        apart.sweep(0)
+    assert told.value.code == "failed"
+    apart.close()
 
 
 def test_only_names_and_numbers_leave_a_match():
@@ -471,6 +554,7 @@ def test_many_matches_take_several_reports(monkeypatch, tmp_path):
 
 def test_a_slow_engine_costs_packets_not_memory(monkeypatch, tmp_path):
     monkeypatch.setattr(probe, "WAITING", 100_000)
+    monkeypatch.setattr(probe, "roomy", lambda: False)
     monkeypatch.setattr(threading.Thread, "start", lambda self: None)
     slow = probe.Engine(b"", "", folder=str(tmp_path))
     slow.frame(b"x" * 100, 1.0)
@@ -681,6 +765,7 @@ def rule(name, kind, sid=1, sure="High", level="Major"):
         (rule("ET ACTIVEX Overflow", "attempted-user"), ("medium", 3, "download")),
         (rule("ET ADWARE_PUP Toolbar", "pup-activity"), ("low", 3, "unwanted")),
         (rule("ET DYN_DNS Request", "bad-unknown"), ("low", 3, "hidden")),
+        (rule("ET HUNTING Odd Upload", "trojan-activity"), ("low", 3, "malware")),
     ],
 )  # fmt: skip
 def test_a_rule_gets_a_preset_and_a_meaning(text, about):

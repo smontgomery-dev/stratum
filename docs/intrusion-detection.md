@@ -10,7 +10,7 @@ Not yet run against a real FortiGate or Palo Alto. It was tested with the real e
 
 ## Turn it on
 
-You need [Decrypted traffic](decrypted-traffic.md) running for the site first, with the connector **in Docker** on Linux (x86-64 or arm64) and about 1 GB of free memory on its computer. The connector as a Linux service and the Windows connector cannot do this yet.
+You need [Decrypted traffic](decrypted-traffic.md) running for the site first, with the connector **in Docker** on Linux (x86-64 or arm64) and about 1 GB of free memory on its computer. For a busy network, see [How big the computer should be](#how-big-the-computer-should-be). The connector as a Linux service and the Windows connector cannot do this yet.
 
 1. In **Security → Intrusion detection**, choose **Turn on** for the site. Leave **Recommended** selected, and leave the check mark at **Tell me about serious findings**. The check mark is there when the site already sends other alerts, and uses the same way.
 2. On the connector's computer, run once:
@@ -23,6 +23,25 @@ You need [Decrypted traffic](decrypted-traffic.md) running for the site first, w
 3. The Stratum server downloads the rules and hands them to the connector. After up to two minutes the site says **Running**.
 
 The server needs to reach `rules.emergingthreats.net`. The connector's computer needs to reach Docker Hub once, for the engine. When `STRATUM_THREAT_INTEL=0` is set, no rules are downloaded.
+
+## How big the computer should be
+
+Detection runs on the connector's computer, not on the Stratum server. Give the processors and memory to that computer.
+
+| Connector's computer | Decrypted traffic without loss | Memory for the engine |
+|---|---|---|
+| 2 cores, 4 GB | About 600 Mbit/s | 2 GB |
+| **4 cores, 8 GB** (recommended) | About 2 Gbit/s | 4 GB |
+| 4 cores, 16 GB | About 2 Gbit/s, with more connections at the same time | 8 GB |
+
+These are measurements on one test server with simulated traffic. Many short connections cost more than a few large downloads. More than 4 cores does not help today.
+
+After adding cores or memory, run the line of step 2 above again. It chooses the engine's memory from what the computer has. `IDS_MEMORY=6g` in `/opt/stratum-site/.env` and then the same line sets another limit. The site on the page says how much the engine may use, and **Overloaded** when part of the traffic is not compared.
+
+What the bigger computer does better:
+
+- With 4 cores and 8 GB, a second process follows the connections, and the system keeps up to 128 MB of packets for each of the two. Short bursts are not lost.
+- With 4 GB for the engine, it follows more connections and pages at the same time, and looks at the first 10 MB of a page or upload over HTTP/1. With 2 GB it is the first 1 MB. HTTP/2 has no such limit.
 
 ## First run on a FortiGate
 
@@ -78,7 +97,7 @@ A preset decides what the page, the alerts and the quarantine recommendations us
 |---|---|---|
 | **Recommended** | What is likely to be a real problem. Leaves out remarks, old rule families, and attack attempts from the internet that did not visibly work | 18,156 |
 | **Only clear threats** | Serious matches of rules whose authors are very sure of them | 4,789 |
-| **Everything** | Every match. Expect many that are harmless | 25,476 |
+| **Everything** | Every match, and rules that only give hints for a hunt. Expect many that are harmless | 26,810 |
 
 Your own rules show in every preset.
 
@@ -92,7 +111,7 @@ Your own rules show in every preset.
 | Medium | Attack attempts and doubtful cases | Shown on the page |
 | Low | Everything else | Shown with **Everything** |
 
-Stratum also leaves out rules that cannot match decrypted web traffic (TLS, DNS, lists of addresses) and rules that are remarks rather than detections. About 25,000 of 53,000 remain.
+Stratum also leaves out rules that cannot match decrypted web traffic (TLS, DNS, lists of addresses) and rules that are remarks rather than detections. About 27,000 of 53,000 remain.
 
 ## Your own rules
 
@@ -119,19 +138,21 @@ A match is a rule number, a client address, a site name, a port, a count and two
 | The connector's side | `packet_probe.py` (`Engine`), `connector.rules_fetch`, `connector_hub.rules_stream` |
 | The engine | service `ids` in `compose.connector.yaml`, pinned by digest |
 
-The engine reads traffic that strangers can shape, so its container has no network, no rights, no writable disk and no access to the connector. The capture service shares one folder with it, which the engine can only read: the rules and settings, a pipe for packets, a pipe for messages, and a socket for matches. Nothing arrives over the network. When the engine stops, it is started again within half a minute, and Decrypted traffic goes on without it. When the engine is too slow, packets are skipped and the page says how many.
+The engine reads traffic that strangers can shape, so its container has no network, no rights, no writable disk and no access to the connector. The capture service shares one folder with it, which the engine can only read: the rules and settings, a pipe for packets, a pipe for messages, and a socket for matches. Nothing arrives over the network. When the engine stops, it is started again within half a minute, and Decrypted traffic goes on without it. When the engine is too slow or its memory is full, packets are skipped and the page says how many. When the system ends it for its memory, it goes on with the settings for 2 GB.
 
 The rules go to the connector over its existing link and are checked against the checksum in the signed-in site settings.
 
 ## What was tested
 
-With Suricata 8.0.9 and 25,877 rules, in the container as shipped:
+With Suricata 8.0.9 and 25,500 to 27,800 rules, in the container as shipped:
 
 - 218 MB of recorded browsing, package and program downloads (HTTP/1 and HTTP/2, 34 sites): no match.
 - 9,441 requests built from the rules: 95% found over HTTP/1 and the same over HTTP/2. With 1% of the packets removed, 98% of those were still found.
 - The engine's matches of those attacks, 9,493 of them, sorted by preset: Recommended shows 5,010 findings, Only clear threats 735, Everything 9,039. These numbers say how the presets differ, not how many findings a real site has.
 - The engine killed, paused, restarted, given too little memory and given broken rules: each noticed, named and recovered from.
-- 3 Gbit/s handed to the engine without loss on a 4-core server. The connector reads packets with one core, about 1.5 Gbit/s here.
+- Recorded browsing sent to a network card of a 4-core, 16 GB server: nothing lost at 2 Gbit/s, 5% at 3 Gbit/s. With the settings for a small computer: nothing at 600 Mbit/s, 6% at 800 Mbit/s.
+- A marker near the end of 2,000 web pages of 300 KB that load at the same time, at 1.2 Gbit/s: found in all 2,000. The version before found it in 459.
+- A marker behind up to 20 MB of a page or upload, plain and compressed, HTTP/1 and HTTP/2: found up to the limits above.
 
 ## Licences
 

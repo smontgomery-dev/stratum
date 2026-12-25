@@ -50,7 +50,7 @@ const intrusionView = (() => {
       <p>${s.alerts.on.length ? `Serious findings are sent by ${esc(ways(s.alerts.on))}. <button type="button" class="link" data-alerts>Change</button>`
         : s.alerts.ready.length ? `<span class="ids-note">Nobody is told about serious findings.</span> <button type="button" data-tell="${esc(s.site)}">Send them by ${esc(ways(s.alerts.ready))}</button>`
         : '<span class="ids-note">Nobody is told about serious findings.</span> <button type="button" data-alerts>Set up alerts</button>'}</p>` : ''}
-      ${s.enabled && s.worked ? `<p><small>Last proof that it detects: ${ago(s.worked)}. Every minute it has to find a harmless test.</small></p>` : ''}
+      ${s.enabled && s.worked ? `<p><small>Last proof that it detects: ${ago(s.worked)}. Every minute it has to find a harmless test.${s.memory ? ` The engine may use ${Math.round(s.memory/1024)} GB of memory.` : ''}</small></p>` : ''}
       ${s.state==='running' ? `<p><small>To try it, open <a href="https://example.com/stratum-detection-test" target="_blank" rel="noopener">example.com/stratum-detection-test</a> on a computer behind the firewall. A match shows here within two minutes. The address itself does not exist, and that is fine.</small></p>` : ''}
       ${s.notes.map(n => `<p class="ids-note">${esc(n)}</p>`).join('')}
 </article>`;
@@ -64,7 +64,7 @@ const intrusionView = (() => {
     opUI.panel('Turn on intrusion detection · '+s.site,`<p>Stratum looks for malware, fake sign-in pages and attacks in this site's decrypted traffic. When it finds something, this page says what happened and what to do.</p>
       ${choice(s.preset)}
       ${tell ? `<label class="inline"><input type="checkbox" name="alert" checked> Tell me about serious findings by ${esc(ways(s.alerts.ready))}, like this site's other alerts</label>` : ''}
-      <p><small>It warns and blocks nothing, because the traffic is a copy. It runs beside the connector and needs about 1 GB of free memory there. Stratum keeps the rule, the client, the site and the time. The content stays at the site.</small></p><footer>${opUI.action('Turn on',true)}</footer>`,
+      <p><small>It warns and blocks nothing, because the traffic is a copy. It runs beside the connector and needs about 1 GB of free memory there. For a busy network, use a computer with 4 processor cores and 8 GB. Stratum keeps the rule, the client, the site and the time. The content stays at the site.</small></p><footer>${opUI.action('Turn on',true)}</footer>`,
       async v => { await api('intrusion/settings',{site:s.site,enabled:true,preset:v.preset,alert:v.alert==='on'}); $('guide').close(); again(true) });
   }
   function preset(s) {

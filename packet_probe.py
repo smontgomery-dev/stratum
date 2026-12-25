@@ -1417,6 +1417,8 @@ RULES = 16 * 1024 * 1024  # the packed rules
 UNPACKED = 128 * 1024 * 1024
 CUSTOM = 256 * 1024
 WAITING = 32 * 1024 * 1024  # packets the engine has not taken yet
+ROOMY = (4, 7000)  # processors and MB of memory from which the reader takes more
+RING = 128  # MB the system may fill with packets that were not read yet
 LOADING = 600  # seconds the engine may take to read its rules
 CHECK = 999_999  # the number of the rule that the self-check has to match
 CHECK_EVERY = 60  # seconds between two self-checks
@@ -1432,6 +1434,18 @@ CHECK_RULE = f'alert http 192.0.2.1 any -> 192.0.2.2 any (msg:"Self-check"; http
 # A person opens https://example.com/stratum-detection-test behind the firewall, and the
 # match shows that everything from the firewall to the page works.
 TRIAL = 999_998
+# install-site.sh writes how many MB the engine's container may use (IDS_MEMORY).
+MEMORY_FILE = "/updater/engine-memory"
+MEMORY = 2048  # without that file: what compose.connector.yaml gives it
+# How much the engine may hold, by the memory it has: connections, their packets, web
+# pages in progress, how far into a page or upload it looks over HTTP/1, and how much of
+# one it collects before it compares (with less, more pages fit at the same time).
+SIZED = ("FLOWS", "STREAMS", "PACKETS", "PAGES", "DEPTH", "ASKED", "ASKING", "SENT", "SENDING")  # fmt: skip
+SIZES = {
+    7500: ("1gb", "512mb", "2gb", "2gb", "10mb", "32kb", "4kb", "40kb", "16kb"),
+    3500: ("512mb", "256mb", "1gb", "1gb", "10mb", "8kb", "4kb", "16kb", "8kb"),
+    0: ("128mb", "64mb", "256mb", "512mb", "1mb", "8kb", "4kb", "16kb", "8kb"),
+}
 TRIAL_RULE = f'alert http any any -> any any (msg:"Stratum test page"; http.uri; content:"/stratum-detection-test"; startswith; sid:{TRIAL}; rev:1;)\n'
 SETTINGS = """%YAML 1.1
 ---
@@ -1467,7 +1481,8 @@ vars:
     SIP_PORTS: "[5060,5061]"
 default-log-dir: /tmp
 stats:
-  enabled: no
+  enabled: yes
+  interval: 20
 logging:
   default-log-level: info
   outputs:
@@ -1479,6 +1494,10 @@ outputs:
       filetype: unix_stream
       filename: FOLDER/matches
       types:
+        - stats:
+            totals: yes
+            threads: no
+            deltas: no
         - alert:
             metadata:
               app-layer: true
@@ -1486,8 +1505,29 @@ outputs:
               rule:
                 metadata: false
                 raw: false
+flow:
+  memcap: FLOWS
+  hash-size: 262144
+  prealloc: 10000
 stream:
   midstream: true
+  memcap: STREAMS
+  reassembly:
+    memcap: PACKETS
+    depth: 0
+app-layer:
+  protocols:
+    http:
+      memcap: PAGES
+      libhtp:
+        default-config:
+          personality: IDS
+          request-body-limit: DEPTH
+          response-body-limit: DEPTH
+          request-body-minimal-inspect-size: ASKED
+          request-body-inspect-window: ASKING
+          response-body-minimal-inspect-size: SENT
+          response-body-inspect-window: SENDING
 classification-file: FOLDER/empty
 reference-config-file: FOLDER/empty
 threshold-file: FOLDER/empty
@@ -1497,6 +1537,28 @@ rule-files:
   - base.rules
   - custom.rules
 """
+
+
+def settings_for(memory):
+    """The engine's settings when it may use this many MB."""
+    values = dict(zip(SIZED, next(v for k, v in SIZES.items() if memory >= k)))
+    values["FOLDER"] = ENGINE
+    return re.sub(r"\b(" + "|".join(values) + r")\b", lambda m: values[m[1]], SETTINGS)
+
+
+def _memory(value):
+    """MB the engine may use. An odd value counts as none."""
+    return value if type(value) is int and 1024 <= value <= 1024 * 1024 else MEMORY
+
+
+def roomy():
+    """This computer has processors and memory to read packets in two processes."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as f:
+            total = int(f.readline().split()[1]) // 1024
+        return len(os.sched_getaffinity(0)) >= ROOMY[0] and total >= ROOMY[1]
+    except (OSError, ValueError, IndexError, AttributeError):
+        return False
 
 
 def check_frames(number):
@@ -1532,6 +1594,24 @@ def unzipped(data):
     if not reader.eof:
         raise ValueError("rules")
     return text
+
+
+def _skipped(line):
+    """Packets the engine took and did not compare, because its memory was full, since
+    it started. None when the line says something else."""
+    try:
+        event = json.loads(line)
+        if event.get("event_type") != "stats":
+            return None
+        stats, total = event["stats"], 0
+        for part, name in (
+            ("tcp", "ssn_memcap_drop"), ("tcp", "segment_memcap_drop"),
+            ("flow", "memcap"), ("http", "memcap"),
+        ):  # fmt: skip
+            total += int(stats.get(part, {}).get(name, 0))
+        return total
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
 
 
 def _match(line):
@@ -1571,12 +1651,16 @@ class Engine:
     RETRY = 20
     ABSENT = 60  # seconds to wait for the container
 
-    def __init__(self, rules, custom, folder=None):
+    def __init__(self, rules, custom, folder=None, memory=MEMORY):
         self.folder = folder or os.getenv("CONNECTOR_IDS", ENGINE)
+        self.memory = memory
+        self.room = WAITING * (8 if roomy() else 1)
+        self.due = 0  # write again when this much waits
         self.rules, self.custom = rules, custom
         self.lock, self.writing = threading.Lock(), threading.Lock()
         self.code, self.why = "starting", ""
         self.loaded = self.failed = self.missed = 0
+        self.full = 0  # packets the engine had no memory for
         self.more = 0  # matches that found no place
         self.tries = 0  # starts in a row that never passed a self-check
         self.checks = 0
@@ -1599,12 +1683,14 @@ class Engine:
         """Hand a packet to the engine. It is dropped while the engine is not ready."""
         if self.pipe is None:
             return
-        if len(self.waiting) > WAITING:
+        if len(self.waiting) > self.room:
             self.missed += 1
         else:
             self._add(frame, moment)
-        if len(self.waiting) >= 65536:
+        if len(self.waiting) >= self.due:
             self.pump()
+            # A full pipe is not tried again for every packet.
+            self.due = len(self.waiting) + 65536
 
     def _add(self, frame, moment):
         seconds, size = int(moment), len(frame)
@@ -1655,9 +1741,10 @@ class Engine:
                 "checked": int(time.monotonic() - self.proved) if self.proved else 0,
                 "loaded": self.loaded,
                 "failed": self.failed,
-                "missed": self.missed,
+                "missed": self.missed + self.full,
                 "more": self.more,
                 "problems": list(self.problems),
+                "memory": self.memory,
             }
 
     def harvest(self):
@@ -1689,6 +1776,9 @@ class Engine:
             self.code, self.why = code, why
             if code == "failed":
                 self.tries += 1
+                if why == "memory":
+                    # It has less than install-site.sh said. Smaller works, too.
+                    self.memory = min(self.memory, MEMORY)
 
     def _session(self):
         self._write()
@@ -1719,7 +1809,7 @@ class Engine:
                     self._set("failed", self._reason(log, "rules"))
                 return
             self.broken.clear()
-            self.waiting = bytearray()
+            self.waiting, self.due = bytearray(), 0
             self.pipe, opened = pipe, time.monotonic()
             why = "ended"
             # "starting" until the first self-check comes back (_count).
@@ -1757,7 +1847,7 @@ class Engine:
             "check.rules": (CHECK_RULE + TRIAL_RULE).encode(),
             "base.rules": unzipped(self.rules),
             "custom.rules": self.custom.encode(),
-            "suricata.yaml": SETTINGS.replace("FOLDER", ENGINE).encode(),
+            "suricata.yaml": settings_for(self.memory).encode(),
             "empty": b"",
         }
         os.chmod(self.folder, 0o755)
@@ -1861,6 +1951,7 @@ class Engine:
         return int(found[1]) if found else 0
 
     def _listen(self, server):
+        skipped = 0
         with contextlib.suppress(OSError, ValueError):
             while True:
                 try:
@@ -1871,6 +1962,9 @@ class Engine:
                     while line := lines.readline(1 << 20):
                         if key := _match(line):
                             self._count(key)
+                        elif total := _skipped(line):
+                            self.full += total - skipped
+                            skipped = total
 
     def _count(self, key):
         with self.lock:
@@ -1889,56 +1983,196 @@ class Engine:
             seen[1] = int(time.time())
 
 
+class Ring:
+    """Packets from a card through memory that the system fills by itself (packet_mmap,
+    TPACKET_V3). A short pause of this process then loses nothing, and there is no
+    system call for each packet. OSError when the system cannot do it."""
+
+    BLOCK = 1024 * 1024
+    VERSION, RX_RING = 10, 5  # linux/if_packet.h
+    HEAD = struct.Struct("=III")  # status, packets, where the first one is
+    PACKET = struct.Struct("=IIIIIIH")  # next, seconds, ns, kept, length, status, start
+
+    def __init__(self, s, size):
+        import mmap
+
+        self.s, self.blocks, self.at = s, size, 0
+        s.setsockopt(SOL_PACKET, self.VERSION, 2)
+        frame = 2048
+        # A block that is not full is handed over after 20 ms.
+        ask = (self.BLOCK, size, frame, self.BLOCK // frame * size, 20, 0, 0)
+        s.setsockopt(SOL_PACKET, self.RX_RING, struct.pack("=7I", *ask))
+        self.memory = mmap.mmap(s.fileno(), self.BLOCK * size)
+        self.poll = select.poll()
+        self.poll.register(s, select.POLLIN)
+
+    def read(self, wait):
+        """(packet, time) of each packet in the next block. Nothing after `wait`
+        seconds without one. OSError when the card is gone."""
+        memory, start = self.memory, self.at * self.BLOCK
+        status, count, first = self.HEAD.unpack_from(memory, start + 8)
+        if not status & 1:
+            if any(e & ~select.POLLIN for _, e in self.poll.poll(wait * 1000)):
+                raise OSError("card")
+            status, count, first = self.HEAD.unpack_from(memory, start + 8)
+            if not status & 1:
+                return
+        at, unpack = start + first, self.PACKET.unpack_from
+        for _ in range(count):
+            ahead, seconds, ns, kept, _, _, begin = unpack(memory, at)
+            # The address of the packet follows its header. 4: sent by this host.
+            if memory[at + 58] != 4:
+                yield memory[at + begin : at + begin + kept], seconds + ns / 1e9
+            at += ahead
+        memory[start + 8 : start + 12] = bytes(4)
+        self.at = (self.at + 1) % self.blocks
+
+    def close(self):
+        self.memory.close()
+
+
+class Calls:
+    """The same with one system call for each packet, for a small computer."""
+
+    def __init__(self, s):
+        self.s = s
+        s.setblocking(False)
+        self.poll = select.poll()
+        self.poll.register(s, select.POLLIN)
+
+    def read(self, wait):
+        for i in range(256):
+            try:
+                frame, _, _, place = self.s.recvmsg(WHOLE + 1)
+            except BlockingIOError:
+                if i or not self.poll.poll(wait * 1000):
+                    return
+                continue
+            # 4: sent by this host itself (PACKET_OUTGOING).
+            if place[2] != 4:
+                yield frame, time.time()
+
+    def close(self):
+        pass
+
+
+def _source(s):
+    if roomy():
+        with contextlib.suppress(OSError, ValueError):
+            return Ring(s, RING)
+        with contextlib.suppress(OSError):
+            s.setsockopt(SOL_PACKET, Ring.RX_RING, bytes(28))  # give it back
+    return Calls(s)
+
+
+class Apart:
+    """An Observer in a process of its own, so that following every connection does not
+    slow down what feeds the engine. Used in place of an Observer."""
+
+    def __init__(self, interface):
+        import subprocess
+
+        command = [sys.executable, "-I", os.path.abspath(__file__), "observe", interface]  # fmt: skip
+        self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)  # fmt: skip
+        self.stats = {**Observer().stats, "dropped": 0}
+        self.batches: collections.deque = collections.deque(maxlen=60)
+        self.code = ""
+        threading.Thread(target=self._follow, daemon=True).start()
+
+    def _follow(self):
+        out, code = self.process.stdout, "failed"
+        with contextlib.suppress(OSError, ValueError, struct.error):
+            while True:
+                (size,) = struct.unpack("!I", out.read(4))
+                report = json.loads(out.read(size))
+                if "code" in report:
+                    code = report["code"]
+                    break
+                self.stats = report.get("status", self.stats)
+                if "batch" in report:
+                    self.batches.append(report["batch"])
+        self.code = code
+
+    def frame(self, frame, moment):
+        pass
+
+    def sweep(self, moment):
+        if self.code:
+            raise Problem(self.code)
+
+    def harvest(self, moment):
+        return self.batches.popleft() if self.batches else None
+
+    def close(self):
+        self.process.kill()
+        self.process.wait()
+
+
 def observe(interface, emit, stop, engine=None):
     """Read the copy on one card until told to stop. emit() takes each report."""
-    watch, dropped, recent = Observer(), 0, collections.deque()
-    with _listen(interface) as s:
-        s.settimeout(1 if engine is None else 0.2)
-        told = sent = time.monotonic()
-        emit({"status": _status(watch, 0, engine, recent)})
-        while not stop.is_set():
-            try:
-                frame, _, _, place = s.recvmsg(WHOLE + 1)
-                # 4: sent by this host itself (PACKET_OUTGOING).
-                if place[2] != 4:
-                    moment = time.time()
-                    watch.frame(frame, moment)
+    dropped, recent = 0, collections.deque()
+    apart = Apart(interface) if engine is not None and roomy() else None
+    watch, frames = apart or Observer(), 0
+    try:
+        with _listen(interface) as s, contextlib.closing(_source(s)) as source:
+            told = sent = time.monotonic()
+            emit({"status": _status(watch, 0, engine, recent, frames)})
+            wait = 1 if engine is None else 0.2
+            while not stop.is_set():
+                before = frames
+                try:
+                    # Soon again while the engine still has to take something.
+                    behind = engine is not None and engine.waiting
+                    for frame, moment in source.read(0.002 if behind else wait):
+                        frames += 1
+                        if apart is None:
+                            watch.frame(frame, moment)
+                        if engine is not None:
+                            engine.frame(frame, moment)
+                except OSError:
+                    raise Problem("interface") from None
+                if frames == before:
+                    if not behind:
+                        watch.sweep(time.time())
                     if engine is not None:
-                        engine.frame(frame, moment)
-            except TimeoutError:
-                watch.sweep(time.time())
+                        engine.pump()
+                tick = time.monotonic()
+                if tick - told < STATUS:
+                    continue
+                told = tick
+                if apart is not None:
+                    apart.sweep(tick)
                 if engine is not None:
+                    engine.check(time.time())
                     engine.pump()
-            except OSError:
-                raise Problem("interface") from None
-            tick = time.monotonic()
-            if tick - told < STATUS:
-                continue
-            told = tick
-            if engine is not None:
-                engine.check(time.time())
-                engine.pump()
-            with contextlib.suppress(OSError):
-                dropped += struct.unpack("II", s.getsockopt(SOL_PACKET, STATISTICS, 8))[1]  # fmt: skip
-            emit({"status": _status(watch, dropped, engine, recent)})
-            if tick - sent >= WINDOW or (engine is not None and engine.crowded()):
-                sent = tick
-                batch = watch.harvest(time.time())
-                if engine is not None and (matches := engine.harvest()):
-                    batch = batch or {"id": os.urandom(8).hex(), "at": int(time.time()), "rows": [], "found": []}  # fmt: skip
-                    batch["matches"] = matches
-                if batch:
-                    emit({"batch": batch})
+                with contextlib.suppress(OSError):
+                    dropped += struct.unpack("II", s.getsockopt(SOL_PACKET, STATISTICS, 8))[1]  # fmt: skip
+                emit({"status": _status(watch, dropped, engine, recent, frames)})
+                full = engine is not None and engine.crowded()
+                if tick - sent >= WINDOW or full or (apart and apart.batches):
+                    batch = watch.harvest(time.time())
+                    if tick - sent >= WINDOW or full:
+                        sent = tick
+                        if engine is not None and (matches := engine.harvest()):
+                            batch = batch or {"id": os.urandom(8).hex(), "at": int(time.time()), "rows": [], "found": []}  # fmt: skip
+                            batch["matches"] = matches
+                    if batch:
+                        emit({"batch": batch})
+    finally:
+        if apart is not None:
+            apart.close()
 
 
-def _status(watch, dropped, engine, recent):
-    out = {**watch.stats, "dropped": dropped}
+def _status(watch, dropped, engine, recent, frames=0):
+    # A reader apart counts its own losses.
+    out = {"dropped": dropped, **watch.stats}
     if engine is None:
         return out
-    # Packets of the last minutes, and how many of them the engine never got: dropped
-    # by the system before they were read, or skipped because the engine was behind.
+    # Packets of the last minutes, and how many of them the engine never got or never
+    # compared: dropped by the system before they were read, skipped because the engine
+    # was behind, or left out by the engine because its memory was full.
     now, about = time.monotonic(), engine.status()
-    recent.append((now, watch.stats["frames"] + dropped, dropped + about["missed"]))
+    recent.append((now, frames + dropped, dropped + about["missed"]))
     while recent[0][0] < now - SPAN:
         recent.popleft()
     seen, lost = (recent[-1][i] - recent[0][i] for i in (1, 2))
@@ -2130,9 +2364,14 @@ class Mirror:
                 ask = {"op": "observe", "interface": interface}
                 rules = self.rules
                 packed = self._choose(rules) if rules else None
+                memory = self._engine_memory()
                 if rules and packed:
                     custom = rules["custom"].encode()
-                    ask |= {"rules": len(packed), "custom": len(custom)}
+                    ask |= {
+                        "rules": len(packed),
+                        "custom": len(custom),
+                        "memory": memory,
+                    }
                 s.sendall(json.dumps(ask).encode() + b"\n")
                 head, _ = struct.unpack("!II", _receive(s, 8))
                 answer = json.loads(_receive(s, min(head, 65536)))
@@ -2148,6 +2387,14 @@ class Mirror:
         except (OSError, ValueError):
             raise Problem("failed") from None
         self._child(interface, stop)
+
+    @staticmethod
+    def _engine_memory():
+        try:
+            with open(os.getenv("CONNECTOR_IDS_MEMORY", MEMORY_FILE), encoding="ascii") as f:  # fmt: skip
+                return _memory(int(f.read(20)))
+        except (OSError, ValueError):
+            return MEMORY
 
     def _child(self, interface, stop):
         import subprocess
@@ -2289,7 +2536,7 @@ def _observed(s, request, reading):
         s.sendall(struct.pack("!II", len(head), 0) + head)
         if sizes[0]:
             rules, custom = _receive(s, sizes[0]), _receive(s, sizes[1])
-            engine = Engine(rules, custom.decode("utf-8", "replace"))
+            engine = Engine(rules, custom.decode("utf-8", "replace"), memory=_memory(request.get("memory")))  # fmt: skip
         try:
             observe(interface, _framed(s.sendall), threading.Event(), engine)
         except Problem as problem:
