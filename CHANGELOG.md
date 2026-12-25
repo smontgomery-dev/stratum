@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.7 · 2026-12-25 · `a3f0ef2560a9`
+
+### Features and improvements
+
+- The page of a UniFi switch shows its uplink and the uplink's traffic, clients, CPU and memory, and the clients whose port UniFi does not name. It says what UniFi leaves out per port, and what helps.
+
+### Bug fixes
+
+- The NOC dashboard shows the uplink traffic of a UniFi switch that reports no traffic per port, and no longer points to IOS XE.
+- UniFi switches have no command line, so Stratum no longer offers a terminal, a console or commands for them.
+- A UniFi switch that is offline when it is added, or that its controller no longer reports, is now an active issue.
+- While a UniFi console cannot be read, its switches no longer count as up.
+- Ports without a link no longer make the total on the NOC dashboard look incomplete.
+
 ## 2026.12.25.6 · 2026-12-25 · `ab9c9f982736`
 
 ### Features and improvements

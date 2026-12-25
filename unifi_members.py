@@ -321,6 +321,8 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
                 m=key,
                 l=json.dumps(payload),
             )
+            # A switch that is already offline when it is added is an issue from the start.
+            watch(c, uid, None, payload, stamp)
         else:
             uid = row.id
             watch(c, uid, row.latest, payload, stamp)
@@ -365,6 +367,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
     }
     for key, row in existing.items():
         if key not in seen:
+            watch(c, row.id, row.latest, gone, stamp)
             run(
                 c,
                 "UPDATE devices SET latest=:l WHERE id=:i",

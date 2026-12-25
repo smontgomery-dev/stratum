@@ -1,5 +1,20 @@
 const stratumReleases = [
   {
+    "version": "2026.12.25.7",
+    "date": "2026-12-25",
+    "id": "a3f0ef2560a9",
+    "features": [
+      "The page of a UniFi switch shows its uplink and the uplink's traffic, clients, CPU and memory, and the clients whose port UniFi does not name. It says what UniFi leaves out per port, and what helps."
+    ],
+    "fixes": [
+      "The NOC dashboard shows the uplink traffic of a UniFi switch that reports no traffic per port, and no longer points to IOS XE.",
+      "UniFi switches have no command line, so Stratum no longer offers a terminal, a console or commands for them.",
+      "A UniFi switch that is offline when it is added, or that its controller no longer reports, is now an active issue.",
+      "While a UniFi console cannot be read, its switches no longer count as up.",
+      "Ports without a link no longer make the total on the NOC dashboard look incomplete."
+    ]
+  },
+  {
     "version": "2026.12.25.6",
     "date": "2026-12-25",
     "id": "ab9c9f982736",

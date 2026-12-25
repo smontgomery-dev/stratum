@@ -60,8 +60,16 @@ def remote(row):
     return bool(row["remote"])
 
 
+NO_CLI = (
+    "UniFi switches have no command line. Change them through their UniFi controller: "
+    "Configure on a port, or VLANs on the switch."
+)
+
+
 def unavailable(row):
     """Why the gateway cannot open this device, in fixed text, or None."""
+    if row["platform"] == "unifi-device":
+        return NO_CLI
     if os.getenv("STRATUM_CONSOLE", "on") == "off":
         return "The remote console is turned off on this server."
     if not remote(row) and row["collector"] != os.getenv("COLLECTOR", "local"):

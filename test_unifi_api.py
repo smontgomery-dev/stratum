@@ -520,3 +520,87 @@ def test_connector_claims_actions_at_its_site_only(client, monkeypatch):
         unifi_actions.accept_remote(c, remote, {"id": job["id"], "result": result})
     assert client.get(f"/change-plans/{restart}/unifi").json()["state"] == "confirmed"
     assert console.actions == [("garage-switch", {"action": "RESTART"})]
+
+
+# ------------------------------------------------------ no command line, issues
+def test_a_unifi_switch_has_no_remote_console(client, monkeypatch):
+    """Not from the page, not with an SSH login stored before, not over the API."""
+    import db
+    import gateway
+
+    _, switch = enroll_and_poll(client, monkeypatch, Console())
+    path = f"/devices/{switch['id']}"
+    client.post("/settings/device-writes", json={"name": "console", "enabled": True})
+    with db.engine.begin() as c:
+        secret = db.vault().encrypt(json.dumps(["ubnt", "x"]).encode()).decode()
+        db.run(
+            c,
+            """INSERT INTO console_access(device,host_key,secret,access,actor,stamp,expires)
+            VALUES(:d,'k',:s,'configure','admin',:t,:e)""",
+            d=switch["id"],
+            s=secret,
+            t=db.now(),
+            e=db.now() + 86400,
+        )
+    access = client.get(f"{path}/access").json()
+    assert access["access"] is None and access["setup"] == gateway.NO_CLI
+    assert client.post(f"{path}/console", json={"purpose": "configure"}).status_code == 403  # fmt: skip
+    for call in ("console-setup/auto", "console-setup/key"):
+        refused = client.post(f"{path}/{call}", json={})
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"] == gateway.NO_CLI
+    # Its page still reads, and a login that was stored can still be removed.
+    assert client.get(f"{path}/routing").status_code == 200
+    assert client.post(f"{path}/console-setup/remove").status_code == 200
+
+
+def test_an_offline_or_missing_unifi_switch_is_an_issue(client, monkeypatch):
+    import db
+
+    def active():
+        found = client.get("/issues").json()["issues"]
+        return [
+            (i["device_name"], i["detail"])
+            for i in found
+            if i["kind"] == "device_down" and i["closed"] is None
+        ]
+
+    def again():
+        import poll
+
+        with db.engine.begin() as c:
+            db.run(c, "UPDATE devices SET due=0 WHERE platform='unifi'")
+        assert asyncio.run(poll.once())
+
+    console = Console()
+    row = next(d for d in console.devices if d["id"] == SW)
+    row["state"] = "OFFLINE"
+    enroll_and_poll(client, monkeypatch, console)
+    # From the poll that added it, not one poll later.
+    assert active() == [("garage-switch", "Offline in UniFi")]
+    row["state"] = "ONLINE"
+    again()
+    assert active() == []
+    console.devices.remove(row)
+    again()
+    assert active() == [("garage-switch", "No longer reported by the UniFi console")]
+
+
+def test_a_switch_has_its_serial_and_uplink_rate(client, monkeypatch):
+    """The console names the serial number and the uplink rate of every switch."""
+    _, switch = enroll_and_poll(client, monkeypatch, Console())
+    member = switch["latest"]["unifi_member"]
+    assert member["rx_bps"] is not None and member["tx_bps"] is not None
+    assert switch["latest"]["serial"] and ":" not in switch["latest"]["serial"]
+
+
+def test_a_console_that_refuses_the_classic_reads_still_gives_serial_and_uplink(
+    client, monkeypatch
+):
+    console_id, switch = enroll_and_poll(client, monkeypatch, Console(legacy=False))
+    devices = client.get("/inventory").json()["devices"]
+    console = next(d for d in devices if d["id"] == console_id)
+    assert console["latest"]["unifi"]["classic"] == "refused"
+    assert not any(p["rx_bps"] for p in switch["latest"]["ports"])
+    assert switch["latest"]["unifi_member"]["rx_bps"] is not None
+    assert switch["latest"]["serial"]

@@ -1921,7 +1921,7 @@ def console_access(uid: str, user: ScopedUser, account: CurrentUser):
             else None,
             # Who can turn configure mode on, when this person cannot.
             "configure_help": gateway.configure_help(c, account, user),
-            "monitoring_login": row["platform"] != "unifi-device",
+            "monitoring_login": True,
         }
 
 
@@ -2013,8 +2013,6 @@ async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
         reason = gateway.blocked(c, data.access, bool(username))
     if reason:
         raise HTTPException(409, reason)
-    if not username and row["platform"] == "unifi-device":
-        raise HTTPException(422, "Enter the device's SSH login.")
     secret = (
         vault().encrypt(json.dumps([username, password]).encode()).decode()
         if username
@@ -2070,9 +2068,9 @@ async def console_auto(uid: str, user: ScopedUser, data: ConsoleAuto | None = No
         existing = run(
             c, "SELECT access FROM console_access WHERE device=:i", i=uid
         ).first()
+    if found["platform"] == "unifi-device":
+        raise HTTPException(409, gateway.NO_CLI)
     if existing and existing[0] != "configure" and data and data.configure:
-        if found["platform"] == "unifi-device":
-            raise HTTPException(422, "Enter the device's SSH login.")
         # The pinned key stays; the login becomes the monitoring login in configure mode.
         with engine.begin() as c:
             run(
@@ -2087,8 +2085,6 @@ async def console_auto(uid: str, user: ScopedUser, data: ConsoleAuto | None = No
         return {"access": "configure"}
     if existing:
         return {"access": existing[0]}
-    if found["platform"] == "unifi-device":
-        raise HTTPException(422, "Enter the device's SSH login.")
     row, line, _, _ = await console_host_key(user, uid)
     with engine.begin() as c:
         gateway.device(c, user, uid)

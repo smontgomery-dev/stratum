@@ -66,7 +66,7 @@ Each matched UniFi site becomes one **UniFi console** device at its Stratum site
 
 What differs from a local console:
 
-- The devices' addresses are the customer's LAN addresses. Stratum does not connect to them: SSH, the remote console and per-device polls are not available, and `MANAGEMENT_CIDRS` does not apply to them.
+- The devices' addresses are the customer's LAN addresses. Stratum does not connect to them: per-device polls are not available, and `MANAGEMENT_CIDRS` does not apply to them.
 - With a **user name and password** Stratum reads the controller's classic API (`/api/s/<site>/stat/device`, `stat/sta`, `stat/health`, `rest/networkconf`, `rest/wlanconf`) and keeps the session between polls.
 - Through the **Ubiquiti cloud**, requests are limited by Ubiquiti to 100 a minute per console. Stratum's poll of one site is well under that.
 - Stratum only connects to a controller whose address is public or inside `MANAGEMENT_CIDRS`, only over HTTPS, and never follows a redirect with the credentials.
@@ -154,7 +154,7 @@ The middle column is what Stratum reads from the controller's classic reads (`st
 
 A controller hosted by another company does not need 8443, or any port, open to the internet. Choose **Through Ubiquiti's cloud** and paste a Site Manager API key from unifi.ui.com. Ubiquiti's connector (`https://api.ui.com/v1/connector/consoles/<id>/…`) passes each request on to the controller's own `/proxy/…` over the connection the controller already keeps to Ubiquiti, so the read comes from the same API with the same detail. Ubiquiti's limits apply: 100 requests a minute per console, 25 seconds a request, UniFi OS 5.0.3 or later. A UniFi Network Application without UniFi OS (the older Java install, usually on port 8443) is not served by the connector, even when unifi.ui.com shows it: the walkthrough then says that the console could not be reached through Ubiquiti's cloud, and the host has to move it to UniFi OS Server or allow the Stratum server's address on its firewall.
 
-Not read from UniFi yet, by any way in: the tagged VLANs of each port, spanning tree state, port error counters and optic light levels. UniFi has no CDP and no running configuration to back up (Stratum keeps a settings snapshot instead). A UniFi switch has no login for Stratum, so the remote console and per-switch commands are not available on a hosted controller.
+Not read from UniFi yet, by any way in: the tagged VLANs of each port, spanning tree state, port error counters and optic light levels. UniFi has no CDP and no running configuration to back up (Stratum keeps a settings snapshot instead). A UniFi switch has no command line, so there is no remote console for it.
 
 ## Changing UniFi from Stratum
 
@@ -202,9 +202,16 @@ UniFi works in the same wizards as other platforms.
 
 The Network API has no configuration export or restore. When a backup schedule is set on the console, Stratum saves a **settings snapshot**: the device list, plus networks, Wi-Fi broadcasts and ACL rules from 10.0 and firewall policies from 10.1. Backups reuse the console port and TLS trust settings selected at enrollment. If the poll has no usable release, the snapshot checks the console version once and skips version-specific lists when it remains unknown. Passphrases and keys are redacted. It is kept in the same encrypted version history as other backups and compared the same way. Member switches are covered by their console's snapshot.
 
-## Remote console
+## No command line
 
-UniFi switches and gateways can be opened in the remote console like other switches, through the same operator grant file (`STRATUM_CONSOLE_GRANTS`) with the site's **UniFi device SSH** login and a pinned host key. UniFi devices open a Linux shell, not a network CLI. Use it to look, not to configure: the controller overwrites what is set there, and a restart clears it. The page says so above the terminal.
+UniFi switches have no network command line, so Stratum offers none: their pages have no remote console and no command guide, and the server refuses a console for them, also with an SSH login that was stored before. Change them with **Configure** on a port, **VLANs** on the switch, or in UniFi. **Operations › Command helper** lists the steps in UniFi Network.
+
+## On the NOC dashboard
+
+- Where UniFi reports traffic per port, the dashboard adds up the ports, as for any switch.
+- Where it does not (see the table above), it shows the traffic of the switch's **uplink**, says so, and cannot measure the traffic of single clients.
+- A switch that is offline in UniFi, also when it is first added, or that the console no longer reports, is a **Device unreachable** issue.
+- While the console itself cannot be read, its switches count as not answering once their last report is five minutes old.
 
 ## Troubleshooting
 
