@@ -240,6 +240,10 @@ def claim_capture(c, remote):
     return job
 
 
+def ran_from(remote):
+    return {"connector": remote["name"], "address": remote.get("lan_address")}
+
+
 def accept(c, remote, kind, report):
     if kind == "capture":
         if not isinstance(report["id"], str) or len(report["id"]) > 64:
@@ -280,7 +284,10 @@ def accept(c, remote, kind, report):
             c,
             """UPDATE connection_checks SET result=:r WHERE id=:token AND remote_owner=:owner
                 AND tenant=:t AND site=:s AND expires>:now AND result IS NULL""",
-            r=identity.model_dump_json(exclude_unset=True),
+            r=json.dumps(
+                identity.model_dump(mode="json", exclude_unset=True)
+                | {"polled_from": ran_from(remote)}
+            ),
             **scope,
         )
         return
@@ -341,10 +348,7 @@ def accept(c, remote, kind, report):
             device = dict(device, restart=True)
         if poll.lacking(device["platform"], result):
             # Two connectors can share a site: say which one got no answer.
-            result["polled_from"] = {
-                "connector": remote["name"],
-                "address": remote.get("lan_address"),
-            }
+            result["polled_from"] = ran_from(remote)
         poll.record(device, result, connection=c)
         connectors.delivered(c, remote["id"])
 

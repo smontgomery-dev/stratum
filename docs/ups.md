@@ -10,7 +10,7 @@ Stratum only reads. The driver (`drivers.SnmpUps`) sends SNMP GET and GETBULK an
 2. On the card, create a read-only SNMPv3 user with SHA authentication and AES privacy. SNMPv2c with a read-only community also works on cards that offer nothing else; its community crosses the network in plain text.
 3. In Stratum: **Add device → UPS**, pick the maker (APC, Eaton, CyberPower, Vertiv, Tripp Lite or Other), then the name, address, site and SNMP details. Or use **Add UPS** on the UPS power page.
 
-All makers share one platform, `ups`. There is no Test connection step: the first poll reports what is wrong.
+All makers share one platform, `ups`. **Test connection** shows whether the address, SNMP and the sign-in work, one step at a time.
 
 ## What is read
 

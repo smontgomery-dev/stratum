@@ -1524,6 +1524,14 @@ input[readonly] {color:var(--muted)}
 #test-result dd {font:12.5px/1.5 var(--mono);color:var(--text);overflow-wrap:anywhere}
 #test-result code.fingerprint, .trust-certificate code.fingerprint, #terminal-setup code.fingerprint {display:block;font:12px/1.5 var(--mono);color:var(--text);overflow-wrap:anywhere;margin:4px 0 8px}
 #test-result #unifi-trust {margin-top:8px}
+.test-steps {list-style:none;margin:0;padding:0;display:grid;gap:11px}
+.test-steps li {display:flex;align-items:flex-start;gap:9px}
+.test-steps svg {flex:none;width:16px;height:16px;margin-top:2px;color:var(--secondary)}
+.test-steps b {font-size:13px;font-weight:560;color:var(--text)}
+.test-steps li p, #test-result .test-steps p {margin:2px 0 0;font-size:12.5px;line-height:1.5;color:var(--secondary);overflow-wrap:anywhere}
+.test-steps [data-state="ok"] svg {color:var(--green)}
+.test-steps [data-state="warn"] svg {color:var(--yellow)}
+.test-steps [data-state="fail"] svg {color:var(--red)}
 #enroll-unifi small {display:block;font-size:11.5px;color:var(--secondary);margin-top:4px}
 #test-result p {font-size:12px;margin:8px 0 0}
 @media(max-width:510px) {

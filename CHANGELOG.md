@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.5 · 2026-12-25 · `1d9157e47cba`
+
+### Features and improvements
+
+- Test connection works for firewalls, SNMP switches and UPS units, when adding one and on the page of one already added. It shows each step: which connector ran it, whether the address, SNMP, the SNMP sign-in, the HTTPS API and the token work, and how many FortiAPs and FortiSwitches the token lists.
+- A test that nobody runs says whether the site connector is offline, busy or not paired.
+
+### Bug fixes
+
+- A firewall that stops answering SNMP during a poll, or is too slow, keeps what was read and shows the reason. Before, the whole poll was lost.
+- SNMP reasons tell apart a device that is silent, one that ignores the sign-in, one that stopped answering and a wrong community.
+
 ## 2026.12.25.4 · 2026-12-25 · `1e8566a3a239`
 
 ### Features and improvements

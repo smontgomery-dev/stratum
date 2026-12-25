@@ -83,6 +83,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "Cisco Secure Firewall ASA",
@@ -94,6 +95,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "Barracuda CloudGen Firewall",
@@ -138,6 +140,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "Check Point Quantum",
@@ -197,6 +200,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "Other firewall",
@@ -221,6 +225,7 @@ const platformRegistry = Object.freeze({
   "api": "SNMP (read-only)",
   "capabilities": [
    "backup",
+   "check",
    "poll"
   ],
   "label": "FortiGate",
@@ -245,6 +250,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "Cisco Secure Firewall Threat Defense",
@@ -411,6 +417,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "MikroTik RouterOS",
@@ -460,6 +467,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "OPNsense",
@@ -504,6 +512,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "Palo Alto Networks",
@@ -515,6 +524,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "Netgate pfSense",
@@ -538,6 +548,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "discovery",
    "poll"
   ],
@@ -581,6 +592,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "SonicWall",
@@ -592,6 +604,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "Sophos Firewall",
@@ -603,6 +616,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "Juniper SRX",
@@ -663,6 +677,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "UPS (network card)",
@@ -674,6 +689,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "check",
    "poll"
   ],
   "label": "WatchGuard Firebox",

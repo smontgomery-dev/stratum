@@ -486,7 +486,7 @@ const firewallView = (() => {
     return snmpSilent(d) + managed(d) + routingApi(d);
   }
   // Read over the REST API because SNMP gave no answer: SNMP is a problem of its own.
-  const restOnly = d => d.latest?.status === 'partial' && !!d.latest.reason && !!d.latest.api_read;
+  const restOnly = d => d.latest?.status === 'partial' && !!d.latest.api_read && /^Read over the REST API only/.test(d.latest.reason || '');
   function snmpSilent(d) {
     if (!restOnly(d)) return '';
     return `<p class="alert" role="status">${esc(d.latest.reason)}. VPN tunnels and high availability need SNMP.</p>${polledFrom(d.latest)}`;

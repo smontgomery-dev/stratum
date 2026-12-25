@@ -1100,7 +1100,7 @@ def test_the_panel_shows_snmp_and_rest_as_two_problems():
         "const esc=String,admin=true,polledFrom=()=>'FROM',$=()=>0;"
         + body
         + "const pin='ab'.repeat(32);console.log(JSON.stringify(["
-        "restApi({platform:'fortigate',latest:{status:'partial',reason:'SNMP: silent',"
+        "restApi({platform:'fortigate',latest:{status:'partial',reason:'Read over the REST API only. SNMP: silent',"
         "api_read:{state:'ok',devices:'ok'}}}),"
         "restApi({platform:'fortigate',latest:{status:'error',reason:'silent',"
         "api_read:{state:'untrusted',devices:'untrusted',fingerprint:pin}}})]))"

@@ -103,6 +103,22 @@ With a token, each poll sends four GET requests (`/api/v2/monitor/router/ipv4`, 
 
 When SNMP gives no answer, a FortiGate with a token is read over the REST API alone: name, model, serial, version, uptime, CPU, memory, disk, sessions, interfaces, routing, FortiSwitches, FortiAPs, their clients and the client VPN. Its state is then **Partial**, and the panel shows the SNMP problem separately. VPN tunnels and high availability need SNMP. This also needs **System** Read in the token's profile. An untrusted certificate must be trusted first: until then no token is sent.
 
+### Find out why a firewall does not connect
+
+**Test connection** is in **Add device** and on the page of every firewall, SNMP switch and UPS already added, where it uses the stored sign-in. It takes the path of a poll, out through the site connector if the site has one, and changes nothing. Each step says what it found:
+
+| Step | What it shows |
+|---|---|
+| Tested from | The site connector with its address, or the Stratum server. The firewall must allow this address. If the connector is offline, the test says so. |
+| Address | Whether anything answers there: SNMP, or TCP 22, 80, 443 and the API port. A firewall may keep all of these closed, so silence is a warning. No path at all is a failure. |
+| SNMP | Whether SNMP answers. With SNMPv3 this does not depend on the password. A wrong SNMPv2c community looks like silence. |
+| SNMP sign-in | A wrong user, authentication or privacy password, a user that may read nothing, or another make than the one chosen in Stratum. |
+| HTTPS API | FortiGate and Palo Alto: whether the port answers and its certificate is trusted. |
+| API sign-in | Whether the token or key is accepted. |
+| FortiAPs and FortiSwitches | How many the token lists, or the permission its profile lacks. |
+
+SNMPv3 privacy is AES-128. A user set to AES-256 is refused. When a firewall answers the first questions of a poll and then stops, or is too slow, Stratum keeps what it read and shows **Partial** with the reason.
+
 **No SNMP answer** means the request was sent and nothing came back within 6 seconds. The panel names the site connector that ran the failed poll with its address, or says that the Stratum server ran it. Allow SNMP from that computer, on the interface that holds the polled address (`append allowaccess snmp` on a FortiGate). To see whether the request arrives, leave `diagnose sniffer packet any 'udp port 161' 4 0 l` running on the FortiGate and choose **Poll now**.
 
 A table the firewall does not publish shows as **Unavailable**; a MIB that answers with nothing configured (bgpLocalAs set with no peers, or ospfAdminStat answered) shows as **None seen**. Palo Alto routing needs the PAN-OS XML API, which Stratum does not use yet.

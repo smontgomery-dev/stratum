@@ -21,7 +21,7 @@ Cisco Business: the 220 series is read this way (**Cisco → Cisco Business CBS2
 
 ## What it does not do
 
-Backups, ACLs, routing tables, Test connection, port security and ChangeGuard need the vendor API, so an SNMP switch has only **Inventory and port polling** and **LLDP / CDP neighbors and MAC tables** in the [capability matrix](drivers.md). The wizards still plan for it (the site-wide VLAN includes it), but give no lines to apply. Prefer the vendor platform when the switch has one.
+Backups, ACLs, routing tables, port security and ChangeGuard need the vendor API, so an SNMP switch has only **Inventory and port polling** and **LLDP / CDP neighbors and MAC tables** in the [capability matrix](drivers.md). The wizards still plan for it (the site-wide VLAN includes it), but give no lines to apply. Prefer the vendor platform when the switch has one.
 
 ## Switch setup
 

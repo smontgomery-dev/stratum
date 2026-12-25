@@ -240,5 +240,5 @@ def test_snmp_switch_is_registered():
     p = platforms.get("snmp")
     assert p.role == "switch" and p.port == 161
     assert p.has(platforms.POLL) and p.has(platforms.DISCOVERY)
-    assert not p.has(platforms.BACKUP) and not p.has(platforms.CHECK)
+    assert p.has(platforms.CHECK) and not p.has(platforms.BACKUP)
     assert "snmp" in platforms.ENROLLABLE

@@ -74,6 +74,7 @@ def test_worker_check(client, monkeypatch):
         "serial": "SIM-23",
         "release": "10.3(4)",
         "hostname": None,
+        "polled_from": {"connector": None, "address": None},
     }
     failure = client.post(PATH, json=CHECK)
     assert (

@@ -112,13 +112,13 @@ const enroll = (() => {
   // What is being added: a switch or a wireless controller. A UniFi console is both.
   let kind='switch';
   const fits=p=>(p.kind==='both'&&kind!=='ups'&&kind!=='host')||(Array.isArray(p.kind)?p.kind.includes(kind):(p.kind||'switch')===kind);
-  // Dedicated wireless controllers: no Test connection, and they open under Wireless.
+  // Dedicated wireless controllers: they open under Wireless.
   const controller=()=>profile()?.kind==='controller';
   const firewall=()=>profile()?.kind==='firewall';
   const ups=()=>profile()?.kind==='ups';
   const host=()=>profile()?.kind==='host';
-  // No Test connection: the first poll reports what is wrong instead.
-  const untested=()=>controller()||snmp();
+  // No Test connection for these controllers: the first poll reports what is wrong.
+  const untested=()=>controller();
   const community=()=>snmp() && $('snmp-version').value==='2c';
   const noun=()=>host()?'host':ups()?'UPS':firewall()?'firewall':controller()?'controller':unifi()?'console':meraki()?'Meraki organization':'switch';
   // A Meraki organization: Dashboard API host, organization and API key, read by the hub.
@@ -184,7 +184,7 @@ const enroll = (() => {
     const box=$('test-result');
     tested=true;
     box.hidden=false;
-    if (result.status==='error' && result.fingerprint && !$('unifi-pin').dataset.pin) {
+    if (!result.steps && result.status==='error' && result.fingerprint && !$('unifi-pin').dataset.pin) {
       // First contact with a self-signed certificate: confirm it. No key or password was sent.
       const port=unifi()?Number($('unifi-port').value):portOf(platform(),profile());
       checkState('partial',unifi()?'Confirm the console certificate':host()?'Confirm the host certificate':sshKey()?'Confirm the switch SSH key':'Confirm the switch certificate');
@@ -192,6 +192,9 @@ const enroll = (() => {
         (sshKey()?sshCompare(fields.address.value):`<p>Open https://${e(fields.address.value)}${port===443?'':':'+e(port)} in a browser on the same network and compare the certificate's SHA-256 fingerprint.</p>`)+
         '<button type="button" class="primary" id="unifi-trust">Trust this '+(sshKey()?'key':'certificate')+' and test again</button>';
       $('unifi-trust').onclick=()=>{showPin(result.fingerprint);$('test-connection').click()};
+    } else if (result.steps) {
+      checkState(result.status,result.status==='online'?'Connection verified':result.status==='partial'?'Connected, with a problem':'Connection not verified');
+      box.innerHTML=testSteps(result);
     } else if (result.status==='error') {
       checkState('error','Connection not verified');
       box.textContent=result.reason;

@@ -1,4 +1,7 @@
-"""Single-use, collector-scoped identity tests. No inventory rows or scheduled retries."""
+"""Single-use, collector-scoped identity tests. No inventory rows or scheduled retries.
+
+A test runs where the polls of the site run: on its connector, or on this server. It is
+for a device not added yet, or for an enrolled one with the sign-in stored for it."""
 
 import asyncio
 import json
@@ -6,11 +9,15 @@ import logging
 import os
 import secrets
 from contextlib import nullcontext
+from types import SimpleNamespace
 
 from fastapi import HTTPException
+from pydantic import SecretStr
 
 import cf_access
+import connectors
 import db
+import platforms
 import tenancy
 from drivers import ConnectionMonitor
 
@@ -19,9 +26,59 @@ READ_TIMEOUT = 14
 WAIT_FOR_WORKER = 7
 
 
-def authorized_target(c, user, site, address):
+def enrolled(user, uid):
+    """An enrolled device with its stored sign-in, in the shape of a new one."""
+    tenancy.require_admin(user)
+    with db.engine.connect() as c:
+        row = (
+            db.run(
+                c,
+                """SELECT address,site,platform,secret,parent FROM devices WHERE id=:i
+                AND tenant=:tenant AND (:scope='' OR site=:scope)""",
+                i=uid,
+                tenant=user["tenant"],
+                scope=user["scope"],
+            )
+            .mappings()
+            .first()
+        )
+    if not row:
+        raise HTTPException(404, "Device not found")
+    # A cloud API or a hosted controller has no address at the site to test.
+    if (
+        row["parent"]
+        or row["platform"] == "meraki"
+        or "/" in row["address"]
+        or not platforms.REGISTRY[row["platform"]].has(platforms.CHECK)
+    ):
+        raise HTTPException(409, "This device has no connection of its own to test.")
+    username, password = json.loads(db.vault().decrypt(row["secret"].encode()))
+    return SimpleNamespace(
+        address=row["address"],
+        site=row["site"],
+        platform=row["platform"],
+        username=username,
+        password=SecretStr(password),
+    )
+
+
+def authorized_target(c, user, site, address, device=None):
     if not site:
         raise HTTPException(422, "Select a site before testing.")
+    if device:
+        # The device must still be what it was when the test was asked for.
+        pool = db.run(
+            c,
+            """SELECT collector FROM devices WHERE id=:i AND tenant=:t AND site=:s
+            AND address=:ip AND parent IS NULL""",
+            i=device,
+            t=user["tenant"],
+            s=site,
+            ip=address,
+        ).scalar()
+        if pool is None:
+            raise HTTPException(409, "The device was changed. Test it again.")
+        return pool
     pool = tenancy.enrollment_target(c, user, site, address, create_site=False)
     if db.run(
         c,
@@ -33,13 +90,13 @@ def authorized_target(c, user, site, address):
     return pool
 
 
-def schedule(user, session, data):
+def schedule(user, session, data, device=None):
     tenancy.require_admin(user)
     address = str(data.address)
     site = data.site.strip()
     uid = secrets.token_hex(20)
     with db.engine.begin() as c:
-        pool = authorized_target(c, user, site, address)
+        pool = authorized_target(c, user, site, address, device)
         t = db.now()
         db.run(c, "DELETE FROM connection_checks WHERE expires<=:t", t=t)
         if db.run(
@@ -67,6 +124,7 @@ def schedule(user, session, data):
             "address": address,
             "platform": data.platform,
             "session": session,
+            "device": device,
             "username": data.username,
             "password": data.password.get_secret_value(),
         }
@@ -153,7 +211,9 @@ def unpack(row, connection=None, remote=None):
         user = check_scope(
             c, row["actor"], data["session"], data["tenant"], data["site"]
         )
-        pool = authorized_target(c, user, data["site"], data["address"])
+        pool = authorized_target(
+            c, user, data["site"], data["address"], data.get("device")
+        )
         if (
             pool != (remote["collector"] if remote else os.getenv("COLLECTOR", "local"))
             or (
@@ -219,6 +279,7 @@ async def once():
             "status": "error",
             "reason": "Unable to read the switch identity. Check the worker and platform.",
         }
+    result = dict(result, polled_from={"connector": None, "address": None})
     await asyncio.to_thread(complete, row["id"], result)
     return True
 
@@ -254,7 +315,7 @@ def read_result(uid, user, session):
         row = (
             db.run(
                 c,
-                """SELECT request_body IS NULL AS started,result,expires FROM connection_checks
+                """SELECT request_body IS NULL AS started,result,expires,tenant,site FROM connection_checks
            WHERE id=:id AND actor=:actor""",
                 id=uid,
                 actor=user["name"],
@@ -277,15 +338,43 @@ def read_result(uid, user, session):
             not row["started"]
             and db.now() >= row["expires"] - LIFETIME + WAIT_FOR_WORKER
         ):
-            raise HTTPException(
-                504,
-                "No response from the assigned collector. Check that its polling worker is running.",
-            )
+            raise HTTPException(504, untaken(c, row["tenant"], row["site"]))
         return None
 
 
-async def run_check(user, session, data, request):
-    uid = await asyncio.to_thread(schedule, user, session, data)
+def untaken(c, tenant, site):
+    """Why nobody took the test: the first step, before any device is asked."""
+    found = (
+        db.run(
+            c,
+            """SELECT name,last_seen FROM site_connectors WHERE tenant=:t AND site=:s
+            AND revoked IS NULL AND certificate IS NOT NULL ORDER BY last_seen DESC""",
+            t=tenant,
+            s=site,
+        )
+        .mappings()
+        .all()
+    )
+    if found:
+        name, seen = found[0]["name"], found[0]["last_seen"] or 0
+        if seen > db.now() - connectors.OFFLINE_SECONDS:
+            return (
+                f"The site connector {name} is connected but did not take the test. "
+                "It may be busy or updating itself. Try again in a minute."
+            )
+        return (
+            f"The site connector {name} is offline, so nothing at this site can be "
+            "reached. Check that its computer is on and can reach Stratum."
+        )
+    if db.run(
+        c, "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s", t=tenant, s=site
+    ).first():
+        return "This site has no connector paired with it yet. See Sites, Connectors."
+    return "The polling worker of the Stratum server did not take the test. Check that it is running."
+
+
+async def run_check(user, session, data, request, device=None):
+    uid = await asyncio.to_thread(schedule, user, session, data, device)
     try:
         while True:
             if await request.is_disconnected():
