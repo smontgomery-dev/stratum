@@ -2470,7 +2470,9 @@ def hosted_allowed(user, subject, listing=unifi_hosted.mapped):
     """Who may run a guided setup, how often. Returns what is already read."""
     access.require_admin(user)
     if user["scope"]:
-        raise HTTPException(403, "Hosted controllers are added by organization administrators")
+        raise HTTPException(
+            403, "Hosted controllers are added by organization administrators"
+        )
     with engine.begin() as c:
         if (
             run(
@@ -2514,7 +2516,9 @@ def hosted_enroll(data: HostedSites, user: ScopedUser):
     """Start reading the chosen UniFi sites, each at its Stratum site."""
     access.require_admin(user)
     if user["scope"]:
-        raise HTTPException(403, "Hosted controllers are added by organization administrators")
+        raise HTTPException(
+            403, "Hosted controllers are added by organization administrators"
+        )
     secret = data.password.get_secret_value()
     try:
         with engine.begin() as c:
@@ -3259,18 +3263,23 @@ def wireless_insight(user: ScopedUser, site: str = ""):
     found = []
     for row in rows:
         latest = json.loads(row["latest"] or "{}")
+        polled = latest.get("stamp")
         item = {
             "id": row["id"],
             "name": row["name"],
             "site": row["site"],
             "platform": row["platform"],
             "status": latest.get("status"),
+            # UniFi: "refused" or "timeout" when the detail behind this report was not given.
+            "classic": (latest.get("unifi") or {}).get("classic"),
             "release": latest.get("release"),
             "joined_aps": latest.get("joined_aps"),
             "clients": latest.get("clients"),
             "stamp": row["stamp"],
             "current": bool(row["stamp"])
-            and now() <= (row["due"] or row["stamp"] + interval) + 60,
+            and now() <= (row["due"] or row["stamp"] + interval) + 60
+            # A controller can answer its polls and stop giving this report.
+            and (not polled or row["stamp"] >= polled - 2 * interval),
             "report": None,
             "history": [],
             "events": [],

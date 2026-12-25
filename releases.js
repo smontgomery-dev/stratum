@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.25.7",
+    "date": "2026-12-25",
+    "id": "e2d6b9458255",
+    "features": [
+      "Wireless › Nearby networks works for UniFi sites: every network the access points hear, with channel, signal, security and the access point that hears it best. It works for a console on site, a hosted controller and Ubiquiti's cloud.",
+      "Wireless › Overview, RF and channels, and Events also show UniFi access points: radios, channel use, transmit power, clients per band, and changes between polls. What UniFi does not report is left out or named, never shown as zero."
+    ],
+    "fixes": [
+      "A wireless report that a controller stopped sending is marked as not current, even while the controller still answers its polls."
+    ]
+  },
+  {
     "version": "2026.12.25.6",
     "date": "2026-12-25",
     "id": "e773e318c0a7",

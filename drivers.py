@@ -4876,6 +4876,267 @@ class UniFi:
                     out[key, band] = used
         return out
 
+    RADIOS: ClassVar[dict[str, str]] = {
+        "ng": "2.4 GHz",
+        "na": "5 GHz",
+        "6e": "6 GHz",
+        "2g": "2.4 GHz",
+        "5g": "5 GHz",
+        "6g": "6 GHz",
+    }
+
+    @staticmethod
+    def integer(value, low, high):
+        """A whole number that some releases send as text or with a fraction."""
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            return None
+        try:
+            found = round(float(value))
+        except (ValueError, OverflowError):
+            return None
+        return found if low <= found <= high else None
+
+    def air_band(self, row):
+        """The band of a heard network: a radio name, or its frequency in MHz."""
+        for key in ("radio", "band"):
+            found = self.RADIOS.get(str(row.get(key) or "").lower())
+            if found:
+                return found
+        freq = self.integer(row.get("freq"), 2400, 7125)
+        if freq is None:
+            return None
+        return "2.4 GHz" if freq < 2500 else "5 GHz" if freq < 5945 else "6 GHz"
+
+    @staticmethod
+    def air_security(value):
+        """WPA3, WPA2, WPA, WEP or Open, as the other controllers name it."""
+        text = value.upper() if isinstance(value, str) else ""
+        kind = next((k for k in ("WPA3", "WPA2", "WPA", "WEP") if k in text), None)
+        if kind and kind != "WEP" and re.search(r"EAP|ENTERPRISE|802\.1X", text):
+            return kind + " Enterprise"
+        return kind or ("Open" if text.strip("[] ") in ("OPEN", "NONE") else None)
+
+    def heard(self, rows, own, names):
+        """Nearby networks from legacy stat/rogueap, and per radio what it heard.
+
+        A network heard by several access points has a row for each: the strongest
+        one is kept. UniFi does not say whether a network is on the wired side, who
+        uses it or when it was first heard, so those stay None.
+        """
+        best: dict = {}
+        scans: dict = {}
+        for row in rows:
+            address = wireless.mac(row.get("bssid"))
+            if not address or address in own:
+                continue
+            signal = self.integer(row.get("signal"), -120, -1)
+            noise = self.integer(row.get("noise"), -127, -1)
+            channel = self.integer(row.get("channel"), 1, 233)
+            band = self.air_band(row)
+            by = wireless.ap_id(row.get("ap_mac"))
+            if by and band and channel:
+                channels = scans.setdefault((by, band), {})
+                item = channels.setdefault(channel, {"macs": set(), "strongest": None})
+                item["macs"].add(address)
+                if signal is not None:
+                    item["strongest"] = max(item["strongest"] or -200, signal)
+            last = self.integer(row.get("last_seen"), 946684800, 4102444800)
+            held = best.get(address)
+            seen = max(filter(None, (last, held and held["last"])), default=None)
+            flagged = row.get("is_rogue") is True or bool(
+                held and held["kind"] == "rogue"
+            )
+            named = wireless.ssid(row.get("essid")) or (held and held["ssid"])
+            if held is None or (signal or -200) > (held["rssi"] or -200):
+                held = best[address] = {
+                    "mac": address,
+                    "ssid": None,
+                    "kind": None,
+                    "channel": channel,
+                    "band": band,
+                    "rssi": signal,
+                    "snr": self.integer(signal - noise, 0, 100)
+                    if signal is not None and noise is not None
+                    else None,
+                    "heard_by": names.get(by),
+                    "first": None,
+                    "last": None,
+                    "clients": None,
+                    "wired": None,
+                    "contained": None,
+                    "security": self.air_security(row.get("security")),
+                }
+            held["ssid"] = named
+            held["last"] = seen
+            held["kind"] = "rogue" if flagged else "neighbor"
+        found = sorted(best.values(), key=lambda r: (-(r["rssi"] or -200), r["mac"]))
+        return found, scans
+
+    def insight(self, devices, rows, nearby, reports):
+        """The controller's RF picture, in the shape the Catalyst 9800 reports it.
+
+        ``rows`` is legacy stat/device and ``nearby`` legacy stat/rogueap, None when
+        the controller did not answer that read. UniFi counts no sign-in failures
+        there, so those stay absent and the page says so.
+        """
+        if rows is None:
+            return None
+        by_mac = {self.macs.get(d["id"]): d for d in devices}
+        names = {wireless.ap_id(mac): d["name"] for mac, d in by_mac.items() if mac}
+        own = {wireless.mac(r.get("mac")) for r in rows}
+        for row in rows:
+            for vap in row.get("vap_table") or []:
+                if isinstance(vap, dict):
+                    own.add(wireless.mac(vap.get("bssid")))
+        found, scans = ([], {}) if nearby is None else self.heard(nearby, own, names)
+        aps, radios, seen = [], [], set()
+        clients: dict = {}
+        for row in rows:
+            mac = wireless.mac(row.get("mac"))
+            device, key = by_mac.get(mac), wireless.ap_id(mac)
+            table = row.get("radio_table")
+            table = [r for r in table or [] if isinstance(r, dict)]
+            if not device or device["state"] == "offline" or not table or key in seen:
+                continue
+            seen.add(key)
+            uplink = row.get("uplink") if isinstance(row.get("uplink"), dict) else {}
+            cabled = uplink.get("type") != "wireless"
+            errors = [
+                self.integer(uplink.get(k), 0, 10**18)
+                for k in ("rx_errors", "tx_errors")
+            ]
+            # The uptime is as old as the device's last report, not as this poll.
+            last = self.integer(row.get("last_seen"), 946684800, 4102444800)
+            uptime = self.integer(row.get("uptime"), 1, 10**9)
+            aps.append(
+                {
+                    "id": key,
+                    "name": device["name"],
+                    "model": device["model"],
+                    "software": device["firmware"],
+                    "booted": last - uptime if last and uptime else None,
+                    "joined_at": None,
+                    "reboot": None,
+                    "site_tag": None,
+                    "rf_tag": None,
+                    "policy_tag": None,
+                    "country": None,
+                    "uplink_mbps": self.integer(uplink.get("speed"), 1, 400000)
+                    if cabled
+                    else None,
+                    "uplink_errors": sum(errors)
+                    if cabled and None not in errors
+                    else None,
+                }
+            )
+            # The slot is the radio's place in the access point report, so that a
+            # client's radio (wifi_health.py) is found here too.
+            order = {
+                f"{r['band_ghz']:g} GHz": i
+                for i, r in enumerate(device["radios"] or [])
+                if r["band_ghz"]
+            }
+            stats = row.get("radio_table_stats")
+            live = {r.get("radio"): r for r in stats or [] if isinstance(r, dict)}
+            for r in table[:8]:
+                band = self.RADIOS.get(r.get("radio"))
+                if band is None:
+                    continue
+                now = live.get(r["radio"], {})
+                slot = order.get(band)
+                if slot is None:
+                    slot = order[band] = max(order.values(), default=-1) + 1
+                off = r.get("tx_power_mode") == "disabled"
+                channel = self.integer(now.get("channel", r.get("channel")), 1, 233)
+                stations = self.integer(now.get("num_sta"), 0, 5000)
+                used = self.integer(now.get("cu_total"), 0, 100)
+                if stations is not None:
+                    clients[band] = clients.get(band, 0) + stations
+                scan = None
+                if nearby is not None:
+                    channels = scans.get((key, band), {})
+                    if channel:
+                        channels.setdefault(channel, {"macs": (), "strongest": None})
+                    scan = [
+                        {
+                            "channel": c,
+                            "noise": None,
+                            "strongest": x["strongest"],
+                            "networks": len(x["macs"]),
+                            "busy": used if c == channel else None,
+                        }
+                        for c, x in sorted(channels.items())
+                    ][:64]
+                width = self.integer(r.get("ht"), 20, 320)
+                radios.append(
+                    {
+                        "ap": key,
+                        "slot": slot,
+                        "band": band,
+                        "channel": channel,
+                        "width": width if width in wireless.WIDTHS else None,
+                        "up": False
+                        if off
+                        else True
+                        if now.get("state") == "RUN"
+                        else None,
+                        "enabled": not off,
+                        "power_dbm": self.integer(now.get("tx_power"), -10, 40),
+                        "power_level": None,
+                        "utilization": used,
+                        "rx_util": self.integer(now.get("cu_self_rx"), 0, 100),
+                        "tx_util": self.integer(now.get("cu_self_tx"), 0, 100),
+                        "interference": None,
+                        "stations": stations,
+                        "noise": None,
+                        "changes": None,
+                        "changed": None,
+                        "tx_frames": self.integer(now.get("tx_packets"), 0, 10**18),
+                        "retries": self.integer(now.get("tx_retries"), 0, 10**18),
+                        "failed": None,
+                        "flags": [],
+                        "scan": scan or None,
+                    }
+                )
+        counters = {
+            name: clients[band]
+            for name, band in (
+                ("clients_24", "2.4 GHz"),
+                ("clients_5", "5 GHz"),
+                ("clients_6", "6 GHz"),
+            )
+            if band in clients
+        }
+        use: dict = {}
+        for report in reports.values():
+            for c in report["clients"] or []:
+                if c["ssid"]:
+                    use[c["ssid"]] = use.get(c["ssid"], 0) + 1
+        return {
+            "aps": aps[:6000],
+            "radios": radios[:24000],
+            "rogues": None if nearby is None else found[: wireless.ROGUE_LIMIT],
+            "rogue_counts": None
+            if nearby is None
+            else {
+                "total": len(found),
+                "flagged": sum(r["kind"] == "rogue" for r in found),
+            },
+            "counters": counters or None,
+            "failures": None,
+            "wlans": [
+                {
+                    "id": None,
+                    "profile": name,
+                    "connected": n,
+                    "signing_in": None,
+                    "bytes": None,
+                }
+                for name, n in sorted(use.items(), key=lambda x: (-x[1], x[0]))
+            ][:512]
+            or None,
+        }
+
     def wan(self, wans, health):
         """WAN names from the Network API (10.0+) and health from legacy stat/health."""
         links = []
@@ -5164,6 +5425,8 @@ class UniFi:
         legacy_rows: dict = {}
         classic: set = set()
         busy: dict = {}
+        air_rows: list | None = None
+        nearby: list | None = None
         vlans: list | None = []
         self.macs: dict = {}
         if UniFiHosted.applies(address) and self.transport is None:
@@ -5204,6 +5467,15 @@ class UniFi:
                 with contextlib.suppress(TimeoutError):
                     async with asyncio.timeout_at(min(deadline, loop.time() + 3)):
                         health = await self.legacy(client, reference, "health")
+                if air is not None:
+                    # Nearby networks. A console that refused the first classic read
+                    # refuses this one too, so it is not asked.
+                    air_rows = (air_rows or []) + air
+                    with contextlib.suppress(TimeoutError):
+                        async with asyncio.timeout_at(min(deadline, loop.time() + 4)):
+                            heard = await self.legacy(client, reference, "rogueap")
+                            if heard is not None:
+                                nearby = (nearby or []) + heard
                 networks = wans = None
                 if modern:
                     with contextlib.suppress(TimeoutError, httpx.HTTPError, ValueError):
@@ -5293,6 +5565,8 @@ class UniFi:
             else "refused"
             if classic
             else "full",
+            air=air_rows,
+            nearby=nearby,
         )
 
     def networks(self, rows):
@@ -5333,10 +5607,13 @@ class UniFi:
         notes=(),
         legacy=None,
         classic="full",
+        air=None,
+        nearby=None,
     ):
         """One console sample from what was read: Network API rows, whoever fetched them.
 
         ``legacy`` is legacy_devices(): what the Network API leaves out of a device.
+        ``air`` and ``nearby`` are the rows of stat/device and stat/rogueap, see insight().
         """
         legacy = legacy or {}
         complete = broadcasts is not None
@@ -5461,6 +5738,7 @@ class UniFi:
                 if d["role"] == "ap"
             ],
             "_ap_reports": reports,
+            "_rf": self.insight(devices, air, nearby, reports),
             "_wired": wired_by_device,
             "_wlans": broadcasts if complete and len(broadcasts) <= 4096 else None,
             "unifi": {

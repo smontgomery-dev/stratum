@@ -37,7 +37,7 @@ A reading that is missing shows as **Not reported** with the reason. It is never
 | Time a move takes | Yes | No | No | No |
 | Moves in the last hour | Yes | From the polls | From the polls | No |
 | IP address | Yes | Yes | Yes | No |
-| Access point's cable speed | Yes | No, see the switch port | Some models | No |
+| Access point's cable speed | Yes | Same (`stat/device`) | Some models | No |
 
 Aruba controllers give Stratum access points and SSIDs but no single clients, so the page says so instead of listing them. Meraki access points are not read. Moves counted from polls miss any that happen between two polls.
 
