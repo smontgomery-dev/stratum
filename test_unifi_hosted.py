@@ -6,6 +6,7 @@ httpx.MockTransport. No DNS and no controller is contacted.
 
 import asyncio
 import json
+import re
 
 import httpx
 import pytest
@@ -780,3 +781,66 @@ def test_two_customers_with_the_same_private_addresses(client, monkeypatch):
         latest = next(d for d in devices if d["id"] == uid)["latest"]
         assert "already registered" not in (latest.get("reason") or "")
     assert len(devices) == len({d["address"] for d in devices})
+
+
+def test_the_cloud_reads_every_detail_with_nothing_open_at_the_controller():
+    """Ubiquiti's cloud forwards to the controller's own API, so a Site Manager key
+    reads what a user name reads: no port has to be open at the controller."""
+    controller = unifi_lab.Controller(unifi_os=True)
+    controller.sessions.add("cloud-session")
+    asked = []
+
+    def ubiquiti(request):
+        asked.append(request)
+        prefix = f"/v1/connector/consoles/{HARBOR}/"
+        if request.url.host != "api.ui.com" or not request.url.path.startswith(prefix):
+            return httpx.Response(404)
+        if request.headers.get("x-api-key") != CLOUD_KEY:
+            return httpx.Response(401, json={"code": "unauthorized"})
+        # What the connector does: the same request at the console's /proxy/.
+        inner = httpx.Request(
+            request.method,
+            "https://127.0.0.1/proxy/" + request.url.path.removeprefix(prefix),
+            headers={"cookie": "TOKEN=cloud-session"},
+        )
+        return controller(inner)
+
+    reader = drivers.UniFi(httpx.MockTransport(ubiquiti))
+    sample = run(reader.collect(f"api.ui.com/{HARBOR}/default", "@key", CLOUD_KEY))
+    assert sample["status"] == "online", sample.get("reason")
+    assert sample["unifi"]["hosted"] == "UniFi cloud (unifi.ui.com)"
+    assert (
+        sample["unifi"]["sign_in"] == "cloud" and sample["unifi"]["classic"] == "full"
+    )
+    switch = next(d for d in sample["unifi"]["devices"] if d["name"] == "idf-switch-1")
+    assert switch["serial"] and switch["ports"][4]["name"] == "Phones"
+    assert switch["ports"][4]["vlan"] == 20 and switch["ports"][1]["rx_bps"] == 400000
+    assert {n["port"]: n["remote_port"] for n in switch["neighbors"]}[
+        "Port 1"
+    ] == "Port 2"
+    wired = sample["_wired"][switch["id"]]
+    assert all(w["port"] and w["vlan"] for w in wired)
+    assert [n["vlan"] for n in sample["unifi"]["networks"]] == [1, 20, 30]
+    # Seven requests for the site, all through Ubiquiti, and the key went nowhere else.
+    assert len(asked) == 7 and controller.logins == 0
+    assert all(r.url.host == "api.ui.com" for r in asked)
+
+
+def test_a_console_that_refuses_the_classic_reads_is_still_read():
+    sim = cloud()
+    for _, console in sim.consoles.values():
+        console.legacy = False
+    sample = run(
+        drivers.UniFi(sim.transport()).collect(
+            f"api.ui.com/{HARBOR}/default", "@key", CLOUD_KEY
+        )
+    )
+    assert sample["status"] in ("online", "partial")
+    assert sample["unifi"]["devices"] and sample["unifi"]["legacy"] is False
+    # The page can say why a switch shows link and speed only, and a UniFi serial
+    # number is the MAC address, so it is there all the same.
+    assert sample["unifi"]["classic"] == "refused"
+    assert all(
+        d["serial"] and re.fullmatch(r"[0-9A-F]{12}", d["serial"])
+        for d in sample["unifi"]["devices"]
+    )

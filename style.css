@@ -4480,3 +4480,5 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .enroll-way-help li b {color:var(--text);font-weight:560}
 .enroll-way-help p {margin:0;color:var(--muted)}
 #enroll-profiles .enroll-way-help b {display:inline;margin:0;color:var(--text);font-weight:560}
+#uh-body .uh-closed {display:flex;gap:8px;align-items:flex-start;margin-top:8px}
+#uh-body .uh-closed svg {width:15px;height:15px;flex:none;margin-top:2px;color:var(--muted)}

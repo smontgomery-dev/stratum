@@ -671,40 +671,43 @@ class Classic:
         }
 
     # -------------------------------------------------------------- poll
+    async def reads(self, client, prefix, ref, deadline):
+        """The classic reads of one site: (site, devices, extras). Seven requests."""
+        loop = asyncio.get_running_loop()
+        root = f"{prefix}/api/s/{ref}"
+        listed = await self.rows(client, prefix + "/api/self/sites")
+        site = next((s for s in listed if s.get("name") == ref), None)
+        if site is None:
+            raise UniFiProblem(
+                "The controller no longer lists this UniFi site for this "
+                "account. It may have been removed, or the account's access changed."
+            )
+        devices = await self.rows(client, root + "/stat/device")
+        extra = {}
+        for key, path in (
+            ("sta", "/stat/sta"),
+            ("health", "/stat/health"),
+            ("networks", "/rest/networkconf"),
+            ("wlans", "/rest/wlanconf"),
+            ("info", "/stat/sysinfo"),
+        ):
+            extra[key] = None
+            if loop.time() > deadline - 2:
+                continue
+            with contextlib.suppress(TimeoutError, httpx.HTTPError, UniFiProblem):
+                async with asyncio.timeout_at(deadline):
+                    extra[key] = await self.rows(client, root + path, optional=True)
+        return site, devices, extra
+
     async def collect(self, address, username, password):
         hosted = UniFiHosted(address)
         name, pin = UniFiHosted.account(username)
         if self.transport is None:
             await hosted_reachable(hosted)
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + self.DEADLINE
-        ref = hosted.site
+        deadline = asyncio.get_running_loop().time() + self.DEADLINE
 
         async def work(client, prefix):
-            root = f"{prefix}/api/s/{ref}"
-            listed = await self.rows(client, prefix + "/api/self/sites")
-            site = next((s for s in listed if s.get("name") == ref), None)
-            if site is None:
-                raise UniFiProblem(
-                    "The controller no longer lists this UniFi site for this "
-                    "account. It may have been removed, or the account's access changed."
-                )
-            devices = await self.rows(client, root + "/stat/device")
-            extra = {}
-            for key, path in (
-                ("sta", "/stat/sta"),
-                ("health", "/stat/health"),
-                ("networks", "/rest/networkconf"),
-                ("wlans", "/rest/wlanconf"),
-                ("info", "/stat/sysinfo"),
-            ):
-                extra[key] = None
-                if loop.time() > deadline - 2:
-                    continue
-                with contextlib.suppress(TimeoutError, httpx.HTTPError, UniFiProblem):
-                    async with asyncio.timeout_at(deadline):
-                        extra[key] = await self.rows(client, root + path, optional=True)
-            return site, devices, extra
+            return await self.reads(client, prefix, hosted.site, deadline)
 
         try:
             site, devices, extra = await asyncio.wait_for(
@@ -713,6 +716,36 @@ class Classic:
         except TimeoutError as exc:
             raise UniFiProblem("The controller did not answer in time.") from exc
         return self.sample(hosted, site, devices, extra)
+
+    async def with_key(self, address, username, key):
+        """The same full read with an API key, where the controller takes the key there.
+
+        Ubiquiti's cloud forwards ``/v1/connector/consoles/{id}/network/api/...`` to
+        the console's own ``/proxy/network/api/...``, and a UniFi OS console takes an
+        API key on those paths on current releases. That is every detail of a sign-in
+        with a user name (the port and VLAN of each client, port names and traffic,
+        LLDP, serial numbers) in seven requests, with no port open at the controller.
+        Returns None when the controller refuses, so the caller reads the Network
+        API alone, as before.
+        """
+        hosted = UniFiHosted(address)
+        if not re.fullmatch(r"[a-z0-9]{1,32}", hosted.site):
+            return None  # a Network API site id, not the classic short name
+        if self.transport is None:
+            await hosted_reachable(hosted)
+        reader = UniFi(self.transport)
+        deadline = asyncio.get_running_loop().time() + self.DEADLINE
+        try:
+            async with reader.hosted_client(address, key, username) as client:
+                site, devices, extra = await asyncio.wait_for(
+                    self.reads(client, UniFi.root(client), hosted.site, deadline),
+                    self.DEADLINE + 4,
+                )
+        except (SignedOut, UniFiProblem, TimeoutError, httpx.HTTPError, ValueError):
+            return None
+        return self.sample(
+            hosted, site, devices, extra, sign_in="cloud" if hosted.cloud else "key"
+        )
 
     @staticmethod
     def subnet(value):
@@ -833,7 +866,7 @@ class Classic:
         except (TypeError, ValueError):
             return None
 
-    def sample(self, hosted, site, devices, extra):
+    def sample(self, hosted, site, devices, extra, sign_in="user"):
         """The Network API's shape from session API rows, then the shared assembly."""
         nets = self.networks(extra.get("networks"))
         vlans = {n["_id"]: n["vlanId"] for n in nets if isinstance(n["vlanId"], int)}
@@ -910,7 +943,7 @@ class Classic:
         label = UniFi.text(site.get("desc"), 64) or hosted.site
         reader = UniFi(self.transport)
         reader.hosted = hosted
-        reader.sign_in = "user"
+        reader.sign_in = sign_in
         reader.macs = {}
         info = extra.get("info") or [{}]
         version = UniFi.text(info[0].get("version"), 24)

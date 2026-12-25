@@ -133,7 +133,7 @@ Stratum handles these automatically:
 
 Stratum stores what it reads from UniFi in the same records as for a Cisco switch, so Clients, client profiles, search, Interfaces, the switch face, the Network diagram, top talkers and history work the same way. How much UniFi reports depends on the way in.
 
-| | Cisco switch | UniFi: user name and password, or API key at the controller | UniFi: Ubiquiti cloud key |
+| | Cisco switch | UniFi, when the controller answers the classic reads | UniFi, Network API only |
 |---|---|---|---|
 | Client MAC, IP address and name | MAC table, ARP, LLDP | Yes | Yes |
 | Client's switch **and port** | Yes | Yes | Switch only |
@@ -141,15 +141,18 @@ Stratum stores what it reads from UniFi in the same records as for a Cisco switc
 | Addresses a port learned that are not listed as clients | Yes | Yes (port MAC table) | No |
 | Wireless client's access point, SSID, band, signal | From a wireless controller | Yes | Access point only |
 | Port state, speed, PoE | Yes | Yes | Yes |
-| Port name, traffic rate | Yes | Yes | No |
-| Port's native VLAN | Yes | With a user name. Not with an API key. | No |
+| Port name, native VLAN, traffic rate | Yes | Yes | No |
 | Neighbors with both ports, other vendors included | LLDP and CDP | LLDP | Uplink device only, no ports |
 | Serial number | Yes | Yes | No |
-| VLANs of the site with subnets | Yes | Yes (API key: UniFi Network 10.0 or later) | Yes (10.0 or later) |
+| VLANs of the site with subnets | Yes | Yes | UniFi Network 10.0 or later |
 | Traffic per client over time | Yes | Yes | No |
 | Port flaps, outages, firmware, uptime, CPU and memory | Yes | Yes | Yes |
 
-With an API key at the controller, the detail in the middle column comes from the controller's classic reads (`stat/device`, `stat/sta`). UniFi OS accepts the key there on current releases; where it does not, that console reads like the cloud column.
+The middle column is what Stratum reads from the controller's classic reads (`stat/device`, `stat/sta`, `rest/networkconf`), seven requests per site. A sign-in with a **user name** always gets it. With an **API key**, at the controller or through **Ubiquiti's cloud**, Stratum asks for the same reads first (`Classic.with_key`): a UniFi OS console takes the key there on current releases. Where the controller refuses, Stratum reads the Network API alone and the site shows the right-hand column.
+
+### No open port at the controller
+
+A controller hosted by another company does not need 8443, or any port, open to the internet. Choose **Through Ubiquiti's cloud** and paste a Site Manager API key from unifi.ui.com. Ubiquiti's connector (`https://api.ui.com/v1/connector/consoles/<id>/…`) passes each request on to the controller's own `/proxy/…` over the connection the controller already keeps to Ubiquiti, so the read comes from the same API with the same detail. Ubiquiti's limits apply: 100 requests a minute per console, 25 seconds a request, UniFi OS 5.0.3 or later. A UniFi Network Application without UniFi OS (the older Java install, usually on port 8443) is not served by the connector, even when unifi.ui.com shows it: the walkthrough then says that the console could not be reached through Ubiquiti's cloud, and the host has to move it to UniFi OS Server or allow the Stratum server's address on its firewall.
 
 Not read from UniFi yet, by any way in: the tagged VLANs of each port, spanning tree state, port error counters and optic light levels. UniFi has no CDP and no running configuration to back up (Stratum keeps a settings snapshot instead). A UniFi switch has no login for Stratum, so the remote console and per-switch commands are not available on a hosted controller.
 
