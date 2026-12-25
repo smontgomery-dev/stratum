@@ -1370,6 +1370,41 @@ $('device-report').addEventListener('click', async event => {
   catch (e) {message('detail-error',e.message);button.disabled=false}
 });
 
+// The steps of a connection test (drivers.SnmpSteps), and the computer it ran from.
+const testStepNames = {reach:'Address', snmp:'SNMP', signin:'SNMP sign-in', api:'HTTPS API', token:'API sign-in', members:'FortiAPs and FortiSwitches'};
+const testStepStates = {ok:['check','Passed'], warn:['warning','Check this'], fail:['close','Failed'], skip:['dots','Not tested']};
+function testSteps(result) {
+  const from = result.polled_from;
+  const origin = !from ? '' : '<li data-state="ok">'+icon('check')+'<div><b>Tested from</b><span class="guide-sr">Passed</span><p>'+
+    (from.connector ? 'The site connector '+escapeText(from.connector)+(from.address ? ' ('+escapeText(from.address)+')' : '') : 'The Stratum server')+'.</p></div></li>';
+  return '<ul class="test-steps">'+origin+result.steps.map(s=>{
+    const [image, said] = testStepStates[s.state] || testStepStates.skip;
+    return `<li data-state="${escapeText(s.state)}">${icon(image)}<div><b>${escapeText(testStepNames[s.step] || s.step)}</b><span class="guide-sr">${said}</span><p>${escapeText(s.detail)}</p></div></li>`;
+  }).join('')+'</ul>';
+}
+// Test an enrolled device with the sign-in Stratum stores for it. Nothing is changed.
+const connectionTestable = d => can(d.platform,'check') && !d.parent && d.platform !== 'meraki' && !d.hosted;
+async function testConnection(d) {
+  const show = html => { $('guide-form').innerHTML = html };
+  $('guide-title').textContent = 'Connection to '+d.name;
+  show('<p role="status">Testing with the stored sign-in. This takes up to 20 seconds.</p>');
+  $('guide').showModal();
+  const run = testConnection.run = {};
+  let html;
+  try {
+    const r = await api('devices/'+encodeURIComponent(d.id)+'/check',{},AbortSignal.timeout(28000));
+    html = r.steps ? testSteps(r) : r.status === 'error' ? '<p class="alert" role="status">'+escapeText(r.reason)+'</p>'+polledFrom(r) :
+      '<p role="status">The device answers and accepts the sign-in.</p>';
+  } catch(error) { html = '<p class="alert" role="alert">'+escapeText(error.message)+'</p>' }
+  if (testConnection.run !== run || !$('guide').open) return;
+  show(html+'<footer><button type="button" id="connection-again">Test again</button></footer>');
+  $('connection-again').onclick = () => { $('guide').close(); testConnection(d) };
+}
+document.addEventListener('click', e => {
+  const d = devices.find(x => x.id === e.target.closest?.('[data-connection-test]')?.dataset.connectionTest);
+  if (d) testConnection(d);
+});
+
 let faceSize;
 // Who ran a failed poll: the device must allow, and be reachable from, that computer.
 function polledFrom(v) {
@@ -1713,7 +1748,7 @@ async function inspect(id,requested) {
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:isUps(d)?upsView.report(d,history):isHost(d)?virtualView.report(d,history):switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
-    const past=preview()?'':`<p class="device-past"><button type="button" class="link" data-device-history="${escapeText(d.id)}">Long-term history</button>${admin && deviceTests.supported(d) ? `<button type="button" class="link" data-device-test="${escapeText(d.id)}">Test what Stratum reads</button>` : ''}</p>`;
+    const past=preview()?'':`<p class="device-past"><button type="button" class="link" data-device-history="${escapeText(d.id)}">Long-term history</button>${admin && connectionTestable(d) ? `<button type="button" class="link" data-connection-test="${escapeText(d.id)}">Test connection</button>` : ''}${admin && deviceTests.supported(d) ? `<button type="button" class="link" data-device-test="${escapeText(d.id)}">Test what Stratum reads</button>` : ''}</p>`;
     const summaryBlock='<dl>'+summary.join('')+'</dl>'+past+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+report;
     const markup=summaryBlock+tables+String(wired?.state);
     if (lastInspection !== markup || requested) {

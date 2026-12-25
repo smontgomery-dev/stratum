@@ -2420,6 +2420,15 @@ async def check_switch(data: SwitchCheck, user: ScopedUser, request: Request):
     )
 
 
+@app.post("/devices/{uid}/check")
+async def check_enrolled(uid: str, user: ScopedUser, request: Request):
+    """Test the connection to an enrolled device with its stored sign-in."""
+    data = await asyncio.to_thread(connection_checks.enrolled, user, uid)
+    return await connection_checks.run_check(
+        user, token(request.cookies["session"]), data, request, uid
+    )
+
+
 def meraki_check_allowed(user, data):
     access.require_admin(user)
     with engine.begin() as c:
@@ -2470,7 +2479,9 @@ def hosted_allowed(user, subject, listing=unifi_hosted.mapped):
     """Who may run a guided setup, how often. Returns what is already read."""
     access.require_admin(user)
     if user["scope"]:
-        raise HTTPException(403, "Hosted controllers are added by organization administrators")
+        raise HTTPException(
+            403, "Hosted controllers are added by organization administrators"
+        )
     with engine.begin() as c:
         if (
             run(
@@ -2514,7 +2525,9 @@ def hosted_enroll(data: HostedSites, user: ScopedUser):
     """Start reading the chosen UniFi sites, each at its Stratum site."""
     access.require_admin(user)
     if user["scope"]:
-        raise HTTPException(403, "Hosted controllers are added by organization administrators")
+        raise HTTPException(
+            403, "Hosted controllers are added by organization administrators"
+        )
     secret = data.password.get_secret_value()
     try:
         with engine.begin() as c:

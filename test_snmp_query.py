@@ -315,4 +315,4 @@ def test_an_ignored_sign_in_is_not_called_no_answer(monkeypatch):
             session.close()
 
     problem, _ = run(work, credentials=credentials())
-    assert "not this sign-in" in problem
+    assert "ignores this sign-in" in problem

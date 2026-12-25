@@ -2,6 +2,7 @@ import asyncio
 import base64
 import contextlib
 import contextvars
+import errno
 import hashlib
 import hmac
 import ipaddress
@@ -3230,6 +3231,11 @@ class ConnectionMonitor(HttpsMonitor):
             return {**empty, "status": "error", "reason": reason}
 
         try:
+            kind = DRIVERS.get(self.platform)
+            if isinstance(kind, type) and issubclass(kind, SnmpFirewall):
+                return await SnmpSteps(self.platform, self.transport).collect(
+                    address, username, password
+                )
             if self.platform == "unifi":
                 # The API key, the UniFi site and the console certificate.
                 result = await UniFi(self.transport).identify(
@@ -5635,7 +5641,7 @@ REPORTS = {
     "1.3.6.1.6.3.15.1.1.3.0": "Unknown SNMPv3 user",
     "1.3.6.1.6.3.15.1.1.4.0": "Unknown SNMP engine",
     "1.3.6.1.6.3.15.1.1.5.0": "Wrong authentication password or protocol",
-    "1.3.6.1.6.3.15.1.1.6.0": "Wrong privacy password or protocol",
+    "1.3.6.1.6.3.15.1.1.6.0": "Wrong privacy password or protocol (it must be AES-128)",
 }
 
 
@@ -5701,6 +5707,7 @@ class Query:
         self.transport = None
         self.waiting = None
         self.answered = False  # whether a signed request was ever answered
+        self.heard = False  # whether anything came back at all
         self.timeout = 3.0
 
     @classmethod
@@ -5735,11 +5742,20 @@ class Query:
             self.waiting = asyncio.get_running_loop().create_future()
             self.transport.sendto(message)
             try:
-                return await asyncio.wait_for(self.waiting, self.timeout)
+                data = await asyncio.wait_for(self.waiting, self.timeout)
             except TimeoutError:
                 continue
+            self.heard = True
+            return data
+        if self.heard:
+            raise SilentError(
+                "The device stopped answering SNMP during the poll. It may limit "
+                "requests, or the path loses packets"
+            )
         raise SilentError(
             "No SNMP answer. Check that SNMP is enabled and allowed from the connector"
+            # A device keeps quiet about a wrong community, so that looks the same.
+            + (", and the community" if self.community is not None else "")
         )
 
     # -- v3 ---------------------------------------------------------------
@@ -5851,12 +5867,12 @@ class Query:
             try:
                 tag, s, e = _st._tlv(body, 0)
             except _st.Refused:
-                raise QueryError("Wrong privacy password or protocol") from None
+                raise QueryError(REPORTS["1.3.6.1.6.3.15.1.1.6.0"]) from None
         else:
             body = data
             tag, s, e = parts[3]
         if tag != 0x30:
-            raise QueryError("Wrong privacy password or protocol")
+            raise QueryError(REPORTS["1.3.6.1.6.3.15.1.1.6.0"])
         scoped = _st._children(body, s, e)
         if len(scoped) != 3:
             raise QueryError("Malformed SNMP answer")
@@ -5898,8 +5914,9 @@ class Query:
                 if self.answered:
                     raise
                 raise QueryError(
-                    "The device answers SNMP but not this sign-in. Check the "
-                    "privacy password and that the user may run queries"
+                    "SNMP answers, but the device ignores this sign-in. Check the "
+                    "user name, both passwords, the authentication protocol and "
+                    "that privacy is AES-128"
                 ) from None
             self.answered = True
             pdu_tag, status, binds = self._open_v3(answer)
@@ -7281,6 +7298,345 @@ class FortiSystem:
         return out
 
 
+class SnmpSteps:
+    """A connection test of a device read over SNMP, one step at a time.
+
+    Every step says "ok", "warn", "fail" or "skip" and why, so an administrator sees
+    where it stops: the address, SNMP, the sign-in, the HTTPS API, its token and what
+    the token may read. Read-only, and it asks nothing a poll does not ask."""
+
+    PORTS = (22, 80, 443)
+    REACH = 2  # seconds
+    API = 10
+    NAMES: ClassVar[dict] = {"fortigate": "REST API token", "panos": "API key"}
+
+    def __init__(self, platform, transport=None, opener=None):
+        self.platform = platform
+        self.transport = transport
+        self.opener = opener or Query.open
+        self.fingerprint = None
+
+    async def collect(self, address, username, password):
+        if not permitted(address):
+            raise PermissionError(address)
+        (snmp, about), api, open_ports = await asyncio.gather(
+            self.snmp(address, username, password),
+            self.api(address, username, password),
+            self.reach(address, api_login(username, password)[1]),
+        )
+        answered = snmp[0]["state"] == "ok"
+        steps = [self.path(address, open_ports, answered), *snmp, *api]
+        failed = [s for s in steps if s["state"] == "fail"]
+        signed_in = snmp[-1]["state"] in ("ok", "warn")
+        over_api = self.platform == "fortigate" and any(
+            s["step"] == "token" and s["state"] in ("ok", "warn") for s in api
+        )
+        result = {
+            **dict.fromkeys(("hostname", "model", "serial", "release")),
+            **about,
+            "status": "error"
+            if not signed_in and not over_api
+            else "partial"
+            if failed
+            else "online",
+            "steps": steps,
+        }
+        if failed:
+            result["reason"] = failed[0]["detail"]
+        if self.fingerprint:
+            result["fingerprint"] = self.fingerprint
+        return result
+
+    @staticmethod
+    def step(name, state, detail):
+        return {"step": name, "state": state, "detail": detail[:500]}
+
+    async def reach(self, address, api_port):
+        """The TCP ports that answered (a refusal is an answer), or None: no route."""
+
+        async def knock(port):
+            try:
+                _, writer = await asyncio.wait_for(
+                    asyncio.open_connection(address, port), self.REACH
+                )
+            except ConnectionRefusedError:
+                return port
+            except TimeoutError:
+                return None
+            except OSError as problem:
+                return (
+                    "no route"
+                    if problem.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH)
+                    else None
+                )
+            writer.close()
+            return port
+
+        found = await asyncio.gather(
+            *(knock(p) for p in sorted({*self.PORTS, api_port}))
+        )
+        ports = [p for p in found if isinstance(p, int)]
+        return None if not ports and "no route" in found else ports
+
+    def path(self, address, ports, answered):
+        if answered or ports:
+            how = "SNMP" if answered else "TCP " + ", ".join(map(str, ports))
+            return self.step("reach", "ok", f"{address} answers ({how}).")
+        if ports is None:
+            return self.step(
+                "reach",
+                "fail",
+                f"There is no path to {address}. Check the address, that the device is "
+                "on, and the network, VLAN and gateway between them.",
+            )
+        return self.step(
+            "reach",
+            "warn",
+            f"{address} did not answer on any port tried. It may be off, at another "
+            "address, or closed to this computer.",
+        )
+
+    async def snmp(self, address, username, password):
+        """([SNMP step, sign-in step], what the device says it is)."""
+
+        def outcome(snmp, detail, sign, why):
+            return [self.step("snmp", snmp, detail), self.step("signin", sign, why)], {}
+
+        waits = "Not tried: SNMP has to answer first."
+        try:
+            port, login = snmp_login(username, password)
+        except (ValueError, KeyError):
+            return outcome(
+                "skip",
+                "Not tried.",
+                "fail",
+                "The SNMP settings are not complete. Save them again under Edit.",
+            )
+        try:
+            session = await self.opener(address, port, **login)
+        except OSError:
+            return outcome(
+                "fail", "No SNMP request could be sent to this address.", "skip", waits
+            )
+        session.timeout = 2
+        system = SnmpFirewall.SYSTEM
+        try:
+            found = await session.get(system + n for n in ("1.0", "2.0", "5.0"))
+            model = await session.get([SnmpFirewall.MODEL]) if found else {}
+        except (QueryError, _st.Refused, IndexError, ValueError) as problem:
+            detail = (
+                str(problem)
+                if isinstance(problem, QueryError)
+                else "The device's SNMP answer is malformed"
+            )
+            if getattr(session, "heard", False):
+                return outcome(
+                    "ok", f"SNMP answers on UDP {port}.", "fail", detail + "."
+                )
+            if isinstance(problem, SilentError):
+                detail = (
+                    f"No answer on UDP {port}. SNMP must be on, the interface must "
+                    "allow it, and the device must accept requests from the address "
+                    "this test ran from."
+                )
+                if "community" in login:
+                    detail += " A wrong community also gives no answer."
+                if self.platform == "fortigate":
+                    detail += (
+                        " If every FortiGate administrator has trusted hosts, one of "
+                        "them must include that address."
+                    )
+            else:
+                detail = f"{detail} (UDP {port})."
+            return outcome("fail", detail, "skip", waits)
+        finally:
+            session.close()
+        answers = f"SNMP answers on UDP {port}."
+        if not found:
+            return outcome(
+                "ok",
+                answers,
+                "fail",
+                "The device accepts the sign-in but lets it read nothing. Give the "
+                "user or community a view of the whole tree.",
+            )
+        text = SnmpFirewall.text
+        described = text(found.get(system + "1.0"), 80)
+        about = {
+            "hostname": text(found.get(system + "5.0")),
+            "model": text(model.get(SnmpFirewall.MODEL), 80) or described,
+        }
+        named = SnmpFirewall().vendor(found.get(system + "2.0"))
+        chosen = self.EXPECTED.get(self.platform)
+        state, detail = "ok", "The device accepts the sign-in."
+        if named and chosen and named != chosen:
+            state = "warn"
+            detail += (
+                " It does not identify itself as the platform chosen in Stratum. Check "
+                "the address, or add it as the right platform."
+            )
+        return [
+            self.step("snmp", "ok", answers),
+            self.step("signin", state, detail),
+        ], about
+
+    # What sysObjectID says (SnmpFirewall.VENDORS), for platforms with one answer.
+    EXPECTED: ClassVar[dict] = {
+        "fortigate": "fortinet",
+        "asa": "cisco",
+        "ftd": "cisco",
+        "panos": "paloalto",
+        "watchguard": "watchguard",
+        "sonicwall": "sonicwall",
+        "sophos": "sophos",
+        "checkpoint": "checkpoint",
+        "srx": "juniper",
+        "mikrotik": "mikrotik",
+    }
+
+    async def api(self, address, username, password):
+        """The steps of the optional HTTPS API: API, token and what it may read."""
+        name = self.NAMES.get(self.platform)
+        if not name:
+            return []
+        token, port, pin = api_login(username, password)
+        if not token:
+            gives = (
+                "FortiAPs and FortiSwitches"
+                if self.platform == "fortigate"
+                else "GlobalProtect users"
+            )
+            return [
+                self.step(
+                    "api", "skip", f"No {name} is stored. {gives} need one (Edit)."
+                )
+            ]
+        read = self.fortinet if self.platform == "fortigate" else self.paloalto
+        try:
+            return await asyncio.wait_for(read(address, token, port, pin), self.API)
+        except (TimeoutError, httpx.HTTPError):
+            return self.no_api({"state": "unreachable"}, port)
+
+    def no_api(self, problem, port):
+        name = self.NAMES[self.platform]
+        self.fingerprint = problem.get("fingerprint")
+        detail = {
+            "untrusted": f"HTTPS answers on TCP {port}, but its certificate is not "
+            f"trusted yet, so the {name} was not sent. Trust it on the device page.",
+            "changed": f"The certificate on TCP {port} is not the one that was "
+            f"trusted, so the {name} was not sent. Compare it on the device page.",
+        }.get(
+            problem["state"],
+            f"No HTTPS answer on TCP {port}. The interface must allow HTTPS from the "
+            "address this test ran from, on this port.",
+        )
+        return [
+            self.step("api", "fail", detail),
+            self.step("token", "skip", "Not tried: the HTTPS API has to answer first."),
+        ]
+
+    async def fortinet(self, address, token, port, pin):
+        up = self.step("api", "ok", f"HTTPS answers on TCP {port}.")
+        try:
+            async with FortiApi(address, token, port, pin, self.transport, 5) as api:
+                about = await api.replies("monitor/system/status")
+                refused, api.denied = api.denied, False
+                points, no_points = await self.count(api, "monitor/wifi/managed_ap")
+                switches, no_switches = await self.count(
+                    api, "monitor/switch-controller/managed-switch/status"
+                )
+        except Denied:
+            return [
+                up,
+                self.step(
+                    "token",
+                    "fail",
+                    "The FortiGate refuses the REST API token. It is wrong or expired, "
+                    "or the trusted hosts of its REST API administrator do not include "
+                    "the address this test ran from.",
+                ),
+            ]
+        except (httpx.RequestError, PinMismatch) as problem:
+            return self.no_api(await api_problem(problem, address, port), port)
+        if about is None and points is None and switches is None and not refused:
+            return [
+                up,
+                self.step(
+                    "token",
+                    "fail",
+                    "This HTTPS port does not answer like a FortiGate's REST API. "
+                    "Check the port.",
+                ),
+            ]
+        steps = [
+            up,
+            self.step(
+                "token",
+                "warn",
+                "The token is accepted, but its profile has no Read on System.",
+            )
+            if refused
+            else self.step("token", "ok", "The FortiGate accepts the token."),
+        ]
+        if no_points or no_switches:
+            missing = " and ".join(
+                label
+                for label, no in (
+                    ("FortiAPs", no_points),
+                    ("FortiSwitches", no_switches),
+                )
+                if no
+            )
+            detail = (
+                f"The token may not list {missing}. Its profile needs Read on WiFi & "
+                "Switch."
+            )
+            return [*steps, self.step("members", "warn", detail)]
+        found = [
+            f"{n} {label}{'' if n == 1 else 's' if label == 'FortiAP' else 'es'}"
+            for n, label in ((points, "FortiAP"), (switches, "FortiSwitch"))
+            if n is not None
+        ]
+        detail = (
+            "Found " + " and ".join(found) + "."
+            if found
+            else "This FortiGate lists no FortiAPs or FortiSwitches."
+        )
+        return [*steps, self.step("members", "ok" if found else "warn", detail)]
+
+    @staticmethod
+    async def count(api, path):
+        """(how many, whether the token was refused)."""
+        api.denied = False
+        try:
+            rows = await api.rows(path)
+        except httpx.ReadTimeout:
+            return None, False
+        return None if rows is None else len(rows), api.denied
+
+    async def paloalto(self, address, key, port, pin):
+        users, problem = await PanosClients(self.transport).collect(
+            address, key, port, pin
+        )
+        up = self.step("api", "ok", f"HTTPS answers on TCP {port}.")
+        if users is not None:
+            detail = f"The key is accepted. GlobalProtect users now: {len(users)}."
+            return [up, self.step("token", "ok", detail)]
+        if problem["state"] == "denied":
+            detail = (
+                "The firewall refuses the API key. It is wrong or expired, or its "
+                "administrator's role does not allow Operational Requests in the XML API."
+            )
+        elif problem["state"] == "unavailable":
+            detail = (
+                "The firewall answers but does not list GlobalProtect users for this "
+                "key. Check the HTTPS port and that GlobalProtect is set up."
+            )
+        else:
+            return self.no_api(problem, port)
+        return [up, self.step("token", "fail", detail)]
+
+
 class SilentSnmp:
     """Stands in for the SNMP session of a firewall read over REST: every table is empty."""
 
@@ -8105,6 +8461,8 @@ class SnmpFirewall:
                 "status": "error",
                 "reason": f"This site connector is too old to poll {self.NOUN}. Reinstall it from Sites.",
             }
+        except (_st.Refused, IndexError, ValueError):
+            return await self.without_snmp("The device's SNMP answer is malformed")
         finally:
             session.close()
         if result["status"] == "error":
@@ -8265,9 +8623,37 @@ class SnmpFirewall:
                 )
             )
         try:
-            result = await self.details(
-                session, result, health, described, vendor, tunnels, fabric
-            )
+            left = self.POLL_BUDGET - (time.monotonic() - self.began)
+            try:
+                await asyncio.wait_for(
+                    self.details(
+                        session, result, health, described, vendor, tunnels, fabric
+                    ),
+                    max(0.1, left),
+                )
+            except (TimeoutError, QueryError) as problem:
+                # It answered: who it is and what was read so far still count.
+                result.setdefault("ports", None)
+                result.update(
+                    health=health,
+                    status="partial",
+                    reason=str(problem)[:200]
+                    or "The device answers SNMP too slowly to read everything in "
+                    f"{self.POLL_BUDGET} seconds",
+                )
+                if fabric and "_forti" not in result:
+                    # Read over HTTPS, so it does not depend on how SNMP went.
+                    left = self.POLL_BUDGET - (time.monotonic() - self.began)
+                    await asyncio.wait({fabric}, timeout=max(0.1, left))
+                    if (
+                        fabric.done()
+                        and not fabric.cancelled()
+                        and not fabric.exception()
+                    ):
+                        found, state = fabric.result()
+                        result["_forti"] = found
+                        result.setdefault("api_read", state)
+                        result["api_read"]["devices"] = state["state"]
             if rules:
                 result["_rules"] = await self.settled(rules)
             return result
@@ -8333,9 +8719,14 @@ class SnmpFirewall:
         result["model"] = result["model"] or (described or "")[:80] or None
         try:
             result["ports"] = await self.interfaces(session)
-        except Exception:  # noqa: BLE001 - identity and health stand without interfaces
+        except Exception as problem:  # noqa: BLE001 - identity and health stand without interfaces
             result["ports"] = None
             result["status"] = "partial"
+            result["reason"] = (
+                str(problem)[:200]
+                if isinstance(problem, QueryError)
+                else "The interface tables could not be read over SNMP"
+            )
         if vendor in ("paloalto", "juniper"):
             # PAN-OS has no IPsec SA table in SNMP: its route-based VPNs are the
             # tunnel.N interfaces, whose link follows the tunnel (and tunnel monitor).
@@ -13043,7 +13434,12 @@ async def observe(
     except httpx.HTTPStatusError as e:
         result = {"status": "error", "reason": f"HTTP {e.response.status_code}"}
     except (TimeoutError, httpx.TimeoutException):
-        result = {"status": "error", "reason": "Timeout"}
+        result = {
+            "status": "error",
+            "reason": "The device answers SNMP too slowly for one poll"
+            if isinstance(driver, SnmpFirewall)
+            else "Timeout",
+        }
     except (httpx.RequestError, PinMismatch) as e:
         result = await certificate_problem(platform, address, e)
     except PermissionError:

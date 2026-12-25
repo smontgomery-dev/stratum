@@ -40,8 +40,18 @@ class Identity(Record):
     )
 
 
+class Step(Record):
+    """One step of a connection test (drivers.SnmpSteps)."""
+
+    step: Literal["reach", "snmp", "signin", "api", "token", "members"]
+    state: Literal["ok", "warn", "fail", "skip"]
+    detail: str = Field(max_length=500)
+
+
 class Check(Identity):
     """A connection test result. UniFi adds the console certificate fingerprint."""
+
+    steps: list[Step] | None = Field(default=None, max_length=8)
 
 
 class SecureAddress(Record):

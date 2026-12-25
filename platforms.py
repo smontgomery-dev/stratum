@@ -101,6 +101,10 @@ class Platform:
         return capability in self.capabilities
 
 
+# Read with GET and GETBULK (drivers.SnmpFirewall and what builds on it).
+SNMP_API = "SNMP (read-only)"
+
+
 def _caps(*names):
     return frozenset(names)
 
@@ -360,9 +364,9 @@ REGISTRY: dict[str, Platform] = {
             161,
             # Polled over standard MIBs. No backups, ACLs, routing or ChangeGuard:
             # those use the vendor's API, so pick the vendor platform when it has one.
-            _caps(POLL, DISCOVERY),
+            _caps(POLL, CHECK, DISCOVERY),
             label="Switch over SNMP",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "fortigate",
@@ -373,9 +377,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL, BACKUP),
+            _caps(POLL, CHECK, BACKUP),
             label="FortiGate",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         # FortiSwitches and FortiAPs behind a FortiGate. Its poll reads them over the
         # FortiOS REST API and they become member devices (fortinet.py).
@@ -455,9 +459,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="Cisco Secure Firewall ASA",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "ftd",
@@ -468,9 +472,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="Cisco Secure Firewall Threat Defense",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "panos",
@@ -481,9 +485,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="Palo Alto Networks",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "watchguard",
@@ -494,9 +498,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="WatchGuard Firebox",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "sonicwall",
@@ -507,9 +511,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="SonicWall",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "sophos",
@@ -520,9 +524,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="Sophos Firewall",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "pfsense",
@@ -533,9 +537,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="Netgate pfSense",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "opnsense",
@@ -546,9 +550,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="OPNsense",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "checkpoint",
@@ -559,9 +563,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="Check Point Quantum",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "srx",
@@ -572,9 +576,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="Juniper SRX",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "mikrotik",
@@ -585,9 +589,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="MikroTik RouterOS",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "barracuda",
@@ -598,9 +602,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="Barracuda CloudGen Firewall",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         Platform(
             "firewall",
@@ -611,9 +615,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="Other firewall",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         # A UPS read through its network management card: UPS-MIB (RFC 1628) or APC
         # PowerNet-MIB. Battery, runtime, load and input power on Infrastructure › UPS.
@@ -626,9 +630,9 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, CHECK),
             label="UPS (network card)",
-            api="SNMP (read-only)",
+            api=SNMP_API,
         ),
         # A VMware ESXi host read over its own API: virtual switches, port groups,
         # virtual machines and the traffic of every virtual adapter.
