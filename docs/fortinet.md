@@ -21,7 +21,7 @@ Add the FortiGate once and give it a REST API token. Stratum then adds the Forti
 4. In Stratum open the FortiGate, choose **Edit** and enter the token under **FortiOS REST API token**.
 5. If the FortiGate uses its own certificate, its page shows the fingerprint. Compare it and choose **Trust this certificate and poll again**. The token is not sent before that.
 
-The devices appear with the next poll. A site connector has to update itself to this release first, which it does on its own.
+The devices appear with the next poll, also when the FortiGate does not answer SNMP. A site connector has to update itself to this release first, which it does on its own.
 
 An existing token keeps working for routing. If its profile lacks WiFi & Switch, the FortiGate's page says so.
 
