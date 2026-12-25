@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.1 · 2026-12-25 · `903ce942b16e`
+
+### Bug fixes
+
+- A FortiGate with a REST API token is read over that when SNMP does not answer: its state, interfaces, routing, FortiSwitches, FortiAPs and their clients. The SNMP problem is shown separately. Before, the token was never tried.
+- The certificate of a FortiGate can be trusted while SNMP fails.
+- An SNMPv3 device that answers but ignores the sign-in says so, instead of No SNMP answer.
+
 ## 2026.12.24.25 · 2026-12-24 · `5b6209623822`
 
 ### Features and improvements

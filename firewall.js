@@ -483,7 +483,13 @@ const firewallView = (() => {
   function restApi(d) {
     if (d.platform === 'panos') return panosApi(d);
     if (d.platform !== 'fortigate') return '';
-    return managed(d) + routingApi(d);
+    return snmpSilent(d) + managed(d) + routingApi(d);
+  }
+  // Read over the REST API because SNMP gave no answer: SNMP is a problem of its own.
+  const restOnly = d => d.latest?.status === 'partial' && !!d.latest.reason && !!d.latest.api_read;
+  function snmpSilent(d) {
+    if (!restOnly(d)) return '';
+    return `<p class="alert" role="status">${esc(d.latest.reason)}. VPN tunnels and high availability need SNMP.</p>${polledFrom(d.latest)}`;
   }
   // Trust the certificate of a firewall's HTTPS API: untold names what waits for it.
   function trustApi(d, a, name, untold) {
@@ -512,15 +518,16 @@ const firewallView = (() => {
   }
   function routingApi(d) {
     const a = d.latest?.api_read;
-    if (!a && d.latest?.status === 'error') return apiUnread(d, 'REST API token');
+    if (!a && d.latest?.status === 'error') return typeof admin !== 'undefined' && admin ? '<p class="report-note">With a REST API token under Edit, Stratum reads this FortiGate, its FortiSwitches and its FortiAPs even while SNMP does not answer. One already saved is kept, and is used once the site connector has updated itself.</p>' : '';
     if (!a) return typeof admin !== 'undefined' && admin ? `<p class="report-note">Add a REST API token under Edit to bring in the FortiSwitches and FortiAPs this FortiGate manages, and its full routing table and neighbors. Without it, routing is read over SNMP, which on FortiOS leaves out OSPF and often BGP neighbors.</p>` : '';
     if (a.state === 'ok') return `<p class="report-note">Routing is read over the FortiOS REST API.</p>`;
-    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'FortiGate', 'Routing is read over SNMP until you trust it.');
+    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'FortiGate', d.latest.status === 'error' ? 'SNMP does not answer either, so nothing is read until you trust it.' : 'Routing is read over SNMP until you trust it.');
     const why = {denied:'The FortiGate refused the REST API token (check the token, its trusted hosts and that its profile can read Network, Router).',
       unreachable:'The FortiGate\'s HTTPS API could not be reached from the site connector (check HTTPS administrative access on that interface and the API port).',
       unavailable:'The FortiGate answered, but returned no routing monitors for this token.',
       untrusted:'The FortiGate\'s HTTPS certificate could not be read.',changed:'The FortiGate\'s HTTPS certificate could not be read.'}[a.state];
-    return why ? `<p class="report-note"><b>REST API:</b> ${why} Routing falls back to SNMP.</p>` : '';
+    const instead = d.latest.status === 'error' || restOnly(d) ? '' : ' Routing falls back to SNMP.';
+    return why ? `<p class="report-note"><b>REST API:</b> ${why}${instead}</p>` : '';
   }
   document.addEventListener('click', e => {
     if (e.target.closest('[data-goto-vpn-clients]')) { $('detail').close(); navigate('vpn-clients'); return }

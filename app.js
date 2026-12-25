@@ -1374,7 +1374,7 @@ let faceSize;
 // Who ran a failed poll: the device must allow, and be reachable from, that computer.
 function polledFrom(v) {
   const from = v.polled_from;
-  if (v.status!=='error' || !from) return '';
+  if (!['error','partial'].includes(v.status) || !from) return '';
   return '<p class="report-note">'+(from.connector ? 'This poll ran from the site connector <b>'+escapeText(from.connector)+'</b>'+
     (from.address ? ' ('+escapeText(from.address)+')' : '') : 'This poll ran from the Stratum server, not from a site connector')+'.</p>';
 }

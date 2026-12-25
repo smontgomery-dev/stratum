@@ -679,3 +679,212 @@ def test_the_fortiswitch_is_not_a_management_target():
 
     assert "fortiswitch" in tenancy.NOT_CLOUD and "fortiap" in tenancy.NOT_CLOUD
     assert port_config.support("fortiswitch") == (True, "")
+
+
+# ------------------------------------------------------ SNMP silent, REST answering
+
+
+class RestGate(Gate):
+    """A FortiGate whose monitor API also describes itself. Shapes follow the captures
+    of monitor/system/status, interface, resource/usage and web-ui/state (6.2, 7.0)."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.asked: list = []
+        self.closed: set = set()
+
+    def __call__(self, request):
+        path = unquote(request.url.path).removeprefix("/api/v2/")
+        self.asked.append(path)
+        if path in self.closed:
+            return httpx.Response(403)
+        usage = {k: [{"current": v}] for k, v in
+                 {"cpu": 7, "mem": 41, "disk": 3, "session": 1234, "setuprate": 15}.items()}  # fmt: skip
+        self.rx += 250_000
+        found = {
+            "monitor/system/status": {
+                "model_name": "FortiGate",
+                "model_number": "60F",
+                "hostname": "edge-fw",
+            },
+            "monitor/web-ui/state": {
+                "snapshot_utc_time": 1_700_086_400_000,
+                "utc_last_reboot": 1_700_000_000_000,
+            },
+            "monitor/system/resource/usage": usage,
+            "monitor/system/interface": {
+                "wan1": {
+                    "name": "wan1",
+                    "alias": "Internet",
+                    "ip": "198.51.100.2",
+                    "mask": 30,
+                    "link": True,
+                    "speed": 1000.0,
+                    "rx_bytes": self.rx,
+                    "tx_bytes": 5,
+                },
+                "isp": {"name": "isp", "ip": "0.0.0.0", "mask": 0, "link": False},
+                "ssl.root": {"name": "ssl.root"},
+            },
+        }.get(path)
+        if self.status != 200 or found is None:
+            return super().__call__(request)
+        assert request.headers["authorization"] == "Bearer " + TOKEN
+        reply = {
+            "results": found,
+            "vdom": "root",
+            "serial": "FGT60FTK00000000",
+            "version": "v7.4.4",
+        }
+        every = request.url.params.get("vdom") == "*"
+        if every and not self.vdoms:
+            return httpx.Response(403)
+        return httpx.Response(200, json=[reply] if every else reply)
+
+
+def silent(monkeypatch, gate, token=TOKEN, platform="fortigate", transport=None):
+    """One whole poll, as observe() runs it, while no SNMP comes back."""
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    monkeypatch.setattr(drivers.FortiSystem, "GAP", 0.01)
+    drivers._rules_read.clear()
+
+    class Nobody:
+        async def get(self, _oids):
+            raise drivers.SilentError("No SNMP answer. Check that SNMP is enabled")
+
+        def close(self):
+            pass
+
+    async def opener(*_, **__):
+        return Nobody()
+
+    driver = drivers.SnmpFirewall(opener)
+    driver.api_transport = transport or httpx.MockTransport(gate)
+    secret = "authentication-pw\nprivacy-password" + (f"\n{token}" if token else "")
+    result = asyncio.run(
+        drivers.observe(platform, GATE, ["stratum", secret], True, driver)
+    )
+    return remote_results.normalize(
+        json.loads(json.dumps(result)), platform, routing_enabled=True
+    )
+
+
+@pytest.mark.parametrize("vdoms", [False, True])
+def test_a_token_is_enough_when_snmp_is_silent(monkeypatch, vdoms):
+    clean = silent(monkeypatch, RestGate(vdoms))
+    assert clean["status"] == "partial"
+    assert clean["reason"].startswith("Read over the REST API only. SNMP: No SNMP")
+    assert (clean["hostname"], clean["model"], clean["serial"], clean["release"]) == (
+        "edge-fw",
+        "FortiGate 60F",
+        "FGT60FTK00000000",
+        "7.4.4",
+    )
+    assert clean["uptime_seconds"] == 86400
+    assert clean["health"]["cpu"] == 7 and clean["health"]["sessions"] == 1234
+    wan, isp = clean["ports"]  # An interface without a link state is never guessed.
+    assert wan["state"] == "connected" and wan["address"] == "198.51.100.2/30"
+    assert wan["speed"] == 1000 and wan["rx_bps"] > 0
+    assert isp["state"] == "notconnect" and isp["address"] is None
+    assert clean["api_read"]["devices"] == "ok"
+    assert len(clean["_forti"]["switches"]) == 2
+    assert clean["_forti"]["wireless"]["joined_aps"] == 1
+    assert clean["_forti"]["wireless"]["clients"] == 1
+
+
+def test_a_narrow_token_still_brings_in_the_access_points(monkeypatch):
+    gate = RestGate()
+    gate.closed = {p for p in ("monitor/system/status", "monitor/web-ui/state",
+                               "monitor/system/resource/usage", "monitor/system/interface")}  # fmt: skip
+    clean = silent(monkeypatch, gate)
+    assert clean["status"] == "partial" and clean["ports"] is None
+    assert clean["_forti"]["wireless"]["joined_aps"] == 1
+
+
+def test_no_rest_read_without_a_token_or_on_another_make(monkeypatch):
+    gate = RestGate()
+    for asked in ({"token": None}, {"platform": "firewall"}):
+        clean = silent(monkeypatch, gate, **asked)
+        assert clean["status"] == "error" and "No SNMP answer" in clean["reason"]
+        assert "api_read" not in clean
+    assert gate.asked == []
+
+
+def test_a_refused_token_reports_both_problems(monkeypatch):
+    gate = RestGate()
+    gate.status = 401
+    clean = silent(monkeypatch, gate)
+    assert clean["status"] == "error" and "No SNMP answer" in clean["reason"]
+    assert clean["api_read"]["state"] == "denied"
+    assert gate.asked == ["monitor/system/status"]  # Not tried again and again.
+
+
+def test_the_token_waits_for_the_certificate(monkeypatch, tmp_path):
+    """A real TLS server with its own certificate: it must see no request before the pin."""
+    import ssl
+    import subprocess
+
+    key, cert = tmp_path / "key.pem", tmp_path / "cert.pem"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+         "-keyout", key, "-out", cert, "-subj", "/CN=FGT60F"],
+        check=True, capture_output=True,
+    )  # fmt: skip
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    monkeypatch.setattr(drivers, "permitted", lambda *_: True)
+    heard = []
+
+    async def serve(reader, writer):
+        try:
+            heard.append(await reader.read(4096))
+            writer.write(
+                b"HTTP/1.1 401 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            await writer.drain()
+        except OSError:
+            pass
+        writer.close()
+
+    async def work():
+        server = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=context)
+        port = server.sockets[0].getsockname()[1]
+
+        async def poll_with(pin):
+            driver = drivers.SnmpFirewall()
+            driver.platform, driver.host = "fortigate", "127.0.0.1"
+            driver.began = drivers.time.monotonic()
+            driver.rest = (TOKEN, port, pin)
+            return await driver.without_snmp("No SNMP answer")
+
+        first = await poll_with(None)
+        await asyncio.sleep(0.1)
+        before = b"".join(heard)
+        trusted = await poll_with(first["api_read"]["fingerprint"])
+        server.close()
+        return first, before, trusted
+
+    first, before, trusted = asyncio.run(work())
+    assert first["status"] == "error" and first["api_read"]["state"] == "untrusted"
+    assert before == b""
+    assert trusted["api_read"]["state"] == "denied"
+    assert TOKEN.encode() in b"".join(heard)
+
+
+def test_the_access_points_reach_the_console_while_snmp_is_silent(client, monkeypatch):
+    login(client)
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    uid = enroll(client)
+    sampled = silent(monkeypatch, RestGate())
+    with db.engine.begin() as c:
+        run(c, "UPDATE devices SET lease='L' WHERE id=:i", i=uid)
+    assert poll.lacking("fortigate", sampled)
+    poll.record(
+        {"id": uid, "lease": "L", "platform": "fortigate"}, poll.from_server(sampled)
+    )
+    seen = inventory(client)
+    assert seen["edge-fgt"]["latest"]["status"] == "partial"
+    assert seen["edge-fgt"]["latest"]["fortinet"]["aps_online"] == 1
+    assert seen["edge-fgt"]["latest"]["polled_from"]["connector"] is None
+    assert seen["edge-fgt-wireless"]["latest"]["joined_aps"] == 1
+    assert "floor1" in seen

@@ -4644,7 +4644,7 @@ class UniFi:
             return None
         try:
             response = await client.get(
-f"{self.root(client)}/api/s/{reference}/stat/{name}"
+                f"{self.root(client)}/api/s/{reference}/stat/{name}"
             )
             data = response.json() if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
@@ -4750,7 +4750,11 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
             uplinks = set()
             table = row.get("port_table")
             for p in table[:128] if isinstance(table, list) else []:
-                idx = self.number(p.get("port_idx"), 1, 512) if isinstance(p, dict) else None
+                idx = (
+                    self.number(p.get("port_idx"), 1, 512)
+                    if isinstance(p, dict)
+                    else None
+                )
                 if not isinstance(idx, int):
                     continue
                 rx = self.number(p.get("rx_bytes-r"), 0, 10**11)
@@ -4946,9 +4950,7 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
                 if entry["mac"] in wireless_clients:
                     continue
                 # A MAC seen on two edge ports is behind an unmanaged switch somewhere.
-                tables[entry["mac"]] = (
-                    None if entry["mac"] in tables else (uid, entry)
-                )
+                tables[entry["mac"]] = None if entry["mac"] in tables else (uid, entry)
         out: dict = {}
         seen = set()
         for c in clients:
@@ -5190,7 +5192,9 @@ f"{self.root(client)}/api/s/{reference}/stat/{name}"
                     listed = None
                     with contextlib.suppress(TimeoutError, httpx.HTTPError, ValueError):
                         async with asyncio.timeout_at(min(deadline, loop.time() + 3)):
-                            listed = await self.optional_page(client, root + "/networks")
+                            listed = await self.optional_page(
+                                client, root + "/networks"
+                            )
                     vlans = None if listed is None else vlans + self.networks(listed)
                 try:
                     async with asyncio.timeout_at(deadline):
@@ -5639,6 +5643,10 @@ class QueryError(Exception):
     """A query the device refused. str() is safe to show."""
 
 
+class SilentError(QueryError):
+    """Nothing came back at all."""
+
+
 def _pdu(tag: int, request: int, a: int, b: int, oids) -> bytes:
     binds = b"".join(_st._enc(0x30, _st._enc_oid(o) + b"\x05\x00") for o in oids)
     return _st._enc(
@@ -5692,6 +5700,7 @@ class Query:
         )
         self.transport = None
         self.waiting = None
+        self.answered = False  # whether a signed request was ever answered
         self.timeout = 3.0
 
     @classmethod
@@ -5729,7 +5738,7 @@ class Query:
                 return await asyncio.wait_for(self.waiting, self.timeout)
             except TimeoutError:
                 continue
-        raise QueryError(
+        raise SilentError(
             "No SNMP answer. Check that SNMP is enabled and allowed from the connector"
         )
 
@@ -5883,9 +5892,17 @@ class Query:
         for _ in range(2):
             self.request += 1
             pdu = _pdu(tag, self.request & 0x7FFFFFFF, a, b, oids)
-            pdu_tag, status, binds = self._open_v3(
-                await self._exchange(self._v3(pdu, True))
-            )
+            try:
+                answer = await self._exchange(self._v3(pdu, True))
+            except SilentError:
+                if self.answered:
+                    raise
+                raise QueryError(
+                    "The device answers SNMP but not this sign-in. Check the "
+                    "privacy password and that the user may run queries"
+                ) from None
+            self.answered = True
+            pdu_tag, status, binds = self._open_v3(answer)
             if pdu_tag == 0xA8:
                 reason = REPORTS.get(
                     binds[0][0] if binds else "", "The device refused the query"
@@ -6192,8 +6209,8 @@ class FortiApi:
     async def __aexit__(self, *exc):
         await self.client.__aexit__(*exc)
 
-    async def rows(self, path, **params):
-        """The result rows, or None when this release, token or model has no answer."""
+    async def replies(self, path, **params):
+        """The reply of each VDOM, or None when this release, token or model has none."""
         tries = ({"vdom": "*"}, {}) if self.every else ({},)
         r = None
         for scope in tries:
@@ -6214,10 +6231,21 @@ class FortiApi:
             body = r.json()
         except ValueError:
             return None
+        return [
+            part
+            for part in (body if isinstance(body, list) else [body])
+            if isinstance(part, dict)
+        ]
+
+    async def rows(self, path, **params):
+        """The result rows, or None when this release, token or model has no answer."""
+        replies = await self.replies(path, **params)
+        if replies is None:
+            return None
         out = []
         found = False
-        for part in body if isinstance(body, list) else [body]:
-            results = part.get("results") if isinstance(part, dict) else None
+        for part in replies:
+            results = part.get("results")
             if not isinstance(results, list):
                 continue
             found = True
@@ -7077,6 +7105,192 @@ class PanosClients:
         )
 
 
+class FortiSystem:
+    """A FortiGate's own status, load and interfaces from the FortiOS REST API.
+
+    Read when SNMP gives no answer. The token's profile needs Read on System and
+    Network. monitor/system/status, web-ui/state, system/resource/usage and
+    system/interface, and cmdb/system/interface, releases 6.2 to 7.6."""
+
+    PORTS = 256
+    GAP = 2  # seconds between the two readings of the byte counters
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def collect(self, address, token, port, pin):
+        """(what was read, state). The first is None when nothing may be asked."""
+        if not permitted(address):
+            raise PermissionError()
+        try:
+            async with FortiApi(address, token, port, pin, self.transport) as api:
+                # Alone and first: it shows whether the certificate and token are good.
+                about = await self.ask(api, "monitor/system/status")
+                state, usage, config, first = await asyncio.gather(
+                    self.ask(api, "monitor/web-ui/state"),
+                    self.ask(api, "monitor/system/resource/usage", scope="global"),
+                    FortiFabric.optional(
+                        api,
+                        "cmdb/system/interface",
+                        format="name|status|alias|description|type",
+                    ),
+                    self.counters(api),
+                )
+                began, last = time.monotonic(), None
+                if first is not None:
+                    await asyncio.sleep(self.GAP)
+                    last = await self.counters(api)
+                elapsed = max(time.monotonic() - began, 0.5)
+                refused = api.denied
+        except Denied:
+            return None, {"state": "denied", "fingerprint": None}
+        except (httpx.RequestError, PinMismatch) as e:
+            return None, await api_problem(e, address, port)
+        if about is None and first is None:
+            state = "denied" if refused else "unavailable"
+            return {}, {"state": state, "fingerprint": None}
+        return {
+            **self.identity(about, state),
+            "health": self.load(usage),
+            "ports": self.ports(config, first, last, elapsed),
+        }, {"state": "ok", "fingerprint": None}
+
+    @staticmethod
+    async def ask(api, path, **params):
+        try:
+            replies = await api.replies(path, **params)
+        except httpx.ReadTimeout:
+            return None
+        return next(
+            (r for r in replies or [] if isinstance(r.get("results"), dict)), None
+        )
+
+    @staticmethod
+    async def counters(api):
+        """{interface: row} of every VDOM, or None."""
+        try:
+            replies = await api.replies(
+                "monitor/system/interface",
+                include_vlan="true",
+                include_aggregate="true",
+            )
+        except httpx.ReadTimeout:
+            return None
+        parts = [
+            r["results"] for r in replies or [] if isinstance(r.get("results"), dict)
+        ]
+        return (
+            {
+                str(name): row
+                for part in parts
+                for name, row in part.items()
+                if isinstance(row, dict)
+            }
+            if parts
+            else None
+        )
+
+    @staticmethod
+    def identity(about, state):
+        text, whole = FortiFabric.text, FortiFabric.whole
+        about = about or {}
+        found = about.get("results") or {}
+        model = " ".join(
+            filter(
+                None, (text(found.get("model_name")), text(found.get("model_number")))
+            )
+        )
+        release = re.match(r"v?(\d+\.\d+(?:\.\d+)?)", str(about.get("version") or ""))
+        # Milliseconds, both by the firewall's own clock.
+        web = (state or {}).get("results") or {}
+        clock, booted = (
+            whole(web.get(k), 1, 10**14)
+            for k in ("snapshot_utc_time", "utc_last_reboot")
+        )
+        return {
+            "hostname": text(found.get("hostname")),
+            "model": model[:80] or None,
+            "serial": text(about.get("serial"), 40),
+            "release": release.group(1) if release else None,
+            "uptime_seconds": uptime_seconds((clock - booted) // 1000)
+            if clock and booted and clock >= booted
+            else None,
+        }
+
+    @staticmethod
+    def load(usage):
+        found = (usage or {}).get("results") or {}
+
+        def current(key, high):
+            rows = found.get(key)
+            row = rows[0] if isinstance(rows, list) and rows else None
+            value = row.get("current") if isinstance(row, dict) else None
+            return FortiFabric.whole(value, 0, high)
+
+        return {
+            "cpu": current("cpu", 100),
+            "memory": current("mem", 100),
+            "disk": current("disk", 100),
+            "sessions": current("session", 10**9),
+            "session_rate": current("setuprate", 10**9),
+            "tunnels": None,
+            "ha": None,
+        }
+
+    def ports(self, config, first, last, elapsed):
+        """Interfaces by the names SNMP gives them. One without a link state is left out:
+        guessing it down would raise an alarm."""
+        if first is None:
+            return None
+        text, whole = FortiFabric.text, FortiFabric.whole
+        settings = {str(r.get("name")): r for r in config or []}
+
+        def bps(name, key):
+            a = whole(first[name].get(key), 0, 2**64)
+            b = whole(((last or {}).get(name) or {}).get(key), 0, 2**64)
+            if a is None or b is None or b < a:
+                return None
+            return min(int((b - a) * 8 / elapsed), 10**13)
+
+        out, seen = [], set()
+        for key, row in first.items():
+            name = text(row.get("name") or key)
+            if not name or name in seen or not isinstance(row.get("link"), bool):
+                continue
+            seen.add(name)
+            chosen = settings.get(name) or {}
+            address, mask = FortiFabric.ip(row.get("ip")), whole(row.get("mask"), 0, 32)
+            out.append(
+                {
+                    "port": name,
+                    "state": "disabled"
+                    if chosen.get("status") == "down"
+                    else "connected"
+                    if row["link"]
+                    else "notconnect",
+                    "speed": whole(row.get("speed"), 1, 10**6) if row["link"] else None,
+                    "vlan": None,
+                    "description": text(row.get("alias") or chosen.get("alias"), 120),
+                    "rx_bps": bps(key, "rx_bytes"),
+                    "tx_bps": bps(key, "tx_bytes"),
+                    "address": f"{address}/{mask}" if address and mask else None,
+                }
+            )
+            if len(out) >= self.PORTS:
+                break
+        return out
+
+
+class SilentSnmp:
+    """Stands in for the SNMP session of a firewall read over REST: every table is empty."""
+
+    async def get(self, _oids):
+        return {}
+
+    async def walk(self, _prefix, _limit=0):
+        return {}
+
+
 class FortiClients:
     """SSL VPN users and dial-up IPsec users from the FortiOS REST API, read-only.
 
@@ -7794,6 +8008,7 @@ class SnmpFirewall:
     routing_wanted = False
     api_transport = None  # tests supply an httpx transport for the REST API
     host = None  # The address, from collect().
+    platform = None  # Set by observe(): what the administrator added it as.
     ROUTE_ROWS = 2000
     INET_ROUTE = "1.3.6.1.2.1.4.24.7.1"
     CIDR_ROUTE = "1.3.6.1.2.1.4.24.4.1"
@@ -7867,27 +8082,24 @@ class SnmpFirewall:
                 "status": "error",
                 "reason": f"This site connector is too old to poll {self.NOUN}. Reinstall it from Sites.",
             }
+        self.began = time.monotonic()
+        self.host = address
+        self.rest = api_login(username, password)
         try:
             port, login = snmp_login(username, password)
-            self.host = address
-            self.rest = api_login(username, password)
         except (ValueError, KeyError):
-            return {
-                "status": "error",
-                "reason": "Check the SNMP settings of this device",
-            }
+            return await self.without_snmp("Check the SNMP settings of this device")
         opener = self.opener or Query.open
         try:
             session = await opener(address, port, **login)
         except OSError:
-            return {
-                "status": "error",
-                "reason": "The connector could not open an SNMP socket",
-            }
+            return await self.without_snmp(
+                "The connector could not open an SNMP socket"
+            )
         try:
-            return await self.read(session)
+            result = await self.read(session)
         except QueryError as problem:
-            return {"status": "error", "reason": str(problem)[:200]}
+            return await self.without_snmp(str(problem)[:200])
         except AttributeError:
             return {
                 "status": "error",
@@ -7895,6 +8107,107 @@ class SnmpFirewall:
             }
         finally:
             session.close()
+        if result["status"] == "error":
+            return await self.without_snmp(result["reason"])
+        return result
+
+    async def without_snmp(self, reason):
+        """What a poll reports when SNMP gave nothing: a FortiGate with a REST API
+        token is read over that, and SNMP is reported as a problem of its own."""
+        failed = {"status": "error", "reason": reason}
+        token, port, pin = getattr(self, "rest", None) or (None, 443, None)
+        if self.platform != "fortigate" or not token:
+            return failed
+        ends = self.began + self.POLL_BUDGET
+
+        async def within(work, otherwise):
+            try:
+                return await asyncio.wait_for(work, max(0.1, ends - time.monotonic()))
+            except (TimeoutError, httpx.HTTPError):
+                return otherwise
+            except Exception:  # noqa: BLE001 - an odd table must not cost the others
+                logging.getLogger(__name__).warning("FortiOS REST read skipped")
+                return otherwise
+
+        login, lost = (
+            (self.host, token, port, pin),
+            {
+                "state": "unreachable",
+                "fingerprint": None,
+            },
+        )
+        # First and alone: until its certificate is trusted, nothing is sent.
+        own, state = await within(
+            FortiSystem(self.api_transport).collect(*login), (None, lost)
+        )
+        if own is None:
+            return {**failed, "api_read": {**state, "devices": state["state"]}}
+
+        async def nothing():
+            return None, None
+
+        def reader(kind):
+            return kind(self.api_transport).collect(*login)
+
+        fabric, tables, people, rules = await asyncio.gather(
+            within(
+                FortiFabric(self.api_transport).collect(*login, own.get("hostname")),
+                (None, lost),
+            ),
+            within(
+                reader(FortiOSRouting) if self.routing_wanted else nothing(),
+                (None, lost),
+            ),
+            within(reader(FortiClients), (None, "unreachable")),
+            within(reader(FortiRules), FortiRules.nothing("unreachable"))
+            if rules_due(self.host)
+            else nothing(),
+        )
+        routed = tables[1] or state
+        result = {
+            "status": "partial",
+            "reason": f"Read over the REST API only. SNMP: {reason}"[:300],
+            **dict.fromkeys(("hostname", "model", "serial", "release")),
+            "uptime_seconds": None,
+            "ports": None,
+            **own,
+            "api_read": {**routed, "devices": fabric[1]["state"]},
+            "_forti": fabric[0],
+        }
+        if not own and fabric[0] is None and tables[0] is None:
+            return {**failed, "api_read": result["api_read"]}
+        result.setdefault(
+            "health",
+            dict.fromkeys(
+                ("cpu", "memory", "disk", "sessions", "session_rate", "tunnels", "ha")
+            ),
+        )
+        if tables[0] is not None:
+            result["_routing"] = tables[0]
+        if isinstance(rules, dict):
+            result["_rules"] = rules
+            if rules["state"] != "ok":
+                _rules_read.pop(self.host, None)
+        clients, seen = people
+        if clients is not None:
+            result["health"]["remote_users"] = len(clients)
+        result["_vpn_clients"] = {
+            "source": "api",
+            "state": seen,
+            "complete": clients is not None and len(clients) < CLIENT_ROWS,
+            "sessions": None if clients is None else clients[:CLIENT_ROWS],
+        }
+        if result["ports"]:
+            try:
+                result["wan"] = await self.internet(
+                    SilentSnmp(),
+                    "fortinet",
+                    result["ports"],
+                    (tables[0] or {}).get("IPv4"),
+                )
+            except Exception:  # noqa: BLE001 - the rest of the poll stands without it
+                result["wan"] = None
+        return result
 
     async def read(self, session):
         self.began = time.monotonic()
@@ -12719,6 +13032,7 @@ async def observe(
         if type(driver) is SnmpFirewall:
             # Firewalls read routes over SNMP in the same session as the poll.
             driver.routing_wanted = bool(with_routing)
+            driver.platform = platform
         links = links_due(platform, address)
         if links and isinstance(driver, (SnmpSwitch, ClassicCatalyst)):
             # Read in the session of the poll, in the time it leaves.
@@ -15439,7 +15753,7 @@ class _BlockUniFi:
 
     async def write(self, blocked):
         r = await self.client.post(
-f"{self.unifi.root(self.client)}/api/s/{self.reference}/cmd/stamgr",
+            f"{self.unifi.root(self.client)}/api/s/{self.reference}/cmd/stamgr",
             json={"cmd": "block-sta" if blocked else "unblock-sta", "mac": self.mac},
         )
         _http_port_problem(r)

@@ -8,6 +8,7 @@ import socket
 import ssl
 
 import asyncssh
+import httpx
 import pytest
 
 import connector
@@ -26,6 +27,7 @@ import site_relay
 import site_trust
 from test_app import device, login
 from test_connectors import PAIR, SITE, prepare
+from test_fortinet import GATE, TOKEN, RestGate
 
 HOST = "127.0.0.1"
 PASSWORD = "Never-At-The-Edge-7"
@@ -42,6 +44,22 @@ async def until(found, seconds=20):
         while not (value := found()):
             await asyncio.sleep(0.05)
         return value
+
+
+async def rest(reader, writer, gate, seen):
+    """The simulated FortiGate of test_fortinet.py, over HTTPS."""
+    with contextlib.suppress(asyncio.IncompleteReadError, OSError, ssl.SSLError):
+        while True:
+            head = (await reader.readuntil(b"\r\n\r\n")).decode()
+            target = head.split()[1]
+            fields = [line.split(": ", 1) for line in head.split("\r\n")[1:] if line]
+            asked = httpx.Request("GET", "https://" + GATE + target, headers=fields)
+            seen.append((asked.headers.get("authorization"), target))
+            reply = gate(asked)
+            size = f"HTTP/1.1 {reply.status_code} -\r\nContent-Length: {len(reply.content)}"
+            writer.write(size.encode() + b"\r\n\r\n" + reply.content)
+            await writer.drain()
+    writer.close()
 
 
 async def nexus(reader, writer, seen):
@@ -104,6 +122,7 @@ class Lab:
         (self.site / "pairing-code").write_text(self.pairing["code"])
         self.wire, self.dialled, self.seen = [], [], []
         self.ports = {}
+        self.gate = None  # a FortiGate in place of the switch
         monkeypatch.setattr(connector, "PERIOD", 0.1)
         monkeypatch.setattr(site_relay, "PERIOD", 0.3)
         monkeypatch.setenv("CONNECTOR_AGENTS", "off")
@@ -156,7 +175,14 @@ class Lab:
         switch = self.root / "site-2"  # any certificate no CA here vouches for
         tls.load_cert_chain(switch / "cert.pem", switch / "key.pem")
         web = await asyncio.start_server(
-            lambda r, w: nexus(r, w, self.seen), HOST, 0, ssl=tls
+            lambda r, w: (
+                rest(r, w, self.gate, self.seen)
+                if self.gate
+                else nexus(r, w, self.seen)
+            ),
+            HOST,
+            0,
+            ssl=tls,
         )
         ssh = await asyncssh.listen(
             HOST, 0, server_host_keys=[KEY], server_factory=Login, process_factory=shell
@@ -273,6 +299,45 @@ def test_a_unifi_api_key_stays_on_the_server(lab):
     assert {k for k, _ in lab.seen} == {key}, lab.seen
     assert key.encode() not in lab.said()
     assert base64.b64encode(key.encode()) not in lab.said()
+    lab.nothing_leaked()
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_a_fortigate_is_read_over_rest_from_the_server(lab, monkeypatch, trusted):
+    """SNMP is silent. The API token leaves the server only inside TLS, and only for
+    the certificate an administrator confirmed."""
+    monkeypatch.setattr(drivers.FortiSystem, "GAP", 0.1)
+    drivers._rules_read.clear()
+    lab.gate = RestGate()
+    pin = pinned(lab)
+    user = drivers.with_pin("stratum", pin) if trusted else "stratum"
+    secret = f"{PASSWORD}\nPrivacy-Never-At-The-Edge\n{TOKEN}"
+    sealed = db.vault().encrypt(json.dumps([user, secret]).encode()).decode()
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET platform='fortigate',secret=:s", s=sealed)
+
+    async def exercise():
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as silent:
+            silent.bind((HOST, 0))
+            lab.ports[161] = silent.getsockname()[1]
+            async with lab.running():
+                await until(sample, 40)
+
+    asyncio.run(exercise())
+    seen = sample()
+    assert {(device["address"], 161), (device["address"], 443)} <= set(lab.dialled)
+    if trusted:
+        assert seen["status"] == "partial", seen
+        assert (seen["hostname"], seen["model"]) == ("edge-fw", "FortiGate 60F")
+        assert seen["fortinet"]["aps_online"] == 1
+        assert {who for who, _ in lab.seen} == {"Bearer " + TOKEN}
+    else:
+        assert seen["status"] == "error" and not lab.seen
+        assert seen["api_read"] == {**seen["api_read"], "state": "untrusted", "fingerprint": pin}  # fmt: skip
+    assert seen["polled_from"]["connector"] == PAIR["name"]
+    for kept in (TOKEN, "Privacy-Never-At-The-Edge"):
+        assert kept.encode() not in lab.said()
+        assert base64.b64encode(kept.encode()) not in lab.said()
     lab.nothing_leaked()
 
 

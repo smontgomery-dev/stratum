@@ -7,7 +7,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-24 · Claude · Passwords stay on the server, never at a site
 
-- Branch `claude/server-side-sign-in` · base `9196047` (`claude/next-signed-2`) · tip is the commit adding this entry. Not for main until sam approves. The signed outer installs did not change (`outer_build.py check`), so it needs no new signature.
+- Branch `claude/server-side-sign-in` · base `9196047` (`claude/next-signed-2`) · tip is the commit adding this entry. Approved for main by sam on 2026-12-25. The signed outer installs did not change (`outer_build.py check`), so it needs no new signature.
 - Feature — Device passwords no longer leave the server. Stratum signs in to the devices of a site itself, and the site connector only passes the encrypted connections on. This covers polling, tests, port changes, the console, backups, software updates, SNMP traps, RADIUS, firewall and UniFi changes, and the API keys of UniFi consoles.
 - Feature — Sites > Connectors has a new section, Device sign-ins, with the certificate authorities and SSH host keys trusted at a site.
 - Fix — A UniFi console at a site with a connector now shows why it cannot be read. Before, a console that was offline or refused the key kept its last good state.
@@ -15,6 +15,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - API and data — `GET`/`POST /connectors/trust` (organization administrators). `GET /connectors` has `relay` per connector. `STRATUM_SITE_POLLS` is 3 unless set in `compose.yaml` too (was 1).
 - Migrations: **140** `site_connectors.relay_seen`, `site_trust`.
 - Checks — Full suite on SQLite on top of `claude/next-signed-2`: 3,220 passed, 40 skipped, 8 failed. Five wait for its signature (`test_outer_build` ×3, `test_connector_downloads`, `test_an_installed_agent_updates_itself_through_its_connector`). Two came from the merge (the detection rules test and `test_a_failed_poll_names_who_ran_it`), are fixed and passed again. `test_bulk_change_is_one_request_sent_in_order` failed once, as its approvals can fall in two different seconds, and passed again alone. PostgreSQL, on the tip before that merge: the 39 files that touch connectors, polling, traps, RADIUS, firewalls, UniFi and ports (1,049 passed). `test_site_relay.py` records everything a real hub and connector tell each other and finds no secret in it. A connector of `580fabb` updated itself from the new hub: device traffic after 7 s, first poll after 10 s, on one computer. The Device sign-ins section in Chromium at 1100 and 390 px. Not run: an image build, a real connector install, real devices, a slow line
+- Joined with `claude/firewall-rest-first` (`7ffda79`) on 2026-12-25, after sam approved this branch for main: `test_a_fortigate_is_read_over_rest_from_the_server` reads a simulated FortiGate through a real hub and connector while SNMP is silent. The token reaches only a confirmed certificate and never the connector.
 - Watch — A connector that has not updated gets no passwords and no work, so its site is not polled until it has. Cisco Business and FortiSwitch have no undo of their own, and the connector can no longer put old settings back there. Remote ChangeGuard still uses an account typed in at the site. SNMPv2c communities pass the connector readable. RADIUS accounting is not answered while the server cannot be reached.
 - Next — sam reviews; try one real site with a spare switch; measure poll time and hub CPU over a slow link.
 
@@ -37,6 +38,17 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Dependable — Every minute `Engine.check` sends a request of its own through the engine; without the match it is not "running". `intrusion.report` keeps when it last worked and writes `intrusion_gaps`; the alert kind also reports a site without detection. A rule set that does not start twice is replaced by the last good one (`Mirror._judge`). `https://example.com/stratum-detection-test` behind the firewall shows a match.
 - Watch — A new rule set or an own rule restarts the engine, which takes up to a minute. Loading needs about 700 MB. The image comes from Docker Hub on the connector's computer. Connectors as a Linux service and on Windows cannot run the engine.
 - Next — Signature, then a real firewall. Then look at which rules are noisy there.
+
+## 2026-12-25 · Claude · Read a FortiGate over REST when SNMP is silent
+
+- Branch `claude/firewall-rest-first` · base `944a43c` (main) · tip is the commit adding this entry.
+- Fix — A FortiGate with a REST API token is read over that when SNMP does not answer: its state, interfaces, routing, FortiSwitches, FortiAPs and their clients. The SNMP problem is shown separately. Before, the token was never tried.
+- Fix — The certificate of a FortiGate can be trusted while SNMP fails.
+- Fix — An SNMPv3 device that answers but ignores the sign-in says so, instead of No SNMP answer.
+- How — `SnmpFirewall.without_snmp` runs after an SNMP failure, for platform `fortigate` with a token: `FortiSystem` alone first (certificate and token), then `FortiFabric`, `FortiOSRouting`, `FortiClients` and, when due, `FortiRules`. The result is `partial` with a reason. The hub adds `polled_from` to it.
+- API and data — no new fields. Migrations: none. Connectors take the new `drivers.py` as a normal code update; no signed file changes.
+- Checks — new tests in `test_fortinet.py` and `test_snmp_query.py`.
+- Watch — Not tried on a real FortiGate. An interface the REST monitor gives no link state for (tunnels, SSIDs) is left out. Tunnels and HA stay on SNMP.
 
 ## 2026-12-24 · Claude · Say who ran a failed poll, and keep quiet about a stored token
 
