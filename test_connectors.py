@@ -182,7 +182,8 @@ def test_a_failed_poll_names_who_ran_it(client):
 
     def latest():
         with db.engine.connect() as c:
-            return json.loads(db.run(c, "SELECT latest FROM devices").scalar())
+            row = db.run(c, "SELECT latest FROM devices WHERE site=:s", s=SITE)
+            return json.loads(row.scalar())
 
     pairing = prepare(client)
     identity = connectors.authenticate("cert1", pairing["code"])
@@ -202,7 +203,9 @@ def test_a_failed_poll_names_who_ran_it(client):
     assert client.post(f"/connectors/{pairing['id']}/revoke", json={}).is_success
     assert client.post("/connectors/local", json={"name": SITE}).is_success
     with db.engine.begin() as c:
-        db.run(c, "UPDATE devices SET due=0,until_at=0")
+        # The fixture's second device must not be polled first: the order is random.
+        db.run(c, "UPDATE devices SET due=9999999999 WHERE site<>:s", s=SITE)
+        db.run(c, "UPDATE devices SET due=0,until_at=0 WHERE site=:s", s=SITE)
 
     class Silent:
         async def collect(self, *_):
