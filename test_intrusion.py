@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -23,6 +24,7 @@ import auto_quarantine as aq
 import db
 import decrypted
 import intrusion
+import intrusion_words
 import packet_probe as probe
 from test_app import login
 from test_connectors import SITE
@@ -115,6 +117,13 @@ def shown(console, **more):
     return r.json()
 
 
+def rules(console, view="all", **more):
+    """Every rule of every finding, worst first, with the client."""
+    found = shown(console, view=view, **more)["findings"]
+    out = [r | {"client": f["client"], "topic": f["topic"]} for f in found for r in f["rules"]]  # fmt: skip
+    return sorted(out, key=lambda r: intrusion.SEVERITIES.index(r["severity"]))
+
+
 def listed(console):
     return console.get("/intrusion?site=" + SITE).json()
 
@@ -138,11 +147,14 @@ def test_chooses_the_rules_that_can_match(few):
 
 
 def test_severity_needs_a_serious_kind_and_a_sure_rule():
-    assert intrusion.severity(BAD) == "high"
-    assert intrusion.severity(BAD.replace("confidence High", "confidence Low")) == "low"
-    assert intrusion.severity(BAD.replace("Major", "Minor")) == "medium"
-    assert intrusion.severity(MILD) == "medium"
-    assert intrusion.severity("alert http any any -> any any (sid:1;)") == "low"
+    assert intrusion_words.severity(BAD) == "high"
+    assert (
+        intrusion_words.severity(BAD.replace("confidence High", "confidence Low"))
+        == "low"
+    )
+    assert intrusion_words.severity(BAD.replace("Major", "Minor")) == "medium"
+    assert intrusion_words.severity(MILD) == "medium"
+    assert intrusion_words.severity("alert http any any -> any any (sid:1;)") == "low"
 
 
 def test_downloads_once_a_day_while_a_site_uses_it(site, few):  # noqa: F811
@@ -482,9 +494,9 @@ def test_matches_are_added_up_and_named(running):
     matched(identity, "b2", hit(hits=3))
     matched(identity, "b2", hit(hits=3))  # sent again: counted once
     data = shown(client)
-    first, second = data["rows"]
+    first, second = rules(client)
     assert first["name"] == 'ET MALWARE Example "Loader" Checkin'
-    assert (first["severity"], first["hits"], first["own"]) == ("high", 5, False)
+    assert (first["severity"], first["hits"], first["topic"]) == ("high", 5, "malware")
     assert (first["client"], first["host"]) == (CLIENT, "bad.example.com")
     assert second["severity"] == "medium"
     assert data["counts"] == {"high": 1, "medium": 1, "low": 0}
@@ -492,17 +504,17 @@ def test_matches_are_added_up_and_named(running):
     assert about["state"] == "running" and "2 rules" in about["text"]
     # Nonsense and rules that are gone are left out; an unknown number keeps its number.
     matched(identity, "b3", hit(1000009), hit("x"), hit(-1), hit(client="<b>"), hit(host="a b"), hit(port=70000), [1], hit(9))  # fmt: skip
-    assert [r["name"] for r in shown(client)["rows"]][2:] == ["Rule 9"]
+    assert [r["name"] for r in rules(client)][2:] == ["Rule 9"]
     matched(identity, "b3b", hit(probe.TRIAL, host="example.com"))
-    assert "detection works" in str(shown(client)["rows"])
+    assert "detection works" in str(rules(client))
     sql("DELETE FROM intrusion_matches WHERE sid=:s", s=probe.TRIAL)
     # Off: nothing is added, and the connector gets no rules.
     client.post("/intrusion/settings", json={"site": SITE, "enabled": False})
     assert "intrusion" not in exchange(identity)["config"]["decrypted"]
     matched(identity, "b4", hit(2000002, host="late.example.com"))
-    assert len(shown(client)["rows"]) == 3
+    assert len(rules(client)) == 3
     client.post("/decrypted/clear", json={"site": SITE})
-    assert shown(client)["rows"] == []
+    assert rules(client) == []
 
 
 def test_old_and_too_many_matches_go(running, monkeypatch):
@@ -512,13 +524,13 @@ def test_old_and_too_many_matches_go(running, monkeypatch):
     matched(identity, "b1", *(hit(host=f"h{i}.example.com", last=t - i) for i in range(6)))  # fmt: skip
     with db.engine.begin() as c:
         intrusion.prune(c)
-    assert [r["host"] for r in shown(client)["rows"]] == [f"h{i}.example.com" for i in range(3)]  # fmt: skip
+    assert [r["host"] for r in rules(client)] == [f"h{i}.example.com" for i in range(3)]  # fmt: skip
     # Many mild ones never push out a serious one.
     matched(identity, "b2", *(hit(2000002, host=f"m{i}.example.com") for i in range(9)))
     with db.engine.begin() as c:
         intrusion.prune(c)
-    assert {r["severity"] for r in shown(client)["rows"]} == {"high"}
-    assert len(shown(client)["rows"]) == 3
+    assert {r["severity"] for r in rules(client)} == {"high"}
+    assert len(rules(client)) == 3
     sql("UPDATE intrusion_matches SET last_seen=last_seen-:n", n=400 * 86400)
     with db.engine.begin() as c:
         intrusion.prune(c)
@@ -553,8 +565,8 @@ def test_own_rules(running):
     custom = exchange(identity)["config"]["decrypted"]["intrusion"]["custom"]
     assert custom == 'alert http any any -> any any (msg:"Upload to a sharing site"; http.host; content:"files.example.net"; sid:1000001; rev:1;)\n'  # fmt: skip
     matched(identity, "b1", hit(sid), engine={"code": "running", "loaded": 2, "failed": 1, "missed": 0, "problems": [[sid, "unknown <keyword>\x07"], ["x", 1]]})  # fmt: skip
-    (row,) = shown(client)["rows"]
-    assert (row["name"], row["severity"], row["own"]) == ("Upload to a sharing site", "high", True)  # fmt: skip
+    (row,) = rules(client)
+    assert (row["name"], row["severity"], row["topic"]) == ("Upload to a sharing site", "high", f"own:{sid}")  # fmt: skip
     (mine,) = listed(client)["own"]
     assert mine["refused"] == {"site": SITE, "why": "unknown <keyword>"}
     assert send(MINE, sid=sid, enabled=False).json() == {"sid": sid}
@@ -571,7 +583,7 @@ def test_own_rules(running):
     ):
         assert send(wrong).status_code == 422, wrong
     assert client.post(f"/intrusion/rules/{sid}/delete", json={}).status_code == 200
-    assert not listed(client)["own"] and not shown(client)["rows"]
+    assert not listed(client)["own"] and not rules(client)
     assert client.post(f"/intrusion/rules/{sid}/delete", json={}).status_code == 404
 
 
@@ -579,7 +591,7 @@ def test_ignored_rules_are_quiet_everywhere(running):
     client, _, identity = running
     other = "10.20.0.6"
     matched(identity, "b1", hit(), hit(client=other))
-    ask = lambda **more: client.post("/intrusion/ignored", json={"sid": 2000001, **more})  # fmt: skip
+    ask = lambda **more: client.post("/intrusion/ignored", json={"sids": [2000001], **more})  # fmt: skip
 
     def loud():
         with db.engine.connect() as c:
@@ -589,14 +601,14 @@ def test_ignored_rules_are_quiet_everywhere(running):
     assert ask(site=SITE, client=CLIENT, note="scanner").status_code == 200
     assert loud() == [other] and shown(client)["ignored"] == 1
     assert ask().status_code == 200
-    assert not loud() and not shown(client)["rows"]
+    assert not loud() and not rules(client)
     entries = listed(client)["ignored"]
     assert {(i["site"], i["client"]) for i in entries} == {(SITE, CLIENT), ("", "")}
     everywhere = next(i["id"] for i in entries if not i["client"])
     assert client.post(f"/intrusion/ignored/{everywhere}/delete", json={}).status_code == 200  # fmt: skip
     assert loud() == [other]
     assert ask(client="<b>").status_code == 422
-    assert ask(sid=5).status_code == 404
+    assert ask(sids=[5]).status_code == 404
 
 
 def test_a_serious_match_raises_one_alert(running):
@@ -607,9 +619,9 @@ def test_a_serious_match_raises_one_alert(running):
         with db.engine.connect() as c:
             return [(k, down) for k, _, down, _ in intrusion.alerts(c, "default", SITE) if k != "engine"]  # fmt: skip
 
-    assert found() == [(f"2000001/{CLIENT}", True)]
+    assert found() == [(f"malware/{CLIENT}", True)]
     sql("UPDATE intrusion_matches SET last_seen=last_seen-90000")
-    assert found() == [(f"2000001/{CLIENT}", False)]
+    assert found() == [(f"malware/{CLIENT}", False)]
     assert "intrusion" in alerts.Rule.model_json_schema()["properties"]["kind"]["enum"]
 
 
@@ -636,10 +648,170 @@ def test_only_administrators(running):
     for path, body in (
         ("rules", {"text": MINE}),
         ("rules/1000001/delete", {}),
-        ("ignored", {"sid": 1}),
+        ("ignored", {"sids": [1]}),
+        ("handled", {"site": SITE, "client": CLIENT, "topic": "malware"}),
         ("ignored/x/delete", {}),
     ):
         assert client.post("/intrusion/" + path, json=body).status_code == 403
+
+
+# ------------------------------------------------------------------ for people who do not know rules
+
+RULE = 'alert http any any -> any any (msg:"{}"; classtype:{}; sid:{}; metadata:confidence {}, signature_severity {};)'
+
+
+def rule(name, kind, sid=1, sure="High", level="Major"):
+    return RULE.format(name, kind, sid, sure, level)
+
+
+@pytest.mark.parametrize(
+    ("text", "about"),
+    [
+        (rule("ET MALWARE Loader Checkin", "trojan-activity"), ("high", 1, "malware")),
+        (rule("ET MALWARE Loader", "trojan-activity", sure="Medium"), ("high", 2, "malware")),
+        (rule("ET MALWARE X Ransomware Checkin", "trojan-activity"), ("high", 1, "ransom")),
+        (rule("ET MALWARE CoinMiner", "coin-mining"), ("high", 1, "miner")),
+        (rule("ET PHISHING Successful Bank Phish", "credential-theft"), ("high", 1, "password")),
+        (rule("ET PHISHING Bank Landing", "social-engineering", level="Minor"), ("medium", 2, "phishing")),
+        (rule("ET EXPLOIT_KIT Landing", "exploit-kit"), ("high", 1, "download")),
+        (rule("ET WEB_SERVER WebShell Login", "trojan-activity"), ("high", 1, "breach")),
+        (rule("ET WEB_SPECIFIC_APPS SQL Injection", "web-application-attack"), ("medium", 2, "attack")),
+        (rule("ET USER_AGENTS Odd Program", "trojan-activity"), ("medium", 2, "malware")),
+        (rule("GPL EXPLOIT cmd access", "web-application-attack"), ("medium", 3, "attack")),
+        (rule("ET ACTIVEX Overflow", "attempted-user"), ("medium", 3, "download")),
+        (rule("ET ADWARE_PUP Toolbar", "pup-activity"), ("low", 3, "unwanted")),
+        (rule("ET DYN_DNS Request", "bad-unknown"), ("low", 3, "hidden")),
+    ],
+)  # fmt: skip
+def test_a_rule_gets_a_preset_and_a_meaning(text, about):
+    words = intrusion_words
+    assert (words.severity(text), words.grade(text), words.topic(text)) == about
+
+
+def test_words_are_complete():
+    for topic, words in intrusion_words.TOPICS.items():
+        assert set(words) == {"head", "means", "steps", "fine"}
+        for severity in intrusion.SEVERITIES:
+            told = intrusion_words.tell(topic, severity, "PC {where}", ["{who}.example.com", "b", "c"], "{may}")  # fmt: skip
+            assert "PC {where}" in str(told)
+            for left in ("{typed}", "{rule}"):
+                assert left not in str(told)
+            assert topic == "test" or told["steps"]
+    # Words for people: none of the rule language, no shouting, short steps.
+    text = json.dumps(intrusion_words.TOPICS)
+    assert not re.search(
+        r"\\b(IDS|IPS|CnC|C2|payload|signature|sid|IOC|exploit)\\b", text
+    )
+    assert (
+        max(len(s) for w in intrusion_words.TOPICS.values() for s in w["steps"]) < 180
+    )
+    assert intrusion_words.tell("own:1000004", "low", "PC", [], "Upload")["head"] == "PC matches your rule “Upload”"  # fmt: skip
+    assert "an unknown address" in intrusion_words.tell("gone", "low", "PC", [""])["means"]  # fmt: skip
+
+
+def test_attacks_from_the_internet_are_no_news():
+    attack, malware, breach = ("medium", 2, "attack"), ("high", 1, "malware"), ("medium", 2, "breach")  # fmt: skip
+    seen = intrusion_words.seen
+    assert seen(attack, False) == attack
+    assert seen(attack, True) == ("low", 3, "outside")
+    assert seen(("high", 1, "attack"), True) == ("high", 1, "outside")
+    # Not the stranger has a problem, but the server here.
+    assert seen(malware, True) == ("high", 1, "breach")
+    assert seen(breach, True) == breach
+
+
+NOISE = 'alert http any any -> any any (msg:"ET ADWARE_PUP Example Toolbar"; content:"bar"; classtype:pup-activity; sid:2000003; rev:1;)'
+DOUBT = BAD.replace("High", "Medium").replace("2000001", "2000004").replace("Loader", "Other")  # fmt: skip
+
+
+@pytest.fixture
+def four(running):
+    client, uid, identity = running
+    sql("UPDATE intrusion_rules SET checked=0,claimed=0")
+    text = f"{BAD}\n{MILD}\n{NOISE}\n{DOUBT}"
+    assert intrusion.refresh(served(archive({"emerging-malware.rules": text}))[0])
+    matched(identity, "p1", hit(), hit(2000002), hit(2000003), hit(2000004, client="10.20.0.8"))  # fmt: skip
+    return client, uid, identity
+
+
+def test_a_preset_decides_what_shows(four):
+    client, _, _ = four
+
+    def names(**more):
+        data = shown(client, **more)
+        return sorted(r["sid"] - 2000000 for f in data["findings"] for r in f["rules"]), data["beyond"]  # fmt: skip
+
+    def loud():
+        with db.engine.connect() as c:
+            return sorted(r["sid"] - 2000000 for r in intrusion.serious(c, "default"))
+
+    assert about(client)["preset"] == "recommended"
+    assert names() == ([1, 2, 4], 1) and loud() == [1, 4]
+    assert names(view="all")[0] == [1, 2, 3, 4]
+    worked = sql("SELECT worked,changed FROM intrusion_sites")
+    assert on(client, preset="clear").status_code == 200
+    # At once, and the engine's history stays.
+    assert names() == ([1], 3) and loud() == [1]
+    assert about(client)["preset"] == "clear"
+    assert sql("SELECT worked,changed FROM intrusion_sites") == worked
+    on(client, preset="all")
+    assert names() == ([1, 2, 3, 4], 0)
+    # Off and on again keeps it. Nonsense is refused.
+    client.post("/intrusion/settings", json={"site": SITE, "enabled": False})
+    on(client)
+    assert about(client)["preset"] == "all"
+    assert on(client, preset="loud").status_code == 422
+    assert client.get("/intrusion/matches?view=x").status_code == 422
+
+
+def test_a_finding_says_what_to_do_and_can_be_closed(four):
+    client, _, identity = four
+    matched(identity, "p2", hit(host="two.example.com", hits=2))
+    data = shown(client)
+    first = next(f for f in data["findings"] if f["client"] == CLIENT and f["topic"] == "malware")  # fmt: skip
+    assert first["head"] == f"{CLIENT} probably has malware"
+    assert "two.example.com" in first["means"] and "bad.example.com" in first["means"]
+    assert first["steps"][0].startswith("Take it off the network")
+    assert first["hits"] == 3 and len(first["rules"]) == 2
+    assert first["sids"] == [2000001]
+    assert data["counts"] == {"high": 2, "medium": 1, "low": 0}
+    with db.engine.connect() as c:
+        before = {k: down for k, _, down, _ in intrusion.alerts(c, "default", SITE)}
+        words = {k: label + w[0] for k, label, _, w in intrusion.alerts(c, "default", SITE)}  # fmt: skip
+    assert before[f"malware/{CLIENT}"]
+    assert f"{CLIENT} probably has malware · Take it off" in words[f"malware/{CLIENT}"]
+    say = lambda **more: client.post("/intrusion/handled", json={"site": SITE, "client": CLIENT, "topic": "malware", **more})  # fmt: skip
+    assert say().status_code == 200
+    data = shown(client)
+    assert (CLIENT, "malware") not in {(f["client"], f["topic"]) for f in data["findings"]}  # fmt: skip
+    assert data["handled"] == 2 and len(shown(client, view="handled")["findings"]) == 1
+    # Its alert ends, once.
+    with db.engine.connect() as c:
+        after = {k: (down, label + w[1]) for k, label, down, w in intrusion.alerts(c, "default", SITE, before)}  # fmt: skip
+        assert after[f"malware/{CLIENT}"] == (False, f"{CLIENT} probably has malware · dealt with")  # fmt: skip
+        quiet = {k: v[0] for k, v in after.items()}
+        assert f"malware/{CLIENT}" not in {k for k, *_ in intrusion.alerts(c, "default", SITE, quiet)}  # fmt: skip
+    assert say(handled=False).status_code == 200
+    assert len(shown(client)["findings"]) == 3
+    say()
+    # It happens again: it is back.
+    matched(identity, "p3", hit(last=decrypted.now() + 5), clock=decrypted.now())
+    sql("UPDATE intrusion_matches SET handled=handled-1 WHERE host='bad.example.com'")
+    assert [r["host"] for f in shown(client)["findings"] if f["client"] == CLIENT and f["topic"] == "malware" for r in f["rules"]] == ["bad.example.com"]  # fmt: skip
+    assert say(client="10.9.9.9").status_code == 404
+
+
+def test_turning_on_can_also_send_alerts(site, few):  # noqa: F811
+    client, uid, _ = site
+    turn_on(client, uid)
+    client.post("/alerts", json={"site": SITE, "kind": "device", "channels": ["email"]})
+    assert about(client)["alerts"] == {"on": [], "ready": ["email"]}
+    assert on(client, preset="recommended", alert=True).status_code == 200
+    assert about(client)["alerts"]["on"] == ["email"]
+    # What an administrator chose stays.
+    client.post("/alerts", json={"site": SITE, "kind": "intrusion", "channels": ["push"]})  # fmt: skip
+    on(client, alert=True)
+    assert about(client)["alerts"]["on"] == ["push"]
 
 
 # ------------------------------------------------------------------ when it does not work

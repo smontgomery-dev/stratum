@@ -1,6 +1,6 @@
 # Security: intrusion detection
 
-**Security → Intrusion detection** compares the decrypted traffic that a firewall sends to a site connector with detection rules, and names the client, the site and the rule of each match. The engine is [Suricata](https://suricata.io), the rules are [Emerging Threats Open](https://rules.emergingthreats.net/open/) plus your own. It is for administrators only and off until one turns it on per site.
+**Security → Intrusion detection** compares the decrypted traffic that a firewall sends to a site connector with detection rules, and says in plain words what a client did, how serious it is and what to do. You do not need to know detection rules. The engine is [Suricata](https://suricata.io), the rules are [Emerging Threats Open](https://rules.emergingthreats.net/open/) plus your own. It is for administrators only and off until one turns it on per site.
 
 ![Intrusion detection](intrusion-detection.png)
 
@@ -12,7 +12,7 @@ Not yet run against a real FortiGate or Palo Alto. It was tested with the real e
 
 You need [Decrypted traffic](decrypted-traffic.md) running for the site first, with the connector **in Docker** on Linux (x86-64 or arm64) and about 1 GB of free memory on its computer. The connector as a Linux service and the Windows connector cannot do this yet.
 
-1. In **Security → Intrusion detection**, choose **Turn on** for the site.
+1. In **Security → Intrusion detection**, choose **Turn on** for the site. Leave **Recommended** selected, and leave the check mark at **Tell me about serious findings**. The check mark is there when the site already sends other alerts, and uses the same way.
 2. On the connector's computer, run once:
 
    ```sh
@@ -30,10 +30,10 @@ Do this at one site, with one computer you can use, before clients rely on it.
 
 1. Follow [Decrypted traffic](decrypted-traffic.md) for the network card, the mirror port and the policy. Put only your test computer in that policy at first. Go on when the page says **Reading**.
 2. Turn intrusion detection on as above. The site says **Running** and shows when the engine last proved that it detects.
-3. On the test computer, open `https://example.com/stratum-detection-test`. The browser shows an ordinary page or an error, both are fine. Within two minutes *Test page opened* appears on the page, with that computer's address. This proves the whole way: the firewall decrypts, the copy arrives, the engine matches, and Stratum shows it.
+3. On the test computer, open `https://example.com/stratum-detection-test`. The browser shows an ordinary page or an error, both are fine. Within two minutes *Detection works* appears on the page, with that computer's address. This proves the whole way: the firewall decrypts, the copy arrives, the engine matches, and Stratum shows it.
 4. Add a rule of your own with severity **Serious** for a site you can visit, for example `alert http any any -> any any (msg:"My test"; http.host; content:"example.org"; startswith;)`. Turn on the alert rule **Serious match in Intrusion detection** for the site. Open that site and check that the alert reaches you. Then delete the rule.
 5. On the connector's computer run `sudo docker compose -f /opt/stratum-site/compose.connector.yaml stop ids`. Within a minute the page says in red that intrusion detection is not working, and after 15 minutes the alert comes. Bring it back with `start ids` in place of `stop ids`, and see it recover.
-6. Browse normally for a day. Look at every match, and choose **Ignore** for what is harmless on your network.
+6. Browse normally for a day. Look at every match, and choose **This is normal here…** for what is harmless on your network.
 7. Add the other clients to the policy. Look at the page again after an hour: it must say **Running**, not **Overloaded**.
 
 If step 3 shows nothing, open **Decrypted traffic**. When `example.com` is not listed there for that computer, the firewall does not decrypt or mirror it. When it is listed, the fault is in the engine or its container: look at `sudo docker logs stratum-site-capture-1`.
@@ -54,23 +54,49 @@ A page without matches must not be mistaken for a quiet network, so Stratum chec
 | The connector loses Stratum | The engine goes on, and up to three hours of matches are sent later |
 | One rule matches many clients | Five alerts for that rule, then one for all the others |
 
+## What the page shows
+
+The line at the top says whether something needs you. Below it is one entry for each client and kind of problem, however many rules matched. Each has:
+
+- **What happened**, for example *RECEPTION-PC probably has malware*.
+- **What to do**: steps in the order to do them, and when it may be harmless.
+- **Technical details**: the rules, sites, counts and times, for a specialist.
+
+| Button | What it does |
+|---|---|
+| **Mark as handled** | You did the steps. The entry goes away, its alert ends, and it comes back when it happens again |
+| **This is normal here…** | Hides these rules for this client, the whole site, or every site. They raise no alert and no quarantine recommendation. **Marked as normal** further down undoes it |
+| **Show this client** | What else Stratum knows about it |
+
+Alerts use the same words, with the first step in them.
+
+## Presets
+
+A preset decides what the page, the alerts and the quarantine recommendations use. **Where it runs → Change** sets it for each site. It works at once, also for what was found before, and the engine is not restarted. The engine always looks for everything, and the page says how many matches the preset leaves out.
+
+| Preset | Shows | Rules on 2026-12-24 |
+|---|---|---|
+| **Recommended** | What is likely to be a real problem. Leaves out remarks, old rule families, and attack attempts from the internet that did not visibly work | 18,156 |
+| **Only clear threats** | Serious matches of rules whose authors are very sure of them | 4,789 |
+| **Everything** | Every match. Expect many that are harmless | 25,476 |
+
+Your own rules show in every preset.
+
+**Attack attempts from the internet:** a server that can be reached from the internet gets these all day, so Recommended does not show them. It does show signs that a break-in worked. Choose **Everything** to see the attempts too.
+
 ## Severity
 
 | Severity | What it is | What happens |
 |---|---|---|
-| Serious | Traffic of malware or of a successful attack, from a rule its authors are at least fairly sure of | Alert rule *Serious match in Intrusion detection*, and a quarantine recommendation |
-| Medium | Attack attempts and other notable traffic | Shown on the page |
-| Low | Everything else | Shown on the page |
+| Serious | Traffic of malware, a password on a fake site, or a break-in that seems to have worked, from a rule its authors are at least fairly sure of | Alert rule *Serious match in Intrusion detection*, and a quarantine recommendation |
+| Medium | Attack attempts and doubtful cases | Shown on the page |
+| Low | Everything else | Shown with **Everything** |
 
-## Too many matches
-
-Choose **Ignore** at a match: for this client, for the whole site, or for every site. Ignored matches are hidden and raise no alert and no recommendation. **Ignored** at the bottom of the page lists them, and **Stop ignoring** brings them back.
-
-Stratum leaves out rules that cannot match decrypted web traffic (TLS, DNS, lists of addresses) and rules that are remarks rather than detections. About 25,000 of 53,000 remain.
+Stratum also leaves out rules that cannot match decrypted web traffic (TLS, DNS, lists of addresses) and rules that are remarks rather than detections. About 25,000 of 53,000 remain.
 
 ## Your own rules
 
-**Add a rule** takes one rule in Suricata's language, which is close to Snort's. They belong to the organization and run at every site that is on. Example:
+For specialists, under **Rules, for specialists**. **Add a rule** takes one rule in Suricata's language, which is close to Snort's. They belong to the organization and run at every site that is on. Example:
 
 ```
 alert http any any -> any any (msg:"Upload to a file sharing site"; http.host; content:"files.example.net"; http.method; content:"POST";)
@@ -88,7 +114,8 @@ A match is a rule number, a client address, a site name, a port, a count and two
 
 | Part | Where |
 |---|---|
-| Rules download, matches, page | `intrusion.py`, `intrusion.js`, migration 139 |
+| Rules download, matches, page | `intrusion.py`, `intrusion.js`, migrations 139 and 141 |
+| Presets, topics and the words | `intrusion_words.py` |
 | The connector's side | `packet_probe.py` (`Engine`), `connector.rules_fetch`, `connector_hub.rules_stream` |
 | The engine | service `ids` in `compose.connector.yaml`, pinned by digest |
 
@@ -102,6 +129,7 @@ With Suricata 8.0.9 and 25,877 rules, in the container as shipped:
 
 - 218 MB of recorded browsing, package and program downloads (HTTP/1 and HTTP/2, 34 sites): no match.
 - 9,441 requests built from the rules: 95% found over HTTP/1 and the same over HTTP/2. With 1% of the packets removed, 98% of those were still found.
+- The engine's matches of those attacks, 9,493 of them, sorted by preset: Recommended shows 5,010 findings, Only clear threats 735, Everything 9,039. These numbers say how the presets differ, not how many findings a real site has.
 - The engine killed, paused, restarted, given too little memory and given broken rules: each noticed, named and recovered from.
 - 3 Gbit/s handed to the engine without loss on a 4-core server. The connector reads packets with one core, about 1.5 Gbit/s here.
 

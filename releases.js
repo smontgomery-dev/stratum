@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.25.6",
+    "date": "2026-12-25",
+    "id": "fa93ab1845b4",
+    "features": [
+      "Intrusion detection comes with a ready-made preset, Recommended, that needs no tuning. Two others show only clear threats, or everything. A preset is chosen per site and works at once, also for what was found before.",
+      "Intrusion detection says in plain words what a client did, how serious it is and what to do, step by step. One entry covers all rules that matched for the same problem, and the rules are under Technical details.",
+      "A finding can be marked as handled, and comes back when it happens again. What is normal at a site can be hidden there.",
+      "Alerts of intrusion detection use the same words and name the first step. Turning detection on can also turn its alerts on, the way the site sends its other ones."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.25.5",
     "date": "2026-12-25",
     "id": "1d9157e47cba",

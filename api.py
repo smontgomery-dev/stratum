@@ -5624,8 +5624,14 @@ def intrusion_matches(
     user: ScopedUser,
     site: str = "",
     hours: Annotated[int, Query(ge=1, le=720)] = 24,
+    view: str = "",
 ):
-    return intrusion.matches(user, site, hours)
+    return intrusion.matches(user, site, hours, view)
+
+
+@app.post("/intrusion/handled")
+def intrusion_handled(data: intrusion.Handled, user: ScopedUser):
+    return intrusion.handle(user, data)
 
 
 @app.post("/intrusion/settings")

@@ -11,6 +11,11 @@ decides.
 
 A match arrives as a rule number, a client, a site name, a port and a count. The content
 that matched never leaves the site. Everything here is for administrators.
+
+Most of them have never seen a detection rule. A preset per site decides which matches
+count, and the page shows findings: what one client did, in plain words, with steps
+(intrusion_words.py). The engine always runs all rules, so another preset needs no
+restart and also applies to what was found before.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ import re
 import secrets
 import tarfile
 import threading
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
 from fastapi import HTTPException
@@ -36,6 +41,7 @@ import db
 import decrypted
 import flow_analysis
 import history
+import intrusion_words
 import packet_probe
 import threat_feeds
 from db import now, run
@@ -61,21 +67,17 @@ MANY = 5  # clients with an alert of their own per rule; one more alert has the 
 IDS = "sudo STRATUM_IDS=1 sh /opt/stratum-site/install.sh"
 SEVERITIES = ("high", "medium", "low")
 Severity = Literal["high", "medium", "low"]
+PRESETS = intrusion_words.PRESETS
+Preset = Literal["clear", "recommended", "all"]
+FINDINGS = 200  # on the page
+RULES = 12  # and rules of each
+SIDS = 100  # marked as normal at once
 
 # What can match in decrypted web traffic. TLS and DNS rules cannot, and the lists of bad
 # addresses are what threat_feeds.py already compares.
 PROTOCOLS = {"http", "http1", "http2", "tcp", "tcp-pkt", "smtp", "ftp", "ftp-data", "imap", "pop3"}  # fmt: skip
 # Rule files left out: remarks and ideas for a hunt, not detections, and old rules.
 SKIPPED = {"info", "hunting", "games", "deleted", "retired", "chat", "p2p", "inappropriate", "icmp", "ja3"}  # fmt: skip
-SERIOUS = {
-    "trojan-activity", "command-and-control", "domain-c2", "exploit-kit", "coin-mining",
-    "credential-theft", "targeted-activity", "successful-admin", "successful-user",
-    "shellcode-detect",
-}  # fmt: skip
-NOTABLE = SERIOUS | {
-    "attempted-admin", "attempted-user", "web-application-attack", "social-engineering",
-    "attempted-dos", "denial-of-service", "system-call-detect", "default-login-attempt",
-}  # fmt: skip
 # Keywords that run code or touch files on the connector's computer.
 REFUSED = re.compile(
     r"[(;]\s*(lua|luajit|luaxform|filestore|dataset|datarep|iprep|replace)\s*[:;]",
@@ -83,22 +85,9 @@ REFUSED = re.compile(
 )
 SID = re.compile(r"\bsid:\s*(\d{1,10})\s*;")
 NAME = re.compile(r'\bmsg:\s*"((?:[^"\\]|\\.)*)"\s*;')
-CLASS = re.compile(r"\bclasstype:\s*([\w-]+)\s*;")
-LEVEL = re.compile(r"\bsignature_severity (\w+)")
-SURE = re.compile(r"\bconfidence (\w+)")
 
 
 # ------------------------------------------------------------------ the shared rules
-
-
-def severity(rule):
-    """high, medium or low, from what the rule says about itself."""
-    kind = m[1] if (m := CLASS.search(rule)) else ""
-    level = m[1] if (m := LEVEL.search(rule)) else ""
-    sure = m[1] if (m := SURE.search(rule)) else ""
-    if kind in SERIOUS and level in ("Critical", "Major") and sure in ("High", "Medium"):  # fmt: skip
-        return "high"
-    return "medium" if kind in NOTABLE and sure != "Low" else "low"
 
 
 def chosen(data):
@@ -239,7 +228,7 @@ _lock = threading.Lock()
 
 
 def _catalog(c):
-    """{number: (name, severity)} of the shared rules."""
+    """{number: (name, (severity, grade, topic))} of the shared rules."""
     sha = run(c, "SELECT sha256 FROM intrusion_rules WHERE id=1").scalar()
     with _lock:
         if sha != _known["sha"]:
@@ -249,7 +238,12 @@ def _catalog(c):
             for line in text.splitlines():
                 number, name = SID.search(line), NAME.search(line)
                 if number and name:
-                    rules[int(number[1])] = (_plain(name[1]), severity(line))
+                    about = (
+                        intrusion_words.severity(line),
+                        intrusion_words.grade(line),
+                        intrusion_words.topic(line),
+                    )
+                    rules[int(number[1])] = (_plain(name[1]), about)
             _known.update(sha=sha, rules=rules)
         return _known["rules"]
 
@@ -396,16 +390,24 @@ def store(c, where, raw, skew=0):
     if not kept:
         return
     shared = _catalog(c)
-    own = {r["sid"]: (r["name"], r["severity"]) for r in _own(c, where["t"])}
+    own = {
+        r["sid"]: (r["name"], (r["severity"], 1, f"own:{r['sid']}"))
+        for r in _own(c, where["t"])
+    }
     rows = []
     for (sid, client, host, port), (hits, last) in sorted(kept.items()):
         about = own.get(sid) if OWN[0] <= sid <= OWN[1] else shared.get(sid)
         if sid == packet_probe.TRIAL:
-            about = ("Test page opened: detection works from the firewall to here", "low")  # fmt: skip
+            about = ("Test page opened: detection works from the firewall to here", ("low", 1, "test"))  # fmt: skip
         if about is None:
             if OWN[0] <= sid <= OWN[1]:
                 continue  # deleted while the report was on its way
-            about = (f"Rule {sid}", "low")
+            about = (f"Rule {sid}", ("low", PRESETS["all"], "other"))
+        level, first, topic = about[1]
+        if sid in shared:
+            level, first, topic = intrusion_words.seen(
+                about[1], bool(threat_feeds._public_ip(client))
+            )
         rows.append(
             {
                 **where,
@@ -414,17 +416,20 @@ def store(c, where, raw, skew=0):
                 "host": host,
                 "port": port,
                 "name": about[0],
-                "severity": about[1],
+                "severity": level,
+                "grade": first,
+                "topic": topic,
                 "seen": max(t - decrypted.OLDEST, min(last + skew, t)),
                 "hits": hits,
             }
         )
     run_many(
         c,
-        """INSERT INTO intrusion_matches(tenant,site,sid,client,host,port,name,severity,first_seen,last_seen,hits)
-        VALUES(:t,:s,:sid,:client,:host,:port,:name,:severity,:seen,:seen,:hits)
+        """INSERT INTO intrusion_matches(tenant,site,sid,client,host,port,name,severity,grade,topic,first_seen,last_seen,hits)
+        VALUES(:t,:s,:sid,:client,:host,:port,:name,:severity,:grade,:topic,:seen,:seen,:hits)
         ON CONFLICT(tenant,site,sid,client,host,port) DO UPDATE SET
-        name=excluded.name,severity=excluded.severity,
+        name=excluded.name,severity=excluded.severity,grade=excluded.grade,
+        topic=excluded.topic,
         last_seen=CASE WHEN intrusion_matches.last_seen>excluded.last_seen
         THEN intrusion_matches.last_seen ELSE excluded.last_seen END,
         hits=intrusion_matches.hits+excluded.hits""",
@@ -480,6 +485,10 @@ class Setup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     site: str = Field(min_length=1, max_length=80)
     enabled: bool
+    # Left out: as it was, and recommended for a site that is new.
+    preset: Preset | None = None
+    # Also send alerts, the way this site sends its other ones.
+    alert: bool = False
 
 
 class Rule(BaseModel):
@@ -493,11 +502,20 @@ class Rule(BaseModel):
 
 class Ignore(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    sid: int = Field(gt=0, lt=2**31)
+    sids: list[Annotated[int, Field(gt=0, lt=2**31)]] = Field(min_length=1, max_length=SIDS)  # fmt: skip
     # Empty for every site, and for every client.
     site: str = Field("", max_length=80)
     client: str = Field("", max_length=64)
     note: str = Field("", max_length=300)
+
+
+class Handled(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    site: str = Field(min_length=1, max_length=80)
+    client: str = Field(min_length=1, max_length=64)
+    topic: str = Field(min_length=1, max_length=40)
+    # False opens it again.
+    handled: bool = True
 
 
 def save(user, data: Setup):
@@ -516,20 +534,67 @@ def save(user, data: Setup):
             raise HTTPException(
                 409, "Turn on Decrypted traffic for this site first. It is what the rules look at."
             )  # fmt: skip
-        run(
+        before = run(
             c,
-            """INSERT INTO intrusion_sites(tenant,site,enabled,changed,actor)
-            VALUES(:t,:s,:e,:n,:a) ON CONFLICT(tenant,site) DO UPDATE SET
-            enabled=excluded.enabled,changed=excluded.changed,actor=excluded.actor,
-            worked=NULL,why=NULL""",
-            e=int(data.enabled),
-            n=now(),
-            a=user["name"],
+            "SELECT enabled,preset FROM intrusion_sites WHERE tenant=:t AND site=:s",
             **where,
+        ).first()
+        preset = PRESETS[data.preset] if data.preset else None
+        old = before.preset if before else PRESETS["recommended"]
+        if before and bool(before.enabled) == data.enabled:
+            # Only the preset: the engine goes on, and so does what it reported.
+            run(
+                c,
+                "UPDATE intrusion_sites SET preset=:p WHERE tenant=:t AND site=:s",
+                p=preset or old,
+                **where,
+            )
+        else:
+            run(
+                c,
+                """INSERT INTO intrusion_sites(tenant,site,enabled,changed,actor,preset)
+                VALUES(:t,:s,:e,:n,:a,:p) ON CONFLICT(tenant,site) DO UPDATE SET
+                enabled=excluded.enabled,changed=excluded.changed,actor=excluded.actor,
+                preset=excluded.preset,worked=NULL,why=NULL""",
+                e=int(data.enabled),
+                n=now(),
+                a=user["name"],
+                p=preset or old,
+                **where,
+            )
+            word = "on" if data.enabled else "off"
+            audit(c, user, f"turn {word} intrusion detection", data.site, data.site)
+        if preset and preset != old:
+            audit(
+                c, user, f"use the {data.preset} preset of intrusion detection",
+                data.site, data.site,
+            )  # fmt: skip
+        ways = _ways(c, user["tenant"], data.site)
+    if data.alert and data.enabled and ways["ready"] and not ways["on"]:
+        import alerts
+
+        alerts.save(
+            user,
+            alerts.Rule(site=data.site, kind="intrusion", channels=set(ways["ready"])),
         )
-        word = "on" if data.enabled else "off"
-        audit(c, user, f"turn {word} intrusion detection", data.site, data.site)
     return {"ok": True}
+
+
+def _ways(c, tenant, site):
+    """Where this site's serious matches go ("on"), and where they could go because its
+    other alerts already do ("ready")."""
+    on, used = [], set()
+    for r in run(
+        c, "SELECT kind,channels FROM alert_rules WHERE tenant=:t AND site=:s", t=tenant, s=site
+    ):  # fmt: skip
+        if r.kind == "intrusion":
+            on = json.loads(r.channels)
+        else:
+            used.update(json.loads(r.channels))
+    import alert_channels
+
+    ready = sorted(x for x in used if alert_channels.usable(c, tenant, site, x))
+    return {"on": sorted(on), "ready": ready}
 
 
 def _whole(user):
@@ -643,37 +708,65 @@ def ignore(user, data: Ignore):
             decrypted._site(c, user, data.site)
         elif user["scope"]:
             raise HTTPException(403, "Choose your site")
-        name = run(
+        for sid in dict.fromkeys(data.sids):
+            name = run(
+                c,
+                """SELECT name FROM intrusion_matches WHERE tenant=:t AND sid=:sid
+                ORDER BY last_seen DESC LIMIT 1""",
+                t=user["tenant"],
+                sid=sid,
+            ).scalar()
+            if name is None:
+                raise HTTPException(404, "Rule unavailable")
+            run(
+                c,
+                """INSERT INTO intrusion_ignored(id,tenant,sid,site,client,name,note,created,actor)
+                VALUES(:id,:t,:sid,:s,:client,:name,:note,:n,:a)
+                ON CONFLICT(tenant,sid,site,client) DO NOTHING""",
+                id=secrets.token_hex(12),
+                t=user["tenant"],
+                sid=sid,
+                s=data.site,
+                client=data.client,
+                name=name,
+                note=data.note.strip(),
+                n=now(),
+                a=user["name"],
+            )
+            audit(
+                c,
+                user,
+                "ignore detection rule",
+                f"{name} · {data.client or 'every client'} · {data.site or 'every site'}",
+                data.site,
+            )
+    return {"ok": True}
+
+
+def handle(user, data: Handled):
+    """An administrator dealt with a finding. It comes back when it happens again."""
+    from tenancy import audit
+
+    with db.engine.begin() as c:
+        where = decrypted._site(c, user, data.site)
+        done = run(
             c,
-            """SELECT name FROM intrusion_matches WHERE tenant=:t AND sid=:sid
-            ORDER BY last_seen DESC LIMIT 1""",
-            t=user["tenant"],
-            sid=data.sid,
-        ).scalar()
-        if name is None:
-            raise HTTPException(404, "Rule unavailable")
-        run(
-            c,
-            """INSERT INTO intrusion_ignored(id,tenant,sid,site,client,name,note,created,actor)
-            VALUES(:id,:t,:sid,:s,:client,:name,:note,:n,:a)
-            ON CONFLICT(tenant,sid,site,client) DO NOTHING""",
-            id=secrets.token_hex(12),
-            t=user["tenant"],
-            sid=data.sid,
-            s=data.site,
+            """UPDATE intrusion_matches SET handled=CASE WHEN :h=1 THEN last_seen ELSE 0 END
+            WHERE tenant=:t AND site=:s AND client=:client AND topic=:topic""",
+            h=int(data.handled),
             client=data.client,
-            name=name,
-            note=data.note.strip(),
-            n=now(),
-            a=user["name"],
-        )
+            topic=data.topic,
+            **where,
+        ).rowcount
+        if not done:
+            raise HTTPException(404, "Finding unavailable")
         audit(
             c,
             user,
-            "ignore detection rule",
-            f"{name} · {data.client or 'every client'} · {data.site or 'every site'}",
+            "mark a detection finding as handled" if data.handled else "open a detection finding again",
+            f"{data.client} · {data.topic.partition(':')[0]}",
             data.site,
-        )
+        )  # fmt: skip
     return {"ok": True}
 
 
@@ -707,6 +800,17 @@ def clear(c, where):
 
 NOT_IGNORED = """NOT EXISTS(SELECT 1 FROM intrusion_ignored i WHERE i.tenant=m.tenant
  AND i.sid=m.sid AND i.site IN ('',m.site) AND i.client IN ('',m.client))"""
+OPEN = "m.last_seen>m.handled"
+IN_PRESET = """m.grade<=COALESCE((SELECT p.preset FROM intrusion_sites p
+ WHERE p.tenant=m.tenant AND p.site=m.site),2)"""
+RANK = "CASE m.severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END"
+# What the page can show: findings, those that somebody dealt with, or also what the
+# preset leaves out.
+VIEWS = {
+    "": f"{NOT_IGNORED} AND {OPEN} AND {IN_PRESET}",
+    "handled": f"{NOT_IGNORED} AND NOT {OPEN} AND {IN_PRESET}",
+    "all": f"{NOT_IGNORED} AND {OPEN}",
+}
 
 
 FAILED = {
@@ -747,9 +851,9 @@ def _state(on, reader, status, rules):
     if engine is None:
         if now() - on["changed"] < 180:
             return "starting", "Sending the rules to the connector."
-        return "command", "The connector cannot run rules yet. This needs the connector in Docker, with the current install. Run the command below on its computer."  # fmt: skip
+        return "command", "The connector cannot run rules yet. This needs the connector in Docker, with the current install. Open a terminal on the connector's computer, paste the line below, and press Enter."  # fmt: skip
     if engine["code"] == "absent":
-        return "command", "The detection engine is not installed next to the connector, or its container is stopped. Run the command below on its computer."  # fmt: skip
+        return "command", "The detection engine is not installed next to the connector, or its container is stopped. Open a terminal on the connector's computer, paste the line below, and press Enter. After two minutes this page says Running."  # fmt: skip
     if engine["code"] == "failed" or (
         engine["code"] == "starting" and on["why"] in FELL
     ):
@@ -792,6 +896,8 @@ def _notes(state, status, rules):
 
 def listing(user, site=""):
     """Sites and their engines, the shared rules, own rules and what is ignored."""
+    import alert_channels
+
     readers = decrypted.listing(user, site)["sites"]
     t = user["tenant"]
     with db.engine.connect() as c:
@@ -815,6 +921,7 @@ def listing(user, site=""):
                 c, "SELECT site,status FROM decrypted_sites WHERE tenant=:t", t=t
             )
         }
+        names = {number: name for name, number in PRESETS.items()}
         sites, refused = [], {}
         for reader in readers:
             name, on = reader["site"], turned.get(reader["site"])
@@ -832,6 +939,11 @@ def listing(user, site=""):
                     "command": IDS if state == "command" else "",
                     "notes": _notes(state, status, rules) if on else [],
                     "worked": on["worked"] if on else None,
+                    "preset": names[on["preset"] if on else PRESETS["recommended"]],
+                    "alerts": {
+                        k: alert_channels.names(c, user, v)
+                        for k, v in _ways(c, t, name).items()
+                    },
                     "connector": reader["connector_name"],
                 }
             )
@@ -874,11 +986,14 @@ def listing(user, site=""):
     }
 
 
-def matches(user, site="", hours=24):
-    """Matches of the period, worst first: one row per rule, client and site name."""
+def matches(user, site="", hours=24, view=""):
+    """Findings of the period, worst first: what one client did, in plain words, with
+    the rules that matched."""
     from tenancy import require_admin
 
     require_admin(user)
+    if view not in VIEWS:
+        raise HTTPException(422, "Unknown view")
     hours = next((s for s in decrypted.SPANS if s >= hours), decrypted.SPANS[-1])
     since = now() - hours * 3600
     where = {"t": user["tenant"], "s": user["scope"] or site or "", "cut": since}
@@ -886,62 +1001,108 @@ def matches(user, site="", hours=24):
         raise HTTPException(403, "Site unavailable")
     cond = "m.tenant=:t AND (:s='' OR m.site=:s) AND m.last_seen>=:cut"
     with db.engine.connect() as c:
-        rows = [
+        groups = [
             dict(r)
             for r in run(
                 c,
-                f"""SELECT m.sid,m.site,m.client,m.host,m.port,m.name,m.severity,m.first_seen,
-                m.last_seen,m.hits FROM intrusion_matches m WHERE {cond} AND {NOT_IGNORED}
-                ORDER BY CASE m.severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
-                m.last_seen DESC,m.sid,m.client,m.host LIMIT 500""",
+                f"""SELECT m.site,m.client,m.topic,MIN({RANK}) AS level,MIN(m.first_seen)
+                AS first_seen,MAX(m.last_seen) AS last_seen,SUM(m.hits) AS hits
+                FROM intrusion_matches m WHERE {cond} AND {VIEWS[view]}
+                GROUP BY m.site,m.client,m.topic""",
                 **where,
             ).mappings()
         ]
-        counts = {
-            r.severity: r.n
-            for r in run(
-                c,
-                f"""SELECT m.severity,COUNT(*) AS n FROM intrusion_matches m
-                WHERE {cond} AND {NOT_IGNORED} GROUP BY m.severity""",
-                **where,
-            )
-        }
-        hidden = (
-            run(
-                c, f"SELECT COUNT(*) FROM intrusion_matches m WHERE {cond}", **where
-            ).scalar()
-            or 0
-        ) - sum(counts.values())
-        names = {}
-        for place in {r["site"] for r in rows}:
-            found = flow_analysis.host_names(
-                c,
-                user["tenant"],
-                place,
-                {r["client"] for r in rows if r["site"] == place},
-            )
-            names |= {f"{place}|{ip}": name for ip, name in found.items()}
+        groups.sort(
+            key=lambda g: (g["level"], -g["last_seen"], g["client"], g["topic"])
+        )
+        counts = dict.fromkeys(SEVERITIES, 0)
+        for g in groups:
+            g["severity"] = SEVERITIES[g.pop("level")]
+            g["hits"] = int(g["hits"])
+            counts[g["severity"]] += 1
+        found = {(g["site"], g["client"], g["topic"]): g | {"rules": [], "sids": []} for g in groups[:FINDINGS]}  # fmt: skip
+        for r in run(
+            c,
+            f"""SELECT * FROM (SELECT m.sid,m.site,m.client,m.topic,m.host,m.port,m.name,
+            m.severity,m.last_seen,m.hits,ROW_NUMBER() OVER (PARTITION BY m.site,m.client,
+            m.topic ORDER BY {RANK},m.last_seen DESC,m.sid,m.host,m.port) AS place
+            FROM intrusion_matches m WHERE {cond} AND {VIEWS[view]}) x
+            WHERE x.place<=:n ORDER BY x.place""",
+            n=RULES,
+            **where,
+        ).mappings():
+            if held := found.get((r["site"], r["client"], r["topic"])):
+                held["rules"].append(
+                    {k: r[k] for k in ("sid", "name", "host", "port", "severity", "last_seen", "hits")}
+                )  # fmt: skip
+        for r in run(
+            c,
+            f"""SELECT DISTINCT m.site,m.client,m.topic,m.sid FROM intrusion_matches m
+            WHERE {cond} AND {VIEWS[view]} ORDER BY m.sid""",
+            **where,
+        ):
+            held = found.get((r.site, r.client, r.topic))
+            if held and len(held["sids"]) < SIDS:
+                held["sids"].append(r.sid)
+        ignored, handled, beyond = run(
+            c,
+            f"""SELECT COALESCE(SUM(CASE WHEN x.wanted=0 THEN 1 ELSE 0 END),0),
+            COALESCE(SUM(CASE WHEN x.wanted=1 AND x.fits=1 AND x.waits=0 THEN 1 ELSE 0 END),0),
+            COALESCE(SUM(CASE WHEN x.wanted=1 AND x.fits=0 AND x.waits=1 THEN 1 ELSE 0 END),0)
+            FROM (SELECT CASE WHEN {NOT_IGNORED} THEN 1 ELSE 0 END AS wanted,
+            CASE WHEN {IN_PRESET} THEN 1 ELSE 0 END AS fits,
+            CASE WHEN {OPEN} THEN 1 ELSE 0 END AS waits
+            FROM intrusion_matches m WHERE {cond}) x""",
+            **where,
+        ).one()
+        names = _names(c, user["tenant"], found.values())
         gaps = _breaks(c, user["tenant"], where["s"], since)
-    for r in rows:
-        r["client_name"] = names.get(f"{r['site']}|{r['client']}", "")
-        r["own"] = OWN[0] <= r["sid"] <= OWN[1]
+    for f in found.values():
+        f["client_name"] = names.get((f["site"], f["client"]), "")
+        f["outside"] = bool(threat_feeds._public_ip(f["client"]))
+        f |= _told(f, f["rules"], f["client_name"])
     return {
         "hours": hours,
-        "rows": rows,
-        "counts": {k: counts.get(k, 0) for k in SEVERITIES},
-        "ignored": hidden,
+        "view": view,
+        "findings": list(found.values()),
+        "counts": counts,
+        "ignored": ignored,
+        "handled": handled,
+        "beyond": beyond,
         "gaps": gaps,
     }
 
 
+def _names(c, tenant, rows):
+    """{(site, address): name} of the clients."""
+    out = {}
+    for place in {r["site"] for r in rows}:
+        found = flow_analysis.host_names(
+            c, tenant, place, {r["client"] for r in rows if r["site"] == place}
+        )
+        out |= {(place, ip): name for ip, name in found.items()}
+    return out
+
+
+def _told(finding, rules, name=""):
+    return intrusion_words.tell(
+        finding["topic"],
+        finding["severity"],
+        name or finding["client"],
+        [r["host"] for r in rules],
+        rules[0]["name"] if rules else "",
+    )
+
+
 def serious(c, tenant, site="", since=0):
-    """Serious matches that nobody ignores, newest first (alerts, quarantine)."""
+    """Serious matches that wait for somebody, newest first (alerts, quarantine)."""
     return (
         run(
             c,
-            f"""SELECT m.site,m.sid,m.client,m.host,m.name,m.first_seen,m.last_seen,m.hits
+            f"""SELECT m.site,m.sid,m.client,m.host,m.name,m.topic,m.severity,m.first_seen,
+            m.last_seen,m.hits
             FROM intrusion_matches m WHERE m.tenant=:t AND (:s='' OR m.site=:s)
-            AND m.severity='high' AND m.last_seen>=:cut AND {NOT_IGNORED}
+            AND m.severity='high' AND m.last_seen>=:cut AND {VIEWS[""]}
             ORDER BY m.last_seen DESC,m.sid,m.client,m.host LIMIT 1000""",
             t=tenant,
             s=site,
@@ -1008,30 +1169,62 @@ def _broken(c, tenant, site):
     )
 
 
-def alerts(c, tenant, site):
-    """key, label, down, words: detection that does not work, and one alert per rule and
-    client, over after a quiet day. A rule that matches many clients is often a bad rule:
-    those share one alert."""
+def alerts(c, tenant, site, old=None):
+    """key, label, down, words: detection that does not work, and one alert per client
+    and what it did, over after a quiet day. A rule that matches many clients is often a
+    bad rule: those share one alert. An alert whose matches somebody handled or marked as
+    normal is over too (old: the keys of the last look)."""
     yield from _broken(c, tenant, site)
+    gone = {
+        k for k, down in (old or {}).items() if down and k != "engine" and k[0] != "~"
+    }
     clients: dict[int, list] = {}
     for r in serious(c, tenant, site, now() - 7 * DAY):
         held = clients.setdefault(r["sid"], [])
         if all(r["client"] != other["client"] for other in held):
             held.append(r)
+    told: dict[tuple, list] = {}
+    crowds = []
     for sid, held in clients.items():
         # Oldest first, so that a client keeps its alert when others join.
         held.sort(key=lambda r: (r["first_seen"], r["client"]))
         for r in held[:MANY]:
-            yield (
-                f"{sid}/{r['client']}",
-                f"{r['name']}: {r['client']}",
-                r["last_seen"] >= now() - DAY,
-                (f" · seen with {r['host'] or 'an unknown site'}", " · not seen for a day"),
-            )  # fmt: skip
+            told.setdefault((r["topic"], r["client"]), []).append(r)
         if more := held[MANY:]:
-            yield (
-                f"{sid}/more",
-                f"{more[0]['name']}: more clients",
-                any(r["last_seen"] >= now() - DAY for r in more),
-                (" · check whether the rule is wrong", " · not seen for a day"),
-            )
+            crowds.append((sid, more))
+    names = _names(c, tenant, [rows[0] for rows in told.values()])
+    recent = now() - DAY
+    for (topic, client), rows in told.items():
+        rows.sort(key=lambda r: -r["last_seen"])
+        words = _told(rows[0], rows, names.get((site, client), ""))
+        step = " · " + words["steps"][0] if words["steps"] else ""
+        gone.discard(f"{topic}/{client}")
+        yield (
+            f"{topic}/{client}",
+            words["head"],
+            rows[0]["last_seen"] >= recent,
+            (
+                f"{step} More in Security › Intrusion detection.",
+                " · not seen for a day",
+            ),
+        )
+    for sid, more in crowds:
+        gone.discard(f"{sid}/more")
+        yield (
+            f"{sid}/more",
+            f"{len(more)} more clients match “{more[0]['name']}”",
+            any(r["last_seen"] >= recent for r in more),
+            (
+                " · So many at once is often a rule that is wrong. Look at one of them first.",
+                " · not seen for a day",
+            ),
+        )
+    for key in sorted(gone):
+        topic, _, client = key.partition("/")
+        about = {"topic": topic, "severity": "high", "client": client}
+        label = (
+            _told(about, [])["head"]
+            if topic in intrusion_words.TOPICS
+            else f"Detection rule {topic.removeprefix('own:')}: {client}"
+        )
+        yield key, label, False, ("", " · dealt with")
