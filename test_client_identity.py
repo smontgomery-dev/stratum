@@ -620,3 +620,32 @@ def test_client_nicknames(client):
         ]
         is None
     )
+
+
+def test_the_agent_names_the_roles_of_its_server(tmp_path):
+    clock, answers = [1_000_000.0], {"dhcp": True, "dns": True}
+
+    def run(script):
+        kind = "dhcp" if "DhcpServer" in script else "dns"
+        if isinstance(answers[kind], Exception):
+            raise answers[kind]
+        return {"role": answers[kind], kind: answers[kind]}
+
+    import dhcp_role
+
+    agent = dhcp_role.Collector(
+        tmp_path, run=run, clock=lambda: clock[0], classes=lambda *_: {}
+    )
+
+    def roles():
+        found = agent.reports()[0]["roles"]
+        agent.commit()
+        clock[0] += 120
+        return found
+
+    assert roles() == {"dhcp": True, "dns": True}
+    answers["dhcp"] = RuntimeError("access denied")
+    assert roles() == {"dns": True}  # DNS is read once an hour and remembered
+    answers.update(dhcp=False, dns=False)
+    clock[0] += dhcp_role.NAMES_EVERY
+    assert roles() == {"dhcp": False, "dns": False}

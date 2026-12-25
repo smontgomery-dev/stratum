@@ -23,7 +23,14 @@ says which sources report. Without them an empty list does not mean a clean netw
 The MAC address and the switch port come from ARP and MAC tables. Of all switches that
 learned the address, Stratum names the port with the fewest other devices.
 
-A server needs no approval when it is a DHCP/DNS agent or its failover partner, a managed
+A Windows server with a [DHCP/DNS agent](dhcp-dns-agent.md) is listed and trusted by
+itself when the agent finds the DHCP role on it. **DNS servers** lists the ones where it
+finds the DNS role. Nobody has to hear them first. Only the agent on the server itself
+counts: an answer heard on the network never makes a server trusted. The trust ends when
+the role or the agent is removed. A server with only the DNS role that answers DHCP is
+reported.
+
+A server also needs no approval when it is the failover partner of such a server, a managed
 device, a registered firewall, or the gateway of a subnet. Every other server is
 **Unknown** until an administrator chooses **Trust**. The same address on another MAC
 address is a different server and is reported again. A server nobody trusts leaves the
@@ -50,7 +57,7 @@ The connector never answers. The Windows connector has no setting for this yet.
 
 ## ARP spoofing
 
-Stratum remembers the MAC address of each gateway, managed device and DHCP server the
+Stratum remembers the MAC address of each gateway, managed device, DHCP server and DNS server the
 first time it sees one (**Protected addresses**). ARP tables are compared every five
 minutes.
 
@@ -85,10 +92,11 @@ phones and on-call. PagerDuty gets it as critical.
 
 | Call | Who | Does |
 |---|---|---|
-| `GET /lan-threats?site=` | anyone with client access; viewers get shortened MAC addresses | servers, findings, protected addresses, sources |
+| `GET /lan-threats?site=` | anyone with client access; viewers get shortened MAC addresses | DHCP servers, DNS servers (`dns`), findings, protected addresses, sources |
 | `POST /lan-threats/servers` `{site, ip, note}` | administrators | trusts a server before it was heard |
 | `POST /lan-threats/servers/{id}` `{trusted, note}` | administrators | trusts a server or stops |
 | `POST /lan-threats/arp/{id}` `{action}` | administrators | `accept`, `ignore` or `watch` |
 
 Decisions are in the audit log. Data: migration 114 (`dhcp_sources`, `arp_bindings`,
-`arp_threats`).
+`arp_threats`) and 143 (`dhcp_servers.dhcp_role` and `dns_role`: when the agent last
+confirmed the role).

@@ -11,9 +11,13 @@ DHCP servers (``dhcp_sources``, one row per server and site)
   connector that gets a copy of client requests passes it on (``heard``).
 - Firewall logs and flow records show who sends from the DHCP server port.
 
-A server is fine when an administrator trusts it, or when it is one Stratum knows: a
-DHCP/DNS agent, a managed device, a firewall or the gateway of a subnet. Any other one
-is reported.
+A server is fine when an administrator trusts it, or when it is one Stratum knows: one
+whose own DHCP/DNS agent confirms the DHCP role (``_agents``), a managed device, a
+firewall or the gateway of a subnet. Any other one is reported. An answer heard on the
+network never makes a server trusted.
+
+Servers with an agent are listed before anybody hears them, DNS servers too. They are
+read from ``dhcp_servers`` each time, so the trust ends with the role or the agent.
 
 ARP (``arp_bindings`` and ``arp_threats``)
 
@@ -45,6 +49,7 @@ from pydantic import BaseModel, Field, field_validator
 
 import db
 import ipam
+import platforms
 from client_identity import ip_text, mac_text
 from db import now, run
 
@@ -67,7 +72,14 @@ KINDS = {
     "shared": "One device answers for other clients",
     "blocked": "Forged ARP packets blocked",
 }
-ROLES = {"gateway": "Gateway", "device": "Managed device", "dhcp": "DHCP server"}
+ROLES = {
+    "gateway": "Gateway",
+    "device": "Managed device",
+    "dhcp": "DHCP server",
+    "dns": "DNS server",
+}
+
+_FIREWALLS = ",".join(f"'{p}'" for p in platforms.REGISTRY if platforms.is_firewall(p))
 
 _MAC = r"(?:[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}|(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2})"
 _IP = r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])"
@@ -96,6 +108,22 @@ _TIMES = re.compile(r"\b(\d+) (?:Invalid ARPs|ARP_RE|untrusted DHCP)", re.IGNORE
 # ------------------------------------------------------------------ who belongs
 
 
+def _agents(c, tenant="", site=""):
+    """The servers whose own DHCP/DNS agent confirmed the DHCP or DNS role on them."""
+    return [
+        dict(r, ip=ip_text(r["address"]))
+        for r in run(
+            c,
+            """SELECT id,tenant,site,name,hostname,address,last_seen,paired,scopes,names,
+            dhcp_role,dns_role FROM dhcp_servers WHERE paired IS NOT NULL
+            AND (dhcp_role IS NOT NULL OR dns_role IS NOT NULL)
+            AND (:t='' OR tenant=:t) AND (:s='' OR site=:s) ORDER BY site,name""",
+            t=tenant,
+            s=site,
+        ).mappings()
+    ]
+
+
 def _protected(c, tenant="", site=""):
     """(tenant, site) -> {IP: (role, label)} of the addresses worth impersonating."""
     out: dict[tuple, dict] = defaultdict(dict)
@@ -116,13 +144,10 @@ def _protected(c, tenant="", site=""):
     ):
         if ip := ip_text(r.address):
             out[r.tenant, r.site].setdefault(ip, ("device", r.name))
-    for r in run(
-        c,
-        f"SELECT tenant,site,name,address FROM dhcp_servers WHERE paired IS NOT NULL AND {limit}",
-        **params,
-    ):
-        if ip := ip_text(r.address):
-            out[r.tenant, r.site].setdefault(ip, ("dhcp", r.name))
+    for r in _agents(c, tenant, site):
+        if r["ip"]:
+            role = "dhcp" if r["dhcp_role"] else "dns"
+            out[r["tenant"], r["site"]].setdefault(r["ip"], (role, r["name"]))
     return out
 
 
@@ -133,6 +158,8 @@ def _known(c, tenant, site=""):
     macs: dict[str, dict] = defaultdict(dict)
     for (_, name), found in _protected(c, tenant, site).items():
         for ip, (role, label) in found.items():
+            if role == "dns":  # its agent says that it is no DHCP server
+                continue
             ips[name][ip] = f"{ROLES[role]} {label}"
     for r in run(
         c,
@@ -911,11 +938,13 @@ def overview(user, site=""):
             protected
         )
         coverage = _coverage(c, tenant, site, t)
+        dns = _with_agents(c, tenant, site, servers, bound, devices, mask, t)
     order = {"unknown": 0, "trusted": 1, "known": 2}
     servers.sort(key=lambda s: (order[s["status"]], not s["active"], -(s["last_seen"] or 0)))  # fmt: skip
     return {
         "generated": t,
         "servers": servers,
+        "dns": dns,
         "threats": threats,
         "protected": protected[:1000],
         "protected_total": len(protected),
@@ -926,6 +955,76 @@ def overview(user, site=""):
             "arp": sum(1 for x in threats if not x["ignored"] and x["severity"] != "low"),
         },
     }  # fmt: skip
+
+
+def _with_agents(c, tenant, site, servers, bound, devices, mask, t):
+    """Add the DHCP servers that only their agent named to the list, mark the ones that
+    were heard too, and return the DNS servers."""
+    dns = []
+    for a in _agents(c, tenant, site):
+        mac = bound.get((a["site"], a["ip"]))
+        place = mac and (
+            run(
+                c,
+                """SELECT device,port,vlan FROM client_places WHERE tenant=:t AND site=:s
+                AND mac=:m AND last_seen>=:cut ORDER BY last_seen DESC LIMIT 1""",
+                t=tenant,
+                s=a["site"],
+                m=mac,
+                cut=t - DAY,
+            )
+            .mappings()
+            .first()
+        )
+        item = {
+            "id": f"agent:{a['id']}",
+            "site": a["site"],
+            "ip": a["ip"],
+            "mac": mask(mac),
+            "last_seen": a["last_seen"],
+            "place": _place(place, devices),
+        }
+        agent = {
+            "name": a["name"],
+            "current": bool(a["last_seen"] and a["last_seen"] > t - 900),
+        }
+        if a["dns_role"]:
+            dns.append({**item, "agent": agent, "names": a["names"]})
+        if not a["dhcp_role"]:
+            continue
+        agent["scopes"] = len(json.loads(a["scopes"] or "[]"))
+        heard = next(
+            (
+                s
+                for s in servers
+                if a["ip"]
+                and (s["site"], s["ip"]) == (a["site"], a["ip"])
+                and s["status"] != "unknown"
+            ),
+            None,
+        )
+        if heard:
+            heard["agent"] = agent
+            heard["last_seen"] = max(heard["last_seen"] or 0, a["last_seen"] or 0)
+            heard["active"] = heard["last_seen"] > t - ACTIVE
+            continue
+        servers.append(
+            {
+                **item,
+                "status": "known",
+                "why": f"{ROLES['dhcp']} {a['name']}",
+                "agent": agent,
+                "active": bool(a["last_seen"] and a["last_seen"] > t - ACTIVE),
+                "first_seen": a["paired"],
+                "trusted": None,
+                "trusted_by": None,
+                "note": None,
+                "clients": 0,
+                "blocked": None,
+                "heard": [],
+            }
+        )
+    return dns
 
 
 def _coverage(c, tenant, site, t):
@@ -943,7 +1042,9 @@ def _coverage(c, tenant, site, t):
             t - HOUR,
         ),
         "logs": count(
-            f"""SELECT COUNT(*) FROM devices d WHERE {own} AND EXISTS(
+            # A firewall has no DHCP snooping. Its syslog counts below.
+            f"""SELECT COUNT(*) FROM devices d WHERE {own}
+            AND platform NOT IN ({_FIREWALLS}) AND EXISTS(
             SELECT 1 FROM syslog_messages m WHERE m.device=d.id AND m.stamp>=:cut)""",
             t - 7 * DAY,
         ),
@@ -951,15 +1052,16 @@ def _coverage(c, tenant, site, t):
             f"SELECT COUNT(*) FROM client_identities WHERE {own} AND prl IS NOT NULL AND last_seen>=:cut",
             t - DAY,
         ),
-        "traffic": count(
+        "firewalls": count(
             f"SELECT COUNT(*) FROM firewalls WHERE {own} AND last_seen>=:cut", t - DAY
-        )
-        + count(
+        ),
+        "flows": count(
             f"SELECT COUNT(*) FROM flow_exporters WHERE {own} AND last_seen>=:cut",
             t - DAY,
         ),
         "agents": count(
-            f"SELECT COUNT(*) FROM dhcp_servers WHERE {own} AND paired IS NOT NULL AND last_seen>=:cut",
+            f"""SELECT COUNT(*) FROM dhcp_servers WHERE {own} AND paired IS NOT NULL
+            AND dhcp_role IS NOT NULL AND last_seen>=:cut""",
             t - 900,
         ),
     }

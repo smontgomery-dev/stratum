@@ -546,6 +546,7 @@ class Collector:
         # DNS is read once an hour. What was wrong with it stays in every report
         # until the next read, or it would show for two minutes of each hour.
         trouble = list(self.saved.get("dns_problems") or [])
+        dns_role = self.saved.get("dns_role")
         names_at = self.saved.get("names", 0)
         if names_due:
             trouble = []
@@ -560,6 +561,8 @@ class Collector:
                     for n in dns.get("names") or []
                     if isinstance(n, dict) and n.get("name") and n.get("ip")
                 ]
+                if isinstance(dns.get("role"), bool):
+                    dns_role = dns["role"]
                 if dns.get("problem"):
                     trouble.append(str(dns["problem"]))
                 if not (
@@ -589,6 +592,9 @@ class Collector:
             "leases": [],
             "names": [],
         }
+        # What Windows says is installed here. A role that could not be checked is left out.
+        roles = {"dhcp": got.get("role"), "dns": dns_role}
+        head["roles"] = {k: v for k, v in roles.items() if isinstance(v, bool)}
         if got.get("dhcp") and not got.get("problem") and not failed:
             head["complete"] = True  # every scope of this server is in "scopes"
         out: list[dict] = [head]
@@ -604,6 +610,7 @@ class Collector:
             "full": t if full and not failed else self.saved.get("full", 0),
             "names": names_at,
             "dns_problems": trouble,
+            "dns_role": dns_role,
             "hashes": hashes,
             "details": digest,
             "deep": deep,

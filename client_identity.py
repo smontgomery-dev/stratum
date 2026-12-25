@@ -41,6 +41,7 @@ import secrets
 import struct
 from collections.abc import Iterable
 from types import SimpleNamespace
+from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -693,6 +694,9 @@ class Report(BaseModel):
     # The report that opens a run: it says what the agent could not read, also
     # when that is nothing any more and the server has no scope (a DNS server).
     head: bool = False
+    # {"dhcp": bool, "dns": bool}: the Windows roles on the agent's own server. A role
+    # it could not check, and every role of an older agent, is missing.
+    roles: dict[Literal["dhcp", "dns"], bool] = Field(default_factory=dict)
 
     @field_validator("scopes")
     @classmethod
@@ -718,6 +722,31 @@ def _agents(c, tenant, site) -> dict:
     }
     digest = _digest(json.dumps([listing, link], separators=(",", ":")))
     return {"digest": digest, "list": listing, "link": link}
+
+
+def _roles(data: Report) -> dict:
+    """Which roles this report confirms (True) or rules out (False) on the agent's own
+    server. An older agent does not name them, but only a server with the role has
+    scopes, or zones with names."""
+    found: dict = dict(data.roles)
+    if data.complete or data.scopes:
+        found.setdefault("dhcp", True)
+    elif data.head and not data.problem:
+        found.setdefault("dhcp", False)
+    if data.names:
+        found.setdefault("dns", True)
+    return found
+
+
+def _address(remote, value) -> str:
+    """Where an agent is. One on the connector's own computer can reach it over
+    loopback, and is then at the connector's address."""
+    try:
+        if ipaddress.ip_address(str(value or "").strip()).is_loopback:
+            value = remote.get("lan_address")
+    except ValueError:
+        pass
+    return ip_text(value) or ""
 
 
 def exchange(c, remote, payload) -> dict:
@@ -754,11 +783,11 @@ def exchange(c, remote, payload) -> dict:
             )
             continue
         secret = secrets.token_urlsafe(32)
-        address = ip_text(item.get("address")) or ""
+        address = _address(remote, item.get("address"))
         run(
             c,
             """UPDATE dhcp_servers SET token_hash=:h,token_hint=:hint,paired=:now,pair_expires=NULL,
-            connector=:conn,address=:a,hostname=:host,agent=:v,problem=NULL WHERE id=:i""",
+            connector=:conn,address=:a,hostname=:host,agent=:v,problem=NULL,dhcp_role=NULL,dns_role=NULL WHERE id=:i""",
             h=_digest(secret),
             hint=secret[-4:],
             now=t,
@@ -805,13 +834,14 @@ def exchange(c, remote, payload) -> dict:
             held.leases.extend(part.leases)
             held.names.extend(part.names)
             held.details.extend(part.details)
+            held.roles.update(part.roles)
             if part.complete:
                 held.complete = True
             if part.scopes or part.problem is not None or "problem" in item:
                 held.scopes = part.scopes or held.scopes
                 held.problem = part.problem
                 held.head = True
-            where[agent] = ip_text(item.get("address")) or ""
+            where[agent] = _address(remote, item.get("address"))
         for agent, data in merged.items():
             ingest(c, known[agent], data, remote["id"], where[agent])
     _running(c, tenant, site, payload.get("agents_seen"))
@@ -922,6 +952,9 @@ def ingest(c, server, data: Report, connector: str, address: str = "") -> dict:
     if data.head or data.scopes or data.problem is not None:
         sets += ",scopes=:sc,problem=:p"
         fields.update(sc=json.dumps(data.scopes[:200]), p=_printable(data.problem, 300))
+    for role, on in _roles(data).items():
+        sets += f",{role}_role=:{role}"
+        fields[role] = t if on else None
     run(c, f"UPDATE dhcp_servers SET {sets} WHERE id=:i", **fields)
     run(
         c,

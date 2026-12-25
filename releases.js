@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.25.6",
+    "date": "2026-12-25",
+    "id": "fcb3eb70c2bf",
+    "features": [
+      "Security › DHCP and ARP lists and trusts a Windows DHCP server by itself when the DHCP/DNS agent on it finds the DHCP role. A new list shows DNS servers the same way.",
+      "Stratum also warns when another device answers for the address of a DNS server."
+    ],
+    "fixes": [
+      "\"What Stratum can see\" no longer says that no device sends syslog when a firewall does. It counts switches there, and firewalls under Traffic records.",
+      "A DHCP/DNS agent on the same computer as the site connector is now known by the connector's address. Before, it could have none."
+    ]
+  },
+  {
     "version": "2026.12.25.5",
     "date": "2026-12-25",
     "id": "1d9157e47cba",
