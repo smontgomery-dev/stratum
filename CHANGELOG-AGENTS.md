@@ -7,11 +7,11 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-24 · Claude · Installer versions for the release with intrusion detection
 
-- Branch `claude/next-signed-2` · base: the merge of `claude/intrusion-detection` and `claude/fortigate-snmp-source` onto `580fabb` (main) · tip is the commit adding this entry. Not on main: it waits for sam's signature on `windows docker native`.
-- How — `WINDOWS`, `DOCKER` and `VERSION` are 2026.12.24.25, the release of this commit, and the Docker and Linux packages are rebuilt. Nothing in `outer_build.inputs()` may change until it is signed.
+- Branch `claude/next-signed-2` · base: the merge of `claude/intrusion-detection` and `claude/fortigate-snmp-source` onto `580fabb` (main) · tip is the commit adding this entry. The Windows installers are built, and sam signed `windows`, `docker` and `native` on 2026-12-25 (UTC). The signed commit is on `claude/signed-intrusion-release`.
+- How — `WINDOWS`, `DOCKER` and `VERSION` are 2026.12.24.25, the release of this commit, and the Docker and Linux packages are rebuilt. Nothing in `outer_build.inputs()` may change without a new build and signature.
 - API and data — none. Migrations: none.
 - Tests — `test_workflows.py::test_guard` looked for `Gi2` in an encrypted text, where random letters can spell it. It now looks for it in quotes.
-- Next — Signature, then main.
+- Next — Main.
 
 ## 2026-12-24 · Claude · Intrusion detection on decrypted traffic
 
