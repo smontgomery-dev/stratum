@@ -22,6 +22,7 @@ const upsView = (() => {
   // One word for the state a person acts on, and its tone.
   function condition(d) {
     const u = d.latest?.ups, s = status(d);
+    if (s === 'ignored') return ['pending', 'Marked offline'];
     if (s === 'pending') return ['pending', 'Waiting for the first poll'];
     if (s === 'error') return ['error', 'Not answering'];
     if (!u) return ['partial', 'No UPS data'];
@@ -87,13 +88,13 @@ const upsView = (() => {
     const all = devices.filter(d => isUps(d) && (!site || d.site === site));
     const q = state.q.trim().toLowerCase();
     const alerting = d => ['error', 'partial'].includes(condition(d)[0]);
-    const shown = all.filter(d => (state.show === 'all' || (state.show === 'alert' ? alerting(d) : d.latest?.ups?.source === 'battery')) &&
+    const shown = all.filter(d => (state.show === 'all' || (state.show === 'alert' ? alerting(d) : inUse(d) && d.latest?.ups?.source === 'battery')) &&
         (!q || [d.name, d.site, d.address, d.latest?.model, d.latest?.ups?.maker].some(v => String(v || '').toLowerCase().includes(q))))
       .sort((a, b) => rank(a) - rank(b) || a.site.localeCompare(b.site) || a.name.localeCompare(b.name));
     const key = JSON.stringify([all.map(d => [d.id, d.latest?.stamp, status(d)]), state, site]);
     if (root.key === key && root.children.length) return;
     root.key = key;
-    const live = all.filter(d => d.latest?.ups && status(d) !== 'stale');
+    const live = all.filter(d => d.latest?.ups && !noReport(d));
     const onBattery = live.filter(d => d.latest.ups.source === 'battery').length;
     const problems = all.filter(alerting).length;
     const runtimes = live.map(d => d.latest.ups.runtime).filter(Number.isFinite);

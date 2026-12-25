@@ -41,7 +41,7 @@ function portKey(name) {
     .replace(/^et(?=\d)/,'eth').replace(/^port(?=\d)/,'').replace(/^((?:ge|xe|et|mge|fe|ae)-?[\d/:]+)\.\d+$/,'$1');
 }
 const samePortName = (a,b) => portKey(a) === portKey(b);
-const topoPorts = d => status(d)!=='stale' && Array.isArray(d.latest?.ports) ? d.latest.ports : null;
+const topoPorts = d => !noReport(d) && Array.isArray(d.latest?.ports) ? d.latest.ports : null;
 const topoPort = (d,name) => name ? topoPorts(d)?.find(p=>samePortName(p.port,name)) || null : null;
 
 // Pair neighbor reports with enrolled devices at this site. Unknown neighbors are left out,
@@ -109,7 +109,7 @@ function topoSpeed(p) {
 // What one end sends and receives on a port. UniFi gives a rate for a device's uplink, not its ports.
 function topoRates(d,name,p) {
   const m = d.latest?.unifi_member;
-  if (name==='Uplink' && m && status(d)!=='stale') return {tx:m.tx_bps,rx:m.rx_bps};
+  if (name==='Uplink' && m && !noReport(d)) return {tx:m.tx_bps,rx:m.rx_bps};
   return {tx:p?.tx_bps,rx:p?.rx_bps};
 }
 const firstRate = (...values) => values.find(Number.isFinite) ?? null;
@@ -120,7 +120,7 @@ function siteLinks(local,layout=AUTO) {
     return pairs.get(key) || pairs.set(key,{key,a,b,reports:[]}).get(key);
   };
   for (const d of local) {
-    if (status(d)==='stale' || !Array.isArray(d.latest?.neighbors)) continue;
+    if (noReport(d) || !Array.isArray(d.latest?.neighbors)) continue;
     for (const n of d.latest.neighbors) {
       const peer = findPeer(n);
       if (peer && peer!==d && typeof n.port==='string') pair(d,peer).reports.push({d,port:n.port,remote:n.remote_port,protocol:n.protocol});
@@ -189,12 +189,12 @@ const topoDoubt = l => l.members.some(m=>['one','dispute'].includes(m.evidence) 
 function topoApGroups(local) {
   const findPeer = neighborLookup(local), groups = new Map(), wired = new Map();
   for (const d of local) {
-    if (isController(d) || status(d)==='stale') continue;
+    if (isController(d) || noReport(d)) continue;
     for (const n of d.latest?.neighbors || []) for (const k of ['a:'+(n.remote_address || ''),'n:'+topoKey(n.remote_name)])
       if (k.length>2) wired.set(k,wired.has(k) && wired.get(k)?.d!==d ? null : {d,port:n.port});
   }
   for (const ctl of local) {
-    if (!isController(ctl) || status(ctl)==='stale' || !Array.isArray(ctl.latest?.access_points)) continue;
+    if (!isController(ctl) || noReport(ctl) || !Array.isArray(ctl.latest?.access_points)) continue;
     const members = ctl.latest.unifi?.devices || [];
     for (const ap of ctl.latest.access_points) {
       let at = (ap.address && wired.get('a:'+ap.address)) || (ap.name && wired.get('n:'+topoKey(ap.name))) || null;
@@ -524,9 +524,9 @@ function topoNode(n,p) {
   const load = isController(d) ? `${formatCount(d.latest.joined_aps)} ${d.latest.joined_aps===1 ? 'AP' : 'APs'} · ${formatCount(d.latest.clients)} ${d.latest.clients===1 ? 'client' : 'clients'}` :
     ports ? `${formatCount(ports.filter(connected).length)} of ${formatCount(ports.length)} ports up` : isUps(d) ? '' : 'Ports unavailable';
   const model = d.latest.model || platforms[d.platform];
-  const second = state==='stale' ? 'No recent report' : state==='error' ? 'Poll failed' : isController(d) ? load : model;
-  const tip = [d.name,labels[state],model,d.address,state!=='stale' && load,
-    state!=='stale' && d.latest.learned_count!=null && formatCount(d.latest.learned_count)+' MACs'].filter(Boolean).join('\n');
+  const second = state==='ignored' ? labels.ignored : state==='stale' ? 'No recent report' : state==='error' ? 'Poll failed' : isController(d) ? load : model;
+  const tip = [d.name,labels[state],model,d.address,!noReport(d) && load,
+    !noReport(d) && d.latest.learned_count!=null && formatCount(d.latest.learned_count)+' MACs'].filter(Boolean).join('\n');
   return `<button class="tnode ${state}" data-device="${escapeText(d.id)}" data-node="${escapeText(d.id)}" title="${escapeText(tip)}"
       style="left:${p.x}px;top:${p.y}px" aria-label="${escapeText([d.name,labels[state],load].filter(Boolean).join(', '))}">
     <span class="tnode-glyph">${topoGlyph(d)}</span>
@@ -696,7 +696,7 @@ function topoTraffic() {
   }
   const age = $('diagram-view').querySelector('[data-topo-age]');
   if (age) {
-    const stamps = topo.local.filter(d=>status(d)!=='stale' && topoPorts(d)).map(d=>d.latest.stamp).filter(Boolean);
+    const stamps = topo.local.filter(d=>!noReport(d) && topoPorts(d)).map(d=>d.latest.stamp).filter(Boolean);
     age.textContent = stamps.length ? `Rates from the last poll, ${ago(Math.max(...stamps))} ago.` : 'No current rates.';
   }
 }
@@ -907,7 +907,7 @@ function diagramPage() {
   const saved = topoLayouts.get(topoScope(chosen.name)), r = siteHealth(chosen);
   topo = r.local.length && saved.layout ? topoScene(chosen,r) : null;
   const links = topo?.links || [], foundCount = topo ? discovery.ghosts(chosen.name).length : 0, checks = links.filter(topoDoubt).length;
-  const apCount = r.local.filter(isController).reduce((n,d)=>n+(status(d)!=='stale' && Array.isArray(d.latest.access_points) ? d.latest.access_points.length : 0),0);
+  const apCount = r.local.filter(isController).reduce((n,d)=>n+(!noReport(d) && Array.isArray(d.latest.access_points) ? d.latest.access_points.length : 0),0);
   const of = test => r.local.filter(test).length;
   const stats = [[of(d=>!isController(d) && !isFirewall(d) && !isUps(d) && !isHost(d)),'switch','switches'],[of(isFirewall),'firewall','firewalls'],[of(isController),'controller','controllers'],
     [apCount,'access point','access points'],[topo?.virtual?.switches || 0,'virtual switch','virtual switches'],[topo?.virtual?.running || 0,'virtual machine','virtual machines'],[links.length,'link','links']].filter(([n],i)=>n || i===0)

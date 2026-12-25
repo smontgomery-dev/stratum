@@ -280,10 +280,11 @@
               "online",
               "partial",
               "error",
-              "pending"
+              "pending",
+              "ignored"
             ],
             "title": "Status",
-            "description": "Result of the last poll. pending: not polled yet."
+            "description": "Result of the last poll. pending: not polled yet. ignored: marked offline in Stratum, not polled."
           },
           "stale": {
             "type": "boolean",
@@ -494,10 +495,11 @@
               "online",
               "partial",
               "error",
-              "pending"
+              "pending",
+              "ignored"
             ],
             "title": "Status",
-            "description": "Result of the last poll. pending: not polled yet."
+            "description": "Result of the last poll. pending: not polled yet. ignored: marked offline in Stratum, not polled."
           },
           "stale": {
             "type": "boolean",

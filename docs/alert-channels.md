@@ -56,6 +56,8 @@ them where a rule already uses them.
 
 ## Maintenance windows
 
+For planned work with an end time. For a device that stays switched off, use [Mark offline](offline.md) on its page instead.
+
 A window mutes every notification rule for whole sites or for chosen devices. It starts
 now, once at a set time, weekly on chosen days, or monthly (for example the second
 Tuesday). Times are in the time zone you pick and follow daylight saving. A one-time

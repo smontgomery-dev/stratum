@@ -326,7 +326,7 @@ def gather(c, user, site=""):
     devices = []
     for r in run(
         c,
-        f"SELECT id,name,site,platform,parent,due,latest FROM devices WHERE {where} ORDER BY name",
+        f"SELECT id,name,site,platform,parent,due,latest FROM devices WHERE {where} AND offline_at IS NULL ORDER BY name",
         **params,
     ).mappings():
         d = dict(r)
@@ -351,7 +351,7 @@ def gather(c, user, site=""):
             """SELECT i.device,i.kind,i.subject,i.severity,i.opened,i.seen,i.closed,i.changes,i.detail
             FROM issues i JOIN devices d ON d.id=i.device
             WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope) AND (:site='' OR d.site=:site)
-            AND (i.closed IS NULL OR i.seen>=:since)""",
+            AND d.offline_at IS NULL AND (i.closed IS NULL OR i.seen>=:since)""",
             since=since,
             **params,
         ).mappings()
@@ -418,7 +418,8 @@ def gather(c, user, site=""):
             c,
             """SELECT j.device,j.hours,j.outcome,j.fails,j.reason,j.good AS newest
             FROM backup_jobs j JOIN devices d ON d.id=j.device
-            WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope) AND (:site='' OR d.site=:site)""",
+            WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope) AND (:site='' OR d.site=:site)
+            AND d.offline_at IS NULL""",
             **params,
         )
     }

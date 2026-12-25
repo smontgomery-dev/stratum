@@ -402,10 +402,21 @@ def evaluate():
             else:
                 for r in run(
                     c,
-                    "SELECT id,name,due,latest FROM devices WHERE tenant=:t AND site=:s",
+                    "SELECT id,name,due,latest,offline_at FROM devices WHERE tenant=:t AND site=:s",
                     t=t,
                     s=s,
                 ):
+                    if r.offline_at is not None:
+                        # Ignored (offline.py). Who was told that it is down hears once
+                        # that nobody watches it any more, which ends their incident.
+                        if k == "device" and old.get(r.id):
+                            visit(
+                                r.id,
+                                r.name,
+                                False,
+                                words=("", " · marked offline in Stratum, not watched"),
+                            )
+                        continue
                     d = json.loads(r.latest or "{}")
                     if not d:
                         continue

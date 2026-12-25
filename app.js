@@ -193,7 +193,7 @@ function chooseSite(name) {
   siteChoice = name;
   try { sessionStorage.setItem(siteKey(),name) } catch {}
 }
-const labels = {online:'Online',partial:'Partial',stale:'Stale',error:'Poll error',pending:'Pending'};
+const labels = {online:'Online',partial:'Partial',stale:'Stale',error:'Poll error',pending:'Pending',ignored:'Marked offline'};
 let guideHidden = false; // Someone hid the getting started guide (setup_guide.js).
 let devices = [], admin = false, enrollmentEnabled = false, page = 'dashboard', selected = '';
 let offset = 0, sort = -1, ascending = true, epoch = 0, graphId = 0, detailId = 0;
@@ -517,7 +517,12 @@ function setDevices(data) {
 function scoped() {
   return devices.filter(d => !$('site').value || d.site === $('site').value);
 }
+// An administrator marked it as offline (offline.py): listed, but never counted or judged.
+const inUse = d => !d.offline_at;
+// Its last readings are old: the poll is overdue, or nobody polls it.
+const noReport = d => ['stale','ignored'].includes(status(d));
 function status(d) {
+  if (!inUse(d)) return 'ignored';
   if (!d.latest.stamp) return 'pending';
   if (d.due && now() > d.due + 60) return 'stale';
   return Object.hasOwn(labels,d.latest.status) ? d.latest.status : 'pending';
@@ -526,7 +531,7 @@ function connected(p) {
   return ['connected','up'].includes(String(p.state).toLowerCase());
 }
 function ports(rows) {
-  return rows.flatMap(d => status(d) === 'stale' ? [] : (d.latest.ports || []).map(p => ({d,p})));
+  return rows.flatMap(d => noReport(d) ? [] : (d.latest.ports || []).map(p => ({d,p})));
 }
 const isController = d => platformRegistry[d.platform]?.role === 'controller';
 const isFirewall = d => platformRegistry[d.platform]?.role === 'firewall';
@@ -543,7 +548,7 @@ function metric(filter, title, value, style='', total=null) {
     <span>${title}</span><strong>${formatCount(value)}${denominator}</strong></button>`;
 }
 function overview() {
-  const rows = scoped();
+  const all = scoped(), rows = all.filter(inUse);
   const states = Object.keys(labels).map(key => [key,rows.filter(d => status(d) === key).length]);
   const links = ports(rows);
   const locked = links.filter(({d,p})=>p.security_locked && ['online','partial'].includes(status(d)));
@@ -555,7 +560,7 @@ function overview() {
     <button data-page="security">Port security</button>` : '';
   if(alerts.contentKey!==warning){alerts.innerHTML=warning;alerts.contentKey=warning}
   const count = Object.fromEntries(states);
-  const reporting = rows.some(d=>status(d)!=='stale' && Array.isArray(d.latest.ports));
+  const reporting = rows.some(d=>!noReport(d) && Array.isArray(d.latest.ports));
   $('metrics').innerHTML =
     metric('','Devices',rows.length) +
     metric('online','Online',count.online,'online') +
@@ -576,7 +581,8 @@ function overview() {
     <svg viewBox="0 0 120 120" fill="none" stroke-width="10" aria-hidden="true">
     <circle cx="60" cy="60" r="50" stroke="var(--line)"/>${arcs.join('')}</svg>
     <div><strong>${rows.length ? Math.round(100*count.online/rows.length)+'%' : '—'}</strong><small>Online</small></div></div>
-    <div id="breakdown">${states.map(([key,n]) => `<button data-filter="${key}">${badge(key)}<b>${n}</b></button>`).join('')}</div>`;
+    <div id="breakdown">${states.filter(([key])=>key!=='ignored').concat(all.length>rows.length ? [['ignored',all.length-rows.length]] : [])
+    .map(([key,n]) => `<button data-filter="${key}">${badge(key)}<b>${n}</b></button>`).join('')}</div>`;
 }
 function empty(glyph,heading,text,action='') {
   return `<div class="empty">${icon(glyph)}<b>${heading}</b><p>${escapeText(text)}</p>${action}</div>`;
@@ -667,7 +673,7 @@ function apBadge(p) {
   return `<span class="badge ${state}">${joinLabels[state]}</span>`;
 }
 function lastPoll(d) {
-  if (!d.latest.stamp) return d.until_at > now() ? 'Polling' : 'Queued';
+  if (!d.latest.stamp) return !inUse(d) ? '—' : d.until_at > now() ? 'Polling' : 'Queued';
   const age = Math.max(0,Math.floor(now()-d.latest.stamp));
   const value = age < 60 ? age+'s' : age < 3600 ? Math.floor(age/60)+'m' :
     age < 86400 ? Math.floor(age/3600)+'h' : Math.floor(age/86400)+'d';
@@ -774,7 +780,7 @@ function drawTable() {
       escapeText(platforms[r.d.platform]),escapeText(r.d.site+(r.site&&r.site!==r.d.site?' / '+r.site:'')),date(r.stamp)];
   } else if (page === 'aps') {
     headers = ['Access point','Join status','Address','Controller','Site','Last poll'];
-    rows = scoped().filter(d=>isController(d) && status(d)!=='stale')
+    rows = scoped().filter(d=>isController(d) && !noReport(d))
       .flatMap(d=>(d.latest.access_points || []).map(p=>({d,p})))
       .filter(({p})=>!state || apState(p)===state);
     values = ({p,d})=>[p.name,joinLabels[apState(p)],p.address,d.name,d.site,d.latest.stamp];
@@ -790,7 +796,7 @@ function drawTable() {
     if (page === 'wireless') {
       headers = ['Controller','Status','Address','Site','Joined APs','Clients','Last poll'];
       rows = rows.filter(isController);
-      const counts = d => status(d)==='stale' ? [null,null] : [d.latest.joined_aps,d.latest.clients];
+      const counts = d => noReport(d) ? [null,null] : [d.latest.joined_aps,d.latest.clients];
       values = d=>[d.name,status(d),d.address,d.site,...counts(d),d.latest.stamp,d.latest.model,d.latest.serial];
       cells = d=>[deviceLink(d),badge(status(d)),escapeText(d.address),escapeText(d.site),...counts(d).map(formatCount),lastPoll(d)];
     } else {
@@ -897,7 +903,7 @@ function render() {
   $('security-count').hidden=!lockCount;
   $('security-count').textContent=String(lockCount);
   // UPS units running on battery right now, in the sidebar next to UPS power.
-  const onBattery=scoped().filter(d=>isUps(d)&&status(d)!=='stale'&&d.latest?.ups?.source==='battery').length;
+  const onBattery=scoped().filter(d=>isUps(d)&&!noReport(d)&&d.latest?.ups?.source==='battery').length;
   $('ups-count').hidden=!onBattery;
   $('ups-count').textContent=String(onBattery);
   const operation = Object.hasOwn(operationsPages,page);
@@ -932,7 +938,7 @@ function render() {
   if (wirelessView()) {
     const controllers = scoped().filter(isController);
     $('controllers-count').textContent = formatCount(controllers.length);
-    const current = controllers.filter(d=>status(d)!=='stale' && Array.isArray(d.latest.access_points));
+    const current = controllers.filter(d=>!noReport(d) && Array.isArray(d.latest.access_points));
     const count = current.reduce((sum,d)=>sum+d.latest.access_points.length,0);
     $('aps-count').textContent = formatCount(current.length===controllers.length ? count : null);
     $('aps-count').title = current.length===controllers.length ? 'Current AP join records' : 'Some controller reports are unavailable';
@@ -1734,8 +1740,14 @@ async function inspect(id,requested) {
   notesView.mount($('device-notes'),{kind:'device',device:d.id});
   if (d.parent) $('move').hidden = $('switch-config').hidden = true;
   $('poll').dataset.target = timing.id;
+  // Back in use goes through the console when the console itself is marked.
+  const away = !inUse(d);
+  $('mark-offline').hidden = !admin || location.protocol==='file:' || (away && unifiConsole && !inUse(unifiConsole));
+  $('mark-offline').textContent = away ? 'Back in use' : 'Mark offline';
+  $('mark-offline').onclick = () => offboardView.offline(d);
   $('schedule').textContent = d.address + ' · ' + d.site + ' · ' + (unifiConsole ? 'Read through '+unifiConsole.name+' · ' : '') +
-    (timing.until_at > now() ? 'Polling now' : !timing.due ? 'Poll queued' : 'Next poll ' + date(timing.due));
+    (away ? 'Not polled' : timing.until_at > now() ? 'Polling now' : !timing.due ? 'Poll queued' : 'Next poll ' + date(timing.due));
+  $('poll').hidden = away;
   $('poll').disabled = timing.until_at > now() || !timing.due;
   try {
     const [history,wired,networks] = await Promise.all([api('devices/'+id+'/history'),monitor.forDevice(d),
@@ -1748,8 +1760,9 @@ async function inspect(id,requested) {
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:isUps(d)?upsView.report(d,history):isHost(d)?virtualView.report(d,history):switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
+    const marked=away?offboardView.marked(d,unifiConsole):'';
     const past=preview()?'':`<p class="device-past"><button type="button" class="link" data-device-history="${escapeText(d.id)}">Long-term history</button>${admin && connectionTestable(d) ? `<button type="button" class="link" data-connection-test="${escapeText(d.id)}">Test connection</button>` : ''}${admin && deviceTests.supported(d) ? `<button type="button" class="link" data-device-test="${escapeText(d.id)}">Test what Stratum reads</button>` : ''}</p>`;
-    const summaryBlock='<dl>'+summary.join('')+'</dl>'+past+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+report;
+    const summaryBlock='<dl>'+summary.join('')+'</dl>'+past+marked+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+report;
     const markup=summaryBlock+tables+String(wired?.state);
     if (lastInspection !== markup || requested) {
       faceSize?.disconnect();
@@ -2042,10 +2055,11 @@ const scopePicker=(()=>{
         mark=objectIcon('locations');
       } else if (sites) {
         const local=id?bySite.get(id)||[]:devices;
+        const used=local.filter(inUse);
         const issues=local.filter(d=>['error','partial','stale'].includes(status(d))).length;
         const down=row.remote && !row.connected;
-        const state=down?'error':issues?'partial':local.length && local.every(d=>status(d)==='online')?'online':'pending';
-        const statusText=down?'Connector offline':issues?issues+(issues===1?' needs attention':' need attention'):state==='online'?'All online':local.length?'Awaiting data':'No devices';
+        const state=down?'error':issues?'partial':used.length && used.every(d=>status(d)==='online')?'online':'pending';
+        const statusText=down?'Connector offline':issues?issues+(issues===1?' needs attention':' need attention'):state==='online'?'All online':local.length&&!used.length?'All marked offline':local.length?'Awaiting data':'No devices';
         mark=`<i class="scope-dot ${state}" title="${statusText}" aria-label="${statusText}"></i>`;
         sub=[id?row.location:activeOrganization()?.name,local.length+' device'+(local.length===1?'':'s'),
           down || issues ? statusText : ''].filter(Boolean).join(' · ');
@@ -2191,7 +2205,7 @@ $('tenant').onchange = () => switchTenant($('tenant').value);
 // Organization pages, after the organization menu of a cloud dashboard: the list of
 // organizations, the organization overview with every site, and the site's own settings.
 let orgSummary = null, orgSummaryAt = 0, siteQuery = '';
-const statusWords = {online:'Online',attention:'Needs attention',offline:'Offline',pending:'Awaiting data',empty:'No devices'};
+const statusWords = {online:'Online',attention:'Needs attention',offline:'Offline',pending:'Awaiting data',empty:'No devices in use'};
 const statusTone = {online:'online',attention:'partial',offline:'error',pending:'pending',empty:'stale'};
 function statusBadge(key) {
   return `<span class="badge ${statusTone[key]}">${statusWords[key]}</span>`;
@@ -2204,13 +2218,13 @@ function tagChips(tags) {
   return '<span class="tags">'+shown+more+'</span>';
 }
 function siteState(row) {
-  const local = devices.filter(d=>d.site===row.name);
+  const local = devices.filter(d=>d.site===row.name), used = local.filter(inUse);
   const online = local.filter(d=>status(d)==='online').length;
   const issues = local.filter(d=>['partial','stale','error'].includes(status(d))).length;
   // Offline when nothing at the site answers, or its connector has gone quiet.
-  const down = (row.remote && !row.connected) || (local.length>0 && local.every(d=>['stale','error'].includes(status(d))));
-  const state = down ? 'offline' : issues ? 'attention' : !local.length ? 'empty' : online===local.length ? 'online' : 'pending';
-  return {local,online,issues,state};
+  const down = (row.remote && !row.connected) || (used.length>0 && used.every(d=>['stale','error'].includes(status(d))));
+  const state = down ? 'offline' : issues ? 'attention' : !used.length ? 'empty' : online===used.length ? 'online' : 'pending';
+  return {local,used,online,issues,state};
 }
 function summaryTiles(tiles) {
   return '<div class="org-metrics panel">'+tiles.map(([label,value,tone=''])=>
@@ -2348,6 +2362,7 @@ function drawOrgOverview() {
   const focused = document.activeElement?.id === 'site-search';
   $('directory').innerHTML = `<p>Every site in ${escapeText(org.name)}. Open a site to see its dashboard, devices and clients.</p>`+
     summaryTiles([['Sites',locations.length],['Devices',devices.length],['Online',total('online'),'online'],
+      ...(devices.every(inUse) ? [] : [['Marked offline',devices.filter(d=>!inUse(d)).length]]),
       ['Needs attention',total('issues'),'attention'],['Connectors offline',locations.filter(s=>s.remote && !s.connected).length,'attention']])+
     `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Sites</h2><span>${formatCount(rows.length)} of ${formatCount(locations.length)}</span></div>
       <div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${siteDocument.line()}${body}</section>`;
@@ -2381,7 +2396,7 @@ function drawSiteSettings() {
     ['Organization',escapeText(activeOrganization().name)],
     ['Management networks',escapeText(row.networks ?? '') || (admin ? '<span class="muted">Organization networks</span>' : '<span class="muted">Shown to administrators</span>')],
     ['Collection',row.remote ? (row.connected ? row.connected+' connector'+(row.connected===1?'':'s')+' connected' : 'Waiting for a site connector') : 'Local polling worker'],
-    ['Devices',`${formatCount(h.local.length)} · ${formatCount(h.online)} online · ${formatCount(h.issues)} need attention`],
+    ['Devices',`${formatCount(h.used.length)} · ${formatCount(h.online)} online · ${formatCount(h.issues)} need attention`],
     ['Your access',escapeText(roleName())]];
   const links = [['dashboard','Network-wide'],['devices','Devices'],['site-clients','Clients'],['vlans','VLANs'],['diagram','Network diagram']];
   if (accessible('members')) links.push(['members','Administrators']);

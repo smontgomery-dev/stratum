@@ -621,10 +621,12 @@ def overview(user):
         devices, without = [], []
         for d in run(
             c,
-            """SELECT id,name,site,platform FROM devices
+            """SELECT id,name,site,platform,offline_at FROM devices
             WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY site,name""",
             **scope(user),
         ).mappings():
+            d = dict(d)
+            away = d.pop("offline_at") is not None
             if not supported(d["platform"]):
                 without.append(dict(d, why=why_not(d["platform"])))
                 continue
@@ -639,7 +641,8 @@ def overview(user):
             devices.append(
                 dict(
                     d,
-                    state=state(job, t),
+                    # Marked offline (offline.py): backups go on when it is back in use.
+                    state="ignored" if away else state(job, t),
                     hours=job["hours"] or 0,
                     own=bool(job["own"]),
                     due=job["due"] or 0,

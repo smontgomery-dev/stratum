@@ -9,7 +9,7 @@ const backupsView = (() => {
   const hours = [[0,'Off'],[1,'Every hour'],[6,'Every 6 hours'],[12,'Every 12 hours'],[24,'Every day'],[168,'Every week']];
   const every = n => hours.find(([h]) => h === n)?.[1] || `Every ${n} hours`;
   const states = {ok:['online','Backed up'], once:['muted','No schedule'], waiting:['pending','Waiting for the first backup'],
-    late:['error','Overdue'], failing:['error','Failing'], offline:['stale','Device not answering'], setup:['partial','Needs setup'], off:['muted','No schedule']};
+    late:['error','Overdue'], failing:['error','Failing'], offline:['stale','Device not answering'], ignored:['muted','Marked offline'], setup:['partial','Needs setup'], off:['muted','No schedule']};
   const bad = d => ['late','failing','setup','offline'].includes(d.state);
   const badge = s => `<span class="badge ${states[s][0]}">${states[s][1]}</span>`;
   const plural = (n, one) => `${formatCount(n)} ${one}${n === 1 ? '' : 's'}`;

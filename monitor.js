@@ -654,7 +654,7 @@ const monitor = (() => {
   let lastBoard=0;
   async function noc() {
     const id=++lastBoard, host=$('noc-view'), scope=key();
-    const switches=scoped().filter(d=>!isController(d)), storage='noc.'+scope;
+    const switches=scoped().filter(d=>!isController(d) && inUse(d)), storage='noc.'+scope;
     let prefs={};
     try { prefs=JSON.parse(temporary.get(scope)||preference.get(storage)||'{}')||{} } catch {}
     const saved=switches.find(d=>d.id===prefs.id);
@@ -678,7 +678,7 @@ const monitor = (() => {
       body.innerHTML=`<div class="panel discovery-note">${switches.length?'Saved switch unavailable. Choose a switch in Customize.':'No switches in this scope.'}</div>`;
       return;
     }
-    const off=hidden(prefs), rows=scoped();
+    const off=hidden(prefs), rows=scoped().filter(inUse);
     let history=[],error=false;
     const [, fleet]=await Promise.all([
       api('devices/'+d.id+'/history').then(h=>{history=(h||[]).slice(0,60).reverse()},()=>{error=true}),

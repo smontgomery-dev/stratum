@@ -92,9 +92,9 @@ def claim_poll(c, remote, capacity=1):
             c,
             f"""UPDATE devices SET lease=:lease,until_at=:until,remote_owner=:owner
         WHERE id=(SELECT id FROM devices WHERE tenant=:t AND site=:s AND collector=:pool
-             AND due<=:now AND until_at<=:now AND platform<>'meraki'
+             AND due<=:now AND until_at<=:now AND offline_at IS NULL AND platform<>'meraki'
              AND NOT (platform='unifi' AND address LIKE '%/%') ORDER BY due,id LIMIT 1{lock})
-        AND tenant=:t AND site=:s AND collector=:pool AND until_at<=:now AND due<=:now
+        AND tenant=:t AND site=:s AND collector=:pool AND until_at<=:now AND due<=:now AND offline_at IS NULL
         AND (SELECT count(*) FROM devices WHERE remote_owner=:owner AND until_at>:now)<:capacity
         RETURNING id,address,secret,lease,platform""",
             t=remote["tenant"],

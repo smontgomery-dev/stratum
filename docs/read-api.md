@@ -47,7 +47,7 @@ The console's own session can call the same routes, which is handy for trying th
 }
 ```
 
-- `status` is the result of the last poll: `online`, `partial` (some data unavailable), `error` or `pending` (not polled yet).
+- `status` is the result of the last poll: `online`, `partial` (some data unavailable), `error`, `pending` (not polled yet) or `ignored` ([marked offline](offline.md) in Stratum, not polled).
 - `stale` is `true` when the next poll is more than 60 seconds overdue (`stale_after_seconds` in the response). The other fields are then the last values reported. This is the same rule the console uses.
 - `last_ok` is the last successful (online or partial) poll; a failed poll does not move it.
 - `uptime_seconds` is as of `last_poll`; `booted_at` is `last_poll - uptime_seconds`. Both are `null` on platforms that do not report uptime (Dell OS10, ArubaOS-Switch, ArubaOS 8).

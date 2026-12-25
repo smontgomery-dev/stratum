@@ -151,7 +151,7 @@ def sync(c, gate_id, found, stamp):
         r.member: r
         for r in run(
             c,
-            "SELECT id,member,site,address,platform,latest FROM devices WHERE parent=:p",
+            "SELECT id,member,site,address,platform,latest,offline_at FROM devices WHERE parent=:p",
             p=gate_id,
         )
     }
@@ -179,6 +179,8 @@ def sync(c, gate_id, found, stamp):
     notes = []
     for m in members:
         row = existing.get(m["key"])
+        if row is not None and row.offline_at is not None:
+            continue  # Marked offline (offline.py), whatever the FortiGate says.
         previous = {}
         if row is None:
             address = _address(c, gate, m)
@@ -225,7 +227,7 @@ def sync(c, gate_id, found, stamp):
     for key, row in existing.items():
         # An unread table says nothing about the devices in it.
         unread = (switches if row.platform == SWITCH else wifi) is None
-        if key not in kept and not unread:
+        if key not in kept and not unread and row.offline_at is None:
             _store(
                 c,
                 row.id,

@@ -13,7 +13,7 @@ const ICONS = {
 };
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 const KINDS = {device:'Devices down', connector:'Connectors down', port:'Ports down'};
-const STATUS = {online:['up','Online'], partial:['warn','Partly read'], stale:['warn','No recent data'], error:['down','Unreachable'], pending:['','Waiting for first poll']};
+const STATUS = {online:['up','Online'], partial:['warn','Partly read'], stale:['warn','No recent data'], error:['down','Unreachable'], pending:['','Waiting for first poll'], ignored:['','Marked offline']};
 const store = {
   get:k => { try { return localStorage.getItem('stratum.app.' + k) || '' } catch { return '' } },
   set:(k, v) => { try { v ? localStorage.setItem('stratum.app.' + k, v) : localStorage.removeItem('stratum.app.' + k) } catch { /* Private browsing. */ } }
@@ -206,7 +206,7 @@ async function devicePage(r, current) {
       <small>${[d.site, d.model || label(d.platform), d.release].filter(Boolean).map(esc).join(' · ')}</small>
       <p><small>${d.stamp ? 'Last read ' + ago(d.stamp) : 'Not read yet'}${Number.isInteger(d.uptime) && d.status !== 'error' ? ' · up ' + span(d.uptime) : ''}</small></p>
       ${muted ? `<p><small>Alerts muted until ${new Date(d.muted * 1000).toLocaleString(undefined, {dateStyle:'short', timeStyle:'short'})}</small></p>` : ''}
-      ${isAdmin() && !muted ? '<div class="actions"><button type="button" data-do="mute" data-minutes="60">Mute 1 hour</button><button type="button" data-do="mute" data-minutes="240">Mute 4 hours</button></div>' : ''}</div>
+      ${isAdmin() && !muted && d.status !== 'ignored' ? '<div class="actions"><button type="button" data-do="mute" data-minutes="60">Mute 1 hour</button><button type="button" data-do="mute" data-minutes="240">Mute 4 hours</button></div>' : ''}</div>
     ${d.problems.map(p => problemCard(p)).join('')}
     ${d.ports.length ? `<h2>Ports · ${d.ports.filter(portUp).length} of ${d.ports.length} up</h2>
       <input type="search" id="port-search" placeholder="Search ports" aria-label="Search ports" autocomplete="off" value="${esc(old)}"><ul class="list" id="ports" style="margin-top:10px"></ul>` : ''}`;

@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.6 · 2026-12-25 · `ceb45dc856e9`
+
+### Features and improvements
+
+- Mark offline on a device page makes Stratum ignore a device that is off on purpose: no polls, no issues, no alerts, and it is not in the health counts. It stays listed with its history until you choose Back in use.
+
+### Bug fixes
+
+- The close button of a device page stays in the corner when the buttons need a second line.
+
 ## 2026.12.25.5 · 2026-12-25 · `1d9157e47cba`
 
 ### Features and improvements

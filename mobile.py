@@ -449,7 +449,11 @@ def _open(c, tenant, site, kinds, ref=None):
             t=tenant,
         )
     }
-    devices = {i for (i,) in run(c, "SELECT id FROM devices WHERE tenant=:t", t=tenant)}
+    # Nobody waits for a device that was marked offline (offline.py).
+    known = dict(
+        run(c, "SELECT id,offline_at FROM devices WHERE tenant=:t", t=tenant).all()
+    )
+    devices = {i for i, away in known.items() if away is None}
     acks = {
         r.ref: r
         for r in run(
@@ -472,6 +476,8 @@ def _open(c, tenant, site, kinds, ref=None):
             continue
         ack = acks.get(r["ref"])
         uid = key.partition("/")[0]
+        if known.get(uid) is not None:
+            continue
         found.append(
             {
                 "ref": r["ref"],

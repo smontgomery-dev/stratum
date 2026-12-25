@@ -89,6 +89,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [esxi.md](esxi.md) — VMware ESXi under Infrastructure › Virtual hosts: virtual switches, virtual machines and the traffic of every vNIC, read from each host.
 - [ups.md](ups.md) — Infrastructure › UPS power: UPS units read over SNMP (UPS-MIB, APC PowerNet-MIB), with issues and automation triggers.
 - [mobile-app.md](mobile-app.md) — Phone app at `/app`: push alerts, acknowledge, mute a device and bounce a port.
+- [offline.md](offline.md) — Mark offline on a device page: ignore a device without removing it.
 - [alert-channels.md](alert-channels.md) — Alerts: Teams, Slack, PagerDuty and signed webhooks, and maintenance windows that mute alerts.
 - [email-alerts.md](email-alerts.md) — Alerts › Email delivery: alert and automation email from each organization's Google Workspace or Microsoft 365 mailbox over OAuth, with per-site mailboxes and recipients.
 - [threat-intel.md](threat-intel.md) — open threat feeds (Spamhaus DROP, abuse.ch, Emerging Threats, optional VirusTotal) matched against firewall traffic and DNS.

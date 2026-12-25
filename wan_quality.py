@@ -134,7 +134,7 @@ def main_link(c, tenant, site):
             c,
             """SELECT w.name,w.status,w.public_ip,w.gateway,w.isp FROM wan_links w
         JOIN devices d ON d.id=w.device WHERE d.tenant=:t AND d.site=:s AND w.main=1
-        ORDER BY CASE WHEN w.status='down' THEN 1 ELSE 0 END,w.last_seen DESC""",
+        AND d.offline_at IS NULL ORDER BY CASE WHEN w.status='down' THEN 1 ELSE 0 END,w.last_seen DESC""",
             t=tenant,
             s=site,
         )

@@ -106,7 +106,12 @@ def open_issue(
         k=kind,
         s=subject,
     ).rowcount
-    if not updated:
+    if (
+        not updated
+        # Marked offline (offline.py): ignored, whether a poll, syslog or a trap says it.
+        and run(c, "SELECT offline_at FROM devices WHERE id=:d", d=device).scalar()
+        is None
+    ):
         run(
             c,
             """INSERT INTO issues(id,device,kind,subject,severity,detail,source,opened,seen,changes)

@@ -446,7 +446,8 @@ def listing(c, tenant, scope="", site="", *, clients=True):
         for r in run(
             c,
             f"""SELECT f.*,o.name,o.site,o.platform FROM capacity_forecasts f
-            JOIN devices o ON o.id=f.source WHERE f.kind<>'dhcp' AND {where}""",
+            JOIN devices o ON o.id=f.source WHERE f.kind<>'dhcp'
+            AND o.offline_at IS NULL AND {where}""",
             **params,
         ).mappings()
     ]

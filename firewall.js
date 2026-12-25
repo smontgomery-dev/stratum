@@ -425,8 +425,8 @@ const firewallView = (() => {
     box.hidden = false;
     box.innerHTML = `<div class="fw-strip">${cards.map(({d, log}) => {
       const up = d && ['online','partial'].includes(status(d)), sending = recent(log?.last_seen);
-      const tone = d ? (up ? 'online' : status(d) === 'pending' ? 'stale' : sending ? 'partial' : 'error') : sending ? 'online' : 'error';
-      const word = d ? (up ? 'Online' : status(d) === 'pending' ? 'First poll pending' : sending ? 'SNMP failing, logs arriving' : 'Not answering')
+      const tone = d ? (up ? 'online' : !inUse(d) ? 'pending' : status(d) === 'pending' ? 'stale' : sending ? 'partial' : 'error') : sending ? 'online' : 'error';
+      const word = d ? (up ? 'Online' : !inUse(d) ? labels.ignored : status(d) === 'pending' ? 'First poll pending' : sending ? 'SNMP failing, logs arriving' : 'Not answering')
         : sending ? 'Receiving logs' : log.last_seen ? 'No logs since '+date(log.last_seen) : 'No logs yet';
       const h = d?.latest?.health || {};
       const facts = d && up ? [h.cpu != null && 'CPU '+h.cpu+'%', h.memory != null && 'Memory '+h.memory+'%', h.sessions != null && number(h.sessions)+' sessions'].filter(Boolean).join(' · ')

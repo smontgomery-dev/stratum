@@ -226,7 +226,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
         r.member: r
         for r in run(
             c,
-            "SELECT id,member,name,address,site,latest FROM devices WHERE parent=:p",
+            "SELECT id,member,name,address,site,latest,offline_at FROM devices WHERE parent=:p",
             p=console_id,
         )
     }
@@ -256,6 +256,8 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
             continue
         site = m.get("site") if m.get("site") in sites else console["site"]
         row = existing.get(key)
+        if row is not None and row.offline_at is not None:
+            continue  # Marked offline (offline.py), whatever the console says.
         payload = sample(m, names, addresses)
         payload["stamp"] = stamp
         # The MAC table of this switch, in the shape every switch stores it. The
@@ -339,7 +341,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
             )
             run(
                 c,
-                "UPDATE devices SET latest=:l,site=:s,address=:a WHERE id=:i",
+                "UPDATE devices SET latest=:l,site=:s,address=:a WHERE id=:i AND offline_at IS NULL",
                 l=json.dumps(payload),
                 s=site,
                 a=address if moved else row.address,
@@ -367,7 +369,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
         if key not in seen:
             run(
                 c,
-                "UPDATE devices SET latest=:l WHERE id=:i",
+                "UPDATE devices SET latest=:l WHERE id=:i AND offline_at IS NULL",
                 l=json.dumps(gone),
                 i=row.id,
             )
