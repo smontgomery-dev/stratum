@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.3 · 2026-12-25 · `ed77560ec721`
+
+### Features and improvements
+
+- Maintenance update · Console, Service, Documentation
+
+## 2026.12.25.2 · 2026-12-25 · `4c65670293b4`
+
+### Features and improvements
+
+- Maintenance update · Service
+
 ## 2026.12.25.1 · 2026-12-25 · `903ce942b16e`
 
 ### Bug fixes
@@ -9,18 +21,6 @@ Generated from public release entries. Newest first.
 - A FortiGate with a REST API token is read over that when SNMP does not answer: its state, interfaces, routing, FortiSwitches, FortiAPs and their clients. The SNMP problem is shown separately. Before, the token was never tried.
 - The certificate of a FortiGate can be trusted while SNMP fails.
 - An SNMPv3 device that answers but ignores the sign-in says so, instead of No SNMP answer.
-
-## 2026.12.24.25 · 2026-12-24 · `5b6209623822`
-
-### Features and improvements
-
-- Maintenance update · Service
-
-## 2026.12.24.24 · 2026-12-24 · `01b946c3b3e0`
-
-### Features and improvements
-
-- Security › Intrusion detection compares the decrypted traffic of a FortiGate or Palo Alto with the free Emerging Threats Open rules and with your own rules. It names the client, the site and the rule, can alert on serious matches, and recommends those clients for quarantine. It detects and does not block, needs a site connector in Docker with 1 GB of free memory, and is off until an administrator turns it on.
 
 ## 2026.12.24.23 · 2026-12-24 · `ff5711b50d8b`
 

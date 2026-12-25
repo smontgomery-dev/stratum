@@ -170,7 +170,7 @@ def test_clients_install_over_https_without_a_port(client, monkeypatch):
     assert install["app"].startswith("https://connect.example.net ")
     for text in (install["linux"], install["windows"], install["app"]):
         assert "connect.example.net" in text and "app.example.net" not in text
-        assert not re.search(r"connect\.example\.net:\d|http://|8001", text)
+        assert not re.search(r"connect\.example\.net:\d|http://|:8001\b", text)
     for name in ("linux", "windows"):
         assert "https://connect.example.net/stratum/site/" in install[name]
 

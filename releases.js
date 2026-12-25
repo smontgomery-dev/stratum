@@ -1,5 +1,23 @@
 const stratumReleases = [
   {
+    "version": "2026.12.25.3",
+    "date": "2026-12-25",
+    "id": "ed77560ec721",
+    "features": [
+      "Maintenance update · Console, Service, Documentation"
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.25.2",
+    "date": "2026-12-25",
+    "id": "4c65670293b4",
+    "features": [
+      "Maintenance update · Service"
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.25.1",
     "date": "2026-12-25",
     "id": "903ce942b16e",
@@ -9,24 +27,6 @@ const stratumReleases = [
       "The certificate of a FortiGate can be trusted while SNMP fails.",
       "An SNMPv3 device that answers but ignores the sign-in says so, instead of No SNMP answer."
     ]
-  },
-  {
-    "version": "2026.12.24.25",
-    "date": "2026-12-24",
-    "id": "5b6209623822",
-    "features": [
-      "Maintenance update · Service"
-    ],
-    "fixes": []
-  },
-  {
-    "version": "2026.12.24.24",
-    "date": "2026-12-24",
-    "id": "01b946c3b3e0",
-    "features": [
-      "Security › Intrusion detection compares the decrypted traffic of a FortiGate or Palo Alto with the free Emerging Threats Open rules and with your own rules. It names the client, the site and the rule, can alert on serious matches, and recommends those clients for quarantine. It detects and does not block, needs a site connector in Docker with 1 GB of free memory, and is off until an administrator turns it on."
-    ],
-    "fixes": []
   },
   {
     "version": "2026.12.24.23",
