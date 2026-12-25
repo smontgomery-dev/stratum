@@ -28,6 +28,7 @@ import site_trust
 from test_app import device, login
 from test_connectors import PAIR, SITE, prepare
 from test_fortinet import GATE, TOKEN, RestGate
+from test_port_config import NX_ALL, Cli
 
 HOST = "127.0.0.1"
 PASSWORD = "Never-At-The-Edge-7"
@@ -62,8 +63,8 @@ async def rest(reader, writer, gate, seen):
     writer.close()
 
 
-async def nexus(reader, writer, seen):
-    """A switch that answers NX-API over HTTPS."""
+async def nexus(reader, writer, seen, port=None):
+    """A switch that answers NX-API over HTTPS. port: takes what is about one port."""
     with contextlib.suppress(asyncio.IncompleteReadError, OSError, ssl.SSLError):
         while True:
             head = (await reader.readuntil(b"\r\n\r\n")).decode()
@@ -78,6 +79,18 @@ async def nexus(reader, writer, seen):
                 await writer.drain()
                 continue
             command = json.loads(sent)["ins_api"]["input"]
+            kind = json.loads(sent)["ins_api"]["type"]
+            if port and (kind == "cli_conf" or kind == "cli_show_ascii"):
+                seen.append((None, command))
+                content = port(
+                    httpx.Request("POST", f"https://{HOST}", content=sent)
+                ).content
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                    b"Content-Length: %d\r\n\r\n%s" % (len(content), content)
+                )
+                await writer.drain()
+                continue
             login_ = base64.b64decode(fields["authorization"].split()[1]).decode()
             seen.append((login_, command))
             body = VERSION if command == "show version" else {}
@@ -123,6 +136,7 @@ class Lab:
         self.wire, self.dialled, self.seen = [], [], []
         self.ports = {}
         self.gate = None  # a FortiGate in place of the switch
+        self.port = None  # answers for one port of the switch
         monkeypatch.setattr(connector, "PERIOD", 0.1)
         monkeypatch.setattr(site_relay, "PERIOD", 0.3)
         monkeypatch.setenv("CONNECTOR_AGENTS", "off")
@@ -178,7 +192,7 @@ class Lab:
             lambda r, w: (
                 rest(r, w, self.gate, self.seen)
                 if self.gate
-                else nexus(r, w, self.seen)
+                else nexus(r, w, self.seen, self.port)
             ),
             HOST,
             0,
@@ -267,6 +281,49 @@ def test_a_poll_signs_in_from_the_server(lab):
     lab.nothing_leaked()
     [shown] = lab.client.get("/connectors?site=" + SITE).json()["connectors"]
     assert shown["relay"] in (True, None)
+
+
+def test_a_port_is_bounced_from_the_server(lab, monkeypatch):
+    """Bounce in the phone app (mobile.js) at a site with a connector."""
+    monkeypatch.setattr(drivers, "BOUNCE_WAIT", 0)
+    monkeypatch.setattr(drivers, "PORT_RETRY", (0, 0))
+    pinned(lab)
+    switch = Cli("nxos", "Ethernet1/5", NX_ALL)
+    lab.port = switch.nxapi
+    with db.engine.begin() as c:
+        uid = db.run(
+            c, "SELECT id FROM devices WHERE address=:a", a=device["address"]
+        ).scalar()
+
+    def ask():
+        """As a poll would leave it: the simulated switch reports no ports."""
+        latest = {**sample(), "ports": [{"port": "Eth1/5", "vlan": "10"}]}
+        with db.engine.begin() as c:
+            db.run(
+                c,
+                "UPDATE devices SET latest=:v WHERE id=:i",
+                v=json.dumps(latest),
+                i=uid,
+            )
+        r = lab.client.post(
+            f"/devices/{uid}/port-bounce", json={"port": "Eth1/5", "confirm": True}
+        )
+        assert r.is_success, r.text
+
+    def outcome():
+        with db.engine.connect() as c:
+            return db.run(c, "SELECT code FROM port_jobs").scalar()
+
+    async def exercise():
+        async with lab.running():
+            await until(sample)
+            await asyncio.to_thread(ask)
+            await until(outcome)
+
+    asyncio.run(exercise())
+    assert outcome() == "applied"
+    assert [x for x in switch.sent if "shut" in x] == ["shutdown", "no shutdown"]
+    lab.nothing_leaked()
 
 
 def test_a_unifi_api_key_stays_on_the_server(lab):

@@ -831,10 +831,14 @@ def claim(c, uid, platform, *, ride=True):
             id=row["id"],
         )
         return None
+    # Remembered for rides(): whether a poll carries this job.
+    job.pop("poll", None)
     if not run(
         c,
-        "UPDATE port_jobs SET state='sending',requested=:t WHERE id=:id AND state='queued'",
+        """UPDATE port_jobs SET state='sending',requested=:t,job=:j
+        WHERE id=:id AND state='queued'""",
         t=now(),
+        j=json.dumps({**job, "poll": True} if ride else job, sort_keys=True),
         id=row["id"],
     ).rowcount:
         return None
@@ -1040,12 +1044,13 @@ def finish_local(uid, outcome):
         finish(c, uid, outcome)
 
 
-def sending(c, uid):
-    return bool(
-        run(
-            c, "SELECT 1 FROM port_jobs WHERE device=:i AND state='sending'", i=uid
-        ).first()
-    )
+def rides(c, uid):
+    """Whether a poll carries the job that is under way. A poll of the same switch can
+    also run beside a job of the fast path (next_job) and knows nothing about it."""
+    job = run(
+        c, "SELECT job FROM port_jobs WHERE device=:i AND state='sending'", i=uid
+    ).scalar()
+    return bool(job) and bool(json.loads(job).get("poll"))
 
 
 def record(c, uid, outcome, *, error=False):

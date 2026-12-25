@@ -618,13 +618,15 @@ def save(c, user, data: Settings, request) -> dict:
     for cid, old in before.items():
         now_on = after.get(cid, {}).get("enabled", False)
         if old["enabled"] and not now_on:
-            # Turning a sign-in method off (or removing it) ends the sessions it started.
-            run(
-                c,
-                """DELETE FROM sessions WHERE owner IN
-                (SELECT name FROM users WHERE sso_provider=:p)""",
-                p=cid,
-            )
+            # Turning a sign-in method off (or removing it) ends the sessions it started,
+            # and the alerts on the phones of those accounts.
+            for table in ("sessions", "push_phones"):
+                run(
+                    c,
+                    f"""DELETE FROM {table} WHERE owner IN
+                    (SELECT name FROM users WHERE sso_provider=:p)""",
+                    p=cid,
+                )
         if cid not in after:
             changes.append(f"{old['label']} removed")
     changes += [
@@ -894,6 +896,7 @@ def denied(c, exc: Denied, ip: str):
     if exc.linked:
         _clear(c, exc.username)
         run(c, "DELETE FROM sessions WHERE owner=:n", n=exc.username)
+        run(c, "DELETE FROM push_phones WHERE owner=:n", n=exc.username)
     log(
         c,
         exc.username or "sso",

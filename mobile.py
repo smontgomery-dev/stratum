@@ -138,7 +138,9 @@ def _reach(c, owner, role, tenant, site):
 # ---------------------------------------------------------------- phones
 
 
-def _phones(c, name):
+def _phones(c, account):
+    """The phones of an account. A session through one customer's address
+    (cf_access.py) sees that customer's only."""
     return [
         dict(r)
         for r in run(
@@ -146,15 +148,16 @@ def _phones(c, name):
             """SELECT p.id,p.label,p.level,p.created,p.delivered,p.problem,p.tenant,
             o.name AS organization FROM push_phones p
             LEFT JOIN organizations o ON o.id=p.tenant WHERE p.owner=:n
-            ORDER BY p.created,p.id""",
-            n=name,
+            AND (:only='' OR p.tenant=:only) ORDER BY p.created,p.id""",
+            n=account["name"],
+            only=account.get("app_tenant") or "",
         ).mappings()
     ]
 
 
-def phones(user):
+def phones(user, account):
     with db.engine.begin() as c:
-        return {"key": web_push.key(c)[1], "phones": _phones(c, user["name"])}
+        return {"key": web_push.key(c)[1], "phones": _phones(c, account)}
 
 
 def link():
@@ -218,16 +221,18 @@ def add_phone(user, account, data: Phone):
                 **values,
             )
             audit(c, user, "Phone alerts on", data.label)
-        return {"id": uid, "phones": _phones(c, user["name"])}
+        return {"id": uid, "phones": _phones(c, account)}
 
 
-def _own(c, user, uid):
+def _own(c, account, uid):
     row = (
         run(
             c,
-            "SELECT * FROM push_phones WHERE id=:i AND owner=:o",
+            """SELECT * FROM push_phones WHERE id=:i AND owner=:o
+            AND (:only='' OR tenant=:only)""",
             i=uid,
-            o=user["name"],
+            o=account["name"],
+            only=account.get("app_tenant") or "",
         )
         .mappings()
         .first()
@@ -237,12 +242,12 @@ def _own(c, user, uid):
     return row
 
 
-def remove_phone(user, uid):
+def remove_phone(user, account, uid):
     with db.engine.begin() as c:
-        row = _own(c, user, uid)
+        row = _own(c, account, uid)
         run(c, "DELETE FROM push_phones WHERE id=:i", i=uid)
         audit(c, user, "Phone alerts off", row["label"])
-        return {"phones": _phones(c, user["name"])}
+        return {"phones": _phones(c, account)}
 
 
 def _send(phone, message, keys, **options):
@@ -276,9 +281,9 @@ def _note(c, phone, problem):
     )
 
 
-def test_phone(user, uid):
+def test_phone(user, account, uid):
     with db.engine.begin() as c:
-        phone, keys = _own(c, user, uid), web_push.key(c)
+        phone, keys = _own(c, account, uid), web_push.key(c)
     problem = _send(
         phone,
         {
@@ -322,7 +327,8 @@ def _recipients(c, row):
 
 
 def message_for(row, organization, token=""):
-    """What the service worker (mobile_worker.js) shows. No secrets, no addresses."""
+    """What the service worker (mobile_worker.js) shows. No secrets. The text of some
+    alerts names a client or its address, and a phone may show it while it is locked."""
     down = row.state == "down"
     title = TITLES.get(row.kind, ("Alert", "Alert"))[0 if row.state != "up" else 1]
     return {

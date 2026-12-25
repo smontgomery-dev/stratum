@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.6 · 2026-12-25 · `3476f36fe62d`
+
+### Bug fixes
+
+- Changing a password, logging out other sessions, turning on two-step sign-in, and disabling or signing out an account now also stop the alerts on that account's phones. Before, a phone added with a stolen session kept getting alerts. Turn alerts on again in the phone app afterwards.
+- When somebody else signs in on a phone, it no longer gets the alerts of the account before.
+- Signing out of the phone app works when alerts were already removed elsewhere, and for an account that has no access left.
+- Choosing which alerts a phone gets no longer moves it to the organization on the screen.
+- At a site with a connector, a port change, bounce or quarantine that ran while the switch was being polled was reported as "The site connector is too old", although it went through. Its real result is shown now.
+
 ## 2026.12.25.5 · 2026-12-25 · `1d9157e47cba`
 
 ### Features and improvements

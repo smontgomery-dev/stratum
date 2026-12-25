@@ -12,12 +12,15 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from fastapi import HTTPException
 
 import alerts
 import approvals
 import db
 import drivers
+import mobile
 import port_config
+import sso
 import web_push
 from test_alert_channels import look, rule, setup
 from test_app import login
@@ -315,6 +318,80 @@ def test_a_phone_changes_hands(client):
     second = add_phone(client, phone)
     assert second != first
     assert [r["owner"] for r in rows("SELECT owner FROM push_phones")] == ["viewer"]
+
+
+@pytest.mark.parametrize(
+    "how", ["password", "sessions", "signed-out", "disabled", "removed", "sso-denied"]
+)
+def test_signing_out_everywhere_stops_the_phones(client, service, how):
+    """A stolen session must not leave a phone behind that keeps getting alerts."""
+    uid = setup(client)
+    rule(client, "device", "push")
+    boss, theirs = Browser("boss"), Browser("theirs")
+    own = how in ("password", "sessions")
+    add_phone(client, theirs if own else boss)
+    if not own:
+        client.post("/logout", json={})
+        login(client, "viewer")
+        add_phone(client, theirs)
+        go_down(uid)
+        dispatch()
+        sent = [r for r in service.requests if str(r.url) == theirs.endpoint]
+        token = theirs.read(sent[0].content)["token"]
+        assert token
+        client.post("/logout", json={})
+        login(client)
+    if how == "password":
+        change = {"current": "only-for-testing", "new": "a-new-long-password-1"}
+        assert client.post("/account/password", json=change).is_success
+    elif how == "sessions":
+        ended = client.post("/account/sessions/revoke", json={}).json()
+        assert ended == {"ended": 0, "phones": 1}
+    elif how == "signed-out":
+        person = {"username": "viewer"}
+        assert client.post("/administrators/sessions/end", json=person).is_success
+    elif how == "disabled":
+        for off in (True, False):  # open again: the phone does not come back by itself
+            person = {"username": "viewer", "disabled": off}
+            assert client.post("/administrators/disable", json=person).is_success
+    elif how == "removed":
+        assert client.post("/members/revoke?username=viewer", json={}).is_success
+    else:
+        with db.engine.begin() as c:
+            sso.denied(c, sso.Denied("no", "viewer", linked=True), "192.0.2.1")
+    kept = [] if own else ["admin"]
+    assert [r["owner"] for r in rows("SELECT owner FROM push_phones")] == kept
+    if not own:
+        # The button on a notification it already has is dead too.
+        path = "/mobile/acknowledge/notification"
+        assert client.post(path, json={"token": token}).status_code == 403
+
+
+def test_a_customer_address_sees_only_its_own_phones(client):
+    """A session through one customer's address (cf_access.py) opens that one only."""
+    login(client)
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            "INSERT INTO organizations(id,name,collector) VALUES('other','Other','x')",
+        )
+    everywhere = add_phone(client, Browser("all"), everywhere=True)
+    here = add_phone(client, Browser("here"))
+    user = {"name": "admin", "tenant": "default"}
+    whole, limited = {"name": "admin"}, {"name": "admin", "app_tenant": "default"}
+
+    def seen(account):
+        return {p["id"] for p in mobile.phones(user, account)["phones"]}
+
+    assert seen(whole) == {everywhere, here}
+    assert seen(limited) == {here}
+    assert seen({**limited, "app_tenant": "other"}) == set()
+    for act in (mobile.remove_phone, mobile.test_phone):
+        with pytest.raises(HTTPException) as refused:
+            act(user, limited, everywhere)
+        assert refused.value.status_code == 404
+    mobile.remove_phone(user, limited, here)
+    assert seen(whole) == {everywhere}
 
 
 def test_retry_skips_phones_that_got_it_and_drops_gone_ones(client, service):

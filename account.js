@@ -222,7 +222,8 @@ function renderAccount(info) {
         if (data.new !== data.again) throw Error('The new passwords do not match.');
         await api('account/password', {current:data.current, new:data.new});
         $(change.id).reset();
-        accountNote('Password changed. Other sessions were signed out.');
+        accountNote('Password changed. Other sessions were signed out, and phones get no more alerts until you turn them on again in the phone app.');
+        phoneSection($('phone-section'));
       });
     security += `<section class="account-section"><h3>${icon('lock')}Password</h3>${change.html}</section>`;
     forms.push(change);
@@ -230,7 +231,8 @@ function renderAccount(info) {
   const others = Math.max(0,info.sessions-1);
   const sessions = accountForm('sessions-end', '', 'Log out other sessions', async () => {
     const done = await api('account/sessions/revoke', {});
-    accountNote(`Logged out ${done.ended} other session${done.ended === 1 ? '' : 's'}.`);
+    accountNote(`Logged out ${done.ended} other session${done.ended === 1 ? '' : 's'}.${done.phones ? ' Phones get no more alerts until you turn them on again in the phone app.' : ''}`);
+    phoneSection($('phone-section'));
     $('session-count').textContent = 'Only this browser is signed in.';
   });
   forms.push(sessions);

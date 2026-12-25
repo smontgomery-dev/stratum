@@ -784,7 +784,15 @@ def set_disabled(c, user, data):
     return True
 
 
+def forget_phones(c, username):
+    """Stop the phone app's alerts (mobile.py) on every phone of an account. A phone gets
+    them without a session, so whatever ends the account's other sessions calls this:
+    otherwise somebody who used a stolen session keeps hearing about the network."""
+    return run(c, "DELETE FROM push_phones WHERE owner=:n", n=username).rowcount
+
+
 def end_all_sessions(c, username):
+    forget_phones(c, username)
     run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
     run(c, "DELETE FROM setup_sessions WHERE owner=:n", n=username)
 
@@ -1282,6 +1290,7 @@ def revoke(c, user, username):
     # Sessions end only when no organization remains: an administrator here
     # cannot sign the account out of another organization.
     if not run(c, "SELECT 1 FROM memberships WHERE username=:n", n=username).first():
+        forget_phones(c, username)
         run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
     log(
         c,
