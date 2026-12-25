@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.25.6",
+    "date": "2026-12-25",
+    "id": "e773e318c0a7",
+    "features": [
+      "A UniFi controller hosted by another company needs no port open to the internet. Through Ubiquiti's cloud, with an API key from unifi.ui.com, Stratum now reads the same detail as a sign-in at the controller: each client's switch port and VLAN, port names and traffic, neighbors with both ports, and serial numbers.",
+      "The sign-in step for a controller at its own address says that the Stratum server must reach that address, and offers Ubiquiti's cloud in one click for a controller that has to stay closed."
+    ],
+    "fixes": [
+      "A UniFi switch page no longer shows link and speed only because the reads ran out of time: the list with port names, VLANs, traffic, neighbors and learned addresses is read first, on its own. The result says whether the console answered it.",
+      "UniFi switches, gateways and access points show a serial number with every way of signing in.",
+      "A UniFi device keeps one identity however a poll reads it: the classic read with a key uses the Network API's device ids (`Classic.network_ids`), so a poll that falls back to the Network API does not add every switch a second time, and port changes (`unifi_config.member_site`) still find the device."
+    ]
+  },
+  {
     "version": "2026.12.25.5",
     "date": "2026-12-25",
     "id": "43ba1bded0ff",

@@ -148,7 +148,7 @@ Stratum stores what it reads from UniFi in the same records as for a Cisco switc
 | Traffic per client over time | Yes | Yes | No |
 | Port flaps, outages, firmware, uptime, CPU and memory | Yes | Yes | Yes |
 
-The middle column is what Stratum reads from the controller's classic reads (`stat/device`, `stat/sta`, `rest/networkconf`), seven requests per site. A sign-in with a **user name** always gets it. With an **API key**, at the controller or through **Ubiquiti's cloud**, Stratum asks for the same reads first (`Classic.with_key`): a UniFi OS console takes the key there on current releases. Where the controller refuses, Stratum reads the Network API alone and the site shows the right-hand column.
+The middle column is what Stratum reads from the controller's classic reads (`stat/device`, `stat/sta`, `rest/networkconf`), nine requests per site. A sign-in with a **user name** always gets it. With an **API key**, at the controller or through **Ubiquiti's cloud**, Stratum asks for the same reads first (`Classic.with_key`): a UniFi OS console takes the key there on current releases. Where the controller refuses, Stratum reads the Network API alone and the site shows the right-hand column.
 
 ### No open port at the controller
 

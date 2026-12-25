@@ -717,6 +717,22 @@ class Classic:
             raise UniFiProblem("The controller did not answer in time.") from exc
         return self.sample(hosted, site, devices, extra)
 
+    @staticmethod
+    async def network_ids(reader, client, ref):
+        """MAC address to Network API device id for one site, or None."""
+        sites = await reader.page(client, "/v1/sites")
+        site = next((s for s in sites or [] if s.get("internalReference") == ref), None)
+        if site is None or not isinstance(site.get("id"), str):
+            return None
+        rows = await reader.page(client, f"/v1/sites/{site['id']}/devices")
+        if rows is None:
+            return None
+        return {
+            wireless.mac(r.get("macAddress")): r["id"]
+            for r in rows
+            if isinstance(r.get("id"), str)
+        }
+
     async def with_key(self, address, username, key):
         """The same full read with an API key, where the controller takes the key there.
 
@@ -724,7 +740,7 @@ class Classic:
         the console's own ``/proxy/network/api/...``, and a UniFi OS console takes an
         API key on those paths on current releases. That is every detail of a sign-in
         with a user name (the port and VLAN of each client, port names and traffic,
-        LLDP, serial numbers) in seven requests, with no port open at the controller.
+        LLDP, serial numbers) in nine requests, with no port open at the controller.
         Returns None when the controller refuses, so the caller reads the Network
         API alone, as before.
         """
@@ -741,8 +757,21 @@ class Classic:
                     self.reads(client, UniFi.root(client), hosted.site, deadline),
                     self.DEADLINE + 4,
                 )
+                # A device keeps the id the Network API gives it, so it is the same
+                # device to Stratum when a later poll reads the Network API alone,
+                # and to everything that finds it there by that id (unifi_config.py).
+                ids = await asyncio.wait_for(
+                    self.network_ids(reader, client, hosted.site), 12
+                )
         except (SignedOut, UniFiProblem, TimeoutError, httpx.HTTPError, ValueError):
             return None
+        if ids is None:
+            return None
+        for row in devices:
+            known = ids.get(wireless.mac(row.get("mac")))
+            if known is None:
+                return None  # the two lists disagree: read the Network API alone
+            row["_id"] = known
         return self.sample(
             hosted, site, devices, extra, sign_in="cloud" if hosted.cloud else "key"
         )
