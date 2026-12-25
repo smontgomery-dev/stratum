@@ -1,7 +1,7 @@
 """Read and change the configuration of a firewall, through its own API.
 
-Runs at whoever polls the firewall: the central worker, or the site connector, which gets
-this file with its updates. firewall_config.py on the server plans a change; this module
+Runs on the server, for a site with a connector over its relay (site_relay.py).
+firewall_config.py on the server plans a change; this module
 checks every value again, reads the item, sends the change, reads it back and puts the old
 settings back when the result is not what was asked for or the site lost the server.
 
@@ -617,7 +617,7 @@ async def run_job(platform, address, account, job, transport=None, alive=None):
         if not valid(platform, topic, before, after):
             return finish({"code": "unsupported"})
         # FortiOS holds no undo, so this side keeps the old settings and puts them back
-        # when the server cannot be reached any more (alive, at a connector site).
+        # when the site's connector stops answering (alive), if the link comes back in time.
         return finish(
             await drivers._port_guarded(
                 platform,

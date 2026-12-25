@@ -40,14 +40,13 @@ While a switch is being changed, it is not polled, its login cannot be edited, a
 
 ## Change the SNMP user
 
-Each site has one SNMPv3 user. Stratum makes the new secrets, gives them to the site's connector first, and accepts the old and the new ones until every switch has changed. A switch must answer SNMP with the old secrets before, and with the new ones after; otherwise the old ones are put back.
+Each site has one SNMPv3 user. Stratum makes the new secrets, and accepts the old and the new ones until every switch has changed. A switch must answer SNMP with the old secrets before, and with the new ones after; otherwise the old ones are put back.
 
 When some switches could not be changed, choose **Try again**, or **Finish without them**: the new secrets become the only ones, and traps from the rest are refused until you set their SNMP user by hand. When no switch was changed, the old secrets stay.
 
 - Not on Aruba CX.
 - On a Nexus where this user is also the login, change the login instead: NX-OS keeps one password for both.
 - Devices Stratum polls with the same SNMP user are listed before you start. Change them by hand.
-- Traps can be refused for a few seconds, until the connector has the new secrets.
 - Do not run Switch setup at the site while a rotation is open. It hands out the old secrets.
 
 ## Good to know
@@ -59,4 +58,4 @@ When some switches could not be changed, choose **Try again**, or **Finish witho
 
 ## For developers
 
-`credential_rotation.py` keeps rotations and hands out work, `drivers.login_job` does one switch, at the server or at the connector, as a `port_jobs` row with the port `(Login)` and no secret in it. `outcome` receives only a code. Tables: `credential_rotations`, `credential_items` and `snmp_credentials.pending` (migration 128). Tests: `test_credential_rotation.py`.
+`credential_rotation.py` keeps rotations and hands out work, `drivers.login_job` does one switch, on the server (through the connector's relay for a site), as a `port_jobs` row with the port `(Login)` and no secret in it. `outcome` receives only a code. Tables: `credential_rotations`, `credential_items` and `snmp_credentials.pending` (migration 128). Tests: `test_credential_rotation.py`.

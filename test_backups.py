@@ -7,6 +7,7 @@ import config_reader
 import config_restore
 import db
 import poll
+from conftest import site_exchange
 from test_app import login
 from test_workflows import enroll
 
@@ -333,7 +334,6 @@ def test_one_capture_gives_up(client):
 
 def test_capture_asked_for_during_a_poll_is_not_lost(client):
     """A connector's poll that left without the backup flag must not count as a failure."""
-    import connector_hub as hub
     import connectors
     from test_config_save import ADDRESS
     from test_connectors import EMPTY, prepare
@@ -344,13 +344,13 @@ def test_capture_asked_for_during_a_poll_is_not_lost(client):
         uid = db.run(c, "SELECT id FROM devices WHERE address=:a", a=ADDRESS).scalar()
         db.run(c, "UPDATE devices SET platform='iosxe' WHERE id=:i", i=uid)
     base = f"/devices/{uid}/backups"
-    work = hub.exchange(identity, EMPTY)["poll"]
+    work = site_exchange(identity, EMPTY)["poll"]
     assert work["backup"] is False
     assert client.post(base, json={"immediate": True}).is_success
 
     def deliver(work, **extra):
         result = {"status": "online", **extra}
-        hub.exchange(
+        site_exchange(
             identity, {"poll": {"id": work["id"], "result": result}, "check": None}
         )
         with db.engine.begin() as c:
@@ -358,14 +358,14 @@ def test_capture_asked_for_during_a_poll_is_not_lost(client):
 
     deliver(work)
     assert client.get(base).json()["schedule"]["state"] == "waiting"
-    work = hub.exchange(identity, EMPTY)["poll"]
+    work = site_exchange(identity, EMPTY)["poll"]
     assert work["backup"] is True
     # The reason is one of a fixed set; anything else a connector sends is dropped.
     deliver(work, _config=None, _config_error="<b>vendor text</b>")
     assert job(uid)["reason"] == "unreadable"
     with db.engine.begin() as c:
         db.run(c, "UPDATE backup_jobs SET due=1 WHERE device=:i", i=uid)
-    deliver(hub.exchange(identity, EMPTY)["poll"], _config="hostname edge")
+    deliver(site_exchange(identity, EMPTY)["poll"], _config="hostname edge")
     assert len(client.get(base).json()["versions"]) == 1
 
 

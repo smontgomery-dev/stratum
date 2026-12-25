@@ -8,6 +8,7 @@ import asyncssh
 import pytest
 
 import routing
+import site_jobs
 from test_app import device, login
 
 KEY = (
@@ -239,7 +240,6 @@ def test_connector_job_and_result_carry_the_key(client):
 
 
 def test_connector_follows_the_server(monkeypatch):
-    import connector
 
     seen = {}
 
@@ -250,7 +250,7 @@ def test_connector_follows_the_server(monkeypatch):
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
     # A site's own STRATUM_ROUTING=0 (the Windows default) no longer blocks it.
     monkeypatch.setenv("STRATUM_ROUTING", "0")
-    monkeypatch.setattr(connector, "observe", observe)
+    monkeypatch.setattr(site_jobs, "observe", observe)
     job = {
         "address": "192.0.2.20",
         "username": "monitor",
@@ -259,11 +259,11 @@ def test_connector_follows_the_server(monkeypatch):
         "routing": True,
         "host_key": KEY,
     }
-    assert asyncio.run(connector.execute("poll", job))["status"] == "online"
+    assert asyncio.run(site_jobs.execute("poll", job))["status"] == "online"
     assert seen == {"routing": True, "host_key": KEY}
     job.pop("host_key")
     job["routing"] = False
-    asyncio.run(connector.execute("poll", job))
+    asyncio.run(site_jobs.execute("poll", job))
     assert seen == {"routing": False, "host_key": None}
 
 

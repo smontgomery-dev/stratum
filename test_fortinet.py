@@ -11,12 +11,12 @@ from urllib.parse import unquote
 import httpx
 import pytest
 
-import connector_hub as hub
 import db
 import drivers
 import poll
 import port_config
 import remote_results
+from conftest import site_exchange
 from db import run
 from test_app import login
 from test_firewall_vendors import Session, fortigate
@@ -657,7 +657,7 @@ def test_a_site_connector_gets_the_fortigates_login(client, monkeypatch):
     client.post(url + "/read", json={"port": "port1"})
     # The central worker leaves this site to its connector.
     assert not work(gate)
-    job_ = hub.exchange(identity, dict(EMPTY, port=None))["port"]
+    job_ = site_exchange(identity, dict(EMPTY, port=None))["port"]
     assert job_["address"] == GATE and job_["platform"] == "fortiswitch"
     assert job_["port"]["member"] == SW1 and TOKEN in job_["password"]
     result = asyncio.run(
@@ -669,7 +669,7 @@ def test_a_site_connector_gets_the_fortigates_login(client, monkeypatch):
             httpx.MockTransport(gate),
         )
     )
-    hub.exchange(identity, dict(EMPTY, port={"id": job_["id"], "result": result}))
+    site_exchange(identity, dict(EMPTY, port={"id": job_["id"], "result": result}))
     view = client.get(url, params={"port": "port1"}).json()
     assert view["job"]["code"] == "read" and view["job"]["config"]["access_vlan"] == 10
 

@@ -31,7 +31,7 @@ A site connector needs this release. It updates itself. An older one leaves both
 
 With [approvals](approvals.md) turned on, a second administrator approves each change first.
 
-**When a change cuts Stratum off.** FortiOS cannot undo a change by itself. At a site with a connector, the connector checks after every change that it still reaches Stratum, and puts the old settings back when it does not. A firewall that the central server polls has no such helper. The review says so and asks for a tick.
+**When a change cuts Stratum off.** FortiOS cannot undo a change by itself. Stratum checks after every change that it still reaches the firewall, and at a site with a connector that the connector still answers. If not, it keeps trying for a short time to put the old settings back. It can only do that over a link that works again, because [no password is kept at the site](connectors.md#passwords-stay-on-the-server). So a change that cuts the site off for good has to be undone on the firewall. The review says so and asks for a tick.
 
 A rule with settings Stratum does not show, such as users, internet services, IPv6 or negated lists, takes only a new name, state, position and comment. New rules have no security profiles. Address groups, virtual IPs, NAT pools, VPN, routes and system settings are changed on the firewall, for example through its web page.
 
@@ -62,4 +62,4 @@ The first time, Stratum shows the fingerprint of the firewall's certificate. Com
 
 ## For developers
 
-`firewall_device.py` has one adapter for each make, with the same items for all (rules, addresses, services), and runs at whoever polls the firewall. `firewall_config.py` plans, reviews and queues (`port_jobs`, port `(Firewall)`). `firewall_access.py` is the switch (migration 137). `firewall_web.py` is the web address, and `firewall_tunnel.py` carries its connections over the connector's console relay. The page is `firewallsetup.js`. Tests: `test_firewall_config.py` and `test_firewall_web.py`.
+`firewall_device.py` has one adapter for each make, with the same items for all (rules, addresses, services), and runs on the server, for a site with a connector over its relay. `firewall_config.py` plans, reviews and queues (`port_jobs`, port `(Firewall)`). `firewall_access.py` is the switch (migration 137). `firewall_web.py` is the web address, and `firewall_tunnel.py` carries its connections to the process that holds the connector's relay (`site_relay.py`). The page is `firewallsetup.js`. Tests: `test_firewall_config.py` and `test_firewall_web.py`.

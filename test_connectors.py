@@ -14,6 +14,8 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
+import site_jobs
+from conftest import site_exchange
 from test_app import device, login
 
 SITE = device["site"]
@@ -115,7 +117,6 @@ def test_connector_downloads(client, monkeypatch):
 
 
 def test_assignment(client, caplog):
-    import connector_hub as hub
     import connectors
     import db
     import poll
@@ -134,9 +135,9 @@ def test_assignment(client, caplog):
         connectors.authenticate("cert2", pairing["code"])
     other = client.post("/connectors", json=dict(PAIR, name="backup")).json()
     backup = connectors.authenticate("cert2", other["code"])
-    job = hub.exchange(identity, EMPTY)["poll"]
+    job = site_exchange(identity, EMPTY)["poll"]
     assert job["address"] == device["address"]
-    assert not hub.exchange(backup, EMPTY)
+    assert not site_exchange(backup, EMPTY)
     invalid = {
         "poll": {
             "id": job["id"],
@@ -148,7 +149,7 @@ def test_assignment(client, caplog):
     # the session goes on (so a connector update can still reach the site). The
     # log names the failing field, never its value.
     with caplog.at_level(logging.WARNING, logger="stratum.event"):
-        assert isinstance(hub.exchange(identity, invalid), dict)
+        assert isinstance(site_exchange(identity, invalid), dict)
     dropped = [
         r
         for r in caplog.records
@@ -158,10 +159,10 @@ def test_assignment(client, caplog):
     assert "vendor-output" not in caplog.text
     with db.engine.begin() as c:
         assert not db.run(c, "SELECT 1 FROM samples").first()
-    assert not hub.exchange(backup, invalid)
+    assert not site_exchange(backup, invalid)
     assert client.post(f"/connectors/{pairing['id']}/revoke", json={}).is_success
     with pytest.raises(PermissionError):
-        hub.exchange(identity, EMPTY)
+        site_exchange(identity, EMPTY)
     with pytest.raises(PermissionError):
         connectors.authenticate("cert1", "")
     assert client.post(f"/connectors/{other['id']}/revoke", json={}).is_success
@@ -175,27 +176,26 @@ def test_assignment(client, caplog):
 
 def test_a_failed_poll_names_who_ran_it(client):
     """Two connectors can share a site, and a site without one is polled by the server."""
-    import connector_hub as hub
     import connectors
     import db
     import poll
 
     def latest():
         with db.engine.connect() as c:
-            row = db.run(c, "SELECT latest FROM devices WHERE site=:s", s=SITE)
-            return json.loads(row.scalar())
+            sql = "SELECT latest FROM devices WHERE site=:s"
+            return json.loads(db.run(c, sql, s=SITE).scalar())
 
     pairing = prepare(client)
     identity = connectors.authenticate("cert1", pairing["code"])
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET lan_address='192.0.2.50'")
-    job = hub.exchange(identity, dict(EMPTY, lan="192.0.2.50"))["poll"]
+    job = site_exchange(identity, dict(EMPTY, lan="192.0.2.50"))["poll"]
     failed = {
         "status": "error",
         "reason": "No SNMP answer. Check that SNMP is enabled and allowed from the connector",
     }
     report = dict(EMPTY, lan="192.0.2.50", poll={"id": job["id"], "result": failed})
-    hub.exchange(identity, report)
+    site_exchange(identity, report)
     seen = latest()
     assert seen["reason"] == failed["reason"]
     assert seen["polled_from"] == {"connector": PAIR["name"], "address": "192.0.2.50"}
@@ -203,8 +203,8 @@ def test_a_failed_poll_names_who_ran_it(client):
     assert client.post(f"/connectors/{pairing['id']}/revoke", json={}).is_success
     assert client.post("/connectors/local", json={"name": SITE}).is_success
     with db.engine.begin() as c:
-        # The fixture's second device must not be polled first: the order is random.
-        db.run(c, "UPDATE devices SET due=9999999999 WHERE site<>:s", s=SITE)
+        # The other device of this server is not due, so this one is polled.
+        db.run(c, "UPDATE devices SET due=:t WHERE site<>:s", t=2**31, s=SITE)
         db.run(c, "UPDATE devices SET due=0,until_at=0 WHERE site=:s", s=SITE)
 
     class Silent:
@@ -462,7 +462,7 @@ def test_loopback(client, monkeypatch, tmp_path):
     transport = httpx.MockTransport(responder)
     monkeypatch.setitem(drivers.DRIVERS, "nxos", lambda: drivers.Nexus(transport))
     monkeypatch.setattr(
-        connector,
+        site_jobs,
         "ConnectionMonitor",
         lambda p: drivers.ConnectionMonitor(p, transport),
     )
@@ -657,8 +657,6 @@ def test_loopback(client, monkeypatch, tmp_path):
 
 
 def test_remote_controller_and_routes(client, monkeypatch):
-    import connector
-    import connector_hub as hub
     import connectors
     import db
     import drivers
@@ -668,7 +666,7 @@ def test_remote_controller_and_routes(client, monkeypatch):
     pairing = prepare(client)
     monkeypatch.setenv("STRATUM_ROUTING", "1")
     identity = connectors.authenticate("lab", pairing["code"])
-    job = hub.exchange(identity, EMPTY)["poll"]
+    job = site_exchange(identity, EMPTY)["poll"]
     # No SSH key confirmed yet; the connector then offers the one it is shown.
     assert job["routing"] is True and job["host_key"] is None
     tables = dict.fromkeys(routing.NX)
@@ -677,8 +675,8 @@ def test_remote_controller_and_routes(client, monkeypatch):
     )
     sample = {"status": "online", "release": "10.3(4)", "_routing": tables}
     result = {"poll": {"id": job["id"], "result": sample}, "check": None}
-    assert not hub.exchange(identity, result)
-    assert not hub.exchange(identity, result)
+    assert not site_exchange(identity, result)
+    assert not site_exchange(identity, result)
     with db.engine.connect() as c:
         assert db.run(c, "SELECT COUNT(*) FROM samples").scalar_one() == 1
         uid = db.run(c, "SELECT id FROM devices WHERE name='lab'").scalar_one()
@@ -698,11 +696,11 @@ def test_remote_controller_and_routes(client, monkeypatch):
     )
     ap_device = dict(device, name="wireless", address="192.0.2.22", platform="c9800")
     controller = client.post("/devices", json=ap_device).json()["id"]
-    dispatched = hub.exchange(identity, EMPTY)["poll"]
+    dispatched = site_exchange(identity, EMPTY)["poll"]
     assert dispatched["address"] == ap_device["address"]
-    report = asyncio.run(connector.perform("poll", dispatched))
+    report = asyncio.run(site_jobs.perform("poll", dispatched))
     assert report["result"]["status"] == "online"
-    assert not hub.exchange(identity, {"poll": report, "check": None})
+    assert not site_exchange(identity, {"poll": report, "check": None})
     inventory = client.get("/inventory")
     assert "_wlans" not in inventory.text and "Dormant" not in inventory.text
     assert (
@@ -717,18 +715,16 @@ def test_remote_controller_and_routes(client, monkeypatch):
 
 
 def test_edge_scope(monkeypatch):
-    import connector
 
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/25")
     assert (
-        asyncio.run(connector.execute("poll", {"address": "192.0.2.190"}))["reason"]
+        asyncio.run(site_jobs.execute("poll", {"address": "192.0.2.190"}))["reason"]
         == "Outside permitted ranges"
     )
 
 
 def test_redundant_pair(client):
     """Two site hosts cover one site: shared work, then active/standby with failback."""
-    import connector_hub as hub
     import connectors
     import db
 
@@ -743,7 +739,7 @@ def test_redundant_pair(client):
     b = connectors.authenticate("cert-b", second["code"])
 
     # Shared: each connector leases a different device. Nothing is polled twice.
-    one, two = hub.exchange(a, EMPTY)["poll"], hub.exchange(b, EMPTY)["poll"]
+    one, two = site_exchange(a, EMPTY)["poll"], site_exchange(b, EMPTY)["poll"]
     assert {one["address"], two["address"]} == {"192.0.2.20", "192.0.2.21"}
     view = client.get(STATUS).json()
     assert view["redundancy"] == "redundant"
@@ -753,7 +749,7 @@ def test_redundant_pair(client):
         and view["connectors"][0]["name"] == "branch-1"
     )
     done = {"status": "error", "reason": "Monitoring unavailable"}
-    hub.exchange(b, {"poll": {"id": two["id"], "result": done}, "check": None})
+    site_exchange(b, {"poll": {"id": two["id"], "result": done}, "check": None})
     assert client.get(STATUS).json()["connectors"][1]["results"] == 1
 
     # Standby: only the preferred connector claims. The standby still delivers its lease.
@@ -765,15 +761,15 @@ def test_redundant_pair(client):
     assert client.post(
         "/connectors/failover", json={"site": SITE, "mode": "standby"}
     ).is_success
-    assert hub.exchange(b, EMPTY) == {"role": "standby"}
-    job = hub.exchange(a, EMPTY)
+    assert site_exchange(b, EMPTY) == {"role": "standby"}
+    job = site_exchange(a, EMPTY)
     assert job["role"] == "active" and job["poll"]
     view = client.get(STATUS).json()
     assert [c["role"] for c in view["connectors"]] == ["active", "standby"]
 
     # The active host goes away: the standby takes new work at once.
     connectors.disconnect(a)
-    taken = hub.exchange(b, EMPTY)
+    taken = site_exchange(b, EMPTY)
     assert (
         taken["role"] == "active" and taken["poll"]["address"] != job["poll"]["address"]
     )
@@ -781,15 +777,15 @@ def test_redundant_pair(client):
 
     # It returns, but waits out the hold-down so a flapping link cannot bounce work.
     a = connectors.authenticate("cert-a", "")
-    assert hub.exchange(a, EMPTY) == {"role": "standby"}
+    assert site_exchange(a, EMPTY) == {"role": "standby"}
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET connected_at=0")
-    assert hub.exchange(a, EMPTY)["role"] == "active"
-    assert hub.exchange(b, EMPTY) == {"role": "standby"}
+    assert site_exchange(a, EMPTY)["role"] == "active"
+    assert site_exchange(b, EMPTY) == {"role": "standby"}
 
     # An administrator can prefer the other host.
     assert client.post(f"/connectors/{second['id']}/prefer", json={}).is_success
-    assert hub.exchange(b, EMPTY)["role"] == "active"
+    assert site_exchange(b, EMPTY)["role"] == "active"
     view = client.get(STATUS).json()
     assert (
         view["connectors"][0]["name"] == "branch-2"

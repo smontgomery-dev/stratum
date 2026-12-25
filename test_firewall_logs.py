@@ -5,6 +5,7 @@ Monitor > Firewall API. Sample lines use documentation addresses only."""
 import pytest
 
 import firewall_logs as fw
+from conftest import site_exchange
 from test_connectors import EMPTY, PAIR, SITE, prepare
 
 TRAFFIC = {
@@ -293,7 +294,6 @@ def test_firewall_registry_rules(client):
 
 
 def test_firewall_lines_flow_from_connector_to_dashboard(client, monkeypatch, tmp_path):
-    import connector_hub as hub
     import connector_pki
     import connectors
     from test_tunnel import site_folder
@@ -306,7 +306,7 @@ def test_firewall_lines_flow_from_connector_to_dashboard(client, monkeypatch, tm
     session = connectors.authenticate(fingerprint, code)
 
     # The hub tells the connector which addresses are firewalls.
-    reply = hub.exchange(session, dict(EMPTY, config=None))
+    reply = site_exchange(session, dict(EMPTY, config=None))
     assert reply["config"]["firewalls"] == ["192.0.2.1/32"]
 
     lines = [TRAFFIC[name][0] for name in ("pfsense", "opnsense udp")] * 3
@@ -332,7 +332,7 @@ def test_firewall_lines_flow_from_connector_to_dashboard(client, monkeypatch, tm
             "transport": "udp",
         }
     )
-    hub.exchange(session, dict(EMPTY, syslog=records))
+    site_exchange(session, dict(EMPTY, syslog=records))
 
     summary = client.get("/firewalls/summary?hours=1").json()
     totals = {t["action"]: t["hits"] for t in summary["totals"]}

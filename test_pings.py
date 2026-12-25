@@ -8,6 +8,7 @@ import pytest
 
 import ping_probe as probe
 import pings
+from conftest import site_exchange
 from test_app import login
 from test_connectors import EMPTY, SITE
 from test_receiver_ports import paired
@@ -146,20 +147,18 @@ def newest(client, site=SITE):
 @pytest.fixture
 def site(client):
     """(client, connector id, function that runs one exchange)."""
-    import connector_hub
 
     uid, identity = paired(client)
 
     def said(report=None, busy=False, **more):
         message = {**EMPTY, "ping": {"busy": busy, "report": report}, **more}
-        return connector_hub.exchange(identity, message)
+        return site_exchange(identity, message)
 
     said()
     return client, uid, said, identity
 
 
 def test_through_a_connector(site):
-    import connector_hub
 
     client, uid, said, identity = site
     page = client.get("/pings?site=" + SITE).json()
@@ -170,7 +169,7 @@ def test_through_a_connector(site):
     assert made.status_code == 201, made.text
     assert ask(client, device=target["id"]).status_code == 409
     # A connector from before ping tests, or a busy or restarting one, gets none.
-    assert "ping" not in connector_hub.exchange(identity, EMPTY)
+    assert "ping" not in site_exchange(identity, EMPTY)
     assert "ping" not in said(busy=True) and "ping" not in said(hold=True)
     job = said()["ping"]
     assert job == {

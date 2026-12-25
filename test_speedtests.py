@@ -10,6 +10,7 @@ import pytest
 
 import speedtests
 import wan_speed
+from conftest import site_exchange
 from test_app import login
 from test_connectors import EMPTY, SITE, prepare
 
@@ -226,7 +227,6 @@ def test_failures_have_a_code(internet):
 
 
 def test_through_the_site_connector(client):
-    import connector_hub
     import connectors
     import db
 
@@ -241,7 +241,7 @@ def test_through_the_site_connector(client):
     idle = {"busy": False, "report": None}
 
     def said(speed):
-        return connector_hub.exchange(identity, dict(EMPTY, poll="busy", speed=speed))
+        return site_exchange(identity, dict(EMPTY, poll="busy", speed=speed))
 
     assert client.get(path).json()["connected"]
     started = client.post("/speedtests", json={"site": SITE})
@@ -251,7 +251,7 @@ def test_through_the_site_connector(client):
     # The server never runs a connector site's test, and older connectors get none.
     with db.engine.begin() as c:
         assert speedtests.claim(c) is None
-    assert "speed" not in connector_hub.exchange(identity, dict(EMPTY, poll="busy"))
+    assert "speed" not in site_exchange(identity, dict(EMPTY, poll="busy"))
     assert "speed" not in said({"busy": True, "report": None})
     assert said(idle)["speed"] == {
         "id": test,

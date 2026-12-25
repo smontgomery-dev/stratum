@@ -141,3 +141,17 @@ def client(monkeypatch, request):
             original.dispose()
             if server is not None:
                 server.cleanup()
+
+
+def site_exchange(identity, message):
+    """One round with a site as a whole: the connector's exchange, and the work this
+    server does itself over the connector's relay link (connector_hub.work)."""
+    import connector_hub
+
+    reply = connector_hub.exchange(identity, message)
+    if reply.get("uninstalled"):
+        return reply
+    held = message.get("hold") or bool(reply.get("update"))
+    done = connector_hub.work(identity["uid"], {**message, "hold": held})
+    del done["networks"], done["trust"]  # always there, for the server's own use
+    return {**done, **reply}

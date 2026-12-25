@@ -44,8 +44,8 @@ def seed(sites=120, count=25):
         for sql in [
             "INSERT INTO sites(tenant,name,networks) VALUES('default',:site,:net)",
             "INSERT INTO remote_sites(tenant,site) VALUES('default',:site)",
-            """INSERT INTO site_connectors(id,tenant,site,name,expires,session_id)
-            VALUES(:site,'default',:site,:site,2000000000,:site)""",
+            """INSERT INTO site_connectors(id,tenant,site,name,expires,session_id,certificate)
+            VALUES(:site,'default',:site,:site,2000000000,:site,:site)""",
         ]:
             c.execute(text(sql), scope)
         c.execute(
@@ -68,28 +68,20 @@ def seed(sites=120, count=25):
 
 
 def sweep(sites, count, report, latencies, workers=12):
-    """Every site claims and returns `count` polls through the hub. Returns seconds."""
+    """Every site claims and returns `count` polls, as the relay worker does (site_relay.py). Returns seconds."""
     import connector_hub as hub
 
     def step(pair):
         i, result = pair
-        identity = {"uid": f"lab-{i}", "session": f"lab-{i}"}
         message = {
             "check": None,
             "poll": result,
             "poll_ready": True,
             "scan": None,
             "action": None,
-            "lan": f"192.0.{i}.254",
-            "version": {
-                "mode": "installed",
-                "api": 1,
-                "kind": "docker",
-                "updates": False,
-            },
         }
         start = time.perf_counter()
-        jobs = hub.exchange(identity, message)
+        jobs = hub.work(f"lab-{i}", message)
         latencies.append(time.perf_counter() - start)
         if "poll" in jobs:
             assert jobs["poll"]["address"].startswith(f"192.0.{i}.")
@@ -127,7 +119,7 @@ def exercise():
         )
     print(
         f"Fleet: {sites * count} samples in {elapsed:.2f}s, {sites * count / elapsed:.1f} samples/s, "
-        f"p95 exchange {percentile(latencies, 0.95) * 1000:.1f} ms"
+        f"p95 step {percentile(latencies, 0.95) * 1000:.1f} ms"
     )
 
 
@@ -210,7 +202,7 @@ def sustained(client, sweeps=3, sites=160, count=25, history_hours=24, viewers=2
         f"Sustained: {sweeps} sweeps of {sites * count} devices, {rows} samples. "
         + "reports/s "
         + ", ".join(f"{r:.1f}" for r in rates)
-        + f"; p95 exchange {percentile(exchanges, 0.95) * 1000:.0f} ms"
+        + f"; p95 step {percentile(exchanges, 0.95) * 1000:.0f} ms"
     )
     for path, values in timings.items():
         if values:

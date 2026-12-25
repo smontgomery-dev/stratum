@@ -12,6 +12,8 @@ import db
 import drivers
 import poll
 import port_config
+import site_jobs
+from conftest import site_exchange
 from test_app import login
 from test_workflows import enroll
 
@@ -1230,7 +1232,6 @@ def test_unsupported_platforms_say_so(client):
 
 
 def test_connector_site(client):
-    import connector_hub as hub
     import connectors
     from test_connectors import EMPTY, prepare
 
@@ -1256,19 +1257,19 @@ def test_connector_site(client):
             ride(uid)
             with db.engine.begin() as c:
                 db.run(c, "UPDATE devices SET remote_owner=NULL WHERE id=:i", i=uid)
-            job_ = hub.exchange(identity, EMPTY)["poll"]
+            job_ = site_exchange(identity, EMPTY)["poll"]
             report = {"poll": {"id": job_["id"], "result": outcome}, "check": None}
-            hub.exchange(identity, report)
+            site_exchange(identity, report)
             return job_["port"]
-        job_ = hub.exchange(identity, dict(EMPTY, port=None))["port"]
+        job_ = site_exchange(identity, dict(EMPTY, port=None))["port"]
         report = {"id": job_["id"], "result": outcome}
-        assert "port" not in hub.exchange(identity, dict(EMPTY, port=report))
+        assert "port" not in site_exchange(identity, dict(EMPTY, port=report))
         return job_
 
     config = drivers.port_defaults("nxos")
     assert client.post(url + "/read", json={"port": "Eth1/5"}).is_success
     # The job is not handed to a connector that is still busy with one.
-    assert "port" not in hub.exchange(identity, dict(EMPTY, port="busy"))
+    assert "port" not in site_exchange(identity, dict(EMPTY, port="busy"))
     sent = exchange({"code": "read", "config": config})
     assert sent["address"] == ADDRESS and sent["username"] == "monitor"
     assert sent["port"]["kind"] == "read" and sent["port"]["port"] == "Eth1/5"
@@ -1290,19 +1291,19 @@ def test_connector_site(client):
 
     # A result for a job of another site, or one already answered, changes nothing.
     assert client.post(url + "/read", json={"port": "Eth1/5"}).is_success
-    job_ = hub.exchange(identity, dict(EMPTY, port=None))["port"]
+    job_ = site_exchange(identity, dict(EMPTY, port=None))["port"]
     other = dict(identity)
     report = {"id": "0" * 24, "result": {"code": "read", "config": config}}
-    hub.exchange(other, dict(EMPTY, port=report))
+    site_exchange(other, dict(EMPTY, port=report))
     assert latest()["state"] == "sending"
     report["id"] = job_["id"]
-    hub.exchange(identity, dict(EMPTY, port=report))
-    hub.exchange(identity, dict(EMPTY, port=dict(report, result={"code": "refused"})))
+    site_exchange(identity, dict(EMPTY, port=report))
+    site_exchange(identity, dict(EMPTY, port=dict(report, result={"code": "refused"})))
     assert latest()["code"] == "read"
 
     # Older connectors: the poll carries the job, and one that ignores it says so.
     assert client.post(url + "/read", json={"port": "Eth1/5"}).is_success
-    assert "port" not in hub.exchange(identity, EMPTY)
+    assert "port" not in site_exchange(identity, EMPTY)
     carried = exchange(
         {"status": "online", "_port": {"code": "read", "config": config}}, old=True
     )
@@ -1313,7 +1314,6 @@ def test_connector_site(client):
 
 
 def test_connector_runs_the_job_before_the_poll(monkeypatch):
-    import connector
 
     order = []
 
@@ -1325,8 +1325,8 @@ def test_connector_runs_the_job_before_the_poll(monkeypatch):
         order.append(("port", platform, address, account, job_["port"]))
         return {"code": "read", "config": None}
 
-    monkeypatch.setattr(connector, "observe", observe)
-    monkeypatch.setattr(connector, "port_run", port_run)
+    monkeypatch.setattr(site_jobs, "observe", observe)
+    monkeypatch.setattr(site_jobs, "port_run", port_run)
     job_ = {
         "platform": "nxos",
         "address": ADDRESS,
@@ -1335,14 +1335,14 @@ def test_connector_runs_the_job_before_the_poll(monkeypatch):
         "routing": False,
         "backup": False,
     }
-    assert "_port" not in asyncio.run(connector.execute("poll", job_))
+    assert "_port" not in asyncio.run(site_jobs.execute("poll", job_))
     order.clear()
     port = {"kind": "read", "port": "Eth1/5"}
-    result = asyncio.run(connector.execute("poll", dict(job_, port=port)))
+    result = asyncio.run(site_jobs.execute("poll", dict(job_, port=port)))
     assert result["_port"] == {"code": "read", "config": None}
     assert order == [("port", "nxos", ADDRESS, ["u", "p"], "Eth1/5"), "poll"]
-    assert connector.limit("poll", dict(job_, port=port)) == connector.LONG_POLL
-    assert connector.limit("poll", job_) == connector.LIMITS["poll"]
+    assert site_jobs.limit("poll", dict(job_, port=port)) == site_jobs.LONG_POLL
+    assert site_jobs.limit("poll", job_) == site_jobs.LIMITS["poll"]
 
 
 def test_registry_matches_drivers():
@@ -1357,12 +1357,11 @@ def test_registry_matches_drivers():
 
 
 def test_connector_port_job_runs_alone(monkeypatch):
-    import connector
 
     async def port_run(platform, address, account, job_):
         return {"code": "read", "config": None, "seen": [platform, address, account]}
 
-    monkeypatch.setattr(connector, "port_run", port_run)
+    monkeypatch.setattr(site_jobs, "port_run", port_run)
     job_ = {
         "id": "j1",
         "platform": "nxos",
@@ -1371,9 +1370,9 @@ def test_connector_port_job_runs_alone(monkeypatch):
         "password": "p",
         "port": {"kind": "read", "port": "Eth1/5"},
     }
-    out = asyncio.run(connector.perform("port", job_))
+    out = asyncio.run(site_jobs.perform("port", job_))
     assert out["id"] == "j1" and out["result"]["seen"] == ["nxos", ADDRESS, ["u", "p"]]
-    assert connector.LIMITS["port"] > drivers.PORT_TIMEOUT
+    assert site_jobs.LIMITS["port"] > drivers.PORT_TIMEOUT
 
 
 def test_inventory_shows_a_confirmed_change_at_once(client):

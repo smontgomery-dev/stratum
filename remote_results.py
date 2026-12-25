@@ -869,12 +869,14 @@ def managed(found):
 def normalize(payload, platform, *, routing_enabled=False):
     if not isinstance(payload, dict):
         raise TypeError()
-    if platform == "unifi":
+    # A console that could not be read has a reason and nothing else.
+    failed = payload.get("status") == "error" and "unifi" not in payload
+    if platform == "unifi" and not failed:
         console = UniFiConsole.model_validate(payload)
         if not console.reports.keys() <= {ap.id for ap in console.access_points or []}:
             raise ValueError()
         return console.model_dump(by_alias=True, exclude_unset=True)
-    if platform in ("c9800", "aos8"):
+    if platform in ("c9800", "aos8", "unifi"):
         controller = Controller.model_validate(payload)
         if not controller.reports.keys() <= {
             ap.id for ap in controller.access_points or []

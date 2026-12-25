@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from conftest import site_exchange
 from test_app import device, login
 
 PORTS = [
@@ -383,7 +384,6 @@ def prepare_site(client):
 
 
 def test_connector_uninstall(client):
-    import connector_hub as hub
 
     prepare_site(client)
     a, b = pair(client), pair(client, "branch-2")
@@ -401,15 +401,15 @@ def test_connector_uninstall(client):
     )
     assert entry["uninstall"] == "waiting"
     # It is told to uninstall and claims no new work; the other connector polls.
-    reply = hub.exchange(a, {"poll": None, "check": None})
+    reply = site_exchange(a, {"poll": None, "check": None})
     assert reply.get("uninstall") is True and "poll" not in reply
-    assert "poll" in hub.exchange(b, {"poll": None, "check": None})
+    assert "poll" in site_exchange(b, {"poll": None, "check": None})
     # Confirmation revokes it at once.
-    assert hub.exchange(a, {"poll": None, "check": None, "uninstall": "done"}) == {
+    assert site_exchange(a, {"poll": None, "check": None, "uninstall": "done"}) == {
         "uninstalled": True
     }
     with pytest.raises(PermissionError):
-        hub.exchange(a, {"poll": None, "check": None})
+        site_exchange(a, {"poll": None, "check": None})
     view = client.get(status).json()
     assert [c["name"] for c in view["connectors"]] == ["branch-2"]
     assert view["uninstalled"][0]["name"] == "branch-1"
@@ -417,19 +417,18 @@ def test_connector_uninstall(client):
 
 
 def test_connector_forget(client):
-    import connector_hub as hub
 
     prepare_site(client)
     a = pair(client)
     status = "/connectors?site=" + device["site"]
     uid = client.get(status).json()["connectors"][0]["id"]
     # "done" without a request does nothing.
-    assert hub.exchange(a, {"poll": None, "check": None, "uninstall": "done"}) != {
+    assert site_exchange(a, {"poll": None, "check": None, "uninstall": "done"}) != {
         "uninstalled": True
     }
     assert client.post(f"/connectors/{uid}/forget", json={}).is_success
     with pytest.raises(PermissionError):
-        hub.exchange(a, {"poll": None, "check": None})
+        site_exchange(a, {"poll": None, "check": None})
     assert client.get(status).json()["connectors"] == []
     assert client.post(f"/connectors/{uid}/forget", json={}).status_code == 404
     assert client.post(f"/connectors/{uid}/uninstall", json={}).status_code == 404

@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 import db
 import flow_analysis
+import hub_traffic
 import receiver_ports
 from db import now, run
 
@@ -169,6 +170,10 @@ def accept_from_site(c, remote, payload) -> None:
         return
     moment = now()
     report = clean(payload, moment)
+    if remote["id"] in hub_traffic.TALLY:
+        # Traps and RADIUS packets with a wrong password are found out here only.
+        since = _count(payload.get("since"))
+        hub_traffic.tally(remote["id"]).fold(report["kinds"], since, moment)
     text = json.dumps(report, separators=(",", ":"))
     if len(text) > MAX_REPORT:
         return

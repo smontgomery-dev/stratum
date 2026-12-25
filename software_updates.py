@@ -1464,23 +1464,3 @@ def accept_remote(c, remote, reports):
                 finish(c, lease, result, owner=remote["id"])
             except ValueError:
                 continue
-
-
-def stream_check(c, fingerprint, lease):
-    """The image a connector may download for the stage step it holds, or None."""
-    import console_relay
-
-    remote = console_relay.connector(c, fingerprint)
-    row = (
-        run(
-            c,
-            """SELECT i.id,i.filename,i.size,i.sha256 FROM firmware_jobs j
-            JOIN firmware_images i ON i.id=j.image
-            WHERE j.lease=:l AND j.remote_owner=:o AND j.state='staging'""",
-            l=lease,
-            o=remote["id"],
-        )
-        .mappings()
-        .first()
-    )
-    return dict(row) if row else None

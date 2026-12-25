@@ -14,7 +14,7 @@ import ssl
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import ClassVar, Protocol
+from typing import ClassVar, NamedTuple, Protocol
 from urllib.parse import quote, unquote
 
 import asyncssh
@@ -88,7 +88,47 @@ def server_networks() -> str:
     )
 
 
+class Place(NamedTuple):
+    """Where a job runs when its device is at a site with a connector.
+
+    The server signs in to the device itself and the connector passes the traffic
+    (site_relay.py). The site has its own networks, all of which must hold an
+    address, and its own trusted certificates and SSH host keys."""
+
+    networks: tuple[str, ...]
+    ca: str | None = None
+    hosts: str | None = None
+
+
+PLACE: contextvars.ContextVar[Place | None] = contextvars.ContextVar(
+    "place", default=None
+)
+
+
+def device_ca():
+    """The CA file for device certificates here, or None for the system's CAs."""
+    place = PLACE.get()
+    return (place and place.ca) or os.getenv("DEVICE_CA") or os.getenv("NX_CA")
+
+
+def device_hosts():
+    """The known_hosts file for devices here, or None. Another site can use the same
+    addresses for other devices, so a site never falls back to the server's file."""
+    place = PLACE.get()
+    return place.hosts if place else os.getenv("DEVICE_KNOWN_HOSTS")
+
+
+def known_hosts_file():
+    """device_hosts() where a connection cannot be made without it."""
+    hosts = device_hosts()
+    if not hosts:
+        raise KeyError("DEVICE_KNOWN_HOSTS")
+    return hosts
+
+
 def permitted(address, networks=None):
+    if networks is None and (place := PLACE.get()):
+        return all(permitted(address, listed) for listed in place.networks)
     ip = ipaddress.IPv4Address(address)
     return not (
         ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified
@@ -442,9 +482,7 @@ def device_trust(transport, pin):
     """The transport and TLS settings for one device connection."""
     if pin and transport is None:
         return pinned_transport(pin), pin_context()
-    return transport, ssl.create_default_context(
-        cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
-    )
+    return transport, ssl.create_default_context(cafile=device_ca())
 
 
 class HttpsMonitor:
@@ -2732,7 +2770,7 @@ class ClassicCatalyst:
     ) -> dict:
         if not permitted(address):
             raise PermissionError()
-        hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+        hosts = device_hosts()
         if not hosts or not Path(hosts).is_file():
             return {
                 "status": "error",
@@ -3436,7 +3474,7 @@ class RoutingMonitor(HttpsMonitor):
                 else:
                     trusted = ssh_trust(self.host_key)
                     if trusted is None:
-                        hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+                        hosts = device_hosts()
                         trusted = hosts if hosts and Path(hosts).is_file() else None
                     if trusted is None:
                         self.offer = await ssh_offer(address)
@@ -3607,7 +3645,7 @@ class DiscoveryMonitor(HttpsMonitor):
         try:
             async with asyncio.timeout(5):
                 if self.platform in ("sonic", "os10"):
-                    hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+                    hosts = device_hosts()
                     if not hosts or not Path(hosts).is_file():
                         return self.normalize(tables)
                     async with ssh_connect(
@@ -4438,9 +4476,7 @@ class UniFi:
             transport, verify = pinned_transport(settings.pin), pin_context()
         else:
             transport = None
-            verify = ssl.create_default_context(
-                cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
-            )
+            verify = ssl.create_default_context(cafile=device_ca())
         port = "" if settings.port == 443 else f":{settings.port}"
         return recorded(
             httpx.AsyncClient(
@@ -13184,7 +13220,7 @@ async def _save_ios(addr, username, password, transport):
         addr,
         username=username,
         password=password,
-        known_hosts=os.environ["DEVICE_KNOWN_HOSTS"],
+        known_hosts=known_hosts_file(),
         config=None,
         agent_path=None,
         client_keys=None,
@@ -13749,7 +13785,7 @@ UNDO_FIELDS = (
     "mtu",
 )
 # Bouncing a port: how long it stays shut (PoE devices lose power), and the longest the
-# whole job may take, inside connector.LIMITS["port"].
+# whole job may take, inside site_jobs.LIMITS["port"].
 BOUNCE_WAIT = 5
 BOUNCE_TIMEOUT = 85
 PORT_CODES = (
@@ -15527,7 +15563,7 @@ async def _port_adapter(
                 address,
                 username=username,
                 password=password,
-                known_hosts=os.environ["DEVICE_KNOWN_HOSTS"],
+                known_hosts=known_hosts_file(),
                 config=None,
                 agent_path=None,
                 client_keys=None,
@@ -15808,7 +15844,7 @@ async def client_block(platform, address, account, job, transport=None):
 WIFI = "(Wi-Fi)"  # port_jobs.port of these jobs. No port has this name.
 WIFI_PLATFORMS = ("c9800",)
 # Off, change and on again, a slow read-back and putting it back. Inside
-# connector.LIMITS["port"], with room for the save.
+# site_jobs.LIMITS["port"], with room for the save.
 WIFI_TIMEOUT = 100
 WIFI_TOPICS = (
     "wlans",
@@ -16767,8 +16803,8 @@ async def wifi_job(platform, address, account, job, transport=None):
 # - EOS: the commit timer of the configuration session.
 # - AOS-CX: "checkpoint auto", REST configs/autocheckpoint POST {minutes} and PUT to
 #   confirm. It puts the whole configuration back.
-# - Cisco Business and FortiSwitch have nothing like it. There Stratum still puts the old
-#   settings back when a site loses the server but its connector reaches the switch.
+# - Cisco Business and FortiSwitch have nothing like it, and the site connector has no
+#   password to put the old settings back with. The page says so before the change.
 
 
 async def _port_guarded(
@@ -19958,7 +19994,7 @@ async def _switch_adapter(platform, address, account, job, transport):
     username, password = account
     trusted = ssh_trust(job.get("host_key"))
     if trusted is None:
-        hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+        hosts = device_hosts()
         trusted = hosts if hosts and Path(hosts).is_file() else None
     if trusted is None:
         raise PortProblem("ssh_key")
@@ -20812,7 +20848,7 @@ LOGIN_SNMP = {
 LOGIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}")
 # No spaces, quotes, "?", ";", "$" or "\": a password is one word on every CLI.
 LOGIN_PASSWORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+=@:/!-]{7,127}")
-# With the save after it, inside connector.LIMITS["port"].
+# With the save after it, inside site_jobs.LIMITS["port"].
 LOGIN_TIMEOUT = 70
 # The password in use now may be typed again on a CLI to put it back.
 LOGIN_OLD = re.compile(r"[!-~]{1,128}")

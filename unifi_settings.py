@@ -550,7 +550,7 @@ def send(c, user, row, payload):
         row,
         SETTINGS,
         "apply",
-        # "undo" makes a connector ask whether it still reaches the server.
+        # "undo": at a site with a connector, also check that it still answers.
         {"kind": "unifi", "op": "apply", "undo": "skip", **job},
     )
     log(

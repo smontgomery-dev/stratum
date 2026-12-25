@@ -31,6 +31,8 @@ Every network protocol, port, cryptographic choice and third-party component tha
 
 Outbound only, to the hub on TCP 443 (direct mutual TLS or through Cloudflare Tunnel, see above). Optional HTTP proxy with CONNECT (`CONNECTOR_PROXY`) and Cloudflare Access service-token headers.
 
+The connector opens the connections below and passes them on. SSH, TLS and SNMPv3 end on the server, which holds the passwords and makes the checks (see [connectors.md](connectors.md#passwords-stay-on-the-server)).
+
 | To devices | Protocol | Algorithms and checks |
 |---|---|---|
 | SSH 22 (asyncssh) | SSH-2 | Key exchange mlkem768x25519, curve25519, ECDH P-256/384/521, DH group exchange and groups 14/16/18 with SHA-2. Ciphers ChaCha20-Poly1305, AES-GCM, AES-CTR. MACs SHA-2 encrypt-then-MAC, UMAC. Host keys Ed25519, ECDSA, rsa-sha2-256/512. SHA-1 algorithms only with `STRATUM_SSH_LEGACY=1`. Host key checked against known_hosts or the key an administrator confirmed |

@@ -15,7 +15,9 @@ On each check-in (`connector_hub.exchange` → `syslog_intake.accept_from_site` 
 | `syslog` | Switch and other syslog lines forwarded by the site. |
 | `traps` | SNMP traps forwarded by the site. |
 | `firewall` | Syslog lines from a registered firewall (see Firewall logs). |
-| `results` | Poll, connection check, scan and UniFi action results returned. |
+| `results` | Polls, connection checks, scans and UniFi actions done through the connector. |
+
+`bytes` also holds what the devices of the site sent over the connector's relay link: the server [signs in to them itself](connectors.md#passwords-stay-on-the-server), so their encrypted answers cross the link in full. They count as device results in the types below. What the server sends them counts as download, and switch images apart.
 
 The same check-in is added to one row per day in `connector_days` (migration 135): the total with the size of the hub's replies, and the size of each type of content (`hub_traffic.TYPES`: device results, syslog, firewall logs, flow records, decrypted traffic findings, RADIUS, DHCP and DNS, packet captures). Those rows are kept for 400 days, or 1,830 with an external PostgreSQL server.
 
@@ -47,6 +49,6 @@ Only counts are stored. Rows are kept for 35 days, or 400 with an external Postg
 
 Upload is the counted size of the check-ins plus 7% for the spaces the connector sends, download is the size of the replies, and both get the TCP/IP, TLS and WebSocket headers (134 bytes per check-in and direction, 5% of the content). The headers are calculated, not measured. A connector without any devices uses roughly 1.2 GB a month by this calculation, because it checks in every 1.5 seconds.
 
-Switch software and connector installs that the server sends are counted from migration 135 on and shown on their own, outside the projection. Remote consoles and the first download of an installer are not counted. Days before the update count for the upload, as far as the 10-minute rows were kept; their download is taken from the days since.
+Switch software and connector installs that the server sends are counted from migration 135 on and shown on their own, outside the projection. Remote consoles and firewall pages count as device traffic. The first download of an installer is not counted. A site uploads more after its connector starts to pass device traffic (release with migration 140); the projection then uses only the days since. Days before the update count for the upload, as far as the 10-minute rows were kept; their download is taken from the days since.
 
 API, Global administrators only: `GET /traffic/projection?everyone=false` and `GET /traffic/projection/site?site=&organization=` (`traffic_forecast.py`).

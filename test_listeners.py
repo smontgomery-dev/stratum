@@ -8,8 +8,10 @@ import socket
 import pytest
 
 import flow_collector
+import hub_traffic
 import listeners
 import site_receiver
+from conftest import site_exchange
 from site_receiver import Activity
 from test_app import login
 from test_connectors import EMPTY, SITE
@@ -24,13 +26,12 @@ SWITCH, STRANGER = "192.0.2.10", "198.51.100.9"
 
 
 def send(identity, activity=None, moment=None, **status):
-    import connector_hub as hub
 
     message = EMPTY | {"intake": {**LISTENING, **status}, "lan": "192.0.2.5"}
     if activity is not None:
         activity.told = None
         message["listeners"] = json.loads(json.dumps(activity.message(moment)))
-    hub.exchange(identity, message)
+    site_exchange(identity, message)
 
 
 def seen(client, uid):
@@ -40,6 +41,32 @@ def seen(client, uid):
 
 
 # ------------------------------------------------------------------ at the site
+
+
+def test_what_the_server_refuses_is_not_shown_as_received():
+    """A connector has no trap password, so it counts every trap as received."""
+    tally, minute = hub_traffic.Tally(), 30_000_000
+    t = minute * 60
+    tally.heard("snmp", SWITCH, None, t - 5)
+    for at in (t, t + 1):
+        tally.heard("snmp", STRANGER, "SNMP authentication failed", at)
+    activity = Activity()
+    for source, at in ((SWITCH, t - 5), (STRANGER, t), (STRANGER, t + 1)):
+        activity.saw("snmp", source, 100, at)
+    report = listeners.clean(activity.message(t + 2), t + 2)["kinds"]
+    tally.fold(report, 7, t + 2)
+    held = report["snmp"]
+    assert (held["received"], held["refused"]) == (1, 2)
+    assert (held["last"], held["last_refused"]) == (t - 5, t + 1)
+    assert held["reasons"] == {"SNMP authentication failed": 2}
+    assert (held["minutes"][-1], held["missed"][-1]) == (0, 2)
+    by = {s["address"]: s for s in held["senders"]}
+    assert (by[SWITCH]["received"], by[SWITCH]["refused"]) == (1, 0)
+    assert (by[STRANGER]["received"], by[STRANGER]["refused"]) == (0, 2)
+    assert by[STRANGER]["reason"] == "SNMP authentication failed"
+    # The connector started again and counts from zero, so this does too.
+    tally.fold(report, 8, t + 3)
+    assert not tally.kinds
 
 
 def test_every_packet_is_counted_by_kind_and_sender(tmp_path):
@@ -60,7 +87,7 @@ def test_every_packet_is_counted_by_kind_and_sender(tmp_path):
     assert udp["bytes"] == 18 and sum(udp["minutes"]) == sum(udp["missed"]) == 1
     assert [s["address"] for s in udp["senders"]] == [SWITCH, STRANGER]
     assert udp["senders"][1]["reason"] == "outside management ranges"
-    assert kinds["snmp"]["reasons"] == {"SNMP credentials not set": 1}
+    assert kinds["snmp"]["reasons"] == {"SNMP malformed": 1}
     assert kinds["dhcp"]["reasons"] == {"DHCP malformed": 1}
     # Counts and addresses only: nothing a device wrote.
     assert "hello" not in json.dumps(activity.message(0) or kinds)
@@ -240,11 +267,10 @@ def test_a_taken_port_and_an_older_connector(client):
     ],
 )  # fmt: skip
 def test_a_malformed_report_does_no_harm(client, payload):
-    import connector_hub as hub
 
     uid, identity = paired(client)
     message = EMPTY | {"intake": LISTENING, "listeners": payload}
-    hub.exchange(identity, message)
+    site_exchange(identity, message)
     answer = client.get("/connectors/listeners?site=" + SITE)
     assert answer.status_code == 200 and "<" not in answer.text
     assert seen(client, uid)[1]["udp"]["received"] == 0

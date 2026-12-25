@@ -17,19 +17,17 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-import connector
 import connector_hub as hub
 import connector_link
-import connector_release
-import connector_runtime
 import connectors
 import console_relay
 import db
 import firewall_tunnel as ft
 import firewall_web as fw
+import site_relay
 from test_app import login
 from test_approvals import people
-from test_connectors import EMPTY, SITE, prepare
+from test_connectors import SITE, prepare
 
 HOST = "192.0.2.95"
 WEB = "https://firewalls.test"
@@ -125,7 +123,10 @@ def page(client, monkeypatch, tmp_path):
         server.dialed = []
         real = asyncio.open_connection
 
-        async def dial(host, port, **more):
+        async def dial(host=None, port=None, **more):
+            if isinstance(asyncio.get_running_loop(), site_relay.SiteLoop):
+                # On its way through the site, whose end comes back to this function.
+                return await real(host, port, **more)
             server.dialed.append((host, port))
             assert (host, port) == (HOST, 443)
             return await real(*server.socket.getsockname(), **more)
@@ -340,69 +341,63 @@ def pair(sealed):
 
 @pytest.mark.parametrize("sealed", [None, "frag", "whole"])
 def test_the_page_opens_through_the_site_connector(client, page, monkeypatch, sealed):
+    """The server dials through the connector's relay; TLS ends in firewall_web.py."""
     pairing = prepare(client)
     identity = connectors.authenticate("cert1", pairing["code"])
     uid = add(client, SITE)
     allow(client, uid)
-    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: address == HOST)  # fmt: skip
-    monkeypatch.setattr(console_relay, "LIFETIME", 10)
-    jobs, tasks = [], []
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET due=:t", t=2**31)
+    monkeypatch.setattr(console_relay, "LOCAL", True)
+    monkeypatch.setattr(site_relay, "PERIOD", 0.3)
+    monkeypatch.setattr(site_relay, "COUNT_EVERY", 0)
+    dialled, jobs, tasks = [], [], []
 
-    def expect(rid):
-        future = asyncio.get_running_loop().create_future()
+    def permitted(address):
+        dialled.append(address)
+        return address == HOST
+
+    def work(connector, message):
+        reply = hub.work(connector, message)
+        jobs.extend([reply["console"]] if "console" in reply else [])
+        return reply
+
+    async def start():
         ours, theirs = pair(sealed)
-        links = [getattr(end, "link", end) for end in (ours, theirs)]
+        edge = connector_link.Edge(permitted)
+        tasks.append(asyncio.create_task(edge.serve(theirs)))
+        tasks.append(
+            asyncio.create_task(
+                site_relay.serve(identity["uid"], ours, work, lambda *_: None, 3600)
+            )
+        )
 
-        async def site():
-            job = (await asyncio.to_thread(hub.exchange, identity, dict(EMPTY)))["console"]  # fmt: skip
-            jobs.append(job)
+    async def stop():
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await fw.stop()
+        async with asyncio.timeout(10):
+            while site_relay.SITES:
+                await asyncio.sleep(0.05)
 
-            @contextlib.asynccontextmanager
-            async def outbound(*_):
-                yield theirs
-
-            monkeypatch.setattr(connector, "outbound", outbound)
-            work = asyncio.create_task(connector.web_session("hub", 443, None, None, job))  # fmt: skip
-            tasks.append(work)
-            assert await ours.recv() == f"console:{rid}:{job['token']}"
-            await ours.send("console")
-            finished = asyncio.Event()
-            future.set_result((ours, finished))
-            # The hub closes the connection when the page is closed.
-            await finished.wait()
-            await links[1].inbox.put(None)
-
-        tasks.append(asyncio.ensure_future(site()))
-        tasks[-1].add_done_callback(lambda t: t.exception() and future.set_exception(t.exception()))  # fmt: skip
-        return future
-
-    monkeypatch.setattr(console_relay, "expect", expect)
-    enter(client, uid)
-    assert client.get(WEB + "/").text == "<h1>FortiGate</h1>"
-    assert client.get(WEB + "/big").content == BIG
-    assert client.post(WEB + "/up", content=BIG).text == str(len(BIG))
+    client.portal.call(start)
+    try:
+        enter(client, uid)
+        assert client.get(WEB + "/").text == "<h1>FortiGate</h1>"
+        assert client.get(WEB + "/big").content == BIG
+        assert client.post(WEB + "/up", content=BIG).text == str(len(BIG))
+    finally:
+        client.portal.call(stop)
     assert set(jobs[0]) == {"id", "kind", "address", "port", "token", "limit"}
-    assert jobs[0]["kind"] == "web" and jobs[0]["address"] == HOST
-
-
-def test_a_connector_goes_only_to_its_own_networks(monkeypatch):
-    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: False)
-
-    def outbound(*_):
-        raise AssertionError("must not connect")
-
-    monkeypatch.setattr(connector, "outbound", outbound)
-    job = {"id": "a", "token": "b", "address": "198.51.100.1", "port": 443, "limit": 60}
-    asyncio.run(connector.web_session("hub", 443, None, None, job))
-
-
-def test_the_release_brings_it_to_every_site():
-    """No signed outer install changes: launchers in the field take the new modules."""
-    names = connector_release.files(2)
-    assert {"firewall_device.py", "firewall_tunnel.py"} <= set(names)
-    assert connector_runtime.allowed(names, 2)
-    assert len(names) <= connector_runtime.MAX_FILES
-    assert connector_runtime.allowed(connector_release.files(1), 1)
+    assert jobs[0]["kind"] == "web" and set(dialled) == {HOST}
+    # What passed is in the connector's traffic, both ways (hub_traffic.relayed).
+    with db.engine.connect() as c:
+        up, down = db.run(
+            c,
+            "SELECT SUM(bytes),SUM(sent) FROM connector_days WHERE kind='all'",
+        ).one()
+    assert up > len(BIG) and down > len(BIG)
 
 
 def test_the_port_starts_at_the_one_of_the_api_and_can_be_changed(client, page):

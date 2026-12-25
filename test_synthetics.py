@@ -14,6 +14,7 @@ import pytest
 
 import synthetic_probe as probe
 import synthetics
+from conftest import site_exchange
 from synthetic_probe import Failed
 from test_app import login
 from test_connectors import EMPTY, SITE
@@ -469,7 +470,6 @@ WEB = {"name": "Shop", "kind": "http", "spec": {"url": "https://shop.example/?ke
 
 
 def exchange(identity, runs=None, **more):
-    import connector_hub as hub
 
     message = EMPTY | {"config": None} | more
     if runs is not None:
@@ -478,7 +478,7 @@ def exchange(identity, runs=None, **more):
             "last": len(runs),
             "runs": runs,
         }
-    return hub.exchange(identity, message)
+    return site_exchange(identity, message)
 
 
 def result(uid, at, ms=1200, code="", **detail):

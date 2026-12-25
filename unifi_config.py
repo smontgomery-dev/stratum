@@ -17,7 +17,8 @@ Two APIs are involved:
 
 One ``Site`` serves the three ways in: an API key at a console, an API key through
 Ubiquiti's cloud or at a hosted controller, and a user name at a hosted controller.
-Site connectors ship this file. Hosted controllers are only reached by the hub.
+All of it runs on the server. A console on the network of a site is reached over the relay
+of that site's connector (site_relay.py), which never sees the key or the password.
 
 Answers of this API can hold secrets (passphrases, device keys), so no answer and no
 error text ever leaves this module: only normalized settings and outcome codes do.
@@ -490,7 +491,7 @@ async def port_adapter(address, account, name, member, transport=None):
 
 
 def stays(address, account, job, transport=None, alive=None):
-    """The check after a change to a link: the server is still reached (alive, at a
+    """The check after a change to a link: the site's connector still answers (alive, at a
     connector site) and the switch still reports to its controller."""
 
     async def check(since):

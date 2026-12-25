@@ -20,7 +20,7 @@ Everything arrives through the [site connector](connectors.md):
 - **RADIUS accounting** becomes sessions. A RADIUS server forwards it, or switches, controllers and access points send it to the connector as a second accounting server. UDP 1813 unless changed.
 - **The sign-in log of the RADIUS server**, sent as syslog, becomes sign-ins and failures with their reasons and the certificates devices used. Cisco ISE, Aruba ClearPass, Microsoft NPS (through an event forwarder) and FreeRADIUS are read. Their lines are kept out of switch syslog.
 - **What switches log themselves** about 802.1X and MAC sign-ins (Cisco IOS and IOS XE). It fills in where no RADIUS server sends its log, and it is how Stratum learns that a switch got no answer from a server.
-- **Checks from the connector**: once a minute it asks each RADIUS server you list whether it answers, and twice a day it reads the certificate the server shows.
+- **Checks through the connector**: once a minute the server asks each RADIUS server you list whether it answers, and twice a day it reads the certificate the server shows.
 
 Where a RADIUS server sends its own log, accounting and switch messages are not counted as sign-ins a second time.
 
@@ -79,7 +79,7 @@ Everyone with access to a site sees the Overview and the RADIUS servers page. Mo
 
 ## What is kept
 
-User names, MAC and IP addresses, switch ports, VLANs and times are stored as the server gave them, because they are the point of these pages. Passwords never arrive: accounting has none, and the log readers cut a password that a server logged anyway. The shared secret is stored encrypted and reaches only the site's own connectors, which keep it in memory.
+User names, MAC and IP addresses, switch ports, VLANs and times are stored as the server gave them, because they are the point of these pages. Passwords never arrive: accounting has none, and the log readers cut a password that a server logged anyway. The shared secret is stored encrypted and never leaves the server. The connector passes accounting on as it came, and the server checks it and signs the answer.
 
 Sign-ins are folded per ten minutes. They and ended sessions are kept 30 days, or 90 days with an external PostgreSQL server (3 to 400, under **Settings › History**). A session that nobody ended and nobody mentioned for a day is taken to be over. Turning authentication off for a site keeps what was stored.
 

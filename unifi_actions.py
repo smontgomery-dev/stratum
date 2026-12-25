@@ -9,9 +9,9 @@ A run needs all of: device writes on for the installation (STRATUM_CHANGEGUARD=1
 the same switch as ChangeGuard), an administrator, an approved (rehearsed) plan
 from the last 24 hours, and targets that are UniFi switches or gateways read
 through a console. Each target becomes one queued action. The central worker
-sends the ones whose console it polls; a site connector sends the ones at its
-site, as a separate job kind that older connectors never claim. The console's
-API key never leaves the vault except inside that job, as for polls.
+sends the ones whose console it polls. For a console at a site with a connector the
+server sends them over that connector's relay (site_relay.py). The console's API key
+stays on the server, as for polls.
 """
 
 import asyncio
@@ -238,7 +238,7 @@ def claim_local(c):
 
 
 def claim_remote(c, remote):
-    """An action at the connector's site. Older connectors send no slot and get none."""
+    """An action at the connector's site, for the server to run there."""
     return _claim(
         c,
         "AND a.tenant=:t AND a.site=:s AND d.collector=:pool AND d.address NOT LIKE '%/%'",

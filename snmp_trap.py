@@ -190,6 +190,36 @@ class Credentials:
         )
 
 
+def envelope(data: bytes) -> list:
+    """The outer parts of an SNMPv3 authPriv message. Refused for anything else. Needs
+    no secrets: a site connector checks this much before it passes a trap on."""
+    if len(data) > MAX_MESSAGE:
+        raise Refused("too large")
+    tag, s, e = _tlv(data, 0)
+    if tag != 0x30 or e != len(data):
+        raise Refused("malformed")
+    parts = _children(data, s, e)
+    if not parts or parts[0][0] != 0x02:
+        raise Refused("malformed")
+    version = _int(data[parts[0][1] : parts[0][2]])
+    if version in (0, 1):
+        raise Refused("v1/v2c refused")
+    if version != 3 or len(parts) != 4:
+        raise Refused("malformed")
+    header = _children(data, parts[1][1], parts[1][2])
+    if len(header) != 4:
+        raise Refused("malformed")
+    flags = _uint(data[header[2][1] : header[2][2]])
+    model = _int(data[header[3][1] : header[3][2]])
+    if model != 3:
+        raise Refused("not USM")
+    if flags & 0x03 != 0x03:
+        raise Refused("not authPriv")
+    if parts[2][0] != 0x04:
+        raise Refused("malformed")
+    return parts
+
+
 class Receiver:
     """Decodes traps for one set of credentials and remembers engine clocks."""
 
@@ -199,9 +229,9 @@ class Receiver:
         self.next: Credentials | None = None
         self.clocks: dict[bytes, tuple[int, int, float]] = {}
 
-    def timely(self, engine: bytes, boots: int, engine_time: int) -> bool:
+    def timely(self, engine: bytes, boots: int, engine_time: int, moment=None) -> bool:
         seen = self.clocks.get(engine)
-        moment = time.monotonic()
+        moment = time.monotonic() if moment is None else moment
         if seen:
             last_boots, last_time, at = seen
             expected = last_time + int(moment - at)
@@ -216,31 +246,9 @@ class Receiver:
         self.clocks[engine] = (boots, engine_time, moment)
         return True
 
-    def decode(self, data: bytes) -> dict:
-        if len(data) > MAX_MESSAGE:
-            raise Refused("too large")
-        tag, s, e = _tlv(data, 0)
-        if tag != 0x30 or e != len(data):
-            raise Refused("malformed")
-        parts = _children(data, s, e)
-        if not parts or parts[0][0] != 0x02:
-            raise Refused("malformed")
-        version = _int(data[parts[0][1] : parts[0][2]])
-        if version in (0, 1):
-            raise Refused("v1/v2c refused")
-        if version != 3 or len(parts) != 4:
-            raise Refused("malformed")
-        header = _children(data, parts[1][1], parts[1][2])
-        if len(header) != 4:
-            raise Refused("malformed")
-        flags = _uint(data[header[2][1] : header[2][2]])
-        model = _int(data[header[3][1] : header[3][2]])
-        if model != 3:
-            raise Refused("not USM")
-        if flags & 0x03 != 0x03:
-            raise Refused("not authPriv")
-        if parts[2][0] != 0x04:
-            raise Refused("malformed")
+    def decode(self, data: bytes, moment: float | None = None) -> dict:
+        """moment: when it arrived, in seconds, for a trap that waited on its way here."""
+        parts = envelope(data)
         tag, ss, se = _tlv(data, parts[2][1])
         if tag != 0x30:
             raise Refused("malformed")
@@ -274,7 +282,7 @@ class Receiver:
             if self.next is None or not signed(self.next):
                 raise Refused("authentication failed")
             creds = self.next
-        if not self.timely(engine, boots, engine_time):
+        if not self.timely(engine, boots, engine_time, moment):
             raise Refused("outside time window")
         if parts[3][0] != 0x04 or len(salt) != 8:
             raise Refused("not encrypted")

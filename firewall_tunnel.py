@@ -1,9 +1,10 @@
 """Carry TCP connections to one firewall over one connection to the server.
 
-The site connector uses this to open a firewall's web page for an administrator
-(firewall_web.py on the server). The server asks for a session, the connector dials the
-hub and passes bytes between it and one address and port, nothing else. The bytes are TLS
-between the server and the firewall, so the connector sees no page and no password.
+The server uses this to open the web page of a firewall at a remote site for an
+administrator (firewall_web.py). The process with the page and the one that holds the
+site connector's link (site_relay.py) can be two, so this carries bytes between them for
+one address and port, nothing else. The bytes are TLS between the server and the
+firewall, so the connector they pass sees no page and no password.
 
 A frame is one letter, a stream number (4 bytes) and data: O opens a stream, D carries
 data, A says how much was taken, C closes. A stream has at most WINDOW bytes on the way,
@@ -170,5 +171,5 @@ async def pump(stream, reader, writer):
 
 
 async def serve(link, address, port):
-    """The connector's side of one session: this address and port, nothing else."""
+    """The far side of one session: this address and port, nothing else."""
     await Mux(link, lambda: asyncio.open_connection(address, port)).run()

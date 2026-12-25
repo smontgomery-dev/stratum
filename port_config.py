@@ -3,8 +3,8 @@
 An administrator opens a port, Stratum reads its live settings from the switch, the
 administrator edits them in a form and reviews the exact change, and Stratum applies
 it. Both steps ride on the device's next poll, sent by whoever polls it (the central
-worker, or the site connector at a connector site), with the login stored for the
-device. The device calls live in drivers.port_job (connectors ship drivers.py) and
+worker, or at a site with a connector the server's relay to it, site_relay.py), with the
+login stored for the device. The device calls live in drivers.port_job and
 return an outcome code and normalized settings only; this module turns codes into
 fixed sentences, so no device or connector text reaches the database or the browser.
 
@@ -49,7 +49,7 @@ FRESH = 15 * 60
 FAST = 20
 RECENT = 120  # a poll that began before a change can finish this long after it
 KEEP = 30 * 86400
-# Matches connector.LONG_POLL: room for the change, its read-back and the poll.
+# Matches site_jobs.LONG_POLL: room for the change, its read-back and the poll.
 LEASE = 150
 PENDING = ("queued", "sending")
 # Safe undo: when to read a port again after contact was lost (the longest timer, on

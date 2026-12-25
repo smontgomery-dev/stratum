@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.4 · 2026-12-25 · `1e8566a3a239`
+
+### Features and improvements
+
+- Device passwords no longer leave the server. Stratum signs in to the devices of a site itself, and the site connector only passes the encrypted connections on. This covers polling, tests, port changes, the console, backups, software updates, SNMP traps, RADIUS, firewall and UniFi changes, and the API keys of UniFi consoles.
+- Sites > Connectors has a new section, Device sign-ins, with the certificate authorities and SSH host keys trusted at a site.
+
+### Bug fixes
+
+- A UniFi console at a site with a connector now shows why it cannot be read. Before, a console that was offline or refused the key kept its last good state.
+
 ## 2026.12.25.3 · 2026-12-25 · `ed77560ec721`
 
 ### Features and improvements

@@ -252,8 +252,8 @@ def test_channel_rejects_foreign_site_certificate(client, monkeypatch, tmp_path)
 
 
 async def large_downloads(monkeypatch, tmp_path, site, port):
-    """Switch software and installer packages are binary: they cross the signed
-    channel as they are, whether or not a part happens to be readable text."""
+    """Installer packages are binary: they cross the signed channel as they are,
+    whether or not a part happens to be readable text."""
     import hashlib
     import os
 
@@ -273,31 +273,6 @@ async def large_downloads(monkeypatch, tmp_path, site, port):
         sha = hashlib.sha256(data).hexdigest()
         image = {"size": len(data), "sha256": sha}
         monkeypatch.setattr(
-            connector_hub.software_updates,
-            "stream_check",
-            lambda *_, image=image: image,
-        )
-        monkeypatch.setattr(
-            connector_hub.software_updates, "path_of", lambda _, source=source: source
-        )
-        job = {"id": "lease", "filename": "cat9k.bin", **image}
-        # A download that was cut off goes on where it stopped.
-        partial = site / "software" / sha / "cat9k.bin.part"
-        partial.parent.mkdir(parents=True)
-        partial.write_bytes(data[:1000])
-        steps = []
-        got = await connector.download_image(
-            HOST,
-            port,
-            context,
-            site,
-            job,
-            lambda *step, steps=steps: steps.append(step),
-        )
-        assert got is not None and got.read_bytes() == data, name
-        assert steps[-1] == ("download", len(data), len(data))
-
-        monkeypatch.setattr(
             connector_hub.outer_release,
             "file",
             lambda _, source=source, data=data: (source, len(data)),
@@ -314,7 +289,7 @@ async def large_downloads(monkeypatch, tmp_path, site, port):
     told = []
     monkeypatch.setattr(connector_hub.events, "emit", lambda *a, **k: told.append(a[0]))
     ended = asyncio.Event()
-    stream = connector_hub.software_stream
+    stream = connector_hub.outer_stream
 
     async def watched(*args):
         try:
@@ -322,11 +297,13 @@ async def large_downloads(monkeypatch, tmp_path, site, port):
         finally:
             ended.set()
 
-    monkeypatch.setattr(connector_hub, "software_stream", watched)
+    monkeypatch.setattr(connector_hub, "outer_stream", watched)
     source.write_bytes(bytes(24 * 1024 * 1024))
-    image = {"size": source.stat().st_size, "sha256": sha}
+    monkeypatch.setattr(
+        connector_hub.outer_release, "file", lambda _: (source, source.stat().st_size)
+    )
     async with connector.outbound(HOST, port, context, site) as ws:
-        await ws.send("software:lease:0")
+        await ws.send(f"outer:{sha}:0")
         assert json.loads(await ws.recv())["offset"] == 0
         ws.link.transport.abort()
     await ended.wait()

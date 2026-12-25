@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 import re
 
 import asyncssh
@@ -24,6 +23,7 @@ from drivers import (
     UniFiTarget,
     business_shell,
     forti_login,
+    known_hosts_file,
     permitted,
     ssh_connect,
     unifi_version,
@@ -223,7 +223,7 @@ async def read(platform, addr, account, transport):
             addr,
             username=username,
             password=password,
-            known_hosts=os.environ["DEVICE_KNOWN_HOSTS"],
+            known_hosts=known_hosts_file(),
             config=None,
             agent_path=None,
             client_keys=None,

@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from conftest import site_exchange
 from test_connectors import EMPTY, PAIR, SITE, STATUS, prepare
 from test_tunnel import HOST, Pipe, edge_certificate, site_folder
 
@@ -43,7 +44,6 @@ def fresh_connector(monkeypatch):
 
 
 def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
-    import connector_hub as hub
     import connector_pki
     import connectors
     import db
@@ -59,8 +59,8 @@ def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
 
     # Not due yet, and a connector that cannot rotate is never asked.
     asks = dict(EMPTY, identity={"rotate": 1}, config=None)
-    assert "rotate" not in hub.exchange(session, asks)
-    assert "rotate" not in hub.exchange(dict(session, rotate=False), asks)
+    assert "rotate" not in site_exchange(session, asks)
+    assert "rotate" not in site_exchange(dict(session, rotate=False), asks)
     assert (
         client.get(STATUS).json()["connectors"][0]["rotation"]["state"] == "automatic"
     )
@@ -68,7 +68,7 @@ def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
     # Due after CONNECTOR_ROTATE_DAYS, or at once when an administrator asks.
     uid = client.get(STATUS).json()["connectors"][0]["id"]
     assert client.post(f"/connectors/{uid}/rotate").is_success
-    assert hub.exchange(session, asks)["rotate"] is True
+    assert site_exchange(session, asks)["rotate"] is True
     key = ec.generate_private_key(ec.SECP256R1())
     csr = (
         x509.CertificateSigningRequestBuilder()
@@ -77,7 +77,7 @@ def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
         .public_bytes(serialization.Encoding.PEM)
         .decode()
     )
-    granted = hub.exchange(session, dict(asks, renew=csr))["renewed"]
+    granted = site_exchange(session, dict(asks, renew=csr))["renewed"]
     cert = x509.load_pem_x509_certificate(granted["cert"].encode())
     # The hub decides the subject, usage and lifetime, never the request.
     assert cert.subject.rfc4514_string() == "CN=" + PAIR["name"]
@@ -89,7 +89,7 @@ def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
     assert life <= datetime.timedelta(days=connector_pki.client_days(), minutes=10)
     assert granted["ca"] == connector_pki.ca_pem()
     # One signature per request: a repeat right away gets nothing.
-    assert "renewed" not in hub.exchange(session, dict(asks, renew=csr))
+    assert "renewed" not in site_exchange(session, dict(asks, renew=csr))
     new = (
         __import__("hashlib")
         .sha256(cert.public_bytes(serialization.Encoding.DER))
@@ -98,7 +98,7 @@ def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
 
     # Step 1 done: the old certificate still works, the new one is known.
     assert connectors.known(first) and connectors.known(new)
-    assert hub.exchange(session, EMPTY) is not None
+    assert site_exchange(session, EMPTY) is not None
 
     # Step 2: the first use of the new certificate makes it the only one
     # (the overlap window is off here; test_connector_keys.py covers it).
@@ -108,10 +108,10 @@ def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
     with pytest.raises(PermissionError):
         connectors.authenticate(first, "")
     with pytest.raises(PermissionError):
-        hub.exchange(session, EMPTY)  # the old session ended with the old certificate
+        site_exchange(session, EMPTY)  # the old session ended with the old certificate
     fresh = connectors.authenticate(new, "")
     fresh["rotate"] = True
-    hub.exchange(fresh, asks)
+    site_exchange(fresh, asks)
     view = client.get(STATUS).json()["connectors"][0]
     assert view["fingerprint"] == new and view["rotation"]["state"] == "automatic"
     assert view["rotation"]["next"] > db.now()
@@ -131,27 +131,26 @@ def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET next_issued=NULL")
     # A renewal nobody asked for is ignored: a copied key cannot rotate at will.
-    assert "renewed" not in hub.exchange(fresh, dict(asks, renew=csr))
+    assert "renewed" not in site_exchange(fresh, dict(asks, renew=csr))
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET rotate_requested=1")
-    refused = hub.exchange(fresh, dict(asks, renew="-----BEGIN NONSENSE-----"))
+    refused = site_exchange(fresh, dict(asks, renew="-----BEGIN NONSENSE-----"))
     assert refused["renewed"] == {"error": "The certificate request was refused."}
     assert client.get(STATUS).json()["connectors"][0]["rotation"]["state"] == "problem"
 
 
 def test_hub_pushes_site_settings(client, monkeypatch):
-    import connector_hub as hub
     import connectors
 
     pairing = prepare(client)
     session = connectors.authenticate("cert-a", pairing["code"])
     # Older connectors send no "config" key and get nothing new.
-    assert "config" not in hub.exchange(session, EMPTY)
-    config = hub.exchange(session, dict(EMPTY, config=None))["config"]
+    assert "config" not in site_exchange(session, EMPTY)
+    config = site_exchange(session, dict(EMPTY, config=None))["config"]
     assert config["networks"] == "192.0.2.0/25" and config["firewalls"] == []
     assert len(config["digest"]) == 64
     # Sent again only when it changes.
-    assert "config" not in hub.exchange(session, dict(EMPTY, config=config["digest"]))
+    assert "config" not in site_exchange(session, dict(EMPTY, config=config["digest"]))
     assert client.post(
         "/firewalls",
         json={
@@ -161,7 +160,7 @@ def test_hub_pushes_site_settings(client, monkeypatch):
             "vendor": "pfsense",
         },
     ).is_success
-    changed = hub.exchange(session, dict(EMPTY, config=config["digest"]))["config"]
+    changed = site_exchange(session, dict(EMPTY, config=config["digest"]))["config"]
     assert changed["firewalls"] == ["192.0.2.1/32"]
 
 
@@ -575,8 +574,8 @@ def test_pushed_settings_are_checked(fresh_connector, monkeypatch, tmp_path):
         "firewalls": ["192.0.2.1/32"],
     }
     assert connector.apply_config(good)
-    assert connector.drivers.permitted("192.0.2.5")
-    assert not connector.drivers.permitted("192.0.2.200")
+    assert connector.permitted("192.0.2.5")
+    assert not connector.permitted("192.0.2.200")
     assert connector.CONFIG["firewalls"] == {"192.0.2.1"}
     for bad in (
         dict(good, networks="0.0.0.0/0"),
@@ -586,13 +585,13 @@ def test_pushed_settings_are_checked(fresh_connector, monkeypatch, tmp_path):
         "not a dict",
     ):
         assert not connector.apply_config(bad)
-    assert connector.drivers.permitted("192.0.2.5")
+    assert connector.permitted("192.0.2.5")
     # A restart without the hub keeps the last settings.
     connector.CONFIG.update(digest=None, firewalls=set())
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
     connector.load_config()
     assert connector.CONFIG["digest"] == "a" * 64
-    assert not connector.drivers.permitted("192.0.2.200")
+    assert not connector.permitted("192.0.2.200")
 
 
 def test_firewall_sources_get_a_larger_allowance(fresh_connector, monkeypatch):

@@ -13,11 +13,13 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
-import connector_hub as hub
+import connector_hub
 import db
 import drivers
 import poll
+import site_jobs
 import software_updates as su
+from conftest import site_exchange
 from test_app import login
 from test_workflows import enroll
 
@@ -396,17 +398,13 @@ def test_connector_steps_and_stream(client, monkeypatch):
         f"/devices/{uid}/software",
         json={"image": image["id"], "date": day(), "time": "04:00"},
     )
-    # An older connector (no "software" key) is never given a step.
-    assert "software" not in hub.exchange(identity, EMPTY)
-    jobs = hub.exchange(identity, dict(EMPTY, software={"busy": False, "reports": []}))
+    # Never to a connector, whatever it says: the step holds the switch's password.
+    asks = dict(EMPTY, software={"busy": False, "reports": []})
+    assert "software" not in connector_hub.exchange(identity, asks)
+    jobs = site_exchange(identity, dict(EMPTY, software={"busy": False, "reports": []}))
     step = jobs["software"]
     assert step["step"] == "stage" and step["sha256"] == image["sha256"]
-    # Only the connector holding the step may stream the image.
-    with db.engine.begin() as c:
-        cert = db.run(c, "SELECT certificate FROM site_connectors").scalar()
-        assert su.stream_check(c, cert, step["id"])["sha256"] == image["sha256"]
-        assert su.stream_check(c, cert, "other") is None
-    hub.exchange(
+    site_exchange(
         identity,
         dict(
             EMPTY,
@@ -418,7 +416,7 @@ def test_connector_steps_and_stream(client, monkeypatch):
     )
     pending = client.get(f"/devices/{uid}/software").json()["pending"]
     assert pending["progress"] == 25 and "Copying" in pending["detail"]
-    hub.exchange(
+    site_exchange(
         identity,
         dict(
             EMPTY,
@@ -433,62 +431,24 @@ def test_connector_steps_and_stream(client, monkeypatch):
     assert client.get(f"/devices/{uid}/software").json()["pending"]["state"] == "staged"
 
 
-def test_connector_downloads_and_runs(monkeypatch, tmp_path):
-    import connector
-
-    data = b"image" * 1000
-    sha = hashlib.sha256(data).hexdigest()
-
-    class Link:
-        def __init__(self):
-            self.frames = [
-                json.dumps({"size": len(data), "sha256": sha, "offset": 0}),
-                data[:3000],
-                data[3000:],
-                json.dumps({"done": True}),
-            ]
-            self.sent = []
-
-        async def send(self, value):
-            self.sent.append(value)
-
-        async def recv(self):
-            return self.frames.pop(0)
-
-    link = Link()
-
-    @contextlib.asynccontextmanager
-    async def outbound(host, port, context, folder=None):
-        yield link
-
+def test_step_at_a_site_uses_the_image_on_the_server(monkeypatch, tmp_path):
+    monkeypatch.setattr(su, "FOLDER", tmp_path)
+    (tmp_path / "img").mkdir()
+    (tmp_path / "img" / IMAGE).write_bytes(b"image")
     seen = []
 
     async def step(job, path=None, progress=None, transport=None):
-        seen.append(path.read_bytes() == data)
+        seen.append(path and path.read_bytes())
+        if job["step"] == "commit":
+            raise RuntimeError("vendor text")
         return {"code": "staged"}
 
-    monkeypatch.setattr(connector, "outbound", outbound)
-    monkeypatch.setattr(connector, "firmware_step", step)
-    job = {
-        "id": "lease1",
-        "step": "stage",
-        "address": ADDRESS,
-        "filename": IMAGE,
-        "size": len(data),
-        "sha256": sha,
-    }
-    asyncio.run(connector.software_step("hub", 443, None, tmp_path, job))
-    assert link.sent == ["software:lease1:0"] and seen == [True]
-    assert connector.SOFTWARE["reports"][-1] == {
-        "id": "lease1",
-        "result": {"code": "staged"},
-    }
-    # Cached: a second switch at the site needs no download.
-    link.frames = []
-    asyncio.run(
-        connector.software_step("hub", 443, None, tmp_path, dict(job, id="lease2"))
-    )
-    assert seen == [True, True] and link.sent == ["software:lease1:0"]
+    monkeypatch.setattr(site_jobs, "firmware_step", step)
+    job = {"id": "l", "step": "stage", "image": "img", "filename": IMAGE}
+    run_step = lambda job: asyncio.run(site_jobs.software_step(job, lambda *_: None))
+    assert run_step(job) == {"code": "staged"}
+    assert run_step(dict(job, step="commit")) == {"code": "failed"}
+    assert seen == [b"image", None]
 
 
 # ---------------------------------------------------------------- device calls

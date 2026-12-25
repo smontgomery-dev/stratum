@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import hub_traffic
+from conftest import site_exchange
 from test_connectors import EMPTY, PAIR, SITE
 from test_firewall_logs import TRAFFIC, site_with_firewall
 
@@ -34,7 +35,6 @@ def test_counts_split_syslog_traps_firewall_and_results():
 
 
 def test_loudest_site_ranks_first(client, monkeypatch, tmp_path):
-    import connector_hub as hub
     import connector_pki
     import connectors
     from test_tunnel import site_folder
@@ -68,9 +68,9 @@ def test_loudest_site_ranks_first(client, monkeypatch, tmp_path):
             "transport": "udp",
         }
     ] * 5
-    hub.exchange(loud, dict(EMPTY, syslog=records))
-    hub.exchange(loud, dict(EMPTY))
-    hub.exchange(quiet, dict(EMPTY))
+    site_exchange(loud, dict(EMPTY, syslog=records))
+    site_exchange(loud, dict(EMPTY))
+    site_exchange(quiet, dict(EMPTY))
 
     data = client.get("/traffic/connectors?hours=1").json()
     sites = {s["site"]: s for s in data["sites"]}

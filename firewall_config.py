@@ -601,13 +601,9 @@ def _judge_object(state, topic, before, after):
     return ["If a group uses it, the rules with that group change too."], True
 
 
-LOCKOUT = (
-    "If this stops the site connector from reaching Stratum, the connector puts the old "
-    "settings back by itself within about two minutes."
-)
 NO_WAY_BACK = (
-    "If this cuts Stratum off from the firewall, nothing puts the old settings back. "
-    "Somebody then has to do it on the firewall."
+    "If this cuts Stratum or the site's connector off from the firewall, nothing puts the "
+    "old settings back. Somebody then has to do it on the firewall."
 )
 
 
@@ -622,13 +618,7 @@ def _plan(c, row, state, data):
             409, "This has a value Stratum does not send. Change it on the firewall."
         )
     if serious:
-        remote = run(
-            c,
-            "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s",
-            t=row["tenant"],
-            s=row["site"],
-        ).first()
-        warnings.append(LOCKOUT if remote else NO_WAY_BACK)
+        warnings.append(NO_WAY_BACK)
     word = "Remove" if not after else "Change" if before else "Add"
     return {
         "before": before,
@@ -700,7 +690,7 @@ def send(c, user, row, payload):
         row,
         FIREWALL,
         "apply",
-        # "undo" makes a connector ask whether it still reaches the server.
+        # "undo": at a site with a connector, also check that it still answers.
         {"kind": "firewall", "op": "apply", "undo": "skip", **job},
     )
     log(

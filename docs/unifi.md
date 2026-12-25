@@ -39,7 +39,7 @@ From then on every connection checks that the console presents that exact certif
 
 Advanced: the UniFi site field stores the settings as `site;pin=<sha256>;port=<n>`. A console whose certificate the worker's `DEVICE_CA` bundle already verifies (including its IP) works without a pin.
 
-At a remote site, the site connector polls the console like any other device. Only the normalized result crosses the connector link.
+At a remote site, the server signs in to the console through the site connector, which only passes the encrypted connection on. The API key, or the password, [stays on the server](connectors.md#passwords-stay-on-the-server).
 
 ## Hosted or cloud controller
 
@@ -178,7 +178,7 @@ Changes are **off for every console** until an administrator of the whole organi
 
 Every change is read first, reviewed, sent once, and read back over a new connection. It is called done only when the controller shows the new values. After a change that can cut a link, Stratum also waits until the switch reports to its controller again, and puts the old settings back in the controller if it does not. [Change approvals](approvals.md) and the audit log cover these changes as well. A Wi-Fi password is kept encrypted only until the change is sent, and never shown.
 
-It works the same on a **local console** (through the site connector if the site has one), a **hosted controller** and **Ubiquiti's cloud**. For a hosted controller and the cloud the Stratum server sends the change itself, and their sign-in never goes to a site connector.
+It works the same on a **local console** (through the site connector if the site has one), a **hosted controller** and **Ubiquiti's cloud**. The Stratum server sends every change itself, and no API key or password goes to a site connector.
 
 **How it is sent.** Ubiquiti's published Network API (up to 11.2) has no way to set a switch port. Restart and PoE use it where an API key is used. Ports, networks and Wi-Fi use the controller's own API, the one its web page uses (`rest/device`, `rest/networkconf`, `rest/wlanconf`, `cmd/devmgr`). Ubiquiti does not document it and may change it in a release; a change that is not taken as expected then shows as failed, not as done. A cloud key needs access to the UniFi Network application as well as Site Manager.
 

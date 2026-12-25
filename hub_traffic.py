@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from collections import Counter
 
 from fastapi import HTTPException
 
@@ -30,7 +31,8 @@ BUCKET = 600
 DAY = 86400
 RESULT_KINDS = ("check", "poll", "scan", "action")
 
-# What a connector sends, by the top-level key of its message. What is not listed
+# What a connector sends, by the top-level key of its message. Device traffic comes over
+# its relay link instead and is added by relayed(). What is not listed
 # (check-ins, versions, listener status) is the rest of the day's total. Syslog is
 # split by who sent the lines. A new kind of content needs one line here and a name
 # in ``projectionView`` of traffic.js.
@@ -54,7 +56,9 @@ def counts(message: dict, firewall_lines: int = 0) -> dict:
     """What one exchange carried. firewall_lines: syslog records routed to firewall_logs."""
     records = message.get("syslog")
     records = records if isinstance(records, list) else []
-    traps = sum(1 for r in records if isinstance(r, dict) and r.get("trap") is not None)
+    traps = sum(
+        1 for r in records if isinstance(r, dict) and ("trap" in r or "sealed" in r)
+    )
     results = sum(
         1
         for kind in RESULT_KINDS
@@ -82,6 +86,94 @@ def counts(message: dict, firewall_lines: int = 0) -> dict:
         "results": results,
         "types": {k: v for k, v in types.items() if v},
     }
+
+
+class Tally:
+    """What this server refused of the packets one connector passed on. A connector has
+    no secrets, so it counts a trap or a RADIUS packet with a wrong password as received
+    (site_receiver.Activity). fold() puts that right. In memory, like the connector's own
+    counts, and it starts again when those do."""
+
+    SENDERS = 512
+
+    def __init__(self):
+        self.since = None
+        self.kinds: dict[str, dict] = {}
+
+    def heard(self, kind, source, reason=None, moment=None):
+        """One packet that was read here. reason: why it was refused."""
+        moment = now() if moment is None else moment
+        held = self.kinds.setdefault(
+            kind, {**self._new(), "minutes": {}, "senders": {}}
+        )
+        senders = held["senders"]
+        if source not in senders and len(senders) >= self.SENDERS:
+            senders.pop(next(iter(senders)))
+        for x in (held, senders.setdefault(source, self._new())):
+            if reason is None:
+                x["last"] = moment
+            else:
+                x["refused"] += 1
+                x["last_refused"] = moment
+                x["reasons"][reason[:60]] += 1
+        if reason is not None:
+            minutes = held["minutes"]
+            minutes[moment // 60] = minutes.get(moment // 60, 0) + 1
+            while len(minutes) > 60:
+                minutes.pop(next(iter(minutes)))
+
+    @staticmethod
+    def _new():
+        return {"refused": 0, "last": None, "last_refused": None, "reasons": Counter()}
+
+    def reasons(self, kind) -> dict:
+        return dict(self.kinds[kind]["reasons"]) if kind in self.kinds else {}
+
+    def bad(self, kind) -> dict:
+        """{address: packets refused}"""
+        senders = self.kinds.get(kind, {}).get("senders", {})
+        return {a: x["refused"] for a, x in senders.items() if x["refused"]}
+
+    def fold(self, kinds: dict, since, moment: int):
+        """Correct a connector's report (listeners.clean) with what was refused here."""
+        if since != self.since:
+            if self.since is not None:
+                self.kinds.clear()
+            self.since = since
+        for kind, mine in self.kinds.items():
+            held = kinds.get(kind)
+            if not held or not mine["refused"]:
+                continue
+            self._move(held, mine)
+            reasons = Counter(held["reasons"])
+            reasons.update(mine["reasons"])
+            held["reasons"] = dict(reasons.most_common(8))
+            for sender in held["senders"]:
+                x = mine["senders"].get(sender["address"])
+                if x and x["refused"]:
+                    self._move(sender, x)
+                    sender["reason"] = x["reasons"].most_common(1)[0][0]
+            for minute, count in mine["minutes"].items():
+                back = moment // 60 - minute + 1
+                if 0 < back <= min(len(held["minutes"]), len(held["missed"])):
+                    count = min(count, held["minutes"][-back])
+                    held["minutes"][-back] -= count
+                    held["missed"][-back] += count
+
+    @staticmethod
+    def _move(held, mine):
+        count = min(mine["refused"], held["received"])
+        held["received"] -= count
+        held["refused"] += count
+        held["last"] = mine["last"]
+        held["last_refused"] = max(held["last_refused"] or 0, mine["last_refused"])
+
+
+TALLY: dict[str, Tally] = {}
+
+
+def tally(connector: str) -> Tally:
+    return TALLY.setdefault(connector, Tally())
 
 
 def record(
@@ -138,6 +230,31 @@ def _add_day(c, remote, stamp, kind, size, sent=0, exchanges=0, replies=0):
         replies=replies,
         b=stamp - stamp % BUCKET,
     )
+
+
+def relayed(c, remote: dict, carried: dict, results: int) -> None:
+    """What passed over a connector's relay link since the last call (site_relay.py):
+    "up" and "down" in bytes, and "software", the part of down that was switch images.
+    results: how many device results came of it. Not an exchange of its own."""
+    stamp = now()
+    up, down, software = carried["up"], carried["down"], carried["software"]
+    run(
+        c,
+        """INSERT INTO connector_traffic(tenant,site,connector,bucket,exchanges,bytes,syslog,traps,firewall,results)
+        VALUES(:t,:s,:conn,:b,0,:bytes,0,0,0,:results)
+        ON CONFLICT(connector,bucket) DO UPDATE SET bytes=connector_traffic.bytes+excluded.bytes,
+        results=connector_traffic.results+excluded.results""",
+        t=remote["tenant"],
+        s=remote["site"],
+        conn=remote["id"],
+        b=stamp - stamp % BUCKET,
+        bytes=up,
+        results=results,
+    )
+    _add_day(c, remote, stamp, "all", up, max(0, down - software))
+    _add_day(c, remote, stamp, "devices", up)
+    if software:
+        _add_day(c, remote, stamp, "software", 0, software)
 
 
 def download(fingerprint: str, size: int) -> None:

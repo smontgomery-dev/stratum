@@ -14,7 +14,7 @@ If a change cuts Stratum off from a switch, the switch puts its previous setting
 | Cisco Business 250/350 | No | Not offered | Nothing on the switch |
 | FortiSwitch through its FortiGate | No | Not offered | Nothing on the switch |
 
-On the last two, a site connector that still reaches the switch puts the settings back when the site loses Stratum. If the switch itself is out of reach, you need another way in, and the page says so before you confirm. Switches whose ports Stratum cannot configure (Junos, ArubaOS-Switch, Dell OS10, SONiC, UniFi, Meraki, SNMP) are not covered. Catalyst 9300 17.12 and Nexus 9000 10.3 wizards deployed with [ChangeGuard](changeguard.md) keep the timed rollback they had.
+On the last two, nothing puts the settings back when a change cuts the switch or its site off from Stratum. The site connector used to do that, but it no longer has the switch's password ([why](connectors.md#passwords-stay-on-the-server)). You then need another way in, and the page says so before you confirm. The same goes for a change to a [FortiGate](firewall-config.md) or through a [UniFi controller](unifi.md#changing-unifi-from-stratum): Stratum puts the old settings back as long as it still reaches the site, or reaches it again within a short time. Switches whose ports Stratum cannot configure (Junos, ArubaOS-Switch, Dell OS10, SONiC, UniFi, Meraki, SNMP) are not covered. Catalyst 9300 17.12 and Nexus 9000 10.3 wizards deployed with [ChangeGuard](changeguard.md) keep the timed rollback they had.
 
 ## Port changes
 
@@ -48,6 +48,6 @@ The copy is `flash:stratum-plan.cfg` on IOS and IOS XE and the checkpoint `STRAT
 - For plans, the check at the end uses the open console session. A change that only keeps out **new** logins, such as a wrong AAA setting, is not noticed. Port changes are checked over a new connection.
 - After an undone plan on NX-OS, the finished scheduler job and the checkpoint stay until the next plan is applied. Remove them with `no scheduler schedule name STRATUM-PLAN`, `no scheduler job name STRATUM-PLAN` and `no checkpoint STRATUM-PLAN`.
 
-Code: "Safe undo" in `drivers.py`, `connector.in_contact`, `port_config.py`, `consoleUndo` in `switch.js`. No migration. A connector older than this release changes ports the way it did before, without the undo.
+Code: "Safe undo" in `drivers.py`, `site_jobs.in_contact`, `port_config.py`, `consoleUndo` in `switch.js`. No migration. A connector older than this release changes ports the way it did before, without the undo.
 
 Vendor references: [IOS event manager](https://www3-realm.cisco.com/en/US/docs/ios-xml/ios/eem/command/eem-cr-book.pdf), [configure replace](https://www.cisco.com/en/US/docs/ios/fundamentals/command/reference/cf_c1.html), [NX-OS checkpoint and rollback](https://developer.cisco.com/docs/cisco-nexus-3000-and-9000-series-nx-api-rest-sdk-user-guide-and-api-reference/latest/configuring-checkpoints-and-rollback).

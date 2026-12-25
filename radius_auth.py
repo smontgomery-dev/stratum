@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import db
 import history
+import hub_traffic
 import radius_collector
 import radius_logs
 from db import now, run
@@ -320,8 +321,8 @@ def remove_server(user, uid):
 
 
 def config(c, tenant, site) -> dict:
-    """What a site's connectors are told. The digest lets a connector say what it
-    runs with, so the secret travels only when something changed."""
+    """The site's settings, with the shared secret, for this server's own use. The
+    connectors get told() only."""
     row = run(
         c,
         "SELECT port,secret FROM radius_sites WHERE tenant=:t AND site=:s AND enabled=1",
@@ -353,6 +354,14 @@ def config(c, tenant, site) -> dict:
     return {**out, "digest": digest}
 
 
+def told(wanted) -> dict:
+    """What a site's connectors are told: which port to open. The digest lets one say
+    what it runs with, so it is sent only when something changed."""
+    if "port" not in wanted:
+        return {"digest": ""}
+    return {"port": wanted["port"], "digest": f"port-{wanted['port']}"}
+
+
 def enabled(c, tenant, site) -> bool:
     return bool(
         run(
@@ -368,14 +377,17 @@ def enabled(c, tenant, site) -> bool:
 
 
 def accept_from_site(c, remote, payload, allowed) -> dict | None:
-    """Accounting records, check results and listener status from a connector's
+    """Accounting records and listener status from a connector's
     exchange. Returns the settings when the connector runs with others."""
     if not isinstance(payload, dict):
         return None  # a connector from before this feature
     wanted = config(c, remote["tenant"], remote["site"])
-    reply = wanted if payload.get("digest") != wanted["digest"] else None
+    reply = told(wanted)
+    if payload.get("digest") == reply["digest"]:
+        reply = None
     status = payload.get("status")
     if isinstance(status, dict):
+        status = _tallied(remote, status)
         text = json.dumps(status)
         if len(text) <= 8000:
             run(
@@ -396,18 +408,41 @@ def accept_from_site(c, remote, payload, allowed) -> dict | None:
     records = payload.get("records")
     if isinstance(records, list):
         kept = []
+        secret, tally = wanted["secret"].encode(), None
         for raw in records[:RECORDS]:
+            if isinstance(raw, dict) and "sealed" in raw:
+                tally = tally or hub_traffic.tally(remote["id"])
+                source = str(raw.get("source"))[:45]
+                good, raw = radius_collector.opened(raw, secret)
+                tally.heard(LISTENER, source, None if good else "wrong shared secret")
             record = _record(raw, skew, t)
             if record and allowed(remote, record["source"]):
                 kept.append(record)
         if kept:
             _sessions(c, remote["tenant"], remote["site"], kept, t)
-    checks = payload.get("checks")
-    if isinstance(checks, list) and checks:
-        _checks(c, remote, checks[:400], t)
     if secrets.randbelow(300) == 0:
         prune(c)
     return reply
+
+
+LISTENER = radius_collector.KIND
+
+
+def _tallied(remote, status) -> dict:
+    """A connector's status with the packets this server refused."""
+    tally = hub_traffic.tally(remote["id"])
+    if not (bad := tally.bad(LISTENER)):
+        return status
+    refused, senders = status.get("refused"), status.get("senders")
+    out = {**status, "refused": {**refused} if isinstance(refused, dict) else {}}
+    out["refused"].update(tally.reasons(LISTENER))
+    out["senders"] = []
+    for s in senders if isinstance(senders, list) else []:
+        if isinstance(s, dict) and (n := bad.get(s.get("address"))):
+            packets = s["packets"] if type(s.get("packets")) is int else 0
+            s = {**s, "packets": max(0, packets - n), "bad": n}
+        out["senders"].append(s)
+    return out
 
 
 _TEXT = {
@@ -833,6 +868,12 @@ def from_switch(c, device, raw, stamp):
         at=stamp, nas=device.get("address") or "", nas_name=device.get("name") or ""
     )
     _events(c, tenant, site, [found], t)
+
+
+def accept_checks(c, remote, items):
+    """Results of the checks this server makes over the relay (site_relay.py)."""
+    if items:
+        _checks(c, remote, items, now())
 
 
 def _checks(c, remote, items, t):
