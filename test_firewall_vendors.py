@@ -1085,6 +1085,30 @@ def test_a_failed_poll_does_not_ask_for_a_stored_api_token():
         ["node", "-e", script], capture_output=True, text=True, check=True, timeout=30
     )
     failed, answered = json.loads(done.stdout)
-    for text in failed:
-        assert "only after SNMP answers" in text and "Add a" not in text
+    assert all("kept" in text and "Add a" not in text for text in failed)
+    assert "even while SNMP does not answer" in failed[0]
+    assert "only after SNMP answers" in failed[1]
     assert "Add a REST API token" in answered[0] and "Add a PAN-OS" in answered[1]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not available")
+def test_the_panel_shows_snmp_and_rest_as_two_problems():
+    source = Path("firewall.js").read_text("utf-8")
+    start = source.index("  // What the REST API token brought in")
+    body = source[start : source.index("  document.addEventListener('click'", start)]
+    script = (
+        "const esc=String,admin=true,polledFrom=()=>'FROM',$=()=>0;"
+        + body
+        + "const pin='ab'.repeat(32);console.log(JSON.stringify(["
+        "restApi({platform:'fortigate',latest:{status:'partial',reason:'SNMP: silent',"
+        "api_read:{state:'ok',devices:'ok'}}}),"
+        "restApi({platform:'fortigate',latest:{status:'error',reason:'silent',"
+        "api_read:{state:'untrusted',devices:'untrusted',fingerprint:pin}}})]))"
+    )
+    done = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True, timeout=30
+    )
+    read, waiting = json.loads(done.stdout)
+    assert "SNMP: silent" in read and "FROM" in read and "over SNMP" not in read
+    assert "Trust this certificate and poll again" in waiting
+    assert "nothing is read until you trust it" in waiting

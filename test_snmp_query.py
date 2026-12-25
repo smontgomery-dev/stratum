@@ -290,3 +290,29 @@ def test_v2c_and_silence(monkeypatch):
     (good, silent), _ = run(work, community="lab")
     assert good["status"] == "online" and good["health"]["sessions"] == 1234
     assert silent["status"] == "error" and "No SNMP answer" in silent["reason"]
+
+
+def test_an_ignored_sign_in_is_not_called_no_answer(monkeypatch):
+    """Net-SNMP and others drop a request with the wrong privacy password silently."""
+    monkeypatch.setattr(drivers, "permitted", lambda address: True)
+    monkeypatch.setattr(Agent, "request", lambda *_: None)
+    original = drivers.Query.__init__
+
+    def quick(self, *a, **k):
+        original(self, *a, **k)
+        self.timeout = 0.2
+
+    monkeypatch.setattr(drivers.Query, "__init__", quick)
+
+    async def work(port):
+        session = await drivers.Query.open("127.0.0.1", port, credentials=credentials())
+        session.engine = b"\x80\x00\x1f\x88\x80\x01"  # It answered discovery.
+        try:
+            await session.get(["1.3.6.1.2.1.1.5.0"])
+        except drivers.QueryError as problem:
+            return str(problem)
+        finally:
+            session.close()
+
+    problem, _ = run(work, credentials=credentials())
+    assert "not this sign-in" in problem

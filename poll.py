@@ -703,10 +703,19 @@ async def once(driver: Monitor | None = None):
         await clock_and_restart(
             d, credentials, result, getattr(driver, "transport", None)
         )
-    if result.get("status") == "error":
+    if lacking(d["platform"], result):
         result = from_server(result)
     await asyncio.to_thread(record, d, result)
     return True
+
+
+def lacking(platform, result):
+    """A poll that got no answer, or a firewall's that got one only over its REST API."""
+    return result.get("status") == "error" or (
+        platform == "fortigate"
+        and result.get("status") == "partial"
+        and bool(result.get("reason"))
+    )
 
 
 def from_server(result):
