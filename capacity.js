@@ -31,7 +31,7 @@ const capacityView = (() => {
     const d = left(f);
     if (f.state==='full') return ['Full now',''];
     if (d!=null) return [`In about ${about(d)}`,date(f.full_at)];
-    if (f.state==='learning') return ['Too early to tell',f.changed ? `Changed on ${date(f.changed)}` : `${f.days} of 21 days measured`];
+    if (f.state==='learning') return ['Too early to tell',f.changed ? `Changed on ${date(f.changed)}` : !f.days ? 'Busiest hour so far' : `${f.days} of 21 days measured`];
     if (f.state==='growing') return ['Not soon','Growing slowly'];
     return ['Not expected',f.per_day < 0 ? 'Going down' : ''];
   }
@@ -45,7 +45,7 @@ const capacityView = (() => {
   }
   function list(data) {
     if (!data.forecasts.length) return empty('activity','Nothing to forecast yet',
-      'Stratum measures uplinks that report traffic, switches that report PoE power, and ranges of a DHCP/DNS agent. The first figures show after a full day.');
+      'Stratum measures uplinks that report traffic, switches that report PoE power, and the DHCP ranges of a UniFi gateway or a DHCP/DNS agent. The first figures show within an hour of the first poll.');
     const found = rows(data);
     if (!found.length) return empty('search','Nothing matches','Try another word or kind.');
     return `<div class="table-scroll"><table class="hist-table cap-table"><thead><tr><th>What</th><th>Site</th><th>In use on a busy day</th><th>Trend</th><th>Runs out</th></tr></thead><tbody>${found.map(f => {
@@ -55,11 +55,13 @@ const capacityView = (() => {
         <td>${weekly(f)}</td><td><span class="cap-when ${tone(f)}">${text}</span>${more ? `<small>${esc(more)}</small>` : ''}</td></tr>`;
     }).join('')}</tbody></table></div>`;
   }
+  // UniFi consoles that keep the detailed read to themselves (docs/unifi.md).
+  const note = data => data.limited?.length ? `<p class="net-note">UniFi refused the detailed read for ${esc(data.limited.join(', '))} with the sign-in Stratum has. PoE power and DHCP ranges are missing there, and so are uplinks whose speed is not certain.</p>` : '';
   function headline(data) {
     const soon = data.forecasts.filter(f => { const d = left(f); return d!=null && d <= 30 }).length;
     const later = data.forecasts.filter(f => { const d = left(f); return d!=null && d > 30 && d <= 90 }).length;
     if (!data.forecasts.length) return '';
-    const text = soon ? `${soon} ${soon===1 ? 'is full or runs' : 'are full or run'} out within 30 days` : 'Nothing runs out within 30 days';
+    const text = data.forecasts.every(f => f.state==='learning') ? 'Too early to tell what runs out' : soon ? `${soon} ${soon===1 ? 'is full or runs' : 'are full or run'} out within 30 days` : 'Nothing runs out within 30 days';
     return `<p class="cap-head"><b>${text}</b>${later ? `<span>${later} more within 90 days</span>` : ''}</p>`;
   }
 
@@ -102,7 +104,7 @@ const capacityView = (() => {
     const [text,more] = verdict(f), d = left(f);
     const range = f.early && f.full_at ? f.late ? `${date(f.early)} to ${date(f.late)}` : `${date(f.early)} or later` : '';
     const start = f.changed ? ` It jumped on ${date(f.changed)}, so only the days since then count.` : '';
-    const why = f.state==='learning' ? `A forecast needs three weeks of days.${start}` : `The trend compares the same weekdays over ${f.days} days.${start}`;
+    const why = f.state==='learning' ? `A forecast needs three weeks of days.${f.days ? '' : ' The first day is not over yet, so this is the busiest hour so far.'}${start}` : `The trend compares the same weekdays over ${f.days} days.${start}`;
     return historyView.facts([['Runs out',text,more],range && ['Likely between',`<span class="cap-range">${range}</span>`],
       ['In use on a busy day',`${share(f)}%`,used(f)],['Trend',weekly(f)]])
       +(points.length > 1 ? chart(f,points) : '')
@@ -129,19 +131,19 @@ const capacityView = (() => {
     if (f) points = (await api('capacity/days?'+new URLSearchParams({source:f.source,kind:f.kind,subject:f.subject}))).points;
     if (!current() || (f && !same(f,state.open))) return;
     if (!f) state.open = null;
-    const key = JSON.stringify([data.forecasts,state.kind,points.length,state.open,Math.floor(now()/DAY)]);
+    const key = JSON.stringify([data.forecasts,data.limited,state.kind,points.length,state.open,Math.floor(now()/DAY)]);
     if (key===drawn && root.querySelector('.cap')) return;
     drawn = key;
     const again = () => showOperation();
     if (f) {
       root.innerHTML = `<section class="panel hist cap"><div class="hist-head"><div class="hist-title"><button type="button" data-back>${icon('left')}Back</button><h2>${esc(f.label)}</h2><span class="net-quiet">${esc([where(f),f.site].filter(Boolean).join(' · '))}</span></div>
-        ${f.kind==='dhcp' ? '' : `<button type="button" data-device="${esc(f.source)}"${f.kind==='uplink' ? ` data-interface="${esc(f.subject)}"` : ''}>Open device</button>`}</div>${detail(f,points)}</section>`;
+        ${f.kind==='dhcp' ? '' : `<button type="button" data-device="${esc(f.source)}"${f.kind==='uplink' && f.subject!=='Uplink' && f.platform!=='unifi' ? ` data-interface="${esc(f.subject)}"` : ''}>Open device</button>`}</div>${detail(f,points)}</section>`;
       root.querySelector('[data-back]').onclick = () => { state.open = null; again() };
       hover(root,f,points);
       return;
     }
     root.innerHTML = `<section class="panel hist cap">${headline(data)}<div class="hist-head hist-tools"><div class="segmented" role="group" aria-label="Kind">${Object.entries(kinds).map(([k,v]) => `<button type="button" data-kind="${k}" aria-pressed="${k===state.kind}">${v}</button>`).join('')}</div>
-      <div class="hist-side"><input type="search" id="cap-search" aria-label="Search" placeholder="Search" value="${esc(state.query)}"></div></div><div id="cap-body">${list(data)}</div></section>`;
+      <div class="hist-side"><input type="search" id="cap-search" aria-label="Search" placeholder="Search" value="${esc(state.query)}"></div></div><div id="cap-body">${list(data)}</div>${note(data)}</section>`;
     const wire = () => root.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => {
       const {source,kind,subject} = data.forecasts[Number(b.dataset.open)];
       state.open = {source,kind,subject};

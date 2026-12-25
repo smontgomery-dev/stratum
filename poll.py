@@ -145,7 +145,7 @@ def sample_retention():
     return history.seconds("polls")
 
 
-def store_sample(c, device, stamp, payload, status, links=None):
+def store_sample(c, device, stamp, payload, status, links=None, measured=None):
     run(
         c,
         "INSERT INTO samples(device,stamp,payload,status) VALUES(:i,:t,:p,:s)",
@@ -156,7 +156,7 @@ def store_sample(c, device, stamp, payload, status, links=None):
         s=status if isinstance(status, str) else "",
     )
     # The same poll in the 5-minute, hourly and daily history that is kept for years.
-    history.poll(c, device, stamp, payload, status)
+    history.poll(c, device, stamp, measured or payload, status)
     link_health.poll(c, device, stamp, payload, status, links)
     # Trim only this device's most recently expired hour inside the poll. Older
     # rows (a shortened retention, devices no longer polled) go in prune_samples.
@@ -602,7 +602,10 @@ def record(d, result, *, connection=None):
                 payload = json.dumps(
                     {k: v for k, v in result.items() if k != "access_points"}
                 )
-            store_sample(c, d["id"], t, payload, result.get("status"), links)
+            measured = None
+            if isinstance(result.get("unifi"), dict):
+                measured = json.dumps(unifi_members.measured(d["address"], result))
+            store_sample(c, d["id"], t, payload, result.get("status"), links, measured)
 
 
 def monitor(c, d, prior, result, t, learned, details, routing_report):

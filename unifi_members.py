@@ -50,12 +50,63 @@ def ports(rows):
                 "connector": p.get("connector"),
                 "max_speed": speed(p.get("max_mbps")),
                 "poe": poe if poe and poe.get("enabled") else None,
+                **({"uplink": True} if p.get("uplink") else {}),
             }
         )
     return out
 
 
-def sample(member, names, addresses):
+def uplink_speed(member, upstream):
+    """How fast the uplink runs. The Network API alone does not name its port, so it
+    is only known when one speed fits a port in use on both ends."""
+    if member.get("uplink_mbps"):
+        return speed(member["uplink_mbps"])
+
+    def running(device):
+        return {
+            p.get("speed_mbps")
+            for p in (device or {}).get("ports") or []
+            if p.get("state") == "up" and p.get("speed_mbps")
+        }
+
+    here, there = running(member), running(upstream)
+    fits = here & there if there else here
+    return speed(fits.pop()) if len(fits) == 1 else None
+
+
+def itself(address, unifi):
+    """The gateway that is the console (UDM, UCG, UX), or None. It has no device of its
+    own, so its ports and power are measured under the console."""
+    return next(
+        (
+            d
+            for d in (unifi or {}).get("devices") or []
+            if d.get("role") == "gateway" and d.get("address") == address
+        ),
+        None,
+    )
+
+
+def measured(address, result):
+    """What history and capacity read of a console's poll: its own gateway's ports and
+    power with it. Nothing of this is stored with the console's sample."""
+    own = itself(address, result.get("unifi"))
+    if not own or own.get("state") != "online":
+        return result
+    return dict(
+        result,
+        ports=ports(own.get("ports")),
+        neighbors=own.get("neighbors"),
+        poe=own.get("poe"),
+        unifi_member={
+            "rx_bps": own.get("rx_bps"),
+            "tx_bps": own.get("tx_bps"),
+            "uplink_speed": uplink_speed(own, None),
+        },
+    )
+
+
+def sample(member, names, addresses, upstream=None):
     """A switch-shaped sample for one UniFi switch or gateway."""
     state = member["state"]
     status, reason = {
@@ -76,6 +127,7 @@ def sample(member, names, addresses):
         else None,
         "ports": ports(member.get("ports")) if status != "error" else None,
         "neighbors": None,
+        **({"poe": member["poe"]} if member.get("poe") and status != "error" else {}),
         "unifi_member": {
             k: member.get(k)
             for k in (
@@ -89,7 +141,8 @@ def sample(member, names, addresses):
                 "clients",
                 "site",
             )
-        },
+        }
+        | {"uplink_speed": uplink_speed(member, upstream)},
     }
     uplink = member.get("uplink")
     if member.get("neighbors") and status != "error":
@@ -186,7 +239,9 @@ def watch(c, uid, latest, payload, stamp):
 
 def traffic(c, uid, tenant, latest, payload, stamp, entries):
     """Traffic of the clients on a UniFi switch's edge ports, as for any switch."""
-    if not entries or not any(p.get("rx_bps") is not None for p in payload.get("ports") or []):
+    if not entries or not any(
+        p.get("rx_bps") is not None for p in payload.get("ports") or []
+    ):
         return
     try:
         with c.begin_nested():
@@ -206,7 +261,9 @@ def traffic(c, uid, tenant, latest, payload, stamp, entries):
                 talkers.wired(payload["ports"], payload.get("neighbors"), entries),
             )
     except Exception:
-        logging.getLogger(__name__).warning("UniFi client traffic skipped", exc_info=True)
+        logging.getLogger(__name__).warning(
+            "UniFi client traffic skipped", exc_info=True
+        )
 
 
 def sync(c, console_id, result, stamp, wired=None, due=None):
@@ -239,6 +296,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
         for m in unifi.get("devices") or []
         if m.get("role") in ROLES and isinstance(m.get("id"), str)
     ]
+    by_id = {m["id"]: m for m in unifi.get("devices") or []}
     names = {m["id"]: m.get("name") for m in unifi.get("devices") or []}
     addresses = {m["id"]: m.get("address") for m in unifi.get("devices") or []}
     sites = {
@@ -256,7 +314,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
             continue
         site = m.get("site") if m.get("site") in sites else console["site"]
         row = existing.get(key)
-        payload = sample(m, names, addresses)
+        payload = sample(m, names, addresses, by_id.get(m.get("uplink")))
         payload["stamp"] = stamp
         # The MAC table of this switch, in the shape every switch stores it. The
         # Network API names the switch; port and VLAN come from the controller's
@@ -280,7 +338,8 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
                     on_port[w["port"]] = on_port.get(w["port"], 0) + 1
             if on_port and payload.get("ports"):
                 payload["ports"] = [
-                    dict(p, mac_count=on_port.get(p["port"], 0)) for p in payload["ports"]
+                    dict(p, mac_count=on_port.get(p["port"], 0))
+                    for p in payload["ports"]
                 ]
         hosted = "/" in console["address"]
         if hosted:

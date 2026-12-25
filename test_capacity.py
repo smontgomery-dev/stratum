@@ -357,3 +357,240 @@ def test_poe_crosses_the_connector():
     sent = {"status": "online", "ports": None, "poe": SWITCH["poe"]}
     kept = remote_results.normalize(sent, "catalyst")
     assert kept["poe"][0] == {"unit": "1", "used": 500, "budget": 740}
+
+
+# ------------------------------------------------------------------ UniFi
+
+
+@pytest.fixture
+def unifi(client, monkeypatch):
+    """A UniFi site read once through its controller, and its hours added up."""
+    import asyncio
+
+    import history
+    import poll
+    import unifi_hosted
+    import unifi_lab
+
+    login(client)
+    controller = unifi_lab.Controller()
+    monkeypatch.setattr(unifi_hosted, "TRANSPORT", controller.transport())
+    unifi_hosted.SESSIONS.clear()
+    sign_in = {
+        "mode": "login",
+        "address": "unifi.example.com:8443",
+        "username": "stratum",
+        "password": "lab-password",
+    }
+    found = client.post("/unifi/hosted/discover", json=sign_in).json()["sites"][0]
+    choice = {"address": found["address"], "site": "Harbor", "label": found["name"]}
+    saved = client.post("/unifi/hosted/sites", json=sign_in | {"sites": [choice]})
+    assert saved.status_code == 201, saved.text
+    implementation = poll.DRIVERS["unifi"]
+    monkeypatch.setitem(
+        poll.DRIVERS, "unifi", lambda: implementation(controller.transport())
+    )
+    assert asyncio.run(poll.once())
+    history.roll()
+    return client
+
+
+def shown(client):
+    body = client.get("/capacity").json()
+    return {(f["kind"], f["name"], f["subject"]): f for f in body["forecasts"]}
+
+
+def test_a_unifi_site_shows_within_the_hour(unifi):
+    assert capacity.work() is True  # it waits for a full day, so look again soon
+    found = shown(unifi)
+    wan = found["uplink", "harbor-gateway", "Port 1"]
+    assert wan["used"] == 812500 * 8 and wan["size"] == 1e9
+    up = found["uplink", "idf-switch-1", "Port 1"]
+    assert up["used"] == 720000 and up["detail"] == "harbor-gateway"
+    # The sum of what its ports deliver, out of what the switch can.
+    power = found["poe", "idf-switch-1", "1"]
+    assert power["size"] == 400 and 0 < power["used"] < 100
+    ranges = [f for k, f in found.items() if k[0] == "dhcp"]
+    assert [(f["label"], f["size"]) for f in ranges] == [("Default", 150)]
+    assert ranges[0]["used"] > 0
+    # Access points and desks are not uplinks.
+    assert ("uplink", "idf-switch-1", "Port 17") not in found
+    assert {(f["state"], f["days"]) for f in found.values()} == {("learning", 0)}
+    ask = {k: ranges[0][k] for k in ("source", "kind", "subject")}
+    assert unifi.get("/capacity/days", params=ask).json() == {"points": []}
+    # How full a range is stays off the list of device figures.
+    devices = unifi.get("/history/devices").json()["devices"]
+    assert not any(k.startswith("dhcp/") for d in devices for k in d["figures"])
+
+
+def past(c, device, metrics, count=30):
+    """Full days before today, as polls before this release left them."""
+    import db
+
+    t = db.now()
+    today = (t - HOUR) // DAY
+    for i in range(count * 24):
+        db.run(
+            c,
+            """INSERT INTO history(device,step,bucket,online,metrics,ports,rolled)
+            VALUES(:d,3600,:b,30,:m,NULL,1) ON CONFLICT(device,step,bucket) DO NOTHING""",
+            d=device,
+            b=(today - count) * DAY + i * HOUR,
+            m=json.dumps(metrics),
+        )
+
+
+def test_unifi_days_before_the_port_was_known_count(unifi):
+    import db
+
+    with db.engine.begin() as c:
+        switch = db.run(c, "SELECT id FROM devices WHERE name='idf-switch-1'").scalar()
+        rates = {"device_rx": [30, 30 * 4e8, 4e8, 4e8], "device_tx": [30, 0, 0, 0]}
+        past(c, switch, rates)
+    capacity.work()
+    up = shown(unifi)["uplink", "idf-switch-1", "Port 1"]
+    assert up["days"] == 30 and up["used"] == pytest.approx(4e8)
+    assert up["state"] == "steady" and up["size"] == 1e9
+
+
+def test_unifi_dhcp_days_are_kept(unifi):
+    import db
+
+    with db.engine.begin() as c:
+        console = db.run(c, "SELECT id FROM devices WHERE platform='unifi'").scalar()
+        latest = json.loads(
+            db.run(c, "SELECT latest FROM devices WHERE id=:i", i=console).scalar()
+        )
+        scope = latest["unifi"]["dhcp"][0]["scope"]
+        past(c, console, {"dhcp/" + scope: [30, 30 * 150, 150, 150]}, 3)
+    capacity.work()
+    (full,) = [f for k, f in shown(unifi).items() if k[0] == "dhcp"]
+    assert full["state"] == "full" and full["days"] == 3
+    ask = {"source": console, "kind": "dhcp", "subject": scope}
+    assert len(unifi.get("/capacity/days", params=ask).json()["points"]) == 3
+    # DHCP says something about clients.
+    person = {"tenant": "default", "scope": None, "monitor_only": True}
+    assert "dhcp" not in {f["kind"] for f in capacity.overview(person)["forecasts"]}
+
+
+def member(**more):
+    ports = [
+        {"port": "Port 1", "state": "connected", "speed": "1G"},
+        {"port": "Port 9", "state": "connected", "speed": "10G"},
+    ]
+    return {
+        "ports": ports,
+        "neighbors": [{"port": "Uplink", "remote_name": "gateway"}],
+        "unifi_member": {"rx_bps": 5e6, "tx_bps": 1e6, "uplink_speed": "1G"},
+    } | more
+
+
+def test_a_console_that_refuses_the_ports_still_has_uplinks():
+    found = capacity._uplinks(member(), set())
+    assert found == {"Uplink": {"size": 1e9, "detail": "gateway", "own": True}}
+    # One poll without the detailed read does not change which port it is.
+    found = capacity._uplinks(member(), {"Port 9"})
+    assert found == {"Port 9": {"size": 1e10, "detail": "gateway", "own": True}}
+    assert capacity._uplinks(member(unifi_member={}), set()) == {}
+
+
+def test_the_speed_of_a_unifi_uplink_is_never_guessed():
+    from unifi_members import uplink_speed
+
+    def at(*speeds):
+        return {"ports": [{"state": "up", "speed_mbps": s} for s in speeds]}
+
+    assert uplink_speed(at(1000, 10000), at(10000, 2500)) == "10G"
+    assert uplink_speed(at(1000, 10000), at(1000, 10000)) is None
+    assert uplink_speed(at(1000, 1000), None) == "1G"
+    assert uplink_speed(dict(at(1000, 10000), uplink_mbps=10000), None) == "10G"
+
+
+def test_a_gateway_that_is_the_console_is_measured_under_it():
+    import history
+    from unifi_members import measured
+
+    port = {"port": "Port 9", "state": "up", "speed_mbps": 1000, "rx_bps": 7e8}
+    gateway = {
+        "role": "gateway",
+        "address": "192.0.2.1",
+        "state": "online",
+        "ports": [port | {"tx_bps": 1e8, "uplink": True}],
+        "poe": [{"unit": "1", "used": 30.0, "budget": 180.0}],
+    }
+    result = {"status": "online", "ports": None, "unifi": {"devices": [gateway]}}
+    own = measured("192.0.2.1", result)
+    assert capacity._uplinks(own, set())["Port 9"]["size"] == 1e9
+    assert capacity._budgets(own)["1"]["size"] == 180
+    assert history.port_figures(own)["Port 9"][1] == 7e8
+    assert history.figures(own)["poe"][1] == 30
+    assert measured("192.0.2.9", result) is result
+
+
+def test_what_unifi_adds_crosses_the_connector(unifi):
+    import remote_results
+    from drivers import UniFi
+
+    row = {
+        "mac": "02:00:00:00:00:01",
+        "type": "udm",
+        "uplink": {"port_idx": 9, "speed": 2500},
+        "total_max_power": "180",
+        "port_table": [
+            {"port_idx": 1, "port_poe": True, "poe_power": "12.50"},
+            {"port_idx": 8, "network_name": "wan2"},
+            {"port_idx": 9},
+        ],
+        "network_table": [
+            {
+                "name": "Home",
+                "ip_subnet": "192.168.1.1/24",
+                "dhcpd_enabled": True,
+                "dhcpd_start": "192.168.1.6",
+                "dhcpd_stop": "192.168.1.254",
+                "active_dhcp_lease_count": 300,
+            },
+            {"name": "No count", "ip_subnet": "10.0.0.1/24", "dhcpd_enabled": True},
+        ],
+    }
+    (extra,) = UniFi().legacy_devices([row]).values()
+    assert extra["uplinks"] == {"Port 8", "Port 9"} and extra["uplink_mbps"] == 2500
+    assert extra["poe"] == {"unit": "1", "used": 12.5, "budget": 180.0}
+    assert extra["dhcp"] == [
+        {"scope": "192.168.1.0", "name": "Home", "used": 249, "size": 249}
+    ]
+    remote_results.UniFiRange.model_validate(extra["dhcp"][0])
+    # A device without PoE has no budget, and other devices serve no addresses.
+    plain = UniFi().legacy_devices([dict(row, type="usw", total_max_power=0)])
+    assert all(x["poe"] is None and x["dhcp"] == [] for x in plain.values())
+
+
+def test_a_refused_read_ends_as_a_named_console_with_uplinks(client, monkeypatch):
+    """A local console with a key that UniFi takes for its published API only."""
+    import asyncio
+
+    import history
+    import poll
+    from test_unifi_api import CONSOLE, KEY, Console
+
+    login(client)
+    console = {
+        "name": "lake-house",
+        "address": CONSOLE,
+        "site": "Lake house",
+        "platform": "unifi",
+        "username": "default",
+        "password": KEY,
+    }
+    assert client.post("/devices", json=console).status_code == 201
+    lab = Console(legacy=False)
+    implementation = poll.DRIVERS["unifi"]
+    monkeypatch.setitem(poll.DRIVERS, "unifi", lambda: implementation(lab.transport()))
+    assert asyncio.run(poll.once())
+    history.roll()
+    capacity.work()
+    assert client.get("/capacity").json()["limited"] == ["lake-house"]
+    found = shown(client)
+    assert {k[0] for k in found} <= {"uplink"}
+    up = found["uplink", "garage-switch", "Uplink"]
+    assert up["used"] == 52000000 and up["days"] == 0

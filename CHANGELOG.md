@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.25.7 · 2026-12-25 · `dd4e03ad758a`
+
+### Features and improvements
+
+- Capacity covers UniFi: uplinks and internet ports, the PoE budget of switches, and the DHCP ranges a UniFi gateway serves. Uplink traffic recorded before this release counts.
+- Capacity shows how full things are soon after the first poll, instead of staying empty until a full day has passed.
+
+### Bug fixes
+
+- Capacity names the UniFi consoles that refuse the detailed read, and says what is missing there.
+
 ## 2026.12.25.6 · 2026-12-25 · `e773e318c0a7`
 
 ### Features and improvements
