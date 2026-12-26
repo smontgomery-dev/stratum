@@ -140,6 +140,8 @@ Storage=none
 ProcessSizeMax=0
 FILE
     on_box systemctl mask apport.service whoopsie.service kdump-tools.service 2>/dev/null || true
+    # Without crash dumps, the memory that Ubuntu sets aside for them is free for the box.
+    rm -f "$ROOT/etc/default/grub.d/kdump-tools.cfg"
     # Ubuntu's security updates install by themselves. Nobody is there to restart the
     # computer for a new kernel, so it does that itself: at 09:00 UTC, which is night
     # in the Americas. The security chip opens the disk again.
