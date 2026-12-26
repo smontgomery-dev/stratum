@@ -292,9 +292,11 @@ def _still(session):
         account = run(
             c,
             """SELECT name,role,seen FROM sessions JOIN users ON owner=name
-            WHERE token=:k AND expires>:t AND disabled IS NULL""",
+            WHERE token=:k AND expires>:t AND disabled IS NULL
+            AND (kept=0 OR verified>:proved)""",
             k=session.stratum,
             t=t,
+            proved=t - security.SESSION_SECONDS,
         ).mappings().first()  # fmt: skip
         if not account or (account["seen"] and account["seen"] < t - security.idle_seconds()):  # fmt: skip
             return False

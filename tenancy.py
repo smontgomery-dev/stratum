@@ -793,6 +793,8 @@ def forget_phones(c, username):
 
 def end_all_sessions(c, username):
     forget_phones(c, username)
+    # A lost phone may hold one of the passkeys (signin.py).
+    run(c, "DELETE FROM passkeys WHERE owner=:n", n=username)
     run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
     run(c, "DELETE FROM setup_sessions WHERE owner=:n", n=username)
 

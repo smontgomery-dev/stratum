@@ -98,6 +98,7 @@
   <script defer src="./radius.js"></script>
   <script defer src="./synthetics.js"></script>
   <script defer src="./setup_guide.js"></script>
+  <script defer src="./signin.js"></script>
   <script defer src="./account.js"></script>
   <script defer src="./wan.js"></script>
   <script defer src="./internet.js"></script>
@@ -126,6 +127,7 @@
         <h1>Sign in</h1>
         <p>Access your Stratum console.</p>
         <div id="sso-options" hidden></div>
+        <button type="button" id="passkey-login" class="sso-button" hidden></button>
         <fieldset disabled id="credentials">
           <label for="username">Username</label>
           <div class="field">
@@ -147,6 +149,7 @@
           </div>
           <button id="enter" class="primary">Sign in <i data-icon="arrow"></i></button>
         </fieldset>
+        <label id="keep-row" class="keep-row" hidden><input type="checkbox" id="keep"> <span id="keep-text"></span></label>
         <div role="alert" class="alert" id="login-error" hidden></div>
         <noscript>Enable JavaScript to sign in to Stratum.</noscript>
       </form>
