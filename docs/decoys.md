@@ -16,7 +16,7 @@ It needs a Stratum Sensor on Linux, as a service or in Docker. Windows Stratum S
 
 1. **Security → Decoys**, **Turn on** at the site. Choose the decoys and a name that fits your other servers. Only administrators see this page.
 2. Decoys answer the site's management networks. If your clients are in other networks, add those too.
-3. Run the line that the page shows on the Stratum Sensor's computer, once: `sudo STRATUM_DECOYS=1 sh /opt/stratum-site/install.sh`. Later changes on the page need nothing more. `STRATUM_DECOYS=0` removes the decoys from that computer.
+3. Run the line that the page shows on the Stratum Sensor's computer, once: `sudo STRATUM_DECOYS=1 sh /opt/stratum-site/install.sh`. Later changes on the page need nothing more. `STRATUM_DECOYS=0` removes the decoys from that computer. A [Stratum box](connector-box.md) set up from the box kit needs no line: decoys are allowed there from the start and stay closed until you turn them on.
 4. The page says **Listening**, and where. To try it, open `http://<that address>` on another computer of the site. It shows up on the page within a minute.
 
 If a port is already in use on that computer, the page says which. The other decoys work without it.

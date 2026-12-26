@@ -149,6 +149,7 @@ services:
     profiles: [decoy]
     command: ["python", "decoy.py", "door"]
     init: true
+    logging: *logging
     restart: unless-stopped
     network_mode: host
     user: "0:0"
@@ -171,6 +172,7 @@ services:
     profiles: [decoy]
     command: ["python", "decoy.py", "play"]
     init: true
+    logging: *logging
     restart: unless-stopped
     network_mode: none
     user: "10002:10002"
