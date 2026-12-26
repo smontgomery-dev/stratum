@@ -43,12 +43,15 @@ DOCKER = (
     "Dockerfile.connector",
     "compose.connector.yaml",
     "requirements-connector.lock",
+    # The door and the player of the decoys run from the install, not from a release.
+    "decoy.py",
     "site-firewall.sh",
     "site-update.sh",
     "site-update.ps1",
 )
 LINUX = (
     "outer_linux.py",
+    "decoy.py",
     "requirements-connector.lock",
     "site-firewall.sh",
     "site-service.sh",

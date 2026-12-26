@@ -126,6 +126,10 @@ apply() {
         case $(setting INTAKE_TLS_PUBLISH) in ''|127.*) ;; *) ports="$ports 6514/tcp" ;; esac
         case $(setting AGENT_PUBLISH) in ''|127.*) ;; *) agents=6516/tcp ;; esac
     fi
+    # Decoys (decoy.py): open to every private address, because an intruder can be in any
+    # network of the site. The door there answers only the site's own ones.
+    decoys=
+    [ "$(setting DECOYS)" != 1 ] || decoys="23/tcp 80/tcp 445/tcp"
     own=$(networks)
     case $own in */0*|*[!0-9./,]*) own= ;; esac
     from=$(sources)
@@ -150,6 +154,7 @@ apply() {
     {
         for open in $ports; do list "$open" "$from"; done
         for open in $agents; do list "$open" "$own"; done
+        for open in $decoys; do list "$open" 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16; done
     } > "$wanted"
     clean "$wanted"
     failed=0

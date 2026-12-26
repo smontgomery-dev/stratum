@@ -53,6 +53,11 @@
 # Run it again after adding memory.
 # STRATUM_IDS=0 removes it and leaves packet capture on.
 #
+# STRATUM_DECOYS=1 allows decoys (Security > Decoys): fake services on TCP 23, 80 and 445
+# of this computer's private addresses. They run apart from the connector, in two small
+# containers or services without access to its data, and open only when they are turned on
+# in Stratum. STRATUM_DECOYS=0 takes them away. The choice is kept for later runs.
+#
 # Behind a Cloudflare Access policy, pass a service token:
 #   sudo CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... sh install.sh
 set -eu
@@ -806,6 +811,20 @@ case ${STRATUM_IDS:-} in
         ;;
     *) fail "STRATUM_IDS must be 1 or 0" ;;
 esac
+# Decoys: a profile of their own, whatever the two above did to the list.
+case ${STRATUM_DECOYS:-} in
+    '') ;;
+    1|0) store DECOYS "$STRATUM_DECOYS" ;;
+    *) fail "STRATUM_DECOYS must be 1 or 0" ;;
+esac
+profiles=$(setting COMPOSE_PROFILES | tr ',' '\n' | grep -vx decoy | paste -sd, - || true)
+[ "$(setting DECOYS)" != 1 ] || profiles=${profiles:+$profiles,}decoy
+[ "$profiles" = "$(setting COMPOSE_PROFILES)" ] || store COMPOSE_PROFILES "$profiles"
+if [ "$(setting DECOYS)" = 1 ]; then
+    say "Decoys are allowed. Turn them on in Stratum under Security > Decoys."
+elif [ "${STRATUM_DECOYS:-}" = 0 ] && [ "$MODE" = docker ]; then
+    compose --profile decoy rm -sf door decoy >/dev/null 2>&1 || true
+fi
 case ,$(setting COMPOSE_PROFILES), in
     *,capture,*) say "Packet capture is on: Stratum administrators can capture traffic this host sees." ;;
 esac
@@ -1017,13 +1036,14 @@ uninstall() {
         # The updater first, or it could start the service again.
         [ ! -f "$DIR/site-service.sh" ] || STRATUM_SITE_UNITS=$UNITS sh "$DIR/site-service.sh" remove >/dev/null 2>&1 || true
         systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
-        rm -f "${UNITS:?}/${SERVICE:?}.service"
+        systemctl disable --now "$SERVICE-decoy" "$SERVICE-door" >/dev/null 2>&1 || true
+        rm -f "${UNITS:?}/${SERVICE:?}.service" "$UNITS/$SERVICE-door.service" "$UNITS/$SERVICE-decoy.service"
         systemctl daemon-reload >/dev/null 2>&1 || true
         case $STATE in /var/lib/?*) rm -rf "${STATE:?}" ;; *) say "Left $STATE in place." ;; esac
         if id "$RUN_USER" >/dev/null 2>&1 && have userdel; then userdel "$RUN_USER" >/dev/null 2>&1 || true; fi
     else
         [ ! -f "$DIR/site-update.sh" ] || sh "$DIR/site-update.sh" remove >/dev/null 2>&1 || true
-        compose --profile capture --profile ids down -v --rmi local >/dev/null 2>&1 || compose down -v >/dev/null 2>&1 || true
+        compose --profile capture --profile ids --profile decoy down -v --rmi local >/dev/null 2>&1 || compose down -v >/dev/null 2>&1 || true
     fi
     # Only a folder this installer made: it holds the connector's compose file.
     if [ -f "$DIR/compose.connector.yaml" ] && [ -f "$DIR/install.sh" ]; then
@@ -1155,6 +1175,7 @@ else
         quiet "systemctl enable" systemctl enable "$SERVICE" || true
         quiet "systemctl restart" systemctl restart "$SERVICE" ||
             { journalctl -u "$SERVICE" -n 30 --no-pager -o cat >> "$LOG" 2>&1 || true; tail_log; fail "The service did not start. See: stratum-site logs"; }
+        quiet "site-service.sh decoys" sh "$DIR/site-service.sh" decoys || true
         sleep 3
         if systemctl is-active --quiet "$SERVICE"; then
             # The connector logs this event once the hub accepts it.

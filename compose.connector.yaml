@@ -75,6 +75,8 @@ services:
       - ./updater:/updater:ro
       # Where the capture service below answers, when it runs.
       - capture:/run/stratum-capture:ro
+      # Where the door of the decoys answers, when they run.
+      - decoy-control:/run/stratum-decoy/control:ro
 
   # Packet captures on this host's network cards (Troubleshooting, Packet capture).
   # Off unless COMPOSE_PROFILES=capture is in .env; "sudo STRATUM_CAPTURE=1 sh install.sh"
@@ -128,7 +130,52 @@ services:
     volumes:
       - ids:/run/stratum-ids:ro
 
+  # Decoys (Security, Decoys): fake services that show who looks around in the network.
+  # Off unless COMPOSE_PROFILES names decoy; "sudo STRATUM_DECOYS=1 sh install.sh" sets
+  # it. decoy.py says how the two share the work. The door opens TCP 23, 80 and 445 on
+  # this host's private addresses when Stratum asks for it, passes bytes on without
+  # reading them, and has no right but opening low ports.
+  door:
+    image: stratum-site-connector
+    profiles: [decoy]
+    command: ["python", "decoy.py", "door"]
+    init: true
+    restart: unless-stopped
+    network_mode: host
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    pids_limit: 32
+    environment:
+      # Only the connector may tell it what to open.
+      DECOY_CONNECTOR_UID: "10001"
+    volumes:
+      - decoy-control:/run/stratum-decoy/control
+      - decoy-stage:/run/stratum-decoy/stage
+  # Answers whoever connects. It has no network, no rights, no secrets and nothing of the
+  # connector: only the socket on which the door hands it one visitor's bytes.
+  decoy:
+    image: stratum-site-connector
+    profiles: [decoy]
+    command: ["python", "decoy.py", "play"]
+    init: true
+    restart: unless-stopped
+    network_mode: none
+    user: "10002:10002"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    pids_limit: 32
+    volumes:
+      - decoy-stage:/run/stratum-decoy/stage:ro
+
 volumes:
   updates:
   capture:
   ids:
+  decoy-control:
+  decoy-stage:

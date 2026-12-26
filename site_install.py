@@ -48,6 +48,7 @@ BUNDLE = (
     "flow_collector.py",
     "device_capture.py",
     "packet_probe.py",
+    "decoy.py",
     "synthetic_probe.py",
     "ping_probe.py",
     "radius_collector.py",
