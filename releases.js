@@ -1,5 +1,36 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "7698b8cc43b4",
+    "features": [
+      "Site connectors are now called Stratum Sensors, with a logo of their own. Installed ones keep working and need nothing.",
+      "The main menu starts closed and has 8 sections instead of 10. A closed section shows how many problems its pages count.",
+      "Security › Overview shows every Security page of a site in one list: what needs a look, what works and found nothing, and what cannot see anything yet.",
+      "Overview › Incidents puts alarms that belong together into one incident per site, says why each event is there, and keeps notes and a history. A new alert rule sends one alert per incident; it is off until you add it to a site.",
+      "Security › Threat intelligence reads 36 public lists of known bad addresses, domains, web addresses and files instead of 5, compares everything Stratum sees with them, and lets you look something up. Nothing about your network is sent out.",
+      "Security › DNS lookups shows which client asked your Windows DNS server for which name, compares every name with the threat lists, and can raise an alert. Lookups are kept for 7 days unless you change it, and only administrators see them.",
+      "Security › Exposure scan shows what a site has open to the internet, and what is open and weak on the site's own network, each with what to do. Scans can repeat, and new devices are listed.",
+      "Security › Decoys: the computer of a Stratum Sensor can pretend to be a file share, an old sign-in page and Telnet. Any connection shows that somebody looks around in the network. A password typed there is never stored or sent.",
+      "A Stratum Sensor on Linux finds a second DHCP server, a false gateway and unknown switches from its own network port. No switch has to send syslog.",
+      "Security › Intrusion detection sets up a port mirror (SPAN) on the switch, with a review, approval and read-back, so that a spare network card of the Stratum Sensor gets everything that goes to and from the firewall.",
+      "Troubleshooting › Ping and traceroute also traces the way from a site to a device: every router in between and where the way ends.",
+      "When a site's internet drops, its Stratum Sensor keeps the logs on its own disk, encrypted for your server only, and sends them after it reconnects. Up to 10 GB or 14 days.",
+      "Click a Stratum Sensor to see its system status: processor, memory, disk, version, and whether each of its jobs runs and receives anything. A full disk, a wrong clock or a failed update can send an alert.",
+      "A mini PC with Ubuntu Server becomes a site's Stratum Sensor from a USB kit: it installs itself, encrypts its disk, shows a claim code, and joins the site where you enter that code. It has no accounts and no remote login, and reports tampering."
+    ],
+    "fixes": [
+      "No switch password can be kept at a site any more. Remote ChangeGuard, which used an account typed into a file there, is gone. Use Apply to switch or Configure, which sign in from the server.",
+      "An upgrade that goes wrong can be undone on PostgreSQL 13 to 16 too. Restoring the backup failed there, and Stratum stayed stopped.",
+      "A threat list that cannot be downloaded keeps its last good copy, and one that comes back empty or much smaller is not believed for 7 days.",
+      "Names, warnings and alerts of one site no longer reach people who may only see another site of the same organization, also when both sites use the same private addresses.",
+      "Suspicious clients no longer reports ARP spoofing or a cloned MAC address when two sites use the same address range, or when a laptop is carried from one site to another.",
+      "A quarantine that waits for approval no longer changes a switch port when the client has left that port in the meantime.",
+      "Three faults in ACL plans: a SONiC table that already exists, an entry that moves to another number, and extended entries for a standard list.",
+      "When the memory of a Stratum Sensor was full, messages that had not been sent yet could be dropped as if they had arrived."
+    ]
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",
