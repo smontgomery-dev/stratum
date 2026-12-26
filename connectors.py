@@ -260,7 +260,7 @@ def listing(user):
             **{
                 k: v
                 for k, v in versions(r, release, r.updates or "auto", t, named).items()
-                if k in ("version", "update", "runtime")
+                if k in ("version", "update", "update_note", "runtime")
             },
             "health": health.get(r.id),
         }
@@ -301,9 +301,10 @@ def versions(item, release, policy, t, named=None):
         around = outer_release.describe(item, item.runtime_kind, policy, t)
         state, note = around or (state, note)
     code = item.code_version
-    # Name the code by the Stratum release it shipped with, where known.
-    label = (named or {}).get(code) or (
-        release.get("label") if code and code == target else None
+    # Code that matches carries this server's version, also when an earlier Stratum
+    # already shipped the same code. Other code is named by the release it came with.
+    label = (code and code == target and release.get("label")) or (named or {}).get(
+        code
     )
     return {
         "version": label or (code[:12] if code else None),
