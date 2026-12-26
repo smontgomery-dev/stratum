@@ -2,6 +2,26 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.7 · 2026-12-26 · `5184696dc406`
+
+### Features and improvements
+
+- Sign in with Face ID, a fingerprint, Windows Hello or another passkey instead of a password and code.
+- Stay signed in on a phone or computer you choose, for 14 days. An administrator can set 1 to 90 days or turn it off. Such a device asks for a passkey or password before the first change after a break.
+- Your account lists the devices you are signed in on. Sign out one of them, for example a lost phone, and its alerts stop too.
+- Strangers who guess at your password can no longer lock you out on a browser where you signed in before.
+- The sign-in page warns when the connection is not encrypted and links to the secure address.
+- New passwords made of common words, years or your username are refused. Passwords in use keep working.
+- Overview › Stratum Sensors has an Update button on each sensor that is behind, and says when an installer has to be run by hand. A sensor that matches the server now carries the server's version number.
+
+### Bug fixes
+
+- Sign-in cookies are tied to Stratum's exact address. Everybody who uses the https address signs in once more after this upgrade.
+- Sign-in limits can no longer be avoided with made-up or IPv6 addresses.
+- Newer security libraries on the server, including the one that reads Microsoft and Duo sign-ins. Every package is now checked against a known fingerprint when the server is built.
+- The Linux service of a Stratum Sensor updates by itself again. After an update of the sensor's code it stopped telling Stratum which service it runs, until it was restarted, so it was never offered a new one.
+- A Stratum Sensor no longer stays on "Patch requested" while an update is being installed or has failed. The page says what is happening and what to do.
+
 ## 2026.12.26.6 · 2026-12-26 · `13cb27e6333d`
 
 ### Bug fixes
