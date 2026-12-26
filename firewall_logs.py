@@ -46,6 +46,7 @@ import db
 import history
 import intrusion
 import intrusion_logs
+import log_spool
 import vpn_clients
 from db import now, run
 
@@ -1310,13 +1311,6 @@ def split(c, remote, records):
     return rest
 
 
-def _stamp(record, t):
-    received = record.get("received")
-    if isinstance(received, (int, float)) and abs(received - t) < 86400:
-        return int(received)
-    return t
-
-
 _EVENT_COLUMNS = (
     "type",
     "severity",
@@ -1350,7 +1344,7 @@ def ingest(c, tenant, site, firewall, records):
     seen = intrusion_logs.Seen()
     for record in records:
         parsed = parse(record.get("raw"))
-        stamp = _stamp(record, t)
+        stamp = log_spool.arrived(record, t)
         seen.line(parsed, _visited(record.get("raw"), parsed or {}), stamp)
         counts["messages"] += 1
         if parsed is None:
@@ -1482,6 +1476,19 @@ def ingest(c, tenant, site, firewall, records):
             site,
         )
     for mac, lease in leases.items():
+        if (
+            records[0].get("late")
+            and run(
+                c,
+                """SELECT 1 FROM firewall_leases WHERE tenant=:t AND site=:site AND mac=:m
+            AND last_seen>:s""",
+                t=tenant,
+                site=site,
+                m=mac,
+                s=lease["stamp"],
+            ).first()
+        ):
+            continue  # from an outage, and a newer lease is known
         if not run(
             c,
             """UPDATE firewall_leases SET ip=:ip,hostname=COALESCE(:h,hostname),last_seen=:s,

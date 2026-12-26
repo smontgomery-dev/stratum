@@ -247,6 +247,7 @@ def listing(user):
             t=user["tenant"],
         ).all()
         named = connector_updates.labels(c, [r.code_version for r in rows])
+        health = connector_health.brief(c, user)
     return [
         {
             "id": r.id,
@@ -261,6 +262,7 @@ def listing(user):
                 for k, v in versions(r, release, r.updates or "auto", t, named).items()
                 if k in ("version", "update", "runtime")
             },
+            "health": health.get(r.id),
         }
         for r in rows
     ]
@@ -1082,5 +1084,6 @@ def disconnect(identity):
         )
 
 
-import connector_updates  # imports connectors itself, so it comes last
+import connector_health  # these import connectors themselves, so they come last
+import connector_updates
 import outer_release

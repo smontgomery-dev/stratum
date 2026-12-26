@@ -27,6 +27,8 @@ FILES = (
     "sealed.py",
     "lan_watch.py",
     "site_box.py",
+    "log_spool.py",
+    "box_health.py",
     "snmp_trap.py",
     "dhcp_role.py",
     "site_probe.py",

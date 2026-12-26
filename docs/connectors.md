@@ -264,7 +264,7 @@ Stratum Sensors keep themselves on the central version. Each one reports the ver
 - **Named after Stratum:** each release carries the Stratum version it shipped with (for example `2026.12.19.24`, from `releases.js` or `STRATUM_VERSION`). The console and Health show that name, with the code hash under it, and migration 054 keeps the names of earlier releases so an older Stratum Sensor still shows which Stratum it matches. Every Stratum update is a Stratum Sensor update: when you run `./stratumctl upgrade`, Stratum Sensors pick up the matching code within a minute, without a restart of the host. The small launcher (`connector_runtime.py`), Python and the pinned packages in `requirements-connector.txt` do not change this way. When a release needs different packages or a newer launcher, the Stratum Sensor refuses it and the console shows **Needs reinstall**: rebuild the Docker image or install the new MSI.
 - **Signed releases:** the hub signs each release with an Ed25519 key that is separate from its TLS key, created as `connector-release/signing.key` in the state volume on first start. Set `CONNECTOR_SIGNING_KEY` to a PEM file to use your own. Back this key up with the installation: if it changes, Stratum Sensors refuse updates. A Stratum Sensor pins the key the first time it sees one, over the mutually authenticated hub connection. For strict pinning, copy `connector-release/signing.pub` to the site as `release.pub` beside `cert.pem` before the first update. **Sites → Stratum Sensors** shows the key's SHA-256 for comparison.
 - **Checks at the site:** the signature, every file's SHA-256, plain module names only, at most 4 MiB, the launcher API, the Python version and the exact package versions. A refused release is never staged.
-- **Trial and rollback:** the Stratum Sensor finishes the jobs in hand, takes no new ones, then restarts on the release in place. The release must connect to the hub and complete three exchanges within three minutes. If it crashes, fails to connect in time or the process dies before it confirms, the previous code returns and that release is never tried again on that host. The console shows **Update rolled back**. Certificates, the pairing, the profile and the trust files are untouched.
+- **Trial and rollback:** the Stratum Sensor finishes the jobs in hand, takes no new ones, then restarts on the release in place. The release must connect to the hub and complete three exchanges within three minutes. It must also receive everything the version before it did: a syslog, trap or DHCP port that no longer opens counts as a failure. If it crashes, fails to connect in time or the process dies before it confirms, the previous code returns and that release is not tried again on that host. The console shows **Update rolled back**. Certificates, the pairing, the profile and the trust files are untouched.
 - **One at a time:** at a site with two Stratum Sensors only one updates at a time, and in active/standby mode the standby goes first, so the site stays monitored. A single Stratum Sensor updates on its own and is back within seconds.
 - **Policy:** each site defaults to **Automatically**. Choose **When I choose Update** in **Sites → Stratum Sensors** to hold updates and use the **Update** button per Stratum Sensor. Set `CONNECTOR_UPDATES=0` on the hub to stop all offers.
 - **Health:** the Health page has a **Stratum Sensor versions** panel with the version central offers and, for every Stratum Sensor, its version, how it runs (Docker, Windows service or Python) and **Up to date**, **Updating**, **Patch requested**, **Update queued**, **Update available**, **Update rolled back**, **Needs reinstall**, **Cannot update** or **Version unknown**. The Stratum Sensors tile counts how many are on the central version, and **Needs attention** lists Stratum Sensors stuck off it.
@@ -273,6 +273,41 @@ Stratum Sensors keep themselves on the central version. Each one reports the ver
 - **First time:** Stratum Sensors installed before this feature report no version (**Version unknown**). Reinstall each once (new image or MSI) to get the launcher. After that they follow central automatically.
 - **API 2 safety:** an API 2 launcher refuses any release that would replace the launcher, Python packages, the Windows service or the setup tools, or a standard-library module name, and still checks every signature and hash. A release that needs a newer launcher is refused with **Needs reinstall**.
 - **Helm:** set `connectorSigningSecret` to a Secret holding `signing.key`. Without it the hub has no persistent key, so the chart turns Stratum Sensor updates off.
+
+The next three points need the launcher of the next signed install:
+
+- **An outage is not a bad update:** when the previous code cannot reach the hub for a while either, the release was not at fault, and it may be offered again.
+- **A confirmed update that starts to crash:** three crashes without reaching the hub in between bring the previous version back.
+- **A restart during the trial:** starts the trial again instead of rejecting the release.
+
+## Logs during an outage
+
+A Stratum Sensor on this version keeps syslog, SNMP traps and firewall logs on its own disk when it cannot reach Stratum, and sends them after it reconnects (`log_spool.py`, `connector_health.py`, migration 153).
+
+- **When:** 20 seconds without an answer from the server, or when more than 10,000 messages wait in memory. What is in memory is written out about every minute, and when the service stops or the computer restarts. A power cut loses at most about the last minute.
+- **Nobody can read them on the box.** Each file is encrypted for this server only (`sealed.py`), before it touches the disk. The Stratum Sensor itself cannot read it back, and a stolen disk gives nothing away. A message can hold a password that somebody typed in the wrong place, so nothing is ever written in the clear. A Stratum Sensor that has not received the server's key yet keeps messages in memory only.
+- **The disk cannot fill:** the files take at most 10 GB, or 10% of the disk if that is less. They always leave at least 2 GB and 10% of the disk free. When the space is used up, the oldest are deleted first. Files older than 14 days are deleted.
+- **You are told:** the Stratum Sensor's page shows how much waits. Deleted messages are counted, shown under **Needs attention** and reported by the site's **Stratum Sensor** alert rule.
+- **After the outage:** new messages go first, the kept ones follow, oldest first. They keep the time they arrived at the Stratum Sensor, corrected when its clock is wrong. Each file is stored once, even when the link breaks while it is sent. Old messages do not open new issues, because a port that went down hours ago may be up again.
+- **Not kept:** flow records, decrypted traffic, RADIUS accounting and copies of DHCP requests wait in memory only, as before. A long outage loses them.
+
+## System status of a Stratum Sensor
+
+Click a Stratum Sensor's name in **Overview › Stratum Sensors** to open its page. It shows the processor, memory, disk and how long the computer has been running, the last 24 hours as charts, the logs that wait on its disk, its version, and each of its jobs: device monitoring, everything it listens for, the copy of the traffic and intrusion detection. Each job says whether it runs and when it last heard something. The Stratum Sensor reports every 15 seconds and the page refreshes with the console. Only administrators of the whole organization can open it.
+
+These show under **Needs attention**, in the list, and send an alert through the site's **Stratum Sensor** rule, once when they start and once when they end:
+
+| Problem | Limit |
+|---|---|
+| Disk nearly full, full | 85%, 95% |
+| Memory | Less than 8% free |
+| Processor | 90% busy on average over 10 to 15 minutes |
+| Clock | More than 2 minutes off |
+| Kept logs | Cannot be written, or some were deleted in the last day |
+| Intrusion detection | Missed 1% or more of the copied traffic |
+| Update | One went back by itself |
+
+Processor, memory and running time are read on Linux. A Windows Stratum Sensor reports its disk only.
 
 ## Automatic updates of the install itself
 

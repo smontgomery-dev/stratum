@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir --require-hashes -r requirements-connector.lock &
 RUN (apt-get update && apt-get install -y --no-install-recommends tpm2-tools) \
  || echo "tpm2-tools were not installed: the connector key stays in the state volume"; rm -rf /var/lib/apt/lists/*
 COPY connector_enroll.py connector.py connector_link.py connector_keys.py drivers.py config_reader.py wireless.py routing.py connector_runtime.py outer_update.py outer_version.py guard_device.py site_guard.py wizard_commands.py ./
-COPY events.py site_receiver.py snmp_trap.py dhcp_role.py site_probe.py wan_speed.py flow_collector.py synthetic_probe.py ping_probe.py device_capture.py packet_probe.py lan_watch.py radius_collector.py sealed.py site_box.py ./
+COPY events.py site_receiver.py snmp_trap.py dhcp_role.py site_probe.py wan_speed.py flow_collector.py synthetic_probe.py ping_probe.py device_capture.py packet_probe.py lan_watch.py radius_collector.py sealed.py site_box.py log_spool.py box_health.py ./
 # Signed code updates from the hub are kept in /state, outside the read-only image.
 ENV PYTHONDONTWRITEBYTECODE=1 CONNECTOR_STATE=/state CONNECTOR_KIND=docker
 USER 10001

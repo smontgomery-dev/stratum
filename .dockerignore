@@ -55,6 +55,7 @@
 !firewall.js
 !traffic.js
 !connectors.js
+!sensor.js
 !issues.js
 !recommendations.js
 !automations.js

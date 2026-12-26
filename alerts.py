@@ -19,6 +19,7 @@ import assets
 import auto_quarantine
 import box_security
 import capacity
+import connector_health
 import db
 import events
 import intrusion
@@ -365,6 +366,8 @@ def evaluate():
                                 " · valid",
                             ),
                         )
+                for key, label, down, words in connector_health.alerts(c, t, s, old):
+                    visit(key, label, down, words=words)
             elif k in (
                 "scope",
                 "address",

@@ -12,6 +12,8 @@ import logging
 import os
 import random
 import re
+import shutil
+import signal
 import socket
 import ssl
 import time
@@ -80,6 +82,14 @@ try:
 except ImportError:  # installs from before speed tests
     wan_speed = None  # type: ignore[assignment]
 try:
+    import log_spool
+except ImportError:  # installs from before logs were kept on disk
+    log_spool = None  # type: ignore[assignment]
+try:
+    import box_health
+except ImportError:  # installs from before the computer's own health
+    box_health = None  # type: ignore[assignment]
+try:
     import site_box
 except ImportError:  # installs from before the managed box
     site_box = None  # type: ignore[assignment]
@@ -102,8 +112,10 @@ PORT = 443
 CAPTURE_LIMIT = 230
 # Hub replies stay small, except a signed code update (compressed, about 100 KiB).
 MAX_REPLY = 2 * 1024 * 1024
-# A staged release is confirmed after this many exchanges with the hub.
+# A staged release is confirmed after this many exchanges with the hub, and once every
+# listener that worked before the update works again (BEFORE, in the state folder).
 CONFIRM_AFTER = 3
+BEFORE = "before-update.json"
 # The launcher's writable state folder (Docker /state, Windows Site\\updates,
 # native CONNECTOR_STATE), or None when run without the launcher.
 STATE: dict = {"path": None}
@@ -486,6 +498,9 @@ class Rekey(Exception):
 
 # Site settings the hub sends (networks, firewalls), applied without a restart.
 CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None, "seal": None}
+# Logs on this computer's disk while the hub is away, and how the computer is doing.
+# Both start in run(), where the launcher keeps a state folder.
+KEPT: dict = {"spool": None, "box": None}
 # Once-a-second pings of this site's internet connection, when the hub asks for them.
 PROBER = site_probe.Prober() if site_probe else None
 # NetFlow and sFlow from this site's devices, when the hub turned it on.
@@ -632,7 +647,7 @@ def load_config():
         return
     with suppress(OSError, ValueError):
         saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
-        kept = {"ports", "flows", "synthetics", "decrypted", "watch"} <= saved.keys()
+        kept = {"ports", "flows", "synthetics", "decrypted", "watch", "seal"} <= saved.keys()
         if apply_config(saved, save=False) and not kept:
             # Saved by a version that dropped one of these: ask the hub again.
             CONFIG["digest"] = None
@@ -825,6 +840,7 @@ async def _channel(
         notify("connected")
         shown = "connected"
         exchanges = 0
+        confirmed = False
         hold = False
         leaving = False
         while True:
@@ -874,6 +890,17 @@ async def _channel(
                 ):
                     tune_intake(intake)
                     message["intake"] = intake.status()
+            spool = KEPT["spool"]
+            if spool is not None and not leaving:
+                # Logs from an outage, one chunk at a time and after the live ones.
+                kept = await asyncio.to_thread(spool.message, len(batch) > 500)
+                if kept:
+                    message["spool"] = kept
+            box = KEPT["box"].message() if KEPT["box"] is not None else None
+            if box:
+                message["box"] = box
+                if spool is not None:
+                    box["spool"] = await asyncio.to_thread(spool.spool.status)
             speed = SPEED.message() if SPEED is not None else None
             if speed:
                 message["speed"] = speed
@@ -960,6 +987,11 @@ async def _channel(
             if intake is not None:
                 intake.delivered(len(batch))
             del batch
+            if spool is not None:
+                spool.answered()
+                await asyncio.to_thread(spool.answer, jobs.pop("spooled", None))
+            if box:
+                KEPT["box"].delivered()
             if measured:
                 PROBER.delivered(measured)
             if flows:
@@ -998,8 +1030,18 @@ async def _channel(
                 )
             offer = jobs.pop("update", None)
             if runtime is not None:
-                if exchanges == CONFIRM_AFTER:
-                    runtime.healthy()
+                if exchanges >= CONFIRM_AFTER and not confirmed:
+                    missing = lost_listeners(runtime, intake)
+                    confirmed = not missing
+                    if confirmed:
+                        runtime.healthy()
+                    elif exchanges == CONFIRM_AFTER:
+                        note(
+                            "connector.update.incomplete",
+                            "The update does not receive everything the version before "
+                            "did. It is rolled back unless that changes.",
+                            missing=", ".join(missing),
+                        )
                 if offer and not hold and runtime.stage(offer):
                     # Finish the jobs in hand, take no new ones, then restart on the release.
                     hold = True
@@ -1007,6 +1049,7 @@ async def _channel(
                 # A speed or ping test takes about a minute: let it finish and report first.
                 testing = any(m and (m["busy"] or m["report"]) for m in (speed, pinged))
                 if hold and drained and not pending and not testing:
+                    remember_listeners(runtime, intake)
                     raise runtime.Restart()
                 idle = drained and not pending and not testing
                 if (
@@ -1065,6 +1108,9 @@ def decommission(folder, runtime):
         connector_link.forget_identity(runtime.state)
         with suppress(OSError):
             (Path(runtime.state) / CONFIG_FILE).unlink(missing_ok=True)
+        CONFIG["seal"] = None  # nothing more goes to disk
+        if log_spool is not None:
+            shutil.rmtree(Path(runtime.state) / log_spool.FOLDER, ignore_errors=True)
     path = marker(folder, runtime)
     with suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1234,12 +1280,22 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
         intake.request_ports(CONFIG["ports"])
         await intake.start()
         tune_intake(intake)
+    if state is not None and getattr(runtime, "writable", False):
+        if box_health is not None:
+            KEPT["box"] = box_health.Box(state)
+        if log_spool is not None and intake is not None:
+            KEPT["spool"] = log_spool.Keeper(
+                log_spool.Spool(Path(state) / log_spool.FOLDER),
+                intake,
+                lambda: CONFIG["seal"],
+            ).start()
     outer_ready(runtime)
     agents = await agent_listener(intake, runtime)
     edge = connector_link.Edge(permitted, device_trust)
     if RADIUS is not None:
         RADIUS.hear = edge.hear  # the server checks and answers accounting
     relayed = asyncio.create_task(relay_link(host, port, folder, state, edge))
+    stopping = stop_quietly() if runtime is not None else []
     try:
         while True:
             connected = asyncio.Event()
@@ -1349,6 +1405,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                     retry_seconds=delay,
                 )
             finally:
+                if intake is not None:
+                    intake.flight = 0  # what was under way goes again
                 if task := pending.pop("guard", None):
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
@@ -1377,11 +1435,52 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             RADIUS.close()
         if intake is not None:
             intake.close()
+        if KEPT["spool"] is not None:
+            await KEPT["spool"].close()
+        KEPT.update(spool=None, box=None)
         if agents is not None:
             agents.close()
         for task in pending.values():
             task.cancel()
         await asyncio.gather(*pending.values(), return_exceptions=True)
+        if stopping:
+            raise SystemExit(0)
+
+
+def stop_quietly():
+    """On SIGTERM (a restart of the service or the computer) run() ends in order, so
+    that messages still in memory reach the disk. The list fills when that happens."""
+    asked: list[bool] = []
+    task = asyncio.current_task()
+
+    def stop():
+        asked.append(True)
+        if task is not None:
+            task.cancel()
+
+    # Windows has no such signal, and only the main thread may take one.
+    with suppress(NotImplementedError, RuntimeError, ValueError):
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop)
+    return asked
+
+
+def remember_listeners(runtime, intake):
+    """What this version receives, for the check of the next one."""
+    with suppress(OSError):
+        (Path(runtime.state) / BEFORE).write_text(
+            json.dumps(sorted(getattr(intake, "listening", {}))), encoding="utf-8"
+        )
+
+
+def lost_listeners(runtime, intake):
+    """Kinds the version before an update listened for and this one does not."""
+    if runtime.mode != "trial":
+        return []
+    try:
+        before = json.loads((Path(runtime.state) / BEFORE).read_text("utf-8"))
+        return sorted(set(before) - set(getattr(intake, "listening", {})))
+    except (OSError, ValueError, TypeError):
+        return []  # the version before did not say
 
 
 def revert_identity(state, connected):

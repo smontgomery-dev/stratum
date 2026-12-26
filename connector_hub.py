@@ -22,6 +22,7 @@ import box_security
 import config_save
 import connection_checks as checks
 import connector_address
+import connector_health
 import connector_pki
 import connector_release
 import connector_updates
@@ -518,6 +519,12 @@ def exchange(identity, message):
             jobs["uninstall"] = True
         # Syslog and SNMP traps received at the site (site_receiver.py).
         jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
+        # The computer it runs on, and logs it kept on disk while this server was away.
+        connector_health.accept(c, remote, message.get("box"))
+        if "spool" in message:
+            jobs["spooled"] = connector_health.accept_spooled(
+                c, remote, message["spool"], intake_allowed
+            )
         # NetFlow and sFlow, added up at the site (flow_collector.py).
         flow_analysis.accept_from_site(c, remote, message.get("flows"), intake_allowed)
         # A firewall's decrypted copy of traffic, added up at the site (packet_probe.py).

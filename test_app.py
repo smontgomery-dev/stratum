@@ -280,6 +280,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./synthetics.js",
         "./traffic.js",
         "./connectors.js",
+        "./sensor.js",
         "./issues.js",
         "./recommendations.js",
         "./automations.js",

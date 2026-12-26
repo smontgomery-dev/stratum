@@ -56,6 +56,7 @@ import compliance
 import config_save
 import connection_checks
 import connector_address
+import connector_health
 import connector_updates
 import connectors
 import console_relay
@@ -763,6 +764,11 @@ def traffic_script():
 @app.get("/connectors.js", include_in_schema=False)
 def connectors_script():
     return FileResponse(ASSETS / "connectors.js", media_type="application/javascript")
+
+
+@app.get("/sensor.js", include_in_schema=False)
+def sensor_script():
+    return FileResponse(ASSETS / "sensor.js", media_type="application/javascript")
 
 
 @app.get("/packet_captures.js", include_in_schema=False)
@@ -3726,6 +3732,12 @@ def list_connectors(site: str, user: ScopedUser):
 def connector_list(user: ScopedUser):
     """The Connectors page: every connector of the caller's organization."""
     return {"connectors": connectors.listing(user), "setup": connector_setup(user)}
+
+
+@app.get("/connectors/{uid}/health")
+def connector_health_page(uid: str, user: ScopedUser):
+    """One connector: its computer, its link and version, and what each job does."""
+    return connector_health.view(user, uid)
 
 
 def connector_hub_heartbeat():
