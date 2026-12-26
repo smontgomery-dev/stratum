@@ -556,8 +556,13 @@ def test_msi_firewall_on_install_upgrade_repair_and_removal(windows, tmp_path, b
         "SyslogPort": "[STRATUM_SYSLOG_PORT]",
         "TrapPort": "[STRATUM_TRAP_PORT]",
     }
-    stored = rows(msi, "Registry", "Root", "Key", "Name", "Value")
-    assert sorted(stored) == [("2", key, n, v) for n, v in sorted(values.items())]
+
+    def stored(path):  # beside the app's own entries, such as Installed apps
+        found = rows(path, "Registry", "Root", "Key", "Name", "Value")
+        return sorted(row for row in found if row[1] == key and row[2] in values)
+
+    kept = [("2", key, n, v) for n, v in sorted(values.items())]
+    assert stored(msi) == kept
     found = rows(msi, "RegLocator", "Root", "Key", "Name", "Type")
     assert sorted(found) == [("2", key, n, "18") for n in sorted(values)]
     order = [step[0] for step in sequence(msi)[1]]
@@ -591,15 +596,17 @@ def test_msi_firewall_on_install_upgrade_repair_and_removal(windows, tmp_path, b
     finally:
         package.close()
     # And it keeps the connector's ports and sources for the next upgrade.
-    assert sorted(rows(agent, "Registry", "Root", "Key", "Name", "Value")) == sorted(
-        stored
-    )
+    assert stored(agent) == kept
     for path in (msi, agent):
         steps = [step[0] for step in sequence(path)[1]]
         assert steps.index("CloseTray") < steps.index("StopServices")
         close = dict(rows(path, "CustomAction", "Action", "Target"))["CloseTray"]
         services = {r[0] for r in rows(path, "ServiceInstall", "Name")}
-        assert services == {installer.SERVICE, installer.AGENT_SERVICE}
+        assert services == {
+            installer.SERVICE,
+            installer.AGENT_SERVICE,
+            installer.UPDATER,
+        }
         assert all(f'"SERVICES ne {name}"' in close for name in services)
         # Shortcuts are files: "/" is not allowed in their names.
         assert not any("/" in r[0] for r in rows(path, "Shortcut", "Name"))

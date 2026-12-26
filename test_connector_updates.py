@@ -252,6 +252,14 @@ def test_a_release_brings_modules_the_install_does_not_list(
     assert served in connector_runtime.Path(added.__file__).parents
 
 
+def test_a_release_fits_the_launchers_in_the_field():
+    """Launchers installed before 2026-12-26 refuse a release of more than 32 files.
+    They move on only with a new signed install, so more modules would strand them."""
+    import connector_release
+
+    assert len(connector_release.files(2)) <= 32
+
+
 def test_runtime_verifies_stages_and_rolls_back(client, tmp_path, modules, monkeypatch):
     import connector_release
     import connector_runtime

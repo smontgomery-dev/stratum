@@ -48,7 +48,7 @@ API = 2
 FORMAT = 1
 TRIAL_SECONDS = 180
 CRASHES = 3  # starts in a row of a confirmed release that ended in an error
-MAX_FILES = 32
+MAX_FILES = 64  # 32 in launchers from before 2026-12-26
 MAX_BYTES = 4 * 1024 * 1024
 # The installed connector modules. A release may replace exactly these names.
 MODULES = (
