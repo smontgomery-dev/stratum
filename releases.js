@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "7cc9d002374f",
+    "features": [],
+    "fixes": [
+      "An administrator of one site no longer sees the nickname or host name that another site of the same organization gave to the same laptop, on the pages and the export of Authentication, and cannot find a client by such a name.",
+      "The warning that one person is signed in at two sites no longer names the other site to people who have no access to it.",
+      "A site administrator can no longer learn that a detection rule matched at another site, and Change impact no longer names a synthetic check that runs only at other sites.",
+      "When two sites use the same private addresses, reading the firewall rules or cables of one no longer puts off the reading of the other. A kept sign-in to a UniFi controller is no longer shared between them either.",
+      "An alert about the same address, detection or check at two sites is now two alerts in the phone app. Acknowledging or ending it at one site no longer hides it at the other, and PagerDuty keeps one incident per site."
+    ]
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",

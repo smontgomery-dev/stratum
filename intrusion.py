@@ -823,7 +823,7 @@ def delete_rule(user, sid):
 
 
 def ignore(user, data: Ignore):
-    from tenancy import audit, require_admin
+    from tenancy import audit, require_admin, scope
 
     require_admin(user)
     if not decrypted._address(data.client):
@@ -836,10 +836,10 @@ def ignore(user, data: Ignore):
         for sid in dict.fromkeys(data.sids):
             name = run(
                 c,
-                """SELECT name FROM intrusion_matches WHERE tenant=:t AND sid=:sid
-                ORDER BY last_seen DESC LIMIT 1""",
-                t=user["tenant"],
+                """SELECT name FROM intrusion_matches WHERE tenant=:tenant AND sid=:sid
+                AND (:scope='' OR site=:scope) ORDER BY last_seen DESC LIMIT 1""",
                 sid=sid,
+                **scope(user),
             ).scalar()
             if name is None:
                 raise HTTPException(404, "Rule unavailable")

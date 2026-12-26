@@ -118,7 +118,7 @@ const problemCard = (p, linked) => `<article class="card problem ${p.acknowledge
   <h3>${esc(p.message)}</h3>
   <small>${esc(p.site)} · ${ago(p.stamp)}${p.muted ? ' · muted by maintenance' : ''}</small>
   ${p.acknowledged ? `<p><small>${esc(p.acknowledged.by)} is on it, ${ago(p.acknowledged.stamp)}</small></p>` : ''}
-  <div class="actions">${!p.acknowledged && !home.user.monitor_only ? `<button type="button" class="primary" data-do="acknowledge" data-ref="${esc(p.ref)}">Acknowledge</button>` : ''}
+  <div class="actions">${!p.acknowledged && !home.user.monitor_only ? `<button type="button" class="primary" data-do="acknowledge" data-ref="${esc(p.ref)}" data-site="${esc(p.site)}">Acknowledge</button>` : ''}
   ${p.device && route().page !== 'device' ? `<button type="button" data-do="device" data-id="${esc(p.device)}" data-port="${esc(p.port || '')}">Open ${p.port ? 'port' : 'device'}</button>` : ''}</div></article>`;
 
 // A client Stratum recommends to quarantine (auto_quarantine.py). Its card replaces the alert.
@@ -139,13 +139,15 @@ const heldText = q => !q ? '' : q.state === 'waiting' ? 'Waits for a second admi
 async function alertsPage(r) {
   title('Alerts');
   const ref = r.q.get('ref');
-  const linked = home.problems.find(p => p.ref === ref)?.advice;
+  // Two sites can have the same ref.
+  const opened = home.problems.find(p => p.ref === ref && (!r.q.get('site') || p.site === r.q.get('site')));
+  const linked = opened?.advice;
   const open = home.problems.filter(p => !shown(p)).sort((a, b) => !!(a.acknowledged || a.muted) - !!(b.acknowledged || b.muted));
   const covered = Object.keys(KINDS).some(k => home.covered[k]);
   $('view').innerHTML = `<div id="ask"></div>
-    ${ref && !home.problems.some(p => p.ref === ref) ? '<div class="card note"><p>The problem you opened is already over.</p></div>' : ''}
+    ${ref && !opened ? '<div class="card note"><p>The problem you opened is already over.</p></div>' : ''}
     ${home.threats.length ? `<h2>Recommended for quarantine</h2>${home.threats.map(x => threatCard(x, x.id === linked)).join('')}${open.length ? '<h2>Open alerts</h2>' : ''}` : ''}
-    ${open.length || home.threats.some(waits) ? open.map(p => problemCard(p, p.ref === ref)).join('') : `<div class="card good">${icon('check')}<div><h3>No open alerts</h3><small>${covered ? 'Everything your alert rules watch is up.' : 'No alert rule sends to phones yet.'}</small></div></div>`}
+    ${open.length || home.threats.some(waits) ? open.map(p => problemCard(p, p === opened)).join('') : `<div class="card good">${icon('check')}<div><h3>No open alerts</h3><small>${covered ? 'Everything your alert rules watch is up.' : 'No alert rule sends to phones yet.'}</small></div></div>`}
     ${home.recent.length ? `<h2>Last 7 days</h2><ul class="list">${home.recent.map(e => `<li><div><i class="dot ${e.state === 'down' ? 'down' : e.state === 'up' ? 'up' : ''}"></i><span class="text"><b>${esc(e.message)}</b><small>${esc(e.site)} · ${ago(e.stamp)}</small></span></div></li>`).join('')}</ul>` : ''}`;
   $('linked')?.scrollIntoView({block:'center'});
   ask(covered);
@@ -162,7 +164,7 @@ async function ask(covered) {
 actions.later = () => { store.set('later', '1'); $('ask').innerHTML = '' };
 actions.settings = () => { location.hash = '#/settings' };
 actions.rules = async () => { home = await api('mobile/rules', {kinds:['device', 'connector']}); show(true) };
-actions.acknowledge = async b => { await api('mobile/acknowledge', {ref:b.dataset.ref}); await show(true) };
+actions.acknowledge = async b => { await api('mobile/acknowledge', {ref:b.dataset.ref, site:b.dataset.site}); await show(true) };
 actions.device = b => { location.hash = `#/device/${encodeURIComponent(b.dataset.id)}${b.dataset.port ? '?port=' + encodeURIComponent(b.dataset.port) : ''}` };
 
 // ------------------------------------------------------------------ devices

@@ -99,11 +99,19 @@ class Place(NamedTuple):
     networks: tuple[str, ...]
     ca: str | None = None
     hosts: str | None = None
+    site: str = ""  # which site: another one can use the same networks
 
 
 PLACE: contextvars.ContextVar[Place | None] = contextvars.ContextVar(
     "place", default=None
 )
+
+
+def here(address):
+    """What to remember a device by. Two sites, or two organizations, often use the
+    same private addresses for different devices."""
+    place = PLACE.get()
+    return (place.site, address) if place else address
 
 
 def device_ca():
@@ -8147,12 +8155,12 @@ def rules_due(address):
     if RECORDER.get() is not None:
         return False
     t = time.monotonic()
-    last = _rules_read.get(address)
+    last = _rules_read.get(here(address))
     if last is not None and t - last < RULES_EVERY - 30:
         return False
     if len(_rules_read) > 20000:
         _rules_read.clear()
-    _rules_read[address] = t
+    _rules_read[here(address)] = t
     return True
 
 
@@ -8931,7 +8939,7 @@ class SnmpFirewall:
         if isinstance(rules, dict):
             result["_rules"] = rules
             if rules["state"] != "ok":
-                _rules_read.pop(self.host, None)
+                _rules_read.pop(here(self.host), None)
         clients, seen = people
         if clients is not None:
             result["health"]["remote_users"] = len(clients)
@@ -8996,7 +9004,7 @@ class SnmpFirewall:
                     )
                 )
             else:
-                _rules_read.pop(self.host, None)
+                _rules_read.pop(here(self.host), None)
                 result["_rules"] = FortiRules.nothing("no_key")
         if token and vendor == "fortinet":
             # FortiSwitches and FortiAPs come from the REST API while SNMP is read.
@@ -9060,7 +9068,7 @@ class SnmpFirewall:
             found = FortiRules.nothing("unavailable")
         if found["state"] != "ok":
             # Tried again with the next poll, so a fixed token shows at once.
-            _rules_read.pop(self.host, None)
+            _rules_read.pop(here(self.host), None)
         return found
 
     async def details(
@@ -13446,12 +13454,12 @@ def links_due(platform, address):
     if RECORDER.get() is not None:
         return True
     t = time.monotonic()
-    last = _links_read.get((platform, address))
+    last = _links_read.get((platform, here(address)))
     if last is not None and t - last < LINK_EVERY - 30:
         return False
     if len(_links_read) > 20000:
         _links_read.clear()
-    _links_read[platform, address] = t
+    _links_read[platform, here(address)] = t
     return True
 
 
