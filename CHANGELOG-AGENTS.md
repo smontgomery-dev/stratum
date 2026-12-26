@@ -131,6 +131,15 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Next — Merge when Sam agrees. Look at the first days of a real site: whether 10 and 30 minutes are the right times, and whether 200 blocked connections is the right limit.
 
 
+## 2026-12-26 · Claude · The Windows install check matches the product again
+
+- Branch `claude/windows-install-check` · base `f04b45d` (main) · tip is the commit adding this entry. Only checks changed: no product file, no signed file (`outer_build.py check`).
+- How — Run 51964669583 of the Windows connector workflow failed in both jobs on outdated expectations. `upgrade`: connector 0.1.0 has an API 1 launcher, so it takes `version(1)`; the check wanted `version(2)` (since `88acf93`). It now wants the launcher's own release before the upgrade, and `version(2)` after it. `verify`: the agent's fixture pairing has a wrong certificate fingerprint and the connector beside it answers on TCP 6516, so the status is `agent-certificate` since `aafaa6f`, not `agent-waiting`. A failure before the upgrade now uninstalls the release that is installed.
+- How — `tests/connector_install.py` on Linux failed too: a connector keeps its own listener certificate in `state/syslog-tls`. The check now allows that and nothing else.
+- API and data — none. Migrations: none.
+- Checks — `tests/connector_install.py` on Linux passes. With the real code of 0.1.0 (`c88a5c2`) against today's hub on loopback: it confirmed `version(1)`, and today's launcher on the same state confirmed `version(2)` 4 seconds after its start; the fixture pairing gave `certificate`. Not run: the workflow on Windows, so the steps after the two failures are still unproven there.
+- Next — Run the workflow once on the release candidate, with Sam's approval. It is switched off on GitHub.
+
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
 - Branch `claude/intrusion-any-traffic` · base `880628e` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
