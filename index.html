@@ -76,6 +76,7 @@
   <script defer src="./reports.js"></script>
   <script defer src="./ipam.js"></script>
   <script defer src="./lan_threats.js"></script>
+  <script defer src="./threat_feeds.js"></script>
   <script defer src="./cables.js"></script>
   <script defer src="./timeline.js"></script>
   <script defer src="./wifi_health.js"></script>
@@ -255,6 +256,7 @@
           <button class="admin" data-page="decrypted" title="Decrypted traffic: what the firewall sees inside HTTPS"><i data-nav-icon="decrypted"></i><span>Decrypted traffic</span></button>
           <button class="admin" data-page="intrusion" title="Intrusion detection: what the firewall sends, compared with detection rules"><i data-nav-icon="intrusion"></i><span>Intrusion detection</span></button>
           <button class="admin" data-page="dnslookups" title="DNS lookups: which client asked for which name, and names on a threat list"><i data-nav-icon="dnslookups"></i><span>DNS lookups</span><small id="dns-count" hidden></small></button>
+          <button data-page="threatintel" title="Threat intelligence: lists of known bad addresses, domains and files"><i data-nav-icon="threatintel"></i><span>Threat intelligence</span><small id="threat-count" hidden></small></button>
         </details>
         <details class="nav-group nav-more" data-more="authentication">
           <summary title="Authentication"><i data-icon="user"></i><span>Authentication</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>

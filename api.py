@@ -657,6 +657,11 @@ def lan_threats_script():
     return FileResponse(ASSETS / "lan_threats.js", media_type="application/javascript")
 
 
+@app.get("/threat_feeds.js", include_in_schema=False)
+def threat_feeds_script():
+    return FileResponse(ASSETS / "threat_feeds.js", media_type="application/javascript")
+
+
 @app.get("/assets.js", include_in_schema=False)
 def lifecycle_script():
     return FileResponse(ASSETS / "assets.js", media_type="application/javascript")
@@ -3187,6 +3192,46 @@ def suspicious_feeds_refresh(user: ScopedUser):
 
 @app.post("/suspicious/feeds/settings")
 def suspicious_feeds_settings(data: threat_feeds.Settings, user: ScopedUser):
+    return threat_feeds.save_settings(user, data)
+
+
+# ------------------------------- Security › Threat intelligence (threat_feeds.py)
+@app.get("/threat-intel")
+def threat_intel_sources(user: ScopedUser):
+    """Every list of bad addresses, domains, web addresses and files, and its state."""
+    return threat_feeds.status(user)
+
+
+@app.get("/threat-intel/summary")
+def threat_intel_summary(user: ScopedUser):
+    return threat_feeds.summary(user)
+
+
+@app.get("/threat-intel/seen")
+def threat_intel_seen(user: ScopedUser, site: str = ""):
+    """What in the caller's scope touched a listed address or domain in 7 days."""
+    return threat_feeds.seen(user, site)
+
+
+@app.get("/threat-intel/directory")
+def threat_intel_directory(user: ScopedUser):
+    """Every known source, in use or not, with the reason (threat_directory.json)."""
+    return threat_feeds.directory(user)
+
+
+@app.get("/threat-intel/lookup")
+def threat_intel_lookup(user: ScopedUser, q: str = Query(max_length=600)):
+    """Is this address, domain, web address or file hash on a list?"""
+    return threat_feeds.find(user, q)
+
+
+@app.post("/threat-intel/refresh", status_code=202)
+def threat_intel_refresh(user: ScopedUser):
+    return threat_feeds.request_refresh(user)
+
+
+@app.post("/threat-intel/settings")
+def threat_intel_settings(data: threat_feeds.Settings, user: ScopedUser):
     return threat_feeds.save_settings(user, data)
 
 

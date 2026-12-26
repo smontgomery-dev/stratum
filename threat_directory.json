@@ -1,0 +1,2497 @@
+{
+ "reviewed": "2026-12-26",
+ "origin": "Catalog supplied by the owner on 2026-12-26 and compared with each publisher by Stratum. The state and note of every entry are Stratum's own.",
+ "groups": {
+  "detect": "Bad addresses, domains and files",
+  "context": "Context",
+  "lookup": "Lookup service",
+  "exposure": "Vulnerabilities",
+  "knowledge": "Background knowledge",
+  "rules": "Detection rules",
+  "discovery": "Directory",
+  "licensed": "Paid service"
+ },
+ "sources": [
+  {
+   "id": "spamhaus-drop-v4",
+   "name": "Spamhaus DROP v4",
+   "group": "detect",
+   "access": "P",
+   "what": "CIDR NDJSON",
+   "link": "https://check.spamhaus.org/faqs/do-not-route-or-peer-drop/",
+   "feeds": [
+    "spamhaus_drop"
+   ]
+  },
+  {
+   "id": "spamhaus-drop-v6",
+   "name": "Spamhaus DROP v6",
+   "group": "detect",
+   "access": "P",
+   "what": "CIDR NDJSON",
+   "link": "https://check.spamhaus.org/faqs/do-not-route-or-peer-drop/",
+   "feeds": [
+    "spamhaus_drop6"
+   ]
+  },
+  {
+   "id": "threatfox",
+   "name": "ThreatFox",
+   "group": "detect",
+   "access": "K",
+   "what": "C2 IP:port, hashes, URLs and domains. POST get_iocs",
+   "link": "https://threatfox.abuse.ch/api/",
+   "feeds": [
+    "threatfox"
+   ]
+  },
+  {
+   "id": "urlhaus",
+   "name": "URLhaus",
+   "group": "detect",
+   "access": "K",
+   "what": "Active malware URLs CSV",
+   "link": "https://urlhaus.abuse.ch/api/",
+   "feeds": [
+    "urlhaus"
+   ]
+  },
+  {
+   "id": "malwarebazaar",
+   "name": "MalwareBazaar",
+   "group": "detect",
+   "access": "K",
+   "what": "Hash metadata only. POST get_recent",
+   "link": "https://bazaar.abuse.ch/api/",
+   "feeds": [
+    "malwarebazaar"
+   ]
+  },
+  {
+   "id": "feodo-tracker",
+   "name": "Feodo Tracker",
+   "group": "detect",
+   "access": "P",
+   "what": "C2 IPs. Check activity",
+   "link": "https://feodotracker.abuse.ch/blocklist/",
+   "feeds": [
+    "feodo"
+   ]
+  },
+  {
+   "id": "phishtank",
+   "name": "PhishTank",
+   "group": "detect",
+   "access": "K",
+   "what": "Verified online phishing URLs. Check key availability",
+   "link": "https://phishtank.org/developer_info.php",
+   "state": "key",
+   "note": "Needs a PhishTank application key, and registration is often closed. No connector yet."
+  },
+  {
+   "id": "openphish",
+   "name": "OpenPhish",
+   "group": "detect",
+   "access": "R",
+   "what": "Phishing URLs",
+   "link": "https://openphish.com/phishing_feeds.html",
+   "feeds": [
+    "openphish"
+   ]
+  },
+  {
+   "id": "cert-polska",
+   "name": "CERT Polska",
+   "group": "detect",
+   "access": "P",
+   "what": "Warning list domains",
+   "link": "https://cert.pl/en/lista-ostrzezen/",
+   "feeds": [
+    "certpl"
+   ]
+  },
+  {
+   "id": "urlhaus-hosts",
+   "name": "URLhaus hosts",
+   "group": "detect",
+   "access": "K",
+   "what": "Domain subset. Same origin as URLhaus",
+   "link": "https://urlhaus.abuse.ch/api/",
+   "feeds": [
+    "urlhaus"
+   ]
+  },
+  {
+   "id": "circl-osint",
+   "name": "CIRCL OSINT",
+   "group": "detect",
+   "access": "P",
+   "what": "MISP events",
+   "link": "https://www.circl.lu/doc/misp/feed-osint/",
+   "feeds": [
+    "circl_osint"
+   ]
+  },
+  {
+   "id": "alienvault-otx",
+   "name": "AlienVault OTX",
+   "group": "detect",
+   "access": "K",
+   "what": "Subscribed pulses. Vet authors",
+   "link": "https://otx.alienvault.com/api",
+   "feeds": [
+    "otx"
+   ]
+  },
+  {
+   "id": "threatview",
+   "name": "ThreatView",
+   "group": "detect",
+   "access": "R",
+   "what": "IP, domain and hash feeds",
+   "link": "https://threatview.io/",
+   "feeds": [
+    "threatview"
+   ]
+  },
+  {
+   "id": "emerging-threats-compromised",
+   "name": "Emerging Threats compromised",
+   "group": "detect",
+   "access": "R",
+   "what": "IP reputation",
+   "link": "https://rules.emergingthreats.net/",
+   "feeds": [
+    "et_compromised",
+    "et_block"
+   ]
+  },
+  {
+   "id": "digitalside",
+   "name": "DigitalSide",
+   "group": "detect",
+   "access": "R",
+   "what": "Malware IOCs and MISP",
+   "link": "https://osint.digitalside.it/",
+   "feeds": [
+    "digitalside"
+   ]
+  },
+  {
+   "id": "c2intelfeeds",
+   "name": "C2IntelFeeds",
+   "group": "detect",
+   "access": "R",
+   "what": "Suspected C2 infrastructure",
+   "link": "https://github.com/drb-ra/C2IntelFeeds",
+   "feeds": [
+    "c2intel"
+   ]
+  },
+  {
+   "id": "botvrij",
+   "name": "Botvrij",
+   "group": "detect",
+   "access": "R",
+   "what": "MISP events",
+   "link": "https://www.botvrij.eu/",
+   "feeds": [
+    "botvrij"
+   ]
+  },
+  {
+   "id": "phishing-database",
+   "name": "Phishing.Database",
+   "group": "detect",
+   "access": "R",
+   "what": "Community phishing URLs",
+   "link": "https://github.com/mitchellkrogza/Phishing.Database",
+   "feeds": [
+    "phishing_db",
+    "phishing_db_links",
+    "phishing_db_ips"
+   ]
+  },
+  {
+   "id": "phishing-army",
+   "name": "Phishing Army",
+   "group": "detect",
+   "access": "R",
+   "what": "Aggregated phishing domains",
+   "link": "https://phishing.army/",
+   "feeds": [
+    "phishing_army"
+   ]
+  },
+  {
+   "id": "hagezi-tif",
+   "name": "HaGeZi TIF",
+   "group": "detect",
+   "access": "R",
+   "what": "Aggregated DNS threats",
+   "link": "https://github.com/hagezi/dns-blocklists",
+   "feeds": [
+    "hagezi_tif",
+    "hagezi_tif_ips"
+   ]
+  },
+  {
+   "id": "yaraify",
+   "name": "YARAify",
+   "group": "detect",
+   "access": "K",
+   "what": "Existing hash matches only",
+   "link": "https://yaraify.abuse.ch/api/",
+   "state": "nothing",
+   "note": "YARA matches on files. Stratum sees no files to compare."
+  },
+  {
+   "id": "stamparm-maltrail",
+   "name": "Stamparm maltrail",
+   "group": "detect",
+   "access": "R",
+   "what": "Curated trails. Preserve upstream",
+   "link": "https://github.com/stamparm/maltrail",
+   "feeds": [
+    "scanners"
+   ]
+  },
+  {
+   "id": "eset-research",
+   "name": "ESET research",
+   "group": "detect",
+   "access": "R",
+   "what": "Campaign IOCs",
+   "link": "https://github.com/eset/malware-ioc",
+   "state": "later",
+   "note": "Indicators published per report in many formats. They need a person to review them before use."
+  },
+  {
+   "id": "unit-42",
+   "name": "Unit 42",
+   "group": "detect",
+   "access": "R",
+   "what": "Campaign IOCs",
+   "link": "https://github.com/PaloAltoNetworks/Unit42-timely-threat-intel",
+   "state": "later",
+   "note": "Indicators published per report in many formats. They need a person to review them before use."
+  },
+  {
+   "id": "volexity",
+   "name": "Volexity",
+   "group": "detect",
+   "access": "R",
+   "what": "Campaign indicators",
+   "link": "https://github.com/volexity/threat-intel",
+   "state": "later",
+   "note": "Indicators published per report in many formats. They need a person to review them before use."
+  },
+  {
+   "id": "microsoft-research",
+   "name": "Microsoft research",
+   "group": "detect",
+   "access": "R",
+   "what": "Campaign IOCs",
+   "link": "https://github.com/microsoft/mstic",
+   "state": "later",
+   "note": "Indicators published per report in many formats. They need a person to review them before use."
+  },
+  {
+   "id": "sophos-x-ops",
+   "name": "Sophos X-Ops",
+   "group": "detect",
+   "access": "R",
+   "what": "Campaign IOCs",
+   "link": "https://github.com/sophoslabs/IoCs",
+   "state": "later",
+   "note": "Indicators published per report in many formats. They need a person to review them before use."
+  },
+  {
+   "id": "cisco-talos",
+   "name": "Cisco Talos",
+   "group": "detect",
+   "access": "R",
+   "what": "Campaign IOCs",
+   "link": "https://github.com/Cisco-Talos/IOCs",
+   "state": "later",
+   "note": "Indicators published per report in many formats. They need a person to review them before use."
+  },
+  {
+   "id": "spamhaus-asn-drop",
+   "name": "Spamhaus ASN DROP",
+   "group": "context",
+   "access": "P",
+   "what": "ASN reputation",
+   "link": "https://www.spamhaus.org/blocklists/do-not-route-or-peer/",
+   "state": "later",
+   "note": "Lists whole providers by AS number. Stratum does not know the AS number of each connection yet."
+  },
+  {
+   "id": "sans-isc",
+   "name": "SANS ISC",
+   "group": "context",
+   "access": "P",
+   "what": "DShield noisy sources. Attribute SANS ISC",
+   "link": "https://isc.sans.edu/feeds_doc.html",
+   "feeds": [
+    "dshield"
+   ]
+  },
+  {
+   "id": "blocklist-de",
+   "name": "blocklist.de",
+   "group": "context",
+   "access": "R",
+   "what": "Service abuse IPs",
+   "link": "https://www.blocklist.de/en/export.html",
+   "feeds": [
+    "blocklist_de"
+   ]
+  },
+  {
+   "id": "crowdsec-cti",
+   "name": "CrowdSec CTI",
+   "group": "context",
+   "access": "K",
+   "what": "IP behaviors and reputation",
+   "link": "https://docs.crowdsec.net/",
+   "state": "lookup",
+   "note": "Needs an account, and every check would send an address to CrowdSec."
+  },
+  {
+   "id": "abuseipdb",
+   "name": "AbuseIPDB",
+   "group": "context",
+   "access": "K",
+   "what": "IP reports and blacklist. No auto-report",
+   "link": "https://docs.abuseipdb.com/",
+   "feeds": [
+    "abuseipdb"
+   ]
+  },
+  {
+   "id": "greynoise",
+   "name": "GreyNoise",
+   "group": "context",
+   "access": "K",
+   "what": "Scanner and business service context",
+   "link": "https://docs.greynoise.io/",
+   "state": "lookup",
+   "note": "The free plan allows 50 checks a week and needs a business email. Each check sends an address to GreyNoise."
+  },
+  {
+   "id": "tor-exits",
+   "name": "Tor exits",
+   "group": "context",
+   "access": "P",
+   "what": "Exit IPs",
+   "link": "https://check.torproject.org/torbulkexitlist",
+   "feeds": [
+    "tor_exits"
+   ]
+  },
+  {
+   "id": "tor-onionoo",
+   "name": "Tor Onionoo",
+   "group": "context",
+   "access": "P",
+   "what": "Relay flags",
+   "link": "https://metrics.torproject.org/onionoo.html",
+   "state": "covered",
+   "note": "Stratum reads the official exit list, which is the part that matters for traffic."
+  },
+  {
+   "id": "cins-army",
+   "name": "CINS Army",
+   "group": "context",
+   "access": "R",
+   "what": "Reported hostile IPs",
+   "link": "https://cinsscore.com/",
+   "feeds": [
+    "cins"
+   ]
+  },
+  {
+   "id": "firehol",
+   "name": "FireHOL",
+   "group": "context",
+   "access": "R",
+   "what": "Aggregate. Track upstream overlap",
+   "link": "https://github.com/firehol/blocklist-ipsets",
+   "state": "covered",
+   "note": "A combination of lists Stratum reads directly: Spamhaus DROP, Feodo Tracker, DShield and others."
+  },
+  {
+   "id": "ipsum",
+   "name": "IPsum",
+   "group": "context",
+   "access": "R",
+   "what": "Aggregate source count",
+   "link": "https://github.com/stamparm/ipsum",
+   "feeds": [
+    "ipsum"
+   ]
+  },
+  {
+   "id": "crowdsec-community-lists",
+   "name": "CrowdSec community lists",
+   "group": "context",
+   "access": "R",
+   "what": "Curated IP lists",
+   "link": "https://app.crowdsec.net/blocklists",
+   "state": "key",
+   "note": "Needs a CrowdSec account and its agent. Paid lists start at about 1,900 USD a month."
+  },
+  {
+   "id": "dshield-api",
+   "name": "DShield API",
+   "group": "context",
+   "access": "P",
+   "what": "Port trends and IP history",
+   "link": "https://isc.sans.edu/api/",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "tor-project-collector",
+   "name": "Tor Project collector",
+   "group": "context",
+   "access": "P",
+   "what": "Historical relay data",
+   "link": "https://collector.torproject.org/",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "aws",
+   "name": "AWS",
+   "group": "context",
+   "access": "P",
+   "what": "Cloud prefixes",
+   "link": "https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "azure",
+   "name": "Azure",
+   "group": "context",
+   "access": "P",
+   "what": "Service tags JSON",
+   "link": "https://www.microsoft.com/en-us/download/details.aspx?id=56519",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "google-cloud",
+   "name": "Google Cloud",
+   "group": "context",
+   "access": "P",
+   "what": "Cloud prefixes",
+   "link": "https://www.gstatic.com/ipranges/cloud.json",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "google-services",
+   "name": "Google services",
+   "group": "context",
+   "access": "P",
+   "what": "Shared ranges",
+   "link": "https://www.gstatic.com/ipranges/goog.json",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "cloudflare",
+   "name": "Cloudflare",
+   "group": "context",
+   "access": "P",
+   "what": "Shared CDN",
+   "link": "https://www.cloudflare.com/ips/",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "fastly",
+   "name": "Fastly",
+   "group": "context",
+   "access": "P",
+   "what": "Shared CDN",
+   "link": "https://www.fastly.com/documentation/reference/api/utils/public-ip-list/",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "github-meta",
+   "name": "GitHub Meta",
+   "group": "context",
+   "access": "P",
+   "what": "Hosted service prefixes",
+   "link": "https://docs.github.com/en/rest/meta/meta",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "microsoft-365",
+   "name": "Microsoft 365",
+   "group": "context",
+   "access": "P",
+   "what": "Endpoint categories",
+   "link": "https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-ip-web-service",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "misp-warninglists",
+   "name": "MISP warninglists",
+   "group": "context",
+   "access": "P",
+   "what": "False positive annotations",
+   "link": "https://github.com/MISP/misp-warninglists",
+   "feeds": [
+    "majestic"
+   ]
+  },
+  {
+   "id": "tranco",
+   "name": "Tranco",
+   "group": "context",
+   "access": "R",
+   "what": "Domain popularity",
+   "link": "https://tranco-list.eu/",
+   "state": "covered",
+   "note": "A popularity ranking, for fewer false alarms. Part of what it is built from is licensed for non-commercial use only, so Stratum uses the Majestic Million list for this instead."
+  },
+  {
+   "id": "cloudflare-radar",
+   "name": "Cloudflare Radar",
+   "group": "context",
+   "access": "K",
+   "what": "DNS and network trends",
+   "link": "https://developers.cloudflare.com/radar/",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet. Needs an account."
+  },
+  {
+   "id": "ripestat",
+   "name": "RIPEstat",
+   "group": "context",
+   "access": "P",
+   "what": "ASN and routing history",
+   "link": "https://stat.ripe.net/docs/",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "maxmind-geolite2",
+   "name": "MaxMind GeoLite2",
+   "group": "context",
+   "access": "K",
+   "what": "Geo and ASN",
+   "link": "https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet. Needs an account."
+  },
+  {
+   "id": "ipinfo",
+   "name": "IPinfo",
+   "group": "context",
+   "access": "K",
+   "what": "ASN and hosting",
+   "link": "https://ipinfo.io/developers",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet. Needs an account."
+  },
+  {
+   "id": "iana-rdap",
+   "name": "IANA RDAP",
+   "group": "context",
+   "access": "P",
+   "what": "Registration bootstrap",
+   "link": "https://www.iana.org/assignments/rdap-dns/rdap-dns.xhtml",
+   "state": "later",
+   "note": "Context that makes findings clearer (who owns an address, how popular a name is). Not built yet."
+  },
+  {
+   "id": "public-suffix-list",
+   "name": "Public Suffix List",
+   "group": "context",
+   "access": "P",
+   "what": "Registrable domain boundaries",
+   "link": "https://publicsuffix.org/list/",
+   "state": "builtin",
+   "note": "Shipped with Stratum, so a list can never flag a whole ending such as co.uk or github.io."
+  },
+  {
+   "id": "quad9",
+   "name": "Quad9",
+   "group": "context",
+   "access": "R",
+   "what": "Local resolver denial events where available",
+   "link": "https://quad9.net/",
+   "state": "nothing",
+   "note": "A resolver, not a list. Point your DNS servers at 9.9.9.9 to use it."
+  },
+  {
+   "id": "virustotal",
+   "name": "VirusTotal",
+   "group": "lookup",
+   "access": "L",
+   "what": "Commercial license for business use",
+   "link": "https://docs.virustotal.com/docs/difference-public-private",
+   "state": "vt",
+   "note": "Optional lookups with your own key, off until switched on. The free key is not allowed in commercial products."
+  },
+  {
+   "id": "urlscan-io",
+   "name": "urlscan.io",
+   "group": "lookup",
+   "access": "K",
+   "what": "Existing results only",
+   "link": "https://urlscan.io/docs/api/",
+   "state": "lookup",
+   "note": "A lookup service: each check would send your addresses or names to another company. Stratum only compares locally. Needs an account."
+  },
+  {
+   "id": "google-web-risk",
+   "name": "Google Web Risk",
+   "group": "lookup",
+   "access": "L",
+   "what": "Commercial URL reputation",
+   "link": "https://cloud.google.com/web-risk/docs",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "google-safe-browsing",
+   "name": "Google Safe Browsing",
+   "group": "lookup",
+   "access": "R",
+   "what": "Noncommercial only",
+   "link": "https://developers.google.com/safe-browsing/",
+   "state": "terms",
+   "note": "Google allows it for non-commercial use only. Each check sends data to Google."
+  },
+  {
+   "id": "cisco-umbrella-investigate",
+   "name": "Cisco Umbrella Investigate",
+   "group": "lookup",
+   "access": "L",
+   "what": "Passive DNS and reputation",
+   "link": "https://developer.cisco.com/docs/cloud-security/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "domaintools",
+   "name": "DomainTools",
+   "group": "lookup",
+   "access": "L",
+   "what": "Registration and domain risk",
+   "link": "https://docs.domaintools.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "dnsdb",
+   "name": "DNSDB",
+   "group": "lookup",
+   "access": "L",
+   "what": "Passive DNS",
+   "link": "https://docs.dnsdb.info/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "securitytrails",
+   "name": "SecurityTrails",
+   "group": "lookup",
+   "access": "L",
+   "what": "DNS history",
+   "link": "https://docs.securitytrails.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "pulsedive",
+   "name": "Pulsedive",
+   "group": "lookup",
+   "access": "K",
+   "what": "IOC context",
+   "link": "https://pulsedive.com/api/",
+   "state": "lookup",
+   "note": "A lookup service: each check would send your addresses or names to another company. Stratum only compares locally. Needs an account."
+  },
+  {
+   "id": "threatminer",
+   "name": "ThreatMiner",
+   "group": "lookup",
+   "access": "R",
+   "what": "Historical relations. Verify availability",
+   "link": "https://www.threatminer.org/api.php",
+   "state": "lookup",
+   "note": "A lookup service: each check would send your addresses or names to another company. Stratum only compares locally."
+  },
+  {
+   "id": "hybrid-analysis",
+   "name": "Hybrid Analysis",
+   "group": "lookup",
+   "access": "K",
+   "what": "Existing reports only",
+   "link": "https://www.hybrid-analysis.com/docs/api/v2",
+   "state": "lookup",
+   "note": "A lookup service: each check would send your addresses or names to another company. Stratum only compares locally. Needs an account."
+  },
+  {
+   "id": "any-run",
+   "name": "ANY.RUN",
+   "group": "lookup",
+   "access": "L",
+   "what": "Existing reports only",
+   "link": "https://any.run/api-documentation/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "triage",
+   "name": "Triage",
+   "group": "lookup",
+   "access": "K",
+   "what": "Existing reports only",
+   "link": "https://tria.ge/docs/",
+   "state": "lookup",
+   "note": "A lookup service: each check would send your addresses or names to another company. Stratum only compares locally. Needs an account."
+  },
+  {
+   "id": "malware-hash-registry",
+   "name": "Malware Hash Registry",
+   "group": "lookup",
+   "access": "R",
+   "what": "Hash reputation",
+   "link": "https://www.team-cymru.com/mhr",
+   "state": "lookup",
+   "note": "Each check sends a file hash to Team Cymru. Stratum sees no files to compare."
+  },
+  {
+   "id": "have-i-been-pwned",
+   "name": "Have I Been Pwned",
+   "group": "lookup",
+   "access": "L",
+   "what": "Verified tenant domain exposure only",
+   "link": "https://haveibeenpwned.com/API/v3",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "abuse-ch-sslbl",
+   "name": "Abuse.ch SSLBL",
+   "group": "lookup",
+   "access": "R",
+   "what": "Certificate and TLS fingerprints. Check freshness",
+   "link": "https://sslbl.abuse.ch/blacklist/",
+   "feeds": [
+    "sslbl_ip",
+    "sslbl_cert",
+    "sslbl_ja3"
+   ]
+  },
+  {
+   "id": "shodan-internetdb",
+   "name": "Shodan InternetDB",
+   "group": "lookup",
+   "access": "R",
+   "what": "Owned asset context only",
+   "link": "https://internetdb.shodan.io/",
+   "state": "lookup",
+   "note": "A lookup service: each check would send your addresses or names to another company. Stratum only compares locally."
+  },
+  {
+   "id": "censys",
+   "name": "Censys",
+   "group": "lookup",
+   "access": "L",
+   "what": "Owned certificate monitoring only",
+   "link": "https://docs.censys.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "cisa-kev",
+   "name": "CISA KEV",
+   "group": "exposure",
+   "access": "P",
+   "what": "Exploitation evidence JSON",
+   "link": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "state": "cves",
+   "note": "Used by Security › CVEs."
+  },
+  {
+   "id": "first-epss",
+   "name": "FIRST EPSS",
+   "group": "exposure",
+   "access": "P",
+   "what": "Daily CSV gzip",
+   "link": "https://www.first.org/epss/data",
+   "state": "cves",
+   "note": "Used by Security › CVEs."
+  },
+  {
+   "id": "nvd-cve",
+   "name": "NVD CVE",
+   "group": "exposure",
+   "access": "K",
+   "what": "CVE applicability and CVSS. Optional key",
+   "link": "https://nvd.nist.gov/developers/vulnerabilities",
+   "state": "cves",
+   "note": "Used by Security › CVEs."
+  },
+  {
+   "id": "cve-list-v5",
+   "name": "CVE List V5",
+   "group": "exposure",
+   "access": "P",
+   "what": "CNA records",
+   "link": "https://github.com/CVEProject/cvelistV5",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "cisa-vulnrichment",
+   "name": "CISA Vulnrichment",
+   "group": "exposure",
+   "access": "P",
+   "what": "SSVC and enrichment",
+   "link": "https://github.com/cisagov/vulnrichment",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "osv",
+   "name": "OSV",
+   "group": "exposure",
+   "access": "P",
+   "what": "Package versions and aliases",
+   "link": "https://google.github.io/osv.dev/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "github-advisory-database",
+   "name": "GitHub Advisory Database",
+   "group": "exposure",
+   "access": "P",
+   "what": "GHSA packages",
+   "link": "https://github.com/github/advisory-database",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "openssf-malicious-packages",
+   "name": "OpenSSF malicious packages",
+   "group": "exposure",
+   "access": "P",
+   "what": "Known malicious package versions",
+   "link": "https://github.com/ossf/malicious-packages",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "mitre-cwe",
+   "name": "MITRE CWE",
+   "group": "exposure",
+   "access": "P",
+   "what": "Weakness taxonomy",
+   "link": "https://cwe.mitre.org/data/downloads.html",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "cert-coordination-center",
+   "name": "CERT Coordination Center",
+   "group": "exposure",
+   "access": "P",
+   "what": "Coordinated disclosures",
+   "link": "https://www.kb.cert.org/vuls/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "euvd",
+   "name": "EUVD",
+   "group": "exposure",
+   "access": "P",
+   "what": "European vulnerability records",
+   "link": "https://euvd.enisa.europa.eu/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "cisa-ics",
+   "name": "CISA ICS",
+   "group": "exposure",
+   "access": "P",
+   "what": "Manufacturing and OT advisories",
+   "link": "https://www.cisa.gov/news-events/ics-advisories",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "cisco-openvuln",
+   "name": "Cisco openVuln",
+   "group": "exposure",
+   "access": "K",
+   "what": "IOS XE, NX-OS, ASA, wireless",
+   "link": "https://developer.cisco.com/docs/psirt/",
+   "state": "cves",
+   "note": "Used by Security › CVEs when a Cisco API key is saved."
+  },
+  {
+   "id": "fortinet-psirt",
+   "name": "Fortinet PSIRT",
+   "group": "exposure",
+   "access": "P",
+   "what": "FortiOS, EMS advisories",
+   "link": "https://www.fortiguard.com/psirt",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "palo-alto-psirt",
+   "name": "Palo Alto PSIRT",
+   "group": "exposure",
+   "access": "P",
+   "what": "PAN-OS advisories",
+   "link": "https://security.paloaltonetworks.com/",
+   "state": "cves",
+   "note": "Used by Security › CVEs for PAN-OS."
+  },
+  {
+   "id": "watchguard",
+   "name": "WatchGuard",
+   "group": "exposure",
+   "access": "P",
+   "what": "Fireware advisories",
+   "link": "https://www.watchguard.com/wgrd-psirt/advisories",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "juniper",
+   "name": "Juniper",
+   "group": "exposure",
+   "access": "P",
+   "what": "Junos advisories",
+   "link": "https://supportportal.juniper.net/s/security-advisories",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "arista",
+   "name": "Arista",
+   "group": "exposure",
+   "access": "P",
+   "what": "EOS advisories",
+   "link": "https://www.arista.com/en/support/advisories-notices/security-advisories",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "microsoft-msrc",
+   "name": "Microsoft MSRC",
+   "group": "exposure",
+   "access": "P",
+   "what": "CVRF security updates",
+   "link": "https://github.com/microsoft/MSRC-Microsoft-Security-Updates-API",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "vmware-broadcom",
+   "name": "VMware Broadcom",
+   "group": "exposure",
+   "access": "P",
+   "what": "ESXi and vCenter",
+   "link": "https://support.broadcom.com/security-advisory",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "veeam",
+   "name": "Veeam",
+   "group": "exposure",
+   "access": "P",
+   "what": "Backup product bulletins",
+   "link": "https://www.veeam.com/knowledge-base.html",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "dell",
+   "name": "Dell",
+   "group": "exposure",
+   "access": "P",
+   "what": "Firmware advisories",
+   "link": "https://www.dell.com/support/security/en-us",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "siemens-productcert",
+   "name": "Siemens ProductCERT",
+   "group": "exposure",
+   "access": "P",
+   "what": "Industrial CSAF",
+   "link": "https://www.siemens.com/cert/advisories",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "schneider-electric",
+   "name": "Schneider Electric",
+   "group": "exposure",
+   "access": "P",
+   "what": "Industrial advisories",
+   "link": "https://www.se.com/ww/en/work/support/cybersecurity/security-notifications.jsp",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "rockwell-automation",
+   "name": "Rockwell Automation",
+   "group": "exposure",
+   "access": "R",
+   "what": "Industrial advisories",
+   "link": "https://www.rockwellautomation.com/en-us/trust-center/security-advisories.html",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "red-hat",
+   "name": "Red Hat",
+   "group": "exposure",
+   "access": "P",
+   "what": "CSAF and OVAL",
+   "link": "https://docs.redhat.com/en/documentation/red_hat_security_data_api/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "ubuntu",
+   "name": "Ubuntu",
+   "group": "exposure",
+   "access": "P",
+   "what": "OVAL",
+   "link": "https://ubuntu.com/security/oval",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "debian",
+   "name": "Debian",
+   "group": "exposure",
+   "access": "P",
+   "what": "Package fixes",
+   "link": "https://security-tracker.debian.org/tracker/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "alpine",
+   "name": "Alpine",
+   "group": "exposure",
+   "access": "P",
+   "what": "Release specific fixes",
+   "link": "https://secdb.alpinelinux.org/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "amazon-linux",
+   "name": "Amazon Linux",
+   "group": "exposure",
+   "access": "P",
+   "what": "Cloud Linux advisories",
+   "link": "https://alas.aws.amazon.com/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "suse",
+   "name": "SUSE",
+   "group": "exposure",
+   "access": "P",
+   "what": "OVAL and advisories",
+   "link": "https://www.suse.com/support/security/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "kubernetes",
+   "name": "Kubernetes",
+   "group": "exposure",
+   "access": "P",
+   "what": "Official CVEs",
+   "link": "https://kubernetes.io/docs/reference/issues-security/official-cve-feed/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "oracle",
+   "name": "Oracle",
+   "group": "exposure",
+   "access": "P",
+   "what": "Quarterly updates",
+   "link": "https://www.oracle.com/security-alerts/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "apache",
+   "name": "Apache",
+   "group": "exposure",
+   "access": "P",
+   "what": "Project advisories",
+   "link": "https://security.apache.org/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "chrome",
+   "name": "Chrome",
+   "group": "exposure",
+   "access": "P",
+   "what": "Browser fixes",
+   "link": "https://chromereleases.googleblog.com/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "mozilla",
+   "name": "Mozilla",
+   "group": "exposure",
+   "access": "P",
+   "what": "Browser fixes",
+   "link": "https://www.mozilla.org/en-US/security/advisories/",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "apple",
+   "name": "Apple",
+   "group": "exposure",
+   "access": "P",
+   "what": "Security releases",
+   "link": "https://support.apple.com/en-us/100100",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "android",
+   "name": "Android",
+   "group": "exposure",
+   "access": "P",
+   "what": "Monthly fixes",
+   "link": "https://source.android.com/docs/security/bulletin",
+   "state": "later",
+   "note": "Vulnerability advisories. They belong to Security › CVEs, which does not read this one yet."
+  },
+  {
+   "id": "mitre-att-ck",
+   "name": "MITRE ATT&CK",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Enterprise, mobile and ICS STIX 2.1",
+   "link": "https://github.com/mitre-attack/attack-stix-data",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "mitre-d3fend",
+   "name": "MITRE D3FEND",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Defensive relationships",
+   "link": "https://d3fend.mitre.org/",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "mitre-atlas",
+   "name": "MITRE ATLAS",
+   "group": "knowledge",
+   "access": "P",
+   "what": "AI threats",
+   "link": "https://atlas.mitre.org/",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "mitre-capec",
+   "name": "MITRE CAPEC",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Pattern taxonomy",
+   "link": "https://capec.mitre.org/data/downloads.html",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "misp-galaxies",
+   "name": "MISP galaxies",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Actors and campaigns",
+   "link": "https://github.com/MISP/misp-galaxy",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "misp-taxonomies",
+   "name": "MISP taxonomies",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Tag vocabularies",
+   "link": "https://github.com/MISP/misp-taxonomies",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "malpedia",
+   "name": "Malpedia",
+   "group": "knowledge",
+   "access": "K",
+   "what": "Malware family metadata only",
+   "link": "https://malpedia.caad.fkie.fraunhofer.de/",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic. Needs an account."
+  },
+  {
+   "id": "ransomware-live",
+   "name": "Ransomware.live",
+   "group": "knowledge",
+   "access": "K",
+   "what": "Group trends only. No victim or leak content",
+   "link": "https://www.ransomware.live/",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic. Needs an account."
+  },
+  {
+   "id": "cisa-advisories",
+   "name": "CISA advisories",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Campaign reports",
+   "link": "https://www.cisa.gov/news-events/cybersecurity-advisories",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "canadian-cyber-centre",
+   "name": "Canadian Cyber Centre",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Alerts",
+   "link": "https://www.cyber.gc.ca/en/alerts-advisories",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "cert-eu",
+   "name": "CERT-EU",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Threat briefs",
+   "link": "https://cert.europa.eu/publications/",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "australian-cyber-security-centre",
+   "name": "Australian Cyber Security Centre",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Alerts",
+   "link": "https://www.cyber.gov.au/about-us/view-all-content/alerts-and-advisories",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "uk-ncsc",
+   "name": "UK NCSC",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Threat reports",
+   "link": "https://www.ncsc.gov.uk/section/keep-up-to-date/threat-reports",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "jpcert",
+   "name": "JPCERT",
+   "group": "knowledge",
+   "access": "P",
+   "what": "Incident reports",
+   "link": "https://www.jpcert.or.jp/english/",
+   "state": "reference",
+   "note": "Reports and vocabularies for people. Nothing in them can be compared with traffic."
+  },
+  {
+   "id": "shadowserver",
+   "name": "Shadowserver",
+   "group": "knowledge",
+   "access": "M",
+   "what": "Reports for verified networks",
+   "link": "https://www.shadowserver.org/what-we-do/network-reporting/",
+   "state": "members",
+   "note": "Only for members or verified network owners."
+  },
+  {
+   "id": "ms-isac",
+   "name": "MS-ISAC",
+   "group": "knowledge",
+   "access": "M",
+   "what": "Eligible members only",
+   "link": "https://www.cisecurity.org/ms-isac",
+   "state": "members",
+   "note": "Only for members or verified network owners."
+  },
+  {
+   "id": "sigmahq",
+   "name": "SigmaHQ",
+   "group": "rules",
+   "access": "R",
+   "what": "Log rules",
+   "link": "https://github.com/SigmaHQ/sigma",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "elastic-detection-rules",
+   "name": "Elastic detection rules",
+   "group": "rules",
+   "access": "R",
+   "what": "Elastic queries",
+   "link": "https://github.com/elastic/detection-rules",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "splunk-security-content",
+   "name": "Splunk security content",
+   "group": "rules",
+   "access": "R",
+   "what": "SPL detections",
+   "link": "https://github.com/splunk/security_content",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "microsoft-sentinel",
+   "name": "Microsoft Sentinel",
+   "group": "rules",
+   "access": "R",
+   "what": "KQL analytics",
+   "link": "https://github.com/Azure/Azure-Sentinel",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "wazuh",
+   "name": "Wazuh",
+   "group": "rules",
+   "access": "R",
+   "what": "Decoders and rules",
+   "link": "https://github.com/wazuh/wazuh/tree/master/ruleset",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "emerging-threats-open",
+   "name": "Emerging Threats Open",
+   "group": "rules",
+   "access": "R",
+   "what": "Suricata rules",
+   "link": "https://rules.emergingthreats.net/open/",
+   "state": "rules",
+   "note": "Used by Security › Intrusion detection."
+  },
+  {
+   "id": "snort",
+   "name": "Snort",
+   "group": "rules",
+   "access": "R",
+   "what": "Community and licensed rules",
+   "link": "https://www.snort.org/downloads",
+   "state": "terms",
+   "note": "The Talos block list and rules need their licence accepted on snort.org first."
+  },
+  {
+   "id": "yara-forge",
+   "name": "YARA Forge",
+   "group": "rules",
+   "access": "R",
+   "what": "Curated YARA rules",
+   "link": "https://github.com/YARAHQ/yara-forge",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "yara-rules",
+   "name": "YARA Rules",
+   "group": "rules",
+   "access": "R",
+   "what": "Community signatures",
+   "link": "https://github.com/Yara-Rules/rules",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "neo23x0-signature-base",
+   "name": "Neo23x0 signature base",
+   "group": "rules",
+   "access": "R",
+   "what": "YARA and IOCs",
+   "link": "https://github.com/Neo23x0/signature-base",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "zeek-packages",
+   "name": "Zeek packages",
+   "group": "rules",
+   "access": "R",
+   "what": "Reviewed detection packages only",
+   "link": "https://packages.zeek.org/",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "falco",
+   "name": "Falco",
+   "group": "rules",
+   "access": "R",
+   "what": "Runtime detections",
+   "link": "https://github.com/falcosecurity/rules",
+   "state": "rules",
+   "note": "Detection rules for another engine. Intrusion detection uses Suricata rules."
+  },
+  {
+   "id": "misp-defaults",
+   "name": "MISP defaults",
+   "group": "discovery",
+   "access": "P",
+   "what": "Discover Feed records",
+   "link": "https://www.misp-project.org/feeds/",
+   "state": "reference",
+   "note": "The directory the second table below comes from."
+  },
+  {
+   "id": "opencti-connectors",
+   "name": "OpenCTI connectors",
+   "group": "discovery",
+   "access": "R",
+   "what": "External import directory",
+   "link": "https://github.com/OpenCTI-Platform/connectors",
+   "state": "reference",
+   "note": "A directory of other sources, used to find the ones above."
+  },
+  {
+   "id": "awesome-threat-intelligence",
+   "name": "Awesome Threat Intelligence",
+   "group": "discovery",
+   "access": "R",
+   "what": "Research leads only",
+   "link": "https://github.com/hslatman/awesome-threat-intelligence",
+   "state": "reference",
+   "note": "A directory of other sources, used to find the ones above."
+  },
+  {
+   "id": "oasis-taxii",
+   "name": "OASIS TAXII",
+   "group": "discovery",
+   "access": "P",
+   "what": "Support authorized collections",
+   "link": "https://oasis-open.github.io/cti-documentation/",
+   "state": "reference",
+   "note": "A directory of other sources, used to find the ones above."
+  },
+  {
+   "id": "csaf",
+   "name": "CSAF",
+   "group": "discovery",
+   "access": "P",
+   "what": "Discover vendor provider metadata",
+   "link": "https://www.csaf.io/",
+   "state": "cves",
+   "note": "Security › CVEs reads vendor CSAF advisories."
+  },
+  {
+   "id": "google-threat-intelligence",
+   "name": "Google Threat Intelligence",
+   "group": "licensed",
+   "access": "L",
+   "what": "IOC and actor context",
+   "link": "https://gtidocs.virustotal.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "recorded-future",
+   "name": "Recorded Future",
+   "group": "licensed",
+   "access": "L",
+   "what": "Risk lists",
+   "link": "https://www.recordedfuture.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "crowdstrike-falcon-intelligence",
+   "name": "CrowdStrike Falcon Intelligence",
+   "group": "licensed",
+   "access": "L",
+   "what": "Actors and indicators",
+   "link": "https://developer.crowdstrike.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "flashpoint",
+   "name": "Flashpoint",
+   "group": "licensed",
+   "access": "L",
+   "what": "Curated intelligence",
+   "link": "https://flashpoint.io/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "intel-471",
+   "name": "Intel 471",
+   "group": "licensed",
+   "access": "L",
+   "what": "Campaign intelligence",
+   "link": "https://intel471.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "proofpoint-et-intelligence",
+   "name": "Proofpoint ET Intelligence",
+   "group": "licensed",
+   "access": "L",
+   "what": "Reputation",
+   "link": "https://www.proofpoint.com/us/products/advanced-threat-protection/et-intelligence",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "team-cymru",
+   "name": "Team Cymru",
+   "group": "licensed",
+   "access": "L",
+   "what": "Network intelligence",
+   "link": "https://www.team-cymru.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "dragos-worldview",
+   "name": "Dragos WorldView",
+   "group": "licensed",
+   "access": "L",
+   "what": "OT intelligence",
+   "link": "https://www.dragos.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "nozomi-networks",
+   "name": "Nozomi Networks",
+   "group": "licensed",
+   "access": "L",
+   "what": "OT threat intelligence",
+   "link": "https://www.nozominetworks.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "claroty",
+   "name": "Claroty",
+   "group": "licensed",
+   "access": "L",
+   "what": "OT asset context",
+   "link": "https://claroty.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "anomali-threatstream",
+   "name": "Anomali ThreatStream",
+   "group": "licensed",
+   "access": "L",
+   "what": "Licensed collections",
+   "link": "https://www.anomali.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "threatconnect",
+   "name": "ThreatConnect",
+   "group": "licensed",
+   "access": "L",
+   "what": "Licensed collections",
+   "link": "https://threatconnect.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "spamhaus-dqs",
+   "name": "Spamhaus DQS",
+   "group": "licensed",
+   "access": "L",
+   "what": "DNS reputation",
+   "link": "https://docs.spamhaus.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "surbl",
+   "name": "SURBL",
+   "group": "licensed",
+   "access": "L",
+   "what": "Email URL reputation",
+   "link": "https://www.surbl.org/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  },
+  {
+   "id": "abusix",
+   "name": "Abusix",
+   "group": "licensed",
+   "access": "L",
+   "what": "Mail reputation",
+   "link": "https://abusix.com/",
+   "state": "paid",
+   "note": "Needs a paid plan or a contract."
+  }
+ ],
+ "misp_attribution": "Second table: adapted from the MISP default feed list, https://www.misp-project.org/feeds/ , MISP Project, CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Each feed has its own terms.",
+ "misp": [
+  {
+   "id": "misp-1",
+   "format": "CSV",
+   "link": "https://sslbl.abuse.ch/blacklist/sslblacklist.csv",
+   "feeds": [
+    "sslbl_cert"
+   ]
+  },
+  {
+   "id": "misp-2",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/ThreatDefence/agentic-attack-detections/main/feeds/domains.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-3",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/ThreatDefence/agentic-attack-detections/main/feeds/ipv4.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-4",
+   "format": "CSV",
+   "link": "https://reputation.alienvault.com/reputation.generic",
+   "state": "covered",
+   "note": "The older OTX reputation file. Stratum reads OTX pulses with a key instead."
+  },
+  {
+   "id": "misp-5",
+   "format": "CSV",
+   "link": "https://osint.bambenekconsulting.com/feeds/dga-feed-high.csv",
+   "state": "paid",
+   "note": "Bambenek now requires a licence for these feeds."
+  },
+  {
+   "id": "misp-6",
+   "format": "FREETEXT",
+   "link": "https://lists.blocklist.de/lists/all.txt",
+   "feeds": [
+    "blocklist_de"
+   ]
+  },
+  {
+   "id": "misp-7",
+   "format": "CSV",
+   "link": "https://blocklist.greensnow.co/greensnow.txt",
+   "feeds": [
+    "greensnow"
+   ]
+  },
+  {
+   "id": "misp-8",
+   "format": "CSV",
+   "link": "https://rules.emergingthreats.net/blockrules/compromised-ips.txt",
+   "feeds": [
+    "et_compromised"
+   ]
+  },
+  {
+   "id": "misp-9",
+   "format": "FREETEXT",
+   "link": "https://cinsscore.com/list/ci-badguys.txt",
+   "feeds": [
+    "cins"
+   ]
+  },
+  {
+   "id": "misp-10",
+   "format": "MISP",
+   "link": "https://www.circl.lu/doc/misp/feed-osint",
+   "feeds": [
+    "circl_osint"
+   ]
+  },
+  {
+   "id": "misp-11",
+   "format": "FREETEXT",
+   "link": "https://cybercrime-tracker.net/all.php",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-12",
+   "format": "CSV",
+   "link": "https://api.cybercure.ai/feed/get_url?type=csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-13",
+   "format": "CSV",
+   "link": "https://api.cybercure.ai/feed/get_hash?type=csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-14",
+   "format": "CSV",
+   "link": "https://api.cybercure.ai/feed/get_ips?type=csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-15",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/pan-unit42/iocs/master/diamondfox/diamondfox_panels.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-16",
+   "format": "MISP",
+   "link": "https://osint.digitalside.it/Threat-Intel/digitalside-misp-feed/",
+   "feeds": [
+    "digitalside"
+   ]
+  },
+  {
+   "id": "misp-17",
+   "format": "CSV",
+   "link": "https://dataplane.org/dnsversion.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-18",
+   "format": "CSV",
+   "link": "https://dataplane.org/dnsrd.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-19",
+   "format": "CSV",
+   "link": "https://dataplane.org/dnsrdany.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-20",
+   "format": "CSV",
+   "link": "https://osint.bambenekconsulting.com/feeds/c2-dommasterlist-high.txt",
+   "state": "paid",
+   "note": "Bambenek now requires a licence for these feeds."
+  },
+  {
+   "id": "misp-21",
+   "format": "FREETEXT",
+   "link": "https://cdn.ellio.tech/community-feed",
+   "state": "terms",
+   "note": "No terms of use found for the community feed. Ask ELLIO before use."
+  },
+  {
+   "id": "misp-22",
+   "format": "CSV",
+   "link": "https://feodotracker.abuse.ch/downloads/ipblocklist.csv",
+   "feeds": [
+    "feodo"
+   ]
+  },
+  {
+   "id": "misp-23",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/ktsaou/blocklist-ipsets/master/firehol_level1.netset",
+   "state": "covered",
+   "note": "A combination of lists Stratum reads directly."
+  },
+  {
+   "id": "misp-24",
+   "format": "CSV",
+   "link": "https://data.hidenseek.dev/download/cti/hns_cti.csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-25",
+   "format": "FREETEXT",
+   "link": "https://data.hidenseek.dev/download/cti/hns_blocklist.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-26",
+   "format": "FREETEXT",
+   "link": "https://data.hidenseek.dev/download/cti/hns_cti.json",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-27",
+   "format": "MISP",
+   "link": "https://honeylabs.net/feed/exploiters/misp",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-28",
+   "format": "MISP",
+   "link": "https://honeylabs.net/feed/malware-infrastructure/misp",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-29",
+   "format": "FREETEXT",
+   "link": "https://cybercrime-tracker.net/ccamgate.php",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-30",
+   "format": "FREETEXT",
+   "link": "https://cybercrime-tracker.net/ccamlist.php",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-31",
+   "format": "MISP",
+   "link": "https://raw.githubusercontent.com/infobloxopen/threat-intelligence/main/indicators/misp",
+   "feeds": [
+    "infoblox"
+   ]
+  },
+  {
+   "id": "misp-32",
+   "format": "CSV",
+   "link": "https://dataplane.org/proto41.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-33",
+   "format": "FREETEXT",
+   "link": "https://snort.org/downloads/ip-block-list",
+   "state": "terms",
+   "note": "Needs the Talos licence accepted on snort.org first."
+  },
+  {
+   "id": "misp-34",
+   "format": "CSV",
+   "link": "https://osint.bambenekconsulting.com/feeds/c2-ipmasterlist-high.txt",
+   "state": "paid",
+   "note": "Bambenek now requires a licence for these feeds."
+  },
+  {
+   "id": "misp-35",
+   "format": "CSV",
+   "link": "http://www.ipspamlist.com/public_feeds.csv",
+   "state": "rejected",
+   "note": "Not offered over HTTPS."
+  },
+  {
+   "id": "misp-36",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/1.txt",
+   "feeds": [
+    "ipsum"
+   ]
+  },
+  {
+   "id": "misp-37",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/2.txt",
+   "feeds": [
+    "ipsum"
+   ]
+  },
+  {
+   "id": "misp-38",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt",
+   "feeds": [
+    "ipsum"
+   ]
+  },
+  {
+   "id": "misp-39",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/4.txt",
+   "feeds": [
+    "ipsum"
+   ]
+  },
+  {
+   "id": "misp-40",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/5.txt",
+   "feeds": [
+    "ipsum"
+   ]
+  },
+  {
+   "id": "misp-41",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/6.txt",
+   "feeds": [
+    "ipsum"
+   ]
+  },
+  {
+   "id": "misp-42",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/7.txt",
+   "feeds": [
+    "ipsum"
+   ]
+  },
+  {
+   "id": "misp-43",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/8.txt",
+   "feeds": [
+    "ipsum"
+   ]
+  },
+  {
+   "id": "misp-44",
+   "format": "CSV",
+   "link": "https://jamesbrine.com.au/csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-45",
+   "format": "FREETEXT",
+   "link": "https://hole.cert.pl/domains/domains.txt",
+   "feeds": [
+    "certpl"
+   ]
+  },
+  {
+   "id": "misp-46",
+   "format": "CSV",
+   "link": "https://cti.bb.com.br:8443/hash-list.csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-47",
+   "format": "FREETEXT",
+   "link": "https://malshare.com/daily/malshare.current.all.txt",
+   "state": "nothing",
+   "note": "File hashes of one day. Stratum sees no files to compare."
+  },
+  {
+   "id": "misp-48",
+   "format": "CSV",
+   "link": "https://malsilo.gitlab.io/feeds/dumps/domain_list.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-49",
+   "format": "CSV",
+   "link": "https://malsilo.gitlab.io/feeds/dumps/ip_list.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-50",
+   "format": "CSV",
+   "link": "https://malsilo.gitlab.io/feeds/dumps/url_list.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-51",
+   "format": "CSV",
+   "link": "https://bazaar.abuse.ch/export/txt/md5/recent/",
+   "feeds": [
+    "malwarebazaar"
+   ]
+  },
+  {
+   "id": "misp-52",
+   "format": "MISP",
+   "link": "https://bazaar.abuse.ch/downloads/misp/",
+   "feeds": [
+    "malwarebazaar"
+   ]
+  },
+  {
+   "id": "misp-53",
+   "format": "CSV",
+   "link": "https://feeds.ecrimelabs.net/data/metasploit-cve",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-54",
+   "format": "MISP",
+   "link": "https://misp-feed.nocacti.com/AdversaryInfrastructure/",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-55",
+   "format": "MISP",
+   "link": "https://misp-feed.nocacti.com/Intrusion/",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-56",
+   "format": "MISP",
+   "link": "https://feeds.offseq.com/mirage-feed/misp",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-57",
+   "format": "FREETEXT",
+   "link": "https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt",
+   "feeds": [
+    "openphish"
+   ]
+  },
+  {
+   "id": "misp-58",
+   "format": "CSV",
+   "link": "https://benkow.cc/export.php",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-59",
+   "format": "CSV",
+   "link": "https://phish.co.za/latest/phishing-domains-NEW-today.txt",
+   "feeds": [
+    "phishing_db"
+   ]
+  },
+  {
+   "id": "misp-60",
+   "format": "CSV",
+   "link": "https://phish.co.za/latest/phishing-IPs-NEW-today.txt",
+   "feeds": [
+    "phishing_db"
+   ]
+  },
+  {
+   "id": "misp-61",
+   "format": "CSV",
+   "link": "https://phish.co.za/latest/phishing-links-NEW-today.txt",
+   "feeds": [
+    "phishing_db"
+   ]
+  },
+  {
+   "id": "misp-62",
+   "format": "CSV",
+   "link": "https://phishstats.info/phish_score.csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-63",
+   "format": "CSV",
+   "link": "https://data.phishtank.com/data/online-valid.csv",
+   "state": "key",
+   "note": "Needs a PhishTank application key. No connector yet."
+  },
+  {
+   "id": "misp-64",
+   "format": "FREETEXT",
+   "link": "https://phishunt.io/feed.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-65",
+   "format": "CSV",
+   "link": "https://home.nuug.no/~peter/pop3gropers.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-66",
+   "format": "MISP",
+   "link": "https://misp-osint.precisionsec.com/",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-67",
+   "format": "MISP",
+   "link": "https://feeds.rectifyq.com/MISP2024/",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-68",
+   "format": "MISP",
+   "link": "https://feeds.rectifyq.com/MISP2025/",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-69",
+   "format": "MISP",
+   "link": "https://feeds.rectifyq.com/MISP2026/",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-70",
+   "format": "MISP",
+   "link": "https://feeds.rectifyq.com/MISP-ICS-OT/",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-71",
+   "format": "MISP",
+   "link": "https://feeds.rectifyq.com/MISP-MY/",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-72",
+   "format": "MISP",
+   "link": "https://misp.rosti.dev",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-73",
+   "format": "FREETEXT",
+   "link": "https://s3.i02.estaleiro.serpro.gov.br/blocklist/blocklist.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-74",
+   "format": "FREETEXT",
+   "link": "https://shreshtait.com/newly-registered-domains/nrd-1m",
+   "state": "nothing",
+   "note": "Newly registered domains are not bad by themselves."
+  },
+  {
+   "id": "misp-75",
+   "format": "FREETEXT",
+   "link": "https://shreshtait.com/newly-registered-domains/nrd-1w",
+   "state": "nothing",
+   "note": "Newly registered domains are not bad by themselves."
+  },
+  {
+   "id": "misp-76",
+   "format": "MISP",
+   "link": "https://siberkapan.org/misp-feed/",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-77",
+   "format": "CSV",
+   "link": "https://dataplane.org/sipinvitation.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-78",
+   "format": "CSV",
+   "link": "https://dataplane.org/sipquery.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-79",
+   "format": "CSV",
+   "link": "https://dataplane.org/sipregistration.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-80",
+   "format": "CSV",
+   "link": "https://dataplane.org/smtpdata.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-81",
+   "format": "CSV",
+   "link": "https://dataplane.org/smtpgreet.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-82",
+   "format": "CSV",
+   "link": "https://feeds.honeynet.asia/bruteforce/latest-sshbruteforce-unique.csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-83",
+   "format": "CSV",
+   "link": "https://dataplane.org/sshpwauth.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-84",
+   "format": "CSV",
+   "link": "https://feeds.honeynet.asia/bruteforce/latest-telnetbruteforce-unique.csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-85",
+   "format": "CSV",
+   "link": "https://dataplane.org/telnetlogin.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-86",
+   "format": "MISP",
+   "link": "https://www.botvrij.eu/data/feed-osint",
+   "feeds": [
+    "botvrij"
+   ]
+  },
+  {
+   "id": "misp-87",
+   "format": "FREETEXT",
+   "link": "https://gitlab.com/ZeroDot1/CoinBlockerLists/raw/master/list_browser.txt?inline=false",
+   "state": "later",
+   "note": "Cryptomining domains (AGPL-3.0). HaGeZi Threat Intelligence Feeds already include cryptojacking domains."
+  },
+  {
+   "id": "misp-88",
+   "format": "FREETEXT",
+   "link": "https://gitlab.com/ZeroDot1/CoinBlockerLists/raw/master/list.txt?inline=false",
+   "state": "later",
+   "note": "Cryptomining domains (AGPL-3.0). HaGeZi Threat Intelligence Feeds already include cryptojacking domains."
+  },
+  {
+   "id": "misp-89",
+   "format": "FREETEXT",
+   "link": "https://gitlab.com/ZeroDot1/CoinBlockerLists/raw/master/list_optional.txt?inline=false",
+   "state": "later",
+   "note": "Cryptomining domains (AGPL-3.0). HaGeZi Threat Intelligence Feeds already include cryptojacking domains."
+  },
+  {
+   "id": "misp-90",
+   "format": "FREETEXT",
+   "link": "https://threatbase.qzz.io/ioc/misp/threatbase-domain.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-91",
+   "format": "FREETEXT",
+   "link": "https://threatbase.qzz.io/ioc/misp/threatbase-hash.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-92",
+   "format": "FREETEXT",
+   "link": "https://threatbase.qzz.io/ioc/misp/threatbase-ip.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-93",
+   "format": "FREETEXT",
+   "link": "https://threatbase.qzz.io/ioc/misp/threatbase-url.txt",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-94",
+   "format": "MISP",
+   "link": "https://threatfox.abuse.ch/downloads/misp/",
+   "feeds": [
+    "threatfox"
+   ]
+  },
+  {
+   "id": "misp-95",
+   "format": "CSV",
+   "link": "https://threatfox.abuse.ch/export/csv/recent/",
+   "feeds": [
+    "threatfox"
+   ]
+  },
+  {
+   "id": "misp-96",
+   "format": "FREETEXT",
+   "link": "https://threatview.io/Downloads/MALICIOUS-BITCOIN_FEED.txt",
+   "feeds": [
+    "threatview"
+   ]
+  },
+  {
+   "id": "misp-97",
+   "format": "CSV",
+   "link": "https://threatview.io/Downloads/High-Confidence-CobaltStrike-C2%20-Feeds.txt",
+   "feeds": [
+    "threatview"
+   ]
+  },
+  {
+   "id": "misp-98",
+   "format": "FREETEXT",
+   "link": "https://threatview.io/Downloads/DOMAIN-High-Confidence-Feed.txt",
+   "feeds": [
+    "threatview"
+   ]
+  },
+  {
+   "id": "misp-99",
+   "format": "FREETEXT",
+   "link": "https://threatview.io/Downloads/IP-High-Confidence-Feed.txt",
+   "feeds": [
+    "threatview"
+   ]
+  },
+  {
+   "id": "misp-100",
+   "format": "FREETEXT",
+   "link": "https://threatview.io/Downloads/MD5-HASH-ALL.txt",
+   "feeds": [
+    "threatview"
+   ]
+  },
+  {
+   "id": "misp-101",
+   "format": "FREETEXT",
+   "link": "https://threatview.io/Downloads/Experimental-IOC-Tweets.txt",
+   "feeds": [
+    "threatview"
+   ]
+  },
+  {
+   "id": "misp-102",
+   "format": "FREETEXT",
+   "link": "https://threatview.io/Downloads/SHA-HASH-FEED.txt",
+   "feeds": [
+    "threatview"
+   ]
+  },
+  {
+   "id": "misp-103",
+   "format": "FREETEXT",
+   "link": "https://threatview.io/Downloads/URL-High-Confidence-Feed.txt",
+   "feeds": [
+    "threatview"
+   ]
+  },
+  {
+   "id": "misp-104",
+   "format": "CSV",
+   "link": "https://www.dan.me.uk/torlist/",
+   "state": "covered",
+   "note": "Stratum reads the official Tor exit list instead."
+  },
+  {
+   "id": "misp-105",
+   "format": "CSV",
+   "link": "https://www.dan.me.uk/torlist/?exit",
+   "state": "covered",
+   "note": "Stratum reads the official Tor exit list instead."
+  },
+  {
+   "id": "misp-106",
+   "format": "MISP",
+   "link": "https://tweetfeed.live/misp",
+   "state": "unreviewed",
+   "note": "Published as MISP events, which Stratum can read. This publisher's terms and upkeep have not been checked yet, so it is not used."
+  },
+  {
+   "id": "misp-107",
+   "format": "FREETEXT",
+   "link": "https://feeds.honeynet.asia/url/latest-url-unique.csv",
+   "state": "unreviewed",
+   "note": "A small or personal project. Its terms and upkeep have not been checked, so it is not used."
+  },
+  {
+   "id": "misp-108",
+   "format": "MISP",
+   "link": "https://urlhaus.abuse.ch/downloads/misp/",
+   "feeds": [
+    "urlhaus"
+   ]
+  },
+  {
+   "id": "misp-109",
+   "format": "CSV",
+   "link": "https://urlhaus.abuse.ch/downloads/csv_recent/",
+   "feeds": [
+    "urlhaus"
+   ]
+  },
+  {
+   "id": "misp-110",
+   "format": "CSV",
+   "link": "https://dataplane.org/vncrfb.txt",
+   "state": "terms",
+   "note": "No terms of use found on the publisher's site. Ask Dataplane before use."
+  },
+  {
+   "id": "misp-111",
+   "format": "FREETEXT",
+   "link": "http://vxvault.net/URL_List.php",
+   "state": "rejected",
+   "note": "Not offered over HTTPS."
+  }
+ ]
+}

@@ -4561,3 +4561,30 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #enroll-profiles .enroll-way-help b {display:inline;margin:0;color:var(--text);font-weight:560}
 #uh-body .uh-closed {display:flex;gap:8px;align-items:flex-start;margin-top:8px}
 #uh-body .uh-closed svg {width:15px;height:15px;flex:none;margin-top:2px;color:var(--muted)}
+
+/* Security › Threat intelligence (threat_feeds.js) */
+.ti .ti-find {padding:4px 18px 14px}
+.ti .ti-find input {max-width:640px}
+.ti-answer {margin:0 18px 16px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--green);border-radius:8px}
+.ti-answer.bad {border-left-color:var(--red)}
+.ti-answer>b {display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.ti-answer>b svg {width:17px;height:17px;flex:none;color:var(--green)}
+.ti-answer.bad>b svg {color:var(--red)}
+.ti-answer p {margin:6px 0 0;color:var(--muted);font-size:13px}
+.ti-answer .ip-table {margin-top:10px}
+.ti .ip-table .badge {white-space:nowrap}
+.ti-sources td:nth-child(3),.ti-sources td:nth-child(6) {min-width:150px;max-width:260px;white-space:normal}
+.ti-sources td:nth-child(4) small {max-width:220px;white-space:normal}
+.ti-sources label.inline {white-space:nowrap}
+.ti .panel-title button {margin-left:auto}
+.ti-settings {padding:4px 18px 16px}
+.ti-settings .op-row {display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:12px}
+.ti-settings .op-row input[type=password] {min-width:260px}
+.ti-settings .wclient-meta {padding:6px 0 0;border:0;max-width:95ch}
+.ti-allow {display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:16px}
+.ti-allow textarea {width:100%;font-family:var(--mono,ui-monospace,monospace);font-size:12.5px}
+.ti-allow>div {grid-column:1/-1}
+.ti-dir .ti-sub {margin:18px 18px 6px;font-size:14px}
+.ti-dir .ti-sub small {color:var(--muted);font-weight:400;margin-left:6px}
+.ti .ti-dirfind {padding:4px 18px 12px}
+.ti-dir td:last-child {min-width:260px;white-space:normal}
