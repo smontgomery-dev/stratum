@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.14 · 2026-12-26 · `d7010897e39b`
+
+### Bug fixes
+
+- Messages of the installer, the service and the Windows app say Stratum Sensor too.
+
 ## 2026.12.26.13 · 2026-12-26 · `e507c926bb74`
 
 ### Features and improvements

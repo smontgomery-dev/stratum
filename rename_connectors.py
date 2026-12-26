@@ -44,6 +44,9 @@ SKIP = {
     "outer_build.py",
     "package_connector.py",
     "test_product_name.py",
+    # Names inside the MSI: Windows finds an install to update by them.
+    "installer.py",
+    "verify_install.py",
 }
 # These stay: the name of the installed Windows app, and plugs.
 KEEP = re.compile(
@@ -54,18 +57,6 @@ KEEP = re.compile(
     re.IGNORECASE,
 )
 ATTRIBUTES = "title|aria-label|placeholder|alt|data-tip|data-help|content"
-
-
-def shipped():
-    """Files that run at a site or are signed for it. Their texts change with a new
-    install, never here."""
-    import outer_build
-    import package_connector
-    import site_install
-
-    names = {*package_connector.FILES, *site_install.BUNDLE}
-    names |= {*outer_build.DOCKER, *outer_build.LINUX, *outer_build.OWN_CODE}
-    return names | set(site_install.SCRIPTS.values())
 
 
 def _pattern():
@@ -83,6 +74,12 @@ PATTERN = _pattern()
 
 def prose(text):
     """text with the name in it."""
+    # Written small it is the program. The Windows app is called "Stratum Site Connector".
+    text = re.sub(
+        r"(?<![\w\-])Stratum (?:site )?connector(s?)(?![\w\-/=(])",
+        lambda m: NAME[bool(m[1])],
+        text,
+    )
     kept = [m.span() for m in KEEP.finditer(text)]
 
     def swap(m):
@@ -308,6 +305,33 @@ def html(src):
     return _outside(src, hidden, lambda part: _outside(part, _tags(part), prose))
 
 
+# Shell and PowerShell -----------------------------------------------------
+
+# Lines that put a text in front of somebody: messages, prompts and unit descriptions.
+SAYS = re.compile(
+    r"""^\s*(?:\S.*?(?:\|\||&&|\)|\{|then|else|do|;)\s+)?(?:(?:note|[Ff]ail|say|echo|[Ss]tep"""
+    r"""|check|warn|printf|Write-Host|throw)(?=[\s"'])|(?:line ")?Description=)"""
+)
+# Commands inside those texts: a service and a folder keep their names.
+COMMAND = re.compile(
+    r"logs(?: -f)?(?: --tail \S+)? connector|^\s*connector \|\||# Stratum site connector"
+)
+
+
+def shell(src):
+    lines, usage = [], False
+    for line in src.splitlines(keepends=True):
+        # A help text (cat <<'USAGE') is one long message.
+        if usage or SAYS.match(line):
+            line = _outside(line, [m.span() for m in COMMAND.finditer(line)], prose)
+        if re.search(r"<<-?'?(?:USAGE|HELP)'?$", line.strip()):
+            usage = True
+        elif line.strip() in ("USAGE", "HELP"):
+            usage = False
+        lines.append(line)
+    return "".join(lines)
+
+
 def slug(heading):
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).replace("`", "")
     return re.sub(r"[^\w\- ]", "", text.strip().lower()).replace(" ", "-")
@@ -337,9 +361,17 @@ def anchors(old, new):
 
 def changes():
     """{path: (present text, text with the name)} of the files that need it."""
-    out, away = {}, shipped() | SKIP
-    kinds = {".js": javascript, ".py": python, ".html": html, ".md": markdown}
+    out, away = {}, SKIP
+    kinds = {
+        ".js": javascript,
+        ".py": python,
+        ".html": html,
+        ".md": markdown,
+        ".sh": shell,
+        ".ps1": shell,
+    }
     paths = [p for p in ROOT.iterdir() if p.suffix in kinds]
+    paths += (ROOT / "windows").glob("*.py")
     paths += [ROOT / "docs" / p.name for p in (ROOT / "docs").glob("*.md")]
     moved = {}
     for path in sorted(paths):

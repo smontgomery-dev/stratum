@@ -91,7 +91,7 @@ class Panel:
         title = tk.Frame(heading, bg=BG)
         title.pack(side="left")
         label(title, "S T R A T U M", 9, ORANGE, True).pack(anchor="w")
-        self.name = label(title, "Site connector", 14, TEXT, True)
+        self.name = label(title, "Stratum Sensor", 14, TEXT, True)
         self.name.pack(anchor="w")
         tk.Button(
             heading,
@@ -122,7 +122,7 @@ class Panel:
         self.removed = self.agent = False
         action = self.action = tk.Button(
             card,
-            text="Connector settings…",
+            text="Stratum Sensor settings…",
             command=self.open_settings,
             bg=ORANGE,
             fg=BG,
@@ -158,7 +158,7 @@ class Panel:
     def update(self, found):
         self.version.configure(text="Version " + site_status.version())
         both = len(found) > 1
-        self.name.configure(text="Connector and agent" if both else found[0][0])
+        self.name.configure(text="Stratum Sensor and agent" if both else found[0][0])
         for index, (row, state, detail) in enumerate(self.rows):
             if index >= len(found):
                 row.pack_forget()
@@ -173,13 +173,13 @@ class Panel:
         # Once Stratum has removed this connector there is nothing left to set up,
         # unless the app still runs the DHCP/DNS agent.
         self.removed = not both and found[0][1] == "uninstalled"
-        self.agent = found[0][0] != "Site connector"
+        self.agent = found[0][0] != "Stratum Sensor"
         self.action.configure(
             text="Remove from this computer…"
             if self.removed
             else "Agent settings…"
             if self.agent
-            else "Connector settings…"
+            else "Stratum Sensor settings…"
         )
 
     def show(self):
@@ -268,12 +268,12 @@ class Tray:
                     menu, wc.MF_STRING | wc.MF_GRAYED, 0, f"{name}  ·  {title}"
                 )
             gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, "")
-            agent = bool(self.found) and self.found[0][0] != "Site connector"
+            agent = bool(self.found) and self.found[0][0] != "Stratum Sensor"
             gui.AppendMenu(
                 menu,
                 wc.MF_STRING,
                 1,
-                "Agent &settings…" if agent else "Connector &settings…",
+                "Agent &settings…" if agent else "Stratum Sensor &settings…",
             )
             gui.AppendMenu(menu, wc.MF_STRING, 2, "&Refresh status")
             gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, "")

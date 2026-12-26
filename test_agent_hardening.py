@@ -397,7 +397,7 @@ def test_garbage_on_the_port_is_a_sentence_not_a_crash(tmp_path, monkeypatch):
     assert [s["ok"] for s in found] == [False] * 5
     assert "could not be read" in found[0]["problem"]
     assert "closed the connection" in found[2]["problem"]
-    assert "Could not reach the site connector" in found[4]["problem"]
+    assert "Could not reach the Stratum Sensor" in found[4]["problem"]
     assert {s["state"] for s in found} == {"unreachable"}
 
 
@@ -721,7 +721,7 @@ def test_the_agent_service_says_what_changed(host, monkeypatch):  # noqa: F811
     # One line in the Application log per change, in fixed words: no address.
     warned = [call.args[0] for call in log.LogWarningMsg.call_args_list]
     assert len(warned) == 3 and not any("192.0.2" in text for text in warned)
-    assert "cannot reach the site connector" in warned[0]
+    assert "cannot reach the Stratum Sensor" in warned[0]
     assert log.LogInfoMsg.call_count == 1
     # Stopping the service reaches a read of the server.
     assert collectors[0].stop is stop

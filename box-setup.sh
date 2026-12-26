@@ -361,7 +361,7 @@ first() {
         ufw default allow outgoing >/dev/null
         ufw --force enable >/dev/null
     fi
-    connector || fail "The connector could not be installed. It is tried again in a minute."
+    connector || fail "The Stratum Sensor could not be installed. It is tried again in a minute."
     touch "$STATE/ready"
     say "This box is set up."
 }
@@ -377,8 +377,8 @@ adopt() {
     systemctl enable --now stratum-box-clean.service stratum-box-guard.timer
     systemctl enable stratum-box.service
     systemctl restart --no-block stratum-box.service
-    say "The connector is being installed. This takes a few minutes."
-    say "The claim code then shows here. Enter it in Stratum under Connectors."
+    say "The Stratum Sensor is being installed. This takes a few minutes."
+    say "The claim code then shows here. Enter it in Stratum under Stratum Sensors."
     shown=
     while [ ! -f "$STATE/ready" ]; do
         code=$(cat "$SITE_DIR/connector-secrets/site/claim" 2>/dev/null || true)
@@ -405,7 +405,7 @@ screen_text() {
         printf '    %s\n' "${state:-Starting}"
     elif [ -f "$secrets/claim" ]; then
         printf '    Claim code:   %s\n\n' "$(cat "$secrets/claim")"
-        printf '    Enter it in Stratum: Connectors, Set up a mini PC.\n'
+        printf '    Enter it in Stratum: Stratum Sensors, Set up a mini PC.\n'
         printf '    It is not a secret. It works for this box only.\n\n'
         [ ! -f "$secrets/claim-status" ] || printf '    %s\n' "$(cat "$secrets/claim-status")"
     else

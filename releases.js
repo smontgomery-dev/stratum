@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.14",
+    "date": "2026-12-26",
+    "id": "d7010897e39b",
+    "features": [],
+    "fixes": [
+      "Messages of the installer, the service and the Windows app say Stratum Sensor too."
+    ]
+  },
+  {
     "version": "2026.12.26.13",
     "date": "2026-12-26",
     "id": "e507c926bb74",

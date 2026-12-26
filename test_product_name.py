@@ -33,14 +33,15 @@ def test_texts_change_and_code_does_not():
     assert names.python(code) == code.replace("No connector", f"No {ONE}")
 
 
-def test_what_runs_at_a_site_is_never_touched():
-    assert {
-        "connector.py",
-        "events.py",
-        "install-site.sh",
-        "site-update.sh",
-    } <= names.shipped()
-    assert not {p.name for p in names.changes()} & names.shipped()
+def test_messages_of_scripts_change_and_commands_do_not():
+    script = (
+        "# The connector's folder\n"
+        'connector || fail "The connector did not start. See: docker compose logs connector"\n'
+        "cp connector.py x\n"
+    )
+    assert names.shell(script) == script.replace("The connector did", f"The {ONE} did")
+    # Windows finds an install to update by the names inside the MSI.
+    assert "installer.py" in names.SKIP
 
 
 def test_links_to_headings_follow():

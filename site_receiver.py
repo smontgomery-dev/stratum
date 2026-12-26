@@ -805,7 +805,7 @@ class Intake:
         known = {**self.down, **self.missed}
         if len(target) > 1 and target["udp"] == target["snmp"] != 0:
             # The console's port is this computer's own port for the other kind.
-            text = f"UDP {target['udp']} is already used by the connector itself"
+            text = f"UDP {target['udp']} is already used by the Stratum Sensor itself"
             clash = {
                 kind: {"port": target[kind], "text": text, "owner": None}
                 for kind in wanted
@@ -926,12 +926,12 @@ class Intake:
             if owner is not None:
                 text = taken_text(kind, number, owner)
         elif isinstance(exc, PermissionError):
-            text = f"The connector may not open port {number} on this computer"
+            text = f"The Stratum Sensor may not open port {number} on this computer"
         before = known.get(kind)
         if before is None or before["text"] != text or before["port"] != number:
             note(
                 "syslog.listener.failed",
-                f"The connector cannot receive {NAMES[kind]}: {text}."
+                f"The Stratum Sensor cannot receive {NAMES[kind]}: {text}."
                 f" Trying again every {RETRY} seconds.",
                 level=logging.ERROR,
                 transport=kind,

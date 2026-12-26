@@ -397,7 +397,7 @@ SSH_FAILURES = {
     "algorithms": "The switch offers no SSH algorithm Stratum accepts. Enable current SSH algorithms on the switch.",
     "unreachable": "No SSH answer from the switch. Check that SSH is enabled and reachable on port 22.",
     "shell": "The switch accepted the login but did not open a terminal.",
-    "site": "The site connector could not open the SSH session. Check that it is connected and up to date.",
+    "site": "The Stratum Sensor could not open the SSH session. Check that it is connected and up to date.",
     "failed": "The SSH session could not be opened.",
 }
 
@@ -6139,7 +6139,7 @@ class Query:
                 "requests, or the path loses packets"
             )
         raise SilentError(
-            "No SNMP answer. Check that SNMP is enabled and allowed from the connector"
+            "No SNMP answer. Check that SNMP is enabled and allowed from the Stratum Sensor"
             # A device keeps quiet about a wrong community, so that looks the same.
             + (", and the community" if self.community is not None else "")
         )
@@ -8822,7 +8822,7 @@ class SnmpFirewall:
         except ImportError:
             return {
                 "status": "error",
-                "reason": f"This site connector is too old to poll {self.NOUN}. Reinstall it from Sites.",
+                "reason": f"This Stratum Sensor is too old to poll {self.NOUN}. Reinstall it from Sites.",
             }
         self.began = time.monotonic()
         self.host = address
@@ -8836,7 +8836,7 @@ class SnmpFirewall:
             session = await opener(address, port, **login)
         except OSError:
             return await self.without_snmp(
-                "The connector could not open an SNMP socket"
+                "The Stratum Sensor could not open an SNMP socket"
             )
         try:
             result = await self.read(session)
@@ -8845,7 +8845,7 @@ class SnmpFirewall:
         except AttributeError:
             return {
                 "status": "error",
-                "reason": f"This site connector is too old to poll {self.NOUN}. Reinstall it from Sites.",
+                "reason": f"This Stratum Sensor is too old to poll {self.NOUN}. Reinstall it from Sites.",
             }
         except (_st.Refused, IndexError, ValueError):
             return await self.without_snmp("The device's SNMP answer is malformed")

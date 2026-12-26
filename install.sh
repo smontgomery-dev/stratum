@@ -421,7 +421,7 @@ else
     if [ -n "$TUNNEL" ]; then
         HUB=${SITES:-$TUNNEL}
     elif [ -z "$HUB_SET" ] && tty_ok; then
-        say "Remote sites can run a small connector that dials this server on TCP 443."
+        say "Remote sites can run a small Stratum Sensor that dials this server on TCP 443."
         ask HUB "Address sites use to reach this server, such as stratum.example.net (Enter to skip):"
         case $HUB in *[!A-Za-z0-9.-]*) fail "Use a DNS name or IPv4 address, without https:// or a port" ;; esac
     fi
@@ -560,7 +560,7 @@ public=$(sed -n 's/^STRATUM_PUBLIC_URL=//p' .env | tail -n 1)
 if [ -n "$public" ] && grep -q '^COMPOSE_PROFILES=.*tunnel' .env; then
     say "Open $public and sign in. Accounts set up two-step sign-in (an authenticator app) first."
     sites=$(sed -n 's/^CONNECTOR_HOST=//p' .env | tail -n 1)
-    say "Remote sites: copy the install command from Sites > Connectors. They connect to https://$sites."
+    say "Remote sites: copy the install command from Sites > Stratum Sensors. They connect to https://$sites."
     say "Cloudflare: the tunnel's public hostname must point to http://api:8000 (see docs/cloudflare-tunnel.md)."
     if grep -q '^CONNECTOR_DEDICATED=1' .env; then
         say "Add a second public hostname, $sites, that points to http://api:8001."
@@ -576,7 +576,7 @@ else
     say "Before wider access, use --tunnel HOSTNAME (Cloudflare Tunnel) or a TLS reverse proxy (see README)."
 fi
 if grep -q '^CONNECTOR_HOST=.' .env && ! grep -q '^CONNECTOR_TUNNEL=1' .env; then
-    say "Remote sites: allow TCP 443 to this server, then copy the install command from Sites > Connectors."
+    say "Remote sites: allow TCP 443 to this server, then copy the install command from Sites > Stratum Sensors."
 fi
 grep -q '^MANAGEMENT_CIDRS=.' .env || say "Set MANAGEMENT_CIDRS in $DIR/.env before adding switches, then run: docker compose up -d"
 if external; then

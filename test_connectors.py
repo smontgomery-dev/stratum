@@ -195,7 +195,7 @@ def test_a_failed_poll_names_who_ran_it(client):
     job = site_exchange(identity, dict(EMPTY, lan="192.0.2.50"))["poll"]
     failed = {
         "status": "error",
-        "reason": "No SNMP answer. Check that SNMP is enabled and allowed from the connector",
+        "reason": "No SNMP answer. Check that SNMP is enabled and allowed from the Stratum Sensor",
     }
     report = dict(EMPTY, lan="192.0.2.50", poll={"id": job["id"], "result": failed})
     site_exchange(identity, report)

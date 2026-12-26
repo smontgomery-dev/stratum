@@ -159,7 +159,7 @@
             $networks = $networks -replace '\s', ''
             if ($networks -match '[^0-9./,]') { Fail 'Networks must be IPv4 CIDRs separated by commas' }
             if ($null -eq $hub) {
-                Write-Host 'Remote sites can run a small connector that dials this computer on TCP 443.'
+                Write-Host 'Remote sites can run a small Stratum Sensor that dials this computer on TCP 443.'
                 $hub = Read-Host 'Address sites use to reach it, such as stratum.example.net (Enter to skip)'
                 if ($hub -and $hub -notmatch '^[A-Za-z0-9.-]+$') { Fail 'Use a DNS name or IPv4 address, without https:// or a port' }
             }
@@ -259,12 +259,12 @@
         Step 'Stratum is running'
         if ($tunnel) {
             Write-Host "Open https://$tunnel and sign in. Accounts set up two-step sign-in first."
-            Write-Host "Remote sites: copy the install command from Sites > Connectors. They connect to https://$sites."
+            Write-Host "Remote sites: copy the install command from Sites > Stratum Sensors. They connect to https://$sites."
         } else {
             Write-Host 'Open http://127.0.0.1:8000 and sign in.'
         }
         if ((-not $tunnel) -and (Select-String -Path .env -Pattern '^CONNECTOR_HOST=.' -Quiet)) {
-            Write-Host 'Remote sites: allow TCP 443 to this computer, then copy the install command from Sites > Connectors.'
+            Write-Host 'Remote sites: allow TCP 443 to this computer, then copy the install command from Sites > Stratum Sensors.'
         }
         if (-not (Select-String -Path .env -Pattern '^MANAGEMENT_CIDRS=.' -Quiet)) {
             Write-Host "Set MANAGEMENT_CIDRS in $dir\.env before adding switches, then run: docker compose up -d"

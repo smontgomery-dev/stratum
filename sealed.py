@@ -107,7 +107,7 @@ def _private():
 def target(connector: str) -> str:
     """What a connector seals to. Public: it opens nothing."""
     if not OWNER.fullmatch(connector):
-        raise ValueError("Unusable connector id")
+        raise ValueError("Unusable Stratum Sensor id")
     public = _private().public_key().public_bytes_raw()
     return f"v1.{base64.urlsafe_b64encode(public).decode().rstrip('=')}.{connector}"
 
@@ -134,4 +134,4 @@ def open_sealed(blob: bytes, connector: str) -> bytes:
         box = AESGCM(_key(shared, ephemeral, public, connector))
         return box.decrypt(NONCE, blob[len(head) :], head)
     except InvalidTag:
-        raise ValueError("Not sealed for this connector and server") from None
+        raise ValueError("Not sealed for this Stratum Sensor and server") from None

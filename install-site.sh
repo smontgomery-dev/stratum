@@ -139,7 +139,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 usage() {
     cat <<'USAGE'
-Stratum site connector for Linux.
+Stratum Sensor for Linux.
 
   sudo sh install.sh [--linux|--docker]             asks for the setup code
   sudo sh install.sh [--linux|--docker] HUB TOKEN   with the code on the command line
@@ -148,7 +148,7 @@ Stratum site connector for Linux.
   --linux    a system service on this computer (x86-64 or arm64 with systemd)
   --docker   a Docker container (Docker is installed if it is missing)
 
-Create the setup code in Stratum under Sites > Connectors. Afterwards:
+Create the setup code in Stratum under Sites > Stratum Sensors. Afterwards:
   stratum-site status | logs | doctor | update | uninstall
 USAGE
 }
@@ -183,7 +183,7 @@ if [ -f "$DIR/.env" ]; then
 fi
 if [ -n "$saved" ]; then
     if [ -n "$MODE" ] && [ "$MODE" != "$saved" ]; then
-        fail "This computer already runs the connector as a $saved install. Remove it first (sudo stratum-site uninstall), then run this again"
+        fail "This computer already runs the Stratum Sensor as a $saved install. Remove it first (sudo stratum-site uninstall), then run this again"
     fi
     MODE=$saved
 fi
@@ -213,10 +213,10 @@ is_paired() { [ -f "$DIR/$SECRETS/cert.pem" ] && [ -f "$DIR/$SECRETS/key.pem" ];
 if [ "$MODE" = linux ]; then
     case $(uname -m) in
         x86_64|amd64|aarch64|arm64) ;;
-        *) fail "The Linux service runs on 64-bit Intel, AMD and ARM computers, and this one is $(uname -m). Use the Docker install instead: copy the Docker line in Sites > Connectors" ;;
+        *) fail "The Linux service runs on 64-bit Intel, AMD and ARM computers, and this one is $(uname -m). Use the Docker install instead: copy the Docker line in Sites > Stratum Sensors" ;;
     esac
     if [ -z "${STRATUM_SITE_NO_SYSTEMD:-}" ] && { ! have systemctl || [ ! -d /run/systemd/system ]; }; then
-        fail "The Linux service needs systemd, which this computer does not run. Use the Docker install instead: copy the Docker line in Sites > Connectors"
+        fail "The Linux service needs systemd, which this computer does not run. Use the Docker install instead: copy the Docker line in Sites > Stratum Sensors"
     fi
 fi
 
@@ -227,12 +227,12 @@ if [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ] && ! is_paired; then
     answer=${STRATUM_SETUP_CODE:-}
     if [ -z "$answer" ]; then
         { : </dev/tty; } 2>/dev/null ||
-            fail "No terminal to ask for the setup code. Set STRATUM_SETUP_CODE, or use the one-line command from Sites > Connectors"
+            fail "No terminal to ask for the setup code. Set STRATUM_SETUP_CODE, or use the one-line command from Sites > Stratum Sensors"
         {
-            printf '\nStratum site connector\n'
+            printf '\nStratum Sensor\n'
             if [ "$MODE" = linux ]; then printf 'This installs it as a system service on this computer.\n'
             else printf 'This installs it in Docker on this computer.\n'; fi
-            printf 'In Stratum, open Sites > Connectors and choose Create setup code.\n'
+            printf 'In Stratum, open Sites > Stratum Sensors and choose Create setup code.\n'
             printf 'Paste the setup code here, then press Enter: '
         } >/dev/tty
         read -r answer </dev/tty || answer=
@@ -241,7 +241,7 @@ if [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ] && ! is_paired; then
     answer=$(printf '%s' "$answer" | tr -d '\r' | tr -s ' \t' '  ' | sed 's/^ //; s/ $//')
     [ -n "$answer" ] || fail "No setup code was entered. Nothing was changed"
     case $answer in
-        *' '*' '*) fail "That is not a setup code. Copy it again in Sites > Connectors" ;;
+        *' '*' '*) fail "That is not a setup code. Copy it again in Sites > Stratum Sensors" ;;
         *' '*)
             named=${answer%% *}; named=${named#https://}; named=${named%/}
             [ -n "$HUB" ] || HUB=$(printf '%s' "$named" | tr 'A-Z' 'a-z')
@@ -251,14 +251,14 @@ if [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ] && ! is_paired; then
     esac
     case $TOKEN in *.*) ;; *) [ -z "$CA_PIN" ] || TOKEN=$TOKEN.$CA_PIN ;; esac
     case $TOKEN in
-        *[!A-Za-z0-9._-]*|.*|*.) fail "That is not a setup code. Copy it again in Sites > Connectors" ;;
+        *[!A-Za-z0-9._-]*|.*|*.) fail "That is not a setup code. Copy it again in Sites > Stratum Sensors" ;;
         *.*) ;;
-        *) fail "Paste the whole setup code from Sites > Connectors, which starts with the hub's name" ;;
+        *) fail "Paste the whole setup code from Sites > Stratum Sensors, which starts with the hub's name" ;;
     esac
     prompted=1
 fi
 [ -n "$HUB" ] || HUB=$HUB_DEFAULT
-[ -n "$HUB" ] || fail "Download this script from your Stratum hub (see Sites > Connectors), or run: sudo sh install.sh HUB TOKEN"
+[ -n "$HUB" ] || fail "Download this script from your Stratum hub (see Sites > Stratum Sensors), or run: sudo sh install.sh HUB TOKEN"
 case $HUB in *[!A-Za-z0-9.-]*) fail "The hub address looks wrong: $HUB" ;; esac
 [ -z "$prompted" ] || say "Setting up this site with $HUB."
 if [ "$MODE" = linux ]; then kind="a system service"; else kind="a Docker container"; fi
@@ -266,9 +266,9 @@ if [ -n "${STRATUM_SITE_FRESH:-}" ]; then
     # The second half of an update: the first half said what is happening.
     note "Continuing with the hub's current install.sh"
 elif is_paired && [ -z "$TOKEN" ]; then
-    say "Updating the Stratum site connector ($kind) from $HUB."
+    say "Updating the Stratum Sensor ($kind) from $HUB."
 else
-    say "Installing the Stratum site connector as $kind. This takes a few minutes."
+    say "Installing the Stratum Sensor as $kind. This takes a few minutes."
 fi
 [ "$LOG" = /dev/null ] || [ -n "${STRATUM_SITE_FRESH:-}" ] || say "A full log is written to $LOG"
 scratch=$(mktemp -d)
@@ -420,7 +420,7 @@ else
         nologin=$(command -v nologin 2>/dev/null || echo /usr/sbin/nologin)
         quiet "useradd $RUN_USER" useradd --system --user-group --home-dir "$STATE" --no-create-home --shell "$nologin" "$RUN_USER" ||
             { tail_log; fail "Could not make the user $RUN_USER"; }
-        say "Made the system user $RUN_USER. The connector runs as it, never as root."
+        say "Made the system user $RUN_USER. The Stratum Sensor runs as it, never as root."
     fi
     if have runuser; then
         as_service() { runuser -u "$RUN_USER" -- "$@"; }
@@ -458,7 +458,7 @@ web.build_opener = named
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")'
     if [ "$MODE" = docker ]; then
-        docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "The connector image is missing. Create a new setup code in Sites > Connectors"
+        docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "The Stratum Sensor image is missing. Create a new setup code in Sites > Stratum Sensors"
         chown 10001 "$scratch"
         # The rotated key may be in the TPM: the request is then signed there.
         # shellcheck disable=SC2086 # TPM_RUN is words by design
@@ -468,7 +468,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")'
             python -c "$fetch" connector_enroll.py fetch /out install.sh bundle.tar.gz ||
             fail "Could not get the current version from $HUB. The lines above say why"
     else
-        [ -x "$DIR/venv/bin/python" ] || fail "The connector's Python is missing. Create a new setup code in Sites > Connectors"
+        [ -x "$DIR/venv/bin/python" ] || fail "The Stratum Sensor's Python is missing. Create a new setup code in Sites > Stratum Sensors"
         mkdir "$scratch/out" && chown "$RUN_USER" "$scratch" "$scratch/out"
         (
             export CONNECTOR_HOST="$HUB" CONNECTOR_TLS="$DIR/$SECRETS" CONNECTOR_STATE="$STATE" CONNECTOR_TRANSPORT="$TRANSPORT"
@@ -500,17 +500,17 @@ if [ -f "$UPDATER/state" ]; then
 fi
 [ -z "$RELEASE_KEY" ] || printf '%s\n' "$RELEASE_KEY" > "$UPDATER/server.pub"
 
-step "Downloading the connector from $HUB"
+step "Downloading the Stratum Sensor from $HUB"
 if [ -f "$DIR/.bundle.tar.gz" ] && [ -n "${STRATUM_SITE_FRESH:-}" ]; then
     mv "$DIR/.bundle.tar.gz" "$scratch/bundle.tar.gz"
 else
-    [ -n "$TOKEN" ] || fail "Create a new setup code in Sites > Connectors"
+    [ -n "$TOKEN" ] || fail "Create a new setup code in Sites > Stratum Sensors"
     code=${TOKEN%.*}
     # From a file: the code stays out of the process list.
     (umask 077; printf 'X-Stratum-Pair: %s\n' "$code" > "$scratch/pair")
     hub_curl -H "@$scratch/pair" \
         -o "$scratch/bundle.tar.gz" "https://$HUB/stratum/site/bundle.tar.gz" 2>>"$LOG" ||
-        fail "Could not download from $HUB. A setup code works once, for one hour: create a new one in Sites > Connectors. Otherwise check that this computer can reach $HUB on TCP 443"
+        fail "Could not download from $HUB. A setup code works once, for one hour: create a new one in Sites > Stratum Sensors. Otherwise check that this computer can reach $HUB on TCP 443"
     rm -f "$scratch/pair"
 fi
 echo "$BUNDLE_SHA256  $scratch/bundle.tar.gz" | sha256sum -c - >/dev/null 2>&1 ||
@@ -525,16 +525,16 @@ elif [ ! -f "$DIR/install.sh" ] || [ -z "${STRATUM_SITE_FRESH:-}" ]; then
     hub_curl -o "$scratch/install.sh" "https://$HUB/stratum/site/install.sh" 2>>"$LOG" &&
         grep -q '^# Stratum site connector for Linux' "$scratch/install.sh" &&
         cp "$scratch/install.sh" "$DIR/install.sh" ||
-        say "The install script could not be kept in $DIR. To rebuild later, paste the line from Sites > Connectors again."
+        say "The install script could not be kept in $DIR. To rebuild later, paste the line from Sites > Stratum Sensors again."
 fi
 say "Downloaded and checked (SHA-256 ${BUNDLE_SHA256%"${BUNDLE_SHA256#????????????}"}…)."
 
 if [ "$MODE" = docker ]; then
-    step "Building the connector image (a few minutes on a Raspberry Pi)"
+    step "Building the Stratum Sensor image (a few minutes on a Raspberry Pi)"
     quiet "docker build" docker build -t "$IMAGE" -f Dockerfile.connector . ||
         { tail_log; fail "The image did not build. Check this computer's internet connection (Docker Hub and pypi.org), then run this again"; }
 else
-    step "Building the connector's Python $PYTHON_VERSION (about 150 MB)"
+    step "Building the Stratum Sensor's Python $PYTHON_VERSION (about 150 MB)"
     # site-service.sh, just downloaded and checked, builds beside the Python in use.
     built=$(sh "$DIR/site-service.sh" build 2>>"$LOG") || true
     runtime=$(printf '%s\n' "$built" | sed -n 's/^runtime=//p')
@@ -550,7 +550,7 @@ fi
 
 if ! paired; then
     step "Pairing with $HUB"
-    [ -n "$TOKEN" ] || fail "Create a new setup code in Sites > Connectors"
+    [ -n "$TOKEN" ] || fail "Create a new setup code in Sites > Stratum Sensors"
     if [ "$MODE" = docker ]; then
         chown 10001 "$SECRETS" && chmod 700 "$SECRETS"
         # A box that waits for its claim code makes its key in the TPM right away.
@@ -630,7 +630,7 @@ good_port() {
     [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
 }
 for asked in "${STRATUM_SYSLOG_PORT:-514}" "${STRATUM_TRAP_PORT:-162}"; do
-    good_port "$asked" || fail "Port $asked cannot be used. Choose 1 to 65535, but not 6514 or 6516, which the connector uses"
+    good_port "$asked" || fail "Port $asked cannot be used. Choose 1 to 65535, but not 6514 or 6516, which the Stratum Sensor uses"
 done
 busy=
 for item in "INTAKE_UDP udp 514 u 5514" "INTAKE_TLS tls 6514 t -" "INTAKE_SNMP snmp 162 u 5162"; do
@@ -665,7 +665,7 @@ for item in "INTAKE_UDP udp 514 u 5514" "INTAKE_TLS tls 6514 t -" "INTAKE_SNMP s
         busy="$busy,$2:$port:$by"
         store "$1_PORT" "$port"
         store "$1_PUBLISH" 127.0.0.1:
-        say "The connector starts without it. Free the port and run: sudo sh $DIR/install.sh"
+        say "The Stratum Sensor starts without it. Free the port and run: sudo sh $DIR/install.sh"
         [ -z "$choose" ] || say "Or use another port, and set it on your devices: sudo $choose=$5 sh $DIR/install.sh"
     elif [ "$current" != "0.0.0.0:$port" ]; then
         store "$1_PUBLISH" "0.0.0.0:$port"
@@ -730,26 +730,26 @@ if [ "$MODE" = docker ]; then
         else
             lan=
             [ -n "$(setting CONNECTOR_LAN_ADDRESS)" ] ||
-                say "This computer's network address was not found. If Stratum shows no address for this connector, run: sudo STRATUM_LAN_ADDRESS=ADDRESS sh $DIR/install.sh"
+                say "This computer's network address was not found. If Stratum shows no address for this Stratum Sensor, run: sudo STRATUM_LAN_ADDRESS=ADDRESS sh $DIR/install.sh"
         fi
     fi
     if [ -n "$lan" ] && [ "$lan" != "$(setting CONNECTOR_LAN_ADDRESS)" ]; then
         store CONNECTOR_LAN_ADDRESS "$lan"
     fi
     lan=$(setting CONNECTOR_LAN_ADDRESS)
-    [ -z "$lan" ] || say "Devices and DHCP/DNS agents reach this connector at $lan."
+    [ -z "$lan" ] || say "Devices and DHCP/DNS agents reach this Stratum Sensor at $lan."
 fi
 
 # The TPM, when this host has one (see the top of this script).
 if [ "$MODE" != docker ]; then
-    [ -z "$TPM_GROUP" ] || say "This host has a TPM 2.0: the connector keeps its private key inside it."
+    [ -z "$TPM_GROUP" ] || say "This host has a TPM 2.0: the Stratum Sensor keeps its private key inside it."
 elif [ -n "$TPM_GROUP" ]; then
     if [ "$(setting TPM_DEVICE)" != /dev/tpmrm0 ] || [ "$(setting TPM_GID)" != "$TPM_GROUP" ]; then
         store TPM_DEVICE /dev/tpmrm0
         store TPM_TARGET /dev/tpmrm0
         store TPM_GID "$TPM_GROUP"
     fi
-    say "This host has a TPM 2.0: the connector keeps its private key inside it."
+    say "This host has a TPM 2.0: the Stratum Sensor keeps its private key inside it."
 elif [ -n "$(setting TPM_DEVICE)" ]; then
     # Switched off, or the device is gone. A key already in the TPM cannot be
     # used without it: the site then needs a new setup code.
@@ -774,7 +774,7 @@ esac
 case ${STRATUM_IDS:-} in
     '') ;;
     1)
-        [ "$MODE" = docker ] || fail "Intrusion detection needs the connector in Docker. This one is a system service."
+        [ "$MODE" = docker ] || fail "Intrusion detection needs the Stratum Sensor in Docker. This one is a system service."
         [ "${STRATUM_CAPTURE:-1}" = 1 ] || fail "Intrusion detection needs packet capture: leave out STRATUM_CAPTURE=0"
         case $(uname -m) in
             x86_64|amd64|aarch64|arm64) ;;
@@ -844,7 +844,7 @@ fi
 if sh "$DIR/site-firewall.sh" apply > "$scratch/firewall" 2>&1; then firewall=ok; else firewall=; fi
 cat "$scratch/firewall" >> "$LOG" 2>/dev/null || true
 sed 's/^/  /' "$scratch/firewall"
-[ -n "$firewall" ] || say "The connector still starts. Check the firewall for UDP ${syslog_at:-514}, then run: sudo sh $DIR/site-firewall.sh apply"
+[ -n "$firewall" ] || say "The Stratum Sensor still starts. Check the firewall for UDP ${syslog_at:-514}, then run: sudo sh $DIR/site-firewall.sh apply"
 
 # ----------------------------------------------------- the stratum-site command
 # One command for both kinds of install: status, logs, checks, update, uninstall.
@@ -866,7 +866,7 @@ setting() { [ ! -r "$DIR/.env" ] || sed -n "s/^$1=//p" "$DIR/.env" | tail -n 1; 
 have() { command -v "$1" >/dev/null 2>&1; }
 say() { printf '%s\n' "$*"; }
 root() { [ "$(id -u)" = 0 ] || { say "Run this with sudo: sudo stratum-site $1" >&2; exit 1; }; }
-[ -d "$DIR" ] || { say "The Stratum site connector is not installed on this computer ($DIR is missing)." >&2; exit 1; }
+[ -d "$DIR" ] || { say "The Stratum Sensor is not installed on this computer ($DIR is missing)." >&2; exit 1; }
 if [ ! -r "$DIR/.env" ] && [ "$(id -u)" != 0 ]; then
     case ${1:-status} in help|-h|--help) ;; *) say "Run this with sudo: sudo stratum-site ${1:-status}" >&2; exit 1 ;; esac
 fi
@@ -891,17 +891,17 @@ link() {
 port_of() { p=$(setting "$1"); case $p in ''|127.*) echo "" ;; *) echo "${p##*:}" ;; esac; }
 
 status() {
-    say "Stratum site connector"
+    say "Stratum Sensor"
     if [ "$MODE" = linux ]; then say "  Kind         Linux service \"$SERVICE\" (systemd)"
     else say "  Kind         Docker container (project stratum-site)"; fi
     say "  Hub          ${HUB:-unknown}, outbound TCP 443"
     if running; then
         case $(link) in
             connected) say "  State        Running and connected to Stratum" ;;
-            rejected) say "  State        Running, but Stratum does not accept it. Was it removed in Sites > Connectors?" ;;
+            rejected) say "  State        Running, but Stratum does not accept it. Was it removed in Sites > Stratum Sensors?" ;;
             uninstalled) say "  State        Uninstalled from Stratum. Remove it here: sudo stratum-site uninstall" ;;
             disconnected|unreachable) say "  State        Running, not connected right now. It keeps trying. See: stratum-site doctor" ;;
-            *) say "  State        Running. Sites > Connectors in Stratum shows whether it is connected" ;;
+            *) say "  State        Running. Sites > Stratum Sensors in Stratum shows whether it is connected" ;;
         esac
     else
         say "  State        NOT running. Start it: sudo stratum-site start    Why: stratum-site logs"
@@ -941,9 +941,9 @@ check() {
 }
 doctor() {
     PROBLEMS=0
-    say "Checking the Stratum site connector"
+    say "Checking the Stratum Sensor"
     [ -n "$HUB" ]
-    check "The hub address is known (${HUB:-none})" $? "Paste the install line from Sites > Connectors again."
+    check "The hub address is known (${HUB:-none})" $? "Paste the install line from Sites > Stratum Sensors again."
     case $HUB in *[!0-9.]*) named=1 ;; *) named= ;; esac # an address needs no DNS
     if [ -n "$named" ] && have getent; then
         getent hosts "$HUB" >/dev/null 2>&1
@@ -959,23 +959,23 @@ doctor() {
         check "The clock is synchronized" $? "A wrong clock breaks certificates. Turn it on: sudo timedatectl set-ntp true"
     fi
     [ -f "$DIR/connector-secrets/site/cert.pem" ]
-    check "This computer is paired" $? "Create a setup code in Sites > Connectors and paste the install line again."
+    check "This computer is paired" $? "Create a setup code in Sites > Stratum Sensors and paste the install line again."
     if [ "$MODE" = linux ]; then
         [ -x "$DIR/venv/bin/python" ] && "$DIR/venv/bin/python" -c 'import cryptography, websockets' 2>/dev/null
-        check "The connector's Python works" $? "Rebuild it: sudo stratum-site update"
+        check "The Stratum Sensor's Python works" $? "Rebuild it: sudo stratum-site update"
     else
         docker info >/dev/null 2>&1
         check "Docker is running" $? "Start Docker: sudo systemctl start docker"
         docker image inspect stratum-site-connector >/dev/null 2>&1
-        check "The connector image is there" $? "Rebuild it: sudo stratum-site update"
+        check "The Stratum Sensor image is there" $? "Rebuild it: sudo stratum-site update"
     fi
     running
-    check "The connector is running" $? "Start it: sudo stratum-site start. If it stops again, read: stratum-site logs"
+    check "The Stratum Sensor is running" $? "Start it: sudo stratum-site start. If it stops again, read: stratum-site logs"
     case $(link) in
-        connected) check "Stratum accepted the connector" 0 ;;
-        rejected) check "Stratum accepted the connector" 1 "It was removed or revoked in Sites > Connectors. Uninstall here, then install again with a new setup code." ;;
-        uninstalled) check "The connector is still wanted in Stratum" 1 "It was uninstalled in Stratum. Remove it here: sudo stratum-site uninstall" ;;
-        disconnected|unreachable) check "The connector is connected to Stratum" 1 "It keeps trying. Check the lines about $HUB above." ;;
+        connected) check "Stratum accepted the Stratum Sensor" 0 ;;
+        rejected) check "Stratum accepted the Stratum Sensor" 1 "It was removed or revoked in Sites > Stratum Sensors. Uninstall here, then install again with a new setup code." ;;
+        uninstalled) check "The Stratum Sensor is still wanted in Stratum" 1 "It was uninstalled in Stratum. Remove it here: sudo stratum-site uninstall" ;;
+        disconnected|unreachable) check "The Stratum Sensor is connected to Stratum" 1 "It keeps trying. Check the lines about $HUB above." ;;
         *) ;;
     esac
     free=$(df -Pk "$DIR" 2>/dev/null | awk 'NR==2 {print $4}')
@@ -992,7 +992,7 @@ doctor() {
     last=$(recent 400 | grep -E ' (WARNING|ERROR) |"level":"(warning|error)"' | tail -n 3)
     if [ -n "$last" ]; then
         say ""
-        say "Last warnings from the connector:"
+        say "Last warnings from the Stratum Sensor:"
         printf '%s\n' "$last" | cut -c1-300 | sed 's/^/  /'
     fi
     say ""
@@ -1013,9 +1013,9 @@ control() {
 uninstall() {
     root uninstall
     if [ "${1:-}" != --yes ]; then
-        say "This removes the Stratum site connector from this computer: the service or"
+        say "This removes the Stratum Sensor from this computer: the service or"
         say "container, its pairing, $DIR and the firewall rules it added."
-        say "Uninstall it in Stratum too (Sites > Connectors), or it shows as offline there."
+        say "Uninstall it in Stratum too (Sites > Stratum Sensors), or it shows as offline there."
         printf 'Remove it now? [y/N] '
         read -r answer || answer=
         case $answer in y|Y|yes|YES) ;; *) say "Nothing was changed."; exit 0 ;; esac
@@ -1037,10 +1037,10 @@ uninstall() {
     if [ -f "$DIR/compose.connector.yaml" ] && [ -f "$DIR/install.sh" ]; then
         cd / && rm -rf "${DIR:?}"
     else
-        say "Left $DIR in place: it does not look like a connector folder."
+        say "Left $DIR in place: it does not look like a Stratum Sensor folder."
     fi
     rm -f "${SELF:?}"
-    say "The Stratum site connector is removed from this computer."
+    say "The Stratum Sensor is removed from this computer."
     say "The install log ($LOG) was left in place, and so was Docker if it is installed."
 }
 
@@ -1062,10 +1062,10 @@ case ${1:-status} in
     install-log) cat "$LOG" ;;
     help|-h|--help)
         cat <<'HELP'
-stratum-site: the Stratum site connector on this computer
+stratum-site: the Stratum Sensor on this computer
 
   stratum-site status        is it running and connected (the default)
-  stratum-site logs [-f]     what the connector is doing; -f follows
+  stratum-site logs [-f]     what the Stratum Sensor is doing; -f follows
   stratum-site doctor        check the connection to Stratum and say what to fix
   stratum-site install-log   what the installer did
   sudo stratum-site restart  also: start, stop
@@ -1110,21 +1110,21 @@ connected_note() {
     if [ "$1" = yes ]; then
         say "Connected to Stratum."
         say ""
-        say "Done. The site connector is installed and connected."
+        say "Done. The Stratum Sensor is installed and connected."
     else
-        say "Not connected to Stratum yet. The connector keeps trying. Allow outbound TCP 443 to $HUB."
-        say "If this computer was paired before and that connector was removed in Stratum,"
+        say "Not connected to Stratum yet. The Stratum Sensor keeps trying. Allow outbound TCP 443 to $HUB."
+        say "If this computer was paired before and that Stratum Sensor was removed in Stratum,"
         say "remove it here too (sudo stratum-site uninstall), then paste a new install line."
         say ""
         say "Installed, but not connected yet. To see why: stratum-site doctor"
     fi
-    say "In Stratum, Sites > Connectors shows it as Connected within a minute."
+    say "In Stratum, Sites > Stratum Sensors shows it as Connected within a minute."
 }
 
-step "Starting the connector"
+step "Starting the Stratum Sensor"
 if [ "$MODE" = docker ]; then
     quiet "compose up" compose up -d --force-recreate ||
-        { tail_log; fail "The connector did not start. See: cd $DIR && docker compose -f compose.connector.yaml logs connector"; }
+        { tail_log; fail "The Stratum Sensor did not start. See: cd $DIR && docker compose -f compose.connector.yaml logs connector"; }
     sleep 5
     if compose ps --status running --services 2>/dev/null | grep -qx connector; then
         # The connector logs this event once the hub accepts it.
@@ -1144,7 +1144,7 @@ if [ "$MODE" = docker ]; then
     else
         compose logs --tail 30 connector >> "$LOG" 2>&1 || true
         tail_log
-        fail "The connector did not start. See: cd $DIR && docker compose -f compose.connector.yaml logs connector"
+        fail "The Stratum Sensor did not start. See: cd $DIR && docker compose -f compose.connector.yaml logs connector"
     fi
 else
     # What the service may write: its state (signed code updates, the rotated key).
