@@ -456,7 +456,7 @@ const syslogView = (() => {
         <label>Window <select name="hours">${options([['1','Last hour'],['24','24 hours'],['168','7 days'],['720','30 days'],['2160','90 days'],['8760','1 year']], ev.hours)}</select></label>
         <label>Search <input name="q" maxlength="120" value="${esc(ev.q || '')}" placeholder="Text, user, event ID or reference"></label><button class="primary">Apply</button></form>
       ${data.events.length ? data.events.map(e => `<details><summary><span class="badge ${levelTone[e.level]}">${esc(e.level)}</span>
-        ${new Date(e.stamp).toLocaleString()} · <b>${esc(e.message)}</b> · ${esc(e.service)} · ID <code>${esc(e.event_id ?? '')}</code> <code>${esc(e.event)}</code>${e.actor ? ' · '+esc(e.actor) : ''}</summary>
+        ${new Date(e.stamp).toLocaleString()} · <b>${esc(shownName(e.message))}</b> · ${esc(e.service)} · ID <code>${esc(e.event_id ?? '')}</code> <code>${esc(e.event)}</code>${e.actor ? ' · '+esc(e.actor) : ''}</summary>
         ${e.request_id ? `<p>Reference <code>${esc(e.request_id)}</code></p>` : ''}
         ${e.detail.fields ? `<pre><code>${esc(JSON.stringify(e.detail.fields, null, 2))}</code></pre>` : ''}
         ${e.detail.error ? `<pre><code>${esc(e.detail.error)}</code></pre>` : ''}</details>`).join('') : '<p>No events match these filters.</p>'}

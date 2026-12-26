@@ -1,0 +1,36 @@
+#cloud-config
+# Installs Ubuntu Server on a mini PC as a Stratum box (docs/connector-box.md).
+# Stratum fills in nothing secret here: this stick opens nothing. The disk's first
+# passphrase is made on the box, stays in its memory and is gone after the install.
+#
+# THIS ERASES THE LARGEST DISK of the computer it starts on. The installer asks
+# "Continue with autoinstall?" first.
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard: {layout: us}
+  timezone: Etc/UTC
+  refresh-installer: {update: false}
+  early-commands:
+    - mkdir -p /run/stratum-kit /run/stratum-box
+    - mount -o ro /dev/disk/by-label/CIDATA /run/stratum-kit || mount -o ro /dev/disk/by-label/cidata /run/stratum-kit
+    - cp /run/stratum-kit/stratum/* /run/stratum-box/
+    - umount /run/stratum-kit
+    - sh /run/stratum-box/box-setup.sh check
+  storage:
+    layout:
+      name: lvm
+      sizing-policy: all
+      match: {size: largest}
+      password: "@DISK_PASSPHRASE@"
+  ssh: {install-server: false}
+  packages: [unattended-upgrades, clevis, clevis-tpm2, clevis-luks, tpm2-tools, cryptsetup-bin, ufw, ethtool, python3, curl, ca-certificates]
+  updates: security
+  # No accounts: nobody signs in to a box, at the keyboard or over the network.
+  user-data:
+    users: []
+    disable_root: true
+    ssh_pwauth: false
+  late-commands:
+    - sh /run/stratum-box/box-setup.sh install
+  shutdown: reboot

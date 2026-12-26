@@ -85,7 +85,7 @@ def test_unanswered_key_request_times_out(client, monkeypatch):
 
     monkeypatch.setattr(console_relay, "wait_result", nothing)
     reply = client.post(f"/devices/{uid}/console-setup/key", json={})
-    assert reply.status_code == 504 and "site connector" in reply.json()["detail"]
+    assert reply.status_code == 504 and "Stratum Sensor" in reply.json()["detail"]
 
 
 def test_requests_stay_with_their_site_and_networks(client):

@@ -154,6 +154,13 @@
 .object-icon .led {--ink:#9affad;fill:var(--ink)}
 .object-icon .wire {fill:none;stroke:var(--ink);stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5}
 .object-icon .radio {stroke-width:2}
+/* The connector's brain, in the theme's accent (sensorLogo in app.js). */
+:is(.object-icon,.sensor-logo) .lobe {fill:var(--orange)}
+.sensor-logo .lobe.a {fill:color-mix(in srgb,var(--orange) 84%,var(--text))}
+:is(.object-icon,.sensor-logo) .fold {fill:none;stroke:var(--on-accent);stroke-linecap:round;stroke-linejoin:round;stroke-width:2.1}
+.object-icon .fold {stroke-width:.95}
+:is(.object-icon,.sensor-logo) .node {fill:var(--on-accent)}
+h2 .sensor-logo {width:26px;height:26px;margin:-4px 9px -2px 0}
 :root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="graphite"],[data-theme="lagoon"],[data-theme="rosewood"],[data-theme="twilight"],[data-theme="contrast"]) .object-icon {
   filter:brightness(1.23) saturate(.88)
 }

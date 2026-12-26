@@ -72,6 +72,9 @@ EXTRA = (
     "connector_keys",
     "device_capture",
     "packet_probe",
+    "lan_watch",
+    "sealed",
+    "site_box",
     "outer_update",
 )
 # Never served from a release: the launcher itself and the pinned packages.

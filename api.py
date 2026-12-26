@@ -45,6 +45,8 @@ import auto_quarantine
 import automation_catalog
 import automations
 import backups
+import box_kit
+import box_security
 import capacity
 import cf_access
 import changeguard
@@ -3894,9 +3896,42 @@ def download_connector(filename: str, user: ScopedUser):
 @app.post("/connectors")
 def new_connector(data: connectors.Pair, user: ScopedUser):
     issued = connectors.issue(user, data)
+    if "claim" in issued:
+        return issued  # the box is already installed and asks by itself
     # With the hub's own CA, offer one-line installs that carry the code.
     install = site_install.commands(issued["code"])
     return {**issued, "install": install} if install else issued
+
+
+@app.get("/connectors/box")
+def connector_boxes(site: str, user: ScopedUser):
+    """What guards the computers this site's connectors run on (box_security.py)."""
+    return box_security.view(user, site)
+
+
+@app.get("/connectors/box-kit")
+def connector_box_kit(user: ScopedUser):
+    """Everything a mini PC needs to install itself, for a USB stick. Public values only."""
+    access.require_admin(user, organization=True)
+    body = box_kit.build()
+    return Response(
+        body,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{box_kit.NAME}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/connectors/{uid}/box/acknowledge")
+def acknowledge_box(uid: str, user: ScopedUser):
+    return box_security.acknowledge(user, uid)
+
+
+@app.post("/connectors/{uid}/box/recovery")
+def box_recovery(uid: str, user: ScopedUser):
+    return box_security.recovery(user, uid)
 
 
 @app.post("/connectors/{uid}/revoke")

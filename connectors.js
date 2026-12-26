@@ -14,7 +14,7 @@ const connectorsView = (() => {
     const down = rows.filter(c => c.state === 'offline').length;
     const list = rows.length ? table(['Status','Stratum Sensor','Runs on','Version','Last seen',''], rows.map(c => {
       const [tone, label] = states[c.state];
-      const seen = c.state === 'connected' ? 'Now' : c.last_seen ? esc(date(c.last_seen)) : c.expires ? (c.state === 'expired' ? 'Expired ' : 'Code valid until ') + esc(date(c.expires)) : '—';
+      const seen = c.state === 'connected' ? 'Now' : c.last_seen ? esc(date(c.last_seen)) : c.expires ? (c.state === 'expired' ? 'Expired ' : 'Valid until ') + esc(date(c.expires)) : '—';
       const behind = c.update && !['current','unknown'].includes(c.update) ? '<br><small class="muted">Update pending</small>' : '';
       return [`<span class="badge ${tone}">${label}</span>`, `<b>${esc(c.name)}</b>${c.address ? `<br><small class="muted mono">${esc(c.address)}</small>` : ''}`,
         c.runtime ? esc(runtimes[c.runtime] || c.runtime) : '—', c.version ? esc(c.version) + behind : '—', seen,
@@ -25,7 +25,7 @@ const connectorsView = (() => {
     const hub = data.setup?.hub === 'down' || data.setup?.hub === 'off' ? `<p class="alert" role="status">${data.setup.hub === 'down'
       ? 'Stratum Sensors cannot reach this server right now: its Stratum Sensor service is not running.' : 'This server has no address for Stratum Sensors yet.'}
       ${platformAdmin ? 'Choose Add Stratum Sensor to see how to fix it.' : 'Ask a platform administrator to fix it.'}</p>` : '';
-    return `<p>The programs that watch ${esc(site.name)} from the inside. Open one to update, replace or remove it.</p>${hub}
+    return `<div class="sensor-head">${sensorLogo()}<p>The programs that watch ${esc(site.name)} from the inside. Open one to update, replace or remove it.</p></div>${hub}
       ${summaryTiles([['Stratum Sensors', rows.length], ['Connected', up, 'online'], ['Offline', down, down ? 'attention' : '']])}
       <section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Stratum Sensors</h2><span>${formatCount(rows.length)}</span></div>
         ${preview() ? '' : `<button id="org-downloads">${icon('download')}Download Stratum Sensor</button>`}</div>${list}</section>`;

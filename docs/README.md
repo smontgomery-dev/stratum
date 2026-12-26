@@ -19,6 +19,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 
 ## Stratum Sensors
 - [connectors.md](connectors.md) — outbound Stratum Sensors, pairing and redundancy.
+- [connector-box.md](connector-box.md) — a mini PC at a client's site: hands-off setup with a claim code, disk encryption, tamper alerts and what is kept on it.
 - [connector-security.md](connector-security.md) — how Stratum Sensors authenticate, the protocols and dependencies they use, and the security review.
 - [windows-connector.md](windows-connector.md) — the Windows MSI Stratum Sensor.
 

@@ -1,4 +1,10 @@
 name: stratum-site
+# Without a limit the containers' logs could fill the disk of a site computer.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 services:
   connector:
     # install-site.sh builds this tag. A plain "up --build" rebuilds it too.
@@ -6,6 +12,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.connector
+    logging: *logging
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -84,6 +91,7 @@ services:
     image: stratum-site-connector
     profiles: [capture]
     command: ["python", "packet_probe.py", "helper"]
+    logging: *logging
     restart: unless-stopped
     network_mode: host
     user: "0:0"
@@ -116,6 +124,7 @@ services:
         sleep 1;
         done
     init: true
+    logging: *logging
     restart: unless-stopped
     network_mode: none
     user: "10001:10001"

@@ -61,7 +61,7 @@ const navigationIcons = {
   setup:'<path class="steel" d="M2 1h12v14H2z"/><path class="cut" d="M3 2h10v12H3z"/><path class="wire" d="M8.500 5h3.500M8.500 9h3.500M8.500 12.500h3.500"/><path class="wire" style="--ink:#41965f" d="M4 5l1 1 2-2.200M4 9l1 1 2-2.200"/><circle class="gold" cx="5.300" cy="12.500" r="1"/>',
   automations:'<path class="steel" d="M1 2h6v5H1zm8 7h6v5H9z"/><path class="wire" d="M4 7v4.5h5"/><path class="gold" d="M12 1 9.5 5h2l-1 3.5L14 4h-2z"/>',
   'connector-traffic':'<path class="steel" d="M1 10h3v5H1zm5-4h3v9H6zm5-5h3v14h-3z"/><path class="gold" d="M11 1h3v4h-3z"/>',
-  connectors:'<path class="steel" d="M1 9h14v6H1z"/><path class="wire cut" d="M3.500 12h4"/><circle class="gold" cx="12" cy="12" r="1.300"/><path class="wire" d="M8 9V6.500M4.500 4.500a5 5 0 0 1 7 0M2.500 2.300a8 8 0 0 1 11 0"/>',
+  connectors:'<path class="lobe" d="M7.500 2.600C7 1 5 .9 4.200 2 2.700 1.900 1.800 3.200 2.200 4.500.8 5.200.4 6.900 1.200 8.100.4 9.500.9 11.300 2.400 11.800c.1 1.600 1.600 2.500 2.900 2C6 15.200 7.300 14.800 7.500 13.500Z"/><path class="lobe" transform="matrix(-1 0 0 1 16 0)" d="M7.500 2.600C7 1 5 .9 4.200 2 2.700 1.900 1.800 3.200 2.200 4.500.8 5.200.4 6.900 1.200 8.100.4 9.500.9 11.300 2.400 11.800c.1 1.600 1.600 2.500 2.900 2C6 15.200 7.300 14.800 7.500 13.500Z"/><path class="fold" d="M7.500 5.300C6 5 5 5.800 5.100 7M1.400 8.100c1.300.4 2.300 0 2.700-.9M7.500 10.300c-1.300 0-2.200.6-2.100 1.700M8.500 5.500h1.300l1.400-1.200M8.500 8.700h3.800M8.500 11.300h1.200"/><g class="node"><circle cx="11.300" cy="4.300" r=".9"/><circle cx="12.600" cy="8.700" r=".9"/><circle cx="10.300" cy="11.300" r=".9"/></g>',
   synthetics:'<circle class="steel" cx="8" cy="8" r="7"/><circle class="cut" cx="8" cy="8" r="5"/><path class="wire" d="M3.500 8.500h2l1.500-3.500 2 6 1.500-2.500h2"/><circle class="gold" cx="12.500" cy="3.500" r="2"/>',
   // Authentication: a shield, a list, a person, a key, an identity card and a server with a seal.
   'auth-overview':'<path class="steel" d="M8 1l6 2v5c0 3.500-2.500 6-6 7-3.500-1-6-3.500-6-7V3z"/><path class="wire cut" d="M5 8l2.200 2.200L11 6"/>',
@@ -137,6 +137,13 @@ function objectIcon(name) {
   if(illustratedIcons.has(name))return `<i class="object-icon illustrated art-${name}" aria-hidden="true"></i>`;
   return `<svg class="object-icon" viewBox="0 0 16 16" aria-hidden="true">${navigationIcons[name]}</svg>`;
 }
+// The connector's logo: a brain whose right half is wired like a circuit board. It takes
+// the theme's own accent, so it is readable on every background. navigationIcons.connectors
+// is the same drawing for 16 pixels, docs/connector-logo.svg the one for the guides.
+const sensorLogo = () => `<svg class="sensor-logo" viewBox="0 0 64 64" aria-hidden="true"><path class="lobe a" d="M30.6 11C30 6.600 24.800 5 21.500 7.800 16.800 6.600 12.800 9.600 13 14 8.300 15 6.300 19.500 8 23.400 4.400 26 3.900 31.300 6.700 34.800 4.600 39.300 6.700 44.300 11.300 45.700 12 50.300 16.300 53 20.600 51.600 23.200 55.800 29.800 55 30.600 50Z"/><path class="lobe b" transform="matrix(-1 0 0 1 64 0)" d="M30.6 11C30 6.600 24.800 5 21.500 7.800 16.800 6.600 12.800 9.600 13 14 8.300 15 6.300 19.500 8 23.400 4.400 26 3.900 31.300 6.700 34.800 4.600 39.300 6.700 44.300 11.300 45.700 12 50.300 16.300 53 20.600 51.600 23.200 55.800 29.800 55 30.600 50Z"/><path class="fold" d="M30.500 19.500C25.500 18.500 21.500 21.500 22.500 26M13 14c4.200-.6 6.800 1.800 6.300 5.300M8 23.400c4.300-1.200 7.600 1.200 7.500 5.300M6.700 34.800c4.300 1.400 8.300-.6 9.300-4M30.500 31.500c-3.800-.4-6.500 1.300-7.200 4.200M30.500 41c-5-.4-8.300 2.200-7.700 6.300M11.300 45.700c3.700.2 6.600-2.600 6-6.400"/><path class="fold" d="M33.500 20H39l4.200-4.200M33.500 30H50M39.500 30l5 5.500M33.500 40.500H41l4.500 4.500"/><g class="node"><circle cx="45" cy="14.500" r="2.700"/><circle cx="52" cy="30" r="2.700"/><circle cx="46.300" cy="37.200" r="2.700"/><circle cx="47" cy="46.500" r="2.700"/></g></svg>`;
+document.querySelectorAll('[data-sensor-logo]').forEach(el => el.outerHTML = sensorLogo());
+// Stored actions and installed connectors use the word of the code. This shows the name instead.
+const shownName = text => String(text ?? '').replace(/(?<![\w.\/-])(?:site )?connector(s?)(?![\w.\/-])/gi,(all,many) => many ? 'Stratum Sensors' : 'Stratum Sensor');
 document.querySelectorAll('[data-nav-icon]').forEach(el => el.outerHTML = objectIcon(el.dataset.navIcon));
 function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
@@ -2547,7 +2554,7 @@ function manageConnectors(site) {
   // DHCP/DNS agents pair through this site's connector: their dialog lives in clientdetail.js.
   $('add-dhcp-agent').onclick = () => { modal.close(); clientDetail.manage(site.name) };
   const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
-  let timer, pairing, generation = 0, connectorState = [], heard = {};
+  let timer, pairing, generation = 0, connectorState = [], heard = {}, boxes = {}, plainSnmp = [];
   function clearCode() {
     pairing = null;
     code.value = '';
@@ -2620,6 +2627,37 @@ function manageConnectors(site) {
     copies('copy-msi-link', () => install.msi);
     $('connector-install').hidden = false;
   }
+  // What guards the computer a connector runs on (box_security.py), and what to look at.
+  function boxPanel(id, name) {
+    const box = boxes[id];
+    if (!box) return '';
+    const held = box.held.map(words=>`<p class="uninstall-note"><span class="badge error">Credential at the site</span> ${escapeText(words)}</p>`).join('');
+    if (!box.managed) return held;
+    const f = box.facts, chip = (good, yes, no, tone='error') => `<span class="badge ${good ? 'online' : tone}">${escapeText(good ? yes : no)}</span>`;
+    const facts = [
+      chip(f.encrypted,'Disk encrypted','Disk not encrypted'),
+      f.encrypted ? chip(f.unlock==='tpm','Opens only in this box','Not tied to this box','partial') : '',
+      chip(f.secure_boot,'Secure Boot on','Secure Boot off'),
+      chip(f.firewall,'Firewall on','Firewall off','partial'),
+      chip(!f.accounts && !f.ssh,'Nobody can sign in',f.ssh ? 'SSH is on' : 'Has sign-in accounts','partial'),
+      f.case==='none' ? '' : chip(f.case!=='open','Case closed','Case opened')
+    ].join('');
+    const open = box.events.filter(e=>!e.acknowledged), done = box.events.filter(e=>e.acknowledged);
+    const line = e => `<li><b>${escapeText(e.title)}</b><small>${escapeText(date(e.at)+(e.detail ? ' · '+e.detail : ''))}</small><small>${escapeText(e.acknowledged
+      ? 'Acknowledged by '+e.acknowledged_by+' '+date(e.acknowledged) : e.advice)}</small></li>`;
+    return `<section class="box-panel" aria-label="Security of ${escapeText(name)}">
+      <div class="box-facts">${facts}</div>
+      ${box.watched ? '' : `<p class="uninstall-note"><span class="badge partial">Not watched</span> ${escapeText('The guard on this box last reported '+date(box.reported)+'.')}</p>`}
+      ${held}
+      ${open.length ? `<p class="box-open"><span class="badge error">Check this box</span></p><ul>${open.map(line).join('')}</ul>` : ''}
+      <div class="box-actions">
+        ${open.length ? `<button data-box-seen="${escapeText(id)}">Acknowledge</button>` : ''}
+        ${box.recovery ? `<button data-box-key="${escapeText(id)}" data-name="${escapeText(name)}">Show disk recovery key</button>`
+          : f.encrypted ? '<small>The disk recovery key has not arrived yet.</small>' : ''}
+      </div>
+      ${done.length ? `<details><summary>Earlier alerts · ${done.length}</summary><ul>${done.slice(0,20).map(line).join('')}</ul></details>` : ''}
+    </section>`;
+  }
   // How to take an uninstalled connector off its host. Nothing here runs remotely.
   function hostCleanup(runtime) {
     const steps = runtime==='windows'
@@ -2677,7 +2715,9 @@ function manageConnectors(site) {
     const paired = connectors.filter(c=>c.fingerprint);
     const rows = connectors.map(c=>{
       const [tone,label] = states[c.state];
-      const when = c.last_seen ? 'Last seen '+date(c.last_seen) : (c.state==='expired'?'Expired ':'Expires ')+date(c.expires);
+      const waits = c.claim && !c.last_seen;
+      const when = waits ? c.fingerprint ? 'Claimed. It connects in a moment.' : 'Waiting for the box with code '+c.claim+', until '+date(c.expires)
+        : c.last_seen ? 'Last seen '+date(c.last_seen) : (c.state==='expired'?'Expired ':'Expires ')+date(c.expires);
       const work = c.fingerprint ? ' · '+(c.results||0)+' polls delivered'+(c.last_result ? ', last '+date(c.last_result) : '') : '';
       const role = c.role && paired.length > 1 ? `<span class="role">${escapeText(roles[c.role]||c.role)}</span>` : '';
       const tag = c.preferred && paired.length > 1 ? '<span class="role">Preferred</span>' : '';
@@ -2728,11 +2768,13 @@ function manageConnectors(site) {
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${noRelay}${leaving}</div>
+        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${noRelay}${leaving}${boxPanel(c.id,c.name)}</div>
         <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
-    if (list.innerHTML !== rows) list.innerHTML = rows;
+    // Compared with what was set: a browser hands the same page back in other words,
+    // and drawing it again would close what someone just opened.
+    if (list.shown !== rows || !list.children.length) { list.innerHTML = rows; list.shown = rows; }
     const up = paired.filter(c=>c.state==='connected').length;
     const summary = {
       redundant:['Redundant',`${up} of ${paired.length} Stratum Sensors connected. Losing one host keeps the site monitored.`],
@@ -2766,11 +2808,18 @@ function manageConnectors(site) {
     $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
     form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;
+    $('box-setup').hidden = !ready || setup?.hub !== 'ready' || !!activeCode;
+    if (!$('claim-name').value && document.activeElement !== $('claim-name')) $('claim-name').value = connectors.length ? nextName(connectors.map(c=>c.name)) : 'box-01';
+    $('plain-snmp').hidden = !plainSnmp.length;
+    $('plain-snmp').querySelector('small').textContent = plainSnmp.length ? plainSnmp.slice(0,5).join(', ')+(plainSnmp.length>5 ? ' and '+(plainSnmp.length-5)+' more' : '')
+      +': SNMP version 2c sends its community string readable, so it passes through the Stratum Sensor and the site’s network that way. It is not stored there. Use SNMPv3 on these devices.' : '';
   }
   async function refresh() {
     const ticket=++generation;
     try {
-      const [data,traffic]=await Promise.all([api('connectors?site='+encodeURIComponent(site.name)), connectorTraffic.load(site.name).catch(()=>null)]);
+      const [data,traffic,box]=await Promise.all([api('connectors?site='+encodeURIComponent(site.name)), connectorTraffic.load(site.name).catch(()=>null),
+        api('connectors/box?site='+encodeURIComponent(site.name)).catch(()=>null)]);
+      if (box) { boxes=Object.fromEntries(box.boxes.map(b=>[b.id,b])); plainSnmp=box.plain_snmp; }
       if (traffic) heard=Object.fromEntries(traffic.connectors.map(c=>[c.id,c]));
       if (modal.open && ticket===generation && data) render(data);
     } catch(err) {
@@ -2818,6 +2867,23 @@ function manageConnectors(site) {
   form.onsubmit=e=>{
     e.preventDefault();
     change('connectors',{site:site.name,name:$('connector-name').value.trim()});
+  };
+  $('box-setup').open=false;
+  $('box-setup').hidden=$('plain-snmp').hidden=true;
+  $('box-kit').hidden = location.protocol === 'file:';
+  $('claim-box').onsubmit=async e=>{
+    e.preventDefault();
+    const button=e.target.querySelector('button');
+    button.disabled=true;
+    message('connector-error');
+    try {
+      await api('connectors',{site:site.name,name:$('claim-name').value.trim(),claim:$('claim-code').value.trim()});
+      e.target.reset();
+      $('box-setup').open=false;
+      clearTimeout(timer);
+      refresh();
+    } catch(err) { message('connector-error',err.message) }
+    finally { button.disabled=false }
   };
   $('site-network-value').value='';
   $('site-network').onsubmit=async e=>{
@@ -2888,7 +2954,26 @@ function manageConnectors(site) {
       : 'Stratum Sensors will only update when you choose Update. Continue?')) change('connectors/updates',{site:site.name,mode:e.target.value});
     else refresh();
   };
+  // Every look is in the audit log, so it is asked for and not simply there.
+  async function showRecovery(id,name) {
+    if (!confirm('Show the disk recovery key of '+name+'?\n\nIt opens the disk of this box without its security chip. You need it at the box when its firmware or main board changed. The audit log records that you looked.')) return;
+    message('connector-error');
+    try {
+      const {key}=await api('connectors/'+id+'/box/recovery',{});
+      if (!modal.open) return;
+      $('recovery-key').value=key;
+      $('recovery-for').textContent='Type it at the box when it asks for the passphrase of its disk ('+name+').';
+      $('box-recovery').hidden=false;
+      $('recovery-key').select();
+    } catch(err) { message('connector-error',err.message) }
+  }
+  $('hide-recovery').onclick=()=>{ $('recovery-key').value=''; $('box-recovery').hidden=true };
+  $('hide-recovery').onclick();
   list.onclick=e=>{
+    const seen=e.target.closest('[data-box-seen]');
+    if (seen) return change('connectors/'+seen.dataset.boxSeen+'/box/acknowledge',{});
+    const unlock=e.target.closest('[data-box-key]');
+    if (unlock) return showRecovery(unlock.dataset.boxKey,unlock.dataset.name);
     const upgrade=e.target.closest('[data-update]');
     if (upgrade) return change('connectors/'+upgrade.dataset.update+'/update',{});
     const receives=e.target.closest('[data-heard]');
@@ -2908,7 +2993,7 @@ function manageConnectors(site) {
     const forget=e.target.closest('[data-forget]');
     if (!forget) return;
     const entry = connectorState.find(c=>c.id===forget.dataset.forget);
-    if (!entry?.fingerprint ? confirm('Cancel this pairing code?')
+    if (!entry?.fingerprint ? confirm(entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?')
       : confirm('Forget this Stratum Sensor?\n\nStratum revokes its certificate and removes it from the site now. Use this when the host is offline or already gone. If it is still running, it can no longer connect; remove it from the host.\n\n'+lastWarning(entry.id)))
       change('connectors/'+forget.dataset.forget+'/forget',{});
   };
@@ -2919,6 +3004,8 @@ function manageConnectors(site) {
     generation++;
     clearTimeout(timer);
     clearCode();
+    $('hide-recovery').onclick();
+    $('claim-box').reset();
     list.replaceChildren();
     if (page==='connectors') sync().catch(()=>{});
     form.reset();
@@ -3189,9 +3276,9 @@ function siteReady(entered) {
   if (preview()) return;
   // Another refresh may still be on its way: what was entered is enough to go on.
   const site = locations.find(s=>s.name===entered.name.trim()) || {...entered,name:entered.name.trim()};
-  const choice = (id,mark,title,text,off='') => `<button type="button" class="next-choice" data-next="${id}" ${off?'disabled':''}>${icon(mark)}<span><b>${title}</b><small>${off || text}</small></span>${icon('right')}</button>`;
+  const choice = (id,mark,title,text,off='') => `<button type="button" class="next-choice" data-next="${id}" ${off?'disabled':''}>${mark==='connector' ? sensorLogo() : icon(mark)}<span><b>${title}</b><small>${off || text}</small></span>${icon('right')}</button>`;
   editor(site.name+' is added','How will Stratum reach the devices there?',
-    choice('connector','topology','Set up a Stratum Sensor','For a site somewhere else. A small program on a computer there connects out to Stratum.')+
+    choice('connector','connector','Set up a Stratum Sensor','For a site somewhere else. A small program on a computer there connects out to Stratum.')+
     choice('device','plus','Add a device directly','For a site this server can already reach over your network.',
       enrollmentEnabled ? '' : 'First add the organization’s management networks in Getting started.'),
     async()=>{},'Not now');

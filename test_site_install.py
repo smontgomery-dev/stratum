@@ -394,7 +394,7 @@ def test_site_script_logs_steps_and_writes_the_command(tmp_path):
     for number, title in enumerate(
         (
             "Checking what this computer needs",
-            "Downloading the connector from hub.example.net",
+            "Downloading the Stratum Sensor from hub.example.net",
             "Building the Stratum Sensor image",
             "Pairing with hub.example.net",
             "Setting up ports and the firewall",
@@ -407,7 +407,7 @@ def test_site_script_logs_steps_and_writes_the_command(tmp_path):
     assert "Connected to Stratum." in result.stdout
     assert env["SITE_MODE"] == "docker"
     log = (tmp_path / "install.log").read_text()
-    assert "[6/6] Starting the connector" in log and "install.sh finished" in log
+    assert "[6/6] Starting the Stratum Sensor" in log and "install.sh finished" in log
     assert re.search(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  \[1/6\] ", log, re.MULTILINE)
     # Neither the code nor a setting from .env is in the log.
     assert "a" * 64 not in log and "code." not in log
@@ -447,13 +447,13 @@ def test_site_script_logs_steps_and_writes_the_command(tmp_path):
     )
     result, env, _ = run(arguments=())
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Updating the Stratum site connector (a Docker container)" in result.stdout
+    assert "Updating the Stratum Sensor (a Docker container)" in result.stdout
     assert "Already paired. The pairing is kept." in result.stdout
     assert result.stdout.count("[1/6] ") == 1
     # The other kind of install is refused here, with the way out.
     result, env, _ = run(arguments=("--linux",))
     assert result.returncode == 1
-    assert "already runs the connector as a docker install" in result.stderr
+    assert "already runs the Stratum Sensor as a docker install" in result.stderr
     assert "sudo stratum-site uninstall" in result.stderr
     assert env["SITE_MODE"] == "docker"
 
@@ -480,7 +480,7 @@ def test_docker_install_tells_stratum_its_lan_address(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert env["CONNECTOR_LAN_ADDRESS"] == "192.0.2.10"
     assert "ip -4 route get 198.51.100.7" in calls
-    assert "reach this connector at 192.0.2.10." in result.stdout
+    assert "reach this Stratum Sensor at 192.0.2.10." in result.stdout
     # The computer got another address: the next run follows.
     (tmp_path / "route").write_text("192.0.2.44\n")
     _, env, _ = run()
@@ -523,7 +523,7 @@ def test_site_script_says_where_it_stopped(tmp_path):
     )
     result, _, _ = run()
     assert result.returncode == 1
-    assert "[3/6] Building the connector image" in result.stdout
+    assert "[3/6] Building the Stratum Sensor image" in result.stdout
     assert "no route to registry" in result.stderr
     assert "Error: The image did not build." in result.stderr
     assert "Details are in " + (tmp_path / "install.log").as_posix() in result.stderr
@@ -600,7 +600,7 @@ def test_site_script_installs_a_linux_service(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "as a system service" in result.stdout
-    assert "[3/6] Building the connector's Python" in result.stdout
+    assert "[3/6] Building the Stratum Sensor's Python" in result.stdout
     assert "Stratum site connector paired as branch-1." in result.stdout
     # Docker is neither installed nor used. (site-firewall.sh only looks for a volume.)
     assert not re.search(r"^docker (?!volume inspect)", calls, re.MULTILINE)

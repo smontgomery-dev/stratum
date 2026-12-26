@@ -26,10 +26,10 @@ COPY site_scan_probe.py site_scan_findings.py site_scans.py exposure.js ./
 COPY unifi_hosted.py unifi_hosted.js meraki_networks.py meraki_networks.js ./
 COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./
 COPY vendor/ ./vendor/
-COPY connector_hub.py site_relay.py site_jobs.py site_trust.py connector_link.py connector_keys.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
+COPY connector_hub.py site_relay.py site_jobs.py site_trust.py connector_link.py connector_keys.py sealed.py site_box.py box_security.py box_kit.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py outer_update.py outer_version.py outer_linux.py outer_release.py ./
 # What remote sites download from the hub (site_install.py).
-COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 site-firewall.sh site-update.sh site-update.ps1 site-service.sh requirements-connector.lock ./
+COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml box-setup.sh box_guard.py box-user-data.yaml install-site.sh install-site.ps1 site-firewall.sh site-update.sh site-update.ps1 site-service.sh requirements-connector.lock ./
 # Platform admin downloads. Only the connector guides pass .dockerignore.
 COPY package_connector.py Stratum-Site-Connector-x64.msi Stratum-DHCP-DNS-Agent-x64.msi outer-windows.json outer-docker.json stratum-outer-docker.tar.gz outer-native.json stratum-outer-linux.tar.gz ./
 COPY docs/ ./docs/

@@ -29,7 +29,7 @@ It also asks two questions, unless an administrator chooses **Only listen** for 
 It does not ask on a card without an address, where a copy of traffic usually arrives.
 
 It needs packet capture to be on for the Stratum Sensor
-([how](packet-capture.md#turn-on-captures-on-a-stratum-sensors-host)). In a Docker install the
+([how](packet-capture.md#turn-on-captures-on-a-connectors-host)). In a Docker install the
 capture service must also be from this release or later, so install the Stratum Sensor again
 once. The Linux service gets it with its automatic update. A Stratum Sensor on Windows cannot
 listen, because Windows does not allow it.

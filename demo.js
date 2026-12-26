@@ -1073,6 +1073,14 @@ Two findings look deliberate rather than accidental. The rest are most likely do
     }
     if (route === 'connectors/overview') return {setup:{hub:'ready'},connectors:tenant!=='demo' ? [] : Object.keys(connectors).flatMap(site=>
       window.previewData('connectors?site='+encodeURIComponent(site),tenant).connectors.map(c=>({...c,site})))};
+    if (route === 'connectors/box') {
+      const site = new URLSearchParams(query).get('site');
+      const facts = {encrypted:true,unlock:'tpm',recovery:true,tpm:true,secure_boot:true,firewall:true,ssh:false,accounts:0,case:'none',system:'Ubuntu 26.04 LTS',booted:end-86400*9};
+      // Simulated: the Lab connector runs on a managed box that somebody plugged a stick into.
+      return {plain_snmp:[],boxes:tenant==='demo' && site==='Lab' ? [{id:'sim-lab-connector-01',name:'lab-connector-01',managed:true,watched:true,reported:end-40,facts,held:[],recovery:end-86400*9,open:1,
+        events:[{id:'sim-1',at:end-5400,kind:'usb',title:'A USB device was plugged into the box',advice:'Ask who was at the box. A keyboard is needed only when someone works on it.',detail:'Ultra Fit (0781:5583)',acknowledged:null,acknowledged_by:null},
+          {id:'sim-2',at:end-86400*4,kind:'boot',title:'The box lost power or was reset',advice:'',detail:'',acknowledged:end-86400*4+900,acknowledged_by:'admin'}]}] : []};
+    }
     if (route === 'connectors') {
       const site = new URLSearchParams(query).get('site');
       const list = tenant==='demo' && connectors[site] || [];

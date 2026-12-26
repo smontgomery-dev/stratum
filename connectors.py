@@ -6,6 +6,7 @@ details of the devices at its site, so site administrators cannot pair one.
 """
 
 import hashlib
+import re
 import secrets
 
 from fastapi import HTTPException
@@ -41,6 +42,26 @@ HOLD_SECONDS = 30
 class Pair(BaseModel):
     site: str = Field(min_length=1, max_length=80)
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
+    # The code on the screen of a box that is waiting to be taken in (docs/connector-box.md).
+    claim: str = Field(default="", max_length=40)
+
+
+# A box may be entered here long before it is unpacked at the site.
+CLAIM_SECONDS = 90 * 86400
+CLAIM_CODE = re.compile(r"[A-Z2-7]{16}")
+
+
+def claim_code(text):
+    """A typed claim code as the box writes it. Base32 has no 0, 1 or 8, so a digit
+    that was read for a letter is put right."""
+    plain = re.sub(r"[\s-]", "", text).upper().translate(str.maketrans("018", "OIB"))
+    if not CLAIM_CODE.fullmatch(plain):
+        raise HTTPException(
+            422,
+            "That is not a claim code. It has 16 letters and digits, like "
+            "ABCD-EFGH-2345-MNOP.",
+        )
+    return "-".join(plain[i : i + 4] for i in range(0, 16, 4))
 
 
 class Failover(BaseModel):
@@ -116,7 +137,7 @@ def status(user, site):
             uninstall_requested,lan_address,certificate_issued,next_issued,rotate_requested,
             can_rotate,rotation_problem,key_store,key_best,retired_used,outer_version,
             outer_updater,outer_state,outer_problem,outer_rejected,outer_offered,
-            outer_offered_at,outer_requested,relay_seen FROM site_connectors
+            outer_offered_at,outer_requested,relay_seen,claim_code FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -145,6 +166,8 @@ def status(user, site):
                     "last_result": item.last_result,
                     "results": item.results,
                     "expires": None if item.certificate else item.expires,
+                    # The box this entry waits for, until it has come online once.
+                    "claim": item.claim_code if not item.last_seen else None,
                     "fingerprint": item.certificate,
                     # Recorded at each handshake. None until a connector reconnects after 027.
                     "certificate_expires": item.certificate_expires
@@ -356,7 +379,10 @@ def lock_site(c, tenant, site):
 def issue(user, data):
     tenancy.require_admin(user, organization=True)
     tenant, site = user["tenant"], data.site
-    code = secrets.token_urlsafe(32)
+    claimed = claim_code(data.claim) if data.claim else None
+    # A box brings its own key, so there is no code to hand out.
+    code = None if claimed else secrets.token_urlsafe(32)
+    lasts = CLAIM_SECONDS if claimed else PAIR_SECONDS
     uid = secrets.token_hex(16)
     with db.engine.begin() as c:
         if not lock_site(c, tenant, site):
@@ -391,19 +417,39 @@ def issue(user, data):
             raise HTTPException(
                 409, "Revoke the existing Stratum Sensor or choose another name."
             )
+        if (
+            claimed
+            and run(
+                c,
+                """SELECT 1 FROM site_connectors WHERE claim_code=:k AND revoked IS NULL
+                AND (certificate IS NOT NULL OR expires>:now)""",
+                k=claimed,
+                now=t,
+            ).first()
+        ):
+            raise HTTPException(409, "That claim code was entered already.")
         run(
             c,
-            """INSERT INTO site_connectors(id,tenant,site,name,expires,code_hash,priority)
-            VALUES(:i,:t,:s,:n,:e,:h,(SELECT 100+COUNT(*) FROM site_connectors
+            """INSERT INTO site_connectors(id,tenant,site,name,expires,code_hash,claim_code,priority)
+            VALUES(:i,:t,:s,:n,:e,:h,:k,(SELECT 100+COUNT(*) FROM site_connectors
                 WHERE tenant=:t AND site=:s))""",
             i=uid,
             n=data.name,
-            e=t + PAIR_SECONDS,
-            h=digest(code),
+            e=t + lasts,
+            h=digest(code) if code else None,
+            k=claimed,
             **params,
         )
-        tenancy.audit(c, user, "issue connector code", data.name, site)
-    return {"id": uid, "code": code, "expires": t + PAIR_SECONDS}
+        tenancy.audit(
+            c,
+            user,
+            "enter connector claim code" if claimed else "issue connector code",
+            data.name,
+            site,
+        )
+    if claimed:
+        return {"id": uid, "claim": claimed, "expires": t + lasts}
+    return {"id": uid, "code": code, "expires": t + lasts}
 
 
 def revoke(user, uid):
@@ -856,33 +902,67 @@ def enroll(code, sign):
         ).first()
         if not row:
             raise PermissionError()
-        pem, fingerprint, expires = sign(row.name)
-        if not run(
+        return _grant(c, row, sign)
+
+
+def claim(code, sign):
+    """Take in a box whose claim code an administrator entered, or None while nobody has.
+
+    code was worked out from the key in the box's own signed request, so whoever
+    knows the code but not the key gets nothing. Until the box has connected once it
+    may ask again with the same key: the answer to its first request can get lost."""
+    with db.engine.begin() as c:
+        row = run(
             c,
-            """UPDATE site_connectors SET code_hash=NULL,certificate=:cert,certificate_expires=:x,
-            certificate_issued=:t WHERE id=:i AND code_hash=:h AND certificate IS NULL""",
-            cert=fingerprint,
-            x=expires,
+            """SELECT id,name,tenant,site,certificate FROM site_connectors
+            WHERE claim_code=:k AND revoked IS NULL AND last_seen IS NULL
+            AND (certificate IS NOT NULL OR expires>:t)""",
+            k=code,
             t=now(),
-            i=row.id,
-            h=digest(code),
-        ).rowcount:
-            raise PermissionError()
-        run(
-            c,
-            """INSERT INTO connector_certificates(fingerprint,connector,issued,expires)
-            VALUES(:f,:i,:t,:x)""",
-            f=fingerprint,
-            i=row.id,
-            t=now(),
-            x=expires,
-        )
-        networks = run(
-            c,
-            "SELECT networks FROM sites WHERE tenant=:t AND name=:s",
-            t=row.tenant,
-            s=row.site,
-        ).scalar()
+        ).first()
+        if not row:
+            return None
+        if row.certificate:
+            run(
+                c,
+                "DELETE FROM connector_certificates WHERE fingerprint=:f",
+                f=row.certificate,
+            )
+        return _grant(c, row, sign, row.certificate)
+
+
+def _grant(c, row, sign, replaces=None):
+    pem, fingerprint, expires = sign(row.name)
+    # last_seen: a second request at the same moment must not replace a certificate
+    # that is already in use.
+    if not run(
+        c,
+        """UPDATE site_connectors SET code_hash=NULL,certificate=:cert,certificate_expires=:x,
+        certificate_issued=:t WHERE id=:i AND revoked IS NULL AND last_seen IS NULL
+        AND COALESCE(certificate,'')=:old""",
+        cert=fingerprint,
+        x=expires,
+        t=now(),
+        i=row.id,
+        old=replaces or "",
+    ).rowcount:
+        raise PermissionError()
+    run(
+        c,
+        """INSERT INTO connector_certificates(fingerprint,connector,issued,expires)
+        VALUES(:f,:i,:t,:x)""",
+        f=fingerprint,
+        i=row.id,
+        t=now(),
+        x=expires,
+    )
+    networks = run(
+        c,
+        "SELECT networks FROM sites WHERE tenant=:t AND name=:s",
+        t=row.tenant,
+        s=row.site,
+    ).scalar()
+    if not replaces:
         tenancy.log(c, "connector", "pair connector", row.name, row.tenant, row.site)
     return {"cert": pem, "networks": networks or "", "name": row.name}
 

@@ -140,6 +140,32 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — `tests/connector_install.py` on Linux passes. With the real code of 0.1.0 (`c88a5c2`) against today's hub on loopback: it confirmed `version(1)`, and today's launcher on the same state confirmed `version(2)` 4 seconds after its start; the fixture pairing gave `certificate`. Not run: the workflow on Windows, so the steps after the two failures are still unproven there.
 - Next — Run the workflow once on the release candidate, with Sam's approval. It is switched off on GitHub.
 
+## 2026-12-26 · Claude · One signed install for the box branches
+
+- Branch `claude/connector-signed-release` · base `claude/connector-box-setup`, with `claude/box-rogue-detection`, `claude/switch-mirror` and `claude/stratum-sensors` merged in · tip is the commit adding this entry. The reliability and decoy branches follow.
+- Fix — Messages of the installer, the service and the Windows app say Stratum Sensor too.
+- How — `rename_connectors.py` now also writes the name into shell scripts and into what runs at a site. The names inside the Windows installer stay: Windows finds an install to update by them. `connector_runtime.EXTRA` lists `sealed`, `site_box` and `lan_watch`; `connector_release.ADDED` is empty again.
+- Migrations: none of its own (152 and 157 come with the branches).
+- Checks — see the next entry of this branch.
+- Next — Merge the last two branches, raise the versions in `outer_version.py` and `outer_linux.py`, run every check, then Sam builds and signs once.
+
+## 2026-12-26 · Claude · A mini PC as the on-site box, and no credentials at a site
+
+- Branch `claude/connector-box-setup` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — A mini PC with Ubuntu Server becomes a site's connector without anyone configuring it on site. It installs itself from a USB kit, shows a claim code, and joins the site where you enter that code.
+- Feature — The box encrypts its disk with a key held by its security chip, has no accounts and no remote login, and starts again by itself after a power cut. Its disk recovery key is sealed to your server and shown on request.
+- Feature — Tamper alerts for on-site boxes: USB devices, sign-ins, changed files, new disk keys, Secure Boot or the firewall turned off, power loss, a moved box and an opened case where the hardware has a switch.
+- Feature — The connectors dialog lists what is still a credential at a site, and which devices use SNMPv2c, which sends its community readable.
+- Fix — No switch password can be kept at a site any more. Remote ChangeGuard, which used an account typed into a file there, is gone. Use Apply to switch or Configure, which sign in from the server.
+- Fix — A connector refuses a proxy address that contains a password.
+- How — Claim: `connector_enroll.claim` proves the key made in the TPM with a CSR, `connector_hub.grant` answers `waiting` until `connectors.claim` has the code (SHA-256 of the public key, 80 bits). `box_guard.py` writes `updater/box.json`, `site_box.py` sends it over the signed channel, `box_security.accept_from_site` keeps it. `sealed.py` seals with X25519 and AES-GCM to a key in `config["seal"]`.
+- API and data — `POST /connectors` takes `claim`. New: `GET /connectors/box`, `GET /connectors/box-kit`, `POST /connectors/{uid}/box/acknowledge`, `POST /connectors/{uid}/box/recovery`. Alert kind `box`.
+- Migrations: 152 (`site_connectors.claim_code`, tables `box_status` and `box_events`).
+- Checks — `test_box.py` with a software TPM and a real loopback hub, and the connector, alert, install and deployment tests on SQLite. A real Ubuntu 26.04 install in a virtual machine is under way. Not run yet: whole suite, PostgreSQL, real hardware.
+- Watch — `connector_enroll.py`, `install-site.sh`, `box-setup.sh`, `box_guard.py` and `site_install.py` belong to signed installs. `test_the_shipped_install_is_signed_and_current` fails until Sam signs all three (Docker, native, Windows MSI).
+- Next — Finish the virtual machine test, combine the other box branches, bump the outer versions once, ask Sam to sign.
+
+
 ## 2026-12-26 · Claude · Rogue detection from the connector's own network port
 
 - Branch `claude/box-rogue-detection` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
@@ -167,6 +193,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — Whole suite on SQLite: 3,422 passed, 40 skipped. `test_port_mirror.py` sets, changes, refuses and removes a mirror on a simulated switch of each platform. The dialog in a browser at 1280 and 390 pixels against a simulated Catalyst. Not run on a real switch.
 - Watch — The removal of a session on Cisco Business is not confirmed in its manual. A connector from before this release refuses the change, and does not say which card gets the copy. The port that gets the copy is only safe to choose as far as the last poll knows; UniFi checks its uplink again before writing.
 - Next — Merge when Sam agrees. Try one real switch per platform.
+
+## 2026-12-26 · Claude · Site connectors are called Stratum Sensors, with a logo
+
+- Branch `claude/stratum-sensors` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — Site connectors are now called Stratum Sensors in the menu, pages, messages and guides. Installed ones keep working and need nothing.
+- Feature — Stratum Sensors have a logo of their own: a brain that is half circuit board. It takes the color of the theme.
+- How — `rename_connectors.py` rewrites texts and nothing else; `NAME` is the one place for the name. Files, services, images, routes, tables, settings and log event names keep "connector", and so does every file that runs at a site or is signed for it (`shipped()`). `shownName` in `app.js` shows the name for stored audit actions and system log messages.
+- API and data — None. The labels in some API answers changed, no keys.
+- Migrations: none. No signed file changed (`outer_build.py check`).
+- Checks — Whole suite on SQLite: 3,356 passed, 40 skipped, 6 failed. Five of the six quoted the old wording or found a text that was missed; the sixth found a wrong rewrite in `poll.py` that is now undone. Those files, `test_deploy.py` and `test_app.py` pass after the fix (187); the whole suite was not run again. Browser checks `tenancy`, `dhcp_agents`, `switch_face`, `wireless_config`, `local_ai` and `safe_undo` pass. `browser.cjs` stops at `#console-key`, and does so on main too. Pages looked at in five themes and at 390 pixels, the logo in all 19. PostgreSQL not run.
+- Watch — When merging: on a conflict take the other side's text and run `python rename_connectors.py`, then the tests. The Windows app is still named Stratum Site Connector, and the installers and the texts of `drivers.py`, `events.py` and `dhcp_role.py` still say connector: those change with the next signed install. The audit log's search looks in the stored words, so there it is "connector".
+- Next — Merge with the combined release. Put `sensorLogo()` in the header of the page from `claude/connector-reliability` (`.sensor-name` in `sensor.js`).
 
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 

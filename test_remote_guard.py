@@ -238,7 +238,8 @@ def test_local_grant_availability(branch):
     assert session.available() == ([], [])
 
 
-def test_remote_loopback(client, branch, monkeypatch):
+def test_no_switch_account_is_used_at_a_site(client, branch, monkeypatch):
+    """A connector neither offers nor reads guard-grants.json. It says the file is there."""
     uid, _clock, sw, pair, folder = branch
     (folder / "pairing-code").write_text(pair["code"])
     monkeypatch.setattr(connector, "PERIOD", 0.04)
@@ -251,12 +252,11 @@ def test_remote_loopback(client, branch, monkeypatch):
         folder / "updates", pinned=folder / "release.pub"
     )
 
-    async def exercise():
-        async def wait(check):
-            async with asyncio.timeout(15):
-                while not check():
-                    await asyncio.sleep(0.05)
+    def found():
+        boxes = client.get("/connectors/box?site=sandbox").json()["boxes"]
+        return boxes and boxes[0]["held"]
 
+    async def exercise():
         async with hub.listener("127.0.0.1", 0, folder.parent / "hub") as server:
             agent = asyncio.create_task(
                 connector.run(
@@ -267,23 +267,19 @@ def test_remote_loopback(client, branch, monkeypatch):
                 )
             )
             try:
-                await wait(
-                    lambda: (
-                        not client.post("/change-plans", json=request([uid])).json()[
-                            "apply_blocked"
-                        ]
-                    )
-                )
-                path = queue(client, uid)
-                await wait(lambda: client.get(path).json()["state"] == "pending")
-                assert client.post(path + "/confirm", json={}).is_success
-                await wait(lambda: client.get(path).json()["state"] == "confirmed")
-                assert sw.commands.count(guard_device.XE_COMMIT) == 1
+                async with asyncio.timeout(15):
+                    while not found():
+                        await asyncio.sleep(0.05)
+                await asyncio.sleep(0.3)
             finally:
                 agent.cancel()
                 await asyncio.gather(agent, return_exceptions=True)
 
     asyncio.run(exercise())
+    assert "guard-grants.json" in found()[0]
+    plan = client.post("/change-plans", json=request([uid])).json()
+    assert "No switch password is kept at a site" in plan["apply_blocked"]
+    assert not sw.commands
 
 
 def test_remote_description_requires_approval(client, branch):

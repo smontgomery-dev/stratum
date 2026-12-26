@@ -8,6 +8,12 @@ this host. Writes cert.pem, key.pem, ca.pem and networks to CONNECTOR_TLS.
 
 Environment: CONNECTOR_HOST, STRATUM_TOKEN, CONNECTOR_TLS (default /site-tls).
 
+A box that is set up before anyone made a code for it uses the token
+"claim.<CA SHA-256>". It makes its key first, in the TPM where there is one, and
+shows the claim code of that key (connector_keys.claim_code). It then asks the hub
+until an administrator has entered that code in Stratum. The code is not a secret:
+only the holder of the key can use it. CONNECTOR_CLAIM_WAIT=0 asks once.
+
 "fetch OUT NAME..." downloads the hub's current install files over mutual TLS
 once paired, so a site can be rebuilt without a new pairing code.
 """
@@ -19,6 +25,7 @@ import os
 import socket
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -129,6 +136,27 @@ def parse(token):
     return code, pin
 
 
+CLAIM = "claim"
+CLAIM_EVERY = 20  # seconds between questions
+
+
+def ask(code, request_pem):
+    if code == CLAIM:
+        return {"claim": True, "csr": request_pem}
+    return {"code": code, "csr": request_pem}
+
+
+def private(path, data):
+    """Write a file only this account can read, in one step."""
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.unlink(missing_ok=True)
+    with os.fdopen(
+        os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+    ) as out:
+        out.write(data)
+    os.replace(temporary, path)
+
+
 async def exchange(host, port, code, pin, request_pem):
     # Certificate checks happen below against the pinned CA, before any secret is sent.
     context = ssl.create_default_context()
@@ -168,7 +196,7 @@ async def exchange(host, port, code, pin, request_pem):
                 raise Failed(
                     "The hub's certificate was not issued by its authority. Nothing was sent."
                 )
-            await ws.send(json.dumps({"code": code, "csr": request_pem}))
+            await ws.send(json.dumps(ask(code, request_pem)))
             reply = json.loads(await asyncio.wait_for(ws.recv(), 20))
             return ca_pem, reply
     finally:
@@ -206,7 +234,7 @@ async def tunnel_exchange(host, port, code, pin, request_pem):
                 raise Failed(
                     "The hub could not prove its identity for this address. Nothing was sent."
                 ) from None
-            await channel.send(json.dumps({"code": code, "csr": request_pem}))
+            await channel.send(json.dumps(ask(code, request_pem)))
             reply = json.loads(await asyncio.wait_for(channel.recv(), 20))
             return ca_pem, reply
     finally:
@@ -218,6 +246,8 @@ def enroll(host, token, folder, port=PORT):
     if (folder / "cert.pem").is_file() and (folder / "key.pem").is_file():
         return "already paired"
     code, pin = parse(token)
+    if code == CLAIM:
+        return claim(host, pin, folder, port)
     key = ec.generate_private_key(ec.SECP256R1())
     request = (
         x509.CertificateSigningRequestBuilder()
@@ -226,20 +256,37 @@ def enroll(host, token, folder, port=PORT):
         )
         .sign(key, hashes.SHA256())
     )
+    ca_pem, reply = turn(
+        host,
+        port,
+        code,
+        pin,
+        request.public_bytes(serialization.Encoding.PEM).decode("ascii"),
+    )
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    return keep(folder, key, pem, ca_pem, reply)
+
+
+def turn(host, port, code, pin, request_pem):
+    """One exchange with the hub: (its CA, its reply)."""
     try:
-        ca_pem, reply = asyncio.run(
+        return asyncio.run(
             (tunnel_exchange if tunnel_mode() else exchange)(
-                host,
-                port,
-                code,
-                pin,
-                request.public_bytes(serialization.Encoding.PEM).decode("ascii"),
+                host, port, code, pin, request_pem
             )
         )
     except Failed:
         raise
     except Exception as exc:  # noqa: BLE001 - say the kind, never the exchange
         raise Failed(problem(exc, host)) from None
+
+
+def keep(folder, key, pem, ca_pem, reply):
+    """Store the pairing once the hub's certificate is for this key."""
     cert = reply.get("cert") if isinstance(reply, dict) else None
     if not isinstance(cert, str) or not cert.startswith("-----BEGIN CERTIFICATE-----"):
         raise Failed(USED)
@@ -247,23 +294,56 @@ def enroll(host, token, folder, port=PORT):
     if issued.public_key().public_numbers() != key.public_key().public_numbers():
         raise Failed("The hub returned a certificate for another key.")
     folder.mkdir(parents=True, exist_ok=True)
-    old = os.umask(0o077)
-    try:
-        (folder / "key.pem").write_bytes(
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            )
-        )
-    finally:
-        os.umask(old)
-    (folder / "cert.pem").write_text(cert, encoding="ascii")
+    private(folder / "key.pem", pem)
     (folder / "ca.pem").write_text(ca_pem, encoding="ascii")
     (folder / "networks").write_text(
         str(reply.get("networks") or "") + "\n", encoding="ascii"
     )
+    # Last: with it the site counts as paired.
+    private(folder / "cert.pem", cert.encode("ascii"))
     return f"paired as {reply.get('name') or 'Stratum Sensor'}"
+
+
+def claim(host, pin, folder, port=PORT):
+    """Ask the hub until an administrator has entered this box's claim code."""
+    import connector_keys
+
+    folder.mkdir(parents=True, exist_ok=True)
+    waiting, shown = folder / "claim-key.pem", folder / "claim"
+    if waiting.is_file():
+        # The same key after a restart, so the code on the label stays right.
+        key = connector_keys.load(waiting)
+    else:
+        key = connector_keys.generate()
+        private(waiting, key.pem())
+    code = connector_keys.claim_code(key.public_key())
+    shown.write_text(code + "\n", encoding="ascii")
+    print(f"Claim code: {code}", flush=True)
+    request = connector_keys.request(key)
+    once = os.getenv("CONNECTOR_CLAIM_WAIT") == "0"
+    said = None
+    while True:
+        words = f"Waiting for the claim code {code} to be entered in Stratum."
+        try:
+            ca_pem, reply = turn(host, port, CLAIM, pin, request)
+        except Failed as failed:
+            if once:
+                raise
+            words = str(failed)
+        else:
+            if not isinstance(reply, dict) or reply.get("waiting") is not True:
+                outcome = keep(folder, key, key.pem(), ca_pem, reply)
+                waiting.unlink(missing_ok=True)
+                shown.unlink(missing_ok=True)
+                return outcome
+            if once:
+                raise Failed(words)
+        if words != said:
+            said = words
+            print(words, flush=True)
+            # For the box's own screen (box-setup.sh).
+            (folder / "claim-status").write_text(words + "\n", encoding="utf-8")
+        time.sleep(CLAIM_EVERY)
 
 
 FILES = ("install.sh", "install.ps1", "bundle.tar.gz")

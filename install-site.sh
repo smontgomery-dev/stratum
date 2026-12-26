@@ -199,6 +199,10 @@ case $CF_ACCESS_CLIENT_ID$CF_ACCESS_CLIENT_SECRET in *[!A-Za-z0-9._-]*) fail "Th
 export CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET
 HUB=${1:-}
 TOKEN=${2:-}
+# A box joined by a claim code keeps no credentials, and this token would be one.
+case $TOKEN:$CF_ACCESS_CLIENT_ID$CF_ACCESS_CLIENT_SECRET in
+    claim.*:?*) fail "A box keeps no Cloudflare Access token. Let the path /stratum/ through with a Bypass policy instead" ;;
+esac
 if [ -z "$HUB" ] && [ -f "$DIR/.env" ]; then
     HUB=$(sed -n 's/^CONNECTOR_HOST=//p' "$DIR/.env" | tail -n 1)
 fi
@@ -225,7 +229,7 @@ if [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ] && ! is_paired; then
         { : </dev/tty; } 2>/dev/null ||
             fail "No terminal to ask for the setup code. Set STRATUM_SETUP_CODE, or use the one-line command from Sites > Stratum Sensors"
         {
-            printf '\nStratum site connector\n'
+            printf '\nStratum Sensor\n'
             if [ "$MODE" = linux ]; then printf 'This installs it as a system service on this computer.\n'
             else printf 'This installs it in Docker on this computer.\n'; fi
             printf 'In Stratum, open Sites > Stratum Sensors and choose Create setup code.\n'
@@ -549,7 +553,11 @@ if ! paired; then
     [ -n "$TOKEN" ] || fail "Create a new setup code in Sites > Stratum Sensors"
     if [ "$MODE" = docker ]; then
         chown 10001 "$SECRETS" && chmod 700 "$SECRETS"
-        STRATUM_TOKEN=$TOKEN docker run --rm -e STRATUM_TOKEN -e CONNECTOR_HOST="$HUB" \
+        # A box that waits for its claim code makes its key in the TPM right away.
+        claim=
+        case $TOKEN in claim.*) claim="--tmpfs /tmp $TPM_RUN" ;; esac
+        # shellcheck disable=SC2086 # words by design
+        STRATUM_TOKEN=$TOKEN docker run --rm $claim -e STRATUM_TOKEN -e CONNECTOR_HOST="$HUB" \
             -e CONNECTOR_TRANSPORT="$TRANSPORT" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
             -e CONNECTOR_TLS=/site-tls -v "$DIR/$SECRETS:/site-tls" "$IMAGE" python connector_enroll.py ||
             fail "Pairing did not work. The lines above say why. A setup code works once, for one hour"

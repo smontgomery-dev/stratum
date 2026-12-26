@@ -84,9 +84,9 @@ try:
 except ImportError:  # installs from before speed tests
     wan_speed = None  # type: ignore[assignment]
 try:
-    import site_guard
-except ImportError:  # older installed runtimes can still receive monitoring updates
-    site_guard = None  # type: ignore[assignment]
+    import site_box
+except ImportError:  # installs from before the managed box
+    site_box = None  # type: ignore[assignment]
 import connector_link
 from connector_link import (
     PATH,
@@ -259,8 +259,9 @@ def proxy_address():
     value = os.getenv("CONNECTOR_PROXY", "").strip()
     if not value:
         return None
-    if not re.fullmatch(r"https?://[^\s/]+(:\d{1,5})?/?", value):
-        raise ValueError("Set CONNECTOR_PROXY to http://HOST:PORT")
+    if not re.fullmatch(r"https?://[^\s/@]+(:\d{1,5})?/?", value):
+        # A user name and password in it would be a credential kept at the site.
+        raise ValueError("Set CONNECTOR_PROXY to http://HOST:PORT, without a password")
     return value
 
 
@@ -488,7 +489,7 @@ class Rekey(Exception):
 
 
 # Site settings the hub sends (networks, firewalls), applied without a restart.
-CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None}
+CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None, "seal": None}
 # Once-a-second pings of this site's internet connection, when the hub asks for them.
 PROBER = site_probe.Prober() if site_probe else None
 # NetFlow and sFlow from this site's devices, when the hub turned it on.
@@ -509,6 +510,8 @@ SCANS = site_scan_probe.Runner(permitted) if site_scan_probe else None
 # RADIUS accounting from this site's servers and switches, and checks of its RADIUS
 # servers. Its settings hold a shared secret: they are kept in memory only.
 RADIUS = radius_collector.Collector() if radius_collector else None
+# What guards this computer, and credentials an earlier setup left on it.
+BOX = site_box.Box() if site_box else None
 CONFIG_FILE = "site-config.json"
 # Firewalls log every connection: they get a far larger share of the intake.
 FIREWALL_RATE = 2000
@@ -592,7 +595,14 @@ def apply_config(data, intake=None, save=True):
     ports = data.get("ports")
     if not isinstance(ports, dict):
         ports = None
-    CONFIG.update(digest=digest, firewalls=firewalls, ports=ports)
+    # The server's public key for what is sealed at the site (sealed.py). The box
+    # guard on the host reads it from the saved settings (box_guard.py).
+    seal = data.get("seal")
+    if not isinstance(seal, str) or not re.fullmatch(
+        r"v1\.[A-Za-z0-9+/=_-]{40,64}\.[A-Za-z0-9_-]{1,64}", seal
+    ):
+        seal = None
+    CONFIG.update(digest=digest, firewalls=firewalls, ports=ports, seal=seal)
     if intake is not None:
         tune_intake(intake)
         if hasattr(intake, "request_ports"):
@@ -612,6 +622,7 @@ def apply_config(data, intake=None, save=True):
                         "flows": flows,
                         "synthetics": checks,
                         "decrypted": copied,
+                        "seal": seal,
                         "watch": watched,
                     }
                 ),
@@ -820,7 +831,6 @@ async def _channel(
         notify("connected")
         shown = "connected"
         exchanges = 0
-        guard = site_guard.Session(folder) if runtime and site_guard else None
         hold = False
         leaving = False
         while True:
@@ -831,21 +841,6 @@ async def _channel(
             message["capture"] = (
                 None if task is None else task.result() if task.done() else "busy"
             )
-            if guard and runtime.mode != "trial":
-                targets, recovery = guard.available()
-                work = pending.get("guard")
-                if recovery or work:
-                    message["guard_recovery"] = recovery
-                    message["guard_targets"] = targets
-                    message["guard"] = (
-                        None
-                        if work is None
-                        else work.result()
-                        if work.done()
-                        else "busy"
-                    )
-                    if work:
-                        message["guard_ticket"] = guard.ticket
             # The LAN address lets Switch setup aim syslog and SNMP here, never at the hub.
             lan = lan_address(ws)
             if lan:
@@ -916,6 +911,10 @@ async def _channel(
             heard = ACTIVITY.message() if ACTIVITY and not leaving else None
             if heard:
                 message["listeners"] = heard
+            # What guards this computer, and credentials found on it (site_box.py).
+            boxed = BOX.message(folder) if BOX is not None and not leaving else None
+            if boxed:
+                message["box"] = boxed
             checked = SYNTHETICS.message() if SYNTHETICS and not leaving else None
             if checked:
                 message["synthetics"] = checked
@@ -992,14 +991,8 @@ async def _channel(
             if relayed:
                 agents.delivered(relayed)
                 agents.apply(jobs.pop("dhcp", None))
-            if guard:
-                guard.pulse(jobs.pop("guard_lease", None))
-                if "guard" in message and message["guard"] != "busy":
-                    pending.pop("guard", None)
-                    if "guard" in jobs:
-                        pending["guard"] = asyncio.create_task(
-                            guard.start(jobs.pop("guard"))
-                        )
+            if BOX is not None:
+                BOX.answered(boxed, jobs.pop("box", None))
             exchanges += 1
             if OUTER["own"] is not None:
                 OUTER["own"].answered()

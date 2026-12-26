@@ -93,6 +93,8 @@
 !Dockerfile.connector
 !compose.connector.yaml
 !install-site.sh
+!box-setup.sh
+!box-user-data.yaml
 !site-firewall.sh
 !site-update.sh
 !site-service.sh

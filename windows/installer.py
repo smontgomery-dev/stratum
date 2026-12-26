@@ -64,10 +64,10 @@ class Product:
         if agent:
             self.welcome = (
                 "This adds a Windows service that reads this server's DHCP leases and "
-                "DNS names and sends them to the Stratum site connector at this site. "
-                "It never connects to the internet and opens no ports. A site connector "
+                "DNS names and sends them to the Stratum Sensor at this site. "
+                "It never connects to the internet and opens no ports. A Stratum Sensor "
                 "already on this computer keeps running.\r\n\r\n"
-                "After installing, paste the setup code from Sites > Connectors > "
+                "After installing, paste the setup code from Sites > Stratum Sensors > "
                 "DHCP/DNS agents."
             )
             self.steps = r"{\Dim}Install  >  Paste setup code  >  Paired"
@@ -81,12 +81,12 @@ class Product:
                 "This adds a Windows service that connects this computer out to your Stratum "
                 "hub on TCP 443, so Stratum can monitor the switches at this site. Nothing "
                 "needs to reach this computer.\r\n\r\nAfter installing, the setup asks for "
-                "one thing: the setup code from Sites > Connectors."
+                "one thing: the setup code from Sites > Stratum Sensors."
             )
             self.steps = r"{\Dim}Install  >  Paste setup code  >  Connected"
             self.complete = (
                 "The setup opens next and asks for the setup code: in Stratum, open "
-                "Sites > Connectors and choose Create setup code.\r\n\r\n"
+                "Sites > Stratum Sensors and choose Create setup code.\r\n\r\n"
                 "You can open it later from the Start menu: Stratum Site Connector."
             )
 
@@ -119,7 +119,7 @@ GOOD_PORTS = " AND ".join(
 BAD_PORTS = (
     f"{PORT} and {TRAPS} must be two different ports from 1 to 65535, and not "
     + " or ".join(str(port) for port in RESERVED)
-    + ", which the connector already uses."
+    + ", which the Stratum Sensor already uses."
 )
 
 
@@ -381,7 +381,7 @@ def package(payload, destination, agent=False):
         [
             (
                 "VersionNT64 AND (NOT STRATUM_NEW OR STRATUM_ROLLBACK)",
-                "This installer requires x64 Windows and cannot downgrade the installed connector.",
+                "This installer requires x64 Windows and cannot downgrade the installed Stratum Sensor.",
             )
         ],
     )
@@ -549,7 +549,7 @@ def package(payload, destination, agent=False):
                 "ServiceHost",
                 "[#F" + key(Path(EXE)) + "]",
                 None,
-                "Configure the site connector",
+                "Configure the Stratum Sensor",
                 None,
                 None,
                 None,
@@ -578,7 +578,7 @@ def package(payload, destination, agent=False):
                 "ServiceHost",
                 "[#F" + key(Path(EXE)) + "]",
                 "--tray",
-                "Show Stratum connector status in the notification area",
+                "Show Stratum Sensor status in the notification area",
                 None,
                 None,
                 None,
@@ -621,7 +621,7 @@ def package(payload, destination, agent=False):
                 None,
                 "--agent-service",
                 "ServiceHost",
-                "Sends this server's DHCP leases and DNS names to the Stratum site connector. Read-only.",
+                "Sends this server's DHCP leases and DNS names to the Stratum Sensor. Read-only.",
             ),
             (
                 "Updater",

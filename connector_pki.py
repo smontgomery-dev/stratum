@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+import connector_keys
 import db
 
 CA_YEARS = 10
@@ -279,6 +280,16 @@ def _hub_folder(name) -> Path:
     )
     _write(folder / "ca.pem", ca_cert.public_bytes(serialization.Encoding.PEM))
     return folder
+
+
+def claim_code(csr_pem: str) -> str:
+    """The claim code of the key that signed this request (connector_keys.claim_code)."""
+    if not isinstance(csr_pem, str) or len(csr_pem) > 8192:
+        raise ValueError("Invalid request")
+    request = x509.load_pem_x509_csr(csr_pem.encode("ascii"))
+    if not request.is_signature_valid:
+        raise ValueError("Invalid request")
+    return connector_keys.claim_code(request.public_key())
 
 
 def sign(csr_pem: str, name: str):
