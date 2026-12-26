@@ -18,7 +18,7 @@ This page records the December 2026 review done before publishing Stratum on the
 |---|---|---|
 | Brute force | One global limit of 20 sign-ins a minute: anyone could lock everyone out, and passwords could be guessed at that rate | Failures counted in the database per address (20 / 15 min), per account and address (5 / 15 min) and per account (50 / 15 min); 10 attempts a minute per address; at most 4 scrypt hashes at once (each uses 64 MiB) |
 | Second factor | none | TOTP (RFC 6238) with QR setup, 10 single-use recovery codes, replay protection, re-authentication to turn on or off. `STRATUM_REQUIRE_MFA=all|admins|off` (default `all` with an https public URL). Accounts that must use it can only set it up after the password; nothing else works until they do. `./stratumctl reset-mfa NAME` for a lost phone |
-| Sessions | 8 h fixed, never idle-expired, no self-service | Also end after 30 minutes idle (`STRATUM_SESSION_IDLE`); change password and "sign out other sessions" end every other session; turning on two-step sign-in ends other sessions. All of these, and an administrator who disables an account or signs it out, also stop the alerts on its [phones](mobile-app.md), which need no session |
+| Sessions | 8 h fixed, never idle-expired, no self-service | Also end after 30 minutes idle (`STRATUM_SESSION_IDLE`), unless the person chose to [stay signed in](signing-in.md) on that device, which then needs a passkey or password before a change; change password and "sign out other sessions" end every other session; turning on two-step sign-in ends other sessions. All of these, and an administrator who disables an account or signs it out, also stop the alerts on its [phones](mobile-app.md), which need no session |
 | Cookies behind a proxy | `Secure` only when `LOCAL_HTTP` was not 1, which the Compose default set to 1 | `Secure` whenever `STRATUM_PUBLIC_URL` is https (or `LOCAL_HTTP` is not 1), explicit `Path=/`, `SameSite=Strict`, `HttpOnly` |
 | CSRF | custom header on non-GET | also refuses another origin (`Origin`) and `Sec-Fetch-Site` other than same-origin |
 | Headers | CSP, nosniff, no-store | adds `object-src 'none'`, `form-action 'self'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, COOP, CORP, `Permissions-Policy`, HSTS on https; no `Server` header |
@@ -78,8 +78,6 @@ A second full review of the hub (every API route, tenancy, sessions, single sign
 
 ### Open (not changed here)
 
-- **Account lockout.** 50 failures for one account from any addresses block it for 15 minutes, so an attacker who knows the name can keep that account locked out.
-- **Session cookies** are not yet `__Host-` prefixed.
 - **Syslog and SNMP over UDP** can be spoofed from inside a site's management networks; firewall DHCP and DNS data can be forged that way. Use syslog over TLS where the firewall offers it.
 - **Webhook and AI checks resolve names twice** (when checked and when connecting), so a DNS-rebinding name can still slip through; the central Local AI server pins the address and is not affected.
 
@@ -146,3 +144,25 @@ Moving cloudflared onto this host (`./stratumctl set-tunnel HOSTNAME`) and `set-
 - **Backup encryption and off-server copies.** Backups hold the installation key; encrypt them with a separately kept key before they leave the server, keep an offline copy and test a restore in a disposable environment. Not automated.
 - **Off-host security events and alerting**, separate **Stratum Sensor hostname** for machine traffic and **Cloudflare Access / Entra** in front of the console: operator choices, see [logging.md](logging.md), [cloudflare-tunnel.md](cloudflare-tunnel.md) and [sso.md](sso.md).
 - **Stale-poll alerts** independent of the console (the health checks above only show a stopped process).
+
+## December 26, 2026: what sign-in rests on
+
+A review of the protocols, libraries and server setup under sign-in: passwords and one-time codes, passkeys, kept sessions, SAML 2.0, OpenID Connect, Cloudflare Access, cookies, client addresses and the server image. The protocol checks themselves needed no change: OpenID Connect uses the code flow with PKCE, state and nonce and accepts RS256 only; SAML reads only what the signature covers and binds each answer to one sign-in in one browser; passkeys need the person checked on the device.
+
+| Area | Before | Now |
+|---|---|---|
+| Libraries | lxml 6.1.3 reads the XML of a SAML sign-in, before its signature can be checked. 6.2.0 and 6.2.1 fix memory errors in lxml and libxml2 (GHSA-59qx-3jjv-x996, GHSA-27mw-m39x-fm32, GHSA-23p9-v872-36p9). Stratum does not call the functions named there. cryptography 50.0.2 carried OpenSSL 4.0.3 | lxml 6.2.1, and cryptography 51.0.1 with OpenSSL 4.1.1 (1 December 2026). `pip-audit` had reported neither |
+| Server image | The named packages were pinned, what they pull in was not, and nothing was checked against a hash | `requirements.lock` pins all of them with hashes and pip refuses anything else |
+| Cookies | A page on a neighbouring name of the same domain could plant a sign-in cookie | `__Host-` names over https: only this exact address can set them. Everybody signs in once after the upgrade. Plain http and `localhost` keep the plain names |
+| Account lockout | 50 failures from anywhere kept an account's owner out for 15 minutes | A browser that signed in with a password before has its own count (10 in 15 minutes) and pace, whatever strangers do. Its mark lasts 180 days, belongs to one account and opens nothing |
+| IPv6 | Each address counted alone, and one customer has 2^64 of them | A /64 counts as one visitor |
+| `CF-Connecting-IP` | Believed from every trusted proxy, also one that is not Cloudflare's and passes a visitor's own header on. That gave each guess a new address | Believed when `X-Forwarded-For` agrees, or names Cloudflare or a tunnel on the local network |
+| Passwords | 14 characters, any | New ones made of common words, years, the username or keyboard runs are refused, also when an administrator or `db.py` sets them. Existing ones keep working |
+| Plain http | Nothing said so | The sign-in page warns and links to the https address. Health reports it, and also when no second step is required |
+
+### Still open here
+
+- **The Stratum Sensor** still has cryptography 50.0.2 (OpenSSL 4.0.3). Its list is named by the signed installers, so it moves with the next signed build.
+- **A second step for Microsoft, Google, Duo and others** is the provider's: Stratum cannot see whether it asked for one. Require it there (in Entra ID, with a Conditional Access policy).
+- **Known leaked passwords** are not looked up, because that would ask an outside service.
+- The addresses of Cloudflare are a list in `security.py` (<https://www.cloudflare.com/ips/>). Check it once in a while.

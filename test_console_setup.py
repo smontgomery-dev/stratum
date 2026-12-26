@@ -406,7 +406,9 @@ def test_console_session_ends_when_access_expires(client, switch_key, monkeypatc
         db.run(c, "UPDATE console_access SET expires=:t", t=db.now() - 1)
     # The ticket was issued before expiry; connecting checks the grant again.
     with pytest.raises(PermissionError):
-        gateway.authorize(uid, ticket.json()["ticket"], client.cookies["session"], True)
+        gateway.authorize(
+            uid, ticket.json()["ticket"], client.cookies["__Host-session"], True
+        )
 
 
 def test_renew_needs_saved_access(client, switch_key):

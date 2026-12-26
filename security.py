@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import ipaddress
 import os
+import re
 import secrets
 import socket
 import struct
@@ -32,13 +33,14 @@ import time
 from collections import deque
 from urllib.parse import quote, urlsplit
 
-from db import now, run
+from db import installation_key, now, run
 
 SESSION_SECONDS = 8 * 3600
+LOOPBACK = ("localhost", "127.0.0.1", "::1")
 SETUP_SECONDS = 900
 # Sign-in limits. Failures are kept in the database so they survive restarts.
 WINDOW = 900
-LIMITS = {"ip": 20, "account-ip": 5, "account": 50}
+LIMITS = {"ip": 20, "account-ip": 5, "account": 50, "device": 10}
 ATTEMPTS_PER_MINUTE = 10  # per client address, failed or not
 GLOBAL_PER_MINUTE = 120  # bounds scrypt work across all clients
 # scrypt here uses 64 MiB per hash. Never run many at once.
@@ -70,6 +72,43 @@ def public_https() -> bool:
 def secure_cookies() -> bool:
     """Secure unless explicitly running plain HTTP on loopback without a public URL."""
     return public_https() or os.getenv("LOCAL_HTTP") != "1"
+
+
+def _host_name(connection) -> str:
+    try:
+        return urlsplit("//" + connection.headers.get("host", "")).hostname or ""
+    except ValueError:
+        return ""
+
+
+def cookie_name(connection, name) -> str:
+    """The name a sign-in cookie has in the browser.
+
+    With ``__Host-`` a browser accepts the cookie only from this exact address over
+    https. Without it, a page on a neighbouring name of the same domain (a firewall's
+    own page, for example) could plant a sign-in of its choice here. Plain names stay
+    for plain http and for this computer's own address, the way in when the public
+    address does not work."""
+    if secure_cookies() and _host_name(connection) not in LOOPBACK:
+        return "__Host-" + name
+    return name
+
+
+def cookie(connection, name) -> str:
+    return connection.cookies.get(cookie_name(connection, name), "")
+
+
+def plain_http(request) -> bool:
+    """Whether the browser reached Stratum unencrypted from another computer, so that
+    passwords can be read on the way. The browser's own Origin counts first."""
+    origin = request.headers.get("origin", "")
+    if origin and origin != "null":
+        scheme = urlsplit(origin).scheme
+    elif forwarded_https(request):
+        scheme = "https"
+    else:
+        scheme = request.url.scheme
+    return scheme == "http" and _host_name(request) not in LOOPBACK
 
 
 def mfa_policy() -> str:
@@ -216,6 +255,36 @@ def internal_target(host, *, loopback=False):
     return None
 
 
+# https://www.cloudflare.com/ips/
+CLOUDFLARE = [
+    ipaddress.ip_network(net)
+    for net in [
+        "173.245.48.0/20",
+        "103.21.244.0/22",
+        "103.22.200.0/22",
+        "103.31.4.0/22",
+        "141.101.64.0/18",
+        "108.162.192.0/18",
+        "190.93.240.0/20",
+        "188.114.96.0/20",
+        "197.234.240.0/22",
+        "198.41.128.0/17",
+        "162.158.0.0/15",
+        "104.16.0.0/13",
+        "104.24.0.0/14",
+        "172.64.0.0/13",
+        "131.0.72.0/22",
+        "2400:cb00::/32",
+        "2606:4700::/32",
+        "2803:f800::/32",
+        "2405:b500::/32",
+        "2405:8100::/32",
+        "2a06:98c0::/29",
+        "2c0f:f248::/32",
+    ]
+]
+
+
 def client_ip(scope_or_request) -> str:
     """The real client address. Proxy headers count only from a trusted proxy."""
     client = getattr(scope_or_request, "client", None)
@@ -224,17 +293,24 @@ def client_ip(scope_or_request) -> str:
         return str(peer) if peer else "unknown"
     headers = scope_or_request.headers
     cloudflare = _parse(headers.get("cf-connecting-ip", ""))
-    if cloudflare:
-        return str(cloudflare)
     # Walk X-Forwarded-For from the right, skipping our own proxies.
     hops = [h for h in headers.get("x-forwarded-for", "").split(",") if h.strip()]
     for hop in reversed(hops):
         address = _parse(hop)
         if address is None:
             break
-        if not trusted(address):
-            return str(address)
-    return str(peer)
+        if trusted(address):
+            continue
+        # Cloudflare writes the visitor in both headers. When they differ, another
+        # proxy stands between: it names Cloudflare, or a tunnel on the local network.
+        # Any other public address is a visitor who made CF-Connecting-IP up, passed
+        # on by a proxy that does not know the header.
+        if cloudflare and (
+            not address.is_global or any(address in net for net in CLOUDFLARE)
+        ):
+            return str(cloudflare)
+        return str(address)
+    return str(cloudflare or peer)
 
 
 def forwarded_https(request) -> bool:
@@ -299,8 +375,54 @@ def headers(request) -> dict:
 # ----------------------------------------------------------- sign-in limits
 
 
-def _subjects(ip, username):
-    name = (username or "").strip().lower()[:100]
+def _network(ip) -> str:
+    """What the limits count as one visitor. A single IPv6 customer has a whole /64,
+    18 quintillion addresses, so those count together."""
+    address = _parse(ip)
+    if address is None or address.version == 4:
+        return ip
+    return str(ipaddress.ip_network((address, 64), strict=False))
+
+
+DEVICE_DAYS = 180
+
+
+def _name(username) -> str:
+    return (username or "").strip().lower()[:100]
+
+
+def _device_mark(username, issued, nonce) -> str:
+    text = f"known device|{_name(username)}|{issued}|{nonce}"
+    return hmac.new(installation_key(), text.encode(), hashlib.sha256).hexdigest()
+
+
+def new_device(username) -> str:
+    """A mark for a browser that has just signed in to this account. It opens nothing:
+    it only gives that browser its own count of failed sign-ins, so strangers who
+    guess at the account cannot lock its owner out."""
+    issued, nonce = now(), secrets.token_hex(16)
+    return f"{issued}.{nonce}.{_device_mark(username, issued, nonce)}"
+
+
+def known_device(username, value) -> str:
+    """The count this browser has for this account, or "" when it is not known."""
+    issued, _, rest = (value or "").partition(".")
+    nonce, _, mark = rest.partition(".")
+    if not (issued.isascii() and issued.isdigit() and len(issued) < 12):
+        return ""
+    if not hmac.compare_digest(
+        _device_mark(username, issued, nonce).encode(), mark.encode()
+    ):
+        return ""
+    if int(issued) < now() - DEVICE_DAYS * 86400:
+        return ""
+    return "device:" + hashlib.sha256(nonce.encode()).hexdigest()
+
+
+def _subjects(ip, username, device=""):
+    if device:
+        return {"device": device}
+    name, ip = _name(username), _network(ip)
     return {
         "ip": "ip:" + ip,
         "account-ip": f"account-ip:{name}|{ip}",
@@ -308,19 +430,24 @@ def _subjects(ip, username):
     }
 
 
-def throttle(ip) -> bool:
-    """Cheap in-memory pacing before any database or password work. True = refuse."""
+def throttle(ip, device="") -> bool:
+    """Cheap in-memory pacing before any database or password work. True = refuse.
+    A known device has its own pace, also while others use up everyone's."""
     t = time.monotonic()
+    ip = device or _network(ip)
     with _guard:
         while _overall and _overall[0] < t - 60:
             _overall.popleft()
         recent = _recent.setdefault(ip, deque())
         while recent and recent[0] < t - 60:
             recent.popleft()
-        if len(recent) >= ATTEMPTS_PER_MINUTE or len(_overall) >= GLOBAL_PER_MINUTE:
+        if len(recent) >= ATTEMPTS_PER_MINUTE or (
+            not device and len(_overall) >= GLOBAL_PER_MINUTE
+        ):
             return True
         recent.append(t)
-        _overall.append(t)
+        if not device:
+            _overall.append(t)
         if len(_recent) > 10000:
             for key in [k for k, v in _recent.items() if not v]:
                 del _recent[key]
@@ -333,10 +460,10 @@ def reset_throttle():
         _overall.clear()
 
 
-def blocked(c, ip, username) -> bool:
+def blocked(c, ip, username, device="") -> bool:
     cut = now() - WINDOW
     run(c, "DELETE FROM auth_failures WHERE stamp<:cut", cut=cut)
-    for kind, subject in _subjects(ip, username).items():
+    for kind, subject in _subjects(ip, username, device).items():
         count = run(
             c,
             "SELECT COUNT(*) FROM auth_failures WHERE subject=:s AND stamp>=:cut",
@@ -348,8 +475,8 @@ def blocked(c, ip, username) -> bool:
     return False
 
 
-def failed(c, ip, username):
-    for subject in _subjects(ip, username).values():
+def failed(c, ip, username, device=""):
+    for subject in _subjects(ip, username, device).values():
         run(
             c,
             "INSERT INTO auth_failures(subject,stamp) VALUES(:s,:t)",
@@ -358,15 +485,92 @@ def failed(c, ip, username):
         )
 
 
-def succeeded(c, ip, username):
+def succeeded(c, ip, username, device=""):
+    found = _subjects(ip, username, device)
     run(
         c,
         "DELETE FROM auth_failures WHERE subject=:s",
-        s=_subjects(ip, username)["account-ip"],
+        s=found.get("device") or found["account-ip"],
     )
 
 
 # --------------------------------------------------------------- passwords
+
+
+# What guessing tools try first. Words of the product and of the trade are here because
+# people put them into the password of a network console.
+COMMON = [
+    "password",
+    "passwort",
+    "passw0rd",
+    "administrator",
+    "admin",
+    "welcome",
+    "letmein",
+    "changeme",
+    "default",
+    "secret",
+    "master",
+    "login",
+    "stratum",
+    "network",
+    "netcore",
+    "cisco",
+    "switch",
+    "router",
+    "firewall",
+    "summer",
+    "winter",
+    "spring",
+    "autumn",
+    "january",
+    "february",
+    "march",
+    "april",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "monday",
+    "friday",
+    "company",
+    "iloveyou",
+    "dragon",
+    "monkey",
+    "football",
+    "baseball",
+    "sunshine",
+    "princess",
+]
+RUNS = (
+    "01234567890",
+    "abcdefghijklmnopqrstuvwxyz",
+    "qwertyuiopasdfghjklzxcvbnm",
+    "1qaz2wsx3edc4rfv5tgb",
+)
+LOOKALIKE = str.maketrans("@4310$5!7", "aaeiossit")
+
+
+def guessable(password: str, username: str = "") -> bool:
+    """Whether little is left without common words, years, the username, keyboard runs
+    and repeats: such a password is long, but among the first that are guessed."""
+    text = password.lower()
+    for run_ in RUNS:
+        for line in (run_, run_[::-1]):
+            for size in range(len(line), 3, -1):
+                for start in range(len(line) - size + 1):
+                    text = text.replace(line[start : start + size], " ")
+    text = re.sub(r"(19|20)\d\d", " ", text)
+    words = [*COMMON, *re.findall(r"[^\W_]{3,}", username.lower())]
+    for word in sorted(words, key=len, reverse=True):
+        plain = word.translate(LOOKALIKE)
+        while (at := text.translate(LOOKALIKE).find(plain)) >= 0:
+            text = text[:at] + " " + text[at + len(plain) :]
+    text = re.sub(r"[\W_]", "", text)
+    return len(re.sub(r"(.)\1+", r"\1", text)) < 6
 
 
 def password_problem(password: str, username: str = "") -> str | None:
@@ -378,6 +582,8 @@ def password_problem(password: str, username: str = "") -> str | None:
         return "The password must differ from the username."
     if len(set(password)) < 5:
         return "Use a less repetitive password."
+    if guessable(password, username):
+        return "This password is easy to guess. Use a few unrelated words."
     return None
 
 

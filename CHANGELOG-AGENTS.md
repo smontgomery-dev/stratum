@@ -17,6 +17,35 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Not run: a real Linux sensor going by itself from one signed service to the next with this fix. After a passing failure the updater at a site waits six hours whatever Stratum sends (`site-service.sh`, signed), so the page names `sudo stratum-site update`.
 - Watch — Installs from before 2026.12.24.7 behind Cloudflare cannot run `stratum-site update`. Run the install line for Linux again there; it keeps the pairing and needs no code.
 
+## 2026-12-26 · Claude · Safer ground under sign-in
+
+- Branch `claude/sign-in-hardening` · base `7fdebd9` (main, 2026.12.26.6) with `claude/stay-signed-in` merged, so it replaces that branch in the next release · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — Strangers who guess at your password can no longer lock you out on a browser where you signed in before.
+- Feature — The sign-in page warns when the connection is not encrypted and links to the secure address.
+- Feature — New passwords made of common words, years or your username are refused. Passwords in use keep working.
+- Fix — Newer security libraries on the server, including the one that reads Microsoft and Duo sign-ins. Every package is now checked against a known fingerprint when the server is built.
+- Fix — Sign-in cookies are tied to Stratum's exact address. Everybody signs in once more after this upgrade.
+- Fix — Sign-in limits can no longer be avoided with made-up or IPv6 addresses.
+- How — `security.cookie`, `cookie_name`, `known_device`, `client_ip`, `guessable`. Read a sign-in cookie only through `security.cookie(request, name)`: over https its name starts with `__Host-`.
+- API and data — `GET /auth/providers` has `secure_url`; `GET /system/posture` can report `plain-http` and `two-step-off`. Migrations: none besides 159 of the merged branch.
+- Checks — Whole suite on SQLite: 3,693 passed, 42 skipped, 8 failed because the tests assumed equal packages on server and connector or an older function; those are changed and pass. `test_hardening.py` and `test_signin.py` on PostgreSQL. `tests/phone_app.py` and `tests/signin_app.py` in Chrome, and a sign-in over https, localhost and plain http. The image was built from `requirements.lock` and answers with a read-only file system. `ruff check` clean, `pip-audit` finds nothing. Not run: HA, Helm, the Windows workflow (changed: it installs the server packages after both MSIs are built), a real Cloudflare Tunnel or identity provider.
+- Watch — `requirements.txt` no longer includes `requirements-connector.txt`: the server is ahead of the connector (cryptography 51.0.1, 50.0.2). After a change, make `requirements.lock` again (the command is in `requirements.txt`). No signed file changed.
+- Next — cryptography 51 for the connector with the next signed build.
+
+## 2026-12-26 · Claude · Stay signed in, and passkeys
+
+- Branch `claude/stay-signed-in` · base `dcb133c` (main, 2026.12.26.4) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26. For the release after 1226.
+- Feature — Stay signed in on a phone or computer you choose, for 14 days. An administrator can set 1 to 90 days or turn it off.
+- Feature — Sign in with Face ID, a fingerprint, Windows Hello or another passkey instead of a password and code.
+- Feature — A device that stayed signed in asks for a passkey or password before the first change after a break.
+- Feature — Your account lists the devices you are signed in on. Sign out one of them, for example a lost phone, and its alerts stop too.
+- How — `api.who` refuses a change from a locked session with 403 and `confirm`; `signin.OPEN` lists what stays possible. `start_session` now takes the request.
+- API and data — `POST /auth/passkey`, `/auth/passkey/options`, `/account/confirm`, `/account/confirm/options`, `/account/passkeys`, `/account/passkeys/options`, `/account/passkeys/remove`, `/account/sessions/end`, `GET /account/confirm`, `GET` and `POST /settings/stay-signed-in`. `POST /login` takes `keep`. New dependency `webauthn` 3.1.0 (server image only).
+- Migrations: 159 (`passkeys`, `passkey_challenges`, `signin_settings`, columns in `sessions`, `users`, `push_phones`).
+- Checks — After merging `dcb133c`: whole suite on SQLite, 3,684 passed, 42 skipped. `test_signin.py`, `test_mobile.py`, `test_hardening.py` on PostgreSQL 16. `tests/phone_app.py` and `tests/signin_app.py` in Chromium. `ruff check` clean. Not run: image, Helm and Docker checks.
+- Watch — Accounts from single sign-on keep their access on such a device until the limit when they are blocked only at the provider. No signed file changed.
+- Next — Merge into the next release when Sam agrees. Try a passkey on a real iPhone at Sam's address.
+
 ## 2026-12-26 · Claude · Security pages compare with the threat lists faster
 
 - Branch `claude/faster-threat-matching` · base `f80c7d3` (main, 2026.12.26.5) · tip is the commit adding this entry.
@@ -229,7 +258,6 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — `threat_feeds` is read by `incidents._threats` only until it has `incident_events`. The other alert rules keep sending next to the new one. `claude/simplify-menu` moves the menu, so the button in `index.html` will conflict.
 - Next — Merge when Sam agrees. Look at the first days of a real site: whether 10 and 30 minutes are the right times, and whether 200 blocked connections is the right limit.
 
-
 ## 2026-12-26 · Claude · The Windows install check matches the product again
 
 - Branch `claude/windows-install-check` · base `f04b45d` (main) · tip is the commit adding this entry. Only checks changed: no product file, no signed file (`outer_build.py check`).
@@ -280,7 +308,6 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — `connector_enroll.py`, `install-site.sh`, `box-setup.sh`, `box_guard.py` and `site_install.py` belong to signed installs. `test_the_shipped_install_is_signed_and_current` fails until Sam signs all three (Docker, native, Windows MSI).
 - Next — Finish the virtual machine test, combine the other box branches, bump the outer versions once, ask Sam to sign.
 
-
 ## 2026-12-26 · Claude · Rogue detection from the connector's own network port
 
 - Branch `claude/box-rogue-detection` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
@@ -293,7 +320,6 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — Whole suite on SQLite: 3,387 passed, 40 skipped, 2 failed; both looked at which file brings `lan_watch.py`, were corrected and pass. `test_lan_watch.py`, `test_lan_threats.py` and `test_ipam.py` on PostgreSQL too. Real raw sockets over a virtual cable with made-up frames, directly and through the capture service. The page in Chromium at 1440 and 390 pixels. Not run on a real network, with a real rogue server or with a real switch.
 - Watch — A Docker connector needs an image with this `packet_probe.py`; until then the page says that its capture service is too old. `connector_release.ADDED` brings `lan_watch.py`; `Dockerfile.connector` and `connector_runtime.EXTRA` are signed files, so they and `site_install.BUNDLE` and `package_connector.py` were left to the combined install. No signed file changed (`outer_build.py check`).
 - Next — Merge when Sam agrees. Try it on a real network.
-
 
 ## 2026-12-26 · Claude · Copy the firewall's switch port to the connector
 

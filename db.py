@@ -470,6 +470,7 @@ if __name__ == "__main__":
                 raise SystemExit("Unknown account")
             run(c, "DELETE FROM sessions WHERE owner=:n", n=sys.argv[2])
             run(c, "DELETE FROM push_phones WHERE owner=:n", n=sys.argv[2])
+            run(c, "DELETE FROM passkeys WHERE owner=:n", n=sys.argv[2])
             run(
                 c,
                 "INSERT INTO audit(stamp,actor,action,subject) VALUES(:t,'local','reset two-step sign-in',:n)",
@@ -484,6 +485,10 @@ if __name__ == "__main__":
         password = getpass.getpass("New password (14+ characters): ")
         if len(password) < 14 or role not in ("admin", "viewer"):
             raise SystemExit("Invalid password or role")
+        import security
+
+        if problem := security.password_problem(password, name):
+            raise SystemExit(problem)
         with engine.begin() as c:
             run(
                 c,
@@ -497,6 +502,7 @@ if __name__ == "__main__":
             )
             run(c, "DELETE FROM sessions WHERE owner=:n", n=name)
             run(c, "DELETE FROM push_phones WHERE owner=:n", n=name)
+            run(c, "DELETE FROM passkeys WHERE owner=:n", n=name)
             run(c, "DELETE FROM site_access WHERE username=:n", n=name)
             run(c, "DELETE FROM tag_access WHERE username=:n", n=name)
             run(c, "DELETE FROM memberships WHERE username=:n", n=name)

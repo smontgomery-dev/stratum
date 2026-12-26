@@ -184,7 +184,7 @@ def closed(client, name):
 
 
 def test_sign_in_says_why_no_organization_opens(client, monkeypatch):
-    monkeypatch.setattr(api.security, "throttle", lambda ip: False)
+    monkeypatch.setattr(api.security, "throttle", lambda *_: False)
     login(client)
     draft = client.post("/onboarding", json={"name": "Acme", "collector": "acme"})
     tenant = draft.json()["id"]

@@ -2,17 +2,6 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.26.7 · 2026-12-26 · `bdfb29a3227e`
-
-### Features and improvements
-
-- Overview › Stratum Sensors has an Update button on each sensor that is behind, and says when an installer has to be run by hand. A sensor that matches the server now carries the server's version number.
-
-### Bug fixes
-
-- The Linux service of a Stratum Sensor updates by itself again. After an update of the sensor's code it stopped telling Stratum which service it runs, until it was restarted, so it was never offered a new one.
-- A Stratum Sensor no longer stays on "Patch requested" while an update is being installed or has failed. The page says what is happening and what to do.
-
 ## 2026.12.26.6 · 2026-12-26 · `13cb27e6333d`
 
 ### Bug fixes

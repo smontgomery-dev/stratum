@@ -371,7 +371,7 @@ def test_configure_console_needs_an_approved_window(client, switch_key):  # noqa
     # A console opened before the rule closes at its next check.
     key = gateway.digest(ticket.json()["ticket"])
     with pytest.raises(PermissionError):
-        gateway.authorize(uid, key, client.cookies["session"], True)
+        gateway.authorize(uid, key, client.cookies["__Host-session"], True)
     with db.engine.begin() as c:
         db.run(c, "DELETE FROM console_sessions")
 
@@ -391,7 +391,10 @@ def test_configure_console_needs_an_approved_window(client, switch_key):  # noqa
     assert 2 * 3600 - 60 < ends - db.now() <= 2 * 3600
     ticket = console()
     assert ticket.is_success, ticket.text
-    key, cookie = gateway.digest(ticket.json()["ticket"]), client.cookies["session"]
+    key, cookie = (
+        gateway.digest(ticket.json()["ticket"]),
+        client.cookies["__Host-session"],
+    )
     assert gateway.authorize(uid, key, cookie, True)
     # Taking the approval back ends the open session.
     assert client.post(f"/approvals/{rid}/cancel").is_success

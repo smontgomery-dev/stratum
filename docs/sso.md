@@ -71,7 +71,7 @@ Each mapping gives a group one of:
 - **Organization**: Full or Read-only for one organization.
 - **Site** or **Site tag**: Full, Read-only or Monitor-only for one site, or every site with a tag (new sites with the tag are included at once).
 
-These are the same privileges as **Administrators**. When several mappings match, the highest privilege wins. Access is rewritten from the groups at every sign-in, so changes in the identity provider apply the next time the person signs in, and edits to an SSO account on the Administrators page last only until then. Someone with no matching group is refused, and an account that loses all its groups loses its access and sessions.
+These are the same privileges as **Administrators**. When several mappings match, the highest privilege wins. Access is rewritten from the groups at every sign-in, so changes in the identity provider apply the next time the person signs in (on a device that [stays signed in](signing-in.md) that is at most the number of days set there), and edits to an SSO account on the Administrators page last only until then. Someone with no matching group is refused, and an account that loses all its groups loses its access and sessions.
 
 SSO accounts are created on first sign-in. Their username is the NameID or username attribute (SAML) or the chosen claim (OpenID Connect, `preferred_username` by default), lower-cased. They have no Stratum password or authenticator: the identity provider handles both. An existing local account, or an account from another sign-in method, with the same name is never taken over; the person is refused until an administrator renames or removes it.
 

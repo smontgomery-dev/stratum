@@ -187,6 +187,12 @@ def create(c, user, data: NewAdministrator) -> dict:
             raise HTTPException(
                 422, "A new account requires a password of at least 14 characters"
             )
+        import security
+
+        if problem := security.password_problem(
+            data.password.get_secret_value(), data.username
+        ):
+            raise HTTPException(422, problem)
     new_account = (
         {
             "digest": sso.UNUSABLE_DIGEST,

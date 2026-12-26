@@ -228,7 +228,13 @@ def main():
     )
     _, headers = request("/login", {"username": "fixture", "password": password})
     cookie = (
-        SimpleCookie(headers["Set-Cookie"])["session"].OutputString().split(";", 1)[0]
+        next(
+            m
+            for n, m in SimpleCookie(headers["Set-Cookie"]).items()
+            if n.endswith("session")
+        )
+        .OutputString()
+        .split(";", 1)[0]
     )
     session = pair_site(cookie)
     compose("pause", first)
