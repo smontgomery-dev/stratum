@@ -29,6 +29,7 @@ import connector_updates
 import connectors
 import console_relay
 import db
+import decoys
 import decrypted
 import device_tests
 import discovery_scans
@@ -535,6 +536,8 @@ def exchange(identity, message):
             jobs["box"] = box
         # What the connector's computer hears on its own network port (lan_watch.py).
         lan_box.accept_from_site(c, remote, message.get("watch"))
+        # Who touched a fake service there (decoy.py).
+        decoys.accept_from_site(c, remote, message.get("decoys"))
         # What each listener at the site received and refused (site_receiver.Activity).
         listeners.accept_from_site(c, remote, message.get("listeners"))
         # RADIUS accounting and server checks (radius_collector.py). The reply holds
@@ -596,6 +599,9 @@ def site_config(c, remote):
     if copied := decrypted.config(c, remote):
         config["decrypted"] = copied
     config["watch"] = lan_box.config(c, remote)
+    # Fake services beside the connector (decoy.py), where they are turned on.
+    if baits := decoys.config(c, remote["tenant"], remote["site"], remote["networks"]):
+        config["decoys"] = baits
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

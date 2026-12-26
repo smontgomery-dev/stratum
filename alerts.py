@@ -21,6 +21,7 @@ import box_security
 import capacity
 import connector_health
 import db
+import decoys
 import events
 import intrusion
 import ipam
@@ -54,6 +55,7 @@ class Rule(BaseModel):
         "quarantine",
         "threat",
         "intrusion",
+        "decoy",
         "capacity",
         "box",
     ]
@@ -378,6 +380,7 @@ def evaluate():
                 "quarantine",
                 "threat",
                 "intrusion",
+                "decoy",
                 "capacity",
                 "box",
             ):
@@ -397,6 +400,8 @@ def evaluate():
                     found = intrusion.alerts(c, t, s, old)
                 elif k == "box":
                     found = box_security.alerts(c, t, s, old)
+                elif k == "decoy":
+                    found = decoys.alerts(c, t, s, old)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
                 elif k == "agent":

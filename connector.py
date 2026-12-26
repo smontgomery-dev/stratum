@@ -50,6 +50,10 @@ try:
 except ImportError:  # installs from before flow analysis
     flow_collector = None  # type: ignore[assignment]
 try:
+    import decoy
+except ImportError:  # installs from before decoys
+    decoy = None  # type: ignore[assignment]
+try:
     import packet_probe
 except ImportError:  # installs from before packet capture
     packet_probe = None  # type: ignore[assignment]
@@ -516,6 +520,8 @@ ACTIVITY = getattr(site_receiver, "ACTIVITY", None)
 SYNTHETICS = synthetic_probe.Runner(permitted) if synthetic_probe else None
 # Ping tests (pings.py on the server): one at a time, in a thread.
 PINGS = ping_probe.Runner(permitted) if ping_probe else None
+# Fake services beside this connector, in processes of their own (decoy.py).
+DECOYS = decoy.Link() if decoy else None
 # RADIUS accounting from this site's servers and switches, and checks of its RADIUS
 # servers. Its settings hold a shared secret: they are kept in memory only.
 RADIUS = radius_collector.Collector() if radius_collector else None
@@ -600,6 +606,13 @@ def apply_config(data, intake=None, save=True):
         except (ValueError, TypeError):
             watched = None
             WATCH.configure(None)
+    baits = data.get("decoys")
+    if DECOYS is not None:
+        try:
+            DECOYS.configure(decoy.settings(baits))
+        except (ValueError, TypeError):
+            baits = None
+            DECOYS.configure(None)
     # Syslog and trap ports set in the console. None: this computer's own setting.
     ports = data.get("ports")
     if not isinstance(ports, dict):
@@ -633,6 +646,7 @@ def apply_config(data, intake=None, save=True):
                         "decrypted": copied,
                         "seal": seal,
                         "watch": watched,
+                        "decoys": baits,
                     }
                 ),
                 encoding="utf-8",
@@ -647,7 +661,15 @@ def load_config():
         return
     with suppress(OSError, ValueError):
         saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
-        kept = {"ports", "flows", "synthetics", "decrypted", "watch", "seal"} <= saved.keys()
+        kept = {
+            "ports",
+            "flows",
+            "synthetics",
+            "decrypted",
+            "watch",
+            "seal",
+            "decoys",
+        } <= saved.keys()
         if apply_config(saved, save=False) and not kept:
             # Saved by a version that dropped one of these: ask the hub again.
             CONFIG["digest"] = None
@@ -942,6 +964,9 @@ async def _channel(
             watched = WATCH.message() if WATCH and not leaving else None
             if watched:
                 message["watch"] = watched
+            touched = DECOYS.message() if DECOYS and not leaving else None
+            if touched:
+                message["decoys"] = touched
             accounted = RADIUS.message() if RADIUS and not leaving else None
             if accounted:
                 message["radius"] = accounted
@@ -1004,6 +1029,8 @@ async def _channel(
                 DECRYPTED.delivered(copied)
             if watched:
                 WATCH.delivered(watched)
+            if touched:
+                DECOYS.delivered(touched)
             if accounted:
                 RADIUS.delivered(accounted)
             if RADIUS is not None and "radius" in jobs:
@@ -1429,6 +1456,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             DECRYPTED.configure(None)
         if WATCH is not None:
             WATCH.configure(None)
+        if DECOYS is not None:
+            DECOYS.close()
         if SYNTHETICS is not None:
             SYNTHETICS.close()
         if RADIUS is not None:

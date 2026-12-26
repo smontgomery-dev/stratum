@@ -276,6 +276,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./decrypted.js",
         "./port_mirror.js",
         "./intrusion.js",
+        "./decoys.js",
         "./radius.js",
         "./synthetics.js",
         "./traffic.js",

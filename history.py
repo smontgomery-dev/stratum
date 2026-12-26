@@ -191,6 +191,15 @@ KINDS = {
         low=3,
         high=400,
     ),
+    "decoys": Kind(
+        title="Decoys",
+        text="Security › Decoys: which address touched a fake service, per day. Never what was typed there.",
+        tables=(("decoy_hits", "last_seen", 0),),
+        compact=90,
+        roomy=400,
+        low=7,
+        high=1830,
+    ),
     "vpn": Kind(
         title="Client VPN",
         text="Who was connected to a firewall's client VPN, from where and for how long. Connected users always stay.",
@@ -807,6 +816,7 @@ def _prune(table, column, cut, *, where="", batch=6 * HOUR, batches=400):
 def prune(t=None):
     """What is past its time. Poll results, issues, syslog, firewall logs and the
     system log are pruned by the modules that write them."""
+    import decoys
     import reports
     import timeline
     import vpn_clients  # imports this module; resolve at call time
@@ -848,6 +858,7 @@ def prune(t=None):
         removed += backups.prune(c, t - seconds("configs"))
         removed += reports.prune(c, t - seconds("reports"))
         removed += vpn_clients.prune(c, t)
+        removed += decoys.prune(c, t)
         removed += timeline.prune(c, t - seconds("issues"))
     removed += _prune("audit", "stamp", t - seconds("audit"), batch=30 * DAY)
     with db.engine.begin() as c:
