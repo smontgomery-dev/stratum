@@ -21,7 +21,8 @@ Listeners (inside the container; compose.connector.yaml publishes them):
 
 Only senders inside the site's MANAGEMENT_CIDRS are accepted. Each sender is
 rate limited, and the buffer is bounded so a flood or a long hub outage cannot
-exhaust memory. Messages are forwarded as received (at most 8 KiB each).
+exhaust memory. During an outage log_spool.py moves the oldest messages to disk,
+encrypted for the server. Messages are forwarded as received (at most 8 KiB each).
 """
 
 from __future__ import annotations
@@ -506,6 +507,7 @@ class Intake:
     def __init__(self, state: Path | None = None, accept=inside, activity=None):
         self.activity = ACTIVITY if activity is None else activity
         self.buffer: collections.deque = collections.deque()
+        self.flight = 0  # of these, how many the current exchange carries
         self.accept = accept
         self.buckets: dict[str, Bucket] = {}
         self.counts: collections.Counter[str] = collections.Counter()
@@ -558,7 +560,11 @@ class Intake:
 
     def make_room(self):
         if len(self.buffer) >= BUFFER:
-            lost = self.buffer.popleft()
+            # Not one that is on its way to the hub: delivered() removes those.
+            at = self.flight if self.flight < len(self.buffer) else 0
+            self.flight = self.flight if at else 0
+            lost = self.buffer[at]
+            del self.buffer[at]
             dhcp = (lost.get("raw") or "").startswith(DHCP_TAG)
             self.refuse("dhcp" if dhcp else lost["transport"], None, "buffer full")
 
@@ -648,11 +654,36 @@ class Intake:
             if len(out) >= limit or size > 2_000_000:
                 break
             out.append(record)
+        self.flight = len(out)
         return out
 
     def delivered(self, count: int):
-        for _ in range(min(count, len(self.buffer))):
+        for _ in range(min(count, self.flight)):
             self.buffer.popleft()
+        self.flight = 0
+
+    def spill(self, limit: int, room: int) -> list:
+        """Take the oldest records out for the disk (log_spool.py), except those on
+        their way to the hub and copies of DHCP requests."""
+        sent = [self.buffer.popleft() for _ in range(self.flight)]
+        out: list[dict] = []
+        stay: list[dict] = []
+        size = 0
+        while self.buffer and len(out) < limit and size < room:
+            record = self.buffer.popleft()
+            text = record.get("raw") or record.get("sealed") or ""
+            if text.startswith(DHCP_TAG):
+                stay.append(record)
+                continue
+            out.append(record)
+            size += len(text) + 100
+        self.buffer.extendleft(reversed(sent + stay))
+        return out
+
+    def unspill(self, records: list):
+        """Put back what could not be written, in its old place."""
+        sent = [self.buffer.popleft() for _ in range(self.flight)]
+        self.buffer.extendleft(reversed(sent + records))
 
     def status(self) -> dict:
         listening = dict(self.listening)

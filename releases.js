@@ -1,5 +1,20 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.9",
+    "date": "2026-12-26",
+    "id": "418deca9fba7",
+    "features": [
+      "When a site's internet drops, its connector keeps the logs on its own disk and sends them after it reconnects, with the time they arrived. Up to 10 GB or 14 days, and it never fills the disk.",
+      "Kept logs are encrypted so that only the Stratum server can read them. Nothing readable, and no password, is stored on the connector.",
+      "Click a connector in Overview › Connectors to see its system status: processor, memory, disk, running time, the last 24 hours, its version, and whether each of its jobs runs and receives anything.",
+      "A nearly full disk, little free memory, a busy processor, a wrong clock, deleted logs or an update that went back now show on the connector and send an alert.",
+      "A connector update is only accepted when the connector still receives everything it did before. Otherwise the previous version returns by itself."
+    ],
+    "fixes": [
+      "When a connector's memory was full, messages that had not been sent yet could be dropped as if they had arrived."
+    ]
+  },
+  {
     "version": "2026.12.26.8",
     "date": "2026-12-26",
     "id": "8e0e414152ee",

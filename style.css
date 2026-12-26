@@ -4567,3 +4567,39 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #enroll-profiles .enroll-way-help b {display:inline;margin:0;color:var(--text);font-weight:560}
 #uh-body .uh-closed {display:flex;gap:8px;align-items:flex-start;margin-top:8px}
 #uh-body .uh-closed svg {width:15px;height:15px;flex:none;margin-top:2px;color:var(--muted)}
+
+/* Overview › Connectors › one sensor (sensor.js) */
+.sensor-page>.panel {margin-top:16px}
+.sensor-head p {margin:6px 0 20px;font-size:13px;color:var(--muted)}
+.sensor-name {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin-top:10px}
+.sensor-page .sensor-name h2 {margin:0;line-height:1.3;font-size:20px;overflow-wrap:anywhere}
+.sensor-name button {margin-left:auto}
+.sensor-page td[data-column="What it says"] {white-space:normal;overflow:visible;line-height:1.5}
+.sensor-live {margin-left:auto;font-size:12.5px;color:var(--muted)}
+.sensor-note {margin:0;padding:0 20px 16px;font-size:13px;color:var(--secondary)}
+.sensor-problems ul {list-style:none;margin:0;padding:0}
+.sensor-problems li {display:grid;grid-template-columns:82px minmax(0,1fr);gap:12px;padding:11px 20px;border-top:1px solid var(--line);font-size:13.5px}
+.sensor-gauges {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line)}
+.sensor-gauges.old {opacity:.65}
+.sensor-gauge {display:flex;flex-direction:column;gap:7px;padding:17px 20px;min-width:0}
+.sensor-gauge+.sensor-gauge {border-left:1px solid var(--line)}
+.sensor-gauge>span:first-child {font-size:12.5px;color:var(--muted)}
+.sensor-gauge strong {font-size:25px;font-weight:620;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.sensor-gauge small {font-size:12px;color:var(--muted)}
+.sensor-gauge>.ups-bar {width:100%}
+.sensor-charts {grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:980px) {
+  .sensor-gauges {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sensor-gauge:nth-child(3) {border-left:0}
+  .sensor-gauge:nth-child(n+3) {border-top:1px solid var(--line)}
+  .sensor-charts {grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:600px) {
+  .sensor-gauge {padding:14px 16px}
+  .sensor-gauge strong {font-size:21px}
+  .sensor-page thead {display:none}
+  .sensor-page tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:13px 16px;border-top:1px solid var(--line)}
+  .sensor-page td {padding:0;border:0;height:auto}
+  .sensor-page td[data-column="Job"] {order:-1}
+  .sensor-page td[data-column="What it says"] {grid-column:1/-1}
+}

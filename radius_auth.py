@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import db
 import history
 import hub_traffic
+import log_spool
 import radius_collector
 import radius_logs
 from db import now, run
@@ -751,13 +752,6 @@ def _events(c, tenant, site, items, t):
             )
 
 
-def _stamp(record, t):
-    received = record.get("received")
-    if isinstance(received, (int, float)) and abs(received - t) < DAY:
-        return int(received)
-    return t
-
-
 def split(c, remote, records):
     """Take a connector's syslog records apart: lines of the site's RADIUS servers
     are read here, the rest goes back. Returns the records that are not theirs."""
@@ -789,7 +783,7 @@ def split(c, remote, records):
         read.add(server)
         if who(found.get("user", "")) == radius_collector.CHECK_USER:
             continue  # the connector's own health check, which the server rejected
-        found["at"] = _stamp(record, t)
+        found["at"] = log_spool.arrived(record, t)
         if found.pop("type") == "accounting":
             checked = _record(found | {"source": source}, 0, t)
             if checked:

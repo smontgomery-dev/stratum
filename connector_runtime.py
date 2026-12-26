@@ -18,7 +18,10 @@ for launchers installed before this, so they keep updating until reinstalled.
 
 A new release first runs on trial. If it crashes, or does not reach the hub and
 finish a few exchanges within TRIAL_SECONDS, the previous code comes back and
-the release is never tried again. Only the connector's own module files change.
+the release is never tried again. When the previous code cannot reach the hub either,
+it was an outage and not the release, which may then be offered again. A confirmed
+release that keeps crashing before it reaches the hub also makes way for the one
+before it. Only the connector's own module files change.
 Certificates, the pairing, the profile and the trust files are untouched.
 """
 
@@ -44,6 +47,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 API = 2
 FORMAT = 1
 TRIAL_SECONDS = 180
+CRASHES = 3  # starts in a row of a confirmed release that ended in an error
 MAX_FILES = 32
 MAX_BYTES = 4 * 1024 * 1024
 # The installed connector modules. A release may replace exactly these names.
@@ -194,6 +198,7 @@ class Runtime:
         self.mode = "installed"
         self.problem = None
         self.healthy_at = None
+        self.began = time.monotonic()
         self.finder = None
         self.base = installed()
         self.writable = self.prepare()
@@ -373,6 +378,8 @@ class Runtime:
 
     def healthy(self):
         """Called by the connector once a release has worked with the hub."""
+        if self.writable:
+            self.reached()
         if self.mode != "trial" or self.healthy_at or self.version is None:
             return
         self.healthy_at = time.monotonic()
@@ -385,6 +392,44 @@ class Runtime:
             if folder.name not in keep:
                 shutil.rmtree(folder, ignore_errors=True)
         LOG.info("Connector update %s confirmed.", self.version[:12])
+
+    def reached(self):
+        """The hub answered this code. Settle what an outage left open."""
+        if self.read("crashes.json"):
+            self.drop("crashes.json")
+        doubt = self.read("doubt.json")
+        if self.mode == "trial" or not isinstance(doubt, dict):
+            return
+        self.drop("doubt.json")
+        # The code from before the update needed as long to get through: the release
+        # was not the reason, so the hub may offer it again.
+        waited = time.monotonic() - self.began
+        if waited >= TRIAL_SECONDS and doubt.get("version") in self.rejected():
+            self.write(
+                "rejected.json",
+                [v for v in self.rejected() if v != doubt["version"]],
+            )
+            self.problem = None
+            LOG.info("Connector update %s may run again.", doubt["version"][:12])
+
+    def crashed(self):
+        """A confirmed release ended in an error. True when the one before it takes over."""
+        if not self.writable or self.mode != "current" or self.version is None:
+            return False
+        held = self.read("crashes.json")
+        same = isinstance(held, dict) and held.get("version") == self.version
+        count = (held.get("count", 0) if same else 0) + 1
+        if count < CRASHES:
+            self.write("crashes.json", {"version": self.version, "count": count})
+            return False
+        previous = (self.read("current.json") or {}).get("previous")
+        self.drop("crashes.json")
+        self.reject(self.version, "The update kept crashing and was rolled back.")
+        if isinstance(previous, str) and VERSION.match(previous):
+            self.write("current.json", {"version": previous, "previous": None})
+        else:
+            self.drop("current.json")
+        return True
 
     def describe(self):
         """What the hub needs to decide on updates. No paths, keys or hostnames."""
@@ -445,6 +490,7 @@ class Runtime:
         while True:
             version, mode = self.choose()
             self.version, self.mode, self.healthy_at = version, mode, None
+            self.began = time.monotonic()
             try:
                 module = self.activate(version)
                 task = asyncio.ensure_future(
@@ -460,6 +506,7 @@ class Runtime:
                             version,
                             "The update did not reach the hub and was rolled back.",
                         )
+                        self.write("doubt.json", {"version": version})
                         continue
                 await task
                 if self.mode == "trial":
@@ -473,9 +520,15 @@ class Runtime:
             except Restart:
                 continue
             except asyncio.CancelledError:
+                if self.mode == "trial":
+                    # Stopped from outside, such as a restart of the computer. That
+                    # says nothing about the release: its trial starts again.
+                    self.write("trial.json", {"version": version, "tries": 0})
                 raise
             except Exception:  # a broken release falls back and never logs its text
                 if self.mode != "trial":
+                    if self.crashed():
+                        continue
                     raise
                 self.drop("trial.json")
                 self.reject(version, "The update failed to start and was rolled back.")

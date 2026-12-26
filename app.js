@@ -167,7 +167,7 @@ let currentUser = {}, locations = [], members = [], platformAdmin = false;
 let organizationAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
 // return to the same view. The hash leaves relative asset and API paths intact behind a proxy prefix.
-const routeKeys = ['org','site','q','state','sort','dir','device','port','wall','platform'];
+const routeKeys = ['org','site','q','state','sort','dir','device','port','wall','platform','box'];
 function readRoute() {
   const [path,query=''] = location.hash.replace(/^#\/?/,'').split('?');
   const params = new URLSearchParams(query);
@@ -986,6 +986,7 @@ function navigate(next,filter='',view={}) {
   if (next!=='noc') monitor.wall(false);
   if(next!==page)$('port-switch').value='';
   page = next;
+  sensorView.choose(page==='connectors' && view.box || '');
   rememberPage(page);
   offset = 0;
   sort = Number.isInteger(view.sort) ? view.sort : -1;
@@ -1036,7 +1037,8 @@ function routeHash() {
   const values = {wall:page==='noc' && $('shell').classList.contains('wall')?'1':'',org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
-    platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
+    platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : '',
+    box:page==='connectors' ? sensorView.current() : ''};
   if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients','vlans','internet','outages','tasks',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   if (page==='ssids') values.q='';
   const params = new URLSearchParams();
@@ -1076,7 +1078,7 @@ function applyRoute(route=readRoute()) {
     $('count').textContent = scoped().length;
     const column = /^\d{1,2}$/.test(route.sort) ? Number(route.sort) : -1;
     monitor.wall(target==='noc' && route.wall==='1');
-    navigate(target,route.state,{query:route.q,sort:column,ascending:route.dir!=='desc'});
+    navigate(target,route.state,{query:route.q,sort:column,ascending:route.dir!=='desc',box:route.box});
     if (route.device && devices.some(d=>d.id===route.device)) inspect(route.device,route.port || undefined);
     else if ($('detail').open) $('detail').close();
   } finally {
@@ -1898,6 +1900,7 @@ $('start-guide').onclick = () => navigate('setup');
 $('range').onchange = activity;
 $('site').onchange = () => {
   if ($('site').value) chooseSite($('site').value);
+  sensorView.choose('');
   // Accounts with access to some sites only get each site's data from the server.
   if (currentUser.sites && $('site').value !== currentUser.scope) { writeRoute(); return sync() }
   offset = 0;

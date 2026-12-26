@@ -134,6 +134,7 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1621 | `console.legacy` | security | warning | Remote console used older SSH algorithms |
 | 1622 | `connector.certificate.retired_used` | security | warning | Retired connector certificate presented and refused |
 | 1623 | `connector.key.protected` | security | info | Connector key moved to protected storage |
+| 1624 | `connector.update.incomplete` | connector | warning | Connector update does not receive everything |
 | 1700 | `syslog.listener.started` | syslog | info | Syslog listener started |
 | 1701 | `syslog.listener.failed` | syslog | error | Syslog listener could not start |
 | 1702 | `syslog.tls.failed` | security | warning | Syslog TLS handshake failed |
