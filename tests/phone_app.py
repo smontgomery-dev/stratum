@@ -223,7 +223,7 @@ def test_outage_journey(client, service, phone):  # noqa: F811
     kept = g.evaluate("Object.keys({...localStorage,...sessionStorage})")
     # Nothing about the network stays on the phone.
     assert {k for k in kept if k.startswith("stratum.app.")} <= {
-        "stratum.app." + k for k in ("org", "site", "phone", "later")
+        "stratum.app." + k for k in ("org", "site", "phone", "later", "no-passkey")
     }
     assert "192.0.2" not in g.evaluate(
         "JSON.stringify({...localStorage,...sessionStorage})"

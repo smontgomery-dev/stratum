@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.7 · 2026-12-26 · `6f550e9b40e5`
+
+### Features and improvements
+
+- Stay signed in on a phone or computer you choose, for 14 days. An administrator can set 1 to 90 days or turn it off.
+- Sign in with Face ID, a fingerprint, Windows Hello or another passkey instead of a password and code.
+- A device that stayed signed in asks for a passkey or password before the first change after a break.
+- Your account lists the devices you are signed in on. Sign out one of them, for example a lost phone, and its alerts stop too.
+
 ## 2026.12.26.6 · 2026-12-26 · `13cb27e6333d`
 
 ### Bug fixes

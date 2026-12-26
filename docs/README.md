@@ -94,6 +94,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [proxmox.md](proxmox.md) — Proxmox VE under Infrastructure › Virtual hosts: bridges, VLANs, SDN, virtual machines, containers and the traffic of every adapter.
 - [esxi.md](esxi.md) — VMware ESXi under Infrastructure › Virtual hosts: virtual switches, virtual machines and the traffic of every vNIC, read from each host.
 - [ups.md](ups.md) — Infrastructure › UPS power: UPS units read over SNMP (UPS-MIB, APC PowerNet-MIB), with issues and automation triggers.
+- [signing-in.md](signing-in.md) — Stay signed in on a device, passkeys, and what to do about a lost phone.
 - [mobile-app.md](mobile-app.md) — Phone app at `/app`: push alerts, acknowledge, mute a device and bounce a port.
 - [offline.md](offline.md) — Mark offline on a device page: ignore a device without removing it.
 - [alert-channels.md](alert-channels.md) — Alerts: Teams, Slack, PagerDuty and signed webhooks, and maintenance windows that mute alerts.

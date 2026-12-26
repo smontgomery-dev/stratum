@@ -282,7 +282,8 @@ def authorize(uid, key, cookie, opening=False):
           JOIN sessions s ON s.token=g.session_hash AND s.owner=g.actor
           JOIN users u ON u.name=s.owner WHERE g.device=:id AND g.ticket=:k AND g.session_hash=:s
           AND s.expires>:t AND g.expires>:t AND g.connected=:active
-          AND (:active=1 OR s.seen IS NULL OR s.seen>:idle)""",
+          AND (:active=1 OR s.seen IS NULL OR s.seen>:idle)
+          AND (s.kept=0 OR s.verified>:proved)""",
                 id=uid,
                 k=key,
                 s=digest(cookie),
@@ -290,6 +291,8 @@ def authorize(uid, key, cookie, opening=False):
                 active=int(not opening),
                 # A console opens only from a session that is not idle-expired.
                 idle=t - security.idle_seconds(),
+                # One that is kept for days counts for as long as any other (signin.py).
+                proved=t - security.SESSION_SECONDS,
             )
             .mappings()
             .first()

@@ -251,6 +251,11 @@ async function api(path, data, signal) {
     return null;
   }
   const body = await r.json().catch(() => null);
+  if (r.status === 403 && body?.confirm) {
+    // Signed in for days, and away for a while: this change needs a passkey or password.
+    await signin.confirm();
+    return api(path,data,signal);
+  }
   if (!r.ok || !body) {
     const error = Error(typeof body?.detail === 'string' ? body.detail : 'Stratum API unavailable. Check the server and URL.');
     error.status = r.status;
@@ -308,13 +313,46 @@ async function signInOptions() {
   let options;
   try { options = await api('auth/providers') } catch (err) { if (err.body?.access) message('login-error',err.message); return }
   if (!options) { message('login-error','Your sign-in expired. Reload the page to sign in again.'); return }
-  if (accessSignIn(options.access || {})) return;
+  if (accessSignIn(options.access || {})) { $('keep-row').hidden = $('passkey-login').hidden = true; return }
+  $('passkey-login').hidden = !(signin.supported && options.passkeys);
+  $('passkey-login').innerHTML = `${icon('lock')}Sign in with ${escapeText(signin.name)}`;
+  $('keep-row').hidden = !options.keep_days;
+  $('keep-text').textContent = `Keep me signed in on this device for ${options.keep_days === 1 ? 'a day' : options.keep_days+' days'}`;
+  $('keep').checked = !!options.keep_days && keepChoice();
   const list = options?.providers || [];
   const box = $('sso-options');
   box.hidden = !list.length;
-  box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start">${p.vendor==='entra' ? microsoftMark : icon('shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
+  box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start" data-sso>${p.vendor==='entra' ? microsoftMark : icon('shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
     + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
 }
+// The last choice on this device. The phone app starts with yes.
+function keepChoice() {
+  try {
+    const last = localStorage.getItem('stratum.keep');
+    return last ? last === '1' : matchMedia('(display-mode: standalone)').matches || (sessionStorage.getItem('stratum.return') || '').startsWith('app');
+  } catch { return false }
+}
+const keepSignedIn = () => {
+  const keep = $('keep').checked && !$('keep-row').hidden;
+  if (!$('keep-row').hidden) try { localStorage.setItem('stratum.keep',keep ? '1' : '0') } catch {}
+  return keep;
+};
+$('sso-options').addEventListener('click', e => {
+  const link = e.target.closest('[data-sso]');
+  if (link) link.href = link.href.split('?')[0] + (keepSignedIn() ? '?keep=1' : '');
+});
+$('passkey-login').onclick = async e => {
+  message('login-error');
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    await signin.login(keepSignedIn());
+    const result = await api('inventory');
+    if (!result) throw Error('Session unavailable. Use HTTPS and allow cookies for this server.');
+    showConsole(result);
+  } catch (err) { message('login-error',err.message) }
+  finally { button.disabled = false }
+};
 // Cloudflare Access (cf_access.py): on an Access address Cloudflare already
 // signed the person in with Microsoft 365, so Stratum opens without a second
 // sign-in. Returns true when the password form is not offered here.
@@ -360,6 +398,7 @@ $('login').onsubmit = async e => {
   const data = form('login');
   $('credentials').disabled = true;
   if (!data.code) delete data.code;
+  data.keep = keepSignedIn();
   try {
     const signed = await api('login',data);
     if (signed?.mfa_setup) {
