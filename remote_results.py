@@ -759,6 +759,7 @@ class UniFiPort(Record):
     vlan: int | None = Field(default=None, ge=1, le=4094)
     rx_bps: int | None = Field(default=None, ge=0, le=10**13)
     tx_bps: int | None = Field(default=None, ge=0, le=10**13)
+    uplink: bool | None = None
 
 
 class UniFiRadio(Record):
@@ -790,6 +791,17 @@ class UniFiDevice(Record):
     clients: int | None
     serial: str | None = Field(default=None, max_length=40)
     neighbors: list[Neighbor] | None = Field(default=None, max_length=128)
+    poe: list[PoeUnit] | None = Field(default=None, max_length=32)
+    uplink_mbps: int | float | None = Field(default=None, gt=0, le=400000)
+
+
+class UniFiRange(Record):
+    """A DHCP range a UniFi gateway serves."""
+
+    scope: str = Field(min_length=7, max_length=80)
+    name: str | None = Field(max_length=64)
+    used: int = Field(ge=0, le=2**24)
+    size: int = Field(gt=0, le=2**24)
 
 
 class UniFiWan(Record):
@@ -819,6 +831,7 @@ class UniFiSite(Record):
     legacy: bool | None = None
     classic: Literal["full", "refused", "timeout"] | None = None
     listed: bool | None = None
+    dhcp: list[UniFiRange] | None = Field(default=None, max_length=256)
 
 
 class UniFiWired(Record):

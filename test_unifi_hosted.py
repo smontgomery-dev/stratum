@@ -302,6 +302,7 @@ def test_user_name_poll_reads_hardware_clients_and_vlans():
         "tx_bps": 720000,
         # PoE is set to auto on the port and nothing draws power.
         "poe": {"enabled": True, "state": "down", "standard": None},
+        "uplink": True,
     }
     assert fifth["name"] == "Phones" and fifth["vlan"] == 20
     assert (

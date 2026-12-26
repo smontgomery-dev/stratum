@@ -426,6 +426,11 @@ def figures(result):
         if len(used) > 1:  # each member has a budget of its own (capacity.py)
             for unit, watts in used.items():
                 found["poe/" + unit] = [1, watts, watts, watts]
+    unifi = result.get("unifi")
+    for r in (unifi.get("dhcp") if isinstance(unifi, dict) else None) or []:
+        used = _number(r.get("used"))
+        if used is not None:  # addresses in use in one range (capacity.py)
+            found["dhcp/" + str(r["scope"])] = [1, used, used, used]
     return found
 
 
@@ -1260,7 +1265,7 @@ def overview(user, site="", hours=168, end=0):
                 "figures": {
                     k: {"avg": round(v[1] / v[0], 1), "max": v[2]}
                     for k, v in held.items()
-                    if k not in hidden
+                    if k not in hidden and not k.startswith("dhcp/")
                 },
             }
         )

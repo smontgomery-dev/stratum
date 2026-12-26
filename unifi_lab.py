@@ -1222,6 +1222,8 @@ class Controller:
                         {
                             "port_idx": 1,
                             "name": "WAN",
+                            "network_name": "wan",
+                            "is_uplink": True,
                             "up": True,
                             "speed": 1000,
                             "media": "GE",
@@ -1253,6 +1255,22 @@ class Controller:
                         "rx_bytes-r": 812500,
                         "tx_bytes-r": 140625,
                     },
+                    # The networks the gateway serves, as a gateway lists them.
+                    "network_table": [
+                        {
+                            "name": "Default",
+                            "ip_subnet": f"{net}.1.1/24",
+                            "dhcpd_enabled": True,
+                            "dhcpd_start": f"{net}.1.100",
+                            "dhcpd_stop": f"{net}.1.249",
+                            "active_dhcp_lease_count": clients,
+                        },
+                        {
+                            "name": "Cameras",
+                            "ip_subnet": f"{net}.40.1/24",
+                            "dhcpd_enabled": False,
+                        },
+                    ],
                 }
             )
         for n in range(switches):
@@ -1313,6 +1331,7 @@ class Controller:
                     "adopted": True,
                     "uptime": 950400 + n,
                     "system-stats": {"cpu": "11.0", "mem": "44.5"},
+                    "total_max_power": 400 if n == 0 else 52,
                     "port_table": ports,
                     "uplink": {
                         "type": "wire",

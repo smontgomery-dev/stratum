@@ -4749,7 +4749,8 @@ class UniFi:
 
     def legacy_devices(self, rows):
         """Per device MAC, what only legacy stat/device reports: the serial number, port
-        names and traffic, LLDP neighbors with both ports, and the MAC table of each port."""
+        names and traffic, LLDP neighbors with both ports, the MAC table of each port,
+        which ports are uplinks, PoE power, and how full a gateway's DHCP ranges are."""
         out: dict = {}
         for row in rows or []:
             address = wireless.mac(row.get("mac"))
@@ -4758,6 +4759,9 @@ class UniFi:
             ports: dict = {}
             learned: list = []
             uplinks = set()
+            drawn: list = []
+            gateway = row.get("type") in ("ugw", "uxg", "udm")
+            link = row.get("uplink") if isinstance(row.get("uplink"), dict) else {}
             table = row.get("port_table")
             for p in table[:128] if isinstance(table, list) else []:
                 idx = (
@@ -4774,8 +4778,19 @@ class UniFi:
                     "rx_bps": None if rx is None else round(rx * 8),
                     "tx_bps": None if tx is None else round(tx * 8),
                 }
-                if p.get("is_uplink") is True:
+                if (
+                    p.get("is_uplink") is True
+                    or link.get("port_idx") == idx
+                    # A gateway marks the internet port in use. The other one counts too.
+                    or (
+                        gateway
+                        and re.fullmatch(r"(?i)wan\d?", str(p.get("network_name")))
+                    )
+                ):
                     uplinks.add(f"Port {idx}")
+                if p.get("port_poe") is True:
+                    with contextlib.suppress(TypeError, ValueError):
+                        drawn.append(float(p.get("poe_power")))
                 macs = p.get("mac_table")
                 for m in macs[:512] if isinstance(macs, list) else []:
                     mac = wireless.mac(m.get("mac")) if isinstance(m, dict) else None
@@ -4814,8 +4829,40 @@ class UniFi:
                 "neighbors": neighbors,
                 "learned": learned,
                 "uplinks": uplinks,
+                "uplink_mbps": self.number(link.get("speed"), 1, 400000),
+                "poe": poe_unit("1", sum(drawn), row.get("total_max_power"))
+                if drawn
+                else None,
+                "dhcp": self.ranges(row.get("network_table")) if gateway else [],
             }
         return out
+
+    def ranges(self, rows):
+        """The DHCP ranges a gateway serves, and how many addresses of each are leased."""
+        out: list = []
+        for n in rows[:256] if isinstance(rows, list) else []:
+            if not isinstance(n, dict) or n.get("dhcpd_enabled") is not True:
+                continue
+            try:
+                first = ipaddress.IPv4Address(n.get("dhcpd_start"))
+                last = ipaddress.IPv4Address(n.get("dhcpd_stop"))
+                net = ipaddress.IPv4Interface(n.get("ip_subnet")).network
+            except ValueError:
+                continue
+            size = int(last) - int(first) + 1
+            used = wireless.whole(n.get("active_dhcp_lease_count"), 0, 10**6)
+            if used is None or size < 1 or first not in net or last not in net:
+                continue
+            out.append(
+                {
+                    "scope": str(net.network_address),
+                    "name": self.text(n.get("name"), 64),
+                    # Fixed addresses outside the range can be among the leases.
+                    "used": min(used, size),
+                    "size": size,
+                }
+            )
+        return out[:64]
 
     def neighbors(self, extra, by_mac):
         """LLDP neighbors of one device in the shape every switch reports them."""
@@ -5707,6 +5754,7 @@ class UniFi:
                     }
                 )
         by_mac = {self.macs.get(d["id"]): d for d in devices}
+        ranges: dict = {}
         for d in devices:
             mac = self.macs.get(d["id"])
             extra = legacy.get(mac)
@@ -5717,7 +5765,18 @@ class UniFi:
             if not extra:
                 continue
             d["neighbors"] = self.neighbors(extra, by_mac)
+            if extra["poe"]:
+                d["poe"] = [extra["poe"]]
+            if extra["uplink_mbps"]:
+                d["uplink_mbps"] = extra["uplink_mbps"]
+            if d["state"] == "online":
+                for r in extra["dhcp"]:
+                    if len(reads) > 1:
+                        r = dict(r, scope=f"{r['scope']} · {d['site']}"[:80])
+                    ranges.setdefault(r["scope"], r)
             for port in d["ports"] or []:
+                if port["port"] in extra["uplinks"]:
+                    port["uplink"] = True
                 more = extra["ports"].get(int(port["port"].split()[-1]))
                 if more:
                     port.setdefault("vlan", None)
@@ -5776,6 +5835,8 @@ class UniFi:
                 # Whether "devices" is every device the console has. Only then does a
                 # missing one mean that it was removed (unifi_members.release).
                 "listed": listed and len(devices) <= 500,
+                # DHCP ranges of the site's gateways, for Overview › Capacity.
+                **({"dhcp": list(ranges.values())[:256]} if ranges else {}),
                 **(
                     {
                         "hosted": self.hosted.label,
