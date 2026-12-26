@@ -35,6 +35,7 @@ Everything runs from the repository root, and the layout is flat **on purpose**:
 | Area | Files |
 |---|---|
 | API and auth | `api.py` (all routes), `db.py` (engine, schema runner, admin CLI), `security.py`, `tenancy.py` (org/site scope, `log` and `changes` for the audit log), `audit_log.py` and `audit_log.js` (Administration › Audit log), `sso.py` |
+| Staying signed in, passkeys | `signin.py` (kept sessions, what a locked one may still send: `OPEN`, WebAuthn) and `signin.js` (passkeys and **Is that you?**, shared by the console and the phone app; `api()` in `app.js` and `mobile.js` calls it on a 403 with `confirm`), `tests/signin_app.py`, `docs/signing-in.md`. A new POST that only reads belongs in `OPEN` |
 | Polling and drivers | `poll.py` (worker), `drivers.py` (every vendor Monitor), `platforms.py` (registry; generates `platforms.js`), `config_reader.py`, `routing.py`, `wireless.py`, `remote_results.py` (connector result contract) |
 | Real device tests | `device_tests.py` and `device_tests.js` (Administration › Device testing, lab checklist), `device_capture.py` (reads a device and removes private data at the site), `device_replay.py` (parsers against a capture), `docs/device-testing.md` |
 | Packet capture | `packet_captures.py` and `packet_captures.js` (Troubleshooting › Packet capture), `packet_probe.py` (captures on a connector host or a Catalyst port, pcap files, and the `capture` service of `compose.connector.yaml`), `docs/packet-capture.md` |

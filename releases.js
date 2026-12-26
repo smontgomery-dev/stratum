@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "5e32c17b97fd",
+    "features": [
+      "Stay signed in on a phone or computer you choose, for 14 days. An administrator can set 1 to 90 days or turn it off.",
+      "Sign in with Face ID, a fingerprint, Windows Hello or another passkey instead of a password and code.",
+      "A device that stayed signed in asks for a passkey or password before the first change after a break.",
+      "Your account lists the devices you are signed in on. Sign out one of them, for example a lost phone, and its alerts stop too."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",

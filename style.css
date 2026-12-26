@@ -77,6 +77,17 @@ fieldset {padding:0;border:0;min-width:0}
 form label {display:block;font-weight:520;font-size:13px;margin-bottom:8px}
 #login .field {height:48px;margin-bottom:22px;background:var(--raised)}
 #login .field input {height:100%;font-size:15px}
+.keep-row {display:flex;align-items:center;gap:9px;margin:16px 0 0;font-weight:400;cursor:pointer}
+.keep-row input {width:18px;height:18px;margin:0;flex:none}
+#passkey-login {width:100%;margin:0 0 22px}
+.confirm-person p {margin:7px 0 16px}
+.confirm-person .wide {width:100%;justify-content:center;margin-top:12px}
+.confirm-person .sso-button {display:flex;align-items:center}
+.confirm-person .error {color:var(--red);margin:12px 0 0}
+.confirm-person .error:empty {display:none}
+.device-row {display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.device-row>div {flex:1;min-width:0}
+.device-row small {display:block;color:var(--muted)}
 #sso-options {display:grid;gap:10px;margin-bottom:6px}
 .sso-button {justify-content:center;gap:9px;height:48px;font-size:15px;font-weight:600;border:1px solid var(--border);border-radius:8px;background:var(--raised);color:var(--text)}
 .sso-button:hover {background:var(--hover);border-color:var(--stroke);text-decoration:none}

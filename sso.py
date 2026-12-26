@@ -897,6 +897,8 @@ def denied(c, exc: Denied, ip: str):
         _clear(c, exc.username)
         run(c, "DELETE FROM sessions WHERE owner=:n", n=exc.username)
         run(c, "DELETE FROM push_phones WHERE owner=:n", n=exc.username)
+        # Passkeys work again once the provider lets the person in (signin.py).
+        run(c, "UPDATE users SET sso_checked=NULL WHERE name=:n", n=exc.username)
     log(
         c,
         exc.username or "sso",

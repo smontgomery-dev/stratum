@@ -99,9 +99,10 @@ const authGuides = {
 const authGuide = d => authGuides[`${d.vendor}.${d.protocol}`] || authGuides[`other.${d.protocol}`];
 const authSteps = () => ['Choose','Create the app','Send groups','Connect','Access','Turn on'];
 
+let authStay = null; // how long a device may stay signed in (signin.py)
 function readAuthentication(force=false) {
   if (authInfo && !force) return;
-  api('settings/authentication').then(data=>{ authInfo = data })
+  Promise.all([api('settings/authentication'),api('settings/stay-signed-in')]).then(([data,stay])=>{ authInfo = data; authStay = stay })
     .catch(err=>{ authNote = err.message })
     .finally(()=>{ if (page==='settings' && settingsTab==='authentication') settingsPage() });
 }
@@ -156,6 +157,11 @@ function authenticationTab() {
         : `<div class="auth-start">${msMark}<div><h3>Set up single sign-on</h3><p>A guided setup walks you through Microsoft 365, Duo, Okta, Google Workspace or another provider, with every value to copy and paste. It takes about ten minutes.</p>
           <button type="button" class="primary" data-auth-add>${icon('plus')}Add sign-in method</button></div></div>`}
     </section>
+    <section class="panel"><div class="panel-title"><h2>Stay signed in</h2></div>
+      <form class="settings-form" id="auth-stay">
+        <label>A device may stay signed in for <select name="stay">${(authStay?.choices || []).map(d=>`<option value="${d}" ${d===authStay.days ? 'selected' : ''}>${d===0 ? 'Not allowed' : d===1 ? '1 day' : d+' days'}</option>`).join('')}</select></label>
+        <p>People choose this on the sign-in page. Such a device can look at Stratum the whole time. After ${authStay?.idle_minutes} minutes without use it asks for a passkey or password before it changes anything, and after ${authStay?.unused} days without use it is signed out. A shorter time applies at once to devices that are signed in now. Accounts from single sign-on return to their provider at least this often, also when they use a passkey.</p>
+      </form></section>
     <section class="panel"><div class="panel-title"><h2>Break-glass sign-in</h2><small class="topology-meta">${formatCount(info.local_admins)} platform administrators with a local password</small></div>
       <form class="settings-form" id="auth-local">
         <label class="inline"><input type="radio" name="local" value="everyone" ${info.local==='everyone' ? 'checked' : ''}> Every local account may still sign in with its password</label>
@@ -478,6 +484,12 @@ $('settings-view').addEventListener('change', async e=>{
       }
       settingsPage();
     }
+    return;
+  }
+  if (e.target.name==='stay') {
+    try { authStay = await api('settings/stay-signed-in',{days:Number(e.target.value)}); authNote = 'Saved.' }
+    catch (err) { authNote = err.message }
+    settingsPage();
     return;
   }
   if (e.target.name==='local' && e.target.closest('#auth-local')) {

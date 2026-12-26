@@ -315,6 +315,8 @@ def test_settings_validate_and_hide_secrets(client, duo_keys):
     assert client.get("/settings/authentication").status_code == 403
     assert client.post("/settings/authentication", json=settings()).status_code == 403
     assert client.get("/auth/providers").json() == {
+        "passkeys": False,
+        "keep_days": 14,
         "providers": [],
         "local": "everyone",
         "access": {"mode": "off", "password": True, "state": "none"},
@@ -809,6 +811,8 @@ def test_break_glass_local_sign_in(client, duo_keys, monkeypatch, tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert client.get("/auth/providers").json() == {
+        "passkeys": False,
+        "keep_days": 14,
         "providers": [],
         "local": "everyone",
         "access": {"mode": "off", "password": True, "state": "none"},

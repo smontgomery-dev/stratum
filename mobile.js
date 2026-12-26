@@ -37,6 +37,7 @@ async function api(path, data, as = org) {
     return new Promise(() => {});
   }
   const body = await r.json().catch(() => null);
+  if (r.status === 403 && body?.confirm) { await signin.confirm(); return api(path, data, as) }
   if (!r.ok) throw new Failure(typeof body?.detail === 'string' ? body.detail : 'Stratum could not answer. Try again.', r.status);
   return body;
 }
@@ -144,14 +145,27 @@ async function alertsPage(r) {
   const linked = opened?.advice;
   const open = home.problems.filter(p => !shown(p)).sort((a, b) => !!(a.acknowledged || a.muted) - !!(b.acknowledged || b.muted));
   const covered = Object.keys(KINDS).some(k => home.covered[k]);
-  $('view').innerHTML = `<div id="ask"></div>
+  $('view').innerHTML = `<div id="ask"></div><div id="ask-passkey"></div>
     ${ref && !opened ? '<div class="card note"><p>The problem you opened is already over.</p></div>' : ''}
     ${home.threats.length ? `<h2>Recommended for quarantine</h2>${home.threats.map(x => threatCard(x, x.id === linked)).join('')}${open.length ? '<h2>Open alerts</h2>' : ''}` : ''}
     ${open.length || home.threats.some(waits) ? open.map(p => problemCard(p, p === opened)).join('') : `<div class="card good">${icon('check')}<div><h3>No open alerts</h3><small>${covered ? 'Everything your alert rules watch is up.' : 'No alert rule sends to phones yet.'}</small></div></div>`}
     ${home.recent.length ? `<h2>Last 7 days</h2><ul class="list">${home.recent.map(e => `<li><div><i class="dot ${e.state === 'down' ? 'down' : e.state === 'up' ? 'up' : ''}"></i><span class="text"><b>${esc(e.message)}</b><small>${esc(e.site)} · ${ago(e.stamp)}</small></span></div></li>`).join('')}</ul>` : ''}`;
   $('linked')?.scrollIntoView({block:'center'});
   ask(covered);
+  askPasskey();
 }
+// Offered once: opening the app with a face or fingerprint instead of a password.
+async function askPasskey() {
+  if (!signin.supported || store.get('no-passkey') === '1') return;
+  const me = await api('account').catch(() => null);
+  if (!me || !me.passkeys_offered || me.passkeys.length) return store.set('no-passkey', me ? '1' : '');
+  if ($('ask-passkey')) $('ask-passkey').innerHTML = `<div class="card note"><h3>Sign in without a password</h3><p><small>Use ${esc(signin.name)} the next time Stratum asks who you are.</small></p>
+      <div class="actions"><button type="button" class="primary" data-do="passkey">Set up</button><button type="button" data-do="nopasskey">Not now</button></div></div>`;
+}
+actions.nopasskey = () => { store.set('no-passkey', '1'); $('ask-passkey').innerHTML = '' };
+actions.passkey = async () => { await signin.add(); store.set('no-passkey', '1'); await show(true) };
+actions.unpasskey = async b => { await api('account/passkeys/remove', {id:b.dataset.id}); await show(true) };
+actions.endsession = async b => { await api('account/sessions/end', {id:b.dataset.id}); await show(true) };
 // What is missing before alerts reach this phone.
 async function ask(covered) {
   const state = await phoneState().catch(() => '');
@@ -401,7 +415,7 @@ let saving = Promise.resolve();
 async function phoneState() {
   await saving;
   const before = saving;
-  phones = await api('mobile/phones');
+  phones = await api('mobile/phones?phone=' + encodeURIComponent(store.get('phone')));
   if (!isSecureContext) return 'insecure';
   if (!supported) return apple && !installed ? 'install' : 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
@@ -451,7 +465,7 @@ const WHY = {
 };
 async function settingsPage(r, current) {
   title('Settings');
-  const state = await phoneState();
+  const [state, me] = await Promise.all([phoneState(), api('account')]);
   if (!current()) return;
   const phone = mine(), many = home.user.organizations.length > 1, orgName = home.user.organizations.find(o => o.id === home.user.tenant)?.name;
   const picks = (name, text, list, value) => `<label class="setting">${text}<select data-set="${name}">${list.map(([k, v]) => `<option value="${esc(k)}" ${k === value ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
@@ -471,6 +485,11 @@ async function settingsPage(r, current) {
       ${picks('theme', 'Colors', [['system', 'Match the phone'], ['stratum', 'Dark'], ['daylight', 'Light'], ['contrast', 'High contrast'], ...(['system', 'stratum', 'daylight', 'contrast'].includes(theme) ? [] : [[theme, 'As chosen in the console']])], theme)}
     </section>
     <h2>Signed in as ${esc(home.user.name)}</h2>
+    ${signin.supported && me.passkeys_offered || me.passkeys.length ? `<section class="card"><h3>Passkeys</h3><p><small>${me.passkeys.length ? 'Sign in with your face, fingerprint or screen lock.' : `Sign in with ${esc(signin.name)} instead of a password.`}</small></p>
+      ${me.passkeys.map(k => `<div class="row"><span class="text"><b>${esc(k.label)}</b><small>${k.used ? 'used ' + ago(k.used) : 'added ' + ago(k.created)}</small></span><button type="button" data-do="unpasskey" data-id="${esc(k.id)}">Remove</button></div>`).join('')}
+      ${signin.supported && me.passkeys_offered ? `<button type="button" class="wide ${me.passkeys.length ? '' : 'primary'}" data-do="passkey">${me.passkeys.length ? 'Add another passkey' : 'Set up'}</button>` : ''}</section>` : ''}
+    <section class="card"><h3>Where you are signed in</h3>
+      ${me.devices.map(d => `<div class="row"><span class="text"><b>${esc(d.label)}</b><small>${d.current ? 'This device' : 'Used ' + ago(d.seen)}${d.kept ? ' · until ' + new Date(d.ends * 1000).toLocaleDateString(undefined, {dateStyle:'medium'}) : ''}</small></span>${d.current ? '' : `<button type="button" data-do="endsession" data-id="${esc(d.id)}">Sign out</button>`}</div>`).join('')}</section>
     <button type="button" class="wide" data-do="console">Open the full console</button>
     <button type="button" class="wide" data-do="signout">Sign out</button>
     ${state === 'on' ? '<p><small>Signing out also turns off alerts on this phone. If you are signed out after a while without use, alerts keep coming.</small></p>' : ''}`;

@@ -66,6 +66,14 @@ nav a[aria-current] {color:var(--accent)}
 .setting:first-child {margin-top:0}
 .setting select {margin-top:6px}
 .wide {width:100%;margin-top:10px}
+.row {display:flex;align-items:center;gap:12px;padding:10px 0}
+.row+.row {border-top:1px solid var(--line)}
+.row .text {flex:1;min-width:0}
+.row b,.row small {display:block;overflow-wrap:anywhere}
+.row b {font-weight:600}
+.confirm-person label {display:block;margin-top:14px;font-size:14px;color:var(--secondary)}
+.confirm-person input {margin-top:6px}
+.sso-button {display:flex;align-items:center;justify-content:center;min-height:46px;margin-top:10px;border-radius:10px;background:var(--orange);color:var(--on-accent);font-weight:600;text-decoration:none}
 .error {color:var(--red)}
 ol {margin:8px 0 0;padding-left:22px}
 
