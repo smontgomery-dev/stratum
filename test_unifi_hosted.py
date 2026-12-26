@@ -837,8 +837,8 @@ def test_the_cloud_reads_every_detail_with_nothing_open_at_the_controller():
     # A device has the id the Network API gives it, whichever way a poll reads it.
     assert switch["id"] == "uuid-020a02000001"
     assert set(sample["_wired"]) <= {d["id"] for d in sample["unifi"]["devices"]}
-    # Nine requests for the site, all through Ubiquiti, and the key went nowhere else.
-    assert len(asked) == 9 and controller.logins == 0
+    # Ten requests for the site, all through Ubiquiti, and the key went nowhere else.
+    assert len(asked) == 10 and controller.logins == 0
     assert all(r.url.host == "api.ui.com" for r in asked)
 
 
@@ -861,3 +861,112 @@ def test_a_console_that_refuses_the_classic_reads_is_still_read():
         d["serial"] and re.fullmatch(r"[0-9A-F]{12}", d["serial"])
         for d in sample["unifi"]["devices"]
     )
+
+
+def nearby(sample):
+    return {r["mac"]: r for r in sample["_rf"]["rogues"]}
+
+
+def test_nearby_networks_of_a_hosted_controller():
+    """stat/rogueap in the shape of a Catalyst 9800's RF report, own radios left out."""
+    controller = unifi_lab.Controller()
+    sample = run(
+        drivers.UniFi(controller.transport()).collect(
+            "unifi.example.com:8443/default", "stratum", "lab-password"
+        )
+    )
+    assert sample["status"] == "online"
+    rf, found = sample["_rf"], nearby(sample)
+    assert rf["rogue_counts"] == {"total": 5, "flagged": 1} and len(found) == 5
+    cafe = found["06:99:00:00:00:01"]
+    names = {a["id"]: a["name"] for a in rf["aps"]}
+    live = [a for a in sample["access_points"] if a["joined"]]
+    # Heard by two access points: listed once, where it is loudest.
+    assert cafe["rssi"] == -49 and cafe["heard_by"] == live[-1]["name"]
+    assert cafe["security"] == "Open" and cafe["band"] == "2.4 GHz"
+    assert cafe["snr"] == 47 and cafe["last"] == 1766600000
+    # What UniFi does not say is not made up.
+    assert cafe["wired"] is cafe["clients"] is cafe["first"] is None
+    assert found["06:99:00:00:00:03"]["ssid"] is None
+    assert found["06:99:00:00:00:03"]["security"] == "WPA3"
+    flagged = found["06:99:00:00:00:04"]
+    assert flagged["kind"] == "rogue" and flagged["security"] == "WPA2 Enterprise"
+    text = found["06:99:00:00:00:05"]
+    assert (text["band"], text["rssi"]) == ("6 GHz", -79)
+    assert [r["rssi"] for r in rf["rogues"]] == [-49, -58, -66, -79, -84]
+    # Only access points that are on, with the radios of the access point report.
+    assert set(names.values()) == {a["name"] for a in live}
+    for radio in rf["radios"]:
+        same = sample["_ap_reports"][radio["ap"]]["radios"][radio["slot"]]
+        assert (same["band"], same["channel"]) == (radio["band"], radio["channel"])
+    first = next(r for r in rf["radios"] if r["ap"] == live[0]["id"])
+    assert first["up"] is True and first["power_dbm"] == 17
+    heard = {s["channel"]: s for s in first["scan"]}
+    assert heard[6]["networks"] == 1 and heard[6]["strongest"] == -71
+    assert heard[first["channel"]]["busy"] == first["utilization"]
+    # The simulated controller last heard from its devices at 1766500060.
+    assert rf["aps"][0]["booted"] == 1766500060 - 432000
+    assert rf["aps"][0]["uplink_mbps"] == 1000 and rf["aps"][0]["uplink_errors"] == 2
+    assert rf["counters"]["clients_24"] == 3 * len(live)
+    # The contract of a connector's result takes it as it is.
+    import remote_results
+
+    remote_results.Insight.model_validate(rf)
+
+
+def test_nearby_networks_through_the_cloud_and_when_refused():
+    def read(sim):
+        return run(
+            drivers.UniFi(sim.transport()).collect(
+                f"api.ui.com/{HARBOR}/default", "@key", CLOUD_KEY
+            )
+        )
+
+    sim = cloud()
+    sample = read(sim)
+    assert nearby(sample)["06:99:00:00:00:01"]["rssi"] == -71
+    # A console without the list still gives its radios, and the poll is not worse for it.
+    sim = cloud()
+    for _, console in sim.consoles.values():
+        console.NEARBY = None
+    without = read(sim)
+    assert without["_rf"]["rogues"] is None and without["_rf"]["radios"]
+    assert without["status"] == sample["status"]
+    # A key that is refused for the classic reads gives no report at all.
+    sim = cloud()
+    for _, console in sim.consoles.values():
+        console.legacy = False
+    refused = read(sim)
+    assert refused["_rf"] is None and refused["unifi"]["classic"] == "refused"
+    assert not any(r.url.path.endswith("rogueap") for r in sim.requests[-20:])
+
+
+def test_the_wireless_pages_show_a_unifi_site(client, monkeypatch):
+    import poll
+    from test_app import login
+
+    login(client)
+    controller = unifi_lab.Controller()
+    monkeypatch.setattr(unifi_hosted, "TRANSPORT", controller.transport())
+    unifi_hosted.SESSIONS.clear()
+    sign_in = {
+        "mode": "login",
+        "address": "unifi.example.com:8443",
+        "username": "stratum",
+        "password": "lab-password",
+    }
+    site = client.post("/unifi/hosted/discover", json=sign_in).json()["sites"][0]
+    choice = {"address": site["address"], "site": "Harbor Dental"}
+    assert client.post(
+        "/unifi/hosted/sites", json=sign_in | {"sites": [choice]}
+    ).is_success
+    implementation = poll.DRIVERS["unifi"]
+    monkeypatch.setitem(
+        poll.DRIVERS, "unifi", lambda: implementation(controller.transport())
+    )
+    assert asyncio.run(poll.once())
+    [item] = client.get("/wireless/insight?site=Harbor%20Dental").json()["controllers"]
+    assert item["platform"] == "unifi" and item["current"] is True
+    assert item["classic"] == "full" and item["events"] == []
+    assert len(item["report"]["rogues"]) == 5
+    assert item["history"][0]["rogues"] == 5

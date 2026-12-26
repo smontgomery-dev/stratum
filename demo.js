@@ -746,6 +746,28 @@ Two findings look deliberate rather than accidental. The rest are most likely do
             wlans:(d.site==='Lab'?['Lab']:['Staff','Guest','IoT']).map((w,i)=>({id:i+1,profile:w+' WLAN',connected:Math.round((d.latest.clients||0)/(i+1.5)),signing_in:i?0:2,bytes:(9-i*3)*3e11}))},
           history,events};
       });
+      // UniFi reports radios and neighboring networks, but no sign-in counters.
+      for (const d of window.previewData('inventory',tenant).devices.filter(d=>d.platform==='unifi' && (!params.get('site')||d.site===params.get('site')))) {
+        const points=(d.latest.access_points||[]).filter(p=>p.joined), r=rnd(41), layout=[['2.4 GHz',20,17,[1,6,11]],['5 GHz',80,23,[36,149,44]],['6 GHz',160,20,[37,69,5]]];
+        const rogues=[['Cafe Guest',0,6,-49,'Open'],['Lakeview 5G',1,36,-57,'WPA2'],['Marina Office',1,149,-63,'WPA2 Enterprise'],['NETGEAR-22',0,1,-66,'WPA2'],[null,0,6,-70,'WPA2'],['ATT-9F2K',0,11,-72,'WPA2'],
+          ['Lake house',0,11,-74,'WPA2'],['DIRECT-printer',0,6,-78,'WPA2'],['Suite 210',2,37,-79,'WPA3'],['TP-Link_6A10',1,44,-83,'WPA2'],['Dockside',1,36,-86,'WPA3']]
+          .map(([ssid,b,channel,rssi,security],i)=>({mac:'06:99:00:00:00:'+(16+i).toString(16),ssid,kind:i===6?'rogue':'neighbor',channel,band:layout[b][0],rssi,snr:rssi+96,heard_by:points[i%points.length]?.name||null,
+            first:null,last:end-90*i,clients:null,wired:null,contained:null,security}));
+        const radios=points.flatMap((p,i)=>layout.map(([band,width,power_dbm,plan],slot)=>{
+          const channel=plan[i%3], utilization=Math.round((slot?6:38)+r()*(slot?14:30)), near=rogues.filter(x=>x.band===band);
+          return {ap:p.id,slot,band,channel,width,up:true,enabled:true,power_dbm,power_level:null,utilization,rx_util:Math.round(utilization*.2),tx_util:Math.round(utilization*.3),interference:null,
+            stations:[3,8,2][slot],noise:null,changes:null,changed:null,tx_frames:4e6,retries:Math.round(4e6*(.04+r()*.1)),failed:null,flags:[],
+            scan:[...new Set([channel,...near.map(x=>x.channel)])].sort((a,b)=>a-b).map(ch=>({channel:ch,noise:null,strongest:Math.max(-120,...near.filter(x=>x.channel===ch).map(x=>x.rssi)),
+              networks:near.filter(x=>x.channel===ch).length,busy:ch===channel?utilization:null}))};
+        }));
+        controllers.push({id:d.id,name:d.name,site:d.site,platform:'unifi',status:d.latest.status,classic:'full',release:d.latest.release,joined_aps:d.latest.joined_aps,clients:d.latest.clients,stamp:d.latest.stamp,current:true,
+          report:{aps:points.map((p,i)=>({id:p.id,name:p.name,model:i?'U7 Pro Wall':'U7 Pro',software:'8.0.19',booted:end-86400*7,joined_at:null,reboot:null,site_tag:null,rf_tag:null,policy_tag:null,country:null,uplink_mbps:i?1000:2500,uplink_errors:0})),
+            radios,rogues,rogue_counts:{total:rogues.length,flagged:1},counters:{clients_24:6,clients_5:16,clients_6:4},failures:null,
+            wlans:[['Lake house',19],['Lake guest',7]].map(([profile,connected])=>({id:null,profile,connected,signing_in:null,bytes:null}))},
+          history:Array.from({length:96},(_,i)=>{ const day=Math.sin(i/96*Math.PI); return {t:end-(95-i)*900,clients:[Math.round(2+4*day),Math.round(5+11*day),Math.round(4*day)],util:Math.round(10+12*day),peak:Math.round(35+25*day+r()*6),rogues:rogues.length,totals:{},failed:null} }),
+          events:[[1500,'rf','info','upstairs-ap 5 GHz moved from channel 36 to 149.'],[7200,'rogue','info','New nearby network “Cafe Guest” at -49 dBm on channel 6, heard by living-room-ap.'],[30000,'ap','bad','boathouse-ap left the controller.']]
+            .map(([ago,kind,level,text])=>({t:end-ago,kind,level,text,ap:null}))});
+      }
       return {controllers,failure_names:{'key-exchange-timeout':'Wrong Wi-Fi password or key exchange timed out','eap-timeout-fail':'802.1X sign-in timed out','client-dhcp-fail':'No address from DHCP',
         'iplearn-connect-timeout':'Client never got an IP address','sae-auth-fail':'WPA3 sign-in failed'}};
     }

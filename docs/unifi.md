@@ -128,13 +128,14 @@ Network API paths are relative to `https://<console>[:port]/proxy/network/integr
 | ACL rules | `GET /v1/sites/{siteId}/acl-rules` | 10.0 | Settings snapshots only |
 | Firewall policies | `GET /v1/sites/{siteId}/firewall/policies` | 10.1 | Settings snapshots only |
 
-Two **legacy** reads add what the Network API does not publish. UniFi OS accepts the same API key for them on current releases; older ones answer `api.err.LoginRequired`, and then these extras show as unavailable without affecting anything else:
+Four **legacy** reads add what the Network API does not publish. UniFi OS accepts the same API key for them on current releases; older ones answer `api.err.LoginRequired`, and then these extras show as unavailable without affecting anything else:
 
 | Read | Path | Used for |
 |---|---|---|
 | Site health | `GET /proxy/network/api/s/{site}/stat/health` | WAN status, public IP, ISP, latency, availability, last speed test |
 | Clients | `GET /proxy/network/api/s/{site}/stat/sta` | Wired client switch port and VLAN; wireless client SSID, channel, radio, signal (dBm), noise, frames sent again and link speed |
-| Devices | `GET /proxy/network/api/s/{site}/stat/device` | How busy each access point radio's channel is. Read only when the site has wireless clients |
+| Devices | `GET /proxy/network/api/s/{site}/stat/device` | How busy each access point radio's channel is. Also each radio's channel, width, transmit power, frames sent again and clients, and the own radios to leave out of the nearby networks |
+| Nearby networks | `GET /proxy/network/api/s/{site}/stat/rogueap` | **Wireless › Nearby networks** and the channel map: SSID, radio MAC, channel, signal, security and which access point hears it best. Not asked when the console refused the read before it |
 
 Details and statistics are read for up to 30 devices per poll across all sites. The local API publishes no request limit; Ubiquiti's cloud proxy allows 100 requests a minute per console, and Stratum stays under that at the default 120-second poll interval. If a console answers **429 Too Many Requests**, the poll keeps what it already read, marks the result partial and tries again next time. Larger sites report the remaining devices as unavailable.
 
@@ -166,7 +167,7 @@ Stratum stores what it reads from UniFi in the same records as for a Cisco switc
 | Traffic per client over time | Yes | Yes | No |
 | Port flaps, outages, firmware, uptime, CPU and memory | Yes | Yes | Yes |
 
-The middle column is what Stratum reads from the controller's classic reads (`stat/device`, `stat/sta`, `rest/networkconf`), nine requests per site. A sign-in with a **user name** always gets it. With an **API key**, at the controller or through **Ubiquiti's cloud**, Stratum asks for the same reads first (`Classic.with_key`): a UniFi OS console takes the key there on current releases. Where the controller refuses, Stratum reads the Network API alone and the site shows the right-hand column.
+The middle column is what Stratum reads from the controller's classic reads (`stat/device`, `stat/sta`, `rest/networkconf`), ten requests per site. A sign-in with a **user name** always gets it. With an **API key**, at the controller or through **Ubiquiti's cloud**, Stratum asks for the same reads first (`Classic.with_key`): a UniFi OS console takes the key there on current releases. Where the controller refuses, Stratum reads the Network API alone and the site shows the right-hand column.
 
 ### No open port at the controller
 
@@ -207,6 +208,18 @@ It works the same on a **local console** (through the site connector if the site
 
 - **Wireless clients** appear under **Clients** (Wireless) with name, IP, MAC, access point, and (when the legacy read works) SSID, channel, band and signal. Encrypted at rest like Catalyst 9800 clients.
 - **Wired clients** appear under **Clients** (Wired) for the switch or gateway they connect through, with the switch port and VLAN when the legacy read works, otherwise **Connected to this switch**. Encrypted at rest.
+
+## Nearby networks and RF
+
+**Wireless › Overview, RF and channels, Nearby networks** and **Events and sign-ins** work with a UniFi controller in every way of signing in, also through Ubiquiti's cloud, when the controller answers the legacy reads. A network heard by several access points is listed once, where it is strongest, and the site's own radios are left out. The 400 strongest are kept.
+
+UniFi does not report these, and the pages leave them out or say so:
+
+- whether a nearby access point is plugged into your own switches, how many clients it has, and when it was first heard;
+- sign-in counts and the reasons sign-ins fail;
+- the noise floor, and how busy the channels are that no access point of yours uses. So Stratum recommends no quieter channel from UniFi's data.
+
+**Marked rogue by UniFi** is the controller's own mark (`is_rogue`). Stratum does not judge it. If the console refuses the API key for these reads, the pages say that. The path is not in Ubiquiti's published API; its fields are taken from the open source clients unpoller and unifly.
 
 ## Wizards and actions
 

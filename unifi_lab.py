@@ -42,6 +42,61 @@ LAKE = "6a3d1e0b-7f0d-4c5e-9a1b-2b3c4d5e6f70"
 GW, SW, AP, AP2, SW2 = (f"00000000-0000-4000-8000-00000000000{n}" for n in range(1, 6))
 
 
+def nearby_rows(first, second, own=None):
+    """What ``stat/rogueap`` lists: one row per access point and network it heard.
+
+    The field names are those of the published clients of this read (unpoller's
+    RogueAP, unifly's RogueAp). ``own`` adds a row for one of the site's own radios.
+    """
+
+    def row(ap, bssid, essid, radio, channel, signal, security, **more):
+        return {
+            "_id": f"{ap}-{bssid}",
+            "ap_mac": ap,
+            "bssid": bssid,
+            "essid": essid,
+            "radio": radio,
+            "band": radio,
+            "channel": channel,
+            "signal": signal,
+            "noise": -96,
+            "rssi": signal + 96,
+            "security": security,
+            "age": 12,
+            "last_seen": 1766600000,
+            "is_rogue": False,
+            "is_ubnt": False,
+            "is_adhoc": False,
+            "oui": "Lab",
+        } | more
+
+    rows = [
+        row(first, "06:99:00:00:00:01", "Cafe Guest", "ng", 6, -71, "Open"),
+        row(second, "06:99:00:00:00:02", "Harbor Dental", "na", 36, -58, "WPA2 (AES)"),
+        row(first, "06:99:00:00:00:03", "", "ng", 1, -84, "WPA3 (SAE/CCMP)"),
+        row(first, "06:99:00:00:00:04", "Lake Staff", "na", 149, -66, "WPA2-EAP")
+        | {"is_rogue": True},
+        # Some releases leave the radio out or send numbers as text.
+        {
+            "ap_mac": second,
+            "bssid": "06:99:00:00:00:05",
+            "essid": "Suite 210",
+            "freq": "6135",
+            "channel": 37,
+            "signal": "-79",
+        },
+        {"ap_mac": second, "bssid": "not a mac", "essid": "Broken"},
+    ]
+    if second != first:
+        # The same network, heard louder by the second access point.
+        rows.append(
+            row(second, "06:99:00:00:00:01", "Cafe Guest", "ng", 6, -49, "Open")
+        )
+    if own:
+        rows.append(row(second, own, "Own", "na", 36, -50, "WPA2"))
+    return rows
+
+
 def version_tuple(text):
     return tuple(int(n) for n in text.split("."))
 
@@ -699,14 +754,28 @@ class Console:
     AIR: ClassVar = [
         {
             "mac": "02:00:00:00:00:02",
+            "radio_table": [
+                {"radio": "ng", "channel": "auto", "ht": "20"},
+                {"radio": "na", "channel": 36, "ht": 80},
+            ],
             "radio_table_stats": [
-                {"radio": "ng", "cu_total": 74, "cu_self_rx": 3, "cu_self_tx": 5},
+                {
+                    "radio": "ng",
+                    "channel": 6,
+                    "state": "RUN",
+                    "tx_power": 17,
+                    "num_sta": 1,
+                    "cu_total": 74,
+                    "cu_self_rx": 3,
+                    "cu_self_tx": 5,
+                },
                 {"radio": "na", "cu_total": 12},
                 {"radio": "unknown", "cu_total": 50},
             ],
         },
         {"mac": "bad", "radio_table_stats": None},
     ]
+    NEARBY: ClassVar[list[dict]] = nearby_rows("02:00:00:00:00:02", "02:00:00:00:00:02")
 
     # ------------------------------------------------------------- responses
     def error(self, request, status, name, code, message):
@@ -919,6 +988,7 @@ class Console:
             "health": self.HEALTH,
             "sta": self.STATIONS,
             "device": self.AIR,
+            "rogueap": self.NEARBY,
         }.get(name)
         if data is None:
             return httpx.Response(
@@ -1295,6 +1365,11 @@ class Controller:
                             "radio": "ng",
                             "name": "wifi0",
                             "channel": (1, 6, 11)[n % 3],
+                            "state": "RUN",
+                            "tx_power": 17,
+                            "num_sta": 3,
+                            "cu_self_rx": 4,
+                            "cu_self_tx": 6,
                             "cu_total": 31 + n * 9,
                             "tx_retries_pct": 8.5,
                         },
@@ -1302,12 +1377,24 @@ class Controller:
                             "radio": "na",
                             "name": "wifi1",
                             "channel": (36, 149, 44)[n % 3],
+                            "state": "RUN",
+                            "tx_power": 23,
+                            "num_sta": 5,
+                            "tx_packets": 900000,
+                            "tx_retries": 100000,
                             "cu_total": 9 + n,
                             "tx_retries_pct": 3.1,
                         },
                     ],
+                    "last_seen": 1766600000,
+                    "vap_table": [
+                        {"bssid": self.mac(octet, 13, n + 1), "radio": "na"},
+                    ],
                     "uplink": {
                         "type": "wire",
+                        "speed": 1000,
+                        "rx_errors": 0,
+                        "tx_errors": 2,
                         "uplink_mac": self.mac(octet, 2, 1)
                         if switches
                         else self.mac(octet, 1, 1),
@@ -1545,6 +1632,13 @@ class Controller:
                     "is_guest": True,
                 },
             ],
+            "rogueap": nearby_rows(
+                live_aps[0]["mac"],
+                live_aps[-1]["mac"],
+                live_aps[0]["vap_table"][0]["bssid"],
+            )
+            if live_aps
+            else [],
             "sysinfo": [
                 {
                     "version": self.version,
@@ -1672,6 +1766,7 @@ class Controller:
                 ("stat", "sta"),
                 ("stat", "health"),
                 ("stat", "sysinfo"),
+                ("stat", "rogueap"),
                 ("rest", "networkconf"),
                 ("rest", "wlanconf"),
             ):

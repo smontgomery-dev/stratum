@@ -65,7 +65,7 @@ const wirelessInsight = (() => {
       slots.set(key,s);
     }
     const history = [...slots.values()].sort((a,b)=>a.t-b.t);
-    return {live, aps, radios, rogues, counters:add('counters'), failures:add('failures'), rogueCounts:add('rogue_counts'), events, history,
+    return {live, aps, radios, rogues, heard:live.filter(c=>c.report.rogues), unifi:live.filter(c=>c.platform==='unifi'), counters:add('counters'), failures:add('failures'), rogueCounts:add('rogue_counts'), events, history,
       wlans: live.flatMap(c=>(c.report.wlans||[]).map(w=>({...w,controller:c.id})))};
   }
   // How much a running total grew over the kept day. A total that went backwards
@@ -75,9 +75,13 @@ const wirelessInsight = (() => {
 
   function waiting(d) {
     if (!d.controllers.length) return `<section class="op-box"><h2>No wireless controller yet</h2><p>Add your wireless controller on Devices. Stratum then reads its access points, radios, channel scans, nearby networks and sign-in counters on every poll.</p><p><button class="primary" data-go="devices">Go to Devices</button></p></section>`;
-    const other = d.controllers.every(c=>c.platform!=='c9800');
+    const silent = d.controllers.find(c=>c.platform==='unifi' && c.classic && c.classic!=='full');
+    if (silent) return `<section class="op-box"><h2>${silent.classic==='refused'?'UniFi did not share its radio data':'UniFi did not answer in time'}</h2><p>${silent.classic==='refused'
+      ? `${esc(silent.name)} answers with devices and clients, but refuses this API key for radios and neighboring networks. Update UniFi OS and UniFi Network on the console. A hosted controller can also be added with a local user name and password instead of a key.`
+      : `${esc(silent.name)} was too slow to send its radios and neighboring networks. Stratum asks again with every poll.`}</p></section>`;
+    const other = d.controllers.every(c=>!['c9800','unifi','fortiap'].includes(c.platform));
     return `<section class="op-box"><h2>${other?'Not available for this controller yet':'Waiting for the first RF report'}</h2><p>${other
-      ? 'RF health is read from Cisco Catalyst 9800 controllers. UniFi and Aruba controllers show on Controllers, Access points and SSIDs.'
+      ? 'RF health is read from Cisco Catalyst 9800, UniFi and FortiGate controllers. Aruba and Meraki show on Controllers, Access points and SSIDs.'
       : 'The controller is enrolled. Its first RF report arrives with the next poll, usually within two to four minutes.'}</p></section>`;
   }
   const stale = d => { const old = d.controllers.filter(c=>c.report && !c.current);
@@ -90,7 +94,8 @@ const wirelessInsight = (() => {
   }
 
   function overview(m) {
-    const up = m.radios.filter(r=>r.up).length;
+    const down = m.radios.filter(r=>r.up===false && r.enabled!==false).length, up = m.radios.filter(r=>r.up).length;
+    const signs = m.counters.auth_ok!=null || m.counters.auth_failed!=null;
     const loads = m.radios.map(r=>r.utilization).filter(n=>n!=null);
     const busiest = m.radios.filter(r=>r.utilization!=null).sort((a,b)=>b.utilization-a.utilization)[0];
     const c = m.counters, clients = (c.clients_24||0)+(c.clients_5||0)+(c.clients_6||0);
@@ -106,17 +111,17 @@ const wirelessInsight = (() => {
     });
     const wlanRows = m.wlans.map(w=>[`<span class="wl-name">${objectIcon('ssids')}<b>${esc(ssidName(w))}</b></span>`, formatCount(w.connected), formatCount(w.signing_in), esc(bytes(w.bytes))]);
     return `<div class="op-grid wl-tiles">
-      ${tile('Access points', formatCount(m.aps.length), `${up} of ${m.radios.length} radios up`, up<m.radios.length?'partial':'', 'aps')}
+      ${tile('Access points', formatCount(m.aps.length), m.radios.some(r=>r.up==null)?`${m.radios.length} radios${down?`, ${down} down`:''}`:`${up} of ${m.radios.length} radios up`, down?'partial':'', 'aps')}
       ${tile('Clients', formatCount(clients), `2.4 GHz ${c.clients_24||0} · 5 GHz ${c.clients_5||0} · 6 GHz ${c.clients_6||0}`, '', 'clients')}
       ${tile('Channel busy', loads.length?Math.round(sum(loads)/loads.length)+'%':'—', busiest?`Busiest: ${busiest.ap_name} ${busiest.band||''} at ${busiest.utilization}%`:'No radio reported load', busyTone(busiest?.utilization), 'wl-gauge')}
-      ${tile('Nearby networks', formatCount(m.rogueCounts.total??m.rogues.length), `${strong} strong enough to interfere`, strong>10?'partial':'', 'wl-air')}
-      ${tile('Sign-in failures', m.history.length>1?formatCount(failed):'—', m.history.length>1?`in the last ${day}`:'Counted from the second report on', failed?'partial':'', 'wl-fail')}
-      ${tile('Sign-in success', tried?Math.round(100*(c.auth_ok||0)/tried)+'%':'—', `${formatCount(c.roams??null)} roams · ${formatCount(c.excluded??null)} excluded now`, '', 'compliance')}
+      ${tile('Nearby networks', m.heard.length?formatCount(m.rogueCounts.total??m.rogues.length):'—', !m.heard.length?'The controller did not report them':`${strong} strong enough to interfere`, strong>10?'partial':'', 'wl-air')}
+      ${tile('Sign-in failures', signs&&m.history.length>1?formatCount(failed):'—', !signs?'This controller does not count them':m.history.length>1?`in the last ${day}`:'Counted from the second report on', failed?'partial':'', 'wl-fail')}
+      ${tile('Sign-in success', tried?Math.round(100*(c.auth_ok||0)/tried)+'%':'—', signs?`${formatCount(c.roams??null)} roams · ${formatCount(c.excluded??null)} excluded now`:'This controller does not count them', '', 'compliance')}
     </div>
     <div class="op-grid wl-trends">
       <article class="op-box"><div class="op-row"><b>Clients</b><small>last ${esc(day||'day')}</small>${objectIcon('wl-trend')}</div>${spark(m.history.map(p=>sum(p.clients)))}</article>
       <article class="op-box"><div class="op-row"><b>Busiest channel</b><small>percent of airtime in use</small>${objectIcon('wl-gauge')}</div>${spark(m.history.map(p=>p.peak),'warn')}</article>
-      <article class="op-box"><div class="op-row"><b>Sign-in failures</b><small>per five minutes</small>${objectIcon('wl-fail')}</div>${spark(steps(m.history,'auth_failed'),'bad')}</article>
+      <article class="op-box"><div class="op-row"><b>Sign-in failures</b><small>per five minutes</small>${objectIcon('wl-fail')}</div>${signs?spark(steps(m.history,'auth_failed'),'bad'):'<p><small>This controller does not count them.</small></p>'}</article>
     </div>
     ${heading('aps','Access points')}${grid(['Access point','Model','Software','Up for','Uplink','Clients','Channels','Busiest radio','Tags'],apRows,'No access point has joined.')}
     ${heading('ssids','SSIDs in use')}${grid(['SSID','Connected','Signing in','Data since controller start'],wlanRows,'The controller did not report per-SSID use.')}
@@ -140,12 +145,14 @@ const wirelessInsight = (() => {
     const list = [...map.values()].sort((a,b)=>a.channel-b.channel);
     if (!list.length) return '<p>No channel scan was reported for this band.</p>';
     const top = Math.max(1,...list.map(x=>x.networks));
-    const quiet = list.filter(x=>band!=='2.4 GHz' || [1,6,11].includes(x.channel)).sort((a,b)=>(a.networks*3+(a.busy||0))-(b.networks*3+(b.busy||0))).slice(0,3);
+    // UniFi tells how busy the channel in use is, not the others: no advice from that.
+    const measured = list.some(x=>!x.ours.length && x.busy!=null);
+    const quiet = !measured ? [] : list.filter(x=>band!=='2.4 GHz' || [1,6,11].includes(x.channel)).sort((a,b)=>(a.networks*3+(a.busy||0))-(b.networks*3+(b.busy||0))).slice(0,3);
     return `<div class="wl-channels" role="img" aria-label="Networks heard on each ${esc(band)} channel">${list.map(x=>
       `<div class="wl-ch ${x.ours.length?'ours':''}" title="Channel ${x.channel}: ${x.networks} networks heard, ${x.busy??'—'}% busy, noise ${x.noise??'—'} dBm, strongest ${x.strongest??'—'} dBm${x.ours.length?'. Used by '+esc(x.ours.join(', ')):''}">
         <span class="wl-ch-n">${x.networks||''}</span><i class="${busyTone(x.busy)||'muted'}" style="height:${Math.round(4+x.networks*70/top)}px"></i>
         <b>${x.channel}</b><span class="wl-ch-ap">${x.ours.length?esc(x.ours.length>1?x.ours.length+' APs':x.ours[0]):''}</span></div>`).join('')}</div>
-      <p class="wl-legend"><small>Bar height: other networks heard on the channel. Colour: how busy the air is (<span class="online">under 40%</span>, <span class="partial">40 to 69%</span>, <span class="error">70% or more</span>). Channels your access points use are outlined.
+      <p class="wl-legend"><small>Bar height: other networks heard on the channel. Colour: how busy the air is (<span class="online">under 40%</span>, <span class="partial">40 to 69%</span>, <span class="error">70% or more</span>${measured?'':', grey where the controller gives no reading'}). Channels your access points use are outlined.
       ${quiet.length?` Quietest now: ${quiet.map(x=>'channel '+x.channel).join(', ')}.`:''}</small></p>`;
   }
 
@@ -153,12 +160,14 @@ const wirelessInsight = (() => {
     const present = bands.filter(b=>m.radios.some(r=>r.band===b));
     if (!present.includes(state.band)) state.band = present.includes('5 GHz') ? '5 GHz' : present[0] || '';
     const flags = {load:'High load',noise:'Noise',interference:'Interference',coverage:'Coverage hole'};
+    // UniFi gives the total and its own share. The rest of the airtime belongs to others.
+    const others = r => r.interference ?? (r.utilization!=null && r.rx_util!=null && r.tx_util!=null ? Math.max(0,r.utilization-r.rx_util-r.tx_util) : null);
     const rows = m.radios.filter(r=>!state.band || r.band===state.band).sort((a,b)=>(b.utilization??-1)-(a.utilization??-1)).map(r=>{
       const sent = (r.tx_frames||0), retry = sent ? Math.round(100*(r.retries||0)/(sent+(r.retries||0))) : null;
       return [`<b>${esc(r.ap_name)}</b><br><small>${esc(r.band||'Slot '+r.slot)}</small>`,
-        r.up ? '<span class="badge online">Up</span>' : `<span class="badge ${r.enabled===false?'muted':'error'}">${r.enabled===false?'Disabled':'Down'}</span>`,
+        r.up ? '<span class="badge online">Up</span>' : r.up==null && r.enabled!==false ? '—' : `<span class="badge ${r.enabled===false?'muted':'error'}">${r.enabled===false?'Disabled':'Down'}</span>`,
         r.channel==null?'—':`${r.channel}${r.width?` <small>${r.width} MHz</small>`:''}`, r.power_dbm==null?'—':`${r.power_dbm} dBm${r.power_level?` <small>level ${r.power_level}</small>`:''}`,
-        meter(r.utilization), meter(r.interference, r.interference>=30?'error':r.interference>=15?'partial':'online'), esc(dbm(r.noise)), formatCount(r.stations),
+        meter(r.utilization), meter(others(r), others(r)>=30?'error':others(r)>=15?'partial':'online'), esc(dbm(r.noise)), formatCount(r.stations),
         retry==null?'—':`<span class="${retry>=30?'partial':''}">${retry}%</span>`, `${formatCount(r.changes)}${r.changed?`<br><small>${esc(span(r.changed))} ago</small>`:''}`,
         (r.flags||[]).map(f=>`<span class="badge partial">${esc(flags[f]||f)}</span>`).join(' ')||'<small>None</small>'];
     });
@@ -169,28 +178,38 @@ const wirelessInsight = (() => {
   }
 
   function air(m) {
-    const own = new Set(Object.values(state.ssids).flatMap(c=>(c.networks||[]).map(n=>n.ssid)));
+    if (!m.heard.length) return `<section class="op-box"><h2>No list of nearby networks</h2><p>${m.unifi.length
+      ? 'UniFi sent its radios but not its list of neighboring access points in the last poll. Stratum asks again with every poll.'
+      : 'This controller does not report the networks around its access points.'}</p></section>`;
+    // Only a Catalyst 9800 knows these. "0" for a controller that cannot tell would be wrong.
+    const all = m.heard.every(c=>c.platform==='unifi'), some = !all && m.heard.some(c=>c.platform==='unifi');
+    const reach = some ? ' UniFi does not report this.' : '';
+    // The configured SSIDs, and on UniFi also the ones clients are on now.
+    const own = new Set([...Object.values(state.ssids).flatMap(c=>(c.networks||[]).map(n=>n.ssid)), ...m.unifi.flatMap(c=>(c.report.wlans||[]).map(w=>w.profile))]);
     const q = state.airQ.toLowerCase();
     const list = m.rogues.filter(r=>(!state.airBand || r.band===state.airBand) && (!state.strong || (r.rssi??-200)>=-70) &&
       (!q || [r.ssid,r.mac,r.heard_by,r.security].join(' ').toLowerCase().includes(q)));
     const rc = m.rogueCounts, copies = m.rogues.filter(r=>r.ssid && own.has(r.ssid)).length;
+    // A column that no controller here fills in is left out.
+    const known = [true,true,true,true,true,true,m.rogues.some(r=>r.clients!=null),m.rogues.some(r=>r.first),true,true];
     const rows = list.map(r=>[
       `${r.ssid?`<b>${esc(r.ssid)}</b>`:'<small>Hidden network</small>'}${r.ssid&&own.has(r.ssid)?' <span class="badge error" title="A radio that is not one of your access points announces one of your SSID names">Uses your SSID name</span>':''}${r.wired?' <span class="badge error">On your wired network</span>':''}${r.contained?' <span class="badge partial">Contained</span>':''}`,
       `<code>${esc(r.mac)}</code>`, esc(r.security||'—'), r.channel==null?'—':`${r.channel} <small>${esc(r.band||'')}</small>`, signal(r.rssi), esc(r.heard_by||'—'),
-      formatCount(r.clients), esc(r.first?date(r.first):'—'), esc(r.last?span(r.last)+' ago':'—'), `<span class="badge ${r.kind==='malicious'?'error':r.kind==='friendly'?'online':'muted'}">${esc(r.kind||'unclassified')}</span>`]);
+      r.clients==null?'—':formatCount(r.clients), esc(r.first?date(r.first):'—'), esc(r.last?span(r.last)+' ago':'—'), `<span class="badge ${r.kind==='malicious'?'error':r.kind==='rogue'?'partial':r.kind==='friendly'?'online':'muted'}">${esc(r.kind||'unclassified')}</span>`].filter((_,i)=>known[i]));
     return `<div class="op-grid wl-tiles">
       ${tile('Networks heard', formatCount(rc.total??m.rogues.length), 'Radios that are not your access points')}
       ${tile('Strong', formatCount(m.rogues.filter(r=>(r.rssi??-200)>=-70).length), '-70 dBm or better: these compete for airtime', '')}
-      ${tile('Using your SSID names', formatCount(copies), copies?'Check these first: a copy can capture sign-ins':'None found', copies?'error':'online')}
-      ${tile('On your wired network', formatCount(rc.wired??0), 'Rogue access points plugged into your switches', rc.wired?'error':'online')}
-      ${tile('Marked malicious', formatCount(rc.malicious??0), `${formatCount(rc.contained??0)} contained · ${formatCount(rc.clients??null)} clients on nearby networks`, rc.malicious?'error':'')}
+      ${tile('Using your SSID names', own.size?formatCount(copies):'—', !own.size?'Your own SSIDs are not known here':copies?'Check these first: a copy can capture sign-ins':'None found', !own.size?'':copies?'error':'online')}
+      ${rc.flagged!=null?tile('Marked rogue by UniFi', formatCount(rc.flagged), rc.flagged?'Look them up in UniFi Network':'None marked', rc.flagged?'partial':''):''}
+      ${all?'':tile('On your wired network', formatCount(rc.wired??0), 'Rogue access points plugged into your switches.'+reach, rc.wired?'error':'online')}
+      ${all?'':tile('Marked malicious', formatCount(rc.malicious??0), `${formatCount(rc.contained??0)} contained · ${formatCount(rc.clients??null)} clients on nearby networks.${reach}`, rc.malicious?'error':'')}
     </div>
     <div class="op-row wl-tools">${segmented('air',[['','All bands'],...bands.filter(b=>m.rogues.some(r=>r.band===b)).map(b=>[b,b])],state.airBand)}
       <label class="inline"><input type="checkbox" id="wl-strong" ${state.strong?'checked':''}> Strong only</label>
       <input id="wl-air-q" type="search" placeholder="Find an SSID, MAC or access point" aria-label="Find a nearby network" value="${esc(state.airQ)}" style="max-width:300px">
       <small>${formatCount(list.length)} shown${(rc.total||0)>m.rogues.length?` · strongest ${m.rogues.length} of ${formatCount(rc.total)} kept`:''}</small></div>
-    ${grid(['Network','Radio MAC','Security','Channel','Signal','Heard best by','Clients','First heard','Last heard','Class'],rows,'No nearby network matches.')}
-    <p><small>The controller hears these while scanning. Most are neighbours and are harmless except for the airtime they use. Classification and containment are set on the controller.</small></p>`;
+    ${grid(['Network','Radio MAC','Security','Channel','Signal','Heard best by','Clients','First heard','Last heard','Class'].filter((_,i)=>known[i]),rows,'No nearby network matches.')}
+    <p><small>The controller hears these while scanning. Most are neighbours and are harmless except for the airtime they use. ${all?'UniFi does not report whether one is plugged into your own switches.':'Classification and containment are set on the controller.'}</small></p>`;
   }
 
   function eventList(list) {
@@ -205,8 +224,9 @@ const wirelessInsight = (() => {
     const list = m.events.filter(e=>!state.kind || e.kind===state.kind);
     const log = state.log===null ? '<p><small>Reading the controller log…</small></p>' : state.log.length
       ? grid(['Received','Controller','Severity','Message'],state.log.map(x=>[esc(date(x.stamp)),esc(x.device_name||x.source||''),esc(['Emergency','Alert','Critical','Error','Warning','Notice','Info','Debug'][x.severity]??''),`<code>${esc(x.message)}</code>`]),'')
-      : '<p>No log lines from the controller in the last day. To see them here, point the controller’s syslog at the site connector: on the 9800, Administration → Management → Logging → add the connector’s address, or <code>logging host &lt;connector address&gt;</code>. The full log is under Operations → Syslog and traps.</p>';
-    return `<div class="op-grid wl-tiles">
+      : '<p>No log lines from the controller in the last day. To see them here, point the controller’s syslog at the site connector: on the 9800, Administration → Management → Logging → add the connector’s address, or <code>logging host &lt;connector address&gt;</code>. On UniFi, use the remote syslog server setting. The full log is under Operations → Syslog and traps.</p>';
+    const signs = c.auth_ok!=null || c.auth_failed!=null || reasons.length>0;
+    return `${signs?'':`<section class="op-box"><h2>Sign-ins are not counted here</h2><p>${m.unifi.length===m.live.length?'UniFi':'This controller'} does not report sign-in counters to Stratum. Changes of access points, radios and nearby networks are listed below.</p></section>`}${!signs?'':`<div class="op-grid wl-tiles">
       ${tile('Sign-ins that worked', formatCount(c.auth_ok??null), tried?Math.round(100*(c.auth_ok||0)/tried)+'% of attempts':'Since the controller started', 'online')}
       ${tile('Sign-ins that failed', formatCount(c.auth_failed??null), m.history.length>1?`${formatCount(grown(m.history,'auth_failed'))} in the last ${span(m.history[0].t)}`:'Since the controller started', c.auth_failed?'partial':'')}
       ${tile('Roams', formatCount(c.roams??null), `${formatCount(c.roam_failed??null)} failed · ${formatCount(c.fast_roams??null)} fast (802.11r)`, c.roam_failed?'partial':'')}
@@ -216,7 +236,7 @@ const wirelessInsight = (() => {
     <section class="op-box"><h2>Why clients failed to connect</h2>
       ${reasons.length ? `<ul class="wl-reasons">${reasons.map(([k,n])=>`<li><span><b>${esc(names[k]||k)}</b><small>${esc(k)}</small></span><span class="wl-meter partial wide"><i style="width:${Math.max(2,Math.round(100*n/top))}%"></i></span><b>${formatCount(n)}</b></li>`).join('')}</ul>
         <p><small>Counted by the controller since it last started. A wrong password shows as a key exchange timeout; an 802.1X timeout usually means the RADIUS server did not answer or the client rejected its certificate.</small></p>`
-        : '<p>The controller has not counted any failed connection.</p>'}</section>
+        : '<p>The controller has not counted any failed connection.</p>'}</section>`}
     <div class="op-row wl-tools"><h2>Events</h2>${segmented('kind',kinds,state.kind)}<small>Kept for seven days</small></div>
     ${eventList(list.slice(0,200))}
     <h2>Controller log</h2>${log}`;

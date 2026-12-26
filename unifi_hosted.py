@@ -24,7 +24,7 @@ contacted, so it is not checked against MANAGEMENT_CIDRS.
 
 Reads of a ``login`` controller are fixed GETs: ``self/sites``, ``stat/sites``,
 and per site ``stat/sysinfo``, ``stat/device``, ``stat/sta``, ``stat/health``,
-``rest/networkconf`` and ``rest/wlanconf``. The rows are turned into the Network
+``stat/rogueap``, ``rest/networkconf`` and ``rest/wlanconf``. The rows are turned into the Network
 API's shape and assembled by ``drivers.UniFi.assemble``, so both kinds of
 controller produce the same sample. Passphrases are never kept: only the name and
 state of a Wi-Fi network are read. The only POST is the sign-in itself. A session
@@ -672,7 +672,7 @@ class Classic:
 
     # -------------------------------------------------------------- poll
     async def reads(self, client, prefix, ref, deadline):
-        """The classic reads of one site: (site, devices, extras). Seven requests."""
+        """The classic reads of one site: (site, devices, extras). Eight requests."""
         loop = asyncio.get_running_loop()
         root = f"{prefix}/api/s/{ref}"
         listed = await self.rows(client, prefix + "/api/self/sites")
@@ -690,6 +690,7 @@ class Classic:
             ("networks", "/rest/networkconf"),
             ("wlans", "/rest/wlanconf"),
             ("info", "/stat/sysinfo"),
+            ("nearby", "/stat/rogueap"),
         ):
             extra[key] = None
             if loop.time() > deadline - 2:
@@ -740,7 +741,7 @@ class Classic:
         the console's own ``/proxy/network/api/...``, and a UniFi OS console takes an
         API key on those paths on current releases. That is every detail of a sign-in
         with a user name (the port and VLAN of each client, port names and traffic,
-        LLDP, serial numbers) in nine requests, with no port open at the controller.
+        LLDP, serial numbers) in ten requests, with no port open at the controller.
         Returns None when the controller refuses, so the caller reads the Network
         API alone, as before.
         """
@@ -999,6 +1000,8 @@ class Classic:
             notes=notes,
             legacy=reader.legacy_devices(devices),
             listed=len(overview) == len(devices),
+            air=devices,
+            nearby=extra.get("nearby"),
         )
 
 
