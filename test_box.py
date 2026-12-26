@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import shutil
+import socket
 import subprocess
 import zipfile
 from pathlib import Path
@@ -229,6 +230,65 @@ def test_box_waits_then_joins_its_site(
             assert b"PRIVATE KEY" not in path.read_bytes(), path
     saved = json.loads((tmp_path / "state" / "site-config.json").read_text())
     assert sealed.usable(saved["seal"])
+
+
+def test_box_joins_through_a_cloudflare_tunnel(client, monkeypatch, tmp_path):
+    """The same claim over the public hostname: another certificate on the way, the
+    hub still proven by the pin in the box kit."""
+    import uvicorn
+
+    import api
+    import connector_enroll
+    import connector_pki
+    from test_tunnel import edge_certificate
+
+    edge = edge_certificate(tmp_path)
+    monkeypatch.setenv("CONNECTOR_TUNNEL", "1")
+    monkeypatch.setenv("CONNECTOR_HOST", HOST)
+    monkeypatch.setenv("CONNECTOR_TRANSPORT", "tunnel")
+    monkeypatch.setenv("CONNECTOR_PUBLIC_CA", str(edge))
+    api.prepare_tunnel()
+    ready(client)
+    site, naps = tmp_path / "site", []
+
+    def nap(_seconds):
+        naps.append((site / "claim").read_text().strip())
+        assert "Waiting" in (site / "claim-status").read_text()
+        assert enter(client, naps[0]).is_success
+
+    monkeypatch.setattr(connector_enroll, "time", SimpleNamespace(sleep=nap))
+    sock = socket.socket()
+    sock.bind((HOST, 0))
+    server = uvicorn.Server(
+        uvicorn.Config(
+            api.app,
+            ws="wsproto",
+            lifespan="off",
+            log_level="warning",
+            ssl_certfile=str(tmp_path / "edge.pem"),
+            ssl_keyfile=str(tmp_path / "edge.key"),
+        )
+    )
+
+    async def exercise():
+        task = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            while not server.started:
+                await asyncio.sleep(0.02)
+            port = sock.getsockname()[1]
+            join = connector_enroll.enroll
+            monkeypatch.setenv("CONNECTOR_CLAIM_WAIT", "0")
+            with pytest.raises(connector_enroll.Failed, match="does not match"):
+                await asyncio.to_thread(join, HOST, "claim." + "0" * 64, site, port)
+            monkeypatch.delenv("CONNECTOR_CLAIM_WAIT")
+            token = f"claim.{connector_pki.pin()}"
+            said = await asyncio.to_thread(join, HOST, token, site, port)
+            assert (said, len(naps)) == ("paired as box-1", 1)
+        finally:
+            server.should_exit = True
+            await task
+
+    asyncio.run(exercise())
 
 
 # --------------------------------------------------------------- the box's report
