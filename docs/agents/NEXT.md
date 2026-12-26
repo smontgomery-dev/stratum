@@ -75,6 +75,8 @@ Organization administrators manage their own connectors — merged to main 2026-
 
 Agent installs that update themselves — merged to main 2026-12-24 (migration **124**), see [connector-security.md](../connector-security.md). Open: every site connector needs its installer run once; a real Docker Desktop, and a restart of the computer in the middle of an update.
 
+Security overhaul — `claude/security-overhaul` (no migration; 149 was reserved and not used): **Security → Overview** (`security_overview.js`, [security-overview.md](../security-overview.md)), sidebar counts without opening each page, Suspicious clients compared per site. Waits for sam. Open: the lines for Threat intelligence (`GET /threat-intel/summary`) and DNS lookups (`GET /dns-lookups/summary`) are written against what `claude/threat-intel-all` and `claude/dns-lookups` announced and need one look once those are merged; the intrusion line against the states of `claude/intrusion-any-traffic`. Module imports are circular outside `api` (issues, history, alerts, auto_quarantine, suspicious, talkers, netsearch): `conftest.py` loads `api` first so one test file can run alone.
+
 Automatic quarantine — `claude/auto-quarantine` (migration **131**): recommendations with their evidence, phone, and acting without a person (off by default), `auto_quarantine.py`, see [auto-quarantine.md](../auto-quarantine.md). Open: a real rogue DHCP server behind DHCP snooping on a spare switch, first with a person, then with acting turned on.
 
 Firewall logs by type — `claude/firewall-log-tabs` (migration **129**): Security › Firewall logs in seven tabs, `firewall_logs.py`, `firewall.js`, see [firewall.md](../firewall.md#the-tabs). Open: compare every tab with sam's FortiGate-60F.

@@ -651,6 +651,13 @@ def cables_script():
     return FileResponse(ASSETS / "cables.js", media_type="application/javascript")
 
 
+@app.get("/security_overview.js", include_in_schema=False)
+def security_overview_script():
+    return FileResponse(
+        ASSETS / "security_overview.js", media_type="application/javascript"
+    )
+
+
 @app.get("/lan_threats.js", include_in_schema=False)
 def lan_threats_script():
     return FileResponse(ASSETS / "lan_threats.js", media_type="application/javascript")

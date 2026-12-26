@@ -27,8 +27,8 @@ Unknown DHCP servers and devices that answer for a gateway have their own page, 
 |---|---|---|
 | Port unplugged and replugged repeatedly | low 4, medium 8, high 20 unplugs in 24 h | `STRATUM_SUSPECT_REPLUG_LOW/MEDIUM/HIGH` |
 | Many MAC addresses on one access port | low 4, medium 8, high 32 MACs (a phone adds one) | `STRATUM_SUSPECT_MACS_LOW/MEDIUM/HIGH` |
-| Same MAC address on two access ports | high | Cloned or spoofed MAC, or a loop between wall ports |
-| One IP address claimed by several MACs | high | ARP spoofing or a conflict. HSRP, VRRP and GLBP virtual MACs are ignored |
+| Same MAC address on two access ports | high | Cloned or spoofed MAC, or a loop between wall ports. Both ports are at one site: a laptop carried to another site does not count |
+| One IP address claimed by several MACs | high | ARP spoofing or a conflict. HSRP, VRRP and GLBP virtual MACs are ignored. Compared within one site, because sites often use the same private range |
 | Many IP addresses behind one MAC | medium, 8 or more (`STRATUM_SUSPECT_IPS_PER_MAC`) | A router or NAT box at a desk |
 | MAC address moving between ports | high | From the switch's MAC flap message |
 | Port security locked the port | high | Reported now by the switch |

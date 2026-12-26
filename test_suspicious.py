@@ -348,3 +348,84 @@ def test_helpers():
             ]
         }
     ).keys() == {"Gi1/0/2"}
+
+
+def test_same_address_range_at_two_sites_is_no_conflict(client, switch, clock):
+    """Branch offices often use the same private range. One address with one MAC address at
+    each site is two networks, not ARP spoofing, and a laptop carried from one site to the
+    other is not a cloned MAC address."""
+    other = client.post(
+        "/devices",
+        json=dict(
+            device, name="branch", address="192.0.2.21", site="branch", platform="iosxe"
+        ),
+    ).json()["id"]
+
+    def poll_with(uid, result):  # the one that is asked for, not the one that is due
+        import db
+
+        with db.engine.begin() as c:
+            db.run(c, "UPDATE devices SET due=:t WHERE id<>:i", t=clock.t + 9999, i=uid)
+        globals()["poll_with"](uid, result)
+
+    poll_with(
+        switch,
+        sample(
+            _learned=[
+                entry("Gi1/0/1", "00:1b:21:00:00:01", "192.168.1.10", "pc-a"),
+                entry("Gi1/0/2", "00:1b:21:77:77:77", "192.168.1.30", "laptop"),
+            ]
+        ),
+    )
+    poll_with(
+        other,
+        sample(
+            _learned=[
+                entry("Gi1/0/1", "00:1b:21:00:00:02", "192.168.1.10", "pc-b"),
+                entry("Gi1/0/2", "00:1b:21:77:77:77", "192.168.1.31", "laptop"),
+            ]
+        ),
+    )
+    _, data = found(client)
+    assert not [
+        f for f in data["findings"] if f["rule"] in ("ip_two_macs", "mac_two_ports")
+    ]
+    # Within one site it still counts.
+    poll_with(
+        other,
+        sample(
+            _learned=[
+                entry("Gi1/0/1", "00:1b:21:00:00:02", "192.168.1.10", "pc-b"),
+                entry("Gi1/0/2", "00:1b:21:00:00:03", "192.168.1.10", "pc-c"),
+            ]
+        ),
+    )
+    _, data = found(client)
+    spoof = [f for f in data["findings"] if f["rule"] == "ip_two_macs"]
+    assert len(spoof) == 1 and spoof[0]["site"] == "branch"
+    assert spoof[0]["macs"] == ["00:1b:21:00:00:02", "00:1b:21:00:00:03"]
+
+
+def test_a_site_administrator_watches_a_listed_client_again(client, switch):
+    """A client on a threat list has no switch. Its site is in the id of the finding."""
+    import db
+
+    finding = "threat_destination:sandbox:10.0.0.50"
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            """INSERT INTO suspicious_expected(tenant,finding,rule,device,note,actor,stamp)
+            VALUES('default',:f,'threat_destination',NULL,NULL,'admin',1)""",
+            f=finding,
+        )
+    someone = {"name": "pat", "role": "admin", "tenant": "default", "sites": None}
+    with pytest.raises(Exception) as refused:
+        suspicious.reset_expected(
+            dict(someone, scope="elsewhere"), suspicious.Reset(finding=finding)
+        )
+    assert refused.value.status_code == 404
+    assert suspicious.reset_expected(
+        dict(someone, scope="sandbox"), suspicious.Reset(finding=finding)
+    ) == {"ok": True}
+    with db.engine.connect() as c:
+        assert not db.run(c, "SELECT 1 FROM suspicious_expected").first()

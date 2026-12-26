@@ -2,6 +2,19 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.3 · 2026-12-26 · `e04379031337`
+
+### Features and improvements
+
+- **Security → Overview** shows every Security page of a site in one list: what needs a look, what works and found nothing, and what cannot see anything yet because nothing arrives or it is not set up.
+- The counts beside the Security pages in the sidebar fill in by themselves after sign-in. Before, each one appeared only after its page was opened.
+- The Security menu starts with the pages that find threats, then CVEs, port security and firewall pages.
+
+### Bug fixes
+
+- Suspicious clients no longer reports ARP spoofing or a cloned MAC address when two sites use the same address range, or when a laptop is carried from one site to another. It showed in reports, the AI review and the read API when all sites were read together.
+- An administrator of one site can watch a client on a threat list again after marking it as expected.
+
 ## 2026.12.26.2 · 2026-12-26 · `460bc3a487e0`
 
 ### Bug fixes

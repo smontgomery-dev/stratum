@@ -272,6 +272,20 @@ def local_admin(mac):
     return bool(first & 2) and not first & 1
 
 
+def _key(value, site):
+    """The id of a finding about an address: the address at its site."""
+    return f"{value}@{site}"
+
+
+def _before(finding):
+    """The id the same finding had before ids named the site, or None. What was marked as
+    expected under it stays so."""
+    rule, _, rest = finding.partition(":")
+    if rule in ("mac_two_ports", "ip_two_macs", "mac_many_ips") and "@" in rest:
+        return f"{rule}:{rest.split('@', 1)[0]}"
+    return None
+
+
 def _severity(value, levels):
     low, medium, high = levels
     if value >= high:
@@ -485,29 +499,34 @@ def gather(c, user, site=""):
                 item["evidence"].append(("State", p.get("state") or "locked"))
 
     # 4. Cross-port and ARP checks on the current MAC tables.
-    by_mac: dict[str, set] = defaultdict(set)
-    ips_by_mac: dict[str, set] = defaultdict(set)
-    macs_by_ip: dict[str, set] = defaultdict(set)
-    where_mac: dict[str, tuple] = {}
+    # Every table is kept per site. Sites often use the same private range, and a laptop
+    # is carried from one site to another: neither is a conflict.
+    by_mac: dict[tuple, set] = defaultdict(set)
+    ips_by_mac: dict[tuple, set] = defaultdict(set)
+    macs_by_ip: dict[tuple, set] = defaultdict(set)
+    where_mac: dict[tuple, tuple] = {}
+    told_by: dict[tuple, str] = {}
     for uid, entries in learned.items():
         access = devices[uid]["access"]
+        at = devices[uid]["site"]
         for e in entries:
             mac = mac_text(e["mac"])
             if not mac or VIRTUAL_MAC.match(mac):
                 continue
             edge = e.get("port") in access
             if edge:
-                by_mac[mac].add((uid, e["port"]))
-                where_mac.setdefault(mac, (uid, e["port"], e.get("vlan")))
+                by_mac[at, mac].add((uid, e["port"]))
+                where_mac.setdefault((at, mac), (uid, e["port"], e.get("vlan")))
             if e.get("ip"):
-                macs_by_ip[e["ip"]].add(mac)
+                macs_by_ip[at, e["ip"]].add(mac)
+                told_by.setdefault((at, e["ip"]), uid)
                 if edge:
-                    ips_by_mac[mac].add(e["ip"])
-    for mac, places in by_mac.items():
+                    ips_by_mac[at, mac].add(e["ip"])
+    for (at, mac), places in by_mac.items():
         if len(places) < 2:
             continue
         first = min(places)
-        item = add("mac_two_ports", "high", first[0], first[1], key=mac)
+        item = add("mac_two_ports", "high", first[0], first[1], key=_key(mac, at))
         item["macs"] = [mac]
         item["count"] = len(places)
         item["evidence"].append(
@@ -516,29 +535,30 @@ def gather(c, user, site=""):
                 ", ".join(f"{devices[u]['name']} {p}" for u, p in sorted(places)[:6]),
             )
         )
-    for ip, macs in macs_by_ip.items():
+    for (at, ip), macs in macs_by_ip.items():
         if len(macs) < 2:
             continue
-        edge = [m for m in sorted(macs) if m in where_mac]
-        uid, port, _ = where_mac[edge[0]] if edge else (None, None, None)
+        edge = [m for m in sorted(macs) if (at, m) in where_mac]
+        uid, port, _ = where_mac[at, edge[0]] if edge else (None, None, None)
         if not uid:
             # Both MACs only behind uplinks: still a conflict, but no desk to point at.
-            uid = next(iter(learned), None)
-        item = add("ip_two_macs", "high", uid, port, key=ip)
+            # Name a switch of this site that reported the address.
+            uid = told_by[at, ip]
+        item = add("ip_two_macs", "high", uid, port, key=_key(ip, at))
         item["ips"] = [ip]
         item["macs"] = sorted(macs)[:6]
         item["count"] = len(macs)
         item["evidence"].append(("MAC addresses", len(macs)))
-    for mac, ips in ips_by_mac.items():
+    for (at, mac), ips in ips_by_mac.items():
         if len(ips) < MANY_IPS:
             continue
-        uid, port, vlan = where_mac[mac]
-        item = add("mac_many_ips", "medium", uid, port, key=mac)
+        uid, port, vlan = where_mac[at, mac]
+        item = add("mac_many_ips", "medium", uid, port, key=_key(mac, at))
         item["macs"] = [mac]
         item["ips"] = sorted(ips)[:8]
         item["count"] = len(ips)
         item["evidence"].append(("IP addresses", len(ips)))
-    for mac, (uid, port, vlan) in where_mac.items():
+    for (_, mac), (uid, port, vlan) in where_mac.items():
         if local_admin(mac):
             item = add("random_mac", "low", uid, port)
             if mac not in item["macs"]:
@@ -871,8 +891,7 @@ def evaluate(user, site=""):
         found, devices, zoned = gather(c, user, site)
         expected = _expected(c, user["tenant"])
     for f in found:
-        e = expected.get(f["id"])
-        f["expected"] = e
+        f["expected"] = expected.get(f["id"]) or expected.get(_before(f["id"]))
     found.sort(
         key=lambda f: (
             -SEVERITY[f["severity"]],
@@ -944,20 +963,29 @@ def mark_expected(user, x: Expected):
 def reset_expected(user, x: Reset):
     require_admin(user)
     with db.engine.begin() as c:
+        ids = [x.finding, _before(x.finding) or x.finding]
         row = run(
             c,
-            """SELECT e.device,d.site FROM suspicious_expected e LEFT JOIN devices d ON d.id=e.device
-            WHERE e.tenant=:tenant AND e.finding=:f AND (:scope='' OR d.site=:scope)""",
-            f=x.finding,
+            """SELECT e.device,e.finding,d.site FROM suspicious_expected e
+            LEFT JOIN devices d ON d.id=e.device
+            WHERE e.tenant=:tenant AND e.finding IN (:f,:g)""",
+            f=ids[0],
+            g=ids[1],
             **scope(user),
         ).first()
+        # A client on a threat list has no switch: its site is in the id of the finding.
+        own = user.get("scope") or ""
+        theirs = row and not row.device and f":{own}:" in row.finding
+        if row and own and row.site != own and not theirs:
+            row = None
         if not row:
             raise HTTPException(404, "Not marked as expected")
         run(
             c,
-            "DELETE FROM suspicious_expected WHERE tenant=:t AND finding=:f",
+            "DELETE FROM suspicious_expected WHERE tenant=:t AND finding IN (:f,:g)",
             t=user["tenant"],
-            f=x.finding,
+            f=ids[0],
+            g=ids[1],
         )
         audit(c, user, "Suspicious client watched again", x.finding, row.site)
     return {"ok": True}
@@ -1016,8 +1044,12 @@ def payload(c, user, site):
                 "clients_on_port_total": f["clients_total"],
                 "signals_on_same_port": f["signals_on_port"],
                 "threat_indicators": f.get("indicators"),
-                "marked_expected": bool(expected.get(f["id"])),
-                "expected_note": (expected.get(f["id"]) or {}).get("note"),
+                "marked_expected": bool(
+                    expected.get(f["id"]) or expected.get(_before(f["id"]))
+                ),
+                "expected_note": (
+                    expected.get(f["id"]) or expected.get(_before(f["id"])) or {}
+                ).get("note"),
             }
             for f in sorted(found, key=lambda f: -SEVERITY[f["severity"]])[:150]
         ],

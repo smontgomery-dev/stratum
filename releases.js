@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.3",
+    "date": "2026-12-26",
+    "id": "e04379031337",
+    "features": [
+      "**Security → Overview** shows every Security page of a site in one list: what needs a look, what works and found nothing, and what cannot see anything yet because nothing arrives or it is not set up.",
+      "The counts beside the Security pages in the sidebar fill in by themselves after sign-in. Before, each one appeared only after its page was opened.",
+      "The Security menu starts with the pages that find threats, then CVEs, port security and firewall pages."
+    ],
+    "fixes": [
+      "Suspicious clients no longer reports ARP spoofing or a cloned MAC address when two sites use the same address range, or when a laptop is carried from one site to another. It showed in reports, the AI review and the read API when all sites were read together.",
+      "An administrator of one site can watch a client on a threat list again after marking it as expected."
+    ]
+  },
+  {
     "version": "2026.12.26.2",
     "date": "2026-12-26",
     "id": "460bc3a487e0",

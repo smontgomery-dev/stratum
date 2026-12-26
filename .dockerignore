@@ -30,6 +30,7 @@
 !vlans.js
 !ipam.js
 !lan_threats.js
+!security_overview.js
 !cables.js
 !timeline.js
 !wifi_health.js
