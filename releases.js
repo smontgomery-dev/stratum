@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.7",
+    "date": "2026-12-26",
+    "id": "891aa4cc83e7",
+    "features": [],
+    "fixes": [
+      "Marking a suspicious client as expected at one site no longer hides the same finding at another site of the organization, and its note is no longer shown there. This now also holds for marks made before this release."
+    ]
+  },
+  {
     "version": "2026.12.26.6",
     "date": "2026-12-26",
     "id": "85db6ebef654",

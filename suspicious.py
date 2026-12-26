@@ -862,13 +862,25 @@ def _threats(c, user, site, devices, add):
 
 def _expected(c, tenant):
     return {
-        r.finding: {"note": r.note, "actor": r.actor, "stamp": r.stamp}
+        r.finding: {"note": r.note, "actor": r.actor, "stamp": r.stamp, "site": r.site}
         for r in run(
             c,
-            "SELECT finding,note,actor,stamp FROM suspicious_expected WHERE tenant=:t",
+            """SELECT e.finding,e.note,e.actor,e.stamp,d.site FROM suspicious_expected e
+            LEFT JOIN devices d ON d.id=e.device WHERE e.tenant=:t""",
             t=tenant,
         )
     }
+
+
+def _mark(expected, finding):
+    """What marks this finding as expected. A mark made before ids named the site counts
+    only at the site of the switch it was made on, so one site never silences another."""
+    mark = expected.get(finding)
+    if not mark:
+        old = expected.get(_before(finding))
+        if old and old["site"] == finding.rsplit("@", 1)[-1]:
+            mark = old
+    return {k: v for k, v in mark.items() if k != "site"} if mark else None
 
 
 def _mask(f, admin):
@@ -891,7 +903,7 @@ def evaluate(user, site=""):
         found, devices, zoned = gather(c, user, site)
         expected = _expected(c, user["tenant"])
     for f in found:
-        f["expected"] = expected.get(f["id"]) or expected.get(_before(f["id"]))
+        f["expected"] = _mark(expected, f["id"])
     found.sort(
         key=lambda f: (
             -SEVERITY[f["severity"]],
@@ -963,8 +975,9 @@ def mark_expected(user, x: Expected):
 def reset_expected(user, x: Reset):
     require_admin(user)
     with db.engine.begin() as c:
+        # The mark under the id from before ids named the site belongs to one site only.
         ids = [x.finding, _before(x.finding) or x.finding]
-        row = run(
+        rows = run(
             c,
             """SELECT e.device,e.finding,d.site FROM suspicious_expected e
             LEFT JOIN devices d ON d.id=e.device
@@ -972,7 +985,10 @@ def reset_expected(user, x: Reset):
             f=ids[0],
             g=ids[1],
             **scope(user),
-        ).first()
+        ).all()
+        at = x.finding.rsplit("@", 1)[-1]
+        rows = [r for r in rows if r.finding == x.finding or r.site == at]
+        row = rows[0] if rows else None
         # A client on a threat list has no switch: its site is in the id of the finding.
         own = user.get("scope") or ""
         theirs = row and not row.device and f":{own}:" in row.finding
@@ -980,13 +996,13 @@ def reset_expected(user, x: Reset):
             row = None
         if not row:
             raise HTTPException(404, "Not marked as expected")
-        run(
-            c,
-            "DELETE FROM suspicious_expected WHERE tenant=:t AND finding IN (:f,:g)",
-            t=user["tenant"],
-            f=ids[0],
-            g=ids[1],
-        )
+        for r in rows:
+            run(
+                c,
+                "DELETE FROM suspicious_expected WHERE tenant=:t AND finding=:f",
+                t=user["tenant"],
+                f=r.finding,
+            )
         audit(c, user, "Suspicious client watched again", x.finding, row.site)
     return {"ok": True}
 
@@ -1044,12 +1060,8 @@ def payload(c, user, site):
                 "clients_on_port_total": f["clients_total"],
                 "signals_on_same_port": f["signals_on_port"],
                 "threat_indicators": f.get("indicators"),
-                "marked_expected": bool(
-                    expected.get(f["id"]) or expected.get(_before(f["id"]))
-                ),
-                "expected_note": (
-                    expected.get(f["id"]) or expected.get(_before(f["id"])) or {}
-                ).get("note"),
+                "marked_expected": bool(_mark(expected, f["id"])),
+                "expected_note": (_mark(expected, f["id"]) or {}).get("note"),
             }
             for f in sorted(found, key=lambda f: -SEVERITY[f["severity"]])[:150]
         ],

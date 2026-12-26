@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.7 · 2026-12-26 · `891aa4cc83e7`
+
+### Bug fixes
+
+- Marking a suspicious client as expected at one site no longer hides the same finding at another site of the organization, and its note is no longer shown there. This now also holds for marks made before this release.
+
 ## 2026.12.26.6 · 2026-12-26 · `85db6ebef654`
 
 ### Features and improvements
