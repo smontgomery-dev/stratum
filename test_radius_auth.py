@@ -706,7 +706,7 @@ def test_alerts(site):
     elsewhere(record(session="b1", nas="192.0.2.160", source="192.0.2.160"))
     assert told() == []  # the same device: it moved
     elsewhere(record(session="b2", nas="192.0.2.160", source="192.0.2.160", mac=PHONE))  # fmt: skip
-    assert told() == [(f"Dana at two sites · signed in at {SITE} and local at the same time", "down")]  # fmt: skip
+    assert told() == [(f"Dana at two sites · signed in at {SITE} and at another site at the same time", "down")]  # fmt: skip
     elsewhere(record("stop", session="b2", nas="192.0.2.160", source="192.0.2.160", mac=PHONE))  # fmt: skip
     assert told() == [("dana at two sites · no longer at two sites", "up")]
     forget()

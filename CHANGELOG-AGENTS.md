@@ -259,6 +259,24 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — No signed file changed here. A site can run decoys only after the connector install has the `door` and `decoy` services: the tested changes are on `claude/decoy-services-box` for the box setup branch, so that Sam signs once. Until then the page shows a line to run that an older install does not know. Do not merge this before that install is signed.
 - Next — One run at a real site, and Windows' own file browser against the file share.
 
+## 2026-12-26 · Claude · Organizations and sites checked for separation
+
+- Branch `claude/keep-clients-apart` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Fix — An administrator of one site no longer sees the nickname or host name that another site of the same organization gave to the same laptop, on the pages and the export of Authentication, and cannot find a client by such a name.
+- Fix — The warning that one person is signed in at two sites no longer names the other site to people who have no access to it.
+- Fix — A site administrator can no longer learn that a detection rule matched at another site, and Change impact no longer names a synthetic check that runs only at other sites.
+- Fix — When two sites use the same private addresses, reading the firewall rules or cables of one no longer puts off the reading of the other. A kept sign-in to a UniFi controller is no longer shared between them either.
+- Fix — An alert about the same address, detection or check at two sites is now two alerts in the phone app. Acknowledging or ending it at one site no longer hides it at the other, and PagerDuty keeps one incident per site.
+- How — `radius_auth._client_names` takes the user and reads the site in view. `drivers.here(address)` adds the site of the job (`Place.site`, the id of the connector) to what the server remembers about a device. The alert text of "two sites" says "at another site"; the page adds the name for those who may see it.
+- How — `alert_channels.spot(site, ref)` names an alert across sites: the ref alone for the kinds in `UNIQUE`, whose ref holds an id of one site, and `site/ref` for all others. Acknowledgements, the tag of a phone's notification and PagerDuty's `dedup_key` use it.
+- API and data — `POST /mobile/acknowledge` takes an optional `site`. The signed webhook is unchanged. `drivers.Place` has `site`.
+- Watch — An acknowledgement of an open address, detection, sign-in, synthetic or capacity alert has to be given again after the update, and a PagerDuty incident about one that is open during the update has to be resolved by hand.
+- Watch — A client marked as expected (Security › Suspicious clients) at one site is still marked at the others. `claude/security-overhaul` fixes that for new marks.
+- Migrations: none. No signed file changed (`outer_build.py check`).
+- Checks — `test_site_isolation.py` (new, 7 tests, each fails on the released code) on SQLite and PostgreSQL. Whole suite on SQLite: 3,365 passed, 40 skipped. On PostgreSQL also `test_radius_journal.py`, `test_tenant_isolation.py` and `test_impact_scope.py`. Not tried with real connectors or devices.
+- Watch — Organization-wide by design, and readable by site administrators: the firmware library, names of automation destinations, own detection rules, who set the approval policy and the AI server. Two sites of one organization cannot both enrol the same address (`UNIQUE(collector,address)`). Any new cache in the server must use `drivers.here(address)`, never an address alone. `GET /devices/{uid}/access` answers 500 for a Meraki network (`ipaddress` gets the API address); not changed here.
+- Next — Merge when Sam agrees. Extend `test_site_isolation.py` with a marked row for each new table that holds client data.
+
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
 - Branch `claude/intrusion-any-traffic` · base `880628e` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.

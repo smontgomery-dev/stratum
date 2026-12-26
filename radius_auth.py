@@ -1015,16 +1015,20 @@ def _listed(values, size=400):
         yield ",".join(f":{k}" for k in params), params
 
 
-def _client_names(c, tenant, macs) -> dict:
-    """What a device is called: a nickname someone gave it, else its host name."""
+def _client_names(c, user, macs) -> dict:
+    """What a device is called: a nickname someone gave it, else its host name. Only
+    from the site in view: a laptop that visited two sites keeps what each calls it."""
+    from tenancy import scope
+
     found: dict[str, str] = {}
     for listed, params in _listed(macs):
         for sql in (
-            f"SELECT mac,name FROM client_aliases WHERE tenant=:t AND mac IN ({listed})",
-            f"""SELECT mac,hostname FROM client_identities WHERE tenant=:t
-            AND hostname IS NOT NULL AND mac IN ({listed}) ORDER BY last_seen DESC""",
+            f"""SELECT mac,name FROM client_aliases WHERE tenant=:tenant
+            AND (:scope='' OR site=:scope) AND mac IN ({listed})""",
+            f"""SELECT mac,hostname FROM client_identities WHERE tenant=:tenant
+            AND (:scope='' OR site=:scope) AND hostname IS NOT NULL AND mac IN ({listed}) ORDER BY last_seen DESC""",
         ):
-            for mac, name in run(c, sql, t=tenant, **params):
+            for mac, name in run(c, sql, **scope(user), **params):
                 if name:
                     found.setdefault(mac, name)
     return found
@@ -1333,7 +1337,8 @@ def findings(c, tenant, site, t, held=()) -> list[dict]:
                     "key": f"two/{r.who}",
                     "kind": "two_sites",
                     "label": f"{named(r.user_name)['name']} at two sites",
-                    "text": f"signed in at {site} and {r.other} at the same time",
+                    "text": f"signed in at {site} and at another site at the same time",
+                    "other": r.other,
                     "who": r.who,
                 }
             )
@@ -1431,6 +1436,16 @@ _ENDED = {
     "client-certificates": ("Device certificates", " · none expire soon"),
     "dead": ("RADIUS server", " · answers the switches again"),
 }
+
+
+def _named_site(user, site, finding):
+    """findings() goes to everybody who gets the alerts of one site, so it does not
+    name the other. The page does, for those who have access to that site too."""
+    other, sites = finding["other"], user.get("sites")
+    finding = {k: v for k, v in finding.items() if k != "other"}
+    if sites is None or other in sites:
+        finding["text"] = f"signed in at {site} and {other} at the same time"
+    return finding
 
 
 def alerts(c, tenant, site, previous):
@@ -1553,7 +1568,7 @@ def overview(user, site="", hours=24):
         if not hidden:
             users = _failing(c, where, params, since, "who")
             clients = _failing(c, where, params, since, "mac")
-            names = _client_names(c, user["tenant"], [d["mac"] for d in clients])
+            names = _client_names(c, user, [d["mac"] for d in clients])
             for d in clients:
                 d["client"] = names.get(d["mac"], "")
                 d["vendor"] = _vendor(d["mac"])
@@ -1566,6 +1581,7 @@ def overview(user, site="", hours=24):
                     if f["who"] in twice:
                         continue  # each of the two sites says it
                     twice.add(f["who"])
+                    f = _named_site(user, name, f)
                 attention.append({**f, "site": name})
         servers = run(
             c,
@@ -1723,7 +1739,7 @@ def sessions(user, site="", state="active", q="", limit=LIMIT):
             .all()
         )
         devices = _devices(c, user["tenant"])
-        names = _client_names(c, user["tenant"], [r["mac"] for r in rows])
+        names = _client_names(c, user, [r["mac"] for r in rows])
         addresses = Addresses(
             c, user["tenant"], [_session_span(r) for r in rows if not r["ip"]]
         )
@@ -1800,7 +1816,7 @@ def signins(user, site="", hours=24, outcome="", reason="", q="", limit=LIMIT):
         clients = _failing(c, everyone, scope, params["since"], "mac")
         devices = _devices(c, user["tenant"])
         names = _client_names(
-            c, user["tenant"], [r["mac"] for r in rows] + [d["mac"] for d in clients]
+            c, user, [r["mac"] for r in rows] + [d["mac"] for d in clients]
         )
         for d in clients:
             d["client"] = names.get(d["mac"], "")
@@ -1898,7 +1914,7 @@ def identities(user, site="", q="", at=0):
                 .mappings()
                 .all()
             )
-        names = _client_names(c, user["tenant"], [r["mac"] for r in [*held, *seen]])
+        names = _client_names(c, user, [r["mac"] for r in [*held, *seen]])
         servers = _server_names(c, user["tenant"])
         addresses = Addresses(
             c,
@@ -2108,7 +2124,7 @@ def _directory(c, user, site, devices, t):
         .mappings()
         .all()
     )
-    names = _client_names(c, user["tenant"], [r["mac"] for r in rows])
+    names = _client_names(c, user, [r["mac"] for r in rows])
     addresses = Addresses(
         c, user["tenant"], [_session_span(r) for r in rows if not r["ip"]]
     )

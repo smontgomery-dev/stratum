@@ -56,6 +56,7 @@ from drivers import (
     UniFiHosted,
     UniFiProblem,
     certificate_fingerprint,
+    here,
     hosted_reachable,
     pin_context,
     pin_normalize,
@@ -454,7 +455,7 @@ class Classic:
 
     @staticmethod
     def cache_key(hosted, name, password):
-        text = f"{hosted.origin}\n{name}\n{password}".encode()
+        text = f"{here(hosted.origin)}\n{name}\n{password}".encode()
         return hashlib.sha256(text).hexdigest()
 
     @staticmethod

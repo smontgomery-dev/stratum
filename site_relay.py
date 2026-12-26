@@ -668,7 +668,7 @@ class Site:
                     path.write_text(trust[key], encoding="utf-8")
                     files[key] = str(path)
             self.stamp, self.files = stamp, files
-        place = drivers.Place(tuple(reply["networks"]), **self.files)
+        place = drivers.Place(tuple(reply["networks"]), **self.files, site=self.uid)
         moved, self.place = place != self.place, place
         wanted = reply.get("radius_site") or {"digest": ""}
         if moved or wanted["digest"] != self.radius["digest"]:

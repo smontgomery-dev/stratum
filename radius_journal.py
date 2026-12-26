@@ -299,7 +299,11 @@ def _search(c, user, q) -> tuple[str, str, dict]:
         return " AND x.mac=:mac", " AND x.mac=:mac", {"mac": mac}
     if not text:
         return "", "", {}
-    params: dict = {"find": auth._like(text), "t": user["tenant"]}
+    params: dict = {
+        "find": auth._like(text),
+        "t": user["tenant"],
+        "scope": user["scope"] or "",
+    }
     address = auth._address(text)
     if address:
         # The device that had the address at the time of the line, or a switch or
@@ -316,8 +320,9 @@ def _search(c, user, q) -> tuple[str, str, dict]:
         return f" AND ({signin})", f" AND (x.nas=:v OR {held})", params
     columns = ("who", "user_name", "mac", "port", "nas_name", "nas")
     known = """ OR x.mac IN (SELECT mac FROM client_aliases WHERE tenant=:t
-        AND LOWER(name) LIKE :find ESCAPE '\\') OR x.mac IN (SELECT mac
-        FROM client_identities WHERE tenant=:t AND LOWER(hostname) LIKE :find ESCAPE '\\')
+        AND (:scope='' OR site=:scope) AND LOWER(name) LIKE :find ESCAPE '\\') OR x.mac IN (SELECT mac
+        FROM client_identities WHERE tenant=:t AND (:scope='' OR site=:scope)
+        AND LOWER(hostname) LIKE :find ESCAPE '\\')
         OR x.nas IN (SELECT address FROM devices WHERE tenant=:t AND site=x.site
         AND LOWER(name) LIKE :find ESCAPE '\\')"""
     # "wrong password" is Stratum's own wording, not something that is stored.
@@ -409,7 +414,7 @@ def _read(c, user, site, hours, kind, q, limit, t) -> dict:
     tenant = user["tenant"]
     devices = auth._devices(c, tenant)
     names = auth._client_names(
-        c, tenant, [r["mac"] for r in events] + [r["mac"] for r, _ in sessions]
+        c, user, [r["mac"] for r in events] + [r["mac"] for r, _ in sessions]
     )
     servers = auth._server_names(c, tenant)
     addresses = auth.Addresses(

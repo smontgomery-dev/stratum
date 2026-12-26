@@ -30,6 +30,7 @@ import impact
 import netsearch
 import port_config
 import radius_logs
+import synthetics
 from db import now, run
 
 DAY = 86400
@@ -311,8 +312,9 @@ class Service:
         self.users = 0
 
 
-def _configured(c, net, seen):
-    """Services that are set up in Stratum, with the address of their server."""
+def _configured(c, user, net, seen):
+    """Services that are set up in Stratum, with the address of their server. Only of
+    the sites this person has access to."""
     out, params = [], {"t": net.tenant}
     scopes = defaultdict(list)
     for r in run(
@@ -353,11 +355,17 @@ def _configured(c, net, seen):
     for r in seen:
         if r["ip"] and r["name"]:
             names.setdefault(netsearch._host(r["name"]), r["ip"])
+    limited = synthetics._chosen(c, net.tenant)
     for r in run(
         c,
-        "SELECT name,kind,spec FROM synthetic_checks WHERE tenant=:t AND enabled=1",
+        """SELECT id,name,kind,spec,everywhere FROM synthetic_checks
+        WHERE tenant=:t AND enabled=1""",
         **params,
     ):
+        if not r.everywhere and not any(
+            impact._may_see(user, site) for site in limited.get(r.id, [])
+        ):
+            continue
         spec = json.loads(r.spec)
         for kind, host, port, protocol in _checked(r.kind, spec):
             address = str(_address(host) or "") or _named(c, net, host, names)
@@ -455,7 +463,7 @@ class Scope:
         self._cut_ports()
         self.known = [
             s
-            for s in _configured(c, net, seen)
+            for s in _configured(c, user, net, seen)
             if s.site is None or impact._may_see(user, s.site)
         ]
         if change:

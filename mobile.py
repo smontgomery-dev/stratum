@@ -115,6 +115,7 @@ class PhoneId(BaseModel):
 
 class Acknowledge(BaseModel):
     ref: str = Field(min_length=1, max_length=400)
+    site: str = Field("", max_length=80)  # two sites can have the same ref
 
 
 class Token(BaseModel):
@@ -343,11 +344,12 @@ def message_for(row, organization, token=""):
     """What the service worker (mobile_worker.js) shows. No secrets. The text of some
     alerts names a client or its address, and a phone may show it while it is locked."""
     down = row.state == "down"
+    about = alert_channels.spot(row.site, row.ref) if row.ref else row.id
     title = TITLES.get(row.kind, ("Alert", "Alert"))[0 if row.state != "up" else 1]
     return {
         "title": title,
         "body": f"{row.message[:300]}\n{row.site} · {organization}"[:600],
-        "tag": _digest(f"{row.tenant}/{row.ref or row.id}")[:32],
+        "tag": _digest(f"{row.tenant}/{about}")[:32],
         "stamp": row.stamp,
         "down": down,
         "org": row.tenant,
@@ -447,7 +449,7 @@ def _open(c, tenant, site, kinds, ref=None):
         run(
             c,
             """SELECT * FROM (SELECT id,site,kind,stamp,message,ref,state,outcome,
-            ROW_NUMBER() OVER (PARTITION BY ref ORDER BY stamp DESC,
+            ROW_NUMBER() OVER (PARTITION BY site,ref ORDER BY stamp DESC,
              CASE state WHEN 'up' THEN 0 ELSE 1 END,id) AS n
             FROM alert_events WHERE tenant=:t AND (:s='' OR site=:s) AND stamp>:cut
             AND ref IS NOT NULL AND (:r='' OR ref=:r)) latest
@@ -493,7 +495,7 @@ def _open(c, tenant, site, kinds, ref=None):
                 continue
         elif key not in devices:
             continue
-        ack = acks.get(r["ref"])
+        ack = acks.get(alert_channels.spot(r["site"], r["ref"]))
         uid = key.partition("/")[0]
         if known.get(uid) is not None:
             continue
@@ -595,7 +597,7 @@ def _acknowledge(c, tenant, site, kinds, actor, ref):
         """INSERT INTO alert_acks(tenant,ref,actor,stamp) VALUES(:t,:r,:a,:n)
         ON CONFLICT(tenant,ref) DO UPDATE SET actor=:a,stamp=:n""",
         t=tenant,
-        r=ref,
+        r=alert_channels.spot(found["site"], ref),
         a=actor,
         n=t,
     )
@@ -608,9 +610,12 @@ def _acknowledge(c, tenant, site, kinds, actor, ref):
 def acknowledge(user, data: Acknowledge):
     if user.get("monitor_only"):
         raise HTTPException(403, "Monitor-only access cannot acknowledge alerts")
+    site = user["scope"] or data.site
+    if data.site and data.site != site:
+        raise HTTPException(409, "This problem is already over.")
     with db.engine.begin() as c:
         return _acknowledge(
-            c, user["tenant"], user["scope"], _kinds(user), user["name"], data.ref
+            c, user["tenant"], site, _kinds(user), user["name"], data.ref
         )
 
 

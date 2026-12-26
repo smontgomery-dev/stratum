@@ -74,6 +74,30 @@ SLACK_PROBLEMS = {
 transport = None
 
 
+# Rules whose ref holds an id that only one site can have. The others name an address,
+# a rule or a check, and two sites can have the same one.
+UNIQUE = frozenset(
+    [
+        "device",
+        "port",
+        "connector",
+        "backup",
+        "compliance",
+        "scope",
+        "agent",
+        "lan",
+        "quarantine",
+        "threat",
+    ]
+)
+
+
+def spot(site, ref):
+    """What an alert is about, for whoever keeps one record of it across sites: an
+    acknowledgement, a phone's notification, an incident at an on-call service."""
+    return ref if ref.partition("/")[0] in UNIQUE else f"{site}/{ref}"
+
+
 class ChannelError(Exception):
     """A delivery problem that is safe to show. ``final`` problems are not retried."""
 
@@ -394,7 +418,7 @@ def _pagerduty(event, secret):
     return base + "/v2/enqueue", {
         "routing_key": secret["key"],
         "event_action": "resolve" if event["state"] == "up" else "trigger",
-        "dedup_key": event["ref"][:255],
+        "dedup_key": event["about"][:255],
         "client": "Stratum",
         "payload": {
             "summary": summary,
@@ -531,6 +555,7 @@ def deliver(row, sender=None):
         if "/certificate" in (row.ref or "")
         else SEVERITY.get(row.kind, "warning"),
         "ref": row.ref or row.id,
+        "about": spot(row.site, row.ref) if row.ref else row.id,
         "message": row.message,
     }
     try:
@@ -566,6 +591,7 @@ def test(user, uid):
         "state": "info",
         "severity": "info",
         "ref": ref,
+        "about": ref,
         "message": f"Test alert from Stratum, sent by {user['name']}",
     }
     problem = None
