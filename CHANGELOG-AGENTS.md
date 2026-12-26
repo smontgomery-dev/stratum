@@ -124,6 +124,13 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — A firewall may block the address a public scan comes from. When that is also the address of the Stratum server that a connector talks to, the site's link drops; the page warns about it. `connector_release.ADDED` must keep every name when branches are merged.
 - Next — Merge when Sam agrees. Try it at a real site with its printers and phones.
 
+## 2026-12-26 · Claude · Incidents and alert acknowledgements per site
+
+- Branch `claude/incidents` · base `891bade` · tip is the commit adding this entry. Log entry only, no code.
+- Migrations: none.
+- Checks — `release_notes.py --check`. No tests were run, no code changed.
+- Watch — `claude/keep-clients-apart` stores `alert_acks.ref` through `alert_channels.spot(site, ref)`. `incidents.py` writes `incident/<id>` there directly, so whichever of the two merges second adds `incident` to `alert_channels.UNIQUE`. Without it, an incident acknowledged in the console is not acknowledged in the phone app.
+
 ## 2026-12-26 · Claude · Incidents: related alarms as one
 
 - Branch `claude/incidents` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
