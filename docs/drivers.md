@@ -38,7 +38,7 @@ class Monitor(Protocol):
 
 Rules: read only, fixed commands or API paths, no arbitrary CLI, no raw device output in logs or samples, unknown values stay `None` rather than guessed. `poll.record` pops each `_` key (encrypting the ones it keeps) before the sample is stored, so a new private table needs a matching `pop` there.
 
-Site connectors run `drivers.py`, `config_reader.py`, `routing.py` and `wireless.py` from signed over-the-air releases with a fixed module list (`connector_runtime.MODULES`). Those modules must not import the registry or other new modules; `test_registry.py` checks the copies they keep (controller ids, scan ports, CLI backup list) against the registry instead; release patterns are read by the registry from `config_reader.RELEASES`.
+Stratum Sensors run `drivers.py`, `config_reader.py`, `routing.py` and `wireless.py` from signed over-the-air releases with a fixed module list (`connector_runtime.MODULES`). Those modules must not import the registry or other new modules; `test_registry.py` checks the copies they keep (controller ids, scan ports, CLI backup list) against the registry instead; release patterns are read by the registry from `config_reader.RELEASES`.
 
 ## Capability matrix
 

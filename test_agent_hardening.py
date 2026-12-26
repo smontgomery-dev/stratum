@@ -397,7 +397,7 @@ def test_garbage_on_the_port_is_a_sentence_not_a_crash(tmp_path, monkeypatch):
     assert [s["ok"] for s in found] == [False] * 5
     assert "could not be read" in found[0]["problem"]
     assert "closed the connection" in found[2]["problem"]
-    assert "Could not reach the site connector" in found[4]["problem"]
+    assert "Could not reach the Stratum Sensor" in found[4]["problem"]
     assert {s["state"] for s in found} == {"unreachable"}
 
 

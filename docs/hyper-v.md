@@ -7,14 +7,14 @@ Stratum only reads. It asks Windows for fixed WMI classes over WinRM (WS-Managem
 ## Requirements
 
 - Windows Server 2016 or later with the Hyper-V role.
-- The site connector (or the central worker) reaches the host's management address on **TCP 5986** (WinRM over HTTPS).
+- The Stratum Sensor (or the central worker) reaches the host's management address on **TCP 5986** (WinRM over HTTPS).
 - An account for Stratum. Local and domain accounts both work. Stratum signs in with NTLMv2 inside TLS, so a domain that blocks NTLM, or a member of *Protected Users*, does not work.
 
 ## Prepare the host
 
 Run these in PowerShell as Administrator, on each host. In a cluster, prepare and add every node.
 
-1. Turn on WinRM over HTTPS with a certificate for this host. Skip this when an HTTPS listener exists (`winrm enumerate winrm/config/listener`). Put the address of your site connector in the last line.
+1. Turn on WinRM over HTTPS with a certificate for this host. Skip this when an HTTPS listener exists (`winrm enumerate winrm/config/listener`). Put the address of your Stratum Sensor in the last line.
 
    ```powershell
    $cert = New-SelfSignedCertificate -DnsName $env:COMPUTERNAME -CertStoreLocation Cert:\LocalMachine\My -NotAfter (Get-Date).AddYears(5)
@@ -56,7 +56,7 @@ Windows counts the bytes of every adapter. Stratum stores the average between tw
 
 ## Data
 
-Migration 095 adds `hyperv` to `device_platforms`. Reports and traffic use the tables, result contract (`remote_results.Esxi`, with `counters`) and API of [ESXi hosts](esxi.md#data). The driver is `drivers.HypervHost`, with its own small NTLMv2 client (`drivers.NtlmAuth`) because connectors take no new packages in an update.
+Migration 095 adds `hyperv` to `device_platforms`. Reports and traffic use the tables, result contract (`remote_results.Esxi`, with `counters`) and API of [ESXi hosts](esxi.md#data). The driver is `drivers.HypervHost`, with its own small NTLMv2 client (`drivers.NtlmAuth`) because Stratum Sensors take no new packages in an update.
 
 ## Limits
 

@@ -489,7 +489,7 @@ window.demoTerminal=function(term,d) {
         make('port_flapping','stability','high','Recurring port flaps','A port flap open now, or two or more flap episodes on one port in 7 days.',rows[1]||rows[0],'Gi1/0/7',[['Subject','Gi1/0/7'],['Episodes (7 days)',3],['State changes',14],['Active now','no']],'Replace the cable or optic, check the far-end NIC, and look for power-saving features on the host.','monitoring'),
         make('err_disabled','stability','medium','Ports error-disabled','One or more ports error-disabled now.',rows[0],'',[['Ports',1],['Examples','Ethernet1/36']],'Find the cause (BPDU guard, port security, storm control), fix it, then bounce the port.','interfaces'),
         make('firmware_mixed','lifecycle','low','Mixed releases on the same model','Devices of the same platform and model run different releases.',null,'nxos/N9K-C93180YC-FX',[['Model','N9K-C93180YC-FX'],['Releases','10.3(4) (3), 9.3(8) (1)']],'Standardize on one release per model and set it as the firmware target.','firmware'),
-        make('no_syslog','visibility','low','Device not sending syslog','The site has a syslog receiver but the device sent nothing in 7 days.',rows[2]||rows[0],'',[['Messages (7 days)',0]],'Run the switch setup wizard to point syslog and SNMPv3 traps at the site connector.','wizards')
+        make('no_syslog','visibility','low','Device not sending syslog','The site has a syslog receiver but the device sent nothing in 7 days.',rows[2]||rows[0],'',[['Messages (7 days)',0]],'Run the switch setup wizard to point syslog and SNMPv3 traps at the Stratum Sensor.','wizards')
       ] : [];
       const weight={critical:20,high:8,medium:3,low:1};
       const score=list=>{const v=Math.max(0,100-list.reduce((n,x)=>n+weight[x.severity],0));return {score:v,grade:v>=90?'A':v>=75?'B':v>=50?'C':'D'}};
@@ -1042,7 +1042,7 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       steps[2].detail = 'Saved simulated-backup-1 · 1,284 rows in 8 tables';
       return {enabled:true,pending:false,branch:'main',source:'github.com/example/stratum.git · main',checked:end-1800,
         current:{commit:sha('4c1d'),subject:'Simulated running version',stamp:end-86400*3},available:sha('9e7a'),reason:'',
-        commits:[['9e7a','Add interface error counters'],['8b2f','Show uplink neighbors in device details'],['77c0','Tighten connector heartbeat timing']]
+        commits:[['9e7a','Add interface error counters'],['8b2f','Show uplink neighbors in device details'],['77c0','Tighten Stratum Sensor heartbeat timing']]
           .map(([c,subject],i)=>({commit:sha(c),author:'Simulated author',stamp:end-3600*(i+2),subject})),
         run:{id:'0000000000000001',action:'apply',actor:'Simulated admin',state:'rolled back',started:end-86400,finished:end-86200,
           from:sha('4c1d'),to:sha('3aa9'),error:'Database check failed: missing 011.sql',
@@ -1055,7 +1055,7 @@ Two findings look deliberate rather than accidental. The rest are most likely do
           {commit:sha('3b0e'),author:'Simulated author',stamp:end-86400*5,subject:'Tune poll intervals for large sites',schema:'012',undo:[],backup:null,allowed:true,note:'The database stays as it is.'},
           {commit:sha('2f61'),author:'Simulated author',stamp:end-86400*9,subject:'Add firmware inventory',schema:'011',undo:['012'],backup:'simulated-backup-1',backup_stamp:end-86400,allowed:true,
             note:'Undoes database changes 012 by restoring the backup simulated-backup-1. Changes made since that backup are lost.'},
-          {commit:sha('1a2c'),author:'Simulated author',stamp:end-86400*30,subject:'Add site connectors',schema:'009',undo:['010','011','012'],backup:null,allowed:false,
+          {commit:sha('1a2c'),author:'Simulated author',stamp:end-86400*30,subject:'Add Stratum Sensors',schema:'009',undo:['010','011','012'],backup:null,allowed:false,
             note:'Database changes 010, 011, 012 came after this version and no backup from before them is kept. It cannot be rolled back safely.'}],
         preferences:{check_hours:6,keep:5},
         database:{engine:'postgresql',bundled:true,location:'db:5432/stratum',key:'environment',migrations:12,schema:'012'}};
@@ -1090,7 +1090,7 @@ Two findings look deliberate rather than accidental. The rest are most likely do
         connected_since:state==='connected'?end-86400:null,results:state==='connected'?1440-i*600:310,last_result:end-age-30,
         // Simulated versions: the offline host missed the latest release and updates when it returns.
         version:state==='connected'?'5f1c0d9e2a7b':'a03e77c41b90',runtime:i?'docker':'windows',
-        update:state==='connected'?'current':'queued',update_note:state==='connected'?null:'Updates when it is connected and no other connector here is updating.'
+        update:state==='connected'?'current':'queued',update_note:state==='connected'?null:'Updates when it is connected and no other Stratum Sensor here is updating.'
       }))};
     }
     if (route === 'activity') {

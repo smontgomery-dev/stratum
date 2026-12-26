@@ -81,7 +81,7 @@ Projected connector traffic — merged to main 2026-12-24 (migration **135**): A
 
 Decrypted traffic — merged to main 2026-12-24 (migration **136**): reads the decrypted traffic mirror of a FortiGate or Palo Alto, see [decrypted-traffic.md](../decrypted-traffic.md). Open: a real FortiGate, then a real Palo Alto; packet rate on a real site computer; whether findings should raise alerts or feed Suspicious clients.
 
-Organization administrators manage their own connectors — merged to main 2026-12-24 (no migration), see [connectors.md](../connectors.md#who-can-manage-connectors).
+Organization administrators manage their own connectors — merged to main 2026-12-24 (no migration), see [connectors.md](../connectors.md#who-can-manage-stratum-sensors).
 
 Agent installs that update themselves — merged to main 2026-12-24 (migration **124**), see [connector-security.md](../connector-security.md). Open: every site connector needs its installer run once; a real Docker Desktop, and a restart of the computer in the middle of an update.
 
@@ -125,13 +125,13 @@ Rogue DHCP and ARP spoofing — `claude/rogue-dhcp-arp` (migration **114**): Sec
 
 Lifecycle — `claude/device-lifecycle` (migration **108**, merged to main 2026-12-23): Administration › Lifecycle, `assets.py`, `lifecycle.HARDWARE`, see [lifecycle.md](../lifecycle.md). Open: compare the model names of real devices with the patterns; access points of Cisco and FortiGate controllers (they are not devices here); serial numbers of stack members; Juniper and Fortinet dates (no readable public page).
 
-What a connector receives — `claude/connector-listeners` (migration **116**): Sites › Connectors › What it receives, `listeners.py`, see [connectors.md](../connectors.md#what-a-connector-receives). Open: a real Windows and Docker connector; RADIUS accounting arrives with `claude/authentication` (migration 115).
+What a connector receives — `claude/connector-listeners` (migration **116**): Sites › Connectors › What it receives, `listeners.py`, see [connectors.md](../connectors.md#what-a-stratum-sensor-receives). Open: a real Windows and Docker connector; RADIUS accounting arrives with `claude/authentication` (migration 115).
 
 Real device testing — `claude/device-testing` (migration **111**): Administration › Device testing, see [device-testing.md](../device-testing.md). Merged to main 2026-12-22. Open: the first test of each real platform, captures into `tests/compat/captures/`, replay for FortiGate, SNMP and the virtual hosts.
 
 DHCP/DNS agent hardening — `claude/agent-hardening-2` (migration **123**, agent 2.2.0, Windows 0.10.1, merged to main 2026-12-23): see [dhcp-dns-agent.md](../dhcp-dns-agent.md#when-something-goes-wrong) and `test_agent_hardening.py`. Open: the two PowerShell scripts on a real DHCP and DNS server (the role check by Windows service is new), a pilot of the 30-minute alert.
 
-DHCP/DNS agent beside the connector — `claude/agent-beside-connector` (no migration, Windows 0.10.0): two services in one app, see [dhcp-dns-agent.md](../dhcp-dns-agent.md#on-the-same-computer-as-the-site-connector). Open: a pilot on a real DHCP server that is also the site connector; the Windows workflow (`verify_install.py` now runs both services).
+DHCP/DNS agent beside the connector — `claude/agent-beside-connector` (no migration, Windows 0.10.0): two services in one app, see [dhcp-dns-agent.md](../dhcp-dns-agent.md#on-the-same-computer-as-the-stratum-sensor). Open: a pilot on a real DHCP server that is also the site connector; the Windows workflow (`verify_install.py` now runs both services).
 
 Password rotation — `claude/rotate-credentials` (migration **128**, waiting for sam to approve the merge): Configuration › Switch passwords, `credential_rotation.py`, `rotation.js`, `drivers.login_job`, see [credential-rotation.md](../credential-rotation.md). Open: one spare switch of each platform, above all IOS (SSH) and Aruba CX; the SNMP user on Aruba CX; Junos, Dell and Cisco Business.
 

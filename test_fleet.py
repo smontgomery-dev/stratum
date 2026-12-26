@@ -241,7 +241,7 @@ def test_fleet_tls(client, tmp_path, monkeypatch):
                         for agent in agents:
                             if agent.done():
                                 agent.result()
-                                pytest.fail("Connector stopped")
+                                pytest.fail("Stratum Sensor stopped")
                         status = await asyncio.to_thread(poll.capacity)
                         if status["in_flight"] == status["queued"] == 0:
                             break

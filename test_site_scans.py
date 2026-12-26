@@ -598,7 +598,7 @@ def test_a_connector_from_before_updates_is_named(site):
     client, uid, _, _ = site
     sql("UPDATE site_connectors SET runtime_api=1 WHERE id=:i", i=uid)
     refused = ask(client, networks="192.0.2.0/28")
-    assert refused.status_code == 409 and "Install the current connector" in refused.text  # fmt: skip
+    assert refused.status_code == 409 and "Install the current Stratum Sensor" in refused.text  # fmt: skip
 
 
 # ------------------------------------------------------------------ public address

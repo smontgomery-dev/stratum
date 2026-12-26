@@ -7,8 +7,8 @@ const speedTest = (() => {
   const esc = escapeText;
   const phases = [['latency','Latency'],['down','Download'],['up','Upload']];
   const failures = {
-    waiting:'Nothing picked up the test. An older site connector takes it after it has updated itself to this version. See Site settings, Connectors.',
-    lost:'The connector stopped reporting before the test finished. Its link to Stratum may have dropped.',
+    waiting:'Nothing picked up the test. An older Stratum Sensor takes it after it has updated itself to this version. See Site settings, Stratum Sensors.',
+    lost:'The Stratum Sensor stopped reporting before the test finished. Its link to Stratum may have dropped.',
     unreachable:'The speed test server could not be reached or did not answer. Try again. If it repeats, check that this host may open HTTPS to it.',
     tls:'No secure connection to the speed test server could be set up. A firewall or an old TLS setting on this host can cause this.',
     untrusted:'The certificate shown for the speed test server is not trusted on this host. A firewall that inspects TLS can cause this.',
@@ -56,7 +56,7 @@ const speedTest = (() => {
   function latest(t,runner,tests) {
     const r = t.result, l = load(r);
     const facts = [
-      ['Measured by',t.runner==='connector' ? `Site connector ${esc(t.connector)}` : 'Stratum server'],
+      ['Measured by',t.runner==='connector' ? `Stratum Sensor ${esc(t.connector)}` : 'Stratum server'],
       ...(r.link ? [['Internet link',`${esc(r.link.name)} · ${r.link.main ? 'primary' : 'backup'}${r.link.isp ? ' · '+esc(r.link.isp) : ''}`]] : []),
       ...(r.ip ? [['Public address',esc(r.ip)]] : []),
       ['Test server',esc(where(r))],
@@ -72,12 +72,12 @@ const speedTest = (() => {
       ${r.limited ? '<p class="speed-note">The test server cut this test short, so the figures cover a shorter time than usual. Wait about an hour before testing again.</p>' : ''}
       ${r.waits >= 3 ? `<p class="speed-note">The test server was slow to answer ${r.waits} times. That is not this line, and those waits are left out of the figures.</p>` : ''}
       ${t.light && Math.max(r.down_mbps ?? 0,r.up_mbps ?? 0) > 200 ? '<p class="speed-note">A light test is over too soon to fill a line this fast. Run a full test for its real speed.</p>' : ''}
-      ${t.runner==='server' && runner==='connector' ? '<p class="speed-note">This result is from before the site had a connector.</p>' : ''}`;
+      ${t.runner==='server' && runner==='connector' ? '<p class="speed-note">This result is from before the site had a Stratum Sensor.</p>' : ''}`;
   }
   function progress(t) {
     const at = t.state==='queued' ? -1 : Math.max(0,phases.findIndex(([k]) => k===t.progress?.phase));
     const [value,unit] = speed(at > 0 ? t.progress.mbps : null);
-    const text = at < 0 ? 'Waiting for the '+(t.runner==='connector' ? 'site connector' : 'Stratum server') : at ? `${phases[at][1]} running` : 'Measuring latency';
+    const text = at < 0 ? 'Waiting for the '+(t.runner==='connector' ? 'Stratum Sensor' : 'Stratum server') : at ? `${phases[at][1]} running` : 'Measuring latency';
     return `<div class="speed-live" role="status"><div class="speed-now"><b>${value}</b><small>${unit}</small></div><p>${text}</p>
       <ol class="speed-steps">${phases.map(([,name],i) => `<li class="${i < at ? 'done' : i===at ? 'now' : ''}"${i===at ? ' aria-current="step"' : ''}>${name}</li>`).join('')}</ol></div>`;
   }
@@ -85,7 +85,7 @@ const speedTest = (() => {
     if (!tests.length) return '';
     const rows = tests.map(t => {
       const r = t.result;
-      const how = t.runner==='connector' ? esc(t.connector || 'Site connector') : 'Stratum server';
+      const how = t.runner==='connector' ? esc(t.connector || 'Stratum Sensor') : 'Stratum server';
       return r ? [esc(date(t.finished)),written(r.down_mbps),written(r.up_mbps),ms(r.latency_ms),ms(Math.max(r.down_latency_ms ?? 0,r.up_latency_ms ?? 0) || null),r.link ? esc(r.link.name) : '—',how,esc(t.actor)]
         : [esc(date(t.finished)),`<span class="badge error" title="${esc(reason(t))}">Failed</span>`,'—','—','—','—',how,esc(t.actor)];
     });
@@ -119,14 +119,14 @@ const speedTest = (() => {
     root.key = key;
     const held = root.contains(document.activeElement) ? document.activeElement.id : '';
     const from = data.runner==='connector'
-      ? `Runs on this site's connector, so it measures the internet connection of <b>${esc(site)}</b>.`
-      : `<b>${esc(site)}</b> has no site connector, so the test runs on the Stratum server and measures the server's internet connection. Pair a connector at the site to measure its own.`;
+      ? `Runs on this site's Stratum Sensor, so it measures the internet connection of <b>${esc(site)}</b>.`
+      : `<b>${esc(site)}</b> has no Stratum Sensor, so the test runs on the Stratum server and measures the server's internet connection. Pair a Stratum Sensor at the site to measure its own.`;
     root.innerHTML = `<section class="op-box speed-box">
       <div class="speed-head"><div><h2>Internet speed</h2><p>${from}</p></div>
         ${mayRun ? `<div class="speed-run"><button id="speed-start" class="primary" ${running || !data.connected ? 'disabled' : ''}>${running ? 'Testing…' : 'Run speed test'}</button>
           <label class="inline"><input type="checkbox" id="speed-light" ${light ? 'checked' : ''} ${running ? 'disabled' : ''}> Light test</label></div>` : ''}</div>
       ${problem ? `<p class="speed-error" role="alert">${esc(problem)}</p>` : ''}
-      ${!data.connected ? '<p class="speed-error">The site connector is not connected, so a test cannot run now.</p>' : ''}
+      ${!data.connected ? '<p class="speed-error">The Stratum Sensor is not connected, so a test cannot run now.</p>' : ''}
       ${!running && last?.error ? `<p class="speed-error">Last test failed. ${esc(reason(last))}</p>` : ''}
       ${running ? progress(running) : shown ? latest(shown,data.runner,closed) : '<p class="speed-empty">No result yet for this site.</p>'}
       ${mayRun ? '<p class="speed-note">A test takes about 20 seconds and fills the line, so people at the site may notice. It uses up to about 750 MB, a light test up to about 100 MB. Other traffic at the same time lowers the result.</p>' : ''}

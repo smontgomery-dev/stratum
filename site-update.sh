@@ -316,7 +316,7 @@ install() {
     if have systemctl && [ -d /run/systemd/system ]; then
         cat > "/etc/systemd/system/$UNIT.service" <<UNIT_FILE
 [Unit]
-Description=Update the Stratum site connector
+Description=Update the Stratum Sensor
 After=docker.service network-online.target
 Wants=network-online.target
 
@@ -328,7 +328,7 @@ ExecStart=/bin/sh $script run
 UNIT_FILE
         cat > "/etc/systemd/system/$UNIT.timer" <<UNIT_FILE
 [Unit]
-Description=Look for updates of the Stratum site connector
+Description=Look for updates of the Stratum Sensor
 
 [Timer]
 OnBootSec=60
@@ -343,7 +343,7 @@ UNIT_FILE
         printf 'PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin\n* * * * * root STRATUM_SITE_DIR=%s sh %s run >/dev/null 2>&1\n' \
             "$DIR" "$script" > "/etc/cron.d/$UNIT"
     else
-        say "This host has neither systemd nor cron, so the connector's image does not update itself."
+        say "This host has neither systemd nor cron, so the Stratum Sensor's image does not update itself."
         return 1
     fi
 }

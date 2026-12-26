@@ -69,7 +69,7 @@ CODES = {
     "save_failed": "Not restarted: saving the running configuration failed, so the restart was not sent.",
     "unsupported": "Stratum cannot restart this platform through its API.",
 }
-OLD_POLLER = "The site connector is older than this server and ignored the restart. Update the connector."
+OLD_POLLER = "The Stratum Sensor is older than this server and ignored the restart. Update the Stratum Sensor."
 
 
 class Schedule(BaseModel):

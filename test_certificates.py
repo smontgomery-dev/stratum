@@ -46,7 +46,7 @@ def test_recorded_listed_and_alerted(client):
     alerts.evaluate()
     messages = [e["message"] for e in client.get("/alerts").json()["events"]]
     assert sum("client certificate" in m for m in messages) == 2, messages
-    assert any("expired, the connector cannot reconnect" in m for m in messages)
+    assert any("expired, the Stratum Sensor cannot reconnect" in m for m in messages)
     assert client.get(STATUS).json()["connectors"][0]["certificate"] == "expired"
     # Nothing about the certificate itself beyond its fingerprint and date is stored.
     with db.engine.begin() as c:

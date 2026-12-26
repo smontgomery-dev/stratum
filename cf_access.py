@@ -1511,9 +1511,9 @@ def public(c, request, session_app: str | None) -> dict:
     for app in apps:
         if connector and connector == app["hostname"]:
             warnings.append(
-                f"Site connectors use {connector}, which is also a sign-in address. Stratum never asks "
-                "connectors for Access, but Cloudflare will: give the path /stratum/ its own Bypass or "
-                "Service Auth application, or move connectors to their own hostname (api.…)."
+                f"Stratum Sensors use {connector}, which is also a sign-in address. Stratum never asks "
+                "Stratum Sensors for Access, but Cloudflare will: give the path /stratum/ its own Bypass or "
+                "Service Auth application, or move Stratum Sensors to their own hostname (api.…)."
             )
     if security.access_settings():
         warnings.append(

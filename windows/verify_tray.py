@@ -61,12 +61,12 @@ def verify_panel():
 
     panel = site_tray.Panel(tk.Tk())
     try:
-        one = ("Site connector", "connected", "Connected", "Fixture")
+        one = ("Stratum Sensor", "connected", "Connected", "Fixture")
         two = ("DHCP/DNS agent", "agent", "Reporting", "Fixture")
         for found, title, action in (
-            ([one], "Site connector", "Connector settings…"),
+            ([one], "Stratum Sensor", "Stratum Sensor settings…"),
             ([two], "DHCP/DNS agent", "Agent settings…"),
-            ([one, two], "Connector and agent", "Connector settings…"),
+            ([one, two], "Stratum Sensor and agent", "Stratum Sensor settings…"),
         ):
             panel.update(found)
             shown = [row for row, *_ in panel.rows if row.winfo_manager()]
@@ -78,7 +78,7 @@ def verify_panel():
 
 
 def verify_menu():
-    tray = Mock(hwnd=1, found=[("Site connector", "connected", "Connected", "")])
+    tray = Mock(hwnd=1, found=[("Stratum Sensor", "connected", "Connected", "")])
     with (
         patch.object(gui, "SetForegroundWindow"),
         patch.object(gui, "PostMessage"),

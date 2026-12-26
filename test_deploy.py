@@ -1686,7 +1686,7 @@ def test_setup_leaves_an_own_tunnel_alone(ctl):
     before = env.read_text()
     done = ctl["run"]("setup")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "connector hub" not in done.stdout and env.read_text() == before
+    assert "Stratum Sensor hub" not in done.stdout and env.read_text() == before
     env.write_text(before.replace("CONNECTOR_TUNNEL=1", "CONNECTOR_TUNNEL=0"))
     assert "The connector hub for connect.example.net" in ctl["run"]("setup").stdout
 

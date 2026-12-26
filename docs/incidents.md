@@ -12,7 +12,7 @@ The page is for administrators, because detections and DNS lookups say what peop
 |---|---|
 | [Internet](internet.md) | Internet down, one internet link down |
 | [Monitoring](monitoring.md) | Every issue, such as a device or link that is down, and restarts |
-| [Site connectors](connectors.md) | Connector offline |
+| [Stratum Sensors](connectors.md) | Stratum Sensor offline |
 | [Synthetic monitoring](synthetic-monitoring.md) | Failing checks |
 | [Intrusion detection](intrusion-detection.md) | Matches, one event per client and topic |
 | DHCP and ARP | Unknown DHCP server, possible ARP spoofing |
@@ -59,7 +59,7 @@ Add the rule **Incident: related alarms as one alert** under **Alerts** for a si
 - a second one if the incident becomes serious later,
 - one when it is over: 5 minutes after the last outage ended, or for a security finding when somebody resolved it or after a day without anything new.
 
-The other rules keep sending. For fewer alerts, turn off those that the incident covers, such as **Device down**, **Port down**, **Connector down** and **Serious match in Intrusion detection**.
+The other rules keep sending. For fewer alerts, turn off those that the incident covers, such as **Device down**, **Port down**, **Stratum Sensor down** and **Serious match in Intrusion detection**.
 
 ## Limits
 

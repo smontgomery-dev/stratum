@@ -111,8 +111,8 @@ STAGE_TEXT = {
     "refused": "The switch refused the account. It needs privilege 15 for RESTCONF and SSH.",
     "unreachable": "The switch could not be reached.",
     "failed": "The switch did not confirm the step.",
-    "download": "The site connector could not download the image from Stratum.",
-    "old": "The site connector is older than this server. Update the connector and schedule again.",
+    "download": "The Stratum Sensor could not download the image from Stratum.",
+    "old": "The Stratum Sensor is older than this server. Update the Stratum Sensor and schedule again.",
 }
 ACTIVATE_TEXT = {
     "sent": "Activation sent. The switch is reloading on {version}.",
@@ -891,7 +891,7 @@ def claim(c, remote=None, copies=None):
             "commit": "Committing the new release",
             "abort": "Telling the switch to return to its previous release",
         }[step]
-        + (" through the site connector" if remote else ""),
+        + (" through the Stratum Sensor" if remote else ""),
     )
     return job
 
@@ -950,7 +950,7 @@ def progress(c, lease, step, done, total, owner=None):
         return
     percent = max(0, min(100, done * 100 // total))
     text = {
-        "download": "Sending the image to the site connector ({p}%)",
+        "download": "Sending the image to the Stratum Sensor ({p}%)",
         "check": "Checking the switch's install mode and free flash",
         "copy": "Copying the image to the switch ({p}%)",
         "verify": "Checking the image on the switch (MD5)",

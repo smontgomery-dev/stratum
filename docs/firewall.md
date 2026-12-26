@@ -1,6 +1,6 @@
 # Firewall insight from syslog
 
-Point a firewall's syslog at the site connector and Stratum shows who talks to what, which connections were blocked, DNS lookups, DHCP leases and VPN, sign-in and threat events. Open **Security → Firewall logs**. Migration 055 adds the tables, 129 the details of each event.
+Point a firewall's syslog at the Stratum Sensor and Stratum shows who talks to what, which connections were blocked, DNS lookups, DHCP leases and VPN, sign-in and threat events. Open **Security → Firewall logs**. Migration 055 adds the tables, 129 the details of each event.
 
 ## The tabs
 
@@ -23,8 +23,8 @@ Allowed websites and applications are not security events: they are in the traff
 firewall ──syslog UDP 514 / TLS 6514──▶ site connector ══ encrypted hub link ══▶ hub ──▶ counts per 10 minutes
 ```
 
-- It uses the same receiver as [switch syslog](syslog.md): nothing new listens on the main Stratum server, and the connector only accepts senders inside the site's management networks.
-- The hub sends each connector the addresses of its site's firewalls ([settings from the hub](connectors.md#settings-from-the-hub)). The connector gives those addresses a larger allowance (2,000 messages a second, burst 20,000, batches of 2,000) than switches, with no restart.
+- It uses the same receiver as [switch syslog](syslog.md): nothing new listens on the main Stratum server, and the Stratum Sensor only accepts senders inside the site's management networks.
+- The hub sends each Stratum Sensor the addresses of its site's firewalls ([settings from the hub](connectors.md#settings-from-the-hub)). The Stratum Sensor gives those addresses a larger allowance (2,000 messages a second, burst 20,000, batches of 2,000) than switches, with no restart.
 - At the hub, lines from a registered firewall go to the firewall parser; all other lines go to switch syslog as before.
 - **What is kept:** connection counts and bytes per source, destination, protocol, port and action in 10-minute buckets; DNS lookups per client and name; the latest DHCP lease per MAC address (IP, host name); the last rule and application of each count; up to 200 event lines per batch and kind, sanitized like switch syslog (passwords and keys redacted, 512 characters). Raw lines are not stored. Data is kept `STRATUM_FIREWALL_DAYS` days (default 7, or 30 with an external PostgreSQL server); Settings › History changes it.
 - Viewers see user names in event lines masked, as on the Syslog page.
@@ -50,20 +50,20 @@ Other firewalls still show their messages counted on the firewall card; open an 
 
 ## Set up
 
-1. Make sure the site has a connector, and the firewall's sending address is inside the site's management networks (add a /32 for it in **Site settings** if needed).
+1. Make sure the site has a Stratum Sensor, and the firewall's sending address is inside the site's management networks (add a /32 for it in **Site settings** if needed).
 2. In **Security → Firewall logs** choose **Add firewall**, pick the site, name it, enter the address it sends from and its make. The form shows where to set remote syslog on that make.
-3. Point the firewall's remote syslog at the connector host on UDP 514, or [the port you choose in the form](syslog.md#in-the-console) (or TCP 6514 with TLS, using the certificate from **Syslog and traps**). Turn on logging for the rules you care about; most firewalls do not log allowed traffic by default.
+3. Point the firewall's remote syslog at the Stratum Sensor host on UDP 514, or [the port you choose in the form](syslog.md#in-the-console) (or TCP 6514 with TLS, using the certificate from **Syslog and traps**). Turn on logging for the rules you care about; most firewalls do not log allowed traffic by default.
 4. The firewall card turns to **Receiving** within a minute, and the tabs fill as lines arrive.
 
 ## Limits
 
-- The connector at the site must run this release's code. It updates itself; older connectors still forward the lines at the switch allowance.
+- The Stratum Sensor at the site must run this release's code. It updates itself; older Stratum Sensors still forward the lines at the switch allowance.
 - Counts come from what the firewall logs. A rule without logging is invisible, and a busy firewall that logs every allowed connection can exceed the allowance (the Syslog page shows `rate limited`).
 - Parsers are tested with sample lines from vendor documentation formats, not yet with every release of each firewall.
 
 # Firewalls polled over SNMP, and VPN tunnels
 
-Add a firewall on **Devices → Add device → Firewall** to read it over SNMP through its site connector. Stratum sends GET and GETBULK only. SNMPv3 with authentication and AES privacy is the default; SNMPv2c is offered for devices that have nothing else.
+Add a firewall on **Devices → Add device → Firewall** to read it over SNMP through its Stratum Sensor. Stratum sends GET and GETBULK only. SNMPv3 with authentication and AES privacy is the default; SNMPv2c is offered for devices that have nothing else.
 
 | Platform | Identity | Health | VPN tunnels |
 |---|---|---|---|
@@ -97,7 +97,7 @@ Every polled firewall also gets its interfaces with link state, RX/TX rate (the 
 
 The same token also brings in the FortiSwitches and FortiAPs the FortiGate manages and lets administrators configure FortiSwitch ports. See [fortinet.md](fortinet.md) for the permissions that needs; the steps below cover routing.
 
-On a real FortiGate-60F, SNMP gave the IPv4 table but no OSPF neighbors and an empty BGP peer table. For full routing, give the firewall a read-only REST API token: **Devices → the FortiGate → Edit → FortiOS REST API token**. On the FortiGate create it under **System → Administrators → Create New → REST API Admin** with a read-only administrator profile (read access to Network, Router is enough; [Firewall rules](firewall-rules.md) also needs read access to Firewall) and the site connector's address as a trusted host. Allow HTTPS administrative access on the interface the connector reaches; set the HTTPS port in Edit if it is not 443.
+On a real FortiGate-60F, SNMP gave the IPv4 table but no OSPF neighbors and an empty BGP peer table. For full routing, give the firewall a read-only REST API token: **Devices → the FortiGate → Edit → FortiOS REST API token**. On the FortiGate create it under **System → Administrators → Create New → REST API Admin** with a read-only administrator profile (read access to Network, Router is enough; [Firewall rules](firewall-rules.md) also needs read access to Firewall) and the Stratum Sensor's address as a trusted host. Allow HTTPS administrative access on the interface the Stratum Sensor reaches; set the HTTPS port in Edit if it is not 443.
 
 With a token, each poll sends four GET requests (`/api/v2/monitor/router/ipv4`, `ipv6`, `bgp/neighbors`, `ospf/neighbors`) with the token in the Authorization header, never in the URL. The first read reports the FortiGate's certificate fingerprint on the device panel; the token is not sent until an administrator trusts it there (or the certificate chains to `DEVICE_CA`). A refused token, an unreachable API or a monitor the release lacks falls back to the SNMP tables, and the device panel says which. The token is stored encrypted with the SNMP credentials, is never logged, and can be removed in Edit. Health, interfaces and VPN tunnels stay on SNMP.
 
@@ -105,11 +105,11 @@ When SNMP gives no answer, a FortiGate with a token is read over the REST API al
 
 ### Find out why a firewall does not connect
 
-**Test connection** is in **Add device** and on the page of every firewall, SNMP switch and UPS already added, where it uses the stored sign-in. It takes the path of a poll, out through the site connector if the site has one, and changes nothing. Each step says what it found:
+**Test connection** is in **Add device** and on the page of every firewall, SNMP switch and UPS already added, where it uses the stored sign-in. It takes the path of a poll, out through the Stratum Sensor if the site has one, and changes nothing. Each step says what it found:
 
 | Step | What it shows |
 |---|---|
-| Tested from | The site connector with its address, or the Stratum server. The firewall must allow this address. If the connector is offline, the test says so. |
+| Tested from | The Stratum Sensor with its address, or the Stratum server. The firewall must allow this address. If the Stratum Sensor is offline, the test says so. |
 | Address | Whether anything answers there: SNMP, or TCP 22, 80, 443 and the API port. A firewall may keep all of these closed, so silence is a warning. No path at all is a failure. |
 | SNMP | Whether SNMP answers. With SNMPv3 this does not depend on the password. A wrong SNMPv2c community looks like silence. |
 | SNMP sign-in | A wrong user, authentication or privacy password, a user that may read nothing, or another make than the one chosen in Stratum. |
@@ -119,7 +119,7 @@ When SNMP gives no answer, a FortiGate with a token is read over the REST API al
 
 SNMPv3 privacy is AES-128. A user set to AES-256 is refused. When a firewall answers the first questions of a poll and then stops, or is too slow, Stratum keeps what it read and shows **Partial** with the reason.
 
-**No SNMP answer** means the request was sent and nothing came back within 6 seconds. The panel names the site connector that ran the failed poll with its address, or says that the Stratum server ran it. Allow SNMP from that computer, on the interface that holds the polled address (`append allowaccess snmp` on a FortiGate). To see whether the request arrives, leave `diagnose sniffer packet any 'udp port 161' 4 0 l` running on the FortiGate and choose **Poll now**.
+**No SNMP answer** means the request was sent and nothing came back within 6 seconds. The panel names the Stratum Sensor that ran the failed poll with its address, or says that the Stratum server ran it. Allow SNMP from that computer, on the interface that holds the polled address (`append allowaccess snmp` on a FortiGate). To see whether the request arrives, leave `diagnose sniffer packet any 'udp port 161' 4 0 l` running on the FortiGate and choose **Poll now**.
 
 A table the firewall does not publish shows as **Unavailable**; a MIB that answers with nothing configured (bgpLocalAs set with no peers, or ospfAdminStat answered) shows as **None seen**. Palo Alto routing needs the PAN-OS XML API, which Stratum does not use yet.
 

@@ -70,7 +70,7 @@ def problem(row):
         return "This device has no SSH console in Stratum."
     if row["remote"] or row["collector"] != os.getenv("COLLECTOR", "local"):
         return (
-            "This switch's site is polled by a site connector. The remote console only "
+            "This switch's site is polled by a Stratum Sensor. The remote console only "
             "reaches switches the Stratum server polls itself."
         )
     if not permitted(row["address"]):

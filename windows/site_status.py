@@ -31,7 +31,7 @@ STATES = {
     "standby": (
         "standby",
         "Standby",
-        "Connected and ready to take over if the active connector goes offline.",
+        "Connected and ready to take over if the active Stratum Sensor goes offline.",
     ),
     "connecting": (
         "waiting",
@@ -41,22 +41,22 @@ STATES = {
     "updating": (
         "waiting",
         "Updating",
-        "Installing a signed connector update from the hub.",
+        "Installing a signed Stratum Sensor update from the hub.",
     ),
     "uninstalling": (
         "waiting",
         "Uninstalling",
-        "Stratum asked this connector to uninstall. Finishing current work.",
+        "Stratum asked this Stratum Sensor to uninstall. Finishing current work.",
     ),
     "uninstalled": (
         "attention",
         "Removed from Stratum",
-        "This connector was uninstalled from Stratum and no longer connects. You can remove the app from this computer.",
+        "This Stratum Sensor was uninstalled from Stratum and no longer connects. You can remove the app from this computer.",
     ),
     "agent": (
         "connected",
         "Reporting",
-        "Sending DHCP leases and DNS names to the site connector.",
+        "Sending DHCP leases and DNS names to the Stratum Sensor.",
     ),
     "agent-starting": (
         "waiting",
@@ -65,18 +65,18 @@ STATES = {
     ),
     "agent-waiting": (
         "waiting",
-        "Cannot reach the site connector",
-        "The agent tries again every two minutes. Check that the site connector is running and that TCP 6516 is open to it.",
+        "Cannot reach the Stratum Sensor",
+        "The agent tries again every two minutes. Check that the Stratum Sensor is running and that TCP 6516 is open to it.",
     ),
     "agent-problem": (
         "waiting",
         "Reporting, with a problem",
-        "The agent reaches the site connector but could not read the DHCP or DNS server in full. Stratum shows what is wrong under Sites › DHCP/DNS agents.",
+        "The agent reaches the Stratum Sensor but could not read the DHCP or DNS server in full. Stratum shows what is wrong under Sites › DHCP/DNS agents.",
     ),
     "agent-certificate": (
         "attention",
-        "Connector certificate changed",
-        "The site connector was reinstalled or another computer answers at its address. In Stratum choose New setup code for this agent, then run setup again.",
+        "Stratum Sensor certificate changed",
+        "The Stratum Sensor was reinstalled or another computer answers at its address. In Stratum choose New setup code for this agent, then run setup again.",
     ),
     "agent-rejected": (
         "attention",
@@ -85,7 +85,7 @@ STATES = {
     ),
     "agent-refused": (
         "attention",
-        "Refused by the site connector",
+        "Refused by the Stratum Sensor",
         "This server's address is not in the site's management networks. Add its network to the site in Stratum. The agent tries again by itself.",
     ),
     "agent-retrying": (
@@ -101,12 +101,12 @@ STATES = {
     "retrying": (
         "waiting",
         "Reconnecting",
-        "The hub is unavailable. The connector will retry automatically.",
+        "The hub is unavailable. The Stratum Sensor will retry automatically.",
     ),
     "rejected": (
         "attention",
         "Pairing rejected",
-        "Check the pairing code and connector registration in Stratum.",
+        "Check the pairing code and Stratum Sensor registration in Stratum.",
     ),
     "certificate": (
         "attention",
@@ -207,8 +207,8 @@ def roles():
         code = read()
         _, title, detail = STATES[code]
         if code == "uninstalled" and agent:
-            detail = "This connector no longer connects. The DHCP/DNS agent on this computer keeps running."
-        found.append(("Site connector", code, title, detail))
+            detail = "This Stratum Sensor no longer connects. The DHCP/DNS agent on this computer keeps running."
+        found.append(("Stratum Sensor", code, title, detail))
     if agent:
         code = read(AGENT_SERVICE, AGENT_SETTINGS)
         _, title, detail = STATES[code]

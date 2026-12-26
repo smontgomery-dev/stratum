@@ -25,7 +25,7 @@ Backups, ACLs, routing tables, port security and ChangeGuard need the vendor API
 
 ## Switch setup
 
-Create a read-only SNMPv3 user with authentication and AES-128 privacy, and allow SNMP queries from the site connector (or from the Stratum server at a site without one). The easiest way is **Wizards → Switch setup** with **SNMPv3 read-only**: it gives the exact lines for Cisco IOS, IOS XE, NX-OS, EOS, Junos, OS10 and AOS-CX, creating user `stratum` with SHA and AES-128, and the same user then serves both traps and polling. In **Add device**, choose **SHA-1** as the authentication protocol for that user, and enter its two passwords.
+Create a read-only SNMPv3 user with authentication and AES-128 privacy, and allow SNMP queries from the Stratum Sensor (or from the Stratum server at a site without one). The easiest way is **Wizards → Switch setup** with **SNMPv3 read-only**: it gives the exact lines for Cisco IOS, IOS XE, NX-OS, EOS, Junos, OS10 and AOS-CX, creating user `stratum` with SHA and AES-128, and the same user then serves both traps and polling. In **Add device**, choose **SHA-1** as the authentication protocol for that user, and enter its two passwords.
 
 SNMPv2c is available in the wizard for switches that have nothing else; the community crosses the network in plain text.
 
@@ -33,4 +33,4 @@ Credentials are stored like every other device login: the username `stratum` (pl
 
 ## Remote sites
 
-Connectors poll SNMP switches with the `drivers.py` they take from each release, so no reinstall is needed. A connector that reports "too old to poll switches over SNMP" predates the SNMP client and needs reinstalling from Sites.
+Stratum Sensors poll SNMP switches with the `drivers.py` they take from each release, so no reinstall is needed. A Stratum Sensor that reports "too old to poll switches over SNMP" predates the SNMP client and needs reinstalling from Sites.

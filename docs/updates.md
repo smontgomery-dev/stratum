@@ -17,8 +17,8 @@ The API does not run Git, Docker or shell commands. It only reads a status file 
 1. **Check the update.** The requested commit must be the one the updater offered, the checkout must have no local changes, and the update must be a fast-forward of the running version.
 2. **Download the new version.** `git merge --ff-only` to the fetched commit.
 3. **Build the new version.** The running services keep their images while the new ones build, so monitoring keeps running. If the build fails, the code goes back to the running commit, the images are rebuilt from it, and nothing is stopped or backed up: the page shows **Failed, nothing changed** and offers the update again.
-4. **Stop services.** API, worker and, if running, the connector hub. Monitoring pauses from here until the health checks pass, usually a minute or two.
-5. **Back up database and key.** The database must first pass an integrity check (`PRAGMA quick_check` for SQLite). The updater counts the rows of users, organizations, sites, memberships, devices, site connectors, remote sites and the audit log. SQLite files are copied from the state volume. PostgreSQL is dumped with `pg_dump`, and the dump must end with its completion line. The Fernet key file is copied if present. Each file gets a SHA-256 checksum in `manifest.json`. Backups stay in `/state/backups`, readable only by the owner. The newest five are kept unless you choose another number.
+4. **Stop services.** API, worker and, if running, the Stratum Sensor hub. Monitoring pauses from here until the health checks pass, usually a minute or two.
+5. **Back up database and key.** The database must first pass an integrity check (`PRAGMA quick_check` for SQLite). The updater counts the rows of users, organizations, sites, memberships, devices, Stratum Sensors, remote sites and the audit log. SQLite files are copied from the state volume. PostgreSQL is dumped with `pg_dump`, and the dump must end with its completion line. The Fernet key file is copied if present. Each file gets a SHA-256 checksum in `manifest.json`. Backups stay in `/state/backups`, readable only by the owner. The newest five are kept unless you choose another number.
 6. **Start the new version.** The new API applies any new numbered migrations at start.
 7. **Health checks.** All must pass:
    - `/health` reports ready three times in a row within four minutes.
@@ -49,7 +49,7 @@ A rollback runs these steps, with the same safeguards as an update:
 3. **Stop services**, then **back up database and key.** This safety backup of the current version is always taken, so you can return to it.
 4. **Restore the earlier database**, only when the schema differs.
 5. **Start the earlier version** and run the **health checks** and **verify data kept** (against the restored backup's row counts when one was restored).
-6. **Bring site connectors to this version.** Every paired connector that does not run central's connector code is asked to switch at its next check-in, one connector per site at a time, including sites set to manual updates. Connectors that predate automatic updates, or a rolled-back version without them, must be updated by hand. The step says which.
+6. **Bring Stratum Sensors to this version.** Every paired Stratum Sensor that does not run central's Stratum Sensor code is asked to switch at its next check-in, one Stratum Sensor per site at a time, including sites set to manual updates. Stratum Sensors that predate automatic updates, or a rolled-back version without them, must be updated by hand. The step says which.
 
 If any step after the safety backup fails, the updater restores that backup and the version you were running, and the page shows **Kept current version**. A successful rollback shows **Rolled back**. To go forward again, the newer versions are offered as an update. Update installs them on the restored database, so data from the period after the backup is not brought back automatically. It stays in the safety backup under **Backups**.
 
@@ -85,8 +85,8 @@ PostgreSQL backups need `pg_dump` at least as new as the server. The updater ima
 
 ## Limits
 
-- Only Docker Compose installations. Helm and Kubernetes installs should roll out a new image with `helm upgrade`. The Windows connector is updated with its MSI.
+- Only Docker Compose installations. Helm and Kubernetes installs should roll out a new image with `helm upgrade`. The Windows Stratum Sensor is updated with its MSI.
 - Updates and rollbacks stay on one branch. Moving to another branch is a manual task.
 - Restoring a backup returns the database to the moment of the backup. Samples collected by the newer version are discarded.
-- Site connectors follow central's connector code automatically (see [connectors](connectors.md)). Connectors that predate automatic updates need a reinstall.
+- Stratum Sensors follow central's Stratum Sensor code automatically (see [Stratum Sensors](connectors.md)). Stratum Sensors that predate automatic updates need a reinstall.
 - If the updater itself stops during a run, the page reports **Interrupted**. Check `docker compose ps` and restore from `/state/backups` by hand if needed.

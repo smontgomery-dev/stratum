@@ -1,12 +1,12 @@
 # UPS power monitoring
 
-**Infrastructure › UPS power** shows every UPS at the chosen site (or every site): whether it runs on mains, battery or bypass, its charge, runtime left, load, input and output power, battery temperature, last self-test and active alarms. A UPS is added like any other device and polled on the normal schedule through the site connector or the central worker.
+**Infrastructure › UPS power** shows every UPS at the chosen site (or every site): whether it runs on mains, battery or bypass, its charge, runtime left, load, input and output power, battery temperature, last self-test and active alarms. A UPS is added like any other device and polled on the normal schedule through the Stratum Sensor or the central worker.
 
 Stratum only reads. The driver (`drivers.SnmpUps`) sends SNMP GET and GETBULK and never names the UPS-MIB control group, so it cannot switch the UPS, its outlets or start a self-test.
 
 ## Adding a UPS
 
-1. Give the UPS a network management card and an address the site connector can reach on UDP 161.
+1. Give the UPS a network management card and an address the Stratum Sensor can reach on UDP 161.
 2. On the card, create a read-only SNMPv3 user with SHA authentication and AES privacy. SNMPv2c with a read-only community also works on cards that offer nothing else; its community crosses the network in plain text.
 3. In Stratum: **Add device → UPS**, pick the maker (APC, Eaton, CyberPower, Vertiv, Tripp Lite or Other), then the name, address, site and SNMP details. Or use **Add UPS** on the UPS power page.
 
@@ -25,7 +25,7 @@ Notes:
 - APC documents that not every PowerNet object applies to every model; some Smart-UPS units keep `upsAdvBatteryReplaceIndicator` at "no" while the card's web page warns. The UPS-MIB alarm "Battery needs replacing" also raises Replace battery.
 - On a three-phase UPS the lowest input and output voltage, the highest phase load and the sum of phase power are shown.
 
-The connector result contract is `remote_results.Ups`. Connectors need a release that contains `SnmpUps`; an older connector reports the poll as an error until it updates.
+The Stratum Sensor result contract is `remote_results.Ups`. Stratum Sensors need a release that contains `SnmpUps`; an older Stratum Sensor reports the poll as an error until it updates.
 
 ## Issues and automations
 

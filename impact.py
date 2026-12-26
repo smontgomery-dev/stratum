@@ -1102,7 +1102,7 @@ def _alerts(c, user, net, cut, ports, effect, connectors):
             severed.append((name, site))
     if severed:
         out.append(
-            f"The site connector {listed([n for n, s in severed if _may_see(user, s)]) or 'of another site'} "
+            f"The Stratum Sensor {listed([n for n, s in severed if _may_see(user, s)]) or 'of another site'} "
             "loses its connection, so Stratum sees nothing at the site meanwhile"
             + (" and cannot undo the change." if effect != "restart" else ".")
         )

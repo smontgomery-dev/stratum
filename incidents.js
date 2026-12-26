@@ -9,7 +9,7 @@ const incidentsView = (() => {
   const periods = [[24,'24 hours'],[168,'7 days'],[720,'30 days'],[2160,'90 days'],[8760,'1 year']];
   const tones = {high:'error',medium:'partial',low:'stale'}, levels = {high:'Serious',medium:'Medium',low:'Low'};
   const states = {open:['error','Open'],acknowledged:['partial','Acknowledged'],resolved:['online','Resolved']};
-  const pages = {internet:'Internet',monitoring:'Monitoring',timeline:'Timeline',connectors:'Connectors',synthetics:'Synthetic monitoring',intrusion:'Intrusion detection','lan-threats':'DHCP and ARP',quarantine:'Quarantine',suspicious:'Suspicious clients',firewall:'Firewall logs'};
+  const pages = {internet:'Internet',monitoring:'Monitoring',timeline:'Timeline',connectors:'Stratum Sensors',synthetics:'Synthetic monitoring',intrusion:'Intrusion detection','lan-threats':'DHCP and ARP',quarantine:'Quarantine',suspicious:'Suspicious clients',firewall:'Firewall logs'};
   const did = {acknowledged:'Acknowledged',resolved:'Resolved',reopened:'Reopened',note:'Note',separated:'Took an event out'};
   const state = {status:'unresolved',hours:168,open:'',shown:new Set()};
   const badge = v => `<span class="badge ${tones[v]}">${levels[v]}</span>`;

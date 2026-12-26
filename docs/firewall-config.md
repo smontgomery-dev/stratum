@@ -3,7 +3,7 @@
 Stratum only reads a firewall until an administrator turns on more, for that one firewall. There are two things to turn on, each on its own:
 
 - **Changes**: rules, addresses and services in Stratum's own forms, with a review and a way back. FortiGate for now.
-- **Its web page**: the firewall's own web page, opened through Stratum and the site connector. Every firewall with an HTTPS page. A Meraki firewall has none.
+- **Its web page**: the firewall's own web page, opened through Stratum and the Stratum Sensor. Every firewall with an HTTPS page. A Meraki firewall has none.
 
 Open the firewall on **Devices** and choose **Configure** or **Web page**. Both are for administrators.
 
@@ -13,7 +13,7 @@ Open the firewall on **Devices** and choose **Configure** or **Web page**. Both 
 2. For changes, **Settings › Device writes › Port changes** has to be on, and the REST API token on the FortiGate needs **Read/Write** on **Firewall** and **Read** on **Network** in its administrator profile (see [firewall.md](firewall.md#fortigate-rest-api-token)). With a profile that only reads, the firewall itself refuses every change, whatever Stratum is set to.
 3. For the web page, choose who may open it, and give the pages a web address of their own (below).
 
-A site connector needs this release. It updates itself. An older one leaves both alone, and the page says so.
+A Stratum Sensor needs this release. It updates itself. An older one leaves both alone, and the page says so.
 
 ## Change rules, addresses and services
 
@@ -31,7 +31,7 @@ A site connector needs this release. It updates itself. An older one leaves both
 
 With [approvals](approvals.md) turned on, a second administrator approves each change first.
 
-**When a change cuts Stratum off.** FortiOS cannot undo a change by itself. Stratum checks after every change that it still reaches the firewall, and at a site with a connector that the connector still answers. If not, it keeps trying for a short time to put the old settings back. It can only do that over a link that works again, because [no password is kept at the site](connectors.md#passwords-stay-on-the-server). So a change that cuts the site off for good has to be undone on the firewall. The review says so and asks for a tick.
+**When a change cuts Stratum off.** FortiOS cannot undo a change by itself. Stratum checks after every change that it still reaches the firewall, and at a site with a Stratum Sensor that the Stratum Sensor still answers. If not, it keeps trying for a short time to put the old settings back. It can only do that over a link that works again, because [no password is kept at the site](connectors.md#passwords-stay-on-the-server). So a change that cuts the site off for good has to be undone on the firewall. The review says so and asks for a tick.
 
 A rule with settings Stratum does not show, such as users, internet services, IPv6 or negated lists, takes only a new name, state, position and comment. New rules have no security profiles. Address groups, virtual IPs, NAT pools, VPN, routes and system settings are changed on the firewall, for example through its web page.
 
@@ -49,7 +49,7 @@ The first time, Stratum shows the fingerprint of the firewall's certificate. Com
 
 - The administrator signs in on the firewall as usual. Stratum adds and keeps no sign-in.
 - A page closes after 30 minutes, after 10 minutes without use, and within about 10 seconds after somebody signs out of Stratum, loses access, or the switch is turned off. One firewall at a time in one browser.
-- The connector passes encrypted bytes to one address and port inside its own networks. It cannot read the page. The server can, in memory, because it has to pass the page on; it writes none of it down.
+- The Stratum Sensor passes encrypted bytes to one address and port inside its own networks. It cannot read the page. The server can, in memory, because it has to pass the page on; it writes none of it down.
 - The audit log has who opened which firewall and when it closed, not what was done there. The firewall's own log has that, under the name used to sign in.
 
 ## Limits
@@ -62,4 +62,4 @@ The first time, Stratum shows the fingerprint of the firewall's certificate. Com
 
 ## For developers
 
-`firewall_device.py` has one adapter for each make, with the same items for all (rules, addresses, services), and runs on the server, for a site with a connector over its relay. `firewall_config.py` plans, reviews and queues (`port_jobs`, port `(Firewall)`). `firewall_access.py` is the switch (migration 137). `firewall_web.py` is the web address, and `firewall_tunnel.py` carries its connections to the process that holds the connector's relay (`site_relay.py`). The page is `firewallsetup.js`. Tests: `test_firewall_config.py` and `test_firewall_web.py`.
+`firewall_device.py` has one adapter for each make, with the same items for all (rules, addresses, services), and runs on the server, for a site with a Stratum Sensor over its relay. `firewall_config.py` plans, reviews and queues (`port_jobs`, port `(Firewall)`). `firewall_access.py` is the switch (migration 137). `firewall_web.py` is the web address, and `firewall_tunnel.py` carries its connections to the process that holds the Stratum Sensor's relay (`site_relay.py`). The page is `firewallsetup.js`. Tests: `test_firewall_config.py` and `test_firewall_web.py`.

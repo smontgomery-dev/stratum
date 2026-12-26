@@ -15,7 +15,7 @@ const exposureView = (() => {
   const live = s => s.state === 'queued' || s.state === 'running';
   const again = () => { $('operations-view').key = null; return showOperation() };
   const failures = {
-    waiting:'Nothing picked up this scan. An older site connector can scan after it has updated itself to this version.',
+    waiting:'Nothing picked up this scan. An older Stratum Sensor can scan after it has updated itself to this version.',
     lost:'The connection to the scanner dropped before it finished. Start it again.',
     blocked:'This address or network no longer belongs to the site, so nothing was scanned.',
     failed:'The scan stopped on an unexpected error.'
@@ -52,10 +52,10 @@ const exposureView = (() => {
   function last(data, kind) {
     const s = data.scans.find(x => x.kind === kind && !live(x));
     if (!s) return '';
-    const from = s.kind === 'public' ? ` from ${s.runner ? esc(s.connector || 'another connector') : 'the Stratum server'}` : '';
+    const from = s.kind === 'public' ? ` from ${s.runner ? esc(s.connector || 'another Stratum Sensor') : 'the Stratum server'}` : '';
     if (s.state === 'failed') return `<p class="speed-error">${esc(failures[s.error] || failures.failed)}</p>`;
     if (s.state === 'stopped') return `<p class="speed-note">The last scan was stopped ${esc(ago(s.finished))}.</p>`;
-    if (s.trust === 'same') return `<p class="speed-error">The last scan proves nothing. The Stratum server uses this same public address, so it looked at the site from behind its own firewall. Scan from a connector at another site instead.</p>`;
+    if (s.trust === 'same') return `<p class="speed-error">The last scan proves nothing. The Stratum server uses this same public address, so it looked at the site from behind its own firewall. Scan from a Stratum Sensor at another site instead.</p>`;
     return `<p class="speed-note">Last scan ${esc(ago(s.finished))}${from}${s.kind === 'network' ? `: ${plural(s.found, 'device')} on ${plural(s.scanned || 0, 'address', 'addresses')}` : ''}.${s.trust === 'unknown' && s.kind === 'public' ? ' The server could not find out its own public address. If it stands at this site, the result says little.' : ''}${s.cut ? ' It stopped after an hour, before the end. Scan fewer subnets at a time.' : ''}</p>`;
   }
 
@@ -69,7 +69,7 @@ const exposureView = (() => {
     const f = state.form, running = data.scans.filter(s => s.kind === 'public' && live(s));
     if (!data.public.some(a => a.address === f.address)) f.address = data.public[0]?.address || '';
     const a = data.public.find(x => x.address === f.address);
-    if (!a) return `<section class="op-box"><h2>From the internet</h2><p>Stratum does not know this site's public address yet. It learns it from the site's connector or firewall, usually within minutes.</p></section>`;
+    if (!a) return `<section class="op-box"><h2>From the internet</h2><p>Stratum does not know this site's public address yet. It learns it from the site's Stratum Sensor or firewall, usually within minutes.</p></section>`;
     if (!a.vantages.some(v => v.id === f.vantage)) f.vantage = '';
     const busy = state.busy === 'public' || running.some(s => s.target === a.address);
     return `<section class="op-box"><h2>From the internet</h2>
@@ -102,7 +102,7 @@ const exposureView = (() => {
       : `<form data-kind="network"><fieldset class="scan-nets"><legend>Subnets</legend>${list}</fieldset>
         <div class="cap-fields"><label>Leave out<input name="skip" id="scan-skip" maxlength="1000" autocomplete="off" placeholder="10.0.0.40/32, 10.0.8.0/24" value="${esc(f.skip)}"></label></div>
         <div class="cap-start"><button type="submit" class="primary" ${busy || over || !picked.size ? 'disabled' : ''}>${busy ? 'Scanning…' : 'Scan network'}</button>
-        <p>${over ? `<b>That is ${formatCount(size)} addresses. Choose at most ${formatCount(data.limit)} at a time.</b>` : `${esc(from || 'The connector')} asks each address gently and never signs in. Leave out machines that must not be disturbed.`}</p></div></form>`;
+        <p>${over ? `<b>That is ${formatCount(size)} addresses. Choose at most ${formatCount(data.limit)} at a time.</b>` : `${esc(from || 'The Stratum Sensor')} asks each address gently and never signs in. Leave out machines that must not be disturbed.`}</p></div></form>`;
     return `<section class="op-box"><h2>Inside the network</h2>
       <p>Finds the devices at the site, what is open on them, and what is weak about it.</p>${body}
       ${outside.length ? `<p class="speed-note">Not scanned, because they are outside the site's management networks: ${outside.slice(0, 6).map(s => esc(s.prefix)).join(', ')}${outside.length > 6 ? ` and ${outside.length - 6} more` : ''}. Add them in Site settings to include them.</p>` : ''}
@@ -184,7 +184,7 @@ const exposureView = (() => {
     const rows = data.scans.slice(0, 20).map(s => {
       const [tone, word] = s.trust === 'same' && s.state === 'done' ? ['partial', 'Proves nothing'] : words_[s.state];
       return [esc(date(s.created)), s.kind === 'public' ? 'From the internet' : 'Inside the network', `<span class="scan-target">${esc(s.target.replaceAll(',', ', '))}</span>${s.ports === 'all' ? '<small>Every port</small>' : ''}`,
-        esc(s.runner ? s.connector || 'Site connector' : 'Stratum server'), s.planned ? 'Schedule' : esc(s.actor), badge(tone, word)];
+        esc(s.runner ? s.connector || 'Stratum Sensor' : 'Stratum server'), s.planned ? 'Schedule' : esc(s.actor), badge(tone, word)];
     });
     return `<details class="op-box scan-table" data-keep="history" ${state.open.has('history') ? 'open' : ''}><summary>Past scans</summary>${table(['Time', 'Kind', 'Scanned', 'From', 'Started by', 'Result'], rows)}</details>`;
   }

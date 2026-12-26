@@ -219,8 +219,8 @@ KINDS = {
         high=1830,
     ),
     "connectors": Kind(
-        title="Connector traffic",
-        text="What each site connector sent the hub, per 10 minutes.",
+        title="Stratum Sensor traffic",
+        text="What each Stratum Sensor sent the hub, per 10 minutes.",
         tables=(("connector_traffic", "bucket", 0),),
         compact=35,
         roomy=400,
@@ -228,8 +228,8 @@ KINDS = {
         high=1830,
     ),
     "connector_days": Kind(
-        title="Connector traffic, daily",
-        text="What each site connector sent and received per day, by type. The projected traffic of a site is based on it.",
+        title="Stratum Sensor traffic, daily",
+        text="What each Stratum Sensor sent and received per day, by type. The projected traffic of a site is based on it.",
         tables=(("connector_days", "bucket", 0),),
         compact=400,
         roomy=1830,

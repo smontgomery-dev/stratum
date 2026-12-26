@@ -144,7 +144,7 @@ def _target(c, user, data, place):
         if not place.remote:
             raise HTTPException(
                 409,
-                "Choose a device. Other addresses can be pinged from a site connector.",
+                "Choose a device. Other addresses can be pinged from a Stratum Sensor.",
             )
         uid, name, address = None, None, ipv4(data.address)
         if not address:
@@ -180,8 +180,8 @@ def create(user, data):
                 if runner not in live:
                     raise HTTPException(
                         409,
-                        "This connector is not connected, so it cannot ping. "
-                        "See Site settings, Connectors.",
+                        "This Stratum Sensor is not connected, so it cannot ping. "
+                        "See Site settings, Stratum Sensors.",
                     )
                 connector = run(
                     c, "SELECT name FROM site_connectors WHERE id=:i", i=runner

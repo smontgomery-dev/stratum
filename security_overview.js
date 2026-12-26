@@ -77,7 +77,7 @@ const securityOverview = (() => {
       const first = (stuck[0] || on.find(s => !works.includes(s)) || {}).text || '';
       if (n) return {state:'look', count:c.high, head:[c.high ? `${formatCount(c.high)} serious` : '', c.medium ? `${formatCount(c.medium)} medium` : ''].filter(Boolean).join(', ') + ' in 24 hours', text:works.length === on.length ? 'Traffic is being compared with the rules.' : first};
       if (stuck.length) return {state:'look', head:'Not working', text:first};
-      if (!works.length) return {state:'blind', head:on.length ? 'Nothing arrives yet' : 'Off', text:on.length ? first : 'Turn it on for a site, and send firewall logs or a copy of the traffic to the connector there.'};
+      if (!works.length) return {state:'blind', head:on.length ? 'Nothing arrives yet' : 'Off', text:on.length ? first : 'Turn it on for a site, and send firewall logs or a copy of the traffic to the Stratum Sensor there.'};
       return {state:'clear', head:'Nothing found in 24 hours', text:`Traffic is being compared with the rules${sites.length > 1 ? ` at ${works.length} of ${plural(sites.length, 'site')}` : ''}.${c.low ? ` ${plural(c.low, 'low finding')}.` : ''}`, partial:works.length < on.length};
     },
     quarantine(r) {
@@ -111,7 +111,7 @@ const securityOverview = (() => {
     firewall(r) {
       const list = r.firewalls.data.firewalls;
       const live = list.filter(f => f.last_seen && now() - f.last_seen < FRESH), silent = list.filter(f => !live.includes(f));
-      if (!list.length) return {state:'blind', head:'No firewall sends logs', text:'Clients on threat lists, DNS lookups and intrusion detection all need them. Add a firewall and point its syslog at the site connector.'};
+      if (!list.length) return {state:'blind', head:'No firewall sends logs', text:'Clients on threat lists, DNS lookups and intrusion detection all need them. Add a firewall and point its syslog at the Stratum Sensor.'};
       if (silent.length) return {state:live.length ? 'look' : 'blind', head:live.length ? `${formatCount(silent.length)} of ${plural(list.length, 'firewall')} silent` : list.length === 1 ? 'The firewall sends no logs now' : 'No firewall sends logs now',
         text:silent.slice(0, 3).map(f => `${f.name}: ${f.last_seen ? 'last message ' + span(now() - f.last_seen) + ' ago' : 'no message yet'}`).join('. ') + '.'};
       return {state:'clear', head:`${plural(live.length, 'firewall')} ${live.length === 1 ? 'sends' : 'send'} logs`, text:'Their traffic is checked against the threat lists.'};
@@ -145,12 +145,12 @@ const securityOverview = (() => {
     decoys(r) {
       const d = r.decoys.data, n = d.high || d.hits || 0;
       if (n) return {state:'look', count:n, head:`${plural(d.hits || n, 'source')} touched a decoy in 24 hours`, text:d.high ? `${plural(d.high, 'of them is', 'of them are')} serious.` : 'Open the page to see who it was.'};
-      if (!d.listening) return {state:'blind', head:d.sites ? 'No decoy listens now' : 'Off', text:d.sites ? 'Decoys are turned on, but the connector does not offer them now.' : 'Turn decoys on for a site to see who probes the network from inside.'};
+      if (!d.listening) return {state:'blind', head:d.sites ? 'No decoy listens now' : 'Off', text:d.sites ? 'Decoys are turned on, but the Stratum Sensor does not offer them now.' : 'Turn decoys on for a site to see who probes the network from inside.'};
       return {state:'clear', head:'Nobody touched a decoy in 24 hours', text:`Decoys listen at ${plural(d.listening, 'site')}.`};
     },
     exposure(r) {
       const d = r.scans.data, n = (d.open_public || 0) + (d.high || 0);
-      if (!d.scanned) return {state:'blind', head:'Nothing scanned yet', text:'Open the page to scan this site from the internet side and from its connector.'};
+      if (!d.scanned) return {state:'blind', head:'Nothing scanned yet', text:'Open the page to scan this site from the internet side and from its Stratum Sensor.'};
       if (n) return {state:'look', count:n, head:[d.open_public ? plural(d.open_public, 'service') + ' open to the internet' : '', d.high ? plural(d.high, 'serious weakness', 'serious weaknesses') : ''].filter(Boolean).join(', '), text:'Open the page to see where each one is.'};
       return {state:'clear', head:'Nothing serious found', text:d.medium || d.low ? `${plural((d.medium || 0) + (d.low || 0), 'smaller finding')}.` : 'The last scan found nothing open that should not be.'};
     },

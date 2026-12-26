@@ -31,14 +31,14 @@ Only administrators see it, because it names clients. Someone with access to som
 3. **Clients.** Where [network search](search.md) last saw each client: switch port, access point or virtual host.
 
 4. **Networks.** Which device is the gateway of which VLAN or subnet: the switch configuration read for the Configure page, routing tables and **IP addresses**. A gateway address that HSRP, VRRP or a similar protocol shares can move to the other device.
-5. **Services.** DHCP and DNS servers, RADIUS servers, what synthetic monitoring checks, VPN tunnels and client VPN, wireless controllers and the site connector. With [flow analysis](flow-analysis.md) on, also what clients used in the last day.
+5. **Services.** DHCP and DNS servers, RADIUS servers, what synthetic monitoring checks, VPN tunnels and client VPN, wireless controllers and the Stratum Sensor. With [flow analysis](flow-analysis.md) on, also what clients used in the last day.
 6. **Ports.** The ports that go down at both ends of a cable, or that carry a VLAN that changes.
 7. **Changes that cut no cable.** Removing a gateway, a route, a VLAN or an access list rule affects whoever uses it. An access list is compared, before and after, with the services Stratum knows.
 
 The red lines are the ones to stop for:
 
 - A site goes offline, loses its internet connection, or loses its VPN tunnel.
-- The site connector loses its connection.
+- The Stratum Sensor loses its connection.
 - A network loses its gateway or its way out, or an access list blocks a service.
 - The port is Stratum's own way to that switch, so Stratum may not be able to turn it back on.
 

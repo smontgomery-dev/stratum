@@ -4,7 +4,7 @@ Much of Stratum is developed against simulated devices and vendor documentation.
 
 ## Test a device
 
-Choose **Test a device**, or **Test what Stratum reads** on a device's page. Stratum reads the device once, the same way a poll does, plus one configuration backup where it supports them. It changes nothing and takes up to two minutes. A device at a connector site is tested by its connector; a connector older than the server updates itself first.
+Choose **Test a device**, or **Test what Stratum reads** on a device's page. Stratum reads the device once, the same way a poll does, plus one configuration backup where it supports them. It changes nothing and takes up to two minutes. A device at a Stratum Sensor site is tested by its Stratum Sensor; a Stratum Sensor older than the server updates itself first.
 
 The result has a line for each part Stratum reads on that platform:
 
@@ -50,4 +50,4 @@ Put it in `tests/compat/captures/` and `test_device_replay.py` runs it with ever
 
 Replay works for NX-OS, EOS, IOS, IOS XE, Catalyst 9800, SONiC, Junos, OS10, AOS-CX and AOS-S. Captures of FortiGate, UniFi, SNMP devices, UPSes, Cisco Business switches and virtual hosts can be read but not replayed yet.
 
-`device_capture.py` runs in the worker and the connector: `Recorder` listens to the drivers only while a test runs, and `Cleaner` replaces private data. `device_tests.py` starts tests, checks what a connector sends back and stores it (`device_tests`, `device_captures`, `lab_results`, migration 111). To add a check, extend `device_capture.evaluate`, `device_tests.Name` and the words in `device_tests.js`; `test_device_tests.py` fails when they differ.
+`device_capture.py` runs in the worker and the Stratum Sensor: `Recorder` listens to the drivers only while a test runs, and `Cleaner` replaces private data. `device_tests.py` starts tests, checks what a Stratum Sensor sends back and stores it (`device_tests`, `device_captures`, `lab_results`, migration 111). To add a check, extend `device_capture.evaluate`, `device_tests.Name` and the words in `device_tests.js`; `test_device_tests.py` fails when they differ.

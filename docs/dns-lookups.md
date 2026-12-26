@@ -55,7 +55,7 @@ Rows are kept 7 days (30 with an external PostgreSQL server) and then deleted. C
 The DNS Server service describes each answer it sends as an event for Windows event tracing. The agent opens a tracing session of its own, `StratumDnsLookups`, and reads events 257 and 258 of the provider `Microsoft-Windows-DNSServer` (`dns_watch.py`). It adds them up per hour, client and name, and sends the sums with its reports every 2 minutes.
 
 - No setting of the DNS server is changed, no log is turned on and nothing is written to disk. [Microsoft](https://learn.microsoft.com/en-us/windows-server/networking/dns/dns-logging-and-diagnostics) expects no noticeable effect up to 50,000 queries per second.
-- Between two reports the agent holds up to 60,000 pairs of client and name. When the site connector is out of reach it keeps them up to 24 hours.
+- Between two reports the agent holds up to 60,000 pairs of client and name. When the Stratum Sensor is out of reach it keeps them up to 24 hours.
 - Each report has a number, and Stratum takes each number once. A report that is sent twice is not counted twice.
 - Agents get this in Stratum's signed release. No installer changes.
 
@@ -76,6 +76,6 @@ Migration **148**: `dns_lookups`, `dns_threats`, and `lookups`, `lookups_state`,
 
 ## What was tested
 
-- A real DNS server on Windows Server 2022 and on 2025 (`windows/verify_dns_lookups.py`, job `dns-lookups` of the workflow *Windows site connector*): lookups over UDP and TCP, own and outside names, 3,000 questions in under a second with none missed, a tracing session that somebody ends, and a restart over an old session. The settings of the DNS server were the same afterwards.
-- 60,000 rows in one report took 1.1 seconds to store on SQLite and 2.8 seconds on PostgreSQL. The connector waits 10.
+- A real DNS server on Windows Server 2022 and on 2025 (`windows/verify_dns_lookups.py`, job `dns-lookups` of the workflow *Windows Stratum Sensor*): lookups over UDP and TCP, own and outside names, 3,000 questions in under a second with none missed, a tracing session that somebody ends, and a restart over an old session. The settings of the DNS server were the same afterwards.
+- 60,000 rows in one report took 1.1 seconds to store on SQLite and 2.8 seconds on PostgreSQL. The Stratum Sensor waits 10.
 - Not yet with a DNS server in production, and not on Windows Server 2016 or 2019.

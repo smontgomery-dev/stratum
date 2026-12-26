@@ -13,7 +13,7 @@ Reads use the console's local **UniFi Network API** (`/proxy/network/integration
 | Console | A **UniFi OS** console: Dream Machine (UDM, UDM Pro, UDM SE), Dream Router (UDR), Cloud Gateway (UCG Ultra, UCG Max, UCG Fiber), Cloud Key Gen2 / Gen2 Plus, UniFi Express, or **UniFi OS Server** (self-hosted). |
 | UniFi Network | **9.0 or later** for devices, ports, PoE (9.1+), radios, clients and statistics. **10.0 or later** for SSIDs, WAN names, settings snapshots and the integration network list. 10.1 or later is recommended. |
 | Not supported | The old standalone **UniFi Network Application** (the Java/MongoDB install on Windows, Linux or Docker without UniFi OS). It has no API keys and refuses every Network API request. Stratum says so in Test connection. Move it to UniFi OS Server or a console. |
-| Network | HTTPS from the Stratum worker, or the **site connector** at that location, to the console: port **443** on a console, **11443** on UniFi OS Server. The console's management IPv4 must be inside `MANAGEMENT_CIDRS` and the site's networks. |
+| Network | HTTPS from the Stratum worker, or the **Stratum Sensor** at that location, to the console: port **443** on a console, **11443** on UniFi OS Server. The console's management IPv4 must be inside `MANAGEMENT_CIDRS` and the site's networks. |
 | Account | A UniFi OS admin who can open UniFi Network settings, to create the key. |
 
 ## Step 1 · Create the API key
@@ -39,11 +39,11 @@ From then on every connection checks that the console presents that exact certif
 
 Advanced: the UniFi site field stores the settings as `site;pin=<sha256>;port=<n>`. A console whose certificate the worker's `DEVICE_CA` bundle already verifies (including its IP) works without a pin.
 
-At a remote site, the server signs in to the console through the site connector, which only passes the encrypted connection on. The API key, or the password, [stays on the server](connectors.md#passwords-stay-on-the-server).
+At a remote site, the server signs in to the console through the Stratum Sensor, which only passes the encrypted connection on. The API key, or the password, [stays on the server](connectors.md#passwords-stay-on-the-server).
 
 ## Hosted or cloud controller
 
-Use this when the UniFi controller is **not on a network Stratum reaches**: a console you open at unifi.ui.com, Official UniFi Hosting, a controller at a hosting provider, or a UniFi Network Application on your own server. The Stratum server signs in over HTTPS, lists the controller's sites, and you match each one to a Stratum site. Nothing is installed on the customer's network and no site connector is involved.
+Use this when the UniFi controller is **not on a network Stratum reaches**: a console you open at unifi.ui.com, Official UniFi Hosting, a controller at a hosting provider, or a UniFi Network Application on your own server. The Stratum server signs in over HTTPS, lists the controller's sites, and you match each one to a Stratum site. Nothing is installed on the customer's network and no Stratum Sensor is involved.
 
 Open **Devices → Add device → Ubiquiti → UniFi hosted or cloud controller** and choose **Start guided setup**. Only an administrator who sees every site can run it. The walkthrough has four steps and shows where to find each thing it asks for.
 
@@ -60,7 +60,7 @@ Open **Devices → Add device → Ubiquiti → UniFi hosted or cloud controller*
 3. **Match sites.** Every UniFi site is listed with its device and client counts. Sites whose name matches a Stratum site are matched for you. For the others pick a Stratum site, choose **New site** (Stratum creates it with the UniFi name), or leave it out. **Import all as new sites** fills the rest in one click.
 4. **First read.** Stratum reads each site at once and shows switches, access points, clients and networks as they arrive.
 
-Each matched UniFi site becomes one **UniFi console** device at its Stratum site, named `unifi-<site>`. Its switches and gateways become devices under it, exactly as for a local console; access points, wireless clients, wired clients (with their switch port where the controller reports it) and the site's **networks and VLANs** are on the console's page. The Stratum server polls hosted consoles itself on the normal schedule, also at sites that have a site connector.
+Each matched UniFi site becomes one **UniFi console** device at its Stratum site, named `unifi-<site>`. Its switches and gateways become devices under it, exactly as for a local console; access points, wireless clients, wired clients (with their switch port where the controller reports it) and the site's **networks and VLANs** are on the console's page. The Stratum server polls hosted consoles itself on the normal schedule, also at sites that have a Stratum Sensor.
 
 **Changing the password or key:** open the console, choose **Update sign-in**. One change covers every site imported from the same controller. **Adding more sites later:** run the guided setup again; sites that are already imported are marked.
 
@@ -108,7 +108,7 @@ Stratum keeps a device in these cases:
 
 Stratum waits a full day when something else may explain it: the console lists no device at all, or a whole UniFi site is missing from the answer.
 
-The console itself is never released: when it is removed from UniFi Site Manager, Stratum only sees that it does not answer. Use **Offboard** on its page. A site connector must run this release or later, because older ones do not say whether a list is complete.
+The console itself is never released: when it is removed from UniFi Site Manager, Stratum only sees that it does not answer. Use **Offboard** on its page. A Stratum Sensor must run this release or later, because older ones do not say whether a list is complete.
 
 ## What Stratum reads
 
@@ -171,7 +171,7 @@ The middle column is what Stratum reads from the controller's classic reads (`st
 
 ### No open port at the controller
 
-A controller hosted by another company does not need 8443, or any port, open to the internet. Choose **Through Ubiquiti's cloud** and paste a Site Manager API key from unifi.ui.com. Ubiquiti's connector (`https://api.ui.com/v1/connector/consoles/<id>/…`) passes each request on to the controller's own `/proxy/…` over the connection the controller already keeps to Ubiquiti, so the read comes from the same API with the same detail. Ubiquiti's limits apply: 100 requests a minute per console, 25 seconds a request, UniFi OS 5.0.3 or later. A UniFi Network Application without UniFi OS (the older Java install, usually on port 8443) is not served by the connector, even when unifi.ui.com shows it: the walkthrough then says that the console could not be reached through Ubiquiti's cloud, and the host has to move it to UniFi OS Server or allow the Stratum server's address on its firewall.
+A controller hosted by another company does not need 8443, or any port, open to the internet. Choose **Through Ubiquiti's cloud** and paste a Site Manager API key from unifi.ui.com. Ubiquiti's connector (`https://api.ui.com/v1/connector/consoles/<id>/…`) passes each request on to the controller's own `/proxy/…` over the connection the controller already keeps to Ubiquiti, so the read comes from the same API with the same detail. Ubiquiti's limits apply: 100 requests a minute per console, 25 seconds a request, UniFi OS 5.0.3 or later. A UniFi Network Application without UniFi OS (the older Java install, usually on port 8443) is not served by the Stratum Sensor, even when unifi.ui.com shows it: the walkthrough then says that the console could not be reached through Ubiquiti's cloud, and the host has to move it to UniFi OS Server or allow the Stratum server's address on its firewall.
 
 Not read from UniFi yet, by any way in: the tagged VLANs of each port, spanning tree state, port error counters and optic light levels. UniFi has no CDP and no running configuration to back up (Stratum keeps a settings snapshot instead). A UniFi switch has no command line, so there is no remote console for it.
 
@@ -200,7 +200,7 @@ Changes are **off for every console** until an administrator of the whole organi
 
 Every change is read first, reviewed, sent once, and read back over a new connection. It is called done only when the controller shows the new values. After a change that can cut a link, Stratum also waits until the switch reports to its controller again, and puts the old settings back in the controller if it does not. [Change approvals](approvals.md) and the audit log cover these changes as well. A Wi-Fi password is kept encrypted only until the change is sent, and never shown.
 
-It works the same on a **local console** (through the site connector if the site has one), a **hosted controller** and **Ubiquiti's cloud**. The Stratum server sends every change itself, and no API key or password goes to a site connector.
+It works the same on a **local console** (through the Stratum Sensor if the site has one), a **hosted controller** and **Ubiquiti's cloud**. The Stratum server sends every change itself, and no API key or password goes to a Stratum Sensor.
 
 **How it is sent.** Ubiquiti's published Network API (up to 11.2) has no way to set a switch port. Restart and PoE use it where an API key is used. Ports, networks and Wi-Fi use the controller's own API, the one its web page uses (`rest/device`, `rest/networkconf`, `rest/wlanconf`, `cmd/devmgr`). Ubiquiti does not document it and may change it in a release; a change that is not taken as expected then shows as failed, not as done. A cloud key needs access to the UniFi Network application as well as Site Manager.
 
@@ -225,7 +225,7 @@ UniFi does not report these, and the pages leave them out or say so:
 
 UniFi works in the same wizards as other platforms.
 
-- **Restart device** and **PoE power-cycle** can be **sent to the console** after approval. They use the Network API's documented `RESTART` device action and `POWER_CYCLE` port action, and nothing else. Requirements: device writes turned on for the installation (`STRATUM_CHANGEGUARD=1`, the same switch as ChangeGuard), an administrator, an approved plan from the last 24 hours, and targets that are UniFi switches or gateways read through their console. After **Approve rehearsal**, choose **Send to UniFi** and confirm. Each target or port is sent once; a step that gets no answer is marked failed and never resent, because the restart may already have happened. At a site with a connector, the connector sends it; older connectors never pick these jobs up. Every send is in the audit log.
+- **Restart device** and **PoE power-cycle** can be **sent to the console** after approval. They use the Network API's documented `RESTART` device action and `POWER_CYCLE` port action, and nothing else. Requirements: device writes turned on for the installation (`STRATUM_CHANGEGUARD=1`, the same switch as ChangeGuard), an administrator, an approved plan from the last 24 hours, and targets that are UniFi switches or gateways read through their console. After **Approve rehearsal**, choose **Send to UniFi** and confirm. Each target or port is sent once; a step that gets no answer is marked failed and never resent, because the restart may already have happened. At a site with a Stratum Sensor, the Stratum Sensor sends it; older Stratum Sensors never pick these jobs up. Every send is in the audit log.
 - **Site-wide VLAN**, **Wireless setup** and **Port profile** produce reviewed plans for a UniFi network, Wi-Fi broadcast or port profile. They are not sent. To make the change, see [Changing UniFi from Stratum](#changing-unifi-from-stratum).
 - **Firmware upgrade** stays a rehearsal.
 
@@ -264,9 +264,9 @@ UniFi switches have no network command line, so Stratum offers none: their pages
 
 ## Validation
 
-- `test_unifi_api.py` runs the driver against `unifi_lab.Console` for eight published releases (9.0.120, 9.1.119, 9.5.21, 10.0.162, 10.1.84, 10.3.58, 11.0.104, 11.1.61): roles, firmware, string and numeric bands, PoE, version-gated reads, paging past 200 rows, a 429 mid-poll, a rejected key, the standalone application, `all` sites, port 11443, legacy WAN and client extras on and off, the connector result contract, and the restart and power-cycle flow (central worker and site connector, once only, failures reported). A real-TLS test serves the simulated console with a self-signed certificate on loopback: the first test returns the fingerprint and sends no request, a pinned client reads normally, and a wrong pin is refused before any request.
+- `test_unifi_api.py` runs the driver against `unifi_lab.Console` for eight published releases (9.0.120, 9.1.119, 9.5.21, 10.0.162, 10.1.84, 10.3.58, 11.0.104, 11.1.61): roles, firmware, string and numeric bands, PoE, version-gated reads, paging past 200 rows, a 429 mid-poll, a rejected key, the standalone application, `all` sites, port 11443, legacy WAN and client extras on and off, the Stratum Sensor result contract, and the restart and power-cycle flow (central worker and Stratum Sensor, once only, failures reported). A real-TLS test serves the simulated console with a self-signed certificate on loopback: the first test returns the fingerprint and sends no request, a pinned client reads normally, and a wrong pin is refused before any request.
 - `test_unifi.py` keeps the earlier coverage: member devices through a poll, encrypted wired clients, wizards, snapshot redaction and the connection test.
 - Lab: a real self-hosted UniFi Network Application 10.0.162 (Docker) was used to confirm the error body shape, that `/integration/v1` refuses API keys and session cookies there (`api.forbidden`), that its certificate names only `UniFi` (so pinning is required), and that legacy reads without a session answer `api.err.LoginRequired`. Stratum's Test connection against it returns the fingerprint first, then the standalone-application message.
-- `test_unifi_hosted.py` runs the hosted setup against a simulated Ubiquiti cloud (`unifi_lab.Cloud`) and simulated hosted controllers (`unifi_lab.Controller`, classic and UniFi OS): the three ways in, pasted addresses, port search, wrong password, multi-factor accounts, the address guard, certificate confirmation over real TLS, the whole setup through the API to the first poll, session reuse, sign-in rotation and connector exclusion. **Not yet run against a real hosted controller or the real `api.ui.com`.**
+- `test_unifi_hosted.py` runs the hosted setup against a simulated Ubiquiti cloud (`unifi_lab.Cloud`) and simulated hosted controllers (`unifi_lab.Controller`, classic and UniFi OS): the three ways in, pasted addresses, port search, wrong password, multi-factor accounts, the address guard, certificate confirmation over real TLS, the whole setup through the API to the first poll, session reuse, sign-in rotation and Stratum Sensor exclusion. **Not yet run against a real hosted controller or the real `api.ui.com`.**
 - `test_unifi_config.py` makes every change on simulated controllers for the five ways in (console, cloud, hosted with a key, user name on the Network Application and on UniFi OS). With a user name the port, network and Wi-Fi changes also ran against a real UniFi Network Application 10.6.111 in a lab, with a switch record that was not a live device. **Not tried:** a real console, a live switch, and changes with a real API key or through the real cloud.
 - Still to do: one pass against a physical UniFi OS console (Sam's residential gateway is ideal) to confirm the legacy reads accept the key on that release, and one restart and one PoE power-cycle on a lab device.

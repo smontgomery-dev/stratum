@@ -568,7 +568,7 @@ const clientDetail = (() => {
       return [
         `<b>${esc(s.name)}</b><small>${esc(where || 'Not paired yet')}</small>`,
         esc(s.site),
-        `<span class="badge ${tone}">${esc(label)}</span>${s.last_seen ? ` <small>${ago(s.last_seen)}${s.version ? ' · version '+esc(s.version) : s.agent ? ' · agent '+esc(s.agent) : ''}${s.update==='updating' ? ` <span title="This agent updates itself through its site connector, usually within minutes of the connector's own update. Nothing to do on the server.">(updating to ${esc(servers.release || 'the new version')})</span>` : s.update==='current' ? ' (up to date)' : appStates[s.update] ? ` (${appStates[s.update]})` : ''}</small>` : ''}${s.update_note ? `<small>${esc(s.update_note)}</small>` : ''}`,
+        `<span class="badge ${tone}">${esc(label)}</span>${s.last_seen ? ` <small>${ago(s.last_seen)}${s.version ? ' · version '+esc(s.version) : s.agent ? ' · agent '+esc(s.agent) : ''}${s.update==='updating' ? ` <span title="This agent updates itself through its Stratum Sensor, usually within minutes of the Stratum Sensor's own update. Nothing to do on the server.">(updating to ${esc(servers.release || 'the new version')})</span>` : s.update==='current' ? ' (up to date)' : appStates[s.update] ? ` (${appStates[s.update]})` : ''}</small>` : ''}${s.update_note ? `<small>${esc(s.update_note)}</small>` : ''}`,
         `${formatCount(s.leases)} ${s.leases===1?'lease':'leases'} · ${formatCount(s.names)} ${s.names===1?'name':'names'}${s.problem ? `<small class="warn-text">${esc(s.problem)}</small>` : ''}`,
         `<div class="drill-row-actions"><button data-dhcp-code="${esc(s.id)}">New setup code</button><button class="danger" data-dhcp-remove="${esc(s.id)}">Remove</button></div>`
       ];
@@ -584,16 +584,16 @@ const clientDetail = (() => {
           <li><b>${issued.copied ? 'The setup code is copied.' : 'Copy the setup code.'}</b> <button type="button" data-dhcp-copy>${issued.copied ? 'Copy again' : 'Copy setup code'}</button>
             <small>It works once, for 24 hours.</small></li>
           <li><b>Run the installer on the server.</b> <a class="button primary" href="./connectors/download/${msi}" download>${icon('download')}Download ${msi===AGENT_MSI ? 'DHCP/DNS Agent' : 'installer'}</a>
-            <small>${msi===AGENT_MSI ? 'Setup opens on the agent' : 'On a DHCP or DNS server, setup opens on the agent'} and fills in the code from the clipboard (on the server or through Remote Desktop). Otherwise paste it. A site connector already on this computer keeps running.</small></li>
+            <small>${msi===AGENT_MSI ? 'Setup opens on the agent' : 'On a DHCP or DNS server, setup opens on the agent'} and fills in the code from the clipboard (on the server or through Remote Desktop). Otherwise paste it. A Stratum Sensor already on this computer keeps running.</small></li>
           <li><b>Done.</b> <small>This list shows ${esc(issued.name)} as Reporting within a few minutes.</small></li>
         </ol>
         <details><summary>Show the setup code</summary><input readonly class="mono" value="${esc(issued.setup)}" data-select aria-label="Setup code"></details>
         <small>The agent sends to ${esc(issued.connectors.map(c=>c.name+' ('+c.address+')').join(', '))} on TCP ${esc(servers?.port || 6516)}. Nothing goes from the server to Stratum directly.</small></div>` :
-      `<div class="dhcp-issued" role="alert"><b>No site connector to pair through</b>
-        <p>${esc(issued.name)} was added, but this site has no connected site connector with a known LAN address. Install and pair a site connector first, then choose New setup code.</p></div>`) : '';
+      `<div class="dhcp-issued" role="alert"><b>No Stratum Sensor to pair through</b>
+        <p>${esc(issued.name)} was added, but this site has no connected Stratum Sensor with a known LAN address. Install and pair a Stratum Sensor first, then choose New setup code.</p></div>`) : '';
     area.innerHTML = `${tokenBox || joined}
       ${issued ? '' : `<form id="dhcp-add" class="dhcp-add">
-        <p>Put a DHCP/DNS agent on each Windows DHCP or DNS server. It sends leases, client vendor classes, DNS names and what clients look up to this site's connector, so Clients shows every client's IP address, host name and likely device type, and IP addresses shows how full each DHCP scope is. It only reads, and updates with the connector. The server can be the same computer as the site connector.</p>
+        <p>Put a DHCP/DNS agent on each Windows DHCP or DNS server. It sends leases, client vendor classes, DNS names and what clients look up to this site's Stratum Sensor, so Clients shows every client's IP address, host name and likely device type, and IP addresses shows how full each DHCP scope is. It only reads, and updates with the Stratum Sensor. The server can be the same computer as the Stratum Sensor.</p>
         <div class="dhcp-add-row">
           <label>Server name<input name="name" required maxlength="64" placeholder="dc01" autofocus></label>
           ${choices.length>1 ? `<label>Site<select name="site">${choices.map(s=>`<option>${esc(s)}</option>`).join('')}</select></label>` : `<input type="hidden" name="site" value="${esc(choices[0] || '')}">`}

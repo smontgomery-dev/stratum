@@ -1399,7 +1399,7 @@ class Updater:
             )
             self.step("Health checks", lambda: self.healthy(services))
             self.step("Verify data kept", lambda: self.kept(before))
-            self.step("Bring site connectors to this version", self.follow_connectors)
+            self.step("Bring Stratum Sensors to this version", self.follow_connectors)
         except StepFailed as exc:
             run["error"] = redact(exc)
             if backup is None:
@@ -1439,15 +1439,15 @@ class Updater:
         if not isinstance(result, dict):
             result = {}
         if result.get("disabled"):
-            return "Automatic connector updates are turned off on the hub. Update site connectors by hand"
+            return "Automatic Stratum Sensor updates are turned off on the hub. Update Stratum Sensors by hand"
         count = result.get("requested")
         if not isinstance(count, int):
-            return "This version has no automatic connector updates. Update site connectors by hand"
+            return "This version has no automatic Stratum Sensor updates. Update Stratum Sensors by hand"
         label = str(result.get("version") or "")[:12]
         if not count:
-            return f"Every connector already runs connector version {label}"
+            return f"Every Stratum Sensor already runs Stratum Sensor version {label}"
         return (
-            f"Asked {count} connector{'' if count == 1 else 's'} to switch to connector "
+            f"Asked {count} Stratum Sensor{'' if count == 1 else 's'} to switch to Stratum Sensor "
             f"version {label}, one at a time per site"
         )
 

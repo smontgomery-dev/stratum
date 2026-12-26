@@ -602,7 +602,7 @@ def _judge_object(state, topic, before, after):
 
 
 NO_WAY_BACK = (
-    "If this cuts Stratum or the site's connector off from the firewall, nothing puts the "
+    "If this cuts Stratum or the site's Stratum Sensor off from the firewall, nothing puts the "
     "old settings back. Somebody then has to do it on the firewall."
 )
 

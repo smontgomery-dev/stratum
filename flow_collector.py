@@ -705,7 +705,7 @@ class Collector:
             with contextlib.suppress(OSError, ValueError, AttributeError):
                 owner = site_receiver.port_owner(port)
             text = (
-                f"The connector may not open port {port} on this computer"
+                f"The Stratum Sensor may not open port {port} on this computer"
                 if isinstance(exc, PermissionError) and owner is None
                 else f"UDP {port} is in use by {owner or 'another program'}"
             )
