@@ -220,6 +220,7 @@ def test_box_waits_then_joins_its_site(
             try:
                 await until(lambda: row()["state"] == "connected", 40)
                 await until(lambda: (row()["key"] or {}).get("store") == "tpm")
+                await until((tmp_path / "state" / "site-config.json").is_file)
             finally:
                 agent.cancel()
                 await asyncio.gather(agent, return_exceptions=True)
