@@ -38,6 +38,7 @@ import flow_analysis
 import guard_remote
 import hub_traffic
 import intrusion
+import lan_box
 import listeners
 import outer_release
 import packet_captures
@@ -525,6 +526,8 @@ def exchange(identity, message):
         box = box_security.accept_from_site(c, remote, message.get("box"))
         if box:
             jobs["box"] = box
+        # What the connector's computer hears on its own network port (lan_watch.py).
+        lan_box.accept_from_site(c, remote, message.get("watch"))
         # What each listener at the site received and refused (site_receiver.Activity).
         listeners.accept_from_site(c, remote, message.get("listeners"))
         # RADIUS accounting and server checks (radius_collector.py). The reply holds
@@ -585,6 +588,7 @@ def site_config(c, remote):
     # Only for the connector whose card the firewall sends its decrypted copy to.
     if copied := decrypted.config(c, remote):
         config["decrypted"] = copied
+    config["watch"] = lan_box.config(c, remote)
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

@@ -25,6 +25,7 @@ FILES = (
     "ping_probe.py",
     "radius_collector.py",
     "sealed.py",
+    "lan_watch.py",
     "site_box.py",
     "snmp_trap.py",
     "dhcp_role.py",

@@ -1,21 +1,57 @@
 # Rogue DHCP servers and ARP spoofing
 
-**Security → DHCP and ARP** shows two ways somebody inside the network can redirect other
-people's traffic:
+**Security → DHCP and ARP** shows three things somebody inside the network can plug in to
+redirect other people's traffic or let others in:
 
 - **Unknown DHCP servers.** A home router on a wall port, or an attacker, hands out
   addresses with a false gateway or DNS server.
 - **ARP spoofing.** A device answers for the gateway or for another client, so traffic
   passes through it.
+- **Unknown switches.** A switch that nobody added to Stratum.
 
-Stratum reads what the network already reports. It sends no probe, does not listen on
-client networks and changes nothing on a switch. **What Stratum can see** on the page
+A [connector on Linux](#what-the-connector-hears-itself) hears all three on its own network
+port. Stratum adds what switches, firewalls and DHCP servers report. It changes nothing on
+a switch. **What Stratum can see** on the page
 says which sources report. Without them an empty list does not mean a clean network.
+
+## What the connector hears itself
+
+A connector on Linux listens on every network card that is connected to the site, for ARP,
+DHCP, LLDP, CDP and spanning tree and nothing else. No switch has to send syslog. The
+connector stores nothing of it on its disk and uses no password for it.
+
+It also asks two questions, unless an administrator chooses **Only listen** for the site:
+
+- Every 10 minutes, in each VLAN it hears: which DHCP servers are there? It never accepts
+  an offer. A server may hold the offered address back for a few minutes.
+- Every minute: who has the protected addresses (up to 256, gateways first)?
+
+It does not ask on a card without an address, where a copy of traffic usually arrives.
+
+It needs packet capture to be on for the connector
+([how](packet-capture.md#turn-on-captures-on-a-connectors-host)). In a Docker install the
+capture service must also be from this release or later, so install the connector again
+once. The Linux service gets it with its automatic update. A connector on Windows cannot
+listen, because Windows does not allow it.
+
+### Which VLANs it hears
+
+A switch port carries only its own VLANs. The page lists every VLAN of the site:
+
+| Heard | Meaning |
+|---|---|
+| Yes | The port of the connector carries the VLAN |
+| Partly | A switch or gateway reports ARP entries from there. ARP spoofing can show, a second DHCP server only in switch logs or traffic records |
+| No | Nothing reports from there |
+
+To add a VLAN, tag it on the switch port of the connector. The connector needs no address
+in it.
 
 ## Unknown DHCP servers
 
 | Source | What it shows | What it needs |
 |---|---|---|
+| Site connector | Every server that answers in the VLANs it hears, with the gateway and DNS servers it hands out. Reported within about two minutes of an answer | A connector on Linux with packet capture |
 | Switch logs | The port of a server whose answers the switch dropped. Read every minute | DHCP snooping on the switch, and [syslog](syslog.md) to Stratum |
 | Client DHCP requests | Which server each client accepted, also where no switch blocks it | [A copy of the requests](#client-requests) at the site connector |
 | Firewall logs, flow records | Who sends from the DHCP server port | [Firewall syslog](firewall.md) or [NetFlow and sFlow](flow-analysis.md) |
@@ -58,8 +94,8 @@ The connector never answers. The Windows connector has no setting for this yet.
 ## ARP spoofing
 
 Stratum remembers the MAC address of each gateway, managed device, DHCP server and DNS server the
-first time it sees one (**Protected addresses**). ARP tables are compared every five
-minutes.
+first time it sees one (**Protected addresses**). ARP tables, and the answers a connector
+hears, are compared every five minutes.
 
 | Finding | When | Severity |
 |---|---|---|
@@ -75,15 +111,31 @@ minutes.
 - A finding from ARP tables ends after 30 minutes without a sign of it, one from switch
   logs after a day.
 
+## Unknown switches
+
+| Source | What it shows |
+|---|---|
+| Site connector | The switch it is plugged into, and the switch that leads the spanning tree (LLDP, CDP, STP) |
+| LLDP and CDP of managed switches | A neighbor that calls itself a switch or router and is not in Stratum |
+| MAC tables of managed switches | Four or more clients on one access port without a neighbor, for 10 minutes. A cheap switch announces nothing, but the clients behind it show |
+
+- What was there when Stratum first looked is listed as **Was there before** and raises no
+  alert. That is the first hour for announcements, and the first day for clients on a port.
+- **Mark as known** ends the alert. A switch that is added on Devices leaves the list.
+- Access points, phones, trunks, port-channels, virtual machines and random (private) MAC
+  addresses do not count.
+
 ## Alerts
 
-**Configuration → Alerts → Rogue DHCP server or ARP spoofing** sends to email, chat,
+**Configuration → Alerts → Rogue DHCP server, ARP spoofing or unknown switch** sends to email, chat,
 phones and on-call. PagerDuty gets it as critical.
 
 ## What it cannot do
 
-- See an attack that no source reports. ARP spoofing between two clients of a switch
-  shows only when that switch, or the gateway, reports its ARP table.
+- See an attack that no source reports. A switch does not pass on what one client sends
+  only to another, so the connector does not hear ARP spoofing aimed at a single client.
+  It shows when the switch or the gateway reports its ARP table.
+- See a small switch with fewer than four clients that announces nothing.
 - Know that the first MAC address was the right one. Look through **Protected addresses**
   once after setup.
 - Stop an attack. DHCP snooping and dynamic ARP inspection on the switches do.
@@ -96,7 +148,10 @@ phones and on-call. PagerDuty gets it as critical.
 | `POST /lan-threats/servers` `{site, ip, note}` | administrators | trusts a server before it was heard |
 | `POST /lan-threats/servers/{id}` `{trusted, note}` | administrators | trusts a server or stops |
 | `POST /lan-threats/arp/{id}` `{action}` | administrators | `accept`, `ignore` or `watch` |
+| `POST /lan-threats/switches/{id}` `{known, note}` | administrators | marks a switch as known, or removes the mark |
+| `POST /lan-threats/box` `{site, ask}` | administrators | lets the connectors of a site ask, or only listen |
 
 Decisions are in the audit log. Data: migration 114 (`dhcp_sources`, `arp_bindings`,
-`arp_threats`) and 143 (`dhcp_servers.dhcp_role` and `dns_role`: when the agent last
+`arp_threats`), 157 (`lan_watch`, `lan_watch_sites`, `lan_switches`,
+`lan_switch_sources`) and 143 (`dhcp_servers.dhcp_role` and `dns_role`: when the agent last
 confirmed the role).

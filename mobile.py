@@ -63,7 +63,7 @@ TITLES = {
     "address": ("IP address conflict", "IP address conflict over"),
     "capacity": ("Capacity runs out soon", "Capacity no longer runs out soon"),
     "agent": ("DHCP/DNS agent problem", "DHCP/DNS agent reporting again"),
-    "lan": ("Rogue DHCP or ARP spoofing", "Rogue DHCP or ARP spoofing over"),
+    "lan": ("Rogue device on the network", "Rogue device over"),
     "synthetic": ("Synthetic check problem", "Synthetic check recovered"),
     "lifecycle": ("Support or cover ending", "Support or cover ending"),
     "authentication": ("Sign-in problem", "Sign-in problem over"),

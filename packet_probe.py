@@ -448,6 +448,12 @@ def _only_mirrored(used, spare):
         "drop",
         (TAKE, 0, None, None),
     ]
+    return _assembled(program)
+
+
+def _assembled(program):
+    """A socket filter from (code, value, where to go when it is so, and when not)
+    lines and the names of places between them."""
     places, code = {}, []
     for line in program:
         if isinstance(line, str):
@@ -510,6 +516,263 @@ def _listen_wide():
         s.close()
         raise Problem("interface") from None
     return s, wide
+
+
+# ------------------------------------------------------------------ the local network
+# What everybody on a network hears anyway: ARP, DHCP, and how switches announce
+# themselves. lan_watch.py in the connector reads it. This part only opens the sockets,
+# because it runs from the image where the capture service has the right to do so, and a
+# connector update does not replace it. It can send two questions and nothing else.
+
+LAN_KEEP = 700  # bytes of a frame: a DHCP answer or an LLDP announcement fits
+LAN_BATCH = 500  # frames in one report; more in one second are counted, not sent
+LAN_ASKS = 300  # questions a minute, for all cards together
+# Cards of containers, virtual machines and tunnels: not the site's network.
+INNER = re.compile(r"(?:docker|br-|virbr|veth|tap|tun|vnet|cni|flannel|cali|podman|tailscale|wg|zt|lxc|lxd|incus)")  # fmt: skip
+
+
+def _lan_filter():
+    LOAD, BYTE, HALF, IS, OVER, TAKE = 0x20, 0x30, 0x28, 0x15, 0x35, 0x06
+    return _assembled(
+        [
+            (HALF, 12, None, None),
+            (IS, 0x0806, "take", None),  # ARP
+            (IS, 0x88CC, "take", None),  # LLDP
+            (IS, 0x0800, "ip", None),
+            (OVER, 0x0600, "drop", None),
+            (LOAD, 0, None, None),  # spanning tree and CDP carry a length there
+            (IS, 0x0180C200, "take", None),
+            (IS, 0x01000CCC, "take", "drop"),
+            "ip",
+            (BYTE, 23, None, None),
+            (IS, 17, None, "drop"),
+            (0x28, 20, None, None),
+            (0x45, 0x1FFF, "drop", None),  # a later fragment has no ports
+            (0xB1, 14, None, None),
+            (0x48, 16, None, None),
+            (IS, 67, "take", None),
+            (IS, 68, "take", "drop"),
+            "take",
+            (TAKE, LAN_KEEP, None, None),
+            "drop",
+            (TAKE, 0, None, None),
+        ]
+    )
+
+
+def _mask(name):
+    import fcntl
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            request = struct.pack("256s", name.encode())
+            answer = fcntl.ioctl(s, 0x891B, request)  # type: ignore[attr-defined]
+        except OSError:
+            return None
+    return socket.inet_ntoa(answer[20:24])
+
+
+def _tagged_cards():
+    """{"eth0.20": (20, "eth0")}: cards of this host that are one VLAN of another."""
+    found = {}
+    with (
+        contextlib.suppress(OSError),
+        open("/proc/net/vlan/config", encoding="ascii") as f,
+    ):
+        for line in f:
+            parts = [x.strip() for x in line.split("|")]
+            if len(parts) == 3 and parts[1].isdigit():
+                found[parts[0]] = (int(parts[1]), parts[2])
+    return found
+
+
+def lan_cards():
+    """The cards on the site's network: [{"name", "mac", "places"}]. A place is an
+    address of this host there: [VLAN tag or None, address, mask]."""
+    vlans, found, inner = _tagged_cards(), {}, []
+    for card in cards():
+        name = card["name"]
+        base = f"/sys/class/net/{name}/"
+        if not card["up"] or INNER.match(name):
+            continue
+        place = [None, card["address"], _mask(name)] if card["address"] else None
+        if name in vlans:
+            inner.append((*vlans[name], place))
+            continue
+        if os.path.exists(base + "master"):
+            continue  # part of a bond or bridge, which is listed itself
+        try:
+            with open(base + "address", encoding="ascii") as f:
+                own = f.read().strip()
+        except OSError:
+            continue
+        found[name] = {"name": name, "mac": own, "places": [place] if place else []}
+    for tag, parent, place in inner:
+        if parent in found and place:
+            found[parent]["places"].append([tag, *place[1:]])
+    return list(found.values())[:8]
+
+
+def lan_question(card, ask):
+    """The frame for one question: who gives out addresses here, or who has this one.
+    ValueError for anything else."""
+    own = bytes.fromhex(card["mac"].replace(":", ""))
+    tag = ask.get("vlan")
+    if tag is not None:
+        _within(tag, (1, 4094))
+    if ask.get("ask") == "dhcp":
+        # An offer is never accepted, so no lease comes of it. Answers go to everybody.
+        body = struct.pack("!BBBB4sHH16s16s192x4s", 1, 1, 6, 0, os.urandom(4), 0, 0x8000, b"", own, b"\x63\x82\x53\x63")  # fmt: skip
+        body += b"\x35\x01\x01" + b"\x37\x04\x01\x03\x06\x0f" + b"\xff"
+        udp = struct.pack("!HHHH", 68, 67, 8 + len(body), 0) + body
+        ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0, 64, 17, 0, bytes(4), b"\xff" * 4)  # fmt: skip
+        total = sum(struct.unpack("!10H", ip))
+        total = (total & 0xFFFF) + (total >> 16)
+        total = (total & 0xFFFF) + (total >> 16)
+        kind, data = 0x0800, ip[:10] + struct.pack("!H", ~total & 0xFFFF) + ip[12:] + udp  # fmt: skip
+    elif ask.get("ask") == "arp":
+        target = ipaddress.IPv4Address(ask.get("ip"))
+        # From this host's address where it has one there, else from nobody (RFC 5227),
+        # which changes no table on the network.
+        sender = next(
+            (
+                p[1]
+                for p in card["places"]
+                if p[0] == tag
+                and p[2]
+                and target in ipaddress.ip_network(f"{p[1]}/{p[2]}", strict=False)
+            ),
+            "0.0.0.0",
+        )
+        kind = 0x0806
+        data = struct.pack("!HHBBH6s4s6s4s", 1, 0x0800, 6, 4, 1, own, socket.inet_aton(sender), bytes(6), target.packed)  # fmt: skip
+    else:
+        raise ValueError("ask")
+    head = b"\xff" * 6 + own
+    if tag is not None:
+        head += struct.pack("!HH", 0x8100, tag)
+    return (head + struct.pack("!H", kind) + data).ljust(60, b"\0")
+
+
+def _lan_socket(name):
+    s = _open()
+    try:
+        code = _lan_filter()
+        held = ctypes.create_string_buffer(code, len(code))
+        s.setsockopt(
+            socket.SOL_SOCKET,
+            Wide.ATTACH_FILTER,
+            struct.pack("@HP", len(code) // 8, ctypes.addressof(held)),
+        )
+        s.setsockopt(SOL_PACKET, AUXDATA, 1)
+        number = socket.if_nametoindex(name)
+        # Promiscuous: other VLANs and the switches' own announcements arrive too.
+        s.setsockopt(
+            SOL_PACKET,
+            ADD_MEMBERSHIP,
+            struct.pack("iHH8s", number, PROMISCUOUS, 0, b""),
+        )
+        s.bind((name, 3))
+        s.setblocking(False)
+    except OSError:
+        s.close()
+        raise Problem("interface") from None
+    return s
+
+
+def lan(emit, asked, stop):
+    """Report what is heard on the site's network, about once a second, until told to
+    stop. emit() takes {"cards", "frames": [[card, VLAN tag, hex]], "lost"}. asked()
+    returns the questions to send now: {"ask", "card", "vlan", "ip"}."""
+    found, open_, looked = [], {}, 0.0
+    sent: collections.deque = collections.deque()
+    try:
+        while not stop.is_set():
+            tick = time.monotonic()
+            if not looked or tick - looked >= 60:
+                looked, found = tick, lan_cards()
+                names = {c["name"] for c in found}
+                for name in set(open_) - names:
+                    open_.pop(name).close()
+                for name in names - set(open_):
+                    open_[name] = _lan_socket(name)
+                if not open_:
+                    raise Problem("interface")
+            frames, lost, end = [], 0, tick + 1
+            while (left := end - time.monotonic()) > 0:
+                ready, _, _ = select.select(list(open_.values()), [], [], left)
+                for name, s in list(open_.items()):
+                    if s not in ready:
+                        continue
+                    try:
+                        frame, extra, _, place = s.recvmsg(LAN_KEEP, 256)
+                    except BlockingIOError:
+                        continue
+                    except OSError:  # the card went away: look again
+                        open_.pop(name).close()
+                        looked = 0.0
+                        continue
+                    if place[2] == 4 or len(frame) < 14:  # sent by this computer
+                        continue
+                    if len(frames) >= LAN_BATCH:
+                        lost += 1
+                        continue
+                    whole, tag = _tagged(frame, extra), None
+                    if whole is not frame:
+                        tag = struct.unpack_from("!H", whole, 14)[0] & 0xFFF or None
+                    frames.append([name, tag, frame.hex()])
+            emit({"cards": found, "frames": frames, "lost": lost})
+            by_name = {c["name"]: c for c in found}
+            for ask in asked():
+                tick = time.monotonic()
+                while sent and sent[0] < tick - 60:
+                    sent.popleft()
+                card = by_name.get(ask.get("card"))
+                if card is None or card["name"] not in open_ or len(sent) >= LAN_ASKS:
+                    continue
+                with contextlib.suppress(OSError, ValueError, TypeError):
+                    open_[card["name"]].send(lan_question(card, ask))
+                    sent.append(tick)
+    finally:
+        for s in open_.values():
+            s.close()
+
+
+def _lan_served(s, hearing):
+    """lan() for the connector on the other end of the helper's socket."""
+    if not hearing.acquire(blocking=False):
+        raise Problem("running")
+    try:
+        _open().close()
+        s.sendall(struct.pack("!II", 2, 0) + b"{}")
+        waiting = bytearray()
+
+        def asked():
+            s.setblocking(False)
+            try:
+                while block := s.recv(65536):
+                    waiting.extend(block)
+                    if len(waiting) > 1024 * 1024:
+                        raise OSError("too much")
+            except BlockingIOError:
+                pass
+            finally:
+                s.settimeout(30)
+            *lines, rest = bytes(waiting).split(b"\n")
+            waiting[:] = rest
+            out = []
+            for line in lines:
+                with contextlib.suppress(ValueError):
+                    if isinstance(ask := json.loads(line), dict):
+                        out.append(ask)
+            return out
+
+        try:
+            lan(_framed(s.sendall), asked, threading.Event())
+        except Problem as problem:
+            _framed(s.sendall)({"code": problem.code})
+    finally:
+        hearing.release()
 
 
 def record(interface, job, stop=None):
@@ -2671,7 +2934,7 @@ def _ask(request, timeout, path=None):
         return json.loads(_receive(s, head)), _receive(s, size)
 
 
-def _answer(s, busy, reading):
+def _answer(s, busy, reading, hearing):
     """Serve one request in the helper. It takes nothing but settings() fields and
     the name of a card."""
     pid_uid_gid = s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
@@ -2700,6 +2963,9 @@ def _answer(s, busy, reading):
             body = pcap(packets, job["length"])
         elif request.get("op") == "observe":
             _observed(s, request, reading)
+            return
+        elif request.get("op") == "lan":
+            _lan_served(s, hearing)
             return
         else:
             raise Problem("failed")
@@ -2744,18 +3010,18 @@ def helper(path=SOCKET, ready=None):
     """Serve captures to the connector on this host until stopped."""
     with contextlib.suppress(FileNotFoundError):
         os.unlink(path)
-    busy, reading = threading.Lock(), threading.Lock()
+    busy, reading, hearing = (threading.Lock() for _ in range(3))
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
         server.bind(path)
         # Any user may connect; _answer reads who it is from the kernel.
         os.chmod(path, 0o666)
-        server.listen(4)
+        server.listen(8)
         if ready is not None:
             ready.set()
 
         def one(s):
             with s, contextlib.suppress(OSError):
-                _answer(s, busy, reading)
+                _answer(s, busy, reading, hearing)
 
         while True:
             s, _ = server.accept()
