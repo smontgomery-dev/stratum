@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.4 · 2026-12-26 · `57ded0a36b45`
+
+### Features and improvements
+
+- A connector on Linux finds a second DHCP server and a false gateway on its own network port. No switch has to send syslog.
+- Stratum warns about an unknown switch: one the connector hears, a neighbor of a managed switch, or several clients on one access port. Switches that were there before are listed without an alert.
+- Security › DHCP and ARP names the VLANs that the connector does not hear, and how to add them.
+
 ## 2026.12.26.3 · 2026-12-26 · `75e8690b4838`
 
 ### Features and improvements

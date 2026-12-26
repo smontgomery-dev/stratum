@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "57ded0a36b45",
+    "features": [
+      "A connector on Linux finds a second DHCP server and a false gateway on its own network port. No switch has to send syslog.",
+      "Stratum warns about an unknown switch: one the connector hears, a neighbor of a managed switch, or several clients on one access port. Switches that were there before are listed without an alert.",
+      "Security › DHCP and ARP names the VLANs that the connector does not hear, and how to add them."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",
