@@ -56,6 +56,14 @@ The [console grant and device account](routing.md#enable-an-interactive-session)
 
 ## Your account and profile picture
 
+### The menu
+
+The menu has eight sections: Overview, Network, Wireless, Security, Authentication, Operations, Configuration and Administration. All of them start closed. Click a section to open it. Related pages sit in submenus, for example **Network → Internet and VPN**, and the pages of Infrastructure and Troubleshooting are submenus of Network and Operations. What you open stays open in that browser tab, also after a reload, until you log out.
+
+A closed section is highlighted when it holds the page you are on. It also shows how many problems its pages count, or the Health dot, so nothing is missed while it is closed. **Search** (Ctrl+K) finds any page and names its section. You only see sections and pages your role may open.
+
+### Your account
+
 Your picture (or initials), name and role are at the top left of the console, under the logo, with **Account** and **Log out** below them. In the compact sidebar, click the picture for your account and the icon under it to log out.
 
 **Your account** has:

@@ -61,7 +61,7 @@ The commands follow Cisco's [packet capture guide for IOS XE 17.12](https://www.
 
 ## Privacy
 
-Packets can hold passwords and private content. They are stored encrypted, deleted after 7 days, left out of the onboard fallback database, and readable only by administrators with access to the site. Starting, viewing, downloading and removing a capture are in the audit log. Each site keeps its newest 30.
+Packets can hold passwords and private content. On the Stratum Sensor's computer they are only held in memory until the server has them, and never written to its disk. On the server they are stored encrypted, deleted after 7 days, left out of the onboard fallback database, and readable only by administrators with access to the site. Starting, viewing, downloading and removing a capture are in the audit log. Each site keeps its newest 30.
 
 ## For developers
 

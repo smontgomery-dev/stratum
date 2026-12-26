@@ -23,6 +23,7 @@ import alerts
 import auto_quarantine
 import db
 import drivers
+import incidents
 import maintenance
 import port_config
 import security
@@ -50,6 +51,10 @@ WATCHED = (
     "quarantine",
     "threat",
     "intrusion",
+    "dns",
+    "exposure",
+    "newcomer",
+    "incident",
     "box",
     "decoy",
 )
@@ -71,6 +76,10 @@ TITLES = {
     "quarantine": ("Quarantine problem", "Quarantine in order"),
     "threat": ("Client is a threat", "Threat dealt with"),
     "intrusion": ("Intrusion detection", "Intrusion detection: over"),
+    "dns": ("Malicious DNS lookup", "Malicious DNS lookup: over"),
+    "exposure": ("Exposure scan", "Exposure scan: solved"),
+    "newcomer": ("New device on the network", "New device confirmed"),
+    "incident": ("Incident", "Incident over"),
     "box": ("Possible tampering with a box", "Box alert acknowledged"),
     "decoy": ("Somebody touched a decoy", "Decoy: over"),
 }
@@ -590,6 +599,8 @@ def _acknowledge(c, tenant, site, kinds, actor, ref):
         a=actor,
         n=t,
     )
+    if ref.startswith("incident/"):
+        incidents.acknowledged(c, tenant, ref, actor, t)
     log(c, actor, "Alert acknowledged", found["message"], tenant, found["site"])
     return found | {"acknowledged": {"by": actor, "stamp": t}}
 

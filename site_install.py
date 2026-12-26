@@ -47,6 +47,8 @@ BUNDLE = (
     "site_box.py",
     "log_spool.py",
     "box_health.py",
+    "dns_watch.py",
+    "site_scan_probe.py",
     # Not part of the image: root on a managed box runs it (box-setup.sh).
     "box_guard.py",
     "box-setup.sh",

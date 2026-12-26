@@ -6,23 +6,23 @@ RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratu
 COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py wizard_reference.py connector_address.py ./
 COPY compliance.py compliance_checks.py compliance.js firmware.py alerts.py alert_channels.py maintenance.py read_api.py backups.py config_reader.py config_save.py port_config.py vrfs.py switch_config.py wireless_config.py wirelesssetup.js approvals.py approvals.js credential_rotation.py rotation.js unifi_members.py unifi_actions.py meraki.py fortinet.py platforms.py acl.py ./
 COPY workflows.js alerts.js config_backups.js config_restore.py audit_log.js audit_log.py workflows.css workflows.py commands.js ./
-COPY client_identity.py client_profile.py mac_vendors.py mac_vendors.tsv.gz ipam.py ipam.js lan_threats.py lan_threats.js lan_box.py lan_switches.py lan_watch.py link_health.py cables.js wifi_health.py wifi_health.js quarantine.py quarantine.js auto_quarantine.py auto_quarantine.js netsearch.py netsearch.js impact.py impact_scope.py impact.js capacity.py capacity.js timeline.py timeline.js notes.py notes.js dhcp_role.py events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic_forecast.py traffic.js connectors.js firewall.js site_receiver.py snmp_trap.py offboard.py offline.py offboard.js replacement.py replacement.js ./
+COPY client_identity.py client_profile.py mac_vendors.py mac_vendors.tsv.gz ipam.py ipam.js lan_threats.py lan_threats.js lan_box.py lan_switches.py lan_watch.py security_overview.js link_health.py cables.js wifi_health.py wifi_health.js quarantine.py quarantine.js auto_quarantine.py auto_quarantine.js netsearch.py netsearch.js impact.py impact_scope.py impact.js capacity.py capacity.js timeline.py timeline.js incidents.py incidents.js notes.py notes.js dhcp_role.py events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic_forecast.py traffic.js connectors.js firewall.js site_receiver.py snmp_trap.py offboard.py offline.py offboard.js replacement.py replacement.js ./
 COPY api.py serve.py db.py dbfailover.py fleet_init.py ha.py security.py sso.py cf_access.py administrators.py profile_pictures.py onboarding.py access_setup.js administrators.js onboarding.js sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
-COPY recommendations.py lifecycle.py assets.py assets.js ai_review.py recommendations.js suspicious.py suspicious.js wireless_view.js app_icons.js app_logos.js firewall_vendors.js vpn.js ups.js virtual.js virtual.py history.js history.py setup_guide.js account.js setup_guide.py threat_intel.py threat_feeds.py cves.js cves.png device_pages.py cluster.py ./
+COPY recommendations.py lifecycle.py assets.py assets.js ai_review.py recommendations.js suspicious.py suspicious.js wireless_view.js app_icons.js app_logos.js firewall_vendors.js vpn.js ups.js virtual.js virtual.py history.js history.py setup_guide.js account.js setup_guide.py threat_intel.py threat_feeds.py threat_sources.py threat_feeds.js threat_directory.json public_suffix_list.dat.gz cves.js cves.png device_pages.py cluster.py ./
 COPY automations.py automation_catalog.py automations.js automations.css mail.py ./
 COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py vpn_clients.py vpnclients.js firewall_rules.py firewall_rules.js wan.py places.py places.tsv.gz sitemap.js wan.js map_data.js ./
 COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.json.gz utilities.json.gz internet.js outages.js ./
 COPY wan_speed.py speedtests.py receiver_ports.py listeners.py log_spool.py box_health.py connector_health.py troubleshooting.js ./
 COPY reports.py report_layout.py pdf.py site_documentation.py documentation_layout.py reports.js ./
 COPY mobile.py web_push.py mobile.html mobile.js mobile.css mobile.webmanifest mobile_worker.js app-180.png app-192.png app-512.png app-maskable.png app-badge.png ./
-COPY flow_collector.py flow_analysis.py flows.js decrypted.py decrypted.js intrusion.py intrusion_words.py intrusion_logs.py port_mirror.py intrusion.js port_mirror.js ./
+COPY flow_collector.py flow_analysis.py flows.js decrypted.py decrypted.js dns_lookups.py dns_lookups.js dns_watch.py intrusion.py intrusion_words.py intrusion_logs.py port_mirror.py intrusion.js port_mirror.js ./
 COPY device_capture.py device_tests.py device_tests.js ./
 COPY packet_probe.py packet_captures.py packet_captures.js ./
 COPY firewall_access.py firewall_config.py firewall_device.py firewall_tunnel.py firewall_web.py firewallsetup.js ./
 COPY unifi_config.py unifi_settings.py unifisetup.js ./
 COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY ping_probe.py pings.py pings.js ./
-COPY decoy.py decoys.py decoys.js ./
+COPY decoy.py decoys.py decoys.js site_scan_probe.py site_scan_findings.py site_scans.py exposure.js ./
 COPY unifi_hosted.py unifi_hosted.js meraki_networks.py meraki_networks.js ./
 COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./
 COPY vendor/ ./vendor/

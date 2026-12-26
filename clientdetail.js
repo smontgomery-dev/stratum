@@ -335,8 +335,14 @@ const clientDetail = (() => {
       } else parts.push(section('Applications, last 24 hours',empty_(flows.collecting
         ? (ip ? 'No flows of '+esc(ip)+' in the last 24 hours.' : 'No IP address known, so flows cannot be matched.')
         : 'Flow analysis is off for this site. Turn it on under Monitor › Flow analysis to see applications and conversations per client.')));
+      // From a DNS server with an agent (dns_lookups.py). The firewall's own log follows below.
+      const asked = data.dns_lookups || {names:[],threats:[]};
+      if (asked.names.length || asked.threats.length) parts.push(section('DNS lookups, last 24 hours',`${asked.threats.length ? `<ul class="drill-flags">${asked.threats.map(t=>`<li class="sev-${esc(t.severity)}"><b class="mono">${esc(t.name)}</b>
+        <small>${esc(`On a threat list${t.address ? ` (its address ${t.address})` : ''}: ${[...new Set(t.lists.map(l=>l.name))].join(', ')} · ${formatCount(t.hits)} ${t.hits===1 ? 'time' : 'times'}`)} · ${ago(t.last)}</small></li>`).join('')}</ul>` : ''}
+        ${asked.names.length ? table(['Name','Lookups'],asked.names.map(n=>[`<span class="mono">${esc(n.name)}</span>${n.failed>=n.hits ? ' <span class="tag">No answer</span>' : ''}`,formatCount(Number(n.hits))])) : ''}
+        <div class="drill-actions"><button data-drill-dns>Show all lookups</button></div>`,'From the DNS server.'));
       const lookups = data.lookups || [];
-      if (lookups.length) parts.push(section('DNS lookups, last 24 hours',table(['Name','Type','Lookups'],lookups.map(l=>[
+      if (lookups.length) parts.push(section('DNS lookups in the firewall log, last 24 hours',table(['Name','Type','Lookups'],lookups.map(l=>[
         `<span class="mono">${esc(l.name)}</span>${l.blocked?' <span class="tag warn">Blocked</span>':''}`,esc(l.qtype),formatCount(Number(l.hits))]))));
       return parts;
     },
@@ -446,6 +452,12 @@ const clientDetail = (() => {
       panel.close();
       if (typeof radiusView!=='undefined' && radiusView.lookup) radiusView.lookup(q);
       else navigate('auth-identities');
+      return;
+    }
+    if (e.target.closest('[data-drill-dns]')) {
+      const who = {site:shown?.site || row.site,ip:shown?.ip || row.ip,mac:fullMac(row) || '',name:row.nickname || row.name || shown?.identity?.hostname};
+      panel.close();
+      dnsLookups.of(who);
       return;
     }
     if (e.target.closest('[data-drill-port]') && row.device) {
@@ -581,7 +593,7 @@ const clientDetail = (() => {
         <p>${esc(issued.name)} was added, but this site has no connected Stratum Sensor with a known LAN address. Install and pair a Stratum Sensor first, then choose New setup code.</p></div>`) : '';
     area.innerHTML = `${tokenBox || joined}
       ${issued ? '' : `<form id="dhcp-add" class="dhcp-add">
-        <p>Put a DHCP/DNS agent on each Windows DHCP or DNS server. It sends leases, client vendor classes and DNS names to this site's Stratum Sensor, so Clients shows every client's IP address, host name and likely device type, and IP addresses shows how full each DHCP scope is. It only reads, and updates with the Stratum Sensor. The server can be the same computer as the Stratum Sensor.</p>
+        <p>Put a DHCP/DNS agent on each Windows DHCP or DNS server. It sends leases, client vendor classes, DNS names and what clients look up to this site's Stratum Sensor, so Clients shows every client's IP address, host name and likely device type, and IP addresses shows how full each DHCP scope is. It only reads, and updates with the Stratum Sensor. The server can be the same computer as the Stratum Sensor.</p>
         <div class="dhcp-add-row">
           <label>Server name<input name="name" required maxlength="64" placeholder="dc01" autofocus></label>
           ${choices.length>1 ? `<label>Site<select name="site">${choices.map(s=>`<option>${esc(s)}</option>`).join('')}</select></label>` : `<input type="hidden" name="site" value="${esc(choices[0] || '')}">`}

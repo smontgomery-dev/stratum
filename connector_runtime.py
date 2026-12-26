@@ -82,6 +82,8 @@ EXTRA = (
     "log_spool",
     "box_health",
     "decoy",
+    "dns_watch",
+    "site_scan_probe",
     "outer_update",
 )
 # Never served from a release: the launcher itself and the pinned packages.

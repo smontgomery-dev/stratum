@@ -1130,7 +1130,8 @@ input[readonly] {color:var(--muted)}
 @media(max-width:900px) {
   #shell {display:block;--toolbar:59px;--gutter:18px}
   aside {position:fixed;inset:0 auto 0 0;width:235px;display:none}
-  .open aside {display:flex}
+  .open aside {display:flex;z-index:21}
+  #backdrop {z-index:20}
   .workspace {padding-top:21px}
   .product {font-size:10px;letter-spacing:1.8px}
   .charts {gap:10px}
@@ -3632,6 +3633,20 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
   .ip-map {padding-inline:12px}
 }
 
+/* Security › Overview (security_overview.js) */
+.sec-lines {margin:0;padding:0;list-style:none}
+.sec-line {display:grid;grid-template-columns:minmax(170px,230px) minmax(0,1fr) auto;gap:6px 18px;align-items:center;padding:13px 18px;border-top:1px solid var(--line)}
+.sec-line:first-child {border-top:0}
+.sec-name,.sec-name .link {display:flex;align-items:center;gap:9px;min-width:0;text-align:left}
+.sec-name .object-icon {flex:none;width:18px;height:18px}
+.sec-state {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 9px;min-width:0}
+.sec-state small {flex-basis:100%;color:var(--muted)}
+.sec-overview .wclient-meta svg {width:15px;height:15px;vertical-align:-3px}
+.sec-overview .wclient-meta svg:first-child {color:var(--muted)}
+@media (max-width:760px) {
+  .sec-line {grid-template-columns:minmax(0,1fr) auto}
+  .sec-state {grid-column:1/-1;grid-row:2}
+}
 /* Security › DHCP and ARP (lan_threats.py) */
 .lan-actions {display:flex;flex:none;flex-wrap:wrap;gap:8px}
 .lan-threats .wclient-meta svg {width:15px;height:15px;vertical-align:-3px;color:var(--yellow)}
@@ -3798,7 +3813,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #connector-list article:has([data-heard])>div:first-child {flex:1 1 100%;min-width:0}
 #connector-list article:has([data-heard]) .actions-row {flex-wrap:wrap}
 
-/* Troubleshooting › Ping test (pings.js). The form shares .cap-fields and .cap-start. */
+/* Troubleshooting › Ping and traceroute (pings.js). The form shares .cap-fields and .cap-start. */
 #ping-tests {display:grid;gap:16px}
 #ping-tests>* {margin:0;min-width:0}
 .ops #ping-tests .op-box>h2 {margin:0 0 12px}
@@ -3811,8 +3826,46 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .ping-bars .lost {height:100%;background:repeating-linear-gradient(135deg,var(--red) 0 3px,transparent 3px 7px);opacity:.75}
 .ping-bars .next {height:3px;background:var(--line)}
 .ping-scale {display:flex;justify-content:space-between;gap:12px;margin-top:7px;font-size:12px;color:var(--muted)}
+#ping-tests .ping-hops {margin-top:16px}
+#ping-tests .ping-hops table {min-width:0}
+#ping-tests .ping-hops td:last-child {font-variant-numeric:tabular-nums}
+#ping-tests .hop-silent {color:var(--muted)}
 #ping-tests .ping-history td {white-space:nowrap}
 #ping-tests .ping-history td:last-child {text-align:right}
+
+/* Security › Exposure scan (exposure.js). Findings share .ids-finding. */
+#exposure-scans {display:grid;gap:16px}
+#exposure-scans>* {margin:0;min-width:0}
+.scan-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:16px}
+.scan-cards>* {margin:0;min-width:0}
+.ops #exposure-scans .op-box h2 {margin:0 0 8px}
+.ops #exposure-scans .op-row h2 {margin:0}
+#exposure-scans h2 .badge {margin-left:8px;vertical-align:middle}
+.scan-cards form {margin-top:16px}
+.scan-mine {display:flex;gap:9px;align-items:flex-start;margin:14px 0 0;font-size:13.5px}
+.scan-mine input {width:auto;margin:2px 0 0;flex:none}
+.scan-nets {margin:0 0 14px;padding:0;border:0;max-height:220px;overflow:auto;display:grid;gap:7px}
+.scan-nets legend {padding:0 0 7px;font-size:13px;color:var(--secondary)}
+.scan-nets label {display:flex;gap:9px;align-items:center;margin:0;font-size:13.5px}
+.scan-nets input {width:auto;margin:0;flex:none}
+.scan-nets small {color:var(--muted)}
+.scan-live {display:flex;align-items:center;gap:14px;margin-top:16px;font-size:13px;font-variant-numeric:tabular-nums}
+.scan-live progress {appearance:none;flex:1;min-width:60px;height:6px;border:0;border-radius:3px;overflow:hidden;background:var(--hover);color:var(--accent)}
+.scan-live progress::-webkit-progress-bar {background:var(--hover)}
+.scan-live progress::-webkit-progress-value {background:var(--accent);border-radius:3px}
+.scan-live progress::-moz-progress-bar {background:var(--accent);border-radius:3px}
+.ops .scan-plan {margin:10px 0 0;font-size:12.5px;color:var(--muted)}
+.scan-places {margin:8px 0 0;padding-left:18px;display:grid;gap:4px}
+.scan-table td small {display:block;margin-top:2px;color:var(--muted)}
+.scan-table td small:empty {display:none}
+.scan-table td {vertical-align:top}
+.scan-table>summary {cursor:pointer;font-weight:600}
+.scan-table .scroll {margin-top:12px}
+.scan-target {display:block;max-width:320px;white-space:normal;overflow-wrap:anywhere}
+.scan-ports {list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px;min-width:200px;max-width:460px;white-space:normal}
+.scan-ports li {padding:2px 7px;border:1px solid var(--line);border-radius:6px;font-size:12px;color:var(--secondary)}
+.scan-ports b {color:var(--text);font-variant-numeric:tabular-nums}
+.scan-ports .new {border-color:var(--yellow)}
 
 /* Troubleshooting › Packet capture (packet_captures.js) */
 #packet-captures {display:grid;gap:16px}
@@ -4375,6 +4428,19 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .dec-kind summary small {color:var(--muted)}
 .dec-kind .table-scroll {margin:0}
 .ops .dec-kind>p {margin:8px 0;font-size:13px;max-width:90ch}
+/* Security › DNS lookups (dns_lookups.js) */
+.ops .dns-lookups {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.ops .dns-lookups .panel {margin:0}
+.ops .dns-lookups .panel-title {display:flex}
+.ops .dns-lookups .panel-title h2 {margin-right:auto}
+.ops .dns-lookups .ip-group {border:0;border-top:1px solid var(--line);border-radius:0;margin:0;padding:0}
+.ops form.dns-search {display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:4px 20px 14px}
+.ops form.dns-search [type=search] {flex:1 1 220px;max-width:380px;width:auto}
+.ops form.dns-search button {width:auto;flex:none}
+.ops form.dns-search label {display:flex;align-items:center;gap:7px;margin:0;width:auto}
+.ops button.link.dns-name {white-space:normal;text-align:left;overflow-wrap:anywhere}
+@media (max-width:700px) {.dns-lookups td {min-width:86px} .dns-lookups td:nth-child(2) {min-width:150px}}
+.dns-lookups td small {white-space:normal}
 /* Security › Intrusion detection (intrusion.js) */
 .ops td small.ids-refused {color:var(--red)}
 .ids-found td:first-child {min-width:220px;white-space:normal;overflow-wrap:anywhere}
@@ -4592,11 +4658,84 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #uh-body .uh-closed {display:flex;gap:8px;align-items:flex-start;margin-top:8px}
 #uh-body .uh-closed svg {width:15px;height:15px;flex:none;margin-top:2px;color:var(--muted)}
 
+/* Security › Threat intelligence (threat_feeds.js) */
+.ti .ti-find {padding:4px 18px 14px}
+.ti .ti-find input {max-width:640px}
+.ti-answer {margin:0 18px 16px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--green);border-radius:8px}
+.ti-answer.bad {border-left-color:var(--red)}
+.ti-answer>b {display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.ti-answer>b svg {width:17px;height:17px;flex:none;color:var(--green)}
+.ti-answer.bad>b svg {color:var(--red)}
+.ti-answer p {margin:6px 0 0;color:var(--muted);font-size:13px}
+.ti-answer .ip-table {margin-top:10px}
+.ti .ip-table .badge {white-space:nowrap}
+.ti-sources td:nth-child(3),.ti-sources td:nth-child(6) {min-width:150px;max-width:260px;white-space:normal}
+.ti-sources td:nth-child(4) small {max-width:220px;white-space:normal}
+.ti-sources label.inline {white-space:nowrap}
+.ti .panel-title button {margin-left:auto}
+.ti-settings {padding:4px 18px 16px}
+.ti-settings .op-row {display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:12px}
+.ti-settings .op-row input[type=password] {min-width:260px}
+.ti-settings .wclient-meta {padding:6px 0 0;border:0;max-width:95ch}
+.ti-allow {display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:16px}
+.ti-allow textarea {width:100%;font-family:var(--mono,ui-monospace,monospace);font-size:12.5px}
+.ti-allow>div {grid-column:1/-1}
+.ti-dir .ti-sub {margin:18px 18px 6px;font-size:14px}
+.ti-dir .ti-sub small {color:var(--muted);font-weight:400;margin-left:6px}
+.ti .ti-dirfind {padding:4px 18px 12px}
+.ti-dir td:last-child {min-width:260px;white-space:normal}
+/* Overview › Incidents (incidents.js). The list of events uses the styles of the timeline. */
+.incidents {display:grid;gap:14px;min-width:0}
+.incidents>p {margin:0;max-width:80ch;color:var(--secondary)}
+.inc-filter {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.ops .inc-filter select {width:auto;margin:0}
+.ops .inc-filter .link {margin-left:auto}
+.inc-list {list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ops .inc-list button {--line:var(--border);display:grid;justify-content:start;justify-items:start;gap:3px;width:100%;height:auto;padding:12px 16px;border:1px solid var(--border);border-left:3px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);text-align:left;white-space:normal}
+.ops .inc-list button:hover {background:var(--raised)}
+.ops .inc-list .inc-high button {--line:var(--red)}
+.ops .inc-list .inc-medium button {--line:var(--yellow)}
+.ops .inc-list .inc-done button {--line:var(--border)}
+.inc-list b {font-weight:600;overflow-wrap:anywhere}
+.inc-list button>span:not(.inc-badges) {color:var(--secondary);font-weight:450;overflow-wrap:anywhere}
+.inc-list small {color:var(--muted);font-weight:450}
+.inc-badges {display:flex;flex-wrap:wrap;gap:6px 14px}
+.ops .inc-back {justify-self:start;padding:0}
+.inc-head {display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.inc-head>div:first-child {display:grid;gap:4px;min-width:0;flex:1 1 320px}
+.ops .inc-head h2 {margin:0;font-size:19px;overflow-wrap:anywhere}
+.inc-head small {color:var(--muted)}
+.inc-actions {display:flex;gap:8px}
+.inc-columns {display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+.inc-aside {display:grid;gap:14px;align-content:start;min-width:0}
+.ops .inc-columns h2 {margin:14px 0 6px;font-size:15px}
+.ops .inc-side {padding:2px 16px 14px}
+.inc-side ul {list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.inc-side li {overflow-wrap:anywhere}
+.inc-side li small {display:block;color:var(--muted)}
+.inc-side li b+small {display:block}
+.inc-side li p {margin:3px 0 0;color:var(--secondary);white-space:pre-wrap}
+.inc-side>small {display:block;margin-top:9px;color:var(--muted)}
+.ops .inc-side .link {display:inline;min-height:0;padding:0;font-size:inherit;text-align:left;white-space:normal}
+.ops .inc-note form {display:grid;gap:8px;margin:0 0 12px;padding:0;border:0;background:none;max-width:none}
+.inc-note textarea {width:100%;margin:0;resize:vertical}
+.inc-note form button {justify-self:start}
+.inc-note [role=alert] {color:var(--red)}
+.inc-note [role=alert]:empty {display:none}
+.inc-note-line {margin:0;color:var(--secondary)}
+.ops .inc-columns .view-note {margin:12px 0 14px}
+.tl-list .inc-why,.tl-items .inc-why {display:block;color:var(--muted);font-size:13px}
+.tl-list .inc-weak {padding-left:9px;border-left:2px dashed var(--yellow)}
+@media (max-width:1100px) {
+ .inc-columns {grid-template-columns:minmax(0,1fr)}
+}
+
 /* Overview › Connectors › one sensor (sensor.js) */
 .sensor-page>.panel {margin-top:16px}
 .sensor-head p {margin:6px 0 20px;font-size:13px;color:var(--muted)}
 .sensor-name {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin-top:10px}
 .sensor-page .sensor-name h2 {margin:0;line-height:1.3;font-size:20px;overflow-wrap:anywhere}
+.sensor-name .sensor-logo {width:44px;height:44px;flex:none}
 .sensor-name button {margin-left:auto}
 .sensor-page td[data-column="What it says"] {white-space:normal;overflow:visible;line-height:1.5}
 .sensor-live {margin-left:auto;font-size:12.5px;color:var(--muted)}

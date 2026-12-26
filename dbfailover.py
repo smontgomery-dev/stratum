@@ -123,6 +123,13 @@ HISTORY: tuple[History, ...] = (
         key=("firewall", "bucket", "client", "name", "qtype", "blocked"),
     ),
     History(
+        "dns_lookups",
+        ("bucket", "server", "client", "name"),
+        column="bucket",
+        counters=("hits", "failed", "last_seen"),
+        key=("server", "bucket", "client", "name"),
+    ),
+    History(
         "firewall_apps",
         ("bucket", "firewall", "app", "source"),
         column="bucket",
@@ -370,6 +377,8 @@ NOT_MIRRORED = HISTORY_TABLES | {
     "ha_nodes",
     "ha_events",
     "threat_intel",
+    "threat_indicators",
+    "threat_sources",
     # Downloaded again.
     "intrusion_rules",
     "fallback_replays",

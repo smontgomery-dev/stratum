@@ -218,11 +218,21 @@ with db.engine.begin() as c:
             from connector_release import version
 
             updates = code.parent / "updates"
-            current = updates / "current.json"
-            wait_for(
-                lambda: current.is_file() and not (updates / "trial.json").exists()
-            )
-            assert json.loads(current.read_text())["version"] == version(2)
+
+            def confirmed(api):
+                """The connector runs the release for its launcher, past its trial."""
+                try:
+                    current = json.loads((updates / "current.json").read_text())
+                except (OSError, ValueError):  # not there yet, or being replaced
+                    return False
+                return (
+                    current["version"] == version(api)
+                    and not (updates / "trial.json").exists()
+                )
+
+            # The launcher of an earlier install may take only the API 1 release.
+            launcher = agent.launcher_api if installed_service else 2
+            wait_for(lambda: confirmed(launcher))
             assert (updates / "release.pub").is_file()
             print("Windows connector confirmed the signed hub release.")
             if installed_service:
@@ -244,10 +254,13 @@ with db.engine.begin() as c:
             # The MSI upgrade stops the service. It must return on its own.
             wait_for(lambda: (code.parent / "status").read_text() == "connected")
             wait_for(online)
+            # The new launcher moves on from the release the earlier one took.
+            wait_for(lambda: confirmed(2))
             agent.check_user()
             agent.intake()
             print("Upgraded Windows connector reconnected without Save & connect.")
-        assert not (edge / "state").exists()
+        # The site holds its own listener certificate, and none of the server's data.
+        assert {p.name for p in (edge / "state").glob("*")} <= {"syslog-tls"}
         api.post("/connectors/" + pair["id"] + "/revoke", json={}).raise_for_status()
         if windows or installed_service:
             wait_for(lambda: (code.parent / "status").read_text() == "rejected")

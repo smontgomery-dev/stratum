@@ -293,7 +293,8 @@ def _port_problem(place, item, latest):
     if item.get("uplink"):
         return "The port is the switch's uplink."
     for n in latest.get("neighbors") or []:
-        if not isinstance(n, dict) or n.get("port") != place["port"]:
+        # A neighbor can name the port in its long form, and the MAC table in its short one.
+        if not isinstance(n, dict) or not impact.same(n.get("port"), place["port"]):
             continue
         roles = {str(r).lower() for r in n.get("capabilities") or []}
         name = n.get("remote_name") or n.get("remote_address") or "a network device"
@@ -1101,6 +1102,19 @@ def refused(c, user, device, payload):
         return "The quarantine already ended."
     if q["method"] == "block":
         return _block_refused(c, user, device)
+    if payload["action"] == "start":
+        # Hours can pass before somebody approves. The change follows the port, so the
+        # client has to be on it still: another device can be plugged in there by now.
+        place = _place(c, q["tenant"], q["mac"], q["site"])
+        if (
+            not place
+            or (place["device"], place["port"]) != (q["device"], q["port"])
+            or place["last_seen"] < now() - LIVE
+        ):
+            return (
+                "The client is not on this port any more, so the port was left alone. "
+                "Start the quarantine again where the client is now."
+            )
     return port_config._blocked(c, user, device)
 
 

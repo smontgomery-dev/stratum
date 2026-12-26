@@ -270,11 +270,14 @@ def standard_user(settings, secrets_of=("connection.json", "key.pem", "cert.pem"
 
 
 class Installed:
+    # What the installed launcher takes from the hub: 0.1.0 is an API 1 launcher.
+    launcher_api = 1 if PREVIOUS else 2
+    upgraded = False
+
     def __init__(self, source, host):
         exe, _ = registered()
         self.settings = exe.parent / "Site"
         self.source, self.host = source, host
-        self.upgraded = False
         assert not self.settings.exists()
         if PREVIOUS:
             # Pair with the earlier release's own code so its profile is genuine.
@@ -320,7 +323,7 @@ class Installed:
         print("Earlier release status readable by a standard user:", code is not None)
         before = (self.settings / "connection.json").read_bytes()
         install("i", MSI, "-upgrade")
-        self.upgraded = True
+        Installed.upgraded = True
         exe, sid_type = registered()
         assert exe.parent / "Site" == self.settings
         assert sid_type == win32service.SERVICE_SID_TYPE_UNRESTRICTED, sid_type
@@ -366,7 +369,8 @@ class Installed:
         root = self.settings.parent / "Agent"
 
         def pair(code, state, beside_connector):
-            # A pairing nothing answers to: the service must run and keep trying.
+            # A pairing with another connector's certificate: the one on this computer
+            # answers on loopback, and the agent must refuse it and keep running.
             assert beside_connector
             config = {
                 "addresses": ["127.0.0.1"],
@@ -381,12 +385,13 @@ class Installed:
         site_service.save_agent(root, "", pair, self.settings)
         site_menu.start(AGENT_SERVICE)
         for _ in range(120):
-            if site_status.read(AGENT_SERVICE, root) == "agent-waiting":
+            shown = site_status.read(AGENT_SERVICE, root)
+            if shown == "agent-certificate":
                 break
             time.sleep(0.5)
-        assert site_status.read(AGENT_SERVICE, root) == "agent-waiting"
+        assert shown == "agent-certificate", shown
         code, leaked = standard_user(root, ("dhcp-agent.json", "dhcp-agent-state.json"))
-        assert code == "agent-waiting" and leaked == [], (code, leaked)
+        assert code == "agent-certificate" and leaked == [], (code, leaked)
         site_menu.remove_agent(root)
         assert not root.exists()
         assert service_config(SERVICE)[2] == connector, "the connector restarted"
@@ -411,9 +416,10 @@ def main():
     from connector_install import main as smoke
 
     absent()
+    first = MSI
     if PREVIOUS:
-        previous = Path(PREVIOUS) / "dist" / "Stratum-Site-Connector-x64.msi"
-        install("i", previous, "-previous")
+        first = Path(PREVIOUS) / "dist" / "Stratum-Site-Connector-x64.msi"
+        install("i", first, "-previous")
     else:
         install("i")
     try:
@@ -427,7 +433,8 @@ def main():
         )
         smoke(installed_service=Installed)
     finally:
-        install("x")
+        # A check that failed before the upgrade leaves the earlier release here.
+        install("x", MSI if Installed.upgraded else first)
     absent()
     assert firewall_rules() == [], firewall_rules()
     print(

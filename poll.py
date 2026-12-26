@@ -21,11 +21,13 @@ import connection_checks
 import credential_rotation
 import dbfailover
 import device_tests
+import dns_lookups
 import events
 import firewall_rules
 import firmware_rollouts
 import fortinet
 import history
+import incidents
 import intrusion
 import ipam
 import issues
@@ -44,6 +46,7 @@ import reboots
 import replacement
 import reports
 import routing
+import site_scans
 import software_updates
 import speedtests
 import talkers
@@ -927,7 +930,9 @@ async def main():
         ipam.worker(),
         capacity_forecast.worker(),
         intrusion.worker(),
+        dns_lookups.worker(),
         lan_threats.worker(),
+        incidents.worker(),
         quarantine.worker(),
         auto_quarantine.worker(),
         credential_rotation.worker(),
@@ -937,6 +942,7 @@ async def main():
         device_tests.worker(os.getenv("COLLECTOR", "local")),
         packet_captures.worker(os.getenv("COLLECTOR", "local")),
         pings.worker(os.getenv("COLLECTOR", "local")),
+        site_scans.worker(os.getenv("COLLECTOR", "local")),
         *(worker() for _ in range(concurrency())),
     )
 

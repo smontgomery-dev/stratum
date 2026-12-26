@@ -404,7 +404,7 @@ setup_cmd() {
         guess=$(primary_ipv4)
         say ""
         say "Site connectors (Windows app or Linux) dial this server on TCP 443. Without an"
-        say "address for them, Sites > Connectors cannot create a setup code."
+        say "address for them, Sites > Stratum Sensors cannot create a setup code."
         printf 'Address connectors use to reach this server%s (Enter %s): ' \
             "${guess:+, such as $guess}" "${guess:+to use $guess, - to skip}${guess:-to skip}" >/dev/tty
         IFS= read -r answer </dev/tty || true
@@ -568,7 +568,7 @@ tunnel_own() {
            say "check that its Cloudflare service points at this server's console, and that"
            say "WAF and Bot Fight Mode skip the path /stratum/." ;;
     esac
-    say "Create a new setup code in Sites > Connectors. It starts with https://$host."
+    say "Create a new setup code in Sites > Stratum Sensors. It starts with https://$host."
 }
 
 # cloudflared has no health check, so "up --wait" passes even while a bad token
@@ -615,7 +615,7 @@ tunnel_off() {
     case ",$(env_get COMPOSE_PROFILES)," in
         *,connectors,*) [ -n "$hub" ] && say "Remote sites connect directly to $hub on TCP 443." ;;
     esac
-    say "Sites installed for the tunnel cannot connect now. Run ./stratumctl set-hub ADDRESS, then reinstall them from Sites > Connectors."
+    say "Sites installed for the tunnel cannot connect now. Run ./stratumctl set-hub ADDRESS, then reinstall them from Sites > Stratum Sensors."
 }
 
 reset_mfa() {

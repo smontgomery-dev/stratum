@@ -519,3 +519,37 @@ def test_acl_wizard_plans(client):
     viewer = send(fields, {nx: []}).json()["devices"][0]
     assert viewer["reference"][1] == "  10 remark Management stations only"
     assert any("Only administrators" in n for n in viewer["notes"])
+
+
+def test_an_entry_that_moves_is_removed_before_it_is_added_again():
+    existing = lists("nxos.txt", "nxos")["MGMT-IN", "ipv4"]
+    was = {r.seq: r.raw for r in existing.rules}
+    moving = acl.cisco_entry(existing.rules[1], "nxos", "ipv4").split(" ", 1)[1]
+    wanted = acl.parse_rules(f"5 {moving}", "ipv4")
+    lines, _ = acl.render(
+        "nxos", acl.AccessList("MGMT-IN", "ipv4", wanted), [], existing
+    )
+    gone = lines.index(f"  no {existing.rules[1].seq}")
+    assert gone < lines.index(f"  5 {moving}"), (was, lines)
+
+
+def test_sonic_plan_for_a_table_that_exists():
+    existing = acl.AccessList(
+        "DATA", "ipv4", acl.parse_rules("deny ip any any", "ipv4")
+    )
+    for rules in ("remark nothing yet", "deny ip any any"):
+        planned = acl.AccessList("DATA", "ipv4", acl.parse_rules(rules, "ipv4"))
+        lines, notes = acl.render("sonic", planned, [("Ethernet0", "in")], existing)
+        assert not any("add table" in x for x in lines)
+        assert any("already exists" in n for n in notes)
+
+
+def test_a_standard_list_is_not_rewritten_as_extended():
+    existing = acl.parse(
+        "ios", "ip access-list standard MGMT\n permit 192.0.2.0 0.0.0.255\n"
+    )[0]
+    planned = acl.AccessList(
+        "MGMT", "ipv4", acl.parse_rules("permit ip any any", "ipv4")
+    )
+    with pytest.raises(acl.InvalidRule, match="standard ACL"):
+        acl.render("ios", planned, [], existing)

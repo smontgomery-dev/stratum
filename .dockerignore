@@ -30,8 +30,13 @@
 !vlans.js
 !ipam.js
 !lan_threats.js
+!threat_feeds.js
+!threat_directory.json
+!public_suffix_list.dat.gz
+!security_overview.js
 !cables.js
 !timeline.js
+!incidents.js
 !wifi_health.js
 !quarantine.js
 !auto_quarantine.js
@@ -105,6 +110,7 @@
 !flows.js
 !decrypted.js
 !intrusion.js
+!dns_lookups.js
 !port_mirror.js
 !decoys.js
 !mobile.html
@@ -116,6 +122,7 @@
 !device_tests.js
 !packet_captures.js
 !pings.js
+!exposure.js
 !synthetics.js
 !radius.js
 !vpnclients.js

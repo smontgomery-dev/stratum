@@ -76,7 +76,7 @@ const sensorView = (() => {
       `<li><span class="badge ${p.severity==='high' ? 'error' : 'partial'}">${p.severity==='high' ? 'High' : 'Medium'}</span><span>${esc(p.text)}.</span></li>`).join('')}</ul></section>` : '';
     const updated = data.update && !['current','unknown'].includes(data.update) ? esc(data.update_note || 'Update pending') : data.update==='current' ? 'Up to date' : '';
     return `<div class="sensor-head"><button type="button" class="cell-link" data-back>${icon('left')}All at this site</button>
-        <div class="sensor-name"><h2>${esc(data.name)}</h2><span class="badge ${badge}">${label}</span>${preview() ? '' : '<button type="button" data-manage>Manage</button>'}</div>
+        <div class="sensor-name">${sensorLogo()}<h2>${esc(data.name)}</h2><span class="badge ${badge}">${label}</span>${preview() ? '' : '<button type="button" data-manage>Manage</button>'}</div>
         <p>${esc(data.site)}${data.address ? ' · <span class="mono">'+esc(data.address)+'</span>' : ''} · ${data.state==='connected' ? data.connected_since ? 'connected since '+esc(date(data.connected_since)) : 'connected' : data.last_seen ? 'last seen '+esc(ago(data.last_seen)) : 'never connected'}</p></div>
       ${problems}
       <section class="panel"><div class="panel-title"><h2>System status</h2>${data.fresh ? '<span class="sensor-live">Live, reported '+esc(ago(data.reported))+'</span>' : ''}</div>${system(data)}</section>

@@ -23,7 +23,7 @@ first use) and authenticates with the secret it received when it paired.
           <- {"t": "ok", "release": "<connector release code or null>",
               "connectors": {"a": [addresses], "p": [certificate fingerprints]}} | {"t": "error", ...}
     agent -> {"t": "report", "scopes": [...], "details": [...], "leases": [...], "names": [...],
-              "problem": ...}
+              "problem": ..., "lookups": [...], "answers": {...}, "batch": "...", "watch": {...}}
           <- {"t": "ack"}
     agent -> {"t": "release"}
           <- {"t": "release", "bundle": {...}} | {"t": "error", ...}
@@ -33,7 +33,8 @@ The connector checks agent secrets against SHA-256 hashes the hub sends
 It keeps that list of hashes on disk, so agents keep reporting when the connector
 restarts while Stratum is out of reach. ``connectors`` is where the hub says the
 site's connectors are now: the agent follows it, so a connector that moved to
-another address or a second connector needs no new setup code.
+another address or a second connector needs no new setup code. ``connectors.q`` lists
+the agents that should also read DNS lookups (dns_watch.py).
 Errors are plain sentences an operator can act on, with a ``code`` for the tray:
 ``unknown`` (removed or given a new code), ``outside`` (the agent's address is not
 in the site's networks), ``starting`` (no agent list from Stratum yet), ``busy``.
@@ -60,7 +61,12 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "2.2.0"
+try:
+    import dns_watch
+except ImportError:  # installed code from before 2026-12-26: its first update brings it
+    dns_watch = None  # type: ignore[assignment]
+
+VERSION = "2.3.0"
 PORT = 6516
 LOOPBACK = "127.0.0.1"
 MAX_LINE = 4_500_000
@@ -450,6 +456,11 @@ class Collector:
         self.classes = classes or AuditLog()
         self.saved = self._load()
         self.staged: dict | None = None
+        # Which client asks for which name, from Windows event tracing (dns_watch.py).
+        # Off until Stratum asks for it.
+        self.tally = dns_watch.Tally(clock) if dns_watch else None
+        self.session = dns_watch.Session(self.tally, stop) if dns_watch else None
+        self.watch: dict = {"state": "off"}
 
     def _load(self) -> dict:
         try:
@@ -459,6 +470,41 @@ class Collector:
         except (OSError, ValueError):
             pass
         return {"full": 0, "names": 0, "hashes": {}}
+
+    def follow_lookups(self, wanted: bool):
+        """Start or stop reading DNS lookups, as Stratum asks. A server without the DNS
+        role has none."""
+        if self.session is None:
+            return
+        if not wanted or not self.saved.get("dns_role"):
+            self.session.close()
+            self.watch = {"state": "off"}
+            return
+        problem = self.session.start()
+        self.watch = (
+            {"state": "failed", "text": problem} if problem else {"state": "on"}
+        )
+
+    def lookups(self) -> list[dict]:
+        """What clients asked the DNS server since the last report that arrived."""
+        if self.tally is None:
+            return []
+        rows, answers, _ = self.tally.take()
+        size, out = dns_watch.ROWS_PER_REPORT, []
+        for i in range(0, len(rows), size):
+            part = rows[i : i + size]
+            names = {row[2] for row in part}
+            out.append(
+                {
+                    "agent": VERSION,
+                    "lookups": part,
+                    "answers": {n: a for n, a in answers.items() if n in names},
+                    # The hub takes each batch once, also when a connector has to
+                    # send it again.
+                    "batch": secrets.token_hex(6),
+                }
+            )
+        return out
 
     def reports(self) -> list[dict]:
         """The reports to send now, in order. Call commit() once all were accepted."""
@@ -606,6 +652,14 @@ class Collector:
             out.append({"agent": VERSION, "leases": leases[i : i + LEASES_PER_REPORT]})
         for i in range(0, len(names), NAMES_PER_REPORT):
             out.append({"agent": VERSION, "names": names[i : i + NAMES_PER_REPORT]})
+        if self.session is not None:
+            if self.watch["state"] == "on" and not self.session.running:
+                self.watch = {
+                    "state": "failed",
+                    "text": "Windows ended the reading of DNS lookups. The agent starts it again.",
+                }
+            head["watch"] = {**self.watch, "lost": self.session.lost()}
+            out.extend(self.lookups())
         self.staged = {
             "full": t if full and not failed else self.saved.get("full", 0),
             "names": names_at,
@@ -620,6 +674,8 @@ class Collector:
     def commit(self):
         if self.staged is None:
             return
+        if self.tally is not None:
+            self.tally.done()
         self.saved = self.staged
         self.staged = None
         # Kept in memory when the disk refuses: after a restart everything is
@@ -1071,6 +1127,11 @@ def run_once(
                 link.receive()
             collector.commit()
             follow(config, hello, address, collector.state)
+            told = hello.get("connectors")
+            wanted = told.get("q") if isinstance(told, dict) else None
+            collector.follow_lookups(
+                isinstance(wanted, list) and config["id"] in wanted
+            )
             offered = hello.get("release")
             if install and offered and release and offered != release:
                 # The connector runs a newer release: take it from there (signed by the hub).

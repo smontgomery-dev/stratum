@@ -22,7 +22,9 @@ import capacity
 import connector_health
 import db
 import decoys
+import dns_lookups
 import events
+import incidents
 import intrusion
 import ipam
 import lan_threats
@@ -30,6 +32,7 @@ import mail as organization_mail
 import maintenance
 import quarantine
 import radius_auth
+import site_scans
 import synthetics
 from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
@@ -55,8 +58,12 @@ class Rule(BaseModel):
         "quarantine",
         "threat",
         "intrusion",
+        "exposure",
+        "newcomer",
         "decoy",
         "capacity",
+        "dns",
+        "incident",
         "box",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
@@ -380,8 +387,12 @@ def evaluate():
                 "quarantine",
                 "threat",
                 "intrusion",
+                "exposure",
+                "newcomer",
                 "decoy",
                 "capacity",
+                "dns",
+                "incident",
                 "box",
             ):
                 if k == "synthetic":
@@ -398,12 +409,20 @@ def evaluate():
                     found = auto_quarantine.alerts(c, t, s, old)
                 elif k == "intrusion":
                     found = intrusion.alerts(c, t, s, old)
+                elif k == "dns":
+                    found = dns_lookups.alerts(c, t, s, old)
+                elif k == "exposure":
+                    found = site_scans.alerts(c, t, s, old)
+                elif k == "newcomer":
+                    found = site_scans.device_alerts(c, t, s, old)
                 elif k == "box":
                     found = box_security.alerts(c, t, s, old)
                 elif k == "decoy":
                     found = decoys.alerts(c, t, s, old)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
+                elif k == "incident":
+                    found = incidents.alerts(c, t, s, old)
                 elif k == "agent":
                     import client_identity
 

@@ -131,6 +131,15 @@ KINDS = {
         low=7,
         high=1830,
     ),
+    "incidents": Kind(
+        title="Incidents",
+        text="Overview › Incidents: what happened together at a site, with its notes. What still goes on always stays.",
+        tables=(("incidents", "last_at", 0), ("incident_events", "last", 0)),
+        compact=400,
+        roomy=1830,
+        low=30,
+        high=3660,
+    ),
     "syslog": Kind(
         title="Syslog and traps",
         text="Every message devices sent.",
@@ -178,6 +187,15 @@ KINDS = {
         roomy=30,
         low=1,
         high=90,
+    ),
+    "dns": Kind(
+        title="DNS lookups",
+        text="Security › DNS lookups: which client asked a DNS server with a DHCP/DNS agent for which name, per hour, and the names on a threat list.",
+        tables=(("dns_lookups", "bucket", 0), ("dns_threats", "last_seen", 0)),
+        compact=7,
+        roomy=30,
+        low=1,
+        high=400,
     ),
     "authentication": Kind(
         title="Network sign-ins",
@@ -817,6 +835,7 @@ def prune(t=None):
     """What is past its time. Poll results, issues, syslog, firewall logs and the
     system log are pruned by the modules that write them."""
     import decoys
+    import incidents
     import reports
     import timeline
     import vpn_clients  # imports this module; resolve at call time
@@ -860,6 +879,7 @@ def prune(t=None):
         removed += vpn_clients.prune(c, t)
         removed += decoys.prune(c, t)
         removed += timeline.prune(c, t - seconds("issues"))
+        removed += incidents.prune(c, t - seconds("incidents"))
     removed += _prune("audit", "stamp", t - seconds("audit"), batch=30 * DAY)
     with db.engine.begin() as c:
         for table, column, _ in KINDS["internet"].tables:

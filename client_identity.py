@@ -524,12 +524,15 @@ def remove(user, uid):
     from tenancy import audit, require_admin
 
     require_admin(user)
+    import dns_lookups
+
     with db.engine.begin() as c:
         row = _owned(c, user, uid)
         run(c, "DELETE FROM client_dns_names WHERE server=:i", i=uid)
         run(c, "DELETE FROM client_identities WHERE source=:i", i=uid)
         run(c, "DELETE FROM dhcp_usage WHERE server=:i", i=uid)
         run(c, "DELETE FROM dhcp_scopes WHERE server=:i", i=uid)
+        dns_lookups.drop(c, uid)
         run(c, "DELETE FROM dhcp_servers WHERE id=:i", i=uid)
         audit(c, user, "remove DHCP/DNS agent", row.name, row.site)
     return True
@@ -563,7 +566,7 @@ def listing(user, site=""):
         rows = run(
             c,
             f"""SELECT d.id,d.site,d.name,d.address,d.hostname,d.created,d.actor,d.last_seen,
-            d.agent,d.leases,d.names,d.scopes,d.problem,d.paired,d.pair_expires,
+            d.agent,d.leases,d.names,d.scopes,d.problem,d.paired,d.pair_expires,d.dns_role,d.lookups,
             d.code_version,d.outer_version,d.outer_updater,d.outer_state,d.outer_problem,
             d.outer_rejected,d.outer_offered,d.outer_offered_at,d.outer_requested,
             r.updates AS policy,s.name AS connector FROM dhcp_servers d
@@ -697,6 +700,11 @@ class Report(BaseModel):
     # {"dhcp": bool, "dns": bool}: the Windows roles on the agent's own server. A role
     # it could not check, and every role of an older agent, is missing.
     roles: dict[Literal["dhcp", "dns"], bool] = Field(default_factory=dict)
+    # DNS lookups of clients (dns_watch.Tally.take), checked row by row in dns_lookups.
+    lookups: list[list] = Field(default_factory=list, max_length=20_000)
+    answers: dict[str, list] = Field(default_factory=dict, max_length=20_000)
+    batch: str | None = Field(default=None, max_length=32)
+    watch: dict | None = None
 
     @field_validator("scopes")
     @classmethod
@@ -720,6 +728,10 @@ def _agents(c, tenant, site) -> dict:
         "a": [x["address"] for x in found][:8],
         "p": sorted({x["fingerprint"] for x in found if x["fingerprint"]})[:8],
     }
+    import dns_lookups
+
+    # The agents that should also read which client asks for which name.
+    link["q"] = dns_lookups.agents(c, tenant, site)
     digest = _digest(json.dumps([listing, link], separators=(",", ":")))
     return {"digest": digest, "list": listing, "link": link}
 
@@ -814,6 +826,8 @@ def exchange(c, remote, payload) -> dict:
                 s=site,
             )
         }
+        import dns_lookups
+
         merged: dict[str, Report] = {}
         where: dict[str, str] = {}
         for item in reports[:REPORTS_PER_EXCHANGE]:
@@ -835,6 +849,12 @@ def exchange(c, remote, payload) -> dict:
             held.names.extend(part.names)
             held.details.extend(part.details)
             held.roles.update(part.roles)
+            if part.lookups and dns_lookups.fresh(c, agent, part.batch):
+                held.lookups.extend(part.lookups)
+                for name, ips in part.answers.items():
+                    held.answers.setdefault(name, ips)
+            if part.watch:
+                held.watch = part.watch
             if part.complete:
                 held.complete = True
             if part.scopes or part.problem is not None or "problem" in item:
@@ -937,6 +957,11 @@ def ingest(c, server, data: Report, connector: str, address: str = "") -> dict:
             rows.append({"ip": ip, "name": name})
     if rows:
         _names(c, server["tenant"], server["site"], server["id"], rows, t)
+    if data.lookups or data.watch:
+        import dns_lookups
+
+        dns_lookups.take(c, server, data.lookups, data.answers, address)
+        dns_lookups.state(c, server["id"], data.watch, t)
     if data.details or data.complete:
         import ipam
 
@@ -1464,6 +1489,13 @@ def detail(user, site, mac=None, ip=None):
         else:
             out["traffic"] = {"hours": 24, "totals": [], "destinations": []}
             out["lookups"] = []
+        # What the client asked a DNS server with an agent. Personal, so not for viewers.
+        if admin:
+            import dns_lookups
+
+            out["dns_lookups"] = dns_lookups.of_client(
+                c, user["tenant"], site, ip, mac, since
+            )
     out["suspicious"] = _suspicious(user, site, mac, ip)
     out["generated"] = t
     return out

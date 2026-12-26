@@ -174,17 +174,31 @@ h2 .sensor-logo {width:26px;height:26px;margin:-4px 9px -2px 0}
   padding:6px 8px 12px;margin-inline:-8px;
 }
 /* Dense rows in the style of firewall admin consoles: 28 px items, 12 px labels, 18 px icons. */
-.nav-group {margin:0;padding:0 0 4px;border:0}
-.nav-group summary {
-  list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;
-  padding:0 10px;height:24px;border-radius:4px;font-size:10px;font-weight:650;
-  letter-spacing:.9px;text-transform:uppercase;color:var(--muted);user-select:none
+.nav-group {margin:0 0 2px;padding:0;border:0}
+.nav-group[open] {padding-bottom:6px}
+#sidebar nav summary {
+  list-style:none;cursor:pointer;display:flex;align-items:center;gap:9px;
+  padding:0 10px;height:32px;border-radius:5px;font-size:12.5px;font-weight:600;
+  color:var(--text);user-select:none
 }
-.nav-group summary::-webkit-details-marker {display:none}
-.nav-group summary:hover {color:var(--text);background:var(--subtle)}
-.nav-group summary svg {width:12px;height:12px;transform:rotate(-90deg)}
-.nav-group[open] summary svg {transform:none}
-.nav-group:not([open]):has(.active) summary {color:var(--accent)}
+#sidebar nav summary::-webkit-details-marker {display:none}
+#sidebar nav summary:hover {background:var(--subtle)}
+#sidebar nav summary>span {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sidebar nav summary>svg {flex:none;width:16px;height:16px;color:var(--muted)}
+#sidebar nav summary>svg:last-child {width:12px;height:12px}
+#sidebar nav details[open]>summary>svg:last-child {transform:rotate(90deg)}
+#sidebar nav details:not([open]):has(.active)>summary,
+#sidebar nav details:not([open]):has(.active)>summary>svg {color:var(--accent)}
+#sidebar nav .nav-group:not([open]):has(.active)>summary {background:var(--tint)}
+#sidebar nav [data-more=security]>summary>.nav-sum:not(.nav-health) {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
+#sidebar nav details[open]>summary>.nav-sum {display:none}
+/* A submenu has its arrow where the pages around it have their icon. Its own pages sit one step in. */
+#sidebar nav .nav-sub>summary {height:28px;font-size:12px;font-weight:500;color:var(--secondary)}
+#sidebar nav .nav-sub>summary {gap:8px}
+#sidebar nav .nav-sub>summary>svg:last-child {order:-1;width:18px}
+#sidebar nav .nav-sub>button {padding-left:24px}
+#sidebar nav .nav-single>summary {display:none}
+#sidebar nav .nav-single>button {padding-left:10px}
 #sidebar nav button {
   width:100%;height:28px;min-height:28px;margin:0;gap:8px;padding:0 10px;
   background:transparent;border:0;justify-content:flex-start;border-radius:5px;
@@ -323,9 +337,9 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 [data-theme="harbor"].theme-sample>span {border-top:3px solid var(--gold);padding-top:6px}
 @media(min-width:901px) {
   #shell.compact .brand {padding:0}
-  .compact .nav-group summary {display:none}
+  .compact #sidebar nav summary {display:none}
   .compact .nav-group+.nav-group {border-top:1px solid var(--line);padding-top:8px}
-  .compact #sidebar nav button {justify-content:center;padding:0;height:34px;min-height:34px}
+  .compact #sidebar nav button,.compact #sidebar nav .nav-sub>button {justify-content:center;padding:0;height:34px;min-height:34px}
   .compact #sidebar .account button {margin:0}
   .compact #sidebar #account-open {justify-content:center;padding:4px 0}
   .compact #sidebar #avatar {display:grid}
@@ -345,7 +359,7 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 @media(max-width:900px) {
   #sidebar {width:min(280px,88vw)}
   #sidebar #scope-bar {background:var(--raised)}
-  #sidebar nav button {height:40px}
+  #sidebar nav button,#sidebar nav summary,#sidebar nav .nav-sub>summary {height:40px}
   #sidebar .brand {padding-left:18px}
   #shell header {gap:6px}
 }

@@ -6,6 +6,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+# The console loads api first, and several modules import each other through it. A test file
+# run on its own that imports one of them first (suspicious, issues, netsearch) fails to load.
+import api  # noqa: F401
+
 # Windows ships a trap receiver service with the same name as the Net-SNMP sender.
 NET_SNMP_TRAP = shutil.which("snmptrap")
 if (

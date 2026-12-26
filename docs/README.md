@@ -37,6 +37,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 ## Monitoring
 - [monitoring.md](monitoring.md) — issues and top talkers.
 - [timeline.md](timeline.md) — Overview › Timeline: every configuration change, restart, outage and alert at a site, and what changed just before something broke.
+- [incidents.md](incidents.md) — Overview › Incidents: alarms that belong together as one incident per site, why they are together, status, notes and one alert per incident.
 - [history.md](history.md) — Overview › History: ports, devices and clients over months and years, and how long every kind of history is kept.
 - [capacity.md](capacity.md) — Overview › Capacity: when uplinks, PoE budgets and DHCP ranges run out.
 - [reports.md](reports.md) — Overview › Reports: a weekly PDF per organization about uptime, capacity and risks, by email.
@@ -72,9 +73,11 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [config-backups.md](config-backups.md) — configuration backups: schedules by site, versions, comparison, restore plans.
 - [compliance.md](compliance.md) — baselines for configurations, drift, exceptions and alerts.
 - [cable-health.md](cable-health.md) — Troubleshooting › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
-- [ping-test.md](ping-test.md) — ping a device from a Stratum Sensor and read the result.
+- [ping-test.md](ping-test.md) — ping a device from a Stratum Sensor, or trace the way to it, and read the result.
+- [site-scanning.md](site-scanning.md) — exposure scan: what a site has open to the internet, devices and weak spots on its network, new devices, schedule and alerts.
 - [packet-capture.md](packet-capture.md) — capture packets on a Stratum Sensor's network card or a Catalyst port and download the pcap.
 - [intrusion-detection.md](intrusion-detection.md) — detection rules on what a firewall sends, its logs or a copy of the traffic, encrypted or not: findings in plain words, alerts, and whether anything arrives.
+- [dns-lookups.md](dns-lookups.md) — Security › DNS lookups: which client asked the Windows DNS server for which name, and names on a threat list.
 - [decoys.md](decoys.md) — Security › Decoys: a fake file share, sign-in page and Telnet beside a site's Stratum Sensor that nobody has a reason to touch, what a contact means and why it is no way in.
 - [decrypted-traffic.md](decrypted-traffic.md) — read the decrypted traffic mirror of a FortiGate or Palo Alto: sites, clients and findings, never contents.
 - [device-testing.md](device-testing.md) — test Stratum against a real device, what is kept, the lab checklist and replaying captures.
@@ -83,6 +86,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [routing.md](routing.md) — routing views and switch access.
 - [vpc.md](vpc.md) — guided Nexus vPC setup.
 - [acls.md](acls.md) — vendor-neutral access lists.
+- [security-overview.md](security-overview.md) — Security → Overview: what needs a look, what found nothing and what cannot see anything yet, and the sidebar counts.
 - [suspicious-clients.md](suspicious-clients.md) — access ports and wired clients that behave oddly (replugs, many MACs, spoofing, security violations), with an optional AI review.
 - [dhcp-arp.md](dhcp-arp.md) — Security → DHCP and ARP: rogue DHCP servers, devices that answer for a gateway or another client, what is needed to see them, and alerts.
 - [cves.md](cves.md) — CVEs matched to switch and firewall releases (NVD, CISA KEV, EPSS, optional Cisco PSIRT) with patching plans.
@@ -94,7 +98,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [offline.md](offline.md) — Mark offline on a device page: ignore a device without removing it.
 - [alert-channels.md](alert-channels.md) — Alerts: Teams, Slack, PagerDuty and signed webhooks, and maintenance windows that mute alerts.
 - [email-alerts.md](email-alerts.md) — Alerts › Email delivery: alert and automation email from each organization's Google Workspace or Microsoft 365 mailbox over OAuth, with per-site mailboxes and recipients.
-- [threat-intel.md](threat-intel.md) — open threat feeds (Spamhaus DROP, abuse.ch, Emerging Threats, optional VirusTotal) matched against firewall traffic and DNS.
+- [threat-intel.md](threat-intel.md) — Security › Threat intelligence: 36 public lists of bad addresses, domains, web addresses, files and TLS fingerprints, their terms, how they are kept and matched, and the directory of every source that was reviewed.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
 - [replace-switch.md](replace-switch.md) — replace a failed switch: VLANs and ports back from the last backup, and a check of every link.
 - [approvals.md](approvals.md) — Configuration › Approvals: a second administrator signs off port and configuration changes.

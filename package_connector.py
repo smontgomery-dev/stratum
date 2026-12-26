@@ -29,6 +29,8 @@ FILES = (
     "site_box.py",
     "log_spool.py",
     "box_health.py",
+    "dns_watch.py",
+    "site_scan_probe.py",
     "decoy.py",
     "snmp_trap.py",
     "dhcp_role.py",

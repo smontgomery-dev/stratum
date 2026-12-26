@@ -68,6 +68,7 @@ import device_pages
 import device_tests
 import diagrams
 import discovery_scans
+import dns_lookups
 import drivers
 import events
 import firewall_access
@@ -82,6 +83,7 @@ import gateway
 import history
 import hub_traffic
 import impact
+import incidents
 import intrusion
 import ipam
 import isp
@@ -127,6 +129,7 @@ import security
 import setup_guide
 import site_documentation
 import site_install
+import site_scans
 import site_trust
 import software_updates
 import speedtests
@@ -643,6 +646,11 @@ def notes_script():
     return FileResponse(ASSETS / "notes.js", media_type="application/javascript")
 
 
+@app.get("/incidents.js", include_in_schema=False)
+def incidents_script():
+    return FileResponse(ASSETS / "incidents.js", media_type="application/javascript")
+
+
 @app.get("/timeline.js", include_in_schema=False)
 def timeline_script():
     return FileResponse(ASSETS / "timeline.js", media_type="application/javascript")
@@ -658,9 +666,21 @@ def cables_script():
     return FileResponse(ASSETS / "cables.js", media_type="application/javascript")
 
 
+@app.get("/security_overview.js", include_in_schema=False)
+def security_overview_script():
+    return FileResponse(
+        ASSETS / "security_overview.js", media_type="application/javascript"
+    )
+
+
 @app.get("/lan_threats.js", include_in_schema=False)
 def lan_threats_script():
     return FileResponse(ASSETS / "lan_threats.js", media_type="application/javascript")
+
+
+@app.get("/threat_feeds.js", include_in_schema=False)
+def threat_feeds_script():
+    return FileResponse(ASSETS / "threat_feeds.js", media_type="application/javascript")
 
 
 @app.get("/assets.js", include_in_schema=False)
@@ -801,6 +821,11 @@ def device_tests_js():
     return FileResponse(ASSETS / "device_tests.js", media_type="application/javascript")
 
 
+@app.get("/dns_lookups.js", include_in_schema=False)
+def dns_lookups_js():
+    return FileResponse(ASSETS / "dns_lookups.js", media_type="application/javascript")
+
+
 @app.get("/port_mirror.js", include_in_schema=False)
 def port_mirror_js():
     return FileResponse(ASSETS / "port_mirror.js", media_type="application/javascript")
@@ -814,6 +839,11 @@ def decoys_js():
 @app.get("/intrusion.js", include_in_schema=False)
 def intrusion_js():
     return FileResponse(ASSETS / "intrusion.js", media_type="application/javascript")
+
+
+@app.get("/exposure.js", include_in_schema=False)
+def exposure_js():
+    return FileResponse(ASSETS / "exposure.js", media_type="application/javascript")
 
 
 @app.get("/decrypted.js", include_in_schema=False)
@@ -3206,6 +3236,46 @@ def suspicious_feeds_settings(data: threat_feeds.Settings, user: ScopedUser):
     return threat_feeds.save_settings(user, data)
 
 
+# ------------------------------- Security › Threat intelligence (threat_feeds.py)
+@app.get("/threat-intel")
+def threat_intel_sources(user: ScopedUser):
+    """Every list of bad addresses, domains, web addresses and files, and its state."""
+    return threat_feeds.status(user)
+
+
+@app.get("/threat-intel/summary")
+def threat_intel_summary(user: ScopedUser):
+    return threat_feeds.summary(user)
+
+
+@app.get("/threat-intel/seen")
+def threat_intel_seen(user: ScopedUser, site: str = ""):
+    """What in the caller's scope touched a listed address or domain in 7 days."""
+    return threat_feeds.seen(user, site)
+
+
+@app.get("/threat-intel/directory")
+def threat_intel_directory(user: ScopedUser):
+    """Every known source, in use or not, with the reason (threat_directory.json)."""
+    return threat_feeds.directory(user)
+
+
+@app.get("/threat-intel/lookup")
+def threat_intel_lookup(user: ScopedUser, q: str = Query(max_length=600)):
+    """Is this address, domain, web address or file hash on a list?"""
+    return threat_feeds.find(user, q)
+
+
+@app.post("/threat-intel/refresh", status_code=202)
+def threat_intel_refresh(user: ScopedUser):
+    return threat_feeds.request_refresh(user)
+
+
+@app.post("/threat-intel/settings")
+def threat_intel_settings(data: threat_feeds.Settings, user: ScopedUser):
+    return threat_feeds.save_settings(user, data)
+
+
 @app.post("/suspicious/expected")
 def suspicious_expected(data: suspicious.Expected, user: ScopedUser):
     return suspicious.mark_expected(user, data)
@@ -5171,6 +5241,51 @@ def area_outages(user: ScopedUser, site: str = ""):
     return outages.report(user, site)
 
 
+@app.get("/site-scans")
+def site_scan_report(user: ScopedUser, site: str):
+    """What can be scanned at a site, the schedule and the last scans."""
+    return site_scans.report(user, site)
+
+
+@app.get("/site-scans/results")
+def site_scan_results(user: ScopedUser, site: str):
+    """Devices, open ports and findings, from the newest scan of each address."""
+    return site_scans.results(user, site)
+
+
+@app.get("/site-scans/summary")
+def site_scan_summary(user: ScopedUser, site: str = ""):
+    return site_scans.summary(user, site)
+
+
+@app.post("/site-scans", status_code=201)
+def site_scan_start(data: site_scans.Start, user: ScopedUser):
+    return site_scans.create(user, data)
+
+
+@app.post("/site-scans/plan")
+def site_scan_plan(data: site_scans.Plan, user: ScopedUser):
+    """Repeat a scan every day, week or month, or stop repeating it."""
+    return site_scans.save_plan(user, data)
+
+
+@app.post("/site-scans/accept")
+def site_scan_accept(data: site_scans.Accept, user: ScopedUser):
+    """Mark a finding as meant to be so, or take that back."""
+    return site_scans.accept_finding(user, data)
+
+
+@app.post("/site-scans/devices")
+def site_scan_devices(data: site_scans.Known, user: ScopedUser):
+    """Confirm that new devices belong to the site."""
+    return site_scans.confirm(user, data)
+
+
+@app.post("/site-scans/{uid}/stop")
+def site_scan_stop(uid: str, user: ScopedUser):
+    return site_scans.stop(user, uid)
+
+
 @app.get("/speedtests")
 def speed_tests(user: ScopedUser, site: str = ""):
     """Internet speed tests of a site, newest first, with a running one's progress."""
@@ -5688,6 +5803,39 @@ def decrypted_clear(data: decrypted.Clear, user: ScopedUser):
     return decrypted.clear(user, data)
 
 
+# --------------------------------------------- Security › DNS lookups (dns_lookups.py)
+
+
+@app.get("/dns-lookups")
+def dns_lookup_overview(user: ScopedUser, site: str = "", hours: int = 24):
+    """Who asks for what, and which names are on a threat list."""
+    return dns_lookups.overview(user, site, hours)
+
+
+@app.get("/dns-lookups/summary")
+def dns_lookup_summary(user: ScopedUser, site: str = ""):
+    return dns_lookups.summary(user, site)
+
+
+@app.post("/dns-lookups/log")
+def dns_lookup_log(data: dns_lookups.Query, user: ScopedUser):
+    """Every lookup. POST keeps names and addresses out of URLs and logs."""
+    return dns_lookups.log(user, data)
+
+
+@app.post("/dns-lookups/threats/{uid}")
+def dns_lookup_expect(uid: str, data: dns_lookups.Expected, user: ScopedUser):
+    return dns_lookups.expect(user, uid, data)
+
+
+@app.post("/dns-lookups/servers/{uid}")
+def dns_lookup_switch(uid: str, data: dns_lookups.Reading, user: ScopedUser):
+    return dns_lookups.switch(user, uid, data)
+
+
+@app.post("/dns-lookups/servers/{uid}/clear")
+def dns_lookup_clear(uid: str, user: ScopedUser):
+    return dns_lookups.clear(user, uid)
 # ------------------------------------------------------------ decoys (decoys.py)
 
 
@@ -6112,6 +6260,46 @@ def network_timeline(
         until=until,
         before=before,
     )
+
+
+# ------------------------------------------- Overview › Incidents (incidents.py)
+@app.get("/incidents")
+def incident_list(
+    user: ScopedUser,
+    site: Annotated[str, Query(max_length=120)] = "",
+    status: Annotated[str, Query(max_length=20)] = "",
+    hours: int = 168,
+):
+    """Alarms that belong together, as one incident per site."""
+    return incidents.listing(user, site, status, hours)
+
+
+@app.get("/incidents/summary")
+def incident_summary(
+    user: ScopedUser, site: Annotated[str, Query(max_length=120)] = ""
+):
+    return incidents.summary(user, site)
+
+
+@app.get("/incidents/{uid}")
+def incident_detail(uid: str, user: ScopedUser):
+    return incidents.detail(user, uid)
+
+
+@app.post("/incidents/{uid}/status")
+def incident_status(uid: str, data: incidents.Status, user: ScopedUser):
+    return incidents.decide(user, uid, data)
+
+
+@app.post("/incidents/{uid}/notes")
+def incident_note(uid: str, data: incidents.Note, user: ScopedUser):
+    return incidents.note(user, uid, data)
+
+
+@app.post("/incidents/{uid}/separate")
+def incident_separate(uid: str, data: incidents.Separate, user: ScopedUser):
+    """Take an event out that has nothing to do with the rest."""
+    return incidents.separate(user, uid, data)
 
 
 # ------------------------- Troubleshooting › Cables and optics (link_health.py)

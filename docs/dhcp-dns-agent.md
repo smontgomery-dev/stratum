@@ -6,7 +6,8 @@ the site's Windows DHCP and DNS servers through a **DHCP/DNS agent**, so Clients
 host name and likely device type, and each client opens a drill-down with everything
 Stratum knows about it.
 
-The agent only reads. It never changes DHCP or DNS.
+The agent only reads. It never changes DHCP or DNS. On a DNS server it also reads
+which client asks for which name: see [DNS lookups per client](dns-lookups.md).
 
 ## What it adds
 
@@ -39,7 +40,7 @@ Overview, Traffic and Security tabs. The panel shows:
 | Why Stratum thinks this is … | The fingerprint evidence |
 | Security | Findings from Security › Suspicious clients that name this client |
 | Traffic, last 24 hours | Firewall logs (Monitor › Firewall): connections, data, blocked, top destinations |
-| DNS lookups, last 24 hours | Firewall DNS logs |
+| DNS lookups, last 24 hours | The DNS server, for administrators ([DNS lookups](dns-lookups.md)), and firewall DNS logs |
 | Leases seen by the firewall | Firewall DHCP logs |
 
 The browser asks with `POST /clients/profile {site, mac | ip}` (which includes the
