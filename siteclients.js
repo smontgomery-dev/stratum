@@ -294,7 +294,7 @@ const siteClients = (() => {
     if (!admin && !preview() && data.wireless) out.push('MAC addresses are shortened for viewers.');
     const servers = data.dhcp?.servers || 0;
     if (servers) out.push(`IP addresses, names and device types also come from ${servers} DHCP/DNS ${servers===1?'agent':'agents'}.`);
-    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Wired IP addresses come from the switch ARP tables, '+(servers ? 'the DHCP server' : 'a DHCP/DNS agent once installed (Sites › Connectors)')+' and the firewall DHCP log (Security → Firewall logs). A switch that does not route knows only its gateway.');
+    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Wired IP addresses come from the switch ARP tables, '+(servers ? 'the DHCP server' : 'a DHCP/DNS agent once installed (Overview › Connectors)')+' and the firewall DHCP log (Security → Firewall logs). A switch that does not route knows only its gateway.');
     return out.join(' ');
   }
   function draw() {

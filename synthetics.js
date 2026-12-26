@@ -1,8 +1,8 @@
 'use strict';
 
 // Overview › Synthetic monitoring: DNS lookups, web addresses, SaaS applications and call
-// quality, checked from inside every site by its connector (synthetic_probe.py) and kept
-// by the hub (synthetics.py). A site that does not report is shown as such, never as down.
+// quality, checked from inside the selected site by its connector (synthetic_probe.py) and
+// kept by the hub (synthetics.py). A site that does not report is shown as such, never as down.
 const syntheticsView = (() => {
   const {esc,options,action,panel} = opUI;
   const KINDS = {
@@ -54,9 +54,8 @@ const syntheticsView = (() => {
     const places = data.checks.flatMap(c => c.enabled ? c.places : []);
     const count = name => places.filter(p => p.state===name).length;
     const tile = (label,value,tone='') => `<div class="panel syn-tile"><small>${label}</small><b class="${tone}">${formatCount(value)}</b></div>`;
-    const without = data.sites.filter(s => !s.connector).map(s => s.site);
     const rank = c => Math.min(...c.places.map(p => ({failed:0,slow:1})[p.state] ?? 2),c.enabled ? 2 : 3);
-    const note = without.length ? `<p class="net-quiet">Checks run on site connectors. ${without.length===data.sites.length ? 'No site here has one yet' : `Without one: ${esc(without.slice(0,5).join(', '))}${without.length > 5 ? ` and ${without.length-5} more` : ''}`}.</p>` : '';
+    const note = data.sites.some(s => !s.connector) ? '<p class="net-quiet">Checks run on site connectors. This site has none yet.</p>' : '';
     if (!data.checks.length) return `<p>Find out that a service is down at a site before its users call. The site's connector tries it from inside the site, around the clock.</p>${note}
       ${admin && !preview() ? `<h2>Add your first check</h2>${kinds()}` : '<p>No checks yet. An administrator can add them.</p>'}`;
     return `<div class="syn-tiles">${tile('Working',count('ok'))}${tile('Slow or poor',count('slow'),count('slow') ? 'partial' : '')}${tile('Failing',count('failed'),count('failed') ? 'error' : '')}${tile('Not reporting',count('silent')+count('waiting'))}</div>

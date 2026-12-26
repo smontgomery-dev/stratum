@@ -28,6 +28,11 @@ with tempfile.TemporaryDirectory() as tmp:
     sock=socket.socket()
     sock.bind(("127.0.0.1",0))
     service=uvicorn.Server(uvicorn.Config(app,log_level="error"))
+    @app.post("/networks")
+    def networks():
+        with db.engine.begin() as c:
+            db.run(c,"UPDATE organizations SET networks='192.0.2.0/24'")
+            db.run(c,"UPDATE sites SET networks='192.0.2.0/24'")
     @app.post("/quit")
     def stop():
         service.should_exit=True
@@ -121,11 +126,61 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.waitForSelector('#connectors[open]');
     assert.match(await page.innerText('#connector-site'),/Depot/);
     await page.click('#connectors [data-close]');
-    // Connectors have their own page, with every site that has none.
+    // Connectors and Synthetic monitoring show the selected site only.
+    // A connector needs management networks, which the platform administrator assigns.
+    await fetch(origin+'/networks',{method:'POST'});
+    const made = await page.evaluate(async()=>{
+      const sites = (await (await fetch('./inventory')).json()).sites.map(s=>s.name);
+      const post = async(path,body)=>(await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Stratum':'1'},body:JSON.stringify(body)})).status;
+      const web = name => ({name,kind:'http',spec:{url:'https://www.example.com/'},every:300,slow:3000,enabled:true});
+      const other = sites.find(n=>n!=='Depot');
+      return {other,answers:[await post('./connectors',{site:'Depot',name:'depot-01'}),await post('./connectors',{site:other,name:'other-01'}),
+        await post('./synthetics',{...web('Depot check'),sites:['Depot']}),await post('./synthetics',{...web('Other check'),sites:[other]}),
+        await post('./synthetics',{...web('Shared check'),sites:[]})]};
+    });
+    assert(made.answers.every(n=>n<300),JSON.stringify(made));
+    await page.reload();
+    const pick = async name => {
+      await page.click('#choose-site');
+      await page.locator('#scope-results [data-scope-id]',{hasText:name}).click();
+      await page.waitForFunction(n=>document.querySelector('#site-name').textContent===n,name);
+    };
+    await page.waitForSelector('#shell:visible');
+    await pick('Depot');
     await page.click('nav [data-page=connectors]');
-    await page.waitForSelector('.connectors-page');
-    assert.equal(await page.locator('[data-connectors-of]').count(),2);
+    const names = page.locator('.connectors-page tbody b');
+    await page.locator('.connectors-page',{hasText:'depot-01'}).waitFor();
+    assert.deepEqual(await names.allInnerTexts(),['depot-01']);
+    assert.equal(await page.innerText('#site-name'),'Depot');
     await shot('connectors');
+    await pick(made.other);
+    await page.locator('.connectors-page',{hasText:'other-01'}).waitFor();
+    assert.deepEqual(await names.allInnerTexts(),['other-01']);
+    await page.click('.connectors-page [data-manage]');
+    await page.waitForSelector('#connectors[open]');
+    assert((await page.innerText('#connector-site')).includes(made.other));
+    await page.click('#connectors [data-close]');
+    await page.click('nav [data-page=synthetics]');
+    const checks = page.locator('.syn-check .syn-top b'), at = page.locator('.syn-check .syn-site b');
+    await page.locator('.syn-check',{hasText:'Other check'}).waitFor();
+    assert.deepEqual((await checks.allInnerTexts()).sort(),['Other check','Shared check']);
+    assert.deepEqual([...new Set(await at.allInnerTexts())],[made.other]);
+    await pick('Depot');
+    await page.locator('.syn-check',{hasText:'Depot check'}).waitFor();
+    assert.deepEqual((await checks.allInnerTexts()).sort(),['Depot check','Shared check']);
+    assert.deepEqual([...new Set(await at.allInnerTexts())],['Depot']);
+    await shot('synthetics');
+    // Sites is not in the menu. The list of every site opens from the site selector.
+    assert.equal(await page.locator('nav [data-page=locations]').count(),0);
+    await page.click('#choose-site');
+    await page.click('#scope-directory');
+    await page.locator('#directory .org-table',{hasText:'Depot'}).waitFor();
+    assert(await page.isVisible('#create'));
+    await page.locator('#directory [data-site-more=Depot]').click();
+    await page.click('.row-menu [data-menu=edit]');
+    assert.equal(await page.inputValue('#editor [name=name]'),'Depot');
+    await shot('all-sites');
+    await page.locator('#editor [data-close]').first().click();
     await page.click('nav [data-page=members]');
     await page.locator('#people-list tr',{hasText:'bravo-second'}).waitFor();
     assert.equal(await page.locator('#people-list tr',{hasText:'operator'}).count(),0);

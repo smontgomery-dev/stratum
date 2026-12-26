@@ -160,7 +160,7 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','synthetics','connectors','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
+const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Manages the whole organization: a platform administrator, or Full organization access.

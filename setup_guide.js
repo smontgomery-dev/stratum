@@ -26,7 +26,7 @@ const setupGuide = (() => {
       needs:() => !locations.length ? 'sites' : platformAdmin || data.networks ? '' : 'networks',
       facts:() => locations.filter(s => s.remote).map(s => [s.name, s.connected ? `${s.connected} connected` : 'Waiting for its connector']),
       actions:() => [{label:'Set up a connector', sites:true, run:() => manageConnectors(locations.find(s => s.name === site) || locations[0])},
-        ...(locations.some(s => s.remote) ? [{label:'See all connectors', page:'connectors'}] : [])]},
+        ...(locations.some(s => s.remote) ? [{label:'See connectors', page:'connectors'}] : [])]},
     devices:{title:'Add your first device', brief:'A switch, firewall, wireless controller, VMware host or UPS.',
       text:'Have its management address and a read-only account ready. The form says what to turn on for each platform and tests the connection before saving. This step is done when the first device answers a poll.',
       needs:() => enrollmentEnabled ? '' : 'networks',

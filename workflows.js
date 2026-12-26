@@ -433,7 +433,7 @@ const startWorkflow=(()=>{
   return start;
 })();
 
-// Connector setup: one guided path through what Sites › Connectors offers, for the
+// Connector setup: one guided path through what Overview › Connectors offers, for the
 // common case of putting one connector at a site. It uses the same API, and the
 // only thing it creates is a pairing code (step 3). Everything else is read-only.
 const connectorWizard=(()=>{
@@ -468,13 +468,13 @@ const connectorWizard=(()=>{
         x.site=data.site;x.name=data.name.trim();
         const row=locations.find(s=>s.name===x.site);
         const info=await status(x.site);
-        if(!preview()&&!row?.networks)throw Error('This site has no management network yet. Open Sites, choose Connectors for this site and enter the network of its switches (for example 10.42.50.0/24). Then run this wizard again.');
+        if(!preview()&&!row?.networks)throw Error('This site has no management network yet. Open All sites in the site selector, choose Connectors for this site and enter the network of its switches (for example 10.42.50.0/24). Then run this wizard again.');
         if(info.setup&&hubProblem[info.setup.hub])throw Error(platformAdmin||info.setup.hub==='starting'?hubProblem[info.setup.hub]:'The connector service on the server is not ready. Ask a platform administrator to set it up.');
-        if((info.connectors||[]).some(c=>c.name===x.name))throw Error('This site already has a connector with that name. Choose another name, or remove the old one under Sites › Connectors.');
+        if((info.connectors||[]).some(c=>c.name===x.name))throw Error('This site already has a connector with that name. Choose another name, or remove the old one under Overview › Connectors.');
         x.remote=!!info.remote;x.manual=info.setup?.hub==='manual';x.existing=(info.connectors||[]).filter(c=>c.state==='connected').length;
         where();
       });
-    if(!sites.length)form.querySelector('[role=alert]').textContent='Create a site first: Wizards › New site, or Sites › Add site.';
+    if(!sites.length)form.querySelector('[role=alert]').textContent='Create a site first: Wizards › New site, or Add site in the site selector.';
   }
 
   async function where(){

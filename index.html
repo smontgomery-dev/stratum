@@ -184,14 +184,13 @@
         <details class="nav-group nav-more" data-more="overview" open>
           <summary title="Overview"><span>Overview</span><i data-icon="down"></i></summary>
           <button data-page="setup" title="Getting started" hidden><i data-nav-icon="setup"></i><span>Getting started</span><small id="setup-count" hidden></small></button>
-          <button data-page="locations" title="Sites: every site in this organization"><i data-nav-icon="locations"></i><span>Sites</span></button>
-          <button data-page="connectors" title="Connectors: the programs that watch your sites" hidden><i data-nav-icon="connectors"></i><span>Connectors</span><small id="connectors-count" hidden></small></button>
+          <button data-page="connectors" title="Connectors: the programs that watch this site" hidden><i data-nav-icon="connectors"></i><span>Connectors</span><small id="connectors-count" hidden></small></button>
           <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
           <button data-page="timeline" title="Timeline: what changed, restarted, went down and raised an alert"><i data-nav-icon="timeline"></i><span>Timeline</span></button>
           <button data-page="outages" title="Outages in the area"><i data-nav-icon="outages"></i><span>Outages</span></button>
-          <button data-page="synthetics" title="Synthetic monitoring: DNS, web, apps and calls checked from each site"><i data-nav-icon="synthetics"></i><span>Synthetic monitoring</span></button>
+          <button data-page="synthetics" title="Synthetic monitoring: DNS, web, apps and calls checked from this site"><i data-nav-icon="synthetics"></i><span>Synthetic monitoring</span></button>
           <button data-page="history" title="History of ports, devices and clients"><i data-nav-icon="history"></i><span>History</span></button>
           <button data-page="capacity" title="Capacity: when uplinks, PoE power and DHCP ranges run out"><i data-nav-icon="capacity"></i><span>Capacity</span></button>
           <button class="admin" data-page="reports" title="Weekly reports"><i data-nav-icon="reports"></i><span>Reports</span></button>
@@ -601,7 +600,7 @@
         <i data-icon="download"></i><span>Windows x64 · MSI<b id="msi-version"></b><small>Windows service with guided setup and tray icon</small></span>
       </a>
       <a href="./connectors/download/Stratum-DHCP-DNS-Agent-x64.msi" download id="download-agent-msi" hidden>
-        <i data-icon="download"></i><span>Windows DHCP/DNS Agent · MSI<small>For a Windows DHCP or DNS server: sends leases and names to the site connector. Add the agent under Sites › DHCP/DNS agents for its setup code.</small></span>
+        <i data-icon="download"></i><span>Windows DHCP/DNS Agent · MSI<small>For a Windows DHCP or DNS server: sends leases and names to the site connector. Add the agent under Site settings › DHCP/DNS agents for its setup code.</small></span>
       </a>
       <a href="./connectors/download/stratum-site-connector.zip" download id="download-zip">
         <i data-icon="download"></i><span>Docker · ZIP<small>Linux, Raspberry Pi and Windows · Build files and guides</small></span>
@@ -612,7 +611,7 @@
         <div id="agent-hash" hidden>DHCP/DNS Agent<code></code></div>
         <div>Docker<code id="docker-hash"></code></div>
       </details>
-      <small>On Ubuntu, Debian or Raspberry Pi OS you need no download: open Sites → Connectors, create a setup code and copy the Linux command. It installs everything. Packages contain no credentials.</small>
+      <small>On Ubuntu, Debian or Raspberry Pi OS you need no download: open Overview → Connectors, create a setup code and copy the Linux command. It installs everything. Packages contain no credentials.</small>
     </section>
   </dialog>
   <dialog id="connectors" aria-labelledby="connector-title">

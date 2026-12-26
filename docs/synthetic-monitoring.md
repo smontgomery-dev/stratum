@@ -1,6 +1,6 @@
 # Synthetic monitoring
 
-**Overview › Synthetic monitoring** tries the services people need from inside every site, around the clock, so that you hear of a problem before the site calls. The site's connector runs the checks. Migration 110.
+**Overview › Synthetic monitoring** tries the services people need from inside every site, around the clock, so that you hear of a problem before the site calls. The site's connector runs the checks. The page shows the selected site; choose another in the site selector. Migration 110.
 
 | Check | What it does | Fails when |
 |---|---|---|
@@ -12,8 +12,8 @@
 ## Set it up
 
 1. The site needs a [site connector](connectors.md) at the current version. Connectors update themselves. Sites without a connector are shown as such.
-2. Choose **Add check**, pick the kind, and choose every site or only some. A check for every site also covers sites added later.
-3. The first result arrives within seconds. **Run now** repeats a check at once.
+2. Choose **Add check**, pick the kind, and choose every site or only some. The selected site is suggested. A check for every site also covers sites added later.
+3. The first result arrives within seconds. **Run now** repeats a check at once, at every site it runs at.
 4. To be told, turn on **Synthetic check failing or slow** under **Alerts**.
 
 Organization administrators manage every check. A site administrator manages checks that run only at that site. Everyone else sees the results; a web address is shown to them without what follows the `?`.

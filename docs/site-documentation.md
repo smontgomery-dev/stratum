@@ -5,7 +5,7 @@
 ## Make it
 
 - choose the site and open **Administration › Site settings › Site documentation (PDF)**, or
-- open **Overview → Sites** and choose **⋯ → Site documentation (PDF)** in the row of the site.
+- choose **All sites** in the site switcher, then **⋯ → Site documentation (PDF)** in the row of the site.
 
 The browser downloads the file. Stratum makes it from what it already keeps, contacts no device and does not store the file. The audit log records who made one, for which site.
 

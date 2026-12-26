@@ -277,3 +277,46 @@ def test_members_of_a_unifi_console(client, monkeypatch, whole):
     assert asyncio.run(poll.once())
     assert shown(client, switch)["latest"]["status"] == "online"
     assert shown(client, switch)["offline_at"] is None
+
+
+def test_marked_member_that_unifi_no_longer_has_is_released(client, monkeypatch):
+    """Ignored while the console lists it, released once the console does not."""
+    import test_unifi_api
+
+    way = test_unifi_api.Removal(client, monkeypatch, test_unifi_api.Console())
+    uid = way.switch["id"]
+    assert mark(client, uid)["devices"] == 1
+    kept = way.found()["latest"]
+    way.console.devices.remove(way.row)
+    way.poll(2)
+    waiting = way.found()
+    # Only the count is added: its state and last readings stay, and nothing is an issue.
+    assert waiting["latest"]["status"] == "ignored"
+    assert waiting["latest"]["ports"] == kept["ports"]
+    assert waiting["offline_at"] is not None and way.down() == []
+    way.console.devices.append(way.row)
+    way.poll()
+    assert "gone" not in way.found()["latest"]
+    way.console.devices.remove(way.row)
+    way.poll(2)  # the count starts again
+    assert way.found()["id"] == uid
+    way.poll()
+    assert way.found() is None and way.down() == []
+
+
+def test_marked_member_stays_when_the_list_is_cut_off(client, monkeypatch):
+    import test_unifi_api
+
+    way = test_unifi_api.Removal(client, monkeypatch, test_unifi_api.Console())
+    mark(client, way.switch["id"])
+    before = way.found()["latest"]
+    way.console.devices.remove(way.row)
+    inner = poll.unifi_members.sync
+
+    def cut(c, console_id, result, *rest):
+        result["unifi"]["listed"] = False
+        return inner(c, console_id, result, *rest)
+
+    monkeypatch.setattr(poll.unifi_members, "sync", cut)
+    way.poll(4, minutes=600)
+    assert way.found()["latest"] == before
