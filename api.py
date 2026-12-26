@@ -815,6 +815,8 @@ def device_tests_js():
 @app.get("/dns_lookups.js", include_in_schema=False)
 def dns_lookups_js():
     return FileResponse(ASSETS / "dns_lookups.js", media_type="application/javascript")
+
+
 @app.get("/port_mirror.js", include_in_schema=False)
 def port_mirror_js():
     return FileResponse(ASSETS / "port_mirror.js", media_type="application/javascript")
