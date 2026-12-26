@@ -21,11 +21,11 @@ const store = {
 let org = store.get('org'), site = store.get('site'), home = null, phones = null, drawn = 0;
 
 class Failure extends Error { constructor(text, status) { super(text); this.status = status } }
-async function api(path, data) {
+async function api(path, data, as = org) {
   const headers = {};
   if (data) Object.assign(headers, {'Content-Type':'application/json', 'X-Stratum':'1'});
-  if (org) headers['X-Stratum-Organization'] = org;
-  if (site) headers['X-Stratum-Site'] = encodeURIComponent(site);
+  if (as) headers['X-Stratum-Organization'] = as;
+  if (site && as === org) headers['X-Stratum-Site'] = encodeURIComponent(site);
   let r;
   try {
     r = await fetch('./' + path, {method:data ? 'POST' : 'GET', headers, body:data && JSON.stringify(data), signal:AbortSignal.timeout(20000)});
@@ -55,7 +55,9 @@ const isAdmin = () => home?.user.role === 'admin';
 function route() {
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const [page = 'alerts', id = ''] = path.split('/');
-  return {page:page || 'alerts', id:decodeURIComponent(id), q:new URLSearchParams(query)};
+  let name = '';
+  try { name = decodeURIComponent(id) } catch { /* A broken link: the page says it was not found. */ }
+  return {page:page || 'alerts', id:name, q:new URLSearchParams(query)};
 }
 const PAGES = {alerts:alertsPage, devices:devicesPage, device:devicePage, settings:settingsPage};
 
@@ -87,7 +89,8 @@ async function show(quiet) {
   } catch (e) {
     if (turn !== drawn) return;
     message(e.message);
-    if (!quiet) $('view').innerHTML = '<p class="empty">Nothing to show yet.</p>';
+    // Without access to anything there is no Settings page to sign out on.
+    if (!quiet || e.status === 403) $('view').innerHTML = `<p class="empty">Nothing to show yet.</p>${e.status === 403 ? '<button type="button" class="wide" data-do="signout">Sign out</button>' : ''}`;
   } finally { if (turn === drawn) $('refresh').classList.remove('busy') }
 }
 function message(text) { $('offline').textContent = text; $('offline').hidden = !text }
@@ -149,8 +152,8 @@ async function alertsPage(r) {
 }
 // What is missing before alerts reach this phone.
 async function ask(covered) {
-  const state = await phoneState();
-  if (!$('ask')) return;
+  const state = await phoneState().catch(() => '');
+  if (!state || !$('ask')) return;
   $('ask').innerHTML = state !== 'on' && store.get('later') !== '1' ? `<div class="card note"><h3>Get alerts on this phone</h3><p><small>A notification when something goes down, and when it is back.</small></p>
       <div class="actions"><button type="button" class="primary" data-do="settings">Set up</button><button type="button" data-do="later">Not now</button></div></div>`
     : state === 'on' && !covered && isAdmin() ? `<div class="card note"><h3>No rule sends to phones yet</h3><p><small>Turn on alerts for devices and connectors that go down at ${home.sites.length === 1 ? 'your site' : `all ${home.sites.length} sites`}. You can change this under Alerts in the console.</small></p>
@@ -392,14 +395,25 @@ const worker = supported ? navigator.serviceWorker.register('./mobile_worker.js'
 const mine = () => phones?.phones.find(p => p.id === store.get('phone'));
 
 // on, off, denied, or why this browser cannot: insecure, install, unsupported.
+let saving = Promise.resolve();
 async function phoneState() {
-  try { phones = await api('mobile/phones') } catch { return 'off' }
+  await saving;
+  const before = saving;
+  phones = await api('mobile/phones');
   if (!isSecureContext) return 'insecure';
   if (!supported) return apple && !installed ? 'install' : 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
   const reg = await worker, held = await reg?.pushManager.getSubscription(), phone = mine();
   if (!reg) return 'unsupported';
-  if (!phone) return 'off';
+  // Turned on meanwhile, for example while the phone asked for permission: look again.
+  if (saving !== before) return phoneState();
+  if (!phone) {
+    // Removed elsewhere, or somebody else signed in on this phone. Alerts of the account
+    // that turned them on must not keep arriving here.
+    await held?.unsubscribe().catch(() => {});
+    if (store.get('phone')) { store.set('phone', ''); store.set('later', '') }
+    return 'off';
+  }
   if (!held || !same(held.options.applicationServerKey, phones.key)) {
     // The browser renewed or dropped its address: give Stratum the new one.
     if (Notification.permission !== 'granted') return 'off';
@@ -413,11 +427,15 @@ function phoneName() {
   const browser = /Edg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Chrome|CriOS/.test(ua) ? 'Chrome' : 'Safari';
   return `${what}, ${browser}`;
 }
-async function save({level = 'all', everywhere, tenant} = {}) {
+// One at a time: phoneState waits for it.
+const save = settings => { const done = keep(settings); saving = done.catch(() => {}); return done };
+async function keep({level = 'all', everywhere, tenant} = {}) {
   const reg = await worker;
   const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:bytes(phones.key)});
   const {endpoint, keys} = sub.toJSON(), before = store.get('phone');
-  const result = await api('mobile/phones', {subscription:{endpoint, keys}, label:phoneName(), level, everywhere:everywhere ?? tenant === null});
+  const result = await api('mobile/phones', {subscription:{endpoint, keys}, label:phoneName(), level, everywhere:everywhere ?? tenant === null},
+    // The organization the alerts are for, which need not be the one in view.
+    tenant || org);
   phones.phones = result.phones;
   store.set('phone', result.id);
   if (before && before !== result.id && phones.phones.some(p => p.id === before)) phones.phones = (await api('mobile/phones/remove', {id:before})).phones;
@@ -440,7 +458,7 @@ async function settingsPage(r, current) {
       ${state === 'on' ? `<p><small>On. Alerts come from the rules that send to phones, for sites you can open.</small></p>
         ${phone.problem ? `<p class="error">${esc(phone.problem)}</p>` : ''}
         ${picks('level', 'Send', [['all', 'Every alert'], ['outages', 'Only devices and connectors that go down']], phone.level)}
-        ${many ? picks('everywhere', 'For', [['', 'Only ' + (phone.organization || orgName)], ['1', 'Every organization I can open']], phone.tenant === null ? '1' : '') : ''}
+        ${many ? picks('everywhere', 'For', [...(phone.tenant && phone.tenant !== home.user.tenant ? [[phone.tenant, 'Only ' + phone.organization]] : []), [home.user.tenant, 'Only ' + orgName], ['', 'Every organization I can open']], phone.tenant || '') : ''}
         <div class="actions"><button type="button" data-do="test">Send a test</button><button type="button" data-do="off">Turn off</button></div><p role="status" id="tested"></p>`
       : state === 'off' ? '<p><small>A notification when something goes down, and when it is back.</small></p><button type="button" class="primary wide" data-do="on">Turn on</button>' : WHY[state]}</section>
     ${state !== 'install' && !installed && !apple ? '<section class="card"><h3>Install the app</h3><p><small>Open the browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.</small></p></section>' : ''}
@@ -448,7 +466,7 @@ async function settingsPage(r, current) {
     <h2>View</h2><section class="card">
       ${many ? picks('org', 'Organization', home.user.organizations.map(o => [o.id, o.name]), home.user.tenant) : ''}
       ${home.user.sites?.length > 1 ? picks('site', 'Site', home.user.sites.map(s => [s, s]), home.user.scope) : ''}
-      ${picks('theme', 'Colors', [['system', 'Match the phone'], ['stratum', 'Dark'], ['daylight', 'Light'], ['contrast', 'High contrast']], theme)}
+      ${picks('theme', 'Colors', [['system', 'Match the phone'], ['stratum', 'Dark'], ['daylight', 'Light'], ['contrast', 'High contrast'], ...(['system', 'stratum', 'daylight', 'contrast'].includes(theme) ? [] : [[theme, 'As chosen in the console']])], theme)}
     </section>
     <h2>Signed in as ${esc(home.user.name)}</h2>
     <button type="button" class="wide" data-do="console">Open the full console</button>
@@ -458,7 +476,7 @@ async function settingsPage(r, current) {
 }
 const setters = {
   level:async v => { await save({...mine(), level:v}) },
-  everywhere:async v => { await save({...mine(), everywhere:!!v}); await show(true) },
+  everywhere:async v => { await save({...mine(), tenant:v || null}); await show(true) },
   org:async v => { org = v; site = ''; store.set('org', v); store.set('site', ''); await show(true) },
   site:async v => { site = v; store.set('site', v); await show(true) },
   theme:async v => { try { localStorage.setItem('stratum.theme', v) } catch { /* Private browsing. */ } location.reload() }
@@ -480,14 +498,19 @@ actions.test = async () => {
 };
 async function turnOff() {
   const id = store.get('phone');
-  if (mine()) await api('mobile/phones/remove', {id});
+  try { if (id) await api('mobile/phones/remove', {id}) }
+  catch (e) { if (e.status !== 404) throw e } // Already removed elsewhere.
+  finally {
+    // Without its address nothing reaches this phone, whatever the server answered.
+    await (await (await worker)?.pushManager.getSubscription())?.unsubscribe().catch(() => {});
+  }
   store.set('phone', '');
-  await (await (await worker)?.pushManager.getSubscription())?.unsubscribe();
 }
 actions.off = async () => { await turnOff(); await show(true) };
 actions.remove = async b => { await api('mobile/phones/remove', {id:b.dataset.id}); await show(true) };
 actions.signout = async () => {
-  await turnOff();
+  await turnOff().catch(() => {}); // Signing out never waits for it.
+  store.set('phone', '');
   const out = await api('logout', {});
   store.set('org', ''); store.set('site', '');
   if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});

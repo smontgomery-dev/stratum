@@ -102,6 +102,7 @@ async def change_port(job, account):
 
 async def execute(kind, job):
     received = time.time()
+    changed = None
     try:
         address = job["address"]
         if not permitted(address):
@@ -112,7 +113,6 @@ async def execute(kind, job):
             return await asyncio.wait_for(monitor.collect(address, *account), 14)
         # The server decides whether routing is read (on unless it sets
         # STRATUM_ROUTING=0) and sends the SSH host key it trusts for this device.
-        changed = None
         if isinstance(job.get("port"), dict):
             # Before the poll, so the poll shows the port as it now is.
             changed = await change_port(job, account)
@@ -146,7 +146,9 @@ async def execute(kind, job):
                 )
         return result
     except Exception:  # noqa: BLE001 - never keep vendor responses or exception text
-        return {"status": "error", "reason": "Monitoring unavailable"}
+        failed = {"status": "error", "reason": "Monitoring unavailable"}
+        # What became of a port is known, whatever went wrong after it.
+        return failed | ({"_port": changed} if changed else {})
 
 
 async def reachable(address, port):

@@ -1512,6 +1512,7 @@ def mfa_confirm(
                 k=current,
             )
             run(c, "DELETE FROM setup_sessions WHERE owner=:n", n=holder["name"])
+            access.forget_phones(c, holder["name"])
             log(c, holder["name"], "two-step sign-in on", security.client_ip(request))
             if holder["setup"]:
                 start_session(c, response, holder["name"])
@@ -1575,6 +1576,7 @@ def change_password(data: PasswordChange, user: CurrentUser, request: Request):
             n=user["name"],
             k=token(request.cookies["session"]),
         )
+        access.forget_phones(c, user["name"])
         log(c, user["name"], "change password", security.client_ip(request))
     return True
 
@@ -1588,8 +1590,9 @@ def end_other_sessions(user: CurrentUser, request: Request):
             n=user["name"],
             k=token(request.cookies["session"]),
         ).rowcount
+        phones = access.forget_phones(c, user["name"])
         log(c, user["name"], "sign out other sessions", str(ended))
-    return {"ended": ended}
+    return {"ended": ended, "phones": phones}
 
 
 @app.post("/account/profile")
@@ -4823,8 +4826,8 @@ def mobile_link(user: CurrentUser):
 
 
 @app.get("/mobile/phones")
-def mobile_phones(user: ScopedUser):
-    return mobile.phones(user)
+def mobile_phones(user: ScopedUser, account: CurrentUser):
+    return mobile.phones(user, account)
 
 
 @app.post("/mobile/phones")
@@ -4833,13 +4836,13 @@ def mobile_add_phone(data: mobile.Phone, user: ScopedUser, account: CurrentUser)
 
 
 @app.post("/mobile/phones/test")
-def mobile_test_phone(data: mobile.PhoneId, user: ScopedUser):
-    return mobile.test_phone(user, data.id)
+def mobile_test_phone(data: mobile.PhoneId, user: ScopedUser, account: CurrentUser):
+    return mobile.test_phone(user, account, data.id)
 
 
 @app.post("/mobile/phones/remove")
-def mobile_remove_phone(data: mobile.PhoneId, user: ScopedUser):
-    return mobile.remove_phone(user, data.id)
+def mobile_remove_phone(data: mobile.PhoneId, user: ScopedUser, account: CurrentUser):
+    return mobile.remove_phone(user, account, data.id)
 
 
 @app.post("/mobile/rules")

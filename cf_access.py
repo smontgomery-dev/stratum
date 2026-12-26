@@ -1669,6 +1669,7 @@ def cli(args: list[str]) -> int:
                     raise SystemExit("Unknown account")
                 if command == "--disable-account":
                     run(c, "DELETE FROM sessions WHERE owner=:n", n=rest[0])
+                    run(c, "DELETE FROM push_phones WHERE owner=:n", n=rest[0])
                 log(c, "local", command.strip("-").replace("-", " "), rest[0])
                 print(
                     f"{rest[0]} is {'disabled' if command == '--disable-account' else 'enabled'}."

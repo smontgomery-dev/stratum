@@ -27,7 +27,7 @@ one organization or every organization the account can see. An account can have 
 
 | Action | Who | Notes |
 |---|---|---|
-| Acknowledge an alert | Accounts that can make changes at the site | From the app or from the notification. Others then see who is on it. It does not stop later alerts |
+| Acknowledge an alert | Everyone who can open the site, except monitor-only accounts | From the app or from the notification. Others then see who is on it. It does not stop later alerts |
 | Quarantine a client, release it, or dismiss the threat | Administrators | For clients that [Stratum recommends](auto-quarantine.md). Shows why, then the exact change, before it is sent |
 | Mute a device for 1 or 4 hours | Administrators who can add maintenance windows | Adds a [maintenance window](alert-channels.md) |
 | Bounce a port | Accounts that can change ports at the site | See below |
@@ -44,8 +44,9 @@ for a second administrator when [approvals](approvals.md) are required.
 - If the connection drops while the port is off, Stratum connects again and keeps trying
   to turn the port on. If that fails, the app says that the port may still be off.
 - The running configuration ends as it was, and nothing is saved to startup.
-- A site connector must run this Stratum version. An older one is refused before anything
-  is sent to the switch.
+- At a site with a connector, the server signs in to the switch through it. The connector
+  must be connected and must have updated itself since 2026.12.25.4, or the port is not
+  bounced.
 
 ## How alerts reach the phone
 
@@ -68,8 +69,18 @@ delivers it. The hub therefore needs outbound port 443 to the ones you use:
 - **Acknowledge** on a notification works without signing in. Its one-time token is good
   for that alert and account only, and the hub keeps just a digest of it.
 - Signing out in the app turns off alerts on that phone. A session that ends by itself
-  does not. For a lost phone, use **Account › Phone app › Remove**, and also log out other
-  sessions.
+  does not, so alerts keep coming overnight. When somebody else signs in on that phone,
+  alerts for the first account stop there.
+- For a lost phone, use **Account › Log out other sessions**. It also stops the alerts on
+  all your phones, and so do a new password, turning on two-step sign-in, and an
+  administrator who signs the account out everywhere or disables it. Turn alerts on again
+  in the app on the phones you still have.
+- Blocking somebody only at Microsoft, Google or another sign-in provider does not stop
+  the alerts on their phone until they try to sign in again. Disable the account under
+  **Administration › Administrators** too.
+- A notification can show device, client and site names, and for some alerts an IP or MAC
+  address, on a locked phone. To hide the text, set the phone to show notification
+  contents only when unlocked.
 - The app does not store network data on the phone. Without a connection it says so.
 
 ## When no alert arrives
@@ -77,4 +88,6 @@ delivers it. The hub therefore needs outbound port 443 to the ones you use:
 1. **Send a test** in the app. An error there names the cause.
 2. Check that a rule on the Alerts page has **Phones (Stratum app)** ticked.
 3. Look at the delivery history on the Alerts page.
-4. Check that the phone allows notifications from Stratum, and its focus or battery mode.
+4. Open the app. If it asks to set up alerts, they were turned off, for example by a new
+   password, or the browser changed its address. Turn them on again.
+5. Check that the phone allows notifications from Stratum, and its focus or battery mode.

@@ -62,6 +62,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Phone app security review — `claude/mobile-app-security` (no migration), waits for sam's combined release, see the top CHANGELOG-AGENTS entry and [mobile-app.md](../mobile-app.md). Open: a real iPhone and Android phone (install, push, Microsoft sign-in inside the installed app), a bounce of a spare real port.
+
 Passwords stay on the server — `claude/server-side-sign-in` (migration **140**): the server signs in to site devices through the connector's relay link, `site_relay.py`, `site_jobs.py`, `site_trust.py`, see [connectors.md](../connectors.md#passwords-stay-on-the-server). Needs no new signature. Connectors that have not updated are not polled. Open: one real site with a real switch, first a spare one; poll time and hub CPU at a far site; whether remote ChangeGuard (passwords typed at the site) should go too.
 
 Projected connector traffic — merged to main 2026-12-24 (migration **135**): Administration › Connector traffic › Projected, `traffic_forecast.py`, see [connector-traffic.md](../connector-traffic.md#projected). Open: compare one day with the interface counters of a real site's router; `decrypted` is reserved in `hub_traffic.TYPES` for `claude/decrypted-traffic`.

@@ -442,10 +442,11 @@ if __name__ == "__main__":
                     cfg=json.dumps(config),
                     t=now(),
                 )
-            run(
-                c,
-                "DELETE FROM sessions WHERE owner IN (SELECT name FROM users WHERE sso_provider IS NOT NULL)",
-            )
+            for table in ("sessions", "push_phones"):
+                run(
+                    c,
+                    f"DELETE FROM {table} WHERE owner IN (SELECT name FROM users WHERE sso_provider IS NOT NULL)",
+                )
             run(
                 c,
                 "INSERT INTO audit(stamp,actor,action,subject) VALUES(:t,'local','update single sign-on','turned off from the host')",
@@ -468,6 +469,7 @@ if __name__ == "__main__":
             ).rowcount:
                 raise SystemExit("Unknown account")
             run(c, "DELETE FROM sessions WHERE owner=:n", n=sys.argv[2])
+            run(c, "DELETE FROM push_phones WHERE owner=:n", n=sys.argv[2])
             run(
                 c,
                 "INSERT INTO audit(stamp,actor,action,subject) VALUES(:t,'local','reset two-step sign-in',:n)",
@@ -494,6 +496,7 @@ if __name__ == "__main__":
                 s="direct" if role == "admin" else None,
             )
             run(c, "DELETE FROM sessions WHERE owner=:n", n=name)
+            run(c, "DELETE FROM push_phones WHERE owner=:n", n=name)
             run(c, "DELETE FROM site_access WHERE username=:n", n=name)
             run(c, "DELETE FROM tag_access WHERE username=:n", n=name)
             run(c, "DELETE FROM memberships WHERE username=:n", n=name)

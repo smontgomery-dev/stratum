@@ -1312,6 +1312,20 @@ def test_connector_site(client):
     exchange({"status": "online"}, old=True)
     assert latest()["message"] == port_config.OLD_CONNECTOR
 
+    # A poll that runs beside a change says nothing about it.
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET due=0,remote_owner=NULL WHERE id=:i", i=uid)
+    polled = site_exchange(identity, EMPTY)["poll"]
+    assert not polled["port"]
+    assert client.post(url + "/read", json={"port": "Eth1/5"}).is_success
+    job_ = site_exchange(identity, dict(EMPTY, port=None))["port"]
+    report = {"id": polled["id"], "result": {"status": "online"}}
+    site_exchange(identity, dict(EMPTY, poll=report))
+    assert latest()["state"] == "sending"
+    report = {"id": job_["id"], "result": {"code": "read", "config": config}}
+    site_exchange(identity, dict(EMPTY, port=report))
+    assert latest()["code"] == "read"
+
 
 def test_connector_runs_the_job_before_the_poll(monkeypatch):
 

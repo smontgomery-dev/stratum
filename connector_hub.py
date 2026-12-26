@@ -336,7 +336,7 @@ def accept(c, remote, kind, report):
             # Only a fixed outcome code is accepted; older connectors send none.
             result["_save"] = saved if isinstance(saved, str) else None
             device = dict(device, save=True)
-        if port_config.sending(c, device["id"]):
+        if port_config.rides(c, device["id"]):
             # Validated again in port_config.record: a code and normalized settings.
             result["_port"] = port_outcome if isinstance(port_outcome, dict) else None
             device = dict(device, port=True)

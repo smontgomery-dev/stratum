@@ -123,6 +123,20 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — A UniFi Network Application without UniFi OS (the Java install, usually port 8443) is not served by Ubiquiti's connector. For that one the port must stay reachable from the Stratum server, or the host moves it to UniFi OS Server. A site connector beside the controller would be the third way (`site_relay.py` could carry it), not built: sam has no access to that host.
 - Next — sam adds the MTX controller with a unifi.ui.com key; read the console's page for which detail arrived.
 
+## 2026-12-25 · Claude · Phone app: security review and fixes
+
+- Branch `claude/mobile-app-security` · base `bbd1023` (main) · tip is the commit adding this entry. Waits for sam's combined release; not for main before that.
+- Fix — Changing a password, logging out other sessions, turning on two-step sign-in, and disabling or signing out an account now also stop the alerts on that account's phones. Before, a phone added with a stolen session kept getting alerts. Turn alerts on again in the phone app afterwards.
+- Fix — When somebody else signs in on a phone, it no longer gets the alerts of the account before.
+- Fix — Signing out of the phone app works when alerts were already removed elsewhere, and for an account that has no access left.
+- Fix — Choosing which alerts a phone gets no longer moves it to the organization on the screen.
+- Fix — At a site with a connector, a port change, bounce or quarantine that ran while the switch was being polled was reported as "The site connector is too old", although it went through. Its real result is shown now.
+- How — `tenancy.forget_phones` goes with every place that ends all sessions of an account (also the host commands in `db.py` and `cf_access.py`, `sso.denied`, and a sign-in method that is turned off). A session through a customer's Cloudflare Access address lists only that customer's phones. `port_config.rides`: only a poll that carries a port job settles it; the marker `poll` is in `port_jobs.job`. `site_jobs.execute` keeps the port outcome when the poll after it fails.
+- API and data — `POST /account/sessions/revoke` also returns `phones`. Migrations: none.
+- Checks — Full suite on SQLite: 3,264 passed, 40 skipped, none failed. PostgreSQL: the seven files about the app, ports, connectors, sign-in, accounts and quarantine (149 passed). New `tests/phone_app.py`: 10 click-throughs in Chromium at phone size against a real server. Not run: WebKit or Firefox, a real phone, a real push service, a real switch.
+- Watch — Blocking somebody only at the identity provider does not stop their phone alerts until they try to sign in: disable the account in Stratum. If a browser changes its push address while the app is closed, alerts stop until the app is opened.
+- Next — A real iPhone and Android phone over https: install, a test alert, Acknowledge on the notification (Android), sign-in through Microsoft inside the installed app, one bounce of a spare port.
+
 ## 2026-12-25 · Claude · A connection test that names the step that fails
 
 - Branch `claude/firewall-connection-test` · base `9f2af1a` (main) · tip is the commit adding this entry.
