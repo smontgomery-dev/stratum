@@ -10,6 +10,8 @@ import io
 import json
 import os
 import re
+import socket
+import struct
 import subprocess
 import sys
 import tarfile
@@ -75,7 +77,7 @@ def served(data, status=200):
 def few(monkeypatch):
     monkeypatch.setattr(intrusion, "FEWEST", 1)
     monkeypatch.setattr(intrusion.threat_feeds, "enabled", lambda: True)
-    monkeypatch.setattr(intrusion, "_known", {"sha": None, "rules": {}})
+    monkeypatch.setattr(intrusion, "_known", {"sha": None, "rules": {}, "index": None})
 
 
 def on(console, **more):
@@ -134,13 +136,14 @@ def listed(console):
 def test_chooses_the_rules_that_can_match(few):
     files = {
         "emerging-malware.rules": f"# a remark\n#{MILD}\n{BAD}\n"
-        'alert tls any any -> any any (msg:"never in clear text"; sid:3;)\n'
+        'alert tls any any -> any any (msg:"a greeting"; sid:3;)\n'
         'alert http any any -> any any (msg:"runs code"; lua:x.lua; sid:4;)\n'
         'drop http any any -> any any (msg:"drop"; sid:5;)\n',
         "emerging-info.rules": 'alert http any any -> any any (msg:"remark"; sid:6;)\n',
         "readme.txt": MILD,
     }
-    assert intrusion.chosen(archive(files)) == (BAD + "\n", 1)
+    text, count = intrusion.chosen(archive(files))
+    assert count == 2 and BAD in text and "a greeting" in text
     for damaged in (b"no archive", archive(files)[:200], archive({})):
         with pytest.raises(ValueError):
             intrusion.chosen(damaged)
@@ -157,22 +160,19 @@ def test_severity_needs_a_serious_kind_and_a_sure_rule():
     assert intrusion_words.severity("alert http any any -> any any (sid:1;)") == "low"
 
 
-def test_downloads_once_a_day_while_a_site_uses_it(site, few):  # noqa: F811
+def test_downloads_at_the_first_start_and_once_a_day(site, few):  # noqa: F811
     client, uid, identity = site
     files = archive({"emerging-malware.rules": BAD})
     transport, asked = served(files)
-    assert not intrusion.refresh(transport) and not asked
-    # The rules look at the decrypted copy, so that comes first.
-    assert on(client).status_code == 409
     turn_on(client, uid)
     on(client)
     assert listed(client)["sites"][0]["state"] == "starting"
     assert "intrusion" not in exchange(identity)["config"]["decrypted"]
-    # A failed download is said, and tried again after an hour.
+    # A failed download is said, and tried again after five minutes.
     assert not intrusion.refresh(served(b"", 503)[0])
     assert "HTTP 503" in listed(client)["sites"][0]["text"]
     assert not intrusion.refresh(transport) and not asked
-    sql("UPDATE intrusion_rules SET claimed=claimed-3601")
+    sql("UPDATE intrusion_rules SET claimed=claimed-301")
     assert intrusion.refresh(transport) and len(asked) == 1
     assert str(asked[0].url) == intrusion.SOURCE
     assert not intrusion.refresh(transport) and len(asked) == 1
@@ -278,7 +278,7 @@ while True:
         if "nonsense" in line:
             log.write('Error: detect-parse: unknown rule keyword \'nonsense\'.\n')
             log.write(f'Error: detect: error parsing signature "{line}" from file /run/stratum-ids/custom.rules at line {i}\n')
-    log.write("Info: detect: 2 rule files processed. 4 rules successfully loaded, 1 rules failed, 0\n")
+    log.write("Info: detect: 2 rule files processed. 5 rules successfully loaded, 1 rules failed, 0\n")
     log.flush()
     out = socket.socket(socket.AF_UNIX)
     out.connect("matches")
@@ -483,11 +483,50 @@ def test_the_size_comes_from_the_installer(monkeypatch, tmp_path):
 
 
 def test_packets_the_engine_had_no_memory_for_count_as_not_compared():
-    stats = lambda **more: probe._skipped(json.dumps({"event_type": "stats", "stats": more}))  # fmt: skip
+    stats = lambda **more: (probe._statistics(json.dumps({"event_type": "stats", "stats": more})) or [None])[0]  # fmt: skip
     assert stats(tcp={"ssn_memcap_drop": 5, "segment_memcap_drop": 7}, http={"memcap": 1}, flow={}) == 13  # fmt: skip
     assert stats() == 0 and stats(tcp=3) is None
-    assert probe._skipped(b'{"event_type":"alert"}') is None
-    assert probe._skipped(b"nonsense") is None
+    assert probe._statistics(b'{"event_type":"alert"}') is None
+    assert probe._statistics(b"nonsense") is None
+
+
+def test_what_the_engine_looked_at_leaves_out_its_self_checks():
+    stats = {
+        "decoder": {"tcp": 1031, "udp": 20, "bytes": 9000},
+        "flow": {"tcp": 14, "udp": 5},
+        "app_layer": {"flow": {"http": 4, "tls": 7, "quic": 1, "dns_udp": 5}},
+    }
+    line = json.dumps({"event_type": "stats", "stats": stats})
+    _, taken = probe._statistics(line, 2)
+    assert taken == {"packets": 1020, "amount": 9000, "flows": 15, "web": 1, "tls": 8, "names": 5}  # fmt: skip
+    idle = {"decoder": {"tcp": 31}, "flow": {"tcp": 4}, "app_layer": {"flow": {"http": 3}}}  # fmt: skip
+    _, taken = probe._statistics(json.dumps({"event_type": "stats", "stats": idle}), 2)
+    assert set(taken.values()) == {0}
+
+
+@linux
+def test_reads_only_what_a_mirror_sent(raw, monkeypatch):  # noqa: F811
+    lo = socket.if_nametoindex("lo")
+    ours = lambda proto, port=443: bytes(12) + b"\x08\0\x45" + bytes(8) + bytes([proto]) + bytes(10) + struct.pack("!HH", 7, port) + b"mirror" + bytes(20)  # fmt: skip
+    other = b"\2" + ours(6)[1:]
+    plain = [ours(6), ours(17, 53), b"\xff" * 6 + ours(17, 67)[6:]]
+    packed = [ours(47), ours(17, 4789), ours(17, 6081), other]
+
+    def got(spare):
+        monkeypatch.setattr(probe, "_wide", lambda: ((lo,), spare))
+        s, _ = probe._listen_wide()
+        with s:
+            source = probe._source(s)
+            inject([*plain, *packed])
+            end, out = time.monotonic() + 1, []
+            while time.monotonic() < end:
+                out += [bytes(f) for f, _ in source.read(0.1) if b"mirror" in f]
+            source.close()
+        return out
+
+    # On the card that this computer itself uses, and on one that has no address.
+    assert got(()) == packed
+    assert got((lo,)) == [*plain, *packed]
 
 
 @linux
@@ -535,6 +574,10 @@ def test_only_names_and_numbers_leave_a_match():
     assert ask(http=None) == (5, CLIENT, "203.0.113.9", 443)
     turned = {"src_ip": "203.0.113.9", "dest_ip": CLIENT, "src_port": 443, "dest_port": 50000}  # fmt: skip
     assert ask(flow=turned) == (5, CLIENT, "a.example.com", 443)
+    # Encrypted or a DNS question: the name comes from the greeting or the question.
+    assert ask(http=None, tls={"sni": "b.example.com"}) == (5, CLIENT, "b.example.com", 443)  # fmt: skip
+    assert ask(http=None, dns={"queries": [{"rrname": "c.example.com"}]})[2] == "c.example.com"  # fmt: skip
+    assert ask(alert={"signature_id": probe.TRIAL_DNS})[0] == probe.TRIAL
     assert ask(event_type="http") is None
     assert ask(alert={"signature_id": "5"}) is None
     assert ask(flow={"src_ip": "HUSH", "dest_ip": "x"}) is None
@@ -635,9 +678,10 @@ def test_says_what_is_missing(running, engine, state):
     matched(identity, "b1", engine=engine)
     (about,) = listed(client)["sites"]
     assert about["state"] == state
-    assert ("STRATUM_IDS=1" in about["command"]) == (state == "command")
+    assert ("STRATUM_IDS=1" in about["copy"]["command"]) == (state == "command")
     if engine["code"] == "<b>":  # says nothing for a while: an older helper
         sql("UPDATE intrusion_sites SET changed=changed-600")
+        sql("UPDATE decrypted_sites SET changed=changed-600")
         assert listed(client)["sites"][0]["state"] == "command"
 
 
@@ -973,7 +1017,7 @@ def test_overload_and_silence_are_not_all_clear(running):
     assert about(client)["state"] == "running" and alarm() is None
     sql("UPDATE decrypted_sites SET heard=heard-:n", n=90000)
     assert about(client)["state"] == "quiet"
-    assert "no decrypted traffic" in alarm()
+    assert "nothing has arrived" in alarm()
 
 
 def test_a_bad_update_keeps_the_rules(running):

@@ -1,8 +1,8 @@
 const stratumReleases = [
   {
-    "version": "2026.12.26.3",
+    "version": "2026.12.26.4",
     "date": "2026-12-26",
-    "id": "e04379031337",
+    "id": "590f6b7e6453",
     "features": [
       "**Security → Overview** shows every Security page of a site in one list: what needs a look, what works and found nothing, and what cannot see anything yet because nothing arrives or it is not set up.",
       "The counts beside the Security pages in the sidebar fill in by themselves after sign-in. Before, each one appeared only after its page was opened.",
@@ -10,7 +10,26 @@ const stratumReleases = [
     ],
     "fixes": [
       "Suspicious clients no longer reports ARP spoofing or a cloned MAC address when two sites use the same address range, or when a laptop is carried from one site to another. It showed in reports, the AI review and the read API when all sites were read together.",
-      "An administrator of one site can watch a client on a threat list again after marking it as expected."
+      "An administrator of one site can watch a client on a threat list again after marking it as expected.",
+      "A quarantine that waits for approval no longer changes a switch port when the client has left that port before the approval. It says so and asks to start again where the client is now.",
+      "An ACL plan for a SONiC table that already exists no longer fails when the list has no port match or only remarks.",
+      "An ACL plan that moves an entry to another sequence number removes the old entry first, so the switch does not refuse the new one as a duplicate and end up with neither.",
+      "An ACL plan refuses to write extended entries into a list the switch holds as a standard ACL, with a message that says why."
+    ]
+  },
+  {
+    "version": "2026.12.26.3",
+    "date": "2026-12-26",
+    "id": "75e8690b4838",
+    "features": [
+      "Intrusion detection no longer needs decrypted traffic. It starts by itself at a site when a firewall sends its logs there, and warns when a client asks for or connects to one of about 41,000 known bad sites and addresses.",
+      "Intrusion detection also reads any copy of the traffic that a port mirror sends to a connector, on any network card and encrypted as it is. Mirrors over the network (ERSPAN, GRE, VXLAN) work too. The engine on the connector's computer is needed for this.",
+      "Security › Intrusion detection shows whether anything arrives and is checked: the last log line and packet, the last hour, and the last 24 hours, per site. \"Working, nothing found\" and \"nothing arrives\" now look different.",
+      "The detection rules are downloaded when the server first starts, without a setting. Rules for encrypted connections, DNS and known bad addresses are used as well, 48,000 in all.",
+      "A test page that needs no decryption: open stratum-detection-test.example.com behind the firewall, and the page says that detection works."
+    ],
+    "fixes": [
+      "A DNS question for a bad site no longer recommends quarantine, because the client is often the site's DNS server."
     ]
   },
   {

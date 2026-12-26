@@ -29,6 +29,7 @@ const securityOverview = (() => {
     // Pages that not every release has. They are asked only when this console has the page.
     intel: {path:() => 'threat-intel/summary', optional:true, need:() => has('threatintel')},
     dns: {path:site => 'dns-lookups/summary?site=' + site, optional:true, need:() => has('dnslookups') && !currentUser.monitor_only},
+    scans: {path:site => 'site-scans/summary?site=' + site, optional:true, need:() => has('exposure') && !currentUser.monitor_only},
   };
 
   async function read(names) {
@@ -134,6 +135,12 @@ const securityOverview = (() => {
       if (!ready) return {state:'blind', head:'No list downloaded yet', text:'The first download has not finished.'};
       return {state:'clear', head:`${formatCount(d.indicators)} known bad addresses and names`, text:`From ${formatCount(ready)} of ${plural(d.feeds.length, 'list')}${d.finished ? `, ${span(now() - d.finished)} ago` : ''}. Matches show under Suspicious clients.`};
     },
+    exposure(r) {
+      const d = r.scans.data, n = (d.open_public || 0) + (d.high || 0);
+      if (!d.scanned) return {state:'blind', head:'Nothing scanned yet', text:'Open the page to scan this site from the internet side and from its connector.'};
+      if (n) return {state:'look', count:n, head:[d.open_public ? plural(d.open_public, 'service') + ' open to the internet' : '', d.high ? plural(d.high, 'serious weakness', 'serious weaknesses') : ''].filter(Boolean).join(', '), text:'Open the page to see where each one is.'};
+      return {state:'clear', head:'Nothing serious found', text:d.medium || d.low ? `${plural((d.medium || 0) + (d.low || 0), 'smaller finding')}.` : 'The last scan found nothing open that should not be.'};
+    },
     dnslookups(r) {
       const d = r.dns.data;
       if (!d.reporting) return {state:'blind', head:d.servers ? 'No DNS server reports lookups' : 'No DNS server with an agent', text:'The DHCP/DNS agent on a DNS server reports which client looked up which name.'};
@@ -156,6 +163,7 @@ const securityOverview = (() => {
     ['intrusion', 'Intrusion detection', ['intrusion', 'matches']],
     ['threatintel', 'Threat intelligence', ['intel', 'feeds']],
     ['dnslookups', 'DNS lookups', ['dns']],
+    ['exposure', 'Exposure scan', ['scans']],
   ];
 
   function judge(r) {
@@ -165,6 +173,7 @@ const securityOverview = (() => {
       // Threat lists have a page only in a release that has the summary. Older ones keep the line, without a link.
       const link = page === 'threatintel' ? !!r.intel?.data && !!titles[page] : !!titles[page];
       if (page === 'dnslookups' && !r.dns?.data) continue;
+      if (page === 'exposure' && !r.scans?.data) continue;
       if (page === 'threatintel' && !r.intel?.data && !r.feeds?.data) continue;
       if (page !== 'threatintel' && got.some(g => g?.denied)) continue;
       if (page === 'threatintel' && r.feeds?.denied) continue;

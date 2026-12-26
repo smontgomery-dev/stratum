@@ -20,7 +20,7 @@ import ipaddress
 import itertools
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 import platforms
 
@@ -1741,7 +1741,7 @@ def cisco_entry(r: Rule, style: str, family: str, *, seq_word: str = "") -> str:
         if style == "aoscx":
             return f"{seq}comment {r.remark}"
         if style == "aoss":
-            return f'{seq}remark "{r.remark}"'
+            return f'{seq}remark "{r.remark.replace(chr(34), "")}"'
         if style == "os10":
             return f"remark {r.remark}"
         return f"{seq}remark {r.remark}".strip()
@@ -1768,6 +1768,11 @@ def cisco_entry(r: Rule, style: str, family: str, *, seq_word: str = "") -> str:
     if r.log:
         text += " log"
     return text
+
+
+def _body(r: Rule, style: str, family: str) -> str:
+    """The entry without its sequence number."""
+    return cisco_entry(replace(r, seq=None), style, family)
 
 
 def _flatten_rules(acl: AccessList) -> list[Rule]:
@@ -1921,6 +1926,10 @@ def render_cisco(
         raise InvalidRule(
             f"{platforms.NAMES.get(dialect, dialect)} has no {FAMILY_LABEL[acl.family]} ACLs."
         )
+    if existing is not None and existing.kind == "standard":
+        raise InvalidRule(
+            f"{acl.name} is a standard ACL on this switch, and a plan writes extended entries. Choose another name."
+        )
     pad = INDENT[dialect]
     seq_word = (
         "sequence "
@@ -1936,6 +1945,7 @@ def render_cisco(
         for r in unsequenced:
             # Catalyst IOS shows no sequence numbers; an entry is removed by its text.
             lines.append(f"{pad}no {r.raw}")
+        changed = []
         for seq in sorted(set(old) | set(new), key=lambda s: int(s or 0)):
             before, after = old.get(seq) if seq is not None else None, new.get(seq)
             same = (
@@ -1945,9 +1955,26 @@ def render_cisco(
                 and cisco_entry(before, dialect, acl.family)
                 == cisco_entry(after, dialect, acl.family)
             )
-            if same:
-                continue
-            if before is not None:
+            if not same:
+                changed.append((seq, before, after))
+        # A switch refuses an entry it already holds under another number, so an
+        # entry that only moves is taken out before it is put back.
+        bodies = {_body(after, dialect, acl.family) for _, _, after in changed if after}
+        moved = {
+            seq
+            for seq, before, after in changed
+            if before is not None
+            and not before.partial
+            and _body(before, dialect, acl.family) in bodies
+            and (
+                after is None
+                or _body(after, dialect, acl.family)
+                != _body(before, dialect, acl.family)
+            )
+        }
+        lines += [f"{pad}no {seq_word}{seq}" for seq, _, _ in changed if seq in moved]
+        for seq, before, after in changed:
+            if before is not None and seq not in moved:
                 lines.append(f"{pad}no {seq_word}{seq}")
             if after is not None:
                 lines.append(
@@ -2168,7 +2195,7 @@ def render_sonic(
         f"sudo config acl update incremental {path}",
         "sudo config save -y",
     ]
-    if existing is not None and ports:
+    if existing is not None and port_names:
         notes.append(
             "The table already exists. Change its ports with config acl remove table and add table if the attachment changed."
         )

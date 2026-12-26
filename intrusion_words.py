@@ -36,6 +36,11 @@ UNSURE = {"USER_AGENTS", "SHELLCODE"}
 HINTS = {"HUNTING"}
 
 
+# Lists of addresses that belong to criminals as a whole. The other lists in these rules
+# are of computers that scan or were broken into, and many of those serve websites too.
+LISTED = re.compile(r'"ET (?:DROP Spamhaus|Threatview\.io) ')
+
+
 def _parts(rule):
     """(source, family, name, class) of a rule: ("ET", "MALWARE", "ET MALWARE …", "…")."""
     name = m[1] if (m := MSG.search(rule)) else ""
@@ -51,6 +56,8 @@ def severity(rule):
     sure = m[1] if (m := SURE.search(rule)) else ""
     if family in HINTS:
         return "low"
+    if LISTED.search(rule):
+        return "medium"
     if (
         kind in SERIOUS
         and family not in UNSURE
@@ -75,7 +82,19 @@ def grade(rule):
 
 def topic(rule):
     """What the rule is about: a key of TOPICS."""
+    about = _topic(rule)
+    # A question for a name says less than a connection, and often a DNS server asks it.
+    asked = rule.startswith("alert dns ") and about in ASKED
+    return "lookup" if asked else about
+
+
+ASKED = {"malware", "ransom", "miner", "password", "phishing", "breach", "download", "attack"}  # fmt: skip
+
+
+def _topic(rule):
     _, family, name, kind = _parts(rule)
+    if family in ("DROP", "CINS", "COMPROMISED", "Threatview.io"):
+        return "listed"
     if family in ("MALWARE", "WORM", "MOBILE_MALWARE", "USER_AGENTS", "COINMINER"):
         if re.search(r"ransom", name, re.IGNORECASE):
             return "ransom"
@@ -200,6 +219,27 @@ TOPICS = {
         ],
         "fine": "Tools of administrators and security tests can look like this. Ask who worked on it at that time.",
     },
+    "lookup": {
+        "head": "{who} asked for the address of a known bad site",
+        "means": "It looked up {where}. Malware and fake websites do this right before a connection.",
+        "steps": [
+            "If {who} is your DNS server, it asked for another computer. Look in its log who wanted {where} at that time, and go on with that computer.",
+            "Ask the person who uses it what they opened. A link in an email is enough to cause this.",
+            SCAN,
+            "If the scan finds something or this comes back, take the computer off the network and change the passwords of the person who uses it.",
+        ],
+        "fine": "Security programs and email filters look up such names too, to check them. If that is what it is, mark it as normal.",
+    },
+    "listed": {
+        "head": "{who} connected to an address with a bad reputation",
+        "means": "{where} is on a public list of addresses that are used for attacks, spam or malware.",
+        "steps": [
+            "Ask what the person or the program wanted there.",
+            "If nobody can explain it, run a full scan with your antivirus program.",
+            "Block the address in the firewall if nobody needs it.",
+        ],
+        "fine": "Such lists also hit harmless sites that share an address with a bad one.",
+    },
     "attack": {
         "head": "{who} sent an attack to {where}",
         "means": "It sent a request that tries to use a weakness in a website or a device. Whether it worked is not known.",
@@ -264,7 +304,7 @@ TOPICS = {
     },
     "test": {
         "head": "Detection works: {who} opened the test page",
-        "means": "The firewall decrypted the page, the copy arrived, and the engine found it.",
+        "means": "What the firewall sent arrived here and was compared with the rules.",
         "steps": [],
         "fine": "Nothing to do. This is not a threat.",
     },
