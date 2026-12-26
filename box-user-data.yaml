@@ -25,6 +25,9 @@ autoinstall:
       password: "@DISK_PASSPHRASE@"
   ssh: {install-server: false}
   packages: [unattended-upgrades, clevis, clevis-tpm2, clevis-luks, tpm2-tools, cryptsetup-bin, ufw, ethtool, python3, curl, ca-certificates]
+  # Without Ubuntu's package server the disk could not unlock itself later. Then the
+  # installer stops here, before it touches the disk.
+  apt: {fallback: abort, geoip: false}
   updates: security
   # No accounts: nobody signs in to a box, at the keyboard or over the network.
   user-data:
