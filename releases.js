@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "1e5b8f32dcbf",
+    "features": [
+      "Security › Exposure scan shows what a site has open to the internet. The Stratum server, or a connector at another site, looks at the site's public address from outside.",
+      "The same page scans the site's subnets from its connector: which devices are there, what is open on them, and what is weak about it, each with what to do. Versions are compared with published vulnerabilities.",
+      "Devices that were not there in earlier scans are listed as new, with an alert if you want one. Phones that make up a new hardware address raise none.",
+      "Scans can repeat every day, week or 30 days, and two alert rules tell about a serious finding and about a new device."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",

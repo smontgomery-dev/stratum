@@ -606,6 +606,44 @@ def test_loopback(client, monkeypatch, tmp_path):
                 await wait_for(lambda: pinged()["finished"])
                 assert pinged()["state"] == "done" and pinged()["average_ms"] == 1.5
                 await wait_for(lambda: connector.PINGS.message()["report"] is None)
+                # An exposure scan: asked for on the hub, run at the site.
+                probe = connector.site_scan_probe
+
+                class Quiet(probe.Line):
+                    async def knock(self, address, port):
+                        return address == device["address"] and port == 23 or None
+
+                    async def talk(self, address, port, say=None, **more):
+                        return b"login: ", None
+
+                def look(job, permitted, tell, found, stopped):
+                    swap = {
+                        "line": Quiet(probe.Pace(5000, 4, 4, 1, False)),
+                        "ping": lambda address: None,
+                        "ask": lambda *_: None,
+                        "names": lambda address: None,
+                        "neighbors": dict,
+                    }
+                    ports = (22, 23)
+                    monkeypatch.setattr(probe, "KNOCK", ports)
+                    monkeypatch.setattr(probe, "COMMON", ports)
+                    scan = probe.Scan(job, permitted, tell, found, stopped, **swap)
+                    return asyncio.run(scan.run())
+
+                monkeypatch.setattr(connector.SCANS, "scan", look)
+                asked = {"site": SITE, "kind": "network", "networks": "192.0.2.16/28"}
+                asked = await asyncio.to_thread(client.post, "/site-scans", json=asked)
+                assert asked.status_code == 201, asked.text
+
+                def scanned():
+                    return client.get("/site-scans?site=" + SITE).json()["scans"][0]
+
+                await wait_for(lambda: scanned()["finished"])
+                assert (scanned()["state"], scanned()["scanned"]) == ("done", 14)
+                found = client.get("/site-scans/results?site=" + SITE).json()["hosts"]
+                assert [h["address"] for h in found] == [device["address"]]
+                assert found[0]["findings"][0]["title"] == "Telnet is on"
+                await wait_for(lambda: connector.SCANS.message()["report"] is None)
                 report = next(iter(client.get("/wired").json().values()))
                 assert report["entries"][0]["ip"] == "192.0.2.99"
                 assert "02:00:00:00:00:ab" not in client.get("/inventory").text

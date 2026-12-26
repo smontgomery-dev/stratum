@@ -50,6 +50,7 @@ import remote_results
 import routing
 import site_install
 import site_relay
+import site_scans
 import site_trust
 import software_updates
 import speedtests
@@ -488,6 +489,10 @@ def exchange(identity, message):
         ping = pings.exchange(c, remote, message.get("ping"), not stopping)
         if ping:
             jobs["ping"] = ping
+        # A security scan names its connector too, or is told to stop.
+        sweep = site_scans.exchange(c, remote, message.get("site_scan"), not stopping)
+        if sweep:
+            jobs["site_scan"] = sweep
         if packet_captures.report_sources(c, remote, message.get("capture_sources")):
             # A copy of the traffic that a firewall sends there is compared with the
             # detection rules without anybody setting it up.

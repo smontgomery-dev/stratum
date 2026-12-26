@@ -315,7 +315,7 @@ window.demoTerminal=function(term,d) {
     const id=fixtures.push([name,site,models[platform],'online',platform,address,tenant])-1;
     return {id:String(id)};
   };
-  const speedRuns=new Map(), pingRuns=new Map();
+  const speedRuns=new Map(), pingRuns=new Map(), exposureRuns=new Map();
   window.previewData = (path,tenant='demo') => {
     const visible = i => tenant===(fixtures[i]?.[6] || (fixtures[i]?.[1]==='North campus'?'north':'demo'));
     const end = Math.floor(Date.now()/1000);
@@ -861,6 +861,47 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       const tests=devices.slice(0,3).map((d,i)=>one(i,end-3600*(i*20+2),d,[10,30,5][i],56,[10,30,5][i],i===2)), began=pingRuns.get(key);
       if (began) tests.unshift(one('run',began.at,began.device||{address:began.address},began.count,began.size,Math.min(began.count,Math.floor(end-began.at)),false));
       return {runner:remote?'connector':'server',connectors:remote?[{id:'demo',name:'site-connector-1',connected:true}]:[],devices,tests};
+    }
+    if (route.startsWith('site-scans')) {
+      // Simulated exposure scans: one of each kind, findings, a new device, and a run that plays through.
+      const params=new URLSearchParams(query), inventory=window.previewData('inventory',tenant);
+      const own=(key)=>{ if (!exposureRuns.has(key)) exposureRuns.set(key,{accepted:new Map(),known:false,plans:{network:{kind:'network',every:7,hour:2,target:'',skip:'',ports:'common',due:end+3*86400,actor:'Demo admin'}},runs:[]}); return exposureRuns.get(key) };
+      if (route === 'site-scans/demo') {
+        const path=params.get('path'), body=JSON.parse(params.get('body')), mine=own(tenant+'|'+(body.site||inventory.sites[0]?.name));
+        if (path === '') { mine.runs.unshift({...body,at:end}); return {id:'demo'} }
+        if (path === '/plan') { if (body.every) mine.plans[body.kind]={skip:'',ports:'common',...body,target:body.networks||'',due:end+body.every*86400,actor:'Demo admin'}; else delete mine.plans[body.kind] }
+        else if (path === '/accept') { if (body.accepted) mine.accepted.set(body.finding,{note:body.note,actor:'Demo admin',created:end}); else mine.accepted.delete(body.finding) }
+        else if (path === '/devices') mine.known=true;
+        else if (path.endsWith('/stop')) for (const m of exposureRuns.values()) m.runs=m.runs.filter(r=>end-r.at>=20);
+        return {ok:true};
+      }
+      const site=params.get('site')||'', state=own(tenant+'|'+site), at=end-9*3600, net='10.20.0.0/24', ip='203.0.113.130';
+      const f=(kind,address,port,code,severity,title,why,fix,more={})=>{ const id=`${kind}/${address}/tcp${port}/${code}`; return {id,code,port,proto:'tcp',severity,title,why,fix,new:false,accepted:state.accepted.get(id)||null,...more} };
+      const s=(port,name,more={})=>({port,proto:'tcp',name,banner:'',flags:[],new:false,...more});
+      const h=(address,name,what,vendor,mac,services,findings,more={})=>({kind:'network',address,name,what,vendor,mac,seen:'ping',open:services.length,services,findings,trust:null,at,new:false,...more});
+      const smb=(a)=>f('network',a,445,'smb1','high','Old Windows file sharing (SMB version 1) is on','WannaCry and other ransomware spread through it. Windows no longer installs it.','Turn off SMB 1 on this device. Update a printer or storage box that still needs it, or replace it.');
+      const hosts=[
+        h(ip,null,'Public address',null,null,[s(443,'Web (HTTPS)',{http:{title:'Customer portal'}}),s(3389,'Remote Desktop',{new:true}),s(8443,'Web (HTTPS)',{http:{title:'Firewall login'}})],[
+          f('public',ip,3389,'open','high','Remote Desktop is open to the internet','Remote control that the whole internet can try passwords on is a leading way in for ransomware.','Remove the port forward or rule on the firewall. If people need it from outside, give them a VPN.',{new:true}),
+          f('public',ip,8443,'open','medium','A sign-in page is open to the internet (“Firewall login”)','Fine for a page that customers or staff use from outside. Not for the page of a firewall, camera, printer or server.','If it manages a device, close it to the internet. Otherwise turn on two-step sign-in and accept this finding.')],{kind:'public',trust:'outside'}),
+        h('10.20.0.12','files-01','File server','Synology','00:11:32:5a:10:12',[s(22,'SSH'),s(139,'Windows file sharing'),s(445,'Windows file sharing (SMB)'),s(5001,'Web (HTTPS)')],[smb('10.20.0.12')]),
+        h('10.20.0.31','Front desk printer','Printer','HP','3c:d9:2b:44:81:0e',[s(80,'Web (HTTP)'),s(445,'Windows file sharing (SMB)'),s(9100,'Printer (raw)')],[smb('10.20.0.31'),f('network','10.20.0.31',80,'basic','low','A sign-in page without encryption','The password travels in plain text.','Turn on HTTPS on the device and turn plain HTTP off.')]),
+        h('10.20.0.44','web-dev','Linux or Unix computer','Dell','b0:83:fe:91:20:44',[s(22,'SSH',{banner:'SSH-2.0-OpenSSH_9.6p1'}),s(80,'Web (HTTP)',{http:{server:'Apache/2.4.49'}})],[f('network','10.20.0.44',80,'cve Apache web server 2.4.49','high','Apache web server 2.4.49 has known vulnerabilities','1 published vulnerability lists this version. 1 of them is used in real attacks (CISA).',"Install the maker's current version.",{count:1,cves:[{id:'CVE-2021-41773',score:7.5,kev:true,epss:.94,summary:'A path traversal in Apache HTTP Server 2.4.49 lets an attacker read files outside the document root.'}]})]),
+        h('10.20.0.60',null,'Camera or recorder','Hikvision','44:19:b6:0c:72:60',[s(23,'Telnet',{new:true}),s(80,'Web (HTTP)',{new:true}),s(554,'Camera video (RTSP)',{new:true})],[f('network','10.20.0.60',23,'telnet','medium','Telnet is on','Passwords travel in plain text, so anybody on the way can read them.','Use SSH, then turn Telnet off.',{new:true})],{new:true}),
+        h('10.20.0.85','reception-pc','Windows computer','Lenovo','54:ee:75:3a:9b:85',[s(135,'Windows RPC'),s(445,'Windows file sharing (SMB)'),s(3389,'Remote Desktop')],[]),
+      ];
+      const counts={high:0,medium:0,low:0,accepted:0};
+      hosts.forEach(x=>x.findings.forEach(y=>counts[y.accepted?'accepted':y.severity]++));
+      if (route === 'site-scans/results') return {hosts,counts,lookup:true,new:state.known?[]:[{mac:'44:19:b6:0c:72:60',address:'10.20.0.60',name:null,vendor:'Hikvision',first_seen:at,last_seen:at}]};
+      if (route === 'site-scans/summary') { const n=site?1:inventory.sites.length; return {scanned:n,last_finished:at,open_public:3*n,devices:5*n,high:counts.high*n,medium:counts.medium*n,low:counts.low*n,accepted:counts.accepted*n} }
+      const remote=!!inventory.sites.find(x=>x.name===site)?.remote, connector=remote?'site-connector-1':null;
+      const scan=(id,kind,when,more={})=>({id:'demo-'+id,kind,target:kind==='public'?ip:net,skip:'',ports:'common',actor:'Demo admin',planned:kind==='network',runner:kind==='network'&&remote?'demo':'',connector:kind==='network'?connector:null,trust:kind==='public'?'outside':'unknown',
+        state:'done',created:when,started:when,finished:when+(kind==='public'?40:260),progress:null,scanned:kind==='public'?1:254,cut:false,error:null,found:kind==='public'?1:5,...more});
+      const runs=state.runs.map((r,i)=>{ const took=end-r.at; return scan('run'+i,r.kind,r.at,{planned:false,finished:r.at+20,ports:r.ports||'common',target:r.kind==='public'?r.address:r.networks||net,...(took<20 ? {state:'running',finished:null,found:0,progress:r.kind==='public'?{phase:'ports',done:Math.round(took*6),total:124}:took<10?{phase:'devices',done:Math.round(took*25),total:254}:{phase:'ports',done:Math.floor((took-10)/2),total:5}}:{})}) });
+      return {remote,connector,problem:null,networks:net,limit:4096,timezone:'America/Chicago',stamp:end,plans:state.plans,
+        subnets:[{prefix:net,name:'Office',size:256,allowed:true},{prefix:'10.20.8.0/24',name:'Voice',size:256,allowed:true},{prefix:'10.20.40.0/24',name:'Guests',size:256,allowed:false}],
+        public:[{address:ip,source:'wan',provider:'Metro Fiber',last_seen:end-60,actor:'Demo admin',confirmed:true,vantages:[]}],
+        scans:[...runs,scan('a','network',at-260),scan('b','public',at-40)]};
     }
     if (route === 'speedtests' || route === 'speedtests/start') {
       // Simulated speed tests: a finished history, and a run that plays through in 16 seconds.

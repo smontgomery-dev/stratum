@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.4 · 2026-12-26 · `1e5b8f32dcbf`
+
+### Features and improvements
+
+- Security › Exposure scan shows what a site has open to the internet. The Stratum server, or a connector at another site, looks at the site's public address from outside.
+- The same page scans the site's subnets from its connector: which devices are there, what is open on them, and what is weak about it, each with what to do. Versions are compared with published vulnerabilities.
+- Devices that were not there in earlier scans are listed as new, with an alert if you want one. Phones that make up a new hardware address raise none.
+- Scans can repeat every day, week or 30 days, and two alert rules tell about a serious finding and about a new device.
+
 ## 2026.12.26.3 · 2026-12-26 · `75e8690b4838`
 
 ### Features and improvements

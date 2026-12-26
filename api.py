@@ -120,6 +120,7 @@ import security
 import setup_guide
 import site_documentation
 import site_install
+import site_scans
 import site_trust
 import software_updates
 import speedtests
@@ -792,6 +793,11 @@ def device_tests_js():
 @app.get("/intrusion.js", include_in_schema=False)
 def intrusion_js():
     return FileResponse(ASSETS / "intrusion.js", media_type="application/javascript")
+
+
+@app.get("/exposure.js", include_in_schema=False)
+def exposure_js():
+    return FileResponse(ASSETS / "exposure.js", media_type="application/javascript")
 
 
 @app.get("/decrypted.js", include_in_schema=False)
@@ -5108,6 +5114,51 @@ def internet_settings(site: str, data: wan_quality.Settings, user: ScopedUser):
 def area_outages(user: ScopedUser, site: str = ""):
     """Power, weather and internet outages around the sites' positions."""
     return outages.report(user, site)
+
+
+@app.get("/site-scans")
+def site_scan_report(user: ScopedUser, site: str):
+    """What can be scanned at a site, the schedule and the last scans."""
+    return site_scans.report(user, site)
+
+
+@app.get("/site-scans/results")
+def site_scan_results(user: ScopedUser, site: str):
+    """Devices, open ports and findings, from the newest scan of each address."""
+    return site_scans.results(user, site)
+
+
+@app.get("/site-scans/summary")
+def site_scan_summary(user: ScopedUser, site: str = ""):
+    return site_scans.summary(user, site)
+
+
+@app.post("/site-scans", status_code=201)
+def site_scan_start(data: site_scans.Start, user: ScopedUser):
+    return site_scans.create(user, data)
+
+
+@app.post("/site-scans/plan")
+def site_scan_plan(data: site_scans.Plan, user: ScopedUser):
+    """Repeat a scan every day, week or month, or stop repeating it."""
+    return site_scans.save_plan(user, data)
+
+
+@app.post("/site-scans/accept")
+def site_scan_accept(data: site_scans.Accept, user: ScopedUser):
+    """Mark a finding as meant to be so, or take that back."""
+    return site_scans.accept_finding(user, data)
+
+
+@app.post("/site-scans/devices")
+def site_scan_devices(data: site_scans.Known, user: ScopedUser):
+    """Confirm that new devices belong to the site."""
+    return site_scans.confirm(user, data)
+
+
+@app.post("/site-scans/{uid}/stop")
+def site_scan_stop(uid: str, user: ScopedUser):
+    return site_scans.stop(user, uid)
 
 
 @app.get("/speedtests")
