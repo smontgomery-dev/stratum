@@ -112,6 +112,8 @@ class Sources(BaseModel):
     ready: bool
     reason: Literal["windows", "permission", "system"] | None = None
     interfaces: list[Card] = Field(default_factory=list, max_length=32)
+    # It can read whatever a mirror sends to any card (packet_probe.ALL).
+    wide: bool = False
 
 
 # ------------------------------------------------------------------ starting
@@ -436,22 +438,23 @@ def expire():
 
 
 def report_sources(c, remote, value):
-    """Keep what a connector says it can capture on."""
+    """Keep what a connector says it can capture on. True when it said something."""
     if value is None:
-        return
+        return False
     try:
         able = Sources.model_validate(value)
         for card in able.interfaces:
             if card.address:
                 ipaddress.IPv4Address(card.address)
     except (ValidationError, ValueError):
-        return
+        return False
     run(
         c,
         "UPDATE site_connectors SET capture=:v WHERE id=:i",
         v=able.model_dump_json(),
         i=remote["id"],
     )
+    return True
 
 
 def _take(pool):

@@ -1,12 +1,18 @@
-"""Security › Intrusion detection: detection rules on a firewall's decrypted copy.
+"""Security › Intrusion detection: detection rules on what a firewall sends.
 
-Suricata runs next to a site connector (packet_probe.Engine) and compares the copy that
-Security › Decrypted traffic reads with rules. This module downloads the free Emerging
-Threats Open rules once a day, keeps an organization's own rules, hands both to the
-connectors, stores the matches and answers the page.
+Two things are compared, and either is enough. Neither needs decryption or a setting here:
+- The firewall's logs (firewall_logs.py). They name the sites and addresses that clients
+  asked for. intrusion_logs.py compares those with the rules that look at nothing else.
+- A copy of the traffic. Suricata runs next to a site connector (packet_probe.Engine) and
+  compares any mirror that reaches it with all rules. Encrypted connections show the name
+  of the site and how they begin. With Security › Decrypted traffic it sees all of it.
 
-A mirror is a copy, so nothing is blocked here. A serious match can raise an alert
-(alerts.py) and recommends the client for quarantine (auto_quarantine.py). A person
+This module downloads the free Emerging Threats Open rules at the first start and once a
+day, keeps an organization's own rules, hands both to the connectors, stores the matches
+and answers the page.
+
+Logs and mirrors are copies, so nothing is blocked here. A serious match can raise an
+alert (alerts.py) and recommends the client for quarantine (auto_quarantine.py). A person
 decides.
 
 A match arrives as a rule number, a client, a site name, a port and a count. The content
@@ -14,8 +20,8 @@ that matched never leaves the site. Everything here is for administrators.
 
 Most of them have never seen a detection rule. A preset per site decides which matches
 count, and the page shows findings: what one client did, in plain words, with steps
-(intrusion_words.py). The engine always runs all rules, so another preset needs no
-restart and also applies to what was found before.
+(intrusion_words.py). All rules always run, so another preset needs no restart and also
+applies to what was found before.
 """
 
 from __future__ import annotations
@@ -41,6 +47,7 @@ import db
 import decrypted
 import flow_analysis
 import history
+import intrusion_logs
 import intrusion_words
 import packet_probe
 import threat_feeds
@@ -52,6 +59,7 @@ DAY = 86400
 SOURCE = "https://rules.emergingthreats.net/open/suricata-8.0/emerging.rules.tar.gz"
 EVERY = DAY
 RETRY = 3600
+FIRST = 300  # the same while there are no rules at all
 DOWNLOAD = 64 * 1024 * 1024
 UNPACKED = 256 * 1024 * 1024
 FEWEST = 5000  # fewer rules than this is a broken download, not an update
@@ -60,7 +68,11 @@ OWN_MOST = 200
 MATCHES = 5000  # per site
 GAP = 300  # seconds without detection worth telling
 ALARM = 900  # and worth an alert
-QUIET = DAY  # no decrypted traffic for this long raises the alert too
+QUIET = DAY  # nothing from the firewall for this long raises the alert too
+FLOWING = 900  # seconds without a log line until the page stops saying "now"
+AUTO = "Stratum"  # turned on by itself, when a firewall or a connector was there
+STEP = 600  # seconds of one row of intrusion_activity
+KEPT = 2 * DAY  # and how long they stay
 LOST = 0.01  # share of packets the engine may miss before the page says so
 MUSCLE = "Give it at least 4 processor cores and 8 GB of memory, then run the line for intrusion detection there again."  # fmt: skip
 STALE = 3 * DAY  # rules this old are said
@@ -74,9 +86,6 @@ FINDINGS = 200  # on the page
 RULES = 12  # and rules of each
 SIDS = 100  # marked as normal at once
 
-# What can match in decrypted web traffic. TLS and DNS rules cannot, and the lists of bad
-# addresses are what threat_feeds.py already compares.
-PROTOCOLS = {"http", "http1", "http2", "tcp", "tcp-pkt", "smtp", "ftp", "ftp-data", "imap", "pop3"}  # fmt: skip
 # Rule files left out: remarks, not detections, and old rules. Ideas for a hunt run, and
 # only the preset Everything shows them (intrusion_words.HINTS).
 SKIPPED = {"info", "games", "deleted", "retired", "chat", "p2p", "inappropriate", "icmp", "ja3"}  # fmt: skip
@@ -112,7 +121,7 @@ def chosen(data):
                     parts = line.split(None, 2)
                     if len(parts) < 3 or parts[0] != "alert":
                         continue
-                    if parts[1] not in PROTOCOLS or REFUSED.search(line):
+                    if REFUSED.search(line):
                         continue
                     if number := SID.search(line):
                         rules[int(number[1])] = line.strip()
@@ -142,24 +151,19 @@ def _download(transport=None):
         return bytes(data)
 
 
-def _wanted(c):
-    return bool(run(c, "SELECT 1 FROM intrusion_sites WHERE enabled=1 LIMIT 1").first())
-
-
 def refresh(transport=None):
-    """Download the rules when a site uses them and a day has passed. One server of a
+    """Download the rules at the first start, and when a day has passed. One server of a
     cluster does it. Returns True when they changed."""
     t = now()
     with db.engine.begin() as c:
-        if not _wanted(c):
-            return False
         run(c, "INSERT INTO intrusion_rules(id) VALUES(1) ON CONFLICT(id) DO NOTHING")
         mine = run(
             c,
             """UPDATE intrusion_rules SET claimed=:t WHERE id=1
-            AND (claimed IS NULL OR claimed<:retry)
+            AND (claimed IS NULL OR claimed<CASE WHEN sha256 IS NULL THEN :first ELSE :retry END)
             AND (checked IS NULL OR checked<:due)""",
             t=t,
+            first=t - FIRST,
             retry=t - RETRY,
             due=t - EVERY,
         ).rowcount
@@ -211,9 +215,16 @@ async def worker():
         try:
             if threat_feeds.enabled():
                 await asyncio.to_thread(refresh)
+                await asyncio.to_thread(_prepare)
         except Exception:
             LOG.exception("Downloading the detection rules failed.")
         await asyncio.sleep(30)
+
+
+def _prepare():
+    """Read the rules now, not when the first match or log line arrives."""
+    with db.engine.connect() as c:
+        _catalog(c)
 
 
 def file(sha):
@@ -225,7 +236,8 @@ def file(sha):
     return base64.b64decode(body) if body else None
 
 
-_known: dict = {"sha": None, "rules": {}}
+_known: dict = {"sha": None, "rules": {}, "index": None}
+_mine: dict = {}  # {tenant: (own rules, their index)}
 _lock = threading.Lock()
 
 
@@ -246,8 +258,20 @@ def _catalog(c):
                         intrusion_words.topic(line),
                     )
                     rules[int(number[1])] = (_plain(name[1]), about)
-            _known.update(sha=sha, rules=rules)
+            rank = lambda line: rules.get(int(SID.search(line)[1]), ("", (0, 9)))[1][1]  # type: ignore[index]
+            index = intrusion_logs.Index(text, rank) if text else None
+            _known.update(sha=sha, rules=rules, index=index)
         return _known["rules"]
+
+
+def _indexes(c, tenant):
+    """What intrusion_logs compares log lines with: the shared rules and the own ones."""
+    _catalog(c)
+    text = _custom(c, tenant)
+    held = _mine.get(tenant)
+    if held is None or held[0] != text:
+        held = _mine[tenant] = (text, intrusion_logs.Index(text, lambda line: 0))
+    return [x for x in (_known["index"], held[1]) if x is not None]
 
 
 def _plain(name):
@@ -270,11 +294,92 @@ def _own(c, tenant):
     )
 
 
+def _custom(c, tenant):
+    return "".join(
+        f"{r['body']} sid:{r['sid']}; rev:1;)\n" for r in _own(c, tenant) if r["enabled"]
+    )  # fmt: skip
+
+
+def _begin(c, where):
+    """This site's row. A site that nobody turned on or off starts by itself."""
+    find = "SELECT * FROM intrusion_sites WHERE tenant=:t AND site=:s"
+    row = run(c, find, **where).first()
+    if row is None and threat_feeds.enabled():
+        run(
+            c,
+            """INSERT INTO intrusion_sites(tenant,site,enabled,changed,actor)
+            VALUES(:t,:s,1,:n,:a) ON CONFLICT(tenant,site) DO NOTHING""",
+            n=now(),
+            a=AUTO,
+            **where,
+        )
+        row = run(c, find, **where).first()
+    return row
+
+
+def attach(c, where):
+    """Have a connector of the site read whatever a mirror sends to it."""
+    on = _begin(c, where)
+    decrypted.attach(c, where, bool(on and on.enabled and on.mirror))
+
+
+def _active(c, where, **counts):
+    run(
+        c,
+        """INSERT INTO intrusion_activity(tenant,site,bucket,lines,names,flows,amount)
+        VALUES(:t,:s,:b,:lines,:names,:flows,:amount) ON CONFLICT(tenant,site,bucket)
+        DO UPDATE SET lines=intrusion_activity.lines+excluded.lines,
+        names=intrusion_activity.names+excluded.names,
+        flows=intrusion_activity.flows+excluded.flows,
+        amount=intrusion_activity.amount+excluded.amount""",
+        b=now() // STEP * STEP,
+        **{"lines": 0, "names": 0, "flows": 0, "amount": 0, **counts},
+        **where,
+    )
+
+
+def logs(c, where, seen):
+    """Compare what one report of a firewall's log lines names (firewall_logs.ingest)."""
+    on = _begin(c, where)
+    if on is None or not on.enabled or not seen.lines:
+        return
+    named = seen.named()
+    run(
+        c,
+        """UPDATE intrusion_sites SET lines_at=:n,names_at=CASE WHEN :k>0 THEN :n
+        ELSE names_at END WHERE tenant=:t AND site=:s""",
+        n=now(),
+        k=named,
+        **where,
+    )
+    _active(c, where, lines=seen.lines, names=named)
+    found = {}
+    for index in _indexes(c, where["t"]):
+        for match in seen.matches(index):
+            found[tuple(match[:4])] = match
+    newest = sorted(found.values(), key=lambda m: -m[5])
+    store(c, where, newest[: packet_probe.MATCHES])
+
+
+def counted(c, where, engine, before):
+    """Add what the engine looked at since its last report. True when packets came."""
+    # It counts from its start, so a smaller number is a new start.
+    new = {
+        k: engine[k] - before.get(k, 0) if engine[k] >= before.get(k, 0) else engine[k]
+        for k in ("packets", "flows", "amount")
+    }
+    if not new["packets"]:
+        return False
+    _active(c, where, flows=new["flows"], amount=new["amount"])
+    return True
+
+
 def config(c, tenant, site):
     """What decrypted.config adds for the connector that reads the copy, or None."""
     if not run(
         c,
-        "SELECT 1 FROM intrusion_sites WHERE tenant=:t AND site=:s AND enabled=1",
+        """SELECT 1 FROM intrusion_sites WHERE tenant=:t AND site=:s AND enabled=1
+        AND mirror=1""",
         t=tenant,
         s=site,
     ).first():
@@ -282,10 +387,11 @@ def config(c, tenant, site):
     row = run(c, "SELECT sha256,size FROM intrusion_rules WHERE id=1").first()
     if row is None or not row.sha256:
         return None  # downloaded within a minute
-    custom = "".join(
-        f"{r['body']} sid:{r['sid']}; rev:1;)\n" for r in _own(c, tenant) if r["enabled"]
-    )  # fmt: skip
-    return {"sha256": row.sha256, "size": row.size, "custom": custom}
+    return {"sha256": row.sha256, "size": row.size, "custom": _custom(c, tenant)}
+
+
+# What the engine looked at since it started (packet_probe._taken).
+TAKEN = ("packets", "amount", "flows", "web", "tls", "names")
 
 
 def _engine(raw):
@@ -305,6 +411,7 @@ def _engine(raw):
         "lost",
         "more",
         "memory",
+        *TAKEN,
     ):
         value = raw.get(key)
         out[key] = value if type(value) is int and 0 <= value < 2**53 else 0
@@ -441,6 +548,7 @@ def store(c, where, raw, skew=0):
 
 
 def prune(c):
+    run(c, "DELETE FROM intrusion_activity WHERE bucket<:cut", cut=now() - KEPT)
     run(
         c,
         "DELETE FROM intrusion_gaps WHERE ended<:cut",
@@ -490,6 +598,8 @@ class Setup(BaseModel):
     enabled: bool
     # Left out: as it was, and recommended for a site that is new.
     preset: Preset | None = None
+    # Also compare a copy of the traffic that a mirror sends. Left out: as it was.
+    mirror: bool | None = None
     # Also send alerts, the way this site sends its other ones.
     alert: bool = False
 
@@ -526,30 +636,33 @@ def save(user, data: Setup):
 
     with db.engine.begin() as c:
         where = decrypted._site(c, user, data.site)
-        if (
-            data.enabled
-            and not run(
-                c,
-                "SELECT 1 FROM decrypted_sites WHERE tenant=:t AND site=:s AND enabled=1",
-                **where,
-            ).first()
-        ):
-            raise HTTPException(
-                409, "Turn on Decrypted traffic for this site first. It is what the rules look at."
-            )  # fmt: skip
         before = run(
             c,
-            "SELECT enabled,preset FROM intrusion_sites WHERE tenant=:t AND site=:s",
+            "SELECT enabled,preset,mirror,actor FROM intrusion_sites WHERE tenant=:t AND site=:s",
             **where,
         ).first()
         preset = PRESETS[data.preset] if data.preset else None
         old = before.preset if before else PRESETS["recommended"]
+        copied = bool(before.mirror) if before else True
+        if data.mirror is not None and data.mirror != copied:
+            word = "compare" if data.mirror else "do not compare"
+            audit(
+                c, user, f"{word} a copy of the traffic with detection rules",
+                data.site, data.site,
+            )  # fmt: skip
+            copied = data.mirror
         if before and bool(before.enabled) == data.enabled:
             # Only the preset: the engine goes on, and so does what it reported.
             run(
                 c,
-                "UPDATE intrusion_sites SET preset=:p WHERE tenant=:t AND site=:s",
+                """UPDATE intrusion_sites SET preset=:p,
+                changed=CASE WHEN actor=:auto THEN :n ELSE changed END,
+                actor=CASE WHEN actor=:auto THEN :a ELSE actor END
+                WHERE tenant=:t AND site=:s""",
                 p=preset or old,
+                auto=AUTO,
+                n=now(),
+                a=user["name"],
                 **where,
             )
         else:
@@ -572,6 +685,15 @@ def save(user, data: Setup):
                 c, user, f"use the {data.preset} preset of intrusion detection",
                 data.site, data.site,
             )  # fmt: skip
+        run(
+            c,
+            """UPDATE intrusion_sites SET mirror=:m,
+            worked=CASE WHEN :m=1 THEN worked END,why=CASE WHEN :m=1 THEN why END
+            WHERE tenant=:t AND site=:s""",
+            m=int(copied),
+            **where,
+        )
+        attach(c, where)
         ways = _ways(c, user["tenant"], data.site)
     if data.alert and data.enabled and ways["ready"] and not ways["on"]:
         import alerts
@@ -795,7 +917,7 @@ def unignore(user, uid):
 
 def clear(c, where):
     """Security › Decrypted traffic › Delete stored data takes the matches too."""
-    for table in ("intrusion_matches", "intrusion_gaps"):
+    for table in ("intrusion_matches", "intrusion_gaps", "intrusion_activity"):
         run(c, f"DELETE FROM {table} WHERE tenant=:t AND site=:s", **where)
 
 
@@ -836,27 +958,50 @@ BREAKS = {
 }
 
 
-def _state(on, reader, status, rules):
-    """(state, sentence) of a site. Only "running" means that traffic is compared."""
+def _logs(on):
+    """(state, sentence) about the firewall's logs."""
+    at, named = on["lines_at"], on["names_at"]
+    if at is None:
+        return "none", "No firewall sends its logs to Stratum from this site yet."
+    if at < now() - FLOWING:
+        return "quiet", "No log line has arrived for a while. Check that the firewall still sends them."  # fmt: skip
+    if not named or named < now() - DAY:
+        return "partial", "Logs arrive, but none names a website, so only addresses are compared. Turn on DNS and web filter logs on the firewall."  # fmt: skip
+    return "running", "The sites and addresses in the logs are compared with the rules."
+
+
+OPTIONAL = "Optional. With a copy of the traffic, attacks and malware inside connections are found too. Open a terminal on the connector's computer, paste the line below, and press Enter. Then mirror a port of the firewall or switch to that computer."  # fmt: skip
+
+
+def _copy(on, reader, status):
+    """(state, sentence) about the copy of the traffic. Only "running" and "partial"
+    mean that it is compared."""
+    if not on["mirror"]:
+        return "off", "Not used."
+    alone = reader["rules_only"]
     if not reader["enabled"]:
-        return "needs", "Turn on Decrypted traffic for this site first. It is what the rules look at."  # fmt: skip
-    if not on:
-        return "off", "Off. The traffic is not compared with rules."
-    if not rules or not rules["sha256"]:
-        if not threat_feeds.enabled():
-            return "failed", "This server may not download rules. Threat intelligence is turned off in its settings (STRATUM_THREAT_INTEL)."  # fmt: skip
-        if rules and rules["error"]:
-            return "failed", f"The rules could not be downloaded from {httpx.URL(SOURCE).host}: {rules['error']}. Trying again every hour."  # fmt: skip
-        return "starting", "Downloading the rules. This takes a minute."
+        if not reader["connectors"]:
+            return "none", "This needs a site connector on Linux."
+        if any(k["ready"] and not k["wide"] for k in reader["connectors"]):
+            return "none", "This needs the current version of the connector."
+        return "setup", OPTIONAL
+    if alone and reader["state"] == "command":
+        return "command" if on["worked"] else "setup", OPTIONAL
+    if alone and reader["state"] == "starting":
+        return "starting", reader["text"]
     if reader["state"] not in ("reading", "waiting", "silent", "encrypted"):
-        return "waiting", "Waiting for Decrypted traffic: " + reader["text"]
+        words = "" if alone else "Waiting for Decrypted traffic: "
+        return "waiting", words + reader["text"]
     engine = status.get("engine")
     if engine is None:
-        if now() - on["changed"] < 180:
+        if now() - max(on["changed"], reader["changed"]) < 180:
             return "starting", "Sending the rules to the connector."
         return "command", "The connector cannot run rules yet. This needs the connector in Docker, with the current install. Open a terminal on the connector's computer, paste the line below, and press Enter."  # fmt: skip
     if engine["code"] == "absent":
-        return "command", "The detection engine is not installed next to the connector, or its container is stopped. Open a terminal on the connector's computer, paste the line below, and press Enter. After two minutes this page says Running."  # fmt: skip
+        if alone and not on["worked"] and not reader["heard"]:
+            return "setup", OPTIONAL
+        begin = "A copy of the traffic arrives, but the" if reader["heard"] else "The"
+        return "command", f"{begin} detection engine is not installed next to the connector, or its container is stopped. Open a terminal on the connector's computer, paste the line below, and press Enter. After two minutes this page says Running."  # fmt: skip
     if engine["code"] == "failed" or (
         engine["code"] == "starting" and on["why"] in FELL
     ):
@@ -864,15 +1009,41 @@ def _state(on, reader, status, rules):
         return "failed", why + " It is started again by itself."
     if engine["code"] == "starting":
         return "starting", "The engine is reading its rules. This takes up to a minute."
-    if reader["state"] != "reading":
+    if reader["state"] not in ("reading", "encrypted"):
         return "quiet", f"The engine is ready with {engine['loaded']:,} rules, but it gets nothing to compare. " + reader["text"]  # fmt: skip
     if engine["seen"] >= 1000 and engine["lost"] > engine["seen"] * LOST:
         share = max(1, round(100 * engine["lost"] / engine["seen"]))
         return "partial", f"The connector's computer is overloaded: {share}% of the packets of the last 10 minutes were not compared. {MUSCLE}"  # fmt: skip
-    return "running", f"Comparing traffic with {engine['loaded']:,} rules."
+    return "running", f"The traffic is compared with {engine['loaded']:,} rules."
 
 
-def _notes(state, status, rules):
+def _state(on, rules, logs, copy, expected):
+    """(state, sentence) of a site, out of those of its logs and of its copy. Only
+    "running" means that something arrives and all of it is compared. expected: a
+    person set something up here, or something arrived before."""
+    if not on:
+        return "off", "Off. Nothing is compared with rules."
+    if not rules or not rules["sha256"]:
+        if not threat_feeds.enabled():
+            return "failed", "This server may not download rules. Threat intelligence is turned off in its settings (STRATUM_THREAT_INTEL)."  # fmt: skip
+        if rules and rules["error"]:
+            return "failed", f"The rules could not be downloaded from {httpx.URL(SOURCE).host}: {rules['error']}. Trying again every few minutes."  # fmt: skip
+        return "starting", "Downloading the rules. This takes a minute."
+    flowing = logs[0] in ("running", "partial")
+    if copy[0] in ("failed", "partial") or copy[0] == "command" and on["worked"]:
+        return copy[0], copy[1] + (" The firewall's logs are still compared." if flowing and copy[0] != "partial" else "")  # fmt: skip
+    if copy[0] == "running":
+        return "running", copy[1] + (" So are the firewall's logs." if flowing else "")
+    if flowing:
+        return "running", logs[1]
+    if expected and copy[0] in ("starting", "command", "waiting"):
+        return copy
+    if logs[0] == "quiet" or copy[0] == "quiet" and on["worked"]:
+        return "quiet", logs[1] if logs[0] == "quiet" else copy[1]
+    return "setup", "Ready, but nothing arrives from a firewall here yet. Let the firewall send its logs to this site's connector. Nothing else has to be set up."  # fmt: skip
+
+
+def _notes(status, rules):
     """What is worth knowing although it works."""
     out = []
     if not rules or not rules["sha256"]:
@@ -884,7 +1055,7 @@ def _notes(state, status, rules):
         out.append(f"The rules are {days} days old. Newer ones could not be downloaded{why}.")  # fmt: skip
     engine = status.get("engine") or {}
     if (
-        state in ("running", "partial", "quiet")
+        engine.get("code") == "running"
         and engine.get("rules")
         and engine["rules"] != rules["sha256"]
         and rules["changed"] < t - 1800
@@ -897,11 +1068,43 @@ def _notes(state, status, rules):
     return out
 
 
+def _activity(c, tenant, site):
+    """[when, log lines, sites named, connections, bytes] per 10 minutes of the last
+    day, without those that had nothing."""
+    return [
+        [r.bucket, r.lines, r.names, r.flows, r.amount]
+        for r in run(
+            c,
+            """SELECT bucket,lines,names,flows,amount FROM intrusion_activity
+            WHERE tenant=:t AND site=:s AND bucket>:cut ORDER BY bucket""",
+            t=tenant,
+            s=site,
+            cut=now() - DAY,
+        )
+    ]
+
+
+def _unknown(c, tenant, site):
+    """Addresses that send logs from this site and belong to nothing Stratum knows."""
+    return (
+        run(
+            c,
+            """SELECT source FROM syslog_senders WHERE tenant=:t AND site=:s
+            AND last_seen>=:cut ORDER BY count DESC,source LIMIT 3""",
+            t=tenant,
+            s=site,
+            cut=now() - DAY,
+        )
+        .scalars()
+        .all()
+    )
+
+
 def listing(user, site=""):
     """Sites and their engines, the shared rules, own rules and what is ignored."""
     import alert_channels
 
-    readers = decrypted.listing(user, site)["sites"]
+    readers = decrypted.readers(user, site)["sites"]
     t = user["tenant"]
     with db.engine.connect() as c:
         rules = (
@@ -929,7 +1132,11 @@ def listing(user, site=""):
         for reader in readers:
             name, on = reader["site"], turned.get(reader["site"])
             status = reported.get(name) or {}
-            state, text = _state(on, reader, status, rules)
+            logs = _logs(on) if on else ("off", "")
+            copy = _copy(on, reader, status) if on else ("off", "")
+            expected = reader["enabled"] and not reader["rules_only"]
+            expected = expected or on and (on["worked"] or on["lines_at"] or reader["heard"])  # fmt: skip
+            state, text = _state(on, rules, logs, copy, expected)
             engine = (status.get("engine") if on else None) or {}
             for sid, why in engine.get("problems") or []:
                 refused.setdefault(sid, {"site": name, "why": why})
@@ -939,8 +1146,29 @@ def listing(user, site=""):
                     "enabled": bool(on),
                     "state": state,
                     "text": text,
-                    "command": IDS if state in ("command", "partial") else "",
-                    "notes": _notes(state, status, rules) if on else [],
+                    "auto": bool(on and on["actor"] == AUTO),
+                    "logs": {
+                        "state": logs[0],
+                        "text": logs[1],
+                        "at": on["lines_at"] if on else None,
+                        "unknown": _unknown(c, t, name)
+                        if on and logs[0] == "none"
+                        else [],
+                    },
+                    "copy": {
+                        "state": copy[0],
+                        "text": copy[1],
+                        "at": reader["heard"],
+                        "used": bool(on and on["mirror"]),
+                        "readable": reader["enabled"] and not reader["rules_only"],
+                        "command": IDS
+                        if copy[0] in ("command", "partial", "setup")
+                        else "",
+                        "counts": {k: engine.get(k, 0) for k in TAKEN},
+                        "rules": engine.get("loaded", 0),
+                    },
+                    "activity": _activity(c, t, name) if on else [],
+                    "notes": _notes(status, rules) if on else [],
                     "worked": on["worked"] if on else None,
                     "memory": engine.get("memory", 0),
                     "preset": names[on["preset"] if on else PRESETS["recommended"]],
@@ -978,6 +1206,8 @@ def listing(user, site=""):
         "sites": sites,
         "rules": {
             "count": rules["count"] if rules else None,
+            # Those that can be compared with logs, once this server has read them.
+            "names": _known["index"].count if _known["index"] else None,
             "changed": rules["changed"] if rules else None,
             "checked": rules["checked"] if rules else None,
             "error": rules["error"] if rules else None,
@@ -1132,7 +1362,9 @@ def _breaks(c, tenant, site, since):
     for r in run(
         c,
         """SELECT site,changed,worked,why FROM intrusion_sites WHERE tenant=:t
-        AND (:s='' OR site=:s) AND enabled=1 ORDER BY site""",
+        AND (:s='' OR site=:s) AND enabled=1 AND (worked IS NOT NULL
+        OR lines_at IS NULL AND actor<>:auto) ORDER BY site""",
+        auto=AUTO,
         t=tenant,
         s=site,
     ):
@@ -1146,11 +1378,12 @@ def _breaks(c, tenant, site, since):
 
 
 def _broken(c, tenant, site):
-    """Alert: a site where nothing is compared, although it should be."""
+    """Alert: a site where nothing is compared, or no longer all of it."""
     on = run(
         c,
-        """SELECT i.changed,i.worked,i.why,d.heard,d.status FROM intrusion_sites i
-        JOIN decrypted_sites d ON d.tenant=i.tenant AND d.site=i.site
+        """SELECT i.changed,i.actor,i.worked,i.why,i.lines_at,d.heard,d.status
+        FROM intrusion_sites i LEFT JOIN decrypted_sites d ON d.tenant=i.tenant
+        AND d.site=i.site AND d.enabled=1
         WHERE i.tenant=:t AND i.site=:s AND i.enabled=1""",
         t=tenant,
         s=site,
@@ -1159,10 +1392,13 @@ def _broken(c, tenant, site):
         return
     t, why = now(), ""
     engine = json.loads(on.status or "{}").get("engine") or {}
-    if (on.worked or on.changed) < t - ALARM:
+    arrived = max(on.heard or 0, on.lines_at or 0)
+    if on.actor == AUTO and not arrived and not on.worked:
+        return  # it started by itself, and no firewall sends anything yet
+    if (on.worked or on.changed) < t - ALARM and (on.worked or not on.lines_at):
         why = BREAKS.get(on.why or "connector", BREAKS["failed"])
-    elif (on.heard or on.changed) < t - QUIET:
-        why = "no decrypted traffic has arrived for a day"
+    elif (arrived or on.changed) < t - QUIET:
+        why = "nothing has arrived from the firewall for a day"
     elif engine.get("seen", 0) >= 1000 and engine["lost"] > engine["seen"] * LOST * 5:
         why = "the connector's computer is overloaded and skips packets"
     yield (

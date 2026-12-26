@@ -1,5 +1,20 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.3",
+    "date": "2026-12-26",
+    "id": "75e8690b4838",
+    "features": [
+      "Intrusion detection no longer needs decrypted traffic. It starts by itself at a site when a firewall sends its logs there, and warns when a client asks for or connects to one of about 41,000 known bad sites and addresses.",
+      "Intrusion detection also reads any copy of the traffic that a port mirror sends to a connector, on any network card and encrypted as it is. Mirrors over the network (ERSPAN, GRE, VXLAN) work too. The engine on the connector's computer is needed for this.",
+      "Security › Intrusion detection shows whether anything arrives and is checked: the last log line and packet, the last hour, and the last 24 hours, per site. \"Working, nothing found\" and \"nothing arrives\" now look different.",
+      "The detection rules are downloaded when the server first starts, without a setting. Rules for encrypted connections, DNS and known bad addresses are used as well, 48,000 in all.",
+      "A test page that needs no decryption: open stratum-detection-test.example.com behind the firewall, and the page says that detection works."
+    ],
+    "fixes": [
+      "A DNS question for a bad site no longer recommends quarantine, because the client is often the site's DNS server."
+    ]
+  },
+  {
     "version": "2026.12.26.2",
     "date": "2026-12-26",
     "id": "460bc3a487e0",

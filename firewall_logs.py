@@ -44,6 +44,8 @@ from pydantic import BaseModel, Field
 
 import db
 import history
+import intrusion
+import intrusion_logs
 import vpn_clients
 from db import now, run
 
@@ -1054,6 +1056,39 @@ def parse(raw) -> dict | None:
     return record
 
 
+# Web filter and connection logs that name the site, as key=value of several vendors.
+_SITE = re.compile(
+    r'(?:(?<![\w-])(?:hostname|dstname|domain|sni)="?|\bhttps?://)'
+    r"([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)"
+)
+_CLIENT = re.compile(rf'(?<![\w-])(?:srcip|src_ip|src)="?({_IP4}|[0-9a-fA-F:]+)')
+_SERVICE = re.compile(r'(?<![\w-])(?:dstport|dst_port)="?(\d+)')
+_PANOS_URL = re.compile(r",THREAT,url,")
+
+
+def _visited(raw, parsed):
+    """(client, site name, port) of a line about a visit to a website, or None. Also
+    for lines that parse() leaves out, such as a web filter that let the visit pass."""
+    line = raw[:8192]
+    if _PANOS_URL.search(line):
+        f = next(csv.reader([line[line.index(",THREAT,url,") :]]), [])
+        # Counted from the kind of line: client, port, and the page without https://.
+        if len(f) < 30:
+            return None
+        client, port = f[5], f[23]
+        site = f[29].partition("/")[0].partition(":")[0]
+    elif (found := _SITE.search(line)) and 'type="event"' not in line:
+        source, service = _CLIENT.search(line), _SERVICE.search(line)
+        site, client = found[1], source[1] if source else parsed.get("src")
+        port = service[1] if service else parsed.get("dport")
+    else:
+        return None
+    client, site = _ip(client), _qname(site)
+    if not client or not site or "." not in site:
+        return None
+    return client, site, _port(port) or 443
+
+
 _PANOS_LINE = re.compile(
     r",\d{4}/\d\d/\d\d [\d:]{8},\w+,(?:SYSTEM|CONFIG|GLOBALPROTECT),"
 )
@@ -1312,12 +1347,14 @@ def ingest(c, tenant, site, firewall, records):
     kept: Counter = Counter()
     sessions: list[dict] = []
     counts: Counter = Counter()
+    seen = intrusion_logs.Seen()
     for record in records:
         parsed = parse(record.get("raw"))
+        stamp = _stamp(record, t)
+        seen.line(parsed, _visited(record.get("raw"), parsed or {}), stamp)
         counts["messages"] += 1
         if parsed is None:
             continue
-        stamp = _stamp(record, t)
         bucket = stamp - stamp % BUCKET
         kind = parsed["kind"]
         counts[kind] += 1
@@ -1477,6 +1514,11 @@ def ingest(c, tenant, site, firewall, records):
                 vpn_clients.log(c, tenant, site, firewall, sessions, t)
         except Exception:  # noqa: BLE001 - client VPN must not cost the other lines
             logging.getLogger(__name__).warning("Client VPN sessions skipped")
+    try:
+        with c.begin_nested():
+            intrusion.logs(c, {"t": tenant, "s": site}, seen)
+    except Exception:
+        logging.getLogger(__name__).exception("Log lines not compared with the rules")
     for event in found.values():
         run(
             c,

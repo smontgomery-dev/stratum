@@ -488,7 +488,10 @@ def exchange(identity, message):
         ping = pings.exchange(c, remote, message.get("ping"), not stopping)
         if ping:
             jobs["ping"] = ping
-        packet_captures.report_sources(c, remote, message.get("capture_sources"))
+        if packet_captures.report_sources(c, remote, message.get("capture_sources")):
+            # A copy of the traffic that a firewall sends there is compared with the
+            # detection rules without anybody setting it up.
+            intrusion.attach(c, {"t": remote["tenant"], "s": remote["site"]})
         # Switch setup aims syslog and SNMP at this address on the site network.
         connector_address.record(c, remote, message)
         if remote["role"] != "standby":

@@ -123,6 +123,45 @@ def _site(c, user, site):
     return {"t": user["tenant"], "s": site}
 
 
+def attach(c, where, wanted):
+    """Read what a mirror sends to a connector of this site for intrusion detection
+    alone, or stop that. A card that an administrator chose here goes first: the engine
+    then reads that one."""
+    row = run(
+        c,
+        """SELECT enabled,sites_too,connector FROM decrypted_sites
+        WHERE tenant=:t AND site=:s""",
+        **where,
+    ).first()
+    if row and row.enabled and row.sites_too:
+        return
+    held = row.connector if row and row.enabled else None
+    able = [k for k in _connectors(c, where) if k["sources"].get("wide")]
+    if not wanted or not able:
+        if held and not wanted:
+            run(
+                c,
+                """UPDATE decrypted_sites SET enabled=0,status=NULL,changed=:n
+                WHERE tenant=:t AND site=:s""",
+                n=now(),
+                **where,
+            )
+        return
+    if any(k["id"] == held for k in able):
+        return
+    run(
+        c,
+        """INSERT INTO decrypted_sites(tenant,site,enabled,connector,interface,changed,actor,sites_too)
+        VALUES(:t,:s,1,:k,:i,:n,'',0) ON CONFLICT(tenant,site) DO UPDATE SET enabled=1,
+        connector=excluded.connector,interface=excluded.interface,changed=excluded.changed,
+        actor=excluded.actor,sites_too=0,status=NULL,updated=NULL,heard=NULL""",
+        k=able[0]["id"],
+        i=packet_probe.ALL,
+        n=now(),
+        **where,
+    )
+
+
 def config(c, remote):
     """What this connector is told (connector_hub.site_config), or None."""
     name = run(
@@ -159,15 +198,18 @@ def save(user, data: Setup):
 
     with db.engine.begin() as c:
         where = _site(c, user, data.site)
+        import intrusion
+
         if not data.enabled:
             run(
                 c,
                 """UPDATE decrypted_sites SET enabled=0,changed=:n,actor=:a,status=NULL
-                WHERE tenant=:t AND site=:s""",
+                WHERE tenant=:t AND site=:s AND sites_too=1""",
                 n=now(),
                 a=user["name"],
                 **where,
             )
+            intrusion.attach(c, where)
             audit(c, user, "turn off decrypted traffic", data.site, data.site)
             return {"ok": True}
         if not data.agreed:
@@ -198,7 +240,7 @@ def save(user, data: Setup):
             """INSERT INTO decrypted_sites(tenant,site,enabled,connector,interface,changed,actor)
             VALUES(:t,:s,1,:k,:i,:n,:a) ON CONFLICT(tenant,site) DO UPDATE SET enabled=1,
             connector=excluded.connector,interface=excluded.interface,changed=excluded.changed,
-            actor=excluded.actor,status=NULL,updated=NULL,heard=NULL""",
+            actor=excluded.actor,sites_too=1,status=NULL,updated=NULL,heard=NULL""",
             k=chosen["id"],
             i=card["name"],
             n=now(),
@@ -232,6 +274,7 @@ def clear(user, data: Clear):
 
 # ------------------------------------------------------------------ intake
 
+MIRRORED = 200  # packets between two reports
 COUNTERS = ("frames", "bytes", "connections", "requests", "encrypted", "gaps", "dropped")  # fmt: skip
 
 
@@ -243,7 +286,7 @@ def accept_from_site(c, remote, payload):
     where = {"t": remote["tenant"], "s": remote["site"]}
     held = run(
         c,
-        """SELECT interface,status,heard,last_batch FROM decrypted_sites WHERE tenant=:t
+        """SELECT interface,status,heard,last_batch,sites_too FROM decrypted_sites WHERE tenant=:t
         AND site=:s AND enabled=1 AND connector=:i""",
         i=remote["id"],
         **where,
@@ -276,9 +319,14 @@ def _state(c, where, held, status):
     if engine := intrusion._engine(status.get("engine")):
         shown["engine"] = engine
     intrusion.report(c, where, engine if code == "reading" else None)
-    before = json.loads(held.status or "{}").get("connections", 0)
+    old = json.loads(held.status or "{}")
     # Counted from when the reader started, so any other number is news.
-    moved = shown.get("connections", 0) not in (0, before)
+    moved = shown.get("connections", 0) not in (0, old.get("connections", 0))
+    if engine and engine["code"] == "running":
+        moved |= intrusion.counted(c, where, engine, old.get("engine") or {})
+    elif not held.sites_too:
+        # Switches send a few packets for others to every port. That is no mirror.
+        moved = shown.get("frames", 0) - old.get("frames", 0) >= MIRRORED
     run(
         c,
         """UPDATE decrypted_sites SET status=:v,updated=:n,heard=:h
@@ -450,6 +498,9 @@ def _reader(row, chosen):
             "The connector has not reported on decrypted traffic. It needs the current version.",
         )
     status, card = json.loads(row["status"]), row["interface"]
+    wide = not row["sites_too"]
+    if wide:
+        card = "the network cards"
     code = status["code"]
     words = {
         "starting": ("starting", f"The connector is opening {card}."),
@@ -470,6 +521,12 @@ def _reader(row, chosen):
     }
     if code != "reading":
         return words.get(code, ("failed", f"{card} could not be read. Trying again."))
+    if wide:
+        if not row["heard"]:
+            return "waiting", "No copy of the traffic arrives yet."
+        if row["heard"] < now() - SILENT:
+            return "silent", "No copy of the traffic has arrived for a while."
+        return "reading", "Reading the copy of the traffic."
     if not status.get("connections"):
         if status.get("frames"):
             return (
@@ -491,6 +548,20 @@ def _reader(row, chosen):
 
 
 def listing(user, site=""):
+    """What the page shows: a reader for intrusion detection alone counts as off."""
+    out = readers(user, site)
+    for item in out["sites"]:
+        del item["changed"]
+        if item.pop("rules_only"):
+            item.update(
+                enabled=False, connector="", connector_name="", interface="",
+                state="off", text="", command="", heard=None,
+                counts=dict.fromkeys(COUNTERS, 0),
+            )  # fmt: skip
+    return out
+
+
+def readers(user, site=""):
     """Every site in scope with its connectors, their cards and the reader's state."""
     from tenancy import require_admin
 
@@ -538,6 +609,7 @@ def listing(user, site=""):
                 {
                     "site": name,
                     "enabled": on,
+                    "rules_only": on and not row["sites_too"],
                     "stored": bool(stored),
                     "connector": row["connector"] if row else "",
                     "connector_name": chosen["name"] if chosen else "",
@@ -546,12 +618,14 @@ def listing(user, site=""):
                     "text": text,
                     "command": CAPTURE if state == "command" else "",
                     "heard": row["heard"] if on else None,
+                    "changed": row["changed"] if on else 0,
                     "counts": {k: status.get(k, 0) for k in COUNTERS},
                     "connectors": [
                         {
                             "id": k["id"],
                             "name": k["name"],
                             "ready": k["sources"]["ready"],
+                            "wide": bool(k["sources"].get("wide")),
                             "reason": k["sources"]["reason"],
                             "cards": [
                                 {

@@ -4370,6 +4370,30 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .ids-health strong {display:block;color:var(--yellow)}
 .ids-health.bad strong {color:var(--red)}
 .ops .ids-health p {margin:6px 0 0;max-width:100ch;color:var(--text)}
+.ids-pulse {display:flex;gap:12px;align-items:baseline;margin:0 0 16px;padding:13px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.ids-pulse>i {flex:none;width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.ids-pulse.ids-on>i {background:var(--green);animation:ids-live 2s ease-out infinite}
+@keyframes ids-live {from {box-shadow:0 0 0 0 color-mix(in srgb,var(--green) 55%,transparent)} to {box-shadow:0 0 0 9px transparent}}
+@media (prefers-reduced-motion:reduce) {.ids-pulse.ids-on>i {animation:none}}
+.ops .ids-pulse p {margin:0;color:var(--secondary);line-height:1.5}
+.ids-pulse strong {color:var(--text);margin-right:4px}
+.ids-pulse small {color:var(--muted);white-space:nowrap}
+.ids-sources {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;margin:12px 0}
+.ids-source {min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:9px}
+.ops .ids-source h3 {margin:0;font-size:14px;font-weight:600;text-transform:none;letter-spacing:normal;color:var(--text)}
+.ops .ids-source p {margin:8px 0;font-size:13px;line-height:1.5;color:var(--secondary)}
+.ops .ids-source p.ids-note {color:var(--yellow)}
+.ids-source .net-facts {display:flex;flex-wrap:wrap;gap:8px 22px;margin:10px 0 0;padding:0;border:0}
+.ids-source .net-facts>div {padding:0;border:0}
+.ids-source .net-facts dt {font-size:11.5px}
+.ids-source .net-facts dd {margin:2px 0 0;font-size:15px;font-weight:600}
+.ops .flow-site small a {display:inline}
+.ids-strip {display:flex;height:44px;margin-top:10px;border-bottom:1px solid var(--line)}
+.ids-strip>span {flex:1;display:flex;align-items:flex-end;padding:0 1px}
+.ids-strip i {display:block;width:100%;border-radius:2px 2px 0 0;background:var(--blue)}
+.ids-strip>span:hover {background:var(--tint)}
+.ids-axis {display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-size:11.5px;color:var(--muted)}
+.ids-axis span:not(:nth-child(2)) {white-space:nowrap}
 .ids-gaps {margin:0 0 16px;font-size:13px}
 .ids-gaps summary {cursor:pointer;color:var(--yellow)}
 .ids-gaps ul {margin:8px 0 0;padding-left:20px;display:grid;gap:5px}

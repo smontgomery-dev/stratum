@@ -30,6 +30,7 @@ import base64
 import binascii
 import collections
 import contextlib
+import ctypes
 import hashlib
 import ipaddress
 import json
@@ -396,6 +397,119 @@ def _listen(interface):
         s.close()
         raise Problem("interface") from None
     return s
+
+
+ALL = "*"  # in place of a card's name: whatever a mirror sends to this computer
+
+
+def _wide():
+    """(cards a mirror may use, those of them without an address of this computer)."""
+    found = [c for c in cards() if c["up"]]
+    # In some containers no card is a physical one.
+    used = [c for c in found if c["physical"]] or found
+    number = {c["name"]: socket.if_nametoindex(c["name"]) for c in used}
+    return tuple(number.values()), tuple(number[c["name"]] for c in used if not c["address"])  # fmt: skip
+
+
+def _only_mirrored(used, spare):
+    """A filter that the system runs before a packet costs this program anything.
+
+    A card without an address carries nothing but the mirror. On the others it leaves
+    out this computer's own traffic. What stays there: packets for somebody else, TCP
+    sent to everybody (a FortiGate's decrypted copy), and mirrors that arrive packed
+    for this computer (ERSPAN and GRE, VXLAN, Geneve)."""
+    # (code, value, where to go when it is so, and when not). Names are resolved below.
+    LOAD, BYTE, HALF, IS, TAKE = 0x20, 0x30, 0x28, 0x15, 0x06
+    ANCILLARY = 0xFFFFF000  # SKF_AD_OFF
+    program: list = [(LOAD, ANCILLARY + 4, None, None), (IS, 4, "drop", None)]
+    program.append((LOAD, ANCILLARY + 8, None, None))  # the card
+    program += [(IS, n, "take", None) for n in spare]
+    program += [(IS, n, "own", None) for n in used if n not in spare]
+    program += [(IS, 0, "drop", "drop"), "own"]
+    program += [
+        (LOAD, ANCILLARY + 4, None, None),
+        (IS, 3, "take", None),  # for somebody else
+        (0x02, 0, None, None),  # kept: whom it is for
+        (HALF, 12, None, None),
+        (IS, 0x0800, None, "drop"),
+        (BYTE, 23, None, None),
+        (IS, 47, "take", None),
+        (IS, 6, "tcp", None),
+        (IS, 17, None, "drop"),
+        (0xB1, 14, None, None),  # the length of the IP header
+        (0x48, 16, None, None),  # the port it goes to
+        (IS, 4789, "take", None),
+        (IS, 6081, "take", "drop"),
+        "tcp",
+        (0x60, 0, None, None),
+        (IS, 1, "take", "drop"),  # to everybody
+        "take",
+        (TAKE, 0x40000, None, None),
+        "drop",
+        (TAKE, 0, None, None),
+    ]
+    places, code = {}, []
+    for line in program:
+        if isinstance(line, str):
+            places[line] = len(code)
+        else:
+            code.append(line)
+    jump = lambda at, name: 0 if name is None else places[name] - at - 1
+    return b"".join(
+        struct.pack("=HBBI", kind, jump(at, yes), jump(at, no), value)
+        for at, (kind, value, yes, no) in enumerate(code)
+    )
+
+
+class Wide:
+    """Keeps an open packet socket on every card that a mirror may use."""
+
+    ATTACH_FILTER = 26
+
+    def __init__(self, s):
+        self.s, self.known = s, None
+        self.look()
+
+    def look(self):
+        """Again now and then: a card can be added, or get an address."""
+        try:
+            found = _wide()
+        except OSError:  # a card went away in between
+            return
+        if found == self.known:
+            return
+        code = _only_mirrored(*found)
+        held = ctypes.create_string_buffer(code, len(code))
+        self.s.setsockopt(
+            socket.SOL_SOCKET,
+            self.ATTACH_FILTER,
+            struct.pack("@HP", len(code) // 8, ctypes.addressof(held)),
+        )
+        for number in set(found[0]) - set(self.known[0] if self.known else ()):
+            with contextlib.suppress(OSError):
+                self.s.setsockopt(
+                    SOL_PACKET,
+                    ADD_MEMBERSHIP,
+                    struct.pack("iHH8s", number, PROMISCUOUS, 0, b""),
+                )
+        self.known = found
+
+
+def _listen_wide():
+    s = _open()
+    with contextlib.suppress(OSError):
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 * 1024 * 1024)
+    try:
+        s.setsockopt(SOL_PACKET, AUXDATA, 1)
+        wide = Wide(s)  # before the socket takes anything
+        # Every card. socket.bind() needs the name of one.
+        place = struct.pack("=H2siHBB8s", socket.AF_PACKET, b"\0\3", 0, 0, 0, 0, b"")
+        if ctypes.CDLL(None).bind(s.fileno(), place, len(place)):
+            raise OSError("bind")
+    except OSError:
+        s.close()
+        raise Problem("interface") from None
+    return s, wide
 
 
 def record(interface, job, stop=None):
@@ -1447,6 +1561,11 @@ SIZES = {
     0: ("128mb", "64mb", "256mb", "512mb", "1mb", "8kb", "4kb", "16kb", "8kb"),
 }
 TRIAL_RULE = f'alert http any any -> any any (msg:"Stratum test page"; http.uri; content:"/stratum-detection-test"; startswith; sid:{TRIAL}; rev:1;)\n'
+# The same for traffic that is not decrypted, and for a firewall's logs: a person looks up
+# this name, which does not exist.
+TRIAL_NAME = "stratum-detection-test.example.com"
+TRIAL_DNS = 999_997
+TRIAL_RULE += f'alert dns any any -> any any (msg:"Stratum test name"; dns.query; content:"{TRIAL_NAME}"; nocase; sid:{TRIAL_DNS}; rev:1;)\n'
 SETTINGS = """%YAML 1.1
 ---
 vars:
@@ -1482,7 +1601,7 @@ vars:
 default-log-dir: /tmp
 stats:
   enabled: yes
-  interval: 20
+  interval: 5
 logging:
   default-log-level: info
   outputs:
@@ -1596,9 +1715,10 @@ def unzipped(data):
     return text
 
 
-def _skipped(line):
-    """Packets the engine took and did not compare, because its memory was full, since
-    it started. None when the line says something else."""
+def _statistics(line, checks=0):
+    """(packets the engine took and did not compare because its memory was full, what it
+    looked at without this many self-checks), both since it started. None when the line
+    says something else."""
     try:
         event = json.loads(line)
         if event.get("event_type") != "stats":
@@ -1609,9 +1729,39 @@ def _skipped(line):
             ("flow", "memcap"), ("http", "memcap"),
         ):  # fmt: skip
             total += int(stats.get(part, {}).get(name, 0))
-        return total
+        taken = _taken(event)
+        # One more self-check can be in these numbers than was noticed, and the first
+        # packet of a run is one of ours, too (_traffic).
+        ours = {"packets": 10 * checks + 11, "flows": checks + 2, "web": checks + 1}
+        return total, {k: max(0, v - ours.get(k, 0)) for k, v in taken.items()}
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
+
+
+def _asked(event):
+    """The name in a TLS greeting or a DNS question, or None."""
+    for part in ("tls", "quic"):
+        if name := (event.get(part) or {}).get("sni"):
+            return name
+    questions = (event.get("dns") or {}).get("queries") or [{}]
+    return questions[0].get("rrname")
+
+
+def _taken(event):
+    """What the engine has looked at since it started: packets, connections, and those
+    of each kind."""
+    stats = event["stats"]
+    seen = stats.get("app_layer", {}).get("flow", {})
+    many = lambda *names: sum(int(seen.get(n, 0)) for n in names)
+    packets = stats.get("decoder", {})
+    return {
+        "packets": int(packets.get("tcp", 0)) + int(packets.get("udp", 0)),
+        "amount": int(packets.get("bytes", 0)),
+        "flows": int(stats.get("flow", {}).get("tcp", 0)) + int(stats.get("flow", {}).get("udp", 0)),
+        "web": many("http", "http2"),
+        "tls": many("tls", "quic"),
+        "names": many("dns_udp", "dns_tcp"),
+    }  # fmt: skip
 
 
 def _match(line):
@@ -1632,9 +1782,10 @@ def _match(line):
         rule = event["alert"]["signature_id"]
         if type(rule) is not int or not 0 < rule < 2**32 or type(ports[1]) is not int:
             return None
+        rule = TRIAL if rule == TRIAL_DNS else rule
         client = str(ipaddress.ip_address(source))
         server = str(ipaddress.ip_address(target))
-        name = (event.get("http") or {}).get("hostname")
+        name = (event.get("http") or {}).get("hostname") or _asked(event)
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
     host = site_name(name.encode("utf-8", "replace")) if isinstance(name, str) else ""
@@ -1660,6 +1811,7 @@ class Engine:
         self.lock, self.writing = threading.Lock(), threading.Lock()
         self.code, self.why = "starting", ""
         self.loaded = self.failed = self.missed = 0
+        self.taken: dict = {}  # what the engine looked at (_taken)
         self.full = 0  # packets the engine had no memory for
         self.more = 0  # matches that found no place
         self.tries = 0  # starts in a row that never passed a self-check
@@ -1745,6 +1897,7 @@ class Engine:
                 "more": self.more,
                 "problems": list(self.problems),
                 "memory": self.memory,
+                **self.taken,
             }
 
     def harvest(self):
@@ -1801,6 +1954,7 @@ class Engine:
             self._set("starting")
             with self.lock:
                 self.loaded, self.failed, self.problems = 0, 0, []
+                self.taken = {}
             self.ended, self.proved, self.asked = None, 0.0, 0.0
             threading.Thread(target=self._listen, args=(server,), daemon=True).start()
             pipe = self._loaded(log)
@@ -1931,8 +2085,8 @@ class Engine:
         for line in lines:
             if counted := self.LOADED.search(line):
                 with self.lock:
-                    # Without the two of check.rules.
-                    self.loaded = max(0, int(counted[1]) - 2)
+                    # Without the three of check.rules.
+                    self.loaded = max(0, int(counted[1]) - 3)
                     self.failed = int(counted[2])
             elif ended := self.ENDED.match(line):
                 self.ended = int(ended[1])
@@ -1951,7 +2105,7 @@ class Engine:
         return int(found[1]) if found else 0
 
     def _listen(self, server):
-        skipped = 0
+        skipped = checks = 0
         with contextlib.suppress(OSError, ValueError):
             while True:
                 try:
@@ -1961,10 +2115,13 @@ class Engine:
                 with s, s.makefile("rb") as lines:
                     while line := lines.readline(1 << 20):
                         if key := _match(line):
+                            checks += key[0] == CHECK
                             self._count(key)
-                        elif total := _skipped(line):
-                            self.full += total - skipped
-                            skipped = total
+                        elif about := _statistics(line, checks):
+                            self.full += about[0] - skipped
+                            skipped = about[0]
+                            # Never less than before: the hub reads that as a new start.
+                            self.taken = {k: max(v, self.taken.get(k, 0)) for k, v in about[1].items()}  # fmt: skip
 
     def _count(self, key):
         with self.lock:
@@ -2108,13 +2265,44 @@ class Apart:
         self.process.wait()
 
 
+class Nobody:
+    """In place of an Observer where only the engine looks at the traffic."""
+
+    batches = ()
+
+    def __init__(self):
+        self.stats = {"frames": 0}
+
+    def frame(self, frame, moment):
+        # Broadcasts reach every card. They are no sign of a mirror, unless it is a
+        # FortiGate's decrypted copy, which is TCP sent to everybody.
+        if not frame[0] & 1 or frame[12:14] == b"\x08\x00" and frame[23:24] == b"\6":
+            self.stats["frames"] += 1
+
+    def sweep(self, moment):
+        pass
+
+    def harvest(self, moment):
+        return None
+
+
 def observe(interface, emit, stop, engine=None):
     """Read the copy on one card until told to stop. emit() takes each report."""
-    dropped, recent = 0, collections.deque()
-    apart = Apart(interface) if engine is not None and roomy() else None
-    watch, frames = apart or Observer(), 0
+    dropped, recent, wide = 0, collections.deque(), None
+    apart = None
+    if interface == ALL:
+        # For the engine alone. Who uses which site is only read from a card that an
+        # administrator named for it.
+        opened, wide = _listen_wide()
+        watch = Nobody()
+    else:
+        opened = _listen(interface)
+        if engine is not None and roomy():
+            apart = Apart(interface)
+        watch = apart or Observer()
+    frames = 0
     try:
-        with _listen(interface) as s, contextlib.closing(_source(s)) as source:
+        with opened as s, contextlib.closing(_source(s)) as source:
             told = sent = time.monotonic()
             emit({"status": _status(watch, 0, engine, recent, frames)})
             wait = 1 if engine is None else 0.2
@@ -2142,6 +2330,8 @@ def observe(interface, emit, stop, engine=None):
                 told = tick
                 if apart is not None:
                     apart.sweep(tick)
+                if wide is not None:
+                    wide.look()
                 if engine is not None:
                     engine.check(time.time())
                     engine.pump()
@@ -2165,7 +2355,7 @@ def observe(interface, emit, stop, engine=None):
 
 def _status(watch, dropped, engine, recent, frames=0):
     # A reader apart counts its own losses.
-    out = {"dropped": dropped, **watch.stats}
+    out = {"dropped": dropped, "frames": frames, **watch.stats}
     if engine is None:
         return out
     # Packets of the last minutes, and how many of them the engine never got or never
@@ -2243,7 +2433,7 @@ class Mirror:
         if value is None:
             return None
         name = value.get("interface") if isinstance(value, dict) else None
-        if not isinstance(name, str) or not IFACE.fullmatch(name):
+        if name != ALL and (not isinstance(name, str) or not IFACE.fullmatch(name)):
             raise ValueError("decrypted")
         return name
 
@@ -2375,6 +2565,8 @@ class Mirror:
                 s.sendall(json.dumps(ask).encode() + b"\n")
                 head, _ = struct.unpack("!II", _receive(s, 8))
                 answer = json.loads(_receive(s, min(head, 65536)))
+                if answer.get("code") == "interface" and interface == ALL:
+                    raise Problem("old")  # a helper from before this name
                 if "code" in answer:
                     # A helper from before this feature does not know the request.
                     raise Problem("old" if answer["code"] == "failed" else answer["code"])  # fmt: skip
@@ -2530,7 +2722,8 @@ def _observed(s, request, reading):
     if not reading.acquire(blocking=False):
         raise Problem("running")
     try:
-        _listen(interface).close()  # a wrong card is an answer, not a broken line
+        # A wrong card is an answer, not a broken line.
+        (_listen_wide()[0] if interface == ALL else _listen(interface)).close()
         head = json.dumps({"rules": True} if sizes[0] else {}).encode()
         s.settimeout(30)
         s.sendall(struct.pack("!II", len(head), 0) + head)
@@ -2570,19 +2763,19 @@ def helper(path=SOCKET, ready=None):
 
 
 def sources():
-    """What this host can capture on, for the console."""
+    """What this host can capture on, for the console. wide: it knows ALL."""
     if sys.platform == "win32":
         return {"ready": False, "reason": "windows", "interfaces": []}
     if not sys.platform.startswith("linux"):
         return {"ready": False, "reason": "system", "interfaces": []}
     try:
         answer, _ = _ask({"op": "list"}, 3)
-        return {"ready": True, "reason": None, "interfaces": answer["interfaces"]}
+        return {"ready": True, "reason": None, "wide": True, "interfaces": answer["interfaces"]}  # fmt: skip
     except (OSError, ValueError, KeyError, ConnectionError):
         pass
     try:
         _open().close()
-        return {"ready": True, "reason": None, "interfaces": cards()}
+        return {"ready": True, "reason": None, "wide": True, "interfaces": cards()}
     except Problem as problem:
         return {"ready": False, "reason": problem.code, "interfaces": []}
 

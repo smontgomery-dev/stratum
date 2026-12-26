@@ -118,7 +118,7 @@ WHY = {
     "intrusion": (
         (
             "The rule describes traffic of malware or of a successful attack. The connector saw "
-            "it inside the client's decrypted web traffic."
+            "it in the client's traffic or in the firewall's logs."
         ),
         (
             "Rules can match harmless programs that behave the same way. Look at the site and "
@@ -560,7 +560,8 @@ def _intrusions(c, tenant, t):
     rule can be wrong, so a person decides."""
     groups: dict[tuple, list] = defaultdict(list)
     for r in intrusion.serious(c, tenant, since=t - DAY):
-        if not threat_feeds._public_ip(r["client"]):
+        # A DNS server asks for others, so a question for a name accuses nobody.
+        if r["topic"] != "lookup" and not threat_feeds._public_ip(r["client"]):
             groups[r["site"], r["client"]].append(r)
     out: dict[tuple, dict] = {}
     for (site, ip), items in groups.items():
