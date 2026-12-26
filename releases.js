@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "a9f674bac670",
+    "features": [
+      "Security › DNS lookups shows which client asked your Windows DNS server for which name. The DHCP/DNS agent on the server reads it, starts by itself after the upgrade and changes nothing on the server.",
+      "Every name is compared with the threat lists. A client that asks for a malicious name is listed with the reason, how serious it is, and whether it got an address. When a list changes, the last 7 days are checked again.",
+      "A new alert says when a client looks up a malicious name. What is normal can be marked as expected.",
+      "A client's profile shows what the client looked up.",
+      "Reading can be turned off per DNS server, and what is stored can be deleted. Only administrators see lookups, and they are kept for 7 days unless you change it."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",

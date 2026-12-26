@@ -12,6 +12,7 @@ on:
       - wizard_commands.py
       - connector_runtime.py
       - connector_hub.py
+      - dns_watch.py
       - requirements-connector.txt
       - .github/workflows/windows-connector.yml
 
@@ -93,3 +94,27 @@ jobs:
           name: msi-upgrade-logs
           path: msi-*.log
           if-no-files-found: ignore
+
+  dns-lookups:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Read lookups from a real Windows DNS server
+        env:
+          STRATUM_RUNNER: ${{ runner.environment }}
+          PYTHONUNBUFFERED: '1'
+        run: |
+          Install-WindowsFeature DNS -IncludeManagementTools | Out-Null
+          python windows/verify_dns_lookups.py
+          if ($LASTEXITCODE) { exit 1 }

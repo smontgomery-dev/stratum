@@ -179,6 +179,15 @@ KINDS = {
         low=1,
         high=90,
     ),
+    "dns": Kind(
+        title="DNS lookups",
+        text="Security › DNS lookups: which client asked a DNS server with a DHCP/DNS agent for which name, per hour, and the names on a threat list.",
+        tables=(("dns_lookups", "bucket", 0), ("dns_threats", "last_seen", 0)),
+        compact=7,
+        roomy=30,
+        low=1,
+        high=400,
+    ),
     "authentication": Kind(
         title="Network sign-ins",
         text="The Authentication pages: sign-ins that passed or failed per 10 minutes, sessions that ended, and the checks of RADIUS servers.",
