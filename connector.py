@@ -52,6 +52,10 @@ try:
 except ImportError:  # installs from before packet capture
     packet_probe = None  # type: ignore[assignment]
 try:
+    import lan_watch
+except ImportError:  # installs from before it; the first update brings it
+    lan_watch = None  # type: ignore[assignment]
+try:
     import ping_probe
 except ImportError:  # installs from before ping tests
     ping_probe = None  # type: ignore[assignment]
@@ -492,6 +496,8 @@ FLOWS = flow_collector.Collector() if flow_collector else None
 # The decrypted copy of traffic a firewall sends to a network card of this computer,
 # read where the hub names the card (packet_probe.Observer). Older installs have none.
 DECRYPTED = getattr(packet_probe, "Mirror", lambda: None)()
+# DHCP servers, ARP and switches on the network of this computer (lan_watch.py).
+WATCH = lan_watch.Watch() if lan_watch and hasattr(packet_probe, "lan") else None
 # What arrives on each listener of this connector.
 ACTIVITY = getattr(site_receiver, "ACTIVITY", None)
 # DNS, web, application and call quality checks the hub asks for.
@@ -575,6 +581,13 @@ def apply_config(data, intake=None, save=True):
         except ValueError:
             copied = None
             DECRYPTED.configure(None)
+    watched = data.get("watch")
+    if WATCH is not None:
+        try:
+            WATCH.configure(lan_watch.settings(watched))
+        except (ValueError, TypeError):
+            watched = None
+            WATCH.configure(None)
     # Syslog and trap ports set in the console. None: this computer's own setting.
     ports = data.get("ports")
     if not isinstance(ports, dict):
@@ -599,6 +612,7 @@ def apply_config(data, intake=None, save=True):
                         "flows": flows,
                         "synthetics": checks,
                         "decrypted": copied,
+                        "watch": watched,
                     }
                 ),
                 encoding="utf-8",
@@ -613,7 +627,7 @@ def load_config():
         return
     with suppress(OSError, ValueError):
         saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
-        kept = {"ports", "flows", "synthetics", "decrypted"} <= saved.keys()
+        kept = {"ports", "flows", "synthetics", "decrypted", "watch"} <= saved.keys()
         if apply_config(saved, save=False) and not kept:
             # Saved by a version that dropped one of these: ask the hub again.
             CONFIG["digest"] = None
@@ -908,6 +922,9 @@ async def _channel(
             copied = DECRYPTED.message() if DECRYPTED and not leaving else None
             if copied:
                 message["decrypted"] = copied
+            watched = WATCH.message() if WATCH and not leaving else None
+            if watched:
+                message["watch"] = watched
             accounted = RADIUS.message() if RADIUS and not leaving else None
             if accounted:
                 message["radius"] = accounted
@@ -966,6 +983,8 @@ async def _channel(
                 SYNTHETICS.delivered(checked)
             if copied:
                 DECRYPTED.delivered(copied)
+            if watched:
+                WATCH.delivered(watched)
             if accounted:
                 RADIUS.delivered(accounted)
             if RADIUS is not None and "radius" in jobs:
@@ -1372,6 +1391,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             FLOWS.close()
         if DECRYPTED is not None:
             DECRYPTED.configure(None)
+        if WATCH is not None:
+            WATCH.configure(None)
         if SYNTHETICS is not None:
             SYNTHETICS.close()
         if RADIUS is not None:

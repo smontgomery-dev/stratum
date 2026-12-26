@@ -232,7 +232,7 @@ def test_a_release_brings_modules_the_install_does_not_list(
     import connector_runtime
 
     # What came after the last signed installs.
-    assert connector_release.ADDED == ("dns_watch", "site_scan_probe")
+    assert connector_release.ADDED == ("dns_watch", "site_scan_probe", "lan_watch")
     monkeypatch.setattr(connector_release, "ADDED", ("firewall_tunnel",))
     monkeypatch.delitem(sys.modules, "firewall_tunnel", raising=False)
     # So a new site-side module needs no new signed install (connector_release.ADDED).

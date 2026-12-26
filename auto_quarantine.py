@@ -350,7 +350,7 @@ def _dhcp(c, tenant, caught, t):
             for m, at in e.get("requests", {}).get("clients", {}).items()
             if at > t - DAY
         ]
-        heard = [k for k in ("requests", "firewall", "flows") if k in e]
+        heard = [k for k in ("box", "requests", "firewall", "flows") if k in e]
         yield {
             "site": r["site"],
             "mac": r["mac"],
@@ -364,7 +364,13 @@ def _dhcp(c, tenant, caught, t):
                 "clients": len(clients),
                 "heard": heard,
                 "blocked": e.get("blocked"),
-                "via": sorted({e[k]["via"] for k in ("firewall", "flows") if k in e}),
+                "via": sorted(
+                    {
+                        e[k]["via"]
+                        for k in ("box", "firewall", "flows")
+                        if k in e and e[k]["via"]
+                    }
+                ),
             },
         }
 
@@ -1337,6 +1343,7 @@ def _reasons(row, d, names):
         if row["ip"]:
             out.append(("DHCP server address", row["ip"]))
         words = {
+            "box": "A site connector heard its answers",
             "requests": "Clients asked it for an address",
             "firewall": "Firewall logs show its answers",
             "flows": "Flow records show its answers",

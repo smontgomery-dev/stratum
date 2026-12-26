@@ -1,7 +1,8 @@
 """Rogue DHCP servers and ARP spoofing (Security › DHCP and ARP).
 
-Stratum does not sit on the client networks, so it never listens for broadcasts or
-sends a probe. It puts together what the network already reports:
+A site connector hears the broadcasts of the VLANs on its own network port, and asks
+there who gives out addresses (lan_box.py). Stratum puts that together with what the rest
+of the network reports:
 
 DHCP servers (``dhcp_sources``, one row per server and site)
 
@@ -10,6 +11,7 @@ DHCP servers (``dhcp_sources``, one row per server and site)
 - A client that accepts an offer names the server in its request (option 54). A site
   connector that gets a copy of client requests passes it on (``heard``).
 - Firewall logs and flow records show who sends from the DHCP server port.
+- A site connector heard its answer (``box``).
 
 A server is fine when an administrator trusts it, or when it is one Stratum knows: one
 whose own DHCP/DNS agent confirms the DHCP role (``_agents``), a managed device, a
@@ -494,12 +496,17 @@ class Table:
         self.ips: dict[tuple, set] = defaultdict(set)  # (tenant, site, MAC) -> IPs
         self.places: dict[tuple, dict] = defaultdict(dict)
         self.crowd: dict[tuple, int] = defaultdict(int)  # MACs per switch port
+        # The first of them, for lan_switches: device -> port -> MACs
+        self.ports: dict[str, dict] = defaultdict(lambda: defaultdict(set))
+        self.wireless: set[tuple] = set()  # (tenant, site, MAC)
 
     def place(self, row, item, mac):
         port = item.get("port")
         if not row.device or not isinstance(port, str):
             return
         self.crowd[row.device, port] += 1
+        if len(self.ports[row.device][port]) < 20:
+            self.ports[row.device][port].add(mac)
         places = self.places[row.tenant, row.site, mac]
         if len(places) < 40:
             places[row.device, port] = item.get("vlan")
@@ -838,6 +845,9 @@ def alerts(c, tenant, site):
                 " · over",
             ),
         )
+    import lan_switches
+
+    yield from lan_switches.alerts(c, tenant, site, names)
 
 
 # ------------------------------------------------------------------ reading
@@ -888,6 +898,9 @@ def overview(user, site=""):
                     "active": bool(r["last_seen"] and r["last_seen"] > t - ACTIVE),
                     "place": _place(e.get("place"), devices),
                     "clients": sum(1 for at in clients.values() if at > t - DAY),
+                    "offers": {k: e["box"].get(k) for k in ("via", "vlan", "router", "dns")}
+                    if "box" in e
+                    else None,
                     "blocked": {
                         "times": e["blocked"]["hits"],
                         "by": name(e["blocked"].get("device")),
@@ -895,7 +908,7 @@ def overview(user, site=""):
                     }
                     if "blocked" in e
                     else None,
-                    "heard": [k for k in ("requests", "firewall", "flows") if k in e],
+                    "heard": [k for k in ("box", "requests", "firewall", "flows") if k in e],
                 }
             )  # fmt: skip
         threats = []
@@ -939,6 +952,14 @@ def overview(user, site=""):
         )
         coverage = _coverage(c, tenant, site, t)
         dns = _with_agents(c, tenant, site, servers, bound, devices, mask, t)
+        import lan_box
+        import lan_switches
+
+        spot = lambda p: _place(p, devices)
+        switches = lan_switches.overview(c, tenant, site, spot, mask, t)
+        boxes, vlans = lan_box.boxes(c, tenant, site, t), lan_box.coverage(c, tenant, site, t)  # fmt: skip
+        quiet = lan_box.quiet(c, tenant, site)
+    coverage["boxes"] = sum(1 for b in boxes if b["code"] == "listening")
     order = {"unknown": 0, "trusted": 1, "known": 2}
     servers.sort(key=lambda s: (order[s["status"]], not s["active"], -(s["last_seen"] or 0)))  # fmt: skip
     return {
@@ -950,7 +971,12 @@ def overview(user, site=""):
         "protected_total": len(protected),
         "waiting": max(0, waiting),
         "coverage": coverage,
+        "switches": switches,
+        "boxes": boxes,
+        "vlans": vlans,
+        "quiet": quiet,
         "counts": {
+            "switches": sum(1 for s in switches if s["status"] == "unknown" and s["active"]),
             "servers": sum(1 for s in servers if s["status"] == "unknown" and s["active"]),
             "arp": sum(1 for x in threats if not x["ignored"] and x["severity"] != "low"),
         },
@@ -1021,6 +1047,7 @@ def _with_agents(c, tenant, site, servers, bound, devices, mask, t):
                 "note": None,
                 "clients": 0,
                 "blocked": None,
+                "offers": None,
                 "heard": [],
             }
         )

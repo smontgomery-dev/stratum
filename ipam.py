@@ -322,6 +322,8 @@ def _seen(c, t, table=None):
                 continue
             if table is not None:
                 table.place(row, item, mac)
+                if source == "wireless":
+                    table.wireless.add((row.tenant, row.site, mac))
             for ip in map(ip_text, item.get("ips") or [item.get("ip")]):
                 if not ip:
                     continue
@@ -375,6 +377,8 @@ def work(t=None):
 
     if dbfailover.mode() != "primary":
         return
+    import lan_box
+    import lan_switches
     import lan_threats  # it reads the leases and sightings kept here
 
     t = t or now()
@@ -403,9 +407,15 @@ def work(t=None):
     # Security › DHCP and ARP reads the same tables. Its problems stay its own.
     try:
         with db.engine.begin() as c:
+            reporting |= lan_box.feed(c, table, t)
             lan_threats.compare(c, table, sites, reporting, t)
     except Exception:
         LOG.exception("Checking for ARP spoofing failed.")
+    try:
+        with db.engine.begin() as c:
+            lan_switches.look(c, table, sites, t)
+    except Exception:
+        LOG.exception("Checking for unknown switches failed.")
 
 
 async def worker():

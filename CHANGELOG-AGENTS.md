@@ -140,6 +140,20 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — `tests/connector_install.py` on Linux passes. With the real code of 0.1.0 (`c88a5c2`) against today's hub on loopback: it confirmed `version(1)`, and today's launcher on the same state confirmed `version(2)` 4 seconds after its start; the fixture pairing gave `certificate`. Not run: the workflow on Windows, so the steps after the two failures are still unproven there.
 - Next — Run the workflow once on the release candidate, with Sam's approval. It is switched off on GitHub.
 
+## 2026-12-26 · Claude · Rogue detection from the connector's own network port
+
+- Branch `claude/box-rogue-detection` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — A connector on Linux finds a second DHCP server and a false gateway on its own network port. No switch has to send syslog.
+- Feature — Stratum warns about an unknown switch: one the connector hears, a neighbor of a managed switch, or several clients on one access port. Switches that were there before are listed without an alert.
+- Feature — Security › DHCP and ARP names the VLANs that the connector does not hear, and how to add them.
+- How — `packet_probe.lan` opens raw sockets with a kernel filter (ARP, DHCP, LLDP, CDP, STP) and can send a DHCP DISCOVER or an ARP question, nothing else. `lan_watch.py` reads the frames in the connector. `lan_box.py` takes the report, feeds `lan_threats.Table` and works out the VLANs. `lan_switches.py` runs in `ipam.work`. `lan_switches.listed` and `site_scans.alerted` keep one switch from raising two alerts.
+- API and data — `GET /lan-threats` gains `switches`, `boxes`, `vlans`, `quiet`, `offers` per server; new `POST /lan-threats/switches/{id}` and `/lan-threats/box`. Connector exchange: `watch` both ways.
+- Migrations: 157 (`lan_watch`, `lan_watch_sites`, `lan_switches`, `lan_switch_sources`).
+- Checks — Whole suite on SQLite: 3,387 passed, 40 skipped, 2 failed; both looked at which file brings `lan_watch.py`, were corrected and pass. `test_lan_watch.py`, `test_lan_threats.py` and `test_ipam.py` on PostgreSQL too. Real raw sockets over a virtual cable with made-up frames, directly and through the capture service. The page in Chromium at 1440 and 390 pixels. Not run on a real network, with a real rogue server or with a real switch.
+- Watch — A Docker connector needs an image with this `packet_probe.py`; until then the page says that its capture service is too old. `connector_release.ADDED` brings `lan_watch.py`; `Dockerfile.connector` and `connector_runtime.EXTRA` are signed files, so they and `site_install.BUNDLE` and `package_connector.py` were left to the combined install. No signed file changed (`outer_build.py check`).
+- Next — Merge when Sam agrees. Try it on a real network.
+
+
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
 - Branch `claude/intrusion-any-traffic` · base `880628e` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
