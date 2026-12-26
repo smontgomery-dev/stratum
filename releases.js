@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.6",
+    "date": "2026-12-26",
+    "id": "13cb27e6333d",
+    "features": [],
+    "fixes": [
+      "Security pages open much faster on a busy network. Stratum compared all traffic of the last 7 days with the threat lists from scratch each time a page or the menu asked."
+    ]
+  },
+  {
     "version": "2026.12.26.5",
     "date": "2026-12-26",
     "id": "61be0d75c85b",

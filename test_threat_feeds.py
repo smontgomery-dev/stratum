@@ -628,6 +628,37 @@ def sources():
         return tf.sources(c)
 
 
+def test_answers_are_kept_until_a_list_changes(client, monkeypatch):
+    fill("certpl", [("ip", C2, "QakBot"), ("domain", "bad.example", "phish")])
+    asked = []
+    exact = tf.Store._exact
+    monkeypatch.setattr(
+        tf.Store,
+        "_exact",
+        lambda self, kind, values: asked.append(kind) or exact(self, kind, values),
+    )
+    names = ["www.bad.example", "ok.example.com"]
+    with db.engine.connect() as c:
+        for _ in range(3):
+            assert tf.match_ips(c, [C2, CLEAN, "10.1.1.1"]) == {
+                C2: [("certpl", "QakBot")]
+            }
+            assert tf.match_domains(c, names) == {
+                "www.bad.example": [("certpl", "phish")]
+            }
+        assert asked.count("ip") == 1 and asked.count("domain") == 1
+        # What a caller does with an answer is not remembered.
+        tf.match_ips(c, [C2])[C2].clear()
+        assert tf.match_ips(c, [C2])
+    fill("certpl", [("ip", CLEAN, "new"), ("domain", "ok.example.com", "new")])
+    # More than fits is still answered in full.
+    monkeypatch.setattr(tf, "REMEMBER", 1)
+    with db.engine.connect() as c:
+        for _ in range(2):
+            assert list(tf.match_ips(c, [C2, CLEAN, "10.1.1.1"])) == [CLEAN]
+            assert list(tf.match_domains(c, names)) == ["ok.example.com"]
+
+
 def test_feeds_flag_firewall_traffic_as_suspicious_clients(client, monkeypatch):
     uid = site_with_firewall(client)
     switch = client.post(

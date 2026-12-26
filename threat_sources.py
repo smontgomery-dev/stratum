@@ -26,6 +26,7 @@ A parser is a generator of ``(kind, value, label)``:
 from __future__ import annotations
 
 import csv
+import functools
 import gzip
 import ipaddress
 import json
@@ -690,6 +691,7 @@ CREDIT = (
 # ---- Cleaning one value -------------------------------------------------------------
 
 
+@functools.lru_cache(maxsize=65536)  # the same few thousand addresses, row after row
 def public_ip(value):
     try:
         ip = ipaddress.ip_address(str(value).strip().strip("[]"))
@@ -722,7 +724,8 @@ def tidy(name):
 
 def shared(name):
     """True when the name is a big provider's own, which no list may flag."""
-    return any(name == s or name.endswith("." + s) for s in SHARED)
+    parts = name.split(".")
+    return any(".".join(parts[i:]) in SHARED for i in range(len(parts)))
 
 
 _suffixes: list = []

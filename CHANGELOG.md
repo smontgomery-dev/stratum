@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.6 · 2026-12-26 · `13cb27e6333d`
+
+### Bug fixes
+
+- Security pages open much faster on a busy network. Stratum compared all traffic of the last 7 days with the threat lists from scratch each time a page or the menu asked.
+
 ## 2026.12.26.5 · 2026-12-26 · `61be0d75c85b`
 
 ### Bug fixes

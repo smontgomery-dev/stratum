@@ -87,7 +87,8 @@ RETRY = 3600  # a failed download is tried again after this
 KEEP_EMPTY = 7 * 86400  # a list that comes back empty keeps its entries this long
 EXPIRE = 30 * 86400  # entries of a list that cannot be read any more are dropped
 SEVERITY = {"high": 3, "medium": 2, "low": 1}
-CHUNK = 500  # values per lookup query
+CHUNK = 400  # values per lookup query on SQLite
+REMEMBER = 400_000  # answers kept in memory for addresses, and as many for names
 
 # Names other modules use.
 _public_ip = threat_sources.public_ip
@@ -1035,6 +1036,7 @@ def _load_shape(c):
         "ranges": _Ranges(nets),
         "vt": vt or {},
         "allow": _Allow(allowlist(c)),
+        "memo": {},
         "size": sum(
             row["items"] for fid, row in rows.items() if fid in use and not _guard(fid)
         ),
@@ -1053,20 +1055,18 @@ class Store(_Matcher):
         self.vt = shape["vt"]
         self.allow = shape["allow"]
         self.size = shape["size"]
+        self.memo = shape["memo"]
 
     def _exact(self, kind, values):
         out: dict[str, list] = {}
         if not self.use:
             return out
-        values = sorted(values)
-        for i in range(0, len(values), CHUNK):
-            chunk = values[i : i + CHUNK]
-            marks = ",".join(f":v{n}" for n in range(len(chunk)))
+        for among, params in _among(self.c, "value", sorted(values)):
             for r in run(
                 self.c,
-                f"SELECT value,feed,label FROM threat_indicators WHERE kind=:k AND value IN ({marks})",
+                f"SELECT value,feed,label FROM threat_indicators WHERE kind=:k AND {among}",
                 k=kind,
-                **{f"v{n}": v for n, v in enumerate(chunk)},
+                **params,
             ):
                 if r.feed in self.use:
                     out.setdefault(r.value, []).append((r.feed, r.label))
@@ -1074,6 +1074,33 @@ class Store(_Matcher):
 
     def _ranges(self, ip):
         return self.ranges.find(ip)
+
+    def _known(self, what, values, vt, find):
+        """The answers of ``find``, kept until a list changes: a network talks to the
+        same addresses and names all day, and most of them are on no list."""
+        memo = self.memo.setdefault((what, vt), {})
+        new, out = [], {}
+        for v in set(values):
+            hits = memo.get(v)
+            if hits is None:
+                new.append(v)
+            elif hits:
+                out[v] = list(hits)
+        if not new:
+            return out
+        found = find(new, vt)
+        if len(memo) + len(new) > REMEMBER:
+            # A new one: another thread may still be reading the old one.
+            memo = self.memo[what, vt] = {}
+        for v in new[:REMEMBER]:
+            memo[v] = found.get(v, ())
+        return out | {v: list(hits) for v, hits in found.items()}
+
+    def ips(self, values, vt=True):
+        return self._known("ip", values, vt, super().ips)
+
+    def domains(self, values, vt=True):
+        return self._known("domain", values, vt, super().domains)
 
 
 def load(c) -> Store:
@@ -1205,10 +1232,21 @@ def lookup(c, query):
 # ---- Matching what Stratum sees -------------------------------------------------------
 
 
-def _chunks(values, size=400):
-    values = sorted(values)
-    for i in range(0, len(values), size):
-        yield values[i : i + size]
+def _among(c, column, values):
+    """``(condition, parameters)`` pairs that together find ``column`` in ``values``.
+
+    PostgreSQL takes all values as one array, so a table is read once. SQLite limits
+    the number of parameters and gets them in parts."""
+    values = list(values)
+    if not values:
+        return
+    if c.dialect.name == "postgresql":
+        yield f"{column}=ANY(:among)", {"among": values}
+        return
+    for i in range(0, len(values), CHUNK):
+        chunk = values[i : i + CHUNK]
+        marks = ",".join(f":a{n}" for n in range(len(chunk)))
+        yield f"{column} IN ({marks})", {f"a{n}": v for n, v in enumerate(chunk)}
 
 
 _PROTO = {1: "icmp", 6: "tcp", 17: "udp", 58: "icmp"}
@@ -1232,21 +1270,20 @@ def _netflow(c, index, params, have):
         )
         for v in (r.client, r.server)
     }
-    listed = index.ips(v for v in seen if _public_ip(v))
+    listed = index.ips(seen)
     if not listed:
         return []
     out: dict[tuple, dict] = {}
     for column in ("client", "server"):
-        for chunk in _chunks(listed):
-            marks = ",".join(f":a{i}" for i in range(len(chunk)))
+        for among, values in _among(c, f"u.{column}", listed):
             for r in run(
                 c,
                 f"""SELECT e.site AS site,u.client,u.server,u.proto,u.port,u.up,SUM(u.flows) AS hits,
                 SUM(u.bytes) AS bytes,MAX(u.bucket) AS last FROM flow_usage u
-                JOIN flow_exporters e ON e.id=u.exporter WHERE {where} AND u.{column} IN ({marks})
+                JOIN flow_exporters e ON e.id=u.exporter WHERE {where} AND {among}
                 GROUP BY e.site,u.client,u.server,u.proto,u.port,u.up""",
                 **params,
-                **{f"a{i}": v for i, v in enumerate(chunk)},
+                **values,
             ).mappings():
                 external = r[column]
                 internal = r["server" if column == "client" else "client"]
@@ -1328,16 +1365,14 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
         if keep(v)
     }
     flows = []
-    for chunk in _chunks(listed_dst):
-        marks = ",".join(f":a{i}" for i in range(len(chunk)))
-        extra = {f"a{i}": v for i, v in enumerate(chunk)}
+    for among, values in _among(c, "dst", listed_dst):
         for r in run(
             c,
             f"""SELECT site,src,dst,action,proto,MIN(dport) AS dport,SUM(hits) AS hits,
             SUM(bytes) AS bytes,MAX(bucket) AS last,MIN(bucket) AS first FROM firewall_flows
-            WHERE {where} AND dst IN ({marks}) GROUP BY site,src,dst,action,proto""",
+            WHERE {where} AND {among} GROUP BY site,src,dst,action,proto""",
             **params,
-            **extra,
+            **values,
         ).mappings():
             if r["src"] in listed_dst or _public_ip(r["src"]):
                 continue  # Internet to Internet (NAT logs): no internal side.
@@ -1351,16 +1386,14 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
                     source="firewall",
                 )
             )
-    for chunk in _chunks(listed_src):
-        marks = ",".join(f":a{i}" for i in range(len(chunk)))
-        extra = {f"a{i}": v for i, v in enumerate(chunk)}
+    for among, values in _among(c, "src", listed_src):
         for r in run(
             c,
             f"""SELECT site,src,dst,action,proto,MIN(dport) AS dport,SUM(hits) AS hits,
             SUM(bytes) AS bytes,MAX(bucket) AS last,MIN(bucket) AS first FROM firewall_flows
-            WHERE {where} AND action='allow' AND src IN ({marks}) GROUP BY site,src,dst,action,proto""",
+            WHERE {where} AND action='allow' AND {among} GROUP BY site,src,dst,action,proto""",
             **params,
-            **extra,
+            **values,
         ).mappings():
             if _public_ip(r["dst"]):
                 continue
@@ -1387,15 +1420,13 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
         if keep(v)
     }
     dns = []
-    for chunk in _chunks(listed_names):
-        marks = ",".join(f":a{i}" for i in range(len(chunk)))
-        extra = {f"a{i}": v for i, v in enumerate(chunk)}
+    for among, values in _among(c, "name", listed_names):
         for r in run(
             c,
             f"""SELECT site,client,name,blocked,SUM(hits) AS hits,MAX(bucket) AS last,
-            MIN(bucket) AS first FROM firewall_dns WHERE {where} AND name IN ({marks}) GROUP BY site,client,name,blocked""",
+            MIN(bucket) AS first FROM firewall_dns WHERE {where} AND {among} GROUP BY site,client,name,blocked""",
             **params,
-            **extra,
+            **values,
         ).mappings():
             dns.append(
                 dict(
