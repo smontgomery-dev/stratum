@@ -342,6 +342,7 @@ class Session:
             thread.join(5)
 
 
+# ruff: noqa: RUF012 - ctypes reads _fields_ from the class
 class _Windows:  # pragma: no cover - checked by windows/verify_dns_lookups.py
     """StartTrace, EnableTraceEx2, OpenTrace and ProcessTrace through ctypes."""
 

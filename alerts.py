@@ -19,8 +19,8 @@ import assets
 import auto_quarantine
 import capacity
 import db
-import events
 import dns_lookups
+import events
 import intrusion
 import ipam
 import lan_threats

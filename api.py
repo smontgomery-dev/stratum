@@ -64,6 +64,7 @@ import device_pages
 import device_tests
 import diagrams
 import discovery_scans
+import dns_lookups
 import drivers
 import events
 import firewall_access
@@ -78,7 +79,6 @@ import gateway
 import history
 import hub_traffic
 import impact
-import dns_lookups
 import intrusion
 import ipam
 import isp

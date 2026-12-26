@@ -57,7 +57,7 @@ _TYPES = re.compile(r"^[A-Z0-9,]{1,80}$")
 
 def _bare(name: str) -> str:
     """A folded name ("*.example.com") counts as the domain it was folded into."""
-    return name[2:] if name.startswith("*.") else name
+    return name.removeprefix("*.")
 
 
 def match_domains(c, names: Iterable[str]) -> dict[str, list]:

@@ -21,12 +21,12 @@ import connection_checks
 import credential_rotation
 import dbfailover
 import device_tests
+import dns_lookups
 import events
 import firewall_rules
 import firmware_rollouts
 import fortinet
 import history
-import dns_lookups
 import intrusion
 import ipam
 import issues

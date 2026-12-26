@@ -32,6 +32,7 @@ def powershell(script):
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
         capture_output=True,
         text=True,
+        check=False,
     )
     if done.returncode:
         raise SystemExit(done.stderr)
@@ -63,7 +64,9 @@ def ask(server, name, kind=1, tcp=False):
 
 
 def sessions():
-    done = subprocess.run(["logman", "query", "-ets"], capture_output=True, text=True)
+    done = subprocess.run(
+        ["logman", "query", "-ets"], capture_output=True, text=True, check=False
+    )
     return dns_watch.SESSION in done.stdout
 
 
