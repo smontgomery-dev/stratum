@@ -8,6 +8,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 |---|---|---|
 | `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
 | `codex/one-command` | see `git log -1` | **Newest deployment tip.** Includes Claude 64cf9e5. Fresh Ubuntu uses the [README one-liner](../../README.md#install-with-one-command) with a read-only GitHub token. Keep codex/one-command available until the documented branch changes. The stratum-linux package remains available. |
+| `claude/threat-intel-all` | see `git log -1` | Waits for Sam to merge. **Security › Threat intelligence** (`threat_sources.py`, `threat_feeds.py`, `threat_feeds.js`, `threat_directory.json`, migration 147): 36 lists kept per entry in the database, see [threat-intel.md](../threat-intel.md). Expect a small conflict in `app.js` (`securityPages`, `titles`) and the Security menu in `index.html` with `claude/security-overhaul`: keep both. |
 | `claude/mark-devices-offline` | see `git log -1` | merged to main 2026-12-26. **Mark offline** on device pages (`offline.py`, migration 142). See [offline.md](../offline.md). |
 | `claude/site-vlans` | see `git log -1` | Open PR into `codex/one-command`. **Network → VLANs**: VLANs at a site with subnets and clients. Browser-only (`vlans.js`), no API or migration. |
 | `claude/clients-hub` | see `git log -1` | Open PR into `codex/one-command`. Clients is the single client list with cable/Wi-Fi icons; Wired clients and Wireless › Clients removed. Builds on merged `claude/site-clients`: **Network → Clients**: every wired and wireless client at a site with IP and MAC, one row per MAC. Browser-only (`siteclients.js`), no API or migration. Needs a check against Sam's real switches and controllers. |
@@ -63,6 +64,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 ```
 
 ## Work queue (in order)
+
+Threat intelligence — `claude/threat-intel-all` (migration **147**), see [threat-intel.md](../threat-intel.md). Open: one refresh on a server that reaches every host, then compare each list's count with its publisher; real keys for abuse.ch (check the MalwareBazaar column order), AbuseIPDB and OTX; the CIRCL feed; review the 14 MISP-format feeds filed as "Not reviewed" in `threat_directory.json` and add the credible ones as `parser="misp"`; have Intrusion detection call `match_hashes` for JA3, certificate and file hashes once its engine reports them; store matches if Incidents needs history beyond the log retention; vendor advisories for Security › CVEs (33 in the directory).
 
 Phone app security review — `claude/mobile-app-security` (no migration), merged to main 2026-12-26, see the top CHANGELOG-AGENTS entry and [mobile-app.md](../mobile-app.md). Open: a real iPhone and Android phone (install, push, Microsoft sign-in inside the installed app), a bounce of a spare real port.
 

@@ -2,6 +2,22 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.4 · 2026-12-26 · `caef58c9845c`
+
+### Features and improvements
+
+- New page Security › Threat intelligence. Stratum now reads 36 public lists of known bad addresses, networks, domains, web addresses, files and TLS fingerprints, about 1.6 million entries, instead of 5 lists.
+- Everything Stratum sees is compared with the lists: firewall logs, DNS lookups, flow records, VPN sign-ins and each site's own Internet address. "Seen on your network" shows who touched what, strongest first.
+- Look something up: type an address, a domain, a web address or a file hash and see which lists hold it. Nothing leaves your server.
+- Each list shows what it finds, how many entries it holds, when it was last read and its terms. Lists that are not allowed for commercial use stay off until a platform administrator turns one on.
+- Keys for abuse.ch, AbuseIPDB and AlienVault OTX add more lists. An allowlist keeps your own domains and networks from ever matching.
+- "Every known source" lists 163 sources and 111 MISP feeds that were reviewed, and says for each why it is read or not: paid, needs an account, terms, sends your data elsewhere, or nothing to compare.
+- Fewer false alarms: well-known sites, big providers and whole domain endings such as co.uk are never flagged because a list names them by mistake. Lists of scanners and Tor exits only add context to other findings.
+
+### Bug fixes
+
+- A list that cannot be downloaded keeps its last good copy for 30 days, and a list that comes back empty or much smaller is not believed for 7 days.
+
 ## 2026.12.26.3 · 2026-12-26 · `75e8690b4838`
 
 ### Features and improvements

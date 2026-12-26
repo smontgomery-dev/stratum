@@ -363,6 +363,8 @@ NOT_MIRRORED = HISTORY_TABLES | {
     "ha_nodes",
     "ha_events",
     "threat_intel",
+    "threat_indicators",
+    "threat_sources",
     # Downloaded again.
     "intrusion_rules",
     "fallback_replays",
