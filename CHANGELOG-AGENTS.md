@@ -91,6 +91,17 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Next — See the Security overhaul line in docs/agents/NEXT.md.
 - Watch — `index.html` (Security menu order) and `app.js` (`securityPages`, `titles`) are also changed by `claude/threat-intel-all`, `claude/dns-lookups` and `claude/intrusion-any-traffic`.
 
+## 2026-12-26 · Claude · Traceroute from a site's connector
+
+- Branch `claude/connector-traceroute` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26 (on-demand troubleshooting from the connector box). Ping and packet capture existed already.
+- Feature — Troubleshooting › Ping and traceroute (it was Ping test) also traces the way from a site's connector to a device: every router in between, how fast each one answers, and where the way ends.
+- How — `ping_probe.trace` sends echo requests with a growing TTL over the ping socket and reads the routers' ICMP errors from its error queue; no new right, program or package. A job is an address and `trace: true`; server and connector both check the address against the site's networks. Administrators only, in the audit log.
+- API and data — `POST /pings`: `kind` (`ping`, `trace`). `GET /pings`: `kind`, and for a traceroute `hops` and `ending`. The connector's `ping` message has `trace: true`; one without it is never given a traceroute.
+- Migrations: 155 (`ping_tests.trace`).
+- Checks — Whole suite on SQLite, no failures (40 skipped). The connector tests of `test_pings.py` on PostgreSQL. Real probes across three routers in Linux network namespaces, unprivileged and with the raw socket: reached, prohibited, silent, no route. The page in Chromium at 1280 and 390 pixels with sample data. Not run: a connector in Docker, Windows, a real site.
+- Watch — `claude/…` threads for the connector box, its reliability and site scans edit the connector too; agreed that none touches `ping_probe.py`, `pings.py` or the `ping` key. The menu thread may move the page: its id stays `ping`. No signed file changed (`outer_build.py check`).
+- Next — Merge when Sam agrees. Run it once from a real connector in Docker and on Windows.
+
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
 - Branch `claude/intrusion-any-traffic` · base `880628e` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
