@@ -60,11 +60,11 @@ the nickname and a shortened MAC.
 ## How it fits together
 
 The DHCP/DNS agent is a role of the **Stratum Site Connector MSI**. A computer can have
-either role, or [both](#on-the-same-computer-as-the-site-connector):
+either role, or [both](#on-the-same-computer-as-the-stratum-sensor):
 
-- **Site connector**: polls devices and talks to Stratum (as today).
+- **Stratum Sensor**: polls devices and talks to Stratum (as today).
 - **DHCP/DNS agent**: runs on a Windows DHCP or DNS server and pushes leases, client
-  classes and DNS names to the **site connector on the same network**. It never talks
+  classes and DNS names to the **Stratum Sensor on the same network**. It never talks
   to the hub, so the DHCP server needs no internet access and no inbound rule.
 
 ```
@@ -72,8 +72,8 @@ DHCP/DNS server ──TLS, TCP 6516──> site connector ──its existing hub
   (agent role)       agent link     (dhcp_role.Listener)   message["dhcp"]     client_identity.exchange
 ```
 
-Both ends live in `dhcp_role.py`, which ships in every signed connector release, so the
-agent updates with the hub: the agent asks its connector for the connector's release
+Both ends live in `dhcp_role.py`, which ships in every signed Stratum Sensor release, so the
+agent updates with the hub: the agent asks its Stratum Sensor for the Stratum Sensor's release
 and installs it (the bundle is signed by the hub and checked before install).
 
 ## Add an agent
@@ -81,7 +81,7 @@ and installs it (the bundle is signed by the hub and checked before install).
 Three steps, all from **Sites**:
 
 1. Choose **DHCP/DNS agents** on the site's row (also under Site settings and at the
-   bottom of the site's Connectors), type the server's name and choose **Add agent**.
+   bottom of the site's Stratum Sensors), type the server's name and choose **Add agent**.
    Stratum creates a one-time setup code (24 hours; it keeps only the SHA-256 hash) and
    copies it to the clipboard.
 2. Choose **Download DHCP/DNS Agent** and run `Stratum-DHCP-DNS-Agent-x64.msi` on the
@@ -90,88 +90,88 @@ Three steps, all from **Sites**:
    through Remote Desktop); otherwise paste it and choose **Pair**.
 3. The agent shows as **Reporting** within a few minutes.
 
-The site needs a paired site connector that reported its LAN address; Stratum puts that
-address and the connector's certificate fingerprint in the setup code.
+The site needs a paired Stratum Sensor that reported its LAN address; Stratum puts that
+address and the Stratum Sensor's certificate fingerprint in the setup code.
 
-The agent installer is the same program and release as the Site Connector MSI under its
+The agent installer is the same program and release as the Stratum Sensor MSI under its
 own name: it opens on the agent role and adds no inbound firewall rules, except to keep
-those of a site connector already on the computer. The Site Connector MSI also opens on
+those of a Stratum Sensor already on the computer. The Stratum Sensor MSI also opens on
 the agent role by itself when the computer runs the DHCP Server or DNS Server role and is
-not already a paired connector, or when an agent setup code is on the clipboard; **Set
-up a site connector** goes to the connector setup.
+not already a paired Stratum Sensor, or when an agent setup code is on the clipboard; **Set
+up a Stratum Sensor** goes to the Stratum Sensor setup.
 
-### On the same computer as the site connector
+### On the same computer as the Stratum Sensor
 
-From MSI 0.10.0 one Windows computer can run the site connector and the DHCP/DNS agent.
+From MSI 0.10.0 one Windows computer can run the Stratum Sensor and the DHCP/DNS agent.
 One agent covers both the DHCP Server and the DNS Server role. There are two ways to add
-it to a connector:
+it to a Stratum Sensor:
 
-- Run the DHCP/DNS Agent installer there. It upgrades the app, keeps the connector's
+- Run the DHCP/DNS Agent installer there. It upgrades the app, keeps the Stratum Sensor's
   pairing, ports and firewall rules, and opens on the agent page.
 - With 0.10.0 or later installed, open **Stratum Site Connector** and choose
   **DHCP/DNS agent**, or **Stratum DHCP-DNS Agent** in the Start menu.
 
-Paste the setup code and choose **Pair**. The connector keeps running. The other order
-works too: on an agent, choose **Set up a site connector**.
+Paste the setup code and choose **Pair**. The Stratum Sensor keeps running. The other order
+works too: on an agent, choose **Set up a Stratum Sensor**.
 
 - Each role is a Windows service of its own with its own folder. `StratumSiteConnector`
   runs as LocalService with `Site`, `StratumDhcpDnsAgent` runs as LocalSystem with
-  `Agent`. The connector's account cannot read or write the agent's folder. A service
+  `Agent`. The Stratum Sensor's account cannot read or write the agent's folder. A service
   whose role is not set up stops at once.
-- The agent uses the connector's LAN address and falls back to `127.0.0.1`. The
+- The agent uses the Stratum Sensor's LAN address and falls back to `127.0.0.1`. The
   computer's own address need not be one of the site's management networks.
 - The tray icon shows both roles, and the color of the one that needs attention.
 - **Remove agent** on the agent page takes only the agent off the computer. Uninstalling
   the app removes both roles.
 - Windows lists the app under the name of the installer that ran last.
-- A setup code made before the connector was installed on this computer names another
-  connector. Choose **New setup code** in Stratum to move the agent to this one.
+- A setup code made before the Stratum Sensor was installed on this computer names another
+  Stratum Sensor. Choose **New setup code** in Stratum to move the agent to this one.
 
 **Before 0.10.0** the app had one role at a time: pairing the agent stopped the
-connector. Upgrade the app before you add the second role. An agent paired by an earlier
+Stratum Sensor. Upgrade the app before you add the second role. An agent paired by an earlier
 version moves to its own service and folder during the upgrade and stays paired.
 
 **New setup code** replaces the agent's secret at once (run setup again on the server
 with the new code). **Remove** deletes the agent and everything it reported.
 
-The setup code (`stratum-dhcp:…`) carries the pairing code, the connector LAN addresses,
-the SHA-256 fingerprint of the connector's certificate, the site and the public key that
+The setup code (`stratum-dhcp:…`) carries the pairing code, the Stratum Sensor LAN addresses,
+the SHA-256 fingerprint of the Stratum Sensor's certificate, the site and the public key that
 signs releases (once Stratum has signed one). The agent pins that key, so it checks even
-its first update against Stratum rather than against the connector that delivers it. The
+its first update against Stratum rather than against the Stratum Sensor that delivers it. The
 code holds no secret that is useful after pairing.
 
 ### Pairing and reports
 
-1. The agent connects to the connector on TCP 6516 (TLS 1.2 or later), checks the
+1. The agent connects to the Stratum Sensor on TCP 6516 (TLS 1.2 or later), checks the
    certificate against the pinned fingerprint, and sends the pairing code.
-2. The connector passes the pairing to Stratum in its next exchange. Stratum checks the
+2. The Stratum Sensor passes the pairing to Stratum in its next exchange. Stratum checks the
    code (same site, not expired, not used), creates a secret, stores only its hash and
-   answers through the connector. The agent stores the secret with DPAPI (machine scope).
-3. Stratum sends the connector the list of paired agents and secret hashes. The connector
+   answers through the Stratum Sensor. The agent stores the secret with DPAPI (machine scope).
+3. Stratum sends the Stratum Sensor the list of paired agents and secret hashes. The Stratum Sensor
    checks each agent's hello against that list and never stores a secret.
 4. Every 2 minutes the agent sends changed leases (all leases every hour) and DNS A
-   records (every hour). The connector queues at most 400 reports and relays them in its
-   exchanges, 200 at a time; Stratum accepts reports only for agents of that connector's
+   records (every hour). The Stratum Sensor queues at most 400 reports and relays them in its
+   exchanges, 200 at a time; Stratum accepts reports only for agents of that Stratum Sensor's
    site.
 
 ### Agents that are already installed
 
 Nothing has to be done on the DHCP or DNS servers after Stratum is upgraded.
 
-1. Each site connector takes Stratum's signed release by itself (Sites › Connectors).
-2. At its next report, within two minutes, each agent sees that its connector runs a newer
+1. Each Stratum Sensor takes Stratum's signed release by itself (Sites › Stratum Sensors).
+2. At its next report, within two minutes, each agent sees that its Stratum Sensor runs a newer
    release, asks for it, checks Stratum's signature and runs it on trial. An update that
    fails to start is rolled back. The pairing is not touched.
 3. **Sites › DHCP/DNS agents** names each agent by the Stratum version it runs, the same
-   number the server and the connectors carry (for example 2026.12.23.24), with **(up to
+   number the server and the Stratum Sensors carry (for example 2026.12.23.24), with **(up to
    date)** or **(updating to …)**.
 
 An agent has no version line of its own to keep in step: it runs the release the server
-signed, and that release is named by the Stratum version. The connector tells Stratum
+signed, and that release is named by the Stratum version. The Stratum Sensor tells Stratum
 which release each agent runs (`agents_seen`, kept in `dhcp_servers.code_version`,
 migration **123**). An update is chosen because the release differs, never because one
 number is larger, so going back to an earlier Stratum version brings the agents back too.
-A connector that runs the code it was installed with (a Docker connector whose image is
+A Stratum Sensor that runs the code it was installed with (a Docker Stratum Sensor whose image is
 current) has no release folder, so the hub gives it the signed release to hand to its
 agents.
 
@@ -189,26 +189,26 @@ by 0.7.0 or later updates this way; `test_agent_hardening.py` runs it end to end
 The agent is built to get through the ordinary failures by itself (agent 2.2.0, MSI
 0.10.1). Nothing below needs a restart or a new setup code unless it says so.
 
-| What happens | What the agent and the connector do |
+| What happens | What the agent and the Stratum Sensor do |
 |---|---|
-| The site connector is off or out of reach | The agent asks the connector first and reads the server only when it answers. It tries again every 2 minutes and sends everything that changed in the meantime. |
-| The connector restarts while Stratum is out of reach | The connector keeps Stratum's list of agents on disk (`dhcp-agents.json`: SHA-256 hashes, never a secret), so agents keep reporting. Up to 400 reports wait for Stratum. A connector that never had the list answers "has not reached Stratum yet", and the agent waits. |
-| The connector gets another LAN address, or the site gets a second connector | Stratum tells the agents where the site's connectors are and which certificates they have, through a connector they already trust (`dhcp_role.follow`). The agent keeps the address that works first. A setup code for a site with several connectors carries each certificate. |
-| The connector is reinstalled (new certificate) and it was the only one | The agent cannot know it is the same connector: **Connector certificate changed**. Choose **New setup code**. |
-| The server's address is not in the site's management networks | The connector answers with that sentence and the address, instead of closing the connection. Add the network to the site. The agent gets through by itself afterwards. |
+| The Stratum Sensor is off or out of reach | The agent asks the Stratum Sensor first and reads the server only when it answers. It tries again every 2 minutes and sends everything that changed in the meantime. |
+| The Stratum Sensor restarts while Stratum is out of reach | The Stratum Sensor keeps Stratum's list of agents on disk (`dhcp-agents.json`: SHA-256 hashes, never a secret), so agents keep reporting. Up to 400 reports wait for Stratum. A Stratum Sensor that never had the list answers "has not reached Stratum yet", and the agent waits. |
+| The Stratum Sensor gets another LAN address, or the site gets a second Stratum Sensor | Stratum tells the agents where the site's Stratum Sensors are and which certificates they have, through a Stratum Sensor they already trust (`dhcp_role.follow`). The agent keeps the address that works first. A setup code for a site with several Stratum Sensors carries each certificate. |
+| The Stratum Sensor is reinstalled (new certificate) and it was the only one | The agent cannot know it is the same Stratum Sensor: **Stratum Sensor certificate changed**. Choose **New setup code**. |
+| The server's address is not in the site's management networks | The Stratum Sensor answers with that sentence and the address, instead of closing the connection. Add the network to the site. The agent gets through by itself afterwards. |
 | The DHCP Server or DNS Server service is stopped, or PowerShell fails | Reported as a problem, in every report until it is over. Nothing is reported as gone: scopes, reservations and leases in Stratum stay as they were. |
 | A server has the DHCP or DNS administration tools but not the role | The role is the Windows service, not the PowerShell module, so such a server reports no problem. A role without its module names the feature to install. |
 | A read takes very long | It ends after 5 minutes and is reported. Stopping the service (an upgrade, a shutdown) ends a running read at once, so an upgrade never waits for it. |
 | A very large audit log | Only the lines added since the last run are read, never a whole file into memory. |
 | The link breaks in the middle of a report | Nothing counts as sent. The next run sends it all again. |
-| Another program holds TCP 6516 when the connector starts | The connector says so in its log and tries again every minute. |
+| Another program holds TCP 6516 when the Stratum Sensor starts | The Stratum Sensor says so in its log and tries again every minute. |
 | The agent's files are damaged, or the disk is full | A damaged pairing reads as **Not paired**; damaged progress means everything is sent once more. A full disk does not stop the reports. |
 | The agent crashes | Windows starts the service again (after 5, 30 and 60 seconds), and the service itself retries with a growing pause. |
 
 The tray, the status word and the Windows Application log (one line per change, in fixed
 words) name the state: **Reporting**, **Reporting, with a problem**, **Cannot reach the
-site connector**, **Connector certificate changed**, **Removed from Stratum**, **Refused by
-the site connector**, **Restarting**, **Not paired**.
+Stratum Sensor**, **Stratum Sensor certificate changed**, **Removed from Stratum**, **Refused by
+the Stratum Sensor**, **Restarting**, **Not paired**.
 
 In Stratum, turn on the alert rule **DHCP/DNS agent stopped reporting or cannot read its
 server** under **Alerts**. It fires when a paired agent has been silent for 30 minutes
@@ -232,20 +232,20 @@ PowerShell never runs its last block and answers nothing (agents before 2.1.0).
 | Message | Fix |
 |---|---|
 | Stratum did not accept this setup code | It was used, expired or belongs to another site: choose **New setup code**. |
-| The site connector's certificate is not the one Stratum expects | The connector was reinstalled or another machine answers at that address: create a new setup code. |
-| Stratum did not answer through the site connector | The connector cannot reach Stratum right now: check it under Sites › Connectors. |
+| The Stratum Sensor's certificate is not the one Stratum expects | The Stratum Sensor was reinstalled or another machine answers at that address: create a new setup code. |
+| Stratum did not answer through the Stratum Sensor | The Stratum Sensor cannot reach Stratum right now: check it under Sites › Stratum Sensors. |
 | Stratum does not know this agent any more | The agent was removed or given a new code: run setup again with a new code. |
-| Could not reach the site connector | Allow TCP 6516 inbound on the connector host and check the address. |
+| Could not reach the Stratum Sensor | Allow TCP 6516 inbound on the Stratum Sensor host and check the address. |
 | This server's address is not in the site's management networks | Add the server's network to the site in Stratum. |
-| The site connector has not reached Stratum since it started | Wait, or check the connector under Sites › Connectors. |
+| The Stratum Sensor has not reached Stratum since it started | Wait, or check the Stratum Sensor under Sites › Stratum Sensors. |
 | The DHCP Server service is not running on this computer | Start the service on the server. |
 | The DHCP Server role has no PowerShell module | Run `Install-WindowsFeature RSAT-DHCP` (or `RSAT-DNS-Server`) on the server. |
 
 ## DHCP fingerprints from relayed packets
 
 The audit log has no parameter request list (option 55), which is the strongest DHCP
-fingerprint. A site connector that receives a copy of client DHCP requests (an extra
-`ip helper-address` pointing at the connector) can forward them as `stratum-dhcp-packet`
+fingerprint. A Stratum Sensor that receives a copy of client DHCP requests (an extra
+`ip helper-address` pointing at the Stratum Sensor) can forward them as `stratum-dhcp-packet`
 records. The hub already reads them (`client_identity.packet`: DISCOVER, REQUEST and
 INFORM only; option 55, 60, 12, 81, requested address) and they add detail to what the
 agent reported without taking over its source. How to turn the listener on is in
@@ -277,21 +277,21 @@ nickname, updated, actor); nicknames are kept until cleared.
 shortened MACs there too.
 
 Agents have no hub route: pairings and reports arrive as `message["dhcp"]` in the
-connector exchange and answers go back as `jobs["dhcp"]`.
+Stratum Sensor exchange and answers go back as `jobs["dhcp"]`.
 
-## Connector and installer work
+## Stratum Sensor and installer work
 
 | Part | Where | What it does |
 |---|---|---|
-| Listener | `connector.agent_listener`, `connector.agent_release` | Every site connector listens on TCP 6516 with the receiver's certificate, accepts only addresses inside the site's networks and offers agents the signed release it runs itself. `CONNECTOR_AGENTS=off` turns it off. |
+| Listener | `connector.agent_listener`, `connector.agent_release` | Every Stratum Sensor listens on TCP 6516 with the receiver's certificate, accepts only addresses inside the site's networks and offers agents the signed release it runs itself. `CONNECTOR_AGENTS=off` turns it off. |
 | Docker | `compose.connector.yaml`, `install-site.sh` | Publishes `AGENT_PUBLISH` (set to `0.0.0.0:6516` when the port is free). |
-| MSI 0.7.0 | `windows/installer.py` | Inbound Windows Firewall rule for TCP 6516 on connector hosts. From 0.10.0 both installers register both services, and the agent installer adds the rules only on a paired connector. |
-| Setup | `windows/site_setup.py` `pair_agent`, `windows/site_menu.py` `apply_agent` | Pairs with `dhcp_role.pair` into the protected `Agent` folder and starts `StratumDhcpDnsAgent`. The connector's service, settings and firewall rules are not touched. `remove_agent` takes the agent off again. |
-| Service | `windows/site_service.py` `AgentService`, `agent_work` | `StratumDhcpDnsAgent` runs as **LocalSystem**, because LocalService cannot read the DHCP and DNS server roles. It runs the agent loop when `Agent\dhcp-agent.json` exists (`adopt_agent` first moves a pairing that 0.7.0 to 0.9.1 kept in `Site`): `Collector` and `run_once` every two minutes. An update offered by the connector is verified against the pinned release key by `connector_runtime.Runtime.stage`, runs on trial and is rolled back if it fails to start. |
-| Tray | `windows/site_status.py` | **Reporting**, **Starting**, **Cannot reach the site connector**, **Not paired** and the states under [When something goes wrong](#when-something-goes-wrong) (`site_service.AGENT_STATES`). It shows fixed words only, never the contents of `dhcp-agent-status.json`. |
+| MSI 0.7.0 | `windows/installer.py` | Inbound Windows Firewall rule for TCP 6516 on Stratum Sensor hosts. From 0.10.0 both installers register both services, and the agent installer adds the rules only on a paired Stratum Sensor. |
+| Setup | `windows/site_setup.py` `pair_agent`, `windows/site_menu.py` `apply_agent` | Pairs with `dhcp_role.pair` into the protected `Agent` folder and starts `StratumDhcpDnsAgent`. The Stratum Sensor's service, settings and firewall rules are not touched. `remove_agent` takes the agent off again. |
+| Service | `windows/site_service.py` `AgentService`, `agent_work` | `StratumDhcpDnsAgent` runs as **LocalSystem**, because LocalService cannot read the DHCP and DNS server roles. It runs the agent loop when `Agent\dhcp-agent.json` exists (`adopt_agent` first moves a pairing that 0.7.0 to 0.9.1 kept in `Site`): `Collector` and `run_once` every two minutes. An update offered by the Stratum Sensor is verified against the pinned release key by `connector_runtime.Runtime.stage`, runs on trial and is rolled back if it fails to start. |
+| Tray | `windows/site_status.py` | **Reporting**, **Starting**, **Cannot reach the Stratum Sensor**, **Not paired** and the states under [When something goes wrong](#when-something-goes-wrong) (`site_service.AGENT_STATES`). It shows fixed words only, never the contents of `dhcp-agent-status.json`. |
 | Removal | MSI | Uninstalling the app removes the `Site` and `Agent` folders with the pairings, the collector state and the status. |
 
-A connector installed from an MSI before 0.7.0 listens after its automatic update, but
+A Stratum Sensor installed from an MSI before 0.7.0 listens after its automatic update, but
 Windows Firewall blocks TCP 6516 until the MSI is upgraded.
 
 ## Tested
@@ -299,17 +299,17 @@ Windows Firewall blocks TCP 6516 until the MSI is upgraded.
 `test_client_identity.py` on SQLite and PostgreSQL 16: fingerprints, packet parsing,
 setup codes, the collector (changes only, hourly full sends, restarts), the audit log
 reader, pairing through a real `Listener` and the hub exchange (wrong code, wrong pin,
-one-time codes, forged secrets, new codes), reports only for the connector's own site,
+one-time codes, forged secrets, new codes), reports only for the Stratum Sensor's own site,
 drill-down and viewer masking. On a Windows 11 PC without the DHCP role: the service's
 agent loop against a real `Listener` over TLS on loopback (unpaired, paired, report
 relayed, secret stored with DPAPI, clean stop) and MSI 0.7.0 installed over 0.6.1 on a
-paired connector. Not yet run on a Windows DHCP server: the cmdlets, the audit log, the
+paired Stratum Sensor. Not yet run on a Windows DHCP server: the cmdlets, the audit log, the
 LocalSystem switch and an agent update need a pilot on Sam's server.
 
 Failures: `test_agent_hardening.py` (a read that fails or is stopped, DNS problems, the
-audit log as it grows, a connector that restarts without Stratum, an address outside the
+audit log as it grows, a Stratum Sensor that restarts without Stratum, an address outside the
 site's networks, something else on the port, a changed certificate, a broken link, the
-connector's queue, a lost pairing exchange, a held port, moved connectors, the alert rule
+Stratum Sensor's queue, a lost pairing exchange, a held port, moved Stratum Sensors, the alert rule
 and the service's status words).
 
 Both roles on one computer: `test_windows_roles.py` (stand-ins for the Windows services:
@@ -317,5 +317,5 @@ each role leaves the other's files alone, the move from an earlier version, pair
 reporting over loopback) and `test_site_firewall.py` on Windows (the rules and services in
 both MSIs). `windows/verify_install.py` runs both services on a disposable Windows host.
 On 2026-12-22 the 0.10.0 installers were tried on a Windows PC without the DHCP role: over a
-paired 0.9.1 connector, both services running, each role kept by the other installer, and a
-clean uninstall. Reading real leases and names beside a connector still needs a pilot.
+paired 0.9.1 Stratum Sensor, both services running, each role kept by the other installer, and a
+clean uninstall. Reading real leases and names beside a Stratum Sensor still needs a pilot.

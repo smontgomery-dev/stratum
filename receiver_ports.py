@@ -94,42 +94,42 @@ def _state(kind, port, wanted, status, online, fresh, docker):
         if closed:
             return (
                 "blocked",
-                f"The connector listens on UDP {port}, but Windows Firewall on its "
+                f"The Stratum Sensor listens on UDP {port}, but Windows Firewall on its "
                 + "computer does not let devices reach it yet.",
             )
         return ("applied" if wanted else "own"), f"Listening on UDP {port}."
     if not online:
         if wanted is None:
-            return "offline", "The connector is offline."
+            return "offline", "The Stratum Sensor is offline."
         return (
             "offline",
-            f"The connector is offline. It moves to UDP {wanted} when it connects.",
+            f"The Stratum Sensor is offline. It moves to UDP {wanted} when it connects.",
         )
     if wanted is None:
         if down:
             return "failed", down + "."
-        return "off", f"The connector has not reported a listener for {label}."
+        return "off", f"The Stratum Sensor has not reported a listener for {label}."
     if docker:
         if down and port == wanted:
-            return "failed", f"{down} on the connector's host."
+            return "failed", f"{down} on the Stratum Sensor's host."
         return (
             "host",
-            "This connector runs in Docker, where only its host can change the "
+            "This Stratum Sensor runs in Docker, where only its host can change the "
             + "port. Run the command below there.",
         )
     if fresh and "wanted" not in status:
         return (
             "unsupported",
-            "This connector's version cannot change its port from the console. "
-            + "Update the connector first.",
+            "This Stratum Sensor's version cannot change its port from the console. "
+            + "Update the Stratum Sensor first.",
         )
     if _table(status, "wanted").get(kind) != wanted:
-        return "pending", f"Waiting for the connector to move to UDP {wanted}."
+        return "pending", f"Waiting for the Stratum Sensor to move to UDP {wanted}."
     if missed or down:
         text = _text(missed.get("text")) or down
         kept = f" It still listens on UDP {port}." if listening and port else ""
         return "failed", f"{text or 'The port could not be opened'}.{kept}"
-    return "pending", f"The connector is moving to UDP {wanted}."
+    return "pending", f"The Stratum Sensor is moving to UDP {wanted}."
 
 
 def describe(row, t=None):
@@ -191,13 +191,13 @@ def _step(out, aim, docker):
     states = {item["state"] for item in out.values()}
     if docker and "host" in states:
         return {
-            "where": "On the connector's Linux host",
+            "where": "On the Stratum Sensor's Linux host",
             "command": f"sudo STRATUM_SYSLOG_PORT={aim['syslog']}"
             f" STRATUM_TRAP_PORT={aim['traps']} sh /opt/stratum-site/install.sh",
         }
     if "blocked" in states:
         return {
-            "where": "On the connector's computer, open Stratum Site Connector settings"
+            "where": "On the Stratum Sensor's computer, open Stratum Site Connector settings"
             " and choose Save, or run this as administrator",
             "command": f'netsh advfirewall firewall set rule name="{RULE}"'
             f" new localport={aim['syslog']},{aim['traps']}",
@@ -330,7 +330,7 @@ def save(user, uid, data: Ports):
             .first()
         )
         if not row:
-            raise HTTPException(404, "Connector unavailable.")
+            raise HTTPException(404, "Stratum Sensor unavailable.")
         current = describe(dict(row))
         saved = {name: current[name]["requested"] for name in FIELDS.values()}
         chosen = {**saved, **{name: getattr(data, name) for name in given}}
@@ -344,7 +344,7 @@ def save(user, uid, data: Ports):
         }
         for port in chosen.values():
             if port in RESERVED:
-                raise HTTPException(422, f"The connector already uses port {port}.")
+                raise HTTPException(422, f"The Stratum Sensor already uses port {port}.")
         if final["syslog"] == final["traps"]:
             raise HTTPException(
                 422,
@@ -365,7 +365,7 @@ def save(user, uid, data: Ports):
             i=uid,
         )
         words = ", ".join(
-            f"{name} {chosen[name] or 'set at the connector'}" for name in chosen
+            f"{name} {chosen[name] or 'set at the Stratum Sensor'}" for name in chosen
         )
         audit(c, user, "connector ports: " + words, row["name"], row["site"])
         return next(

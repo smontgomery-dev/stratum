@@ -1,6 +1,6 @@
 # Backups of Stratum itself, off the server
 
-`./stratumctl backup` saves the database, the key that decrypts device sign-ins and the connector identity into `./backups` on the server ([README](../README.md#upgrade-back-up-and-restore)). That protects against a bad upgrade. It does not protect against losing the server. **Off-box copies** do: every scheduled backup is encrypted and copied to a place outside the server, and the newest copy is regularly downloaded, decrypted and restored as a test.
+`./stratumctl backup` saves the database, the key that decrypts device sign-ins and the Stratum Sensor identity into `./backups` on the server ([README](../README.md#upgrade-back-up-and-restore)). That protects against a bad upgrade. It does not protect against losing the server. **Off-box copies** do: every scheduled backup is encrypted and copied to a place outside the server, and the newest copy is regularly downloaded, decrypted and restored as a test.
 
 This is for Docker Compose installations. It is off until you choose a destination.
 

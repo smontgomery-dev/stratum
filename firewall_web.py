@@ -152,7 +152,7 @@ class Session:
         except TimeoutError:
             raise HTTPException(
                 504,
-                "The site connector did not answer. Check that it is connected and up to date.",
+                "The Stratum Sensor did not answer. Check that it is connected and up to date.",
             ) from None
         finally:
             console_relay.forget(rid)

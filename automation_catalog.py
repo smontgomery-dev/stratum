@@ -63,7 +63,7 @@ TRIGGERS = dict(
             "Network devices",
             "Device offline",
             "A poll that failed to reach the device (the Device unreachable issue). "
-            "Stale data from a disconnected site connector never counts.",
+            "Stale data from a disconnected Stratum Sensor never counts.",
             params=[MINUTES],
         ),
         trigger(
@@ -335,21 +335,21 @@ TRIGGERS = dict(
         trigger(
             "connector.offline",
             "Stratum infrastructure",
-            "Site connector offline",
-            "No connector of the site has a live session.",
+            "Stratum Sensor offline",
+            "No Stratum Sensor of the site has a live session.",
             params=[MINUTES],
         ),
         trigger(
             "connector.restored",
             "Stratum infrastructure",
-            "Site connector restored",
-            "A site with no live connector has one again.",
+            "Stratum Sensor restored",
+            "A site with no live Stratum Sensor has one again.",
         ),
         trigger(
             "site.outage",
             "Stratum infrastructure",
             "Several devices at a site unreachable",
-            "Counts Device unreachable issues per site, plus a site connector outage.",
+            "Counts Device unreachable issues per site, plus a Stratum Sensor outage.",
             params=[
                 p("count", "At least", "int", 3, min=2, max=500, unit="devices"),
                 p(
@@ -748,7 +748,7 @@ ACTIONS = dict(
             minutes=2,
         ),
         action(
-            "diag.connector", "Diagnostics", "Check site connector health", minutes=2
+            "diag.connector", "Diagnostics", "Check Stratum Sensor health", minutes=2
         ),
         action(
             "diag.site", "Diagnostics", "Check other devices at the site", minutes=3
@@ -960,11 +960,11 @@ TEMPLATES = [
         "number": "01",
         "name": "Device offline investigation",
         "category": "Availability",
-        "description": "When a switch stays unreachable, check the site connector and the rest of the site, "
+        "description": "When a switch stays unreachable, check the Stratum Sensor and the rest of the site, "
         "find upstream devices from topology, open one incident and notify the organization's administrators. "
         "Sends a recovery notification when the switch answers again.",
         "purpose": "Shortens the first fifteen minutes of every outage: the on-call engineer receives the "
-        "connector state, the site's other devices and the likely upstream path in one message.",
+        "Stratum Sensor state, the site's other devices and the likely upstream path in one message.",
         "prerequisites": [
             "The switch is polled by Stratum",
             "An email or Teams destination in Automations › Settings",
@@ -1006,10 +1006,10 @@ TEMPLATES = [
         "name": "Site outage correlation",
         "category": "Availability",
         "description": "When several devices at one site become unreachable, open a single parent incident, "
-        "check whether the site connector, the upstream switch or the WAN is the likely cause and send one "
+        "check whether the Stratum Sensor, the upstream switch or the WAN is the likely cause and send one "
         "notification instead of one per device.",
         "purpose": "Prevents a notification storm during a site outage and points engineers at the likely cause. "
-        "Confirmed causes (a disconnected connector) are kept apart from suspected ones.",
+        "Confirmed causes (a disconnected Stratum Sensor) are kept apart from suspected ones.",
         "prerequisites": [
             "Two or more polled devices at the site",
             "A notification destination",
@@ -1120,7 +1120,7 @@ TEMPLATES = [
         "name": "Daily network health report",
         "category": "Reporting",
         "description": "Each morning, send the organization a report of device and site availability, open "
-        "issues, busy interfaces, failed backups, configuration changes and connector health.",
+        "issues, busy interfaces, failed backups, configuration changes and Stratum Sensor health.",
         "purpose": "Gives administrators and customers a single morning view of the network without logging in.",
         "prerequisites": ["An email or Teams destination"],
         "platforms": "Every polled platform",
@@ -1225,8 +1225,8 @@ def trigger_sentence(trig):
         "interface.utilization": f"an interface runs above {v.get('threshold')}% of its speed{lasting}",
         "routing.bgp_down": f"a BGP neighbor stays down{lasting}",
         "routing.ospf_down": f"an OSPF adjacency stays down{lasting}",
-        "connector.offline": f"a site connector stays offline{lasting}",
-        "connector.restored": "a site connector reconnects",
+        "connector.offline": f"a Stratum Sensor stays offline{lasting}",
+        "connector.restored": "a Stratum Sensor reconnects",
         "site.outage": f"at least {v.get('count')} devices and {v.get('percent')}% of a site are unreachable{lasting}",
         "manual": "someone runs it",
         "schedule.once": f"the clock reaches {str(v.get('at', '')).replace('T', ' ')} ({zone_text})",

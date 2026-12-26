@@ -26,7 +26,7 @@ const flowsView = (() => {
     iosxe:['Cisco Catalyst (IOS XE)','netflow',(ip,n) => `flow record STRATUM\n match ipv4 protocol\n match ipv4 source address\n match ipv4 destination address\n match transport source-port\n match transport destination-port\n match interface input\n collect interface output\n collect counter bytes long\n collect counter packets long\n!\nflow exporter STRATUM\n destination ${ip}\n source <management-interface>\n transport udp ${n}\n template data timeout 60\n option interface-table\n!\nflow monitor STRATUM\n exporter STRATUM\n cache timeout active 60\n record STRATUM\n!\ninterface <interface>\n ip flow monitor STRATUM input`,
       'Add the last two lines to every interface you want to see. Flow monitoring needs a license level that includes Flexible NetFlow.'],
     nxos:['Cisco Nexus (NX-OS)','netflow',(ip,n) => `feature netflow\nflow timeout 60\nflow record STRATUM\n  match ipv4 source address\n  match ipv4 destination address\n  match ip protocol\n  match transport source-port\n  match transport destination-port\n  collect counter bytes\n  collect counter packets\nflow exporter STRATUM\n  destination ${ip}\n  transport udp ${n}\n  source <management-interface>\n  version 9\n    template data timeout 60\n    option interface-table timeout 60\nflow monitor STRATUM\n  record STRATUM\n  exporter STRATUM\ninterface <interface>\n  ip flow monitor STRATUM input`,
-      'Add the last two lines to every interface you want to see. If the connector is reached through another VRF, add use-vrf and its name after the destination address. Some models first need TCAM space for NetFlow, which can require a restart: check the NetFlow guide of your model.'],
+      'Add the last two lines to every interface you want to see. If the Stratum Sensor is reached through another VRF, add use-vrf and its name after the destination address. Some models first need TCAM space for NetFlow, which can require a restart: check the NetFlow guide of your model.'],
     eos:['Arista EOS','sflow',(ip,_,s) => `sflow sample 16384\nsflow destination ${ip} ${s}\nsflow source-interface <management-interface>\nsflow run`,
       'sFlow then covers every interface.'],
     aoscx:['HPE Aruba CX','sflow',ip => `sflow\nsflow agent-ip <switch-address>\nsflow collector ${ip}\nsflow sampling 5000`,
@@ -64,8 +64,8 @@ const flowsView = (() => {
   function siteBlock(site,data) {
     const edit = admin ? `<button type="button" data-settings="${esc(site.site)}">${site.enabled ? 'Settings' : 'Turn on flow analysis'}</button>` : '';
     if (!site.enabled) return `<article class="flow-site"><div class="op-row"><b>${esc(site.site)}</b><span class="badge stale">Off</span>${edit}</div>
-      <p>${site.connectors.length ? `See who uses each link and for what. The site's connector then listens for flow records on UDP ${site.netflow_port} (NetFlow, IPFIX) and UDP ${site.sflow_port} (sFlow).`
-        : 'Flow analysis needs a site connector, and this site has none yet.'}${admin ? '' : ' An administrator can turn it on.'}</p></article>`;
+      <p>${site.connectors.length ? `See who uses each link and for what. The site's Stratum Sensor then listens for flow records on UDP ${site.netflow_port} (NetFlow, IPFIX) and UDP ${site.sflow_port} (sFlow).`
+        : 'Flow analysis needs a Stratum Sensor, and this site has none yet.'}${admin ? '' : ' An administrator can turn it on.'}</p></article>`;
     const senders = data.exporters.filter(x => x.site===site.site);
     const lines = site.connectors.map(k => {
       const [tone,word] = badges[k.state] || badges.pending;
@@ -73,7 +73,7 @@ const flowsView = (() => {
       return `<p><span class="badge ${tone}">${word}</span> <b>${esc(k.name)}</b>${k.address ? ` <small>${esc(k.address)}</small>` : ''} ${esc(k.text)}
         ${k.waiting.length ? `<br><small>Waiting for the record layout (template) of ${esc(k.waiting.join(', '))}. Devices repeat it every few minutes.</small>` : ''}
         ${dropped ? `<br><small>Packets not used: ${dropped}.</small>` : ''}</p>`;
-    }).join('') || '<p>This site has no connector to receive flow records.</p>';
+    }).join('') || '<p>This site has no Stratum Sensor to receive flow records.</p>';
     const rows = senders.map(x => [`<b>${esc(x.name)}</b>${x.name===x.address ? '' : `<small>${esc(x.address)}</small>`}`,esc(x.kind)+(x.sampling > 1 ? `<small>1 in ${formatCount(x.sampling)} sampled</small>` : ''),
       bytes(x.bytes),`${esc(ago(x.last_seen))}${x.stale ? ' <span class="badge stale">Silent</span>' : ''}`,formatCount(x.lost),
       admin ? `<button type="button" data-forget="${esc(x.id)}">Remove</button>` : '']);
@@ -88,7 +88,7 @@ const flowsView = (() => {
       `<label class="inline"><input type="checkbox" name="enabled" checked> Receive flow records at this site</label>
        <label>NetFlow and IPFIX port (UDP)<input name="netflow_port" type="number" min="1" max="65535" required value="${site.netflow_port}"></label>
        <label>sFlow port (UDP)<input name="sflow_port" type="number" min="1" max="65535" required value="${site.sflow_port}"></label>
-       <p>The connector accepts flow records only from addresses inside the site's management networks. A connector in Docker always uses the ports its host publishes. Turning this off keeps what was stored.</p>
+       <p>The Stratum Sensor accepts flow records only from addresses inside the site's management networks. A Stratum Sensor in Docker always uses the ports its host publishes. Turning this off keeps what was stored.</p>
        <footer>${action('Save',true)}</footer>`,
       async values => {
         await api('flows/settings',{site:site.site,enabled:values.enabled==='on',netflow_port:Number(values.netflow_port),sflow_port:Number(values.sflow_port)});
@@ -160,7 +160,7 @@ const flowsView = (() => {
   }
 
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Flow analysis','Flow analysis needs a Stratum server and a site connector that receives NetFlow or sFlow.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Flow analysis','Flow analysis needs a Stratum server and a Stratum Sensor that receives NetFlow or sFlow.'); return }
     const {list,data} = await load();
     if (!current()) return;
     const key = JSON.stringify([list,data,state]);
@@ -176,8 +176,8 @@ const flowsView = (() => {
         <div class="segmented" role="group" aria-label="Period">${periods.filter(([h]) => h <= Math.max(48,24*list.days)).map(([h,t]) => `<button type="button" data-hours="${h}" aria-pressed="${h===state.hours}">${t}</button>`).join('')}</div></div>
       ${state.host || state.app ? `<div class="op-row flow-filters"><span>Showing only</span>${state.host ? `<button type="button" data-clear="host">${esc(data.names[state.host] || state.host)} ${icon('close')}</button>` : ''}${state.app ? `<button type="button" data-clear="app">${esc(state.appName)} ${icon('close')}</button>` : ''}</div>` : ''}` : '';
     const sites = list.sites.filter(s => s.enabled || s.connectors.length || list.sites.length===1);
-    root.innerHTML = `${data ? `<section class="panel hist flows">${head}${body(data)}</section>` : '<p>See who uses each link, for which applications and with whom. Switches, routers and firewalls send NetFlow or sFlow to the connector at their site.</p>'}
-      <h2>Devices that send flows</h2>${sites.map(s => siteBlock(s,list)).join('') || '<p>Add a site with a connector first.</p>'}`;
+    root.innerHTML = `${data ? `<section class="panel hist flows">${head}${body(data)}</section>` : '<p>See who uses each link, for which applications and with whom. Switches, routers and firewalls send NetFlow or sFlow to the Stratum Sensor at their site.</p>'}
+      <h2>Devices that send flows</h2>${sites.map(s => siteBlock(s,list)).join('') || '<p>Add a site with a Stratum Sensor first.</p>'}`;
     if (before) for (const e of root.querySelectorAll('details[data-keep]')) {
       if (open.has(e.dataset.keep)) e.open = true;
       if (shut.has(e.dataset.keep)) e.open = false;

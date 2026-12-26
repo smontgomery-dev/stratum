@@ -54,7 +54,7 @@ def read_code(text):
             "This is only the one-time code. In Stratum choose Copy setup code on the "
             "Windows app tab and paste the whole line, which starts with the hub's name."
         )
-    raise ValueError("Paste the whole setup code from Sites > Connectors.")
+    raise ValueError("Paste the whole setup code from Sites > Stratum Sensors.")
 
 
 @contextlib.contextmanager
@@ -76,7 +76,7 @@ class InstallCode:
 
     id = "install-code"
     title = "Setup code"
-    hint = "Paste the setup code from Sites > Connectors in Stratum. It works once, for one hour."
+    hint = "Paste the setup code from Sites > Stratum Sensors in Stratum. It works once, for one hour."
 
     def pair(self, host, secret, folder, port=connector_enroll.PORT, transport="tls"):
         folder = Path(folder)

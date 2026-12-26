@@ -2,7 +2,7 @@
 
 Last reviewed 2026-12-17 on branch `claude/vendor-os-wireless-tests`.
 
-**Nothing in this matrix was tested on real hardware or a virtual network OS.** The sandbox could not reach Cisco DevNet always-on sandboxes (host not allowed) and had no Docker engine for cEOS, SONiC-VS or vJunos. Every result below comes from replaying responses through `httpx.MockTransport` or a fake SSH session, running the same code a worker or site connector runs.
+**Nothing in this matrix was tested on real hardware or a virtual network OS.** The sandbox could not reach Cisco DevNet always-on sandboxes (host not allowed) and had no Docker engine for cEOS, SONiC-VS or vJunos. Every result below comes from replaying responses through `httpx.MockTransport` or a fake SSH session, running the same code a worker or Stratum Sensor runs.
 
 How much each fixture can be trusted depends on where its shape came from:
 

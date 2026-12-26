@@ -15,7 +15,7 @@ message right away and shows why if it fails.
 | PagerDuty | The integration key of an **Events API V2** integration, and the region (US or EU) | An outage opens an incident and its recovery resolves it. A configuration change is a change event and pages nobody |
 | Webhook | Any `https://` address | Signed JSON, see below |
 
-Office 365 connectors in Teams were [retired in May 2026](https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/), so use a Workflows webhook.
+Office 365 Stratum Sensors in Teams were [retired in May 2026](https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/), so use a Workflows webhook.
 
 Rules can also send to phones: tick **Phones (Stratum app)**, see [mobile-app.md](mobile-app.md).
 
@@ -27,8 +27,8 @@ Rules can also send to phones: tick **Phones (Stratum app)**, see [mobile-app.md
 - The PagerDuty test opens an incident and resolves it at once, so it may notify whoever
   is on call.
 
-PagerDuty severity is critical for a device or connector that is down and warning for
-ports, backups, baselines and expiring connector certificates.
+PagerDuty severity is critical for a device or Stratum Sensor that is down and warning for
+ports, backups, baselines and expiring Stratum Sensor certificates.
 
 ### Signed webhook
 
@@ -77,7 +77,7 @@ default), so a switch that has only just come back does not raise a false alert.
 muted is listed in Delivery history. **End now** stops the current period; a repeating
 window runs again next time.
 
-- Connector alerts are muted by a window for the site, not by one for single devices.
+- Stratum Sensor alerts are muted by a window for the site, not by one for single devices.
 - Site administrators plan windows for their site. A window that covers several sites is
   changed by an organization administrator.
 - Automation notifications and status webhooks (Settings › API access) are not muted.

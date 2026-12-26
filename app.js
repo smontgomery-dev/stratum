@@ -153,7 +153,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',connectors:'Connectors',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',intrusion:'Intrusion detection',decoys:'Decoys',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
+const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Stratum Sensor traffic',connectors:'Stratum Sensors',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',intrusion:'Intrusion detection',decoys:'Decoys',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping test','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -720,7 +720,7 @@ async function loadNetworks() {
     if(!report) missing.push(d.name);
     else wlanRows.push(...report.networks.map(r=>({...r,d,stamp:report.stamp})));
   }
-  $('ssid-note').textContent=missing.length?'Configuration unavailable for '+missing.join(', ')+'. Check the last poll, controller permissions and connector version.':'Controller configuration includes idle and disabled networks. AP broadcasts may differ.';
+  $('ssid-note').textContent=missing.length?'Configuration unavailable for '+missing.join(', ')+'. Check the last poll, controller permissions and Stratum Sensor version.':'Controller configuration includes idle and disabled networks. AP broadcasts may differ.';
   wlanLoading=false;
   drawTable();
 }
@@ -1391,7 +1391,7 @@ const testStepStates = {ok:['check','Passed'], warn:['warning','Check this'], fa
 function testSteps(result) {
   const from = result.polled_from;
   const origin = !from ? '' : '<li data-state="ok">'+icon('check')+'<div><b>Tested from</b><span class="guide-sr">Passed</span><p>'+
-    (from.connector ? 'The site connector '+escapeText(from.connector)+(from.address ? ' ('+escapeText(from.address)+')' : '') : 'The Stratum server')+'.</p></div></li>';
+    (from.connector ? 'The Stratum Sensor '+escapeText(from.connector)+(from.address ? ' ('+escapeText(from.address)+')' : '') : 'The Stratum server')+'.</p></div></li>';
   return '<ul class="test-steps">'+origin+result.steps.map(s=>{
     const [image, said] = testStepStates[s.state] || testStepStates.skip;
     return `<li data-state="${escapeText(s.state)}">${icon(image)}<div><b>${escapeText(testStepNames[s.step] || s.step)}</b><span class="guide-sr">${said}</span><p>${escapeText(s.detail)}</p></div></li>`;
@@ -1425,8 +1425,8 @@ let faceSize;
 function polledFrom(v) {
   const from = v.polled_from;
   if (!['error','partial'].includes(v.status) || !from) return '';
-  return '<p class="report-note">'+(from.connector ? 'This poll ran from the site connector <b>'+escapeText(from.connector)+'</b>'+
-    (from.address ? ' ('+escapeText(from.address)+')' : '') : 'This poll ran from the Stratum server, not from a site connector')+'.</p>';
+  return '<p class="report-note">'+(from.connector ? 'This poll ran from the Stratum Sensor <b>'+escapeText(from.connector)+'</b>'+
+    (from.address ? ' ('+escapeText(from.address)+')' : '') : 'This poll ran from the Stratum server, not from a Stratum Sensor')+'.</p>';
 }
 function switchReport(d,history) {
   const v = d.latest;
@@ -2102,7 +2102,7 @@ const scopePicker=(()=>{
         const issues=local.filter(d=>['error','partial','stale'].includes(status(d))).length;
         const down=row.remote && !row.connected;
         const state=down?'error':issues?'partial':used.length && used.every(d=>status(d)==='online')?'online':'pending';
-        const statusText=down?'Connector offline':issues?issues+(issues===1?' needs attention':' need attention'):state==='online'?'All online':local.length&&!used.length?'All marked offline':local.length?'Awaiting data':'No devices';
+        const statusText=down?'Stratum Sensor offline':issues?issues+(issues===1?' needs attention':' need attention'):state==='online'?'All online':local.length&&!used.length?'All marked offline':local.length?'Awaiting data':'No devices';
         mark=`<i class="scope-dot ${state}" title="${statusText}" aria-label="${statusText}"></i>`;
         sub=[id?row.location:activeOrganization()?.name,local.length+' device'+(local.length===1?'':'s'),
           down || issues ? statusText : ''].filter(Boolean).join(' · ');
@@ -2333,7 +2333,7 @@ async function drawOrganizations() {
   }
   const rows = orgSummary;
   const sum = key => rows.reduce((n,r)=>n+(r[key]||0),0);
-  const body = rows.length ? table(['Status','Organization','Sites','Devices','Connectors','Firmware','Administrators',''],
+  const body = rows.length ? table(['Status','Organization','Sites','Devices','Stratum Sensors','Firmware','Administrators',''],
     rows.map(r=>[
       statusBadge(r.status),
       `<button class="org-link" data-org="${escapeText(r.id)}">${objectIcon('organizations')}<span>${escapeText(r.name)}</span></button>`+
@@ -2372,7 +2372,7 @@ function siteMenu(button,row) {
   rowMenu(button,[
     accessible('site-clients') && ['clients','Clients',go('site-clients')],
     accessible('vlans') && ['vlans','VLANs',go('vlans')],
-    organizationAdmin && ['connectors','Connectors',()=>manageConnectors(row)],
+    organizationAdmin && ['connectors','Stratum Sensors',()=>manageConnectors(row)],
     organizationAdmin && ['dhcp-agents','DHCP/DNS agents',()=>clientDetail.manage(row.name)],
     admin && !preview() && !busy && ['document','Site documentation (PDF)',()=>siteDocument.make(row.name)],
     organizationAdmin && ['edit','Edit site',()=>editSite(row)],
@@ -2391,11 +2391,11 @@ function drawOrgOverview() {
   const rows = locations.filter(s=>!q || [s.name,s.location,s.tags].join(' ').toLowerCase().includes(q));
   const all = [...health.values()];
   const total = key => all.reduce((n,h)=>n+h[key],0);
-  const body = rows.length ? table(['Status','Site','Location','Tags','Devices','Connector',''],rows.map(s=>{
+  const body = rows.length ? table(['Status','Site','Location','Tags','Devices','Stratum Sensor',''],rows.map(s=>{
     const h = health.get(s.name);
     const link = text => `<button class="cell-link" data-site="${escapeText(s.name)}" data-do="connectors">${text}</button>`;
     const connector = s.remote ? (s.connected ? `<span class="badge online">${s.connected} connected</span>` : '<span class="badge stale">Not connected</span>')
-      : organizationAdmin && !h.local.length ? icon('plus')+'Add connector' : 'Not used';
+      : organizationAdmin && !h.local.length ? icon('plus')+'Add Stratum Sensor' : 'Not used';
     return [statusBadge(h.state),
       `<button class="org-link" data-site="${escapeText(s.name)}" data-do="open">${objectIcon('locations')}<span>${escapeText(s.name)}</span>${notesView.mark('site',s.name)}</button>`,
       escapeText(s.location || '—'), tagChips(s.tags), deviceCell(h.local.length,h.issues), organizationAdmin ? link(connector) : connector,
@@ -2406,7 +2406,7 @@ function drawOrgOverview() {
   $('directory').innerHTML = `<p>Every site in ${escapeText(org.name)}. Open a site to see its dashboard, devices and clients.</p>`+
     summaryTiles([['Sites',locations.length],['Devices',devices.length],['Online',total('online'),'online'],
       ...(devices.every(inUse) ? [] : [['Marked offline',devices.filter(d=>!inUse(d)).length]]),
-      ['Needs attention',total('issues'),'attention'],['Connectors offline',locations.filter(s=>s.remote && !s.connected).length,'attention']])+
+      ['Needs attention',total('issues'),'attention'],['Stratum Sensors offline',locations.filter(s=>s.remote && !s.connected).length,'attention']])+
     `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Sites</h2><span>${formatCount(rows.length)} of ${formatCount(locations.length)}</span></div>
       <div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${siteDocument.line()}${body}</section>`;
   $('site-search').value = siteQuery;
@@ -2438,7 +2438,7 @@ function drawSiteSettings() {
   const facts = [['Name',escapeText(row.name)],['Location',escapeText(row.location || '—')],['Tags',tagChips(row.tags)],
     ['Organization',escapeText(activeOrganization().name)],
     ['Management networks',escapeText(row.networks ?? '') || (admin ? '<span class="muted">Organization networks</span>' : '<span class="muted">Shown to administrators</span>')],
-    ['Collection',row.remote ? (row.connected ? row.connected+' connector'+(row.connected===1?'':'s')+' connected' : 'Waiting for a site connector') : 'Local polling worker'],
+    ['Collection',row.remote ? (row.connected ? row.connected+' Stratum Sensor'+(row.connected===1?'':'s')+' connected' : 'Waiting for a Stratum Sensor') : 'Local polling worker'],
     ['Devices',`${formatCount(h.used.length)} · ${formatCount(h.online)} online · ${formatCount(h.issues)} need attention`],
     ['Your access',escapeText(roleName())]];
   const links = [['dashboard','Network-wide'],['devices','Devices'],['site-clients','Clients'],['vlans','VLANs'],['diagram','Network diagram']];
@@ -2449,7 +2449,7 @@ function drawSiteSettings() {
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
         ${admin && location.protocol!=='file:' ? `<button data-document ${siteDocument.label(row.name) ? 'disabled' : ''} title="Diagram, devices, cables, VLANs, IP ranges and ports in one PDF">${icon('download')}${siteDocument.label(row.name) || 'Site documentation (PDF)'}</button>` : ''}
         ${admin && location.protocol!=='file:' ? '<button data-go="site-ai">Local AI'+icon('arrow')+'</button>' : ''}
-        ${organizationAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div>
+        ${organizationAdmin ? '<button data-go="connectors">Stratum Sensors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div>
       ${siteDocument.line(row.name)}
       <section id="site-notes" aria-label="Notes on this site" hidden></section></section>`;
   notesView.mount($('site-notes'),{kind:'site',site:row.name});
@@ -2533,9 +2533,9 @@ function manageConnectors(site) {
       $('copy-install').textContent = os==='app' ? 'Copy setup code' : 'Copy command';
       $('install-help').textContent = ({
         app:'Install the Stratum Site Connector MSI on the site computer and paste this into its guided setup.',
-        windows:'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the connector.',
-        service:'The whole install in one line, with this site’s setup code filled in, so it asks nothing. Paste it into a terminal on a 64-bit Linux with systemd (Ubuntu, Debian, Raspberry Pi OS, Fedora, RHEL), as root or a user with sudo. It runs the connector as a system service with its own Python, and needs no Docker.',
-        linux:'The whole install in one line, with this site’s setup code filled in, so it asks nothing. Paste it into a terminal on Linux or a Raspberry Pi, as root or a user with sudo. It installs Docker if it is missing and runs the connector in a container.'
+        windows:'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the Stratum Sensor.',
+        service:'The whole install in one line, with this site’s setup code filled in, so it asks nothing. Paste it into a terminal on a 64-bit Linux with systemd (Ubuntu, Debian, Raspberry Pi OS, Fedora, RHEL), as root or a user with sudo. It runs the Stratum Sensor as a system service with its own Python, and needs no Docker.',
+        linux:'The whole install in one line, with this site’s setup code filled in, so it asks nothing. Paste it into a terminal on Linux or a Raspberry Pi, as root or a user with sudo. It installs Docker if it is missing and runs the Stratum Sensor in a container.'
       })[os] + ' Works once, until ' + date(expires) + '.'
         + (hosts.length===1 && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hosts[0].host)
           ? ' '+hosts[0].host+' is a private address, so this works only from networks that can reach the server directly. For sites elsewhere, see docs/connectors.md#reach-the-hub-from-other-sites.' : '');
@@ -2565,9 +2565,9 @@ function manageConnectors(site) {
     $('install-docker-row').hidden = !install.docker;
     $('install-docker').value = install.docker || '';
     $('install-run-help').textContent = simple
-      ? 'Windows: run the installer. Linux: paste one of the two lines into a terminal. “Linux” runs the connector as a system service and needs no Docker. “Docker” runs it in a container and installs Docker if it is missing. Both install everything they need and show each step.'
+      ? 'Windows: run the installer. Linux: paste one of the two lines into a terminal. “Linux” runs the Stratum Sensor as a system service and needs no Docker. “Docker” runs it in a container and installs Docker if it is missing. Both install everything they need and show each step.'
       : 'Windows: run the installer. Linux: use a one-line command under Other ways to install, which carries the code.';
-    $('install-done-help').textContent = 'The connector then connects out to ' + hub + ' on TCP 443 and shows as Connected in this list. Nothing else to set up.';
+    $('install-done-help').textContent = 'The Stratum Sensor then connects out to ' + hub + ' on TCP 443 and shows as Connected in this list. Nothing else to set up.';
     $('install-more').open = false;
     const copies = (button, text) => {
       $(button).textContent = button === 'copy-msi-link' ? 'Copy link' : 'Copy';
@@ -2608,18 +2608,18 @@ function manageConnectors(site) {
       li.querySelector('small').textContent = text;
     };
     mark('site', network, network ? site.networks
-      : 'The IPv4 network of the switches this connector will poll, such as 10.42.50.0/24.'
+      : 'The IPv4 network of the switches this Stratum Sensor will poll, such as 10.42.50.0/24.'
         + (platformAdmin ? setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''
           : setup.organization_networks ? ' It must be inside your organization’s networks: ' + setup.organization_networks + '.'
           : ' Your organization has no networks yet. Ask a platform administrator to add them, then come back here.'));
     mark('hub', hub, {
-      ready: 'Connectors dial this server on TCP 443.',
+      ready: 'Stratum Sensors dial this server on TCP 443.',
       manual: 'Runs with your own certificates. Save the code in the site’s pairing-code file; the Windows app needs the built-in certificates.',
       starting: 'Starting. This takes a few seconds after Stratum starts.',
-      down: 'It is set up but not running, so connectors cannot pair. Run the command below on the server; it restarts the hub and says what is wrong.',
-      off: 'Connectors have no address to reach this server. Run the command below on the server; it asks for the address.',
-      ...(platformAdmin ? {} : {down:'It is not running, so connectors cannot pair. Ask a platform administrator to start it.',
-        off:'This server has no address for connectors yet. Ask a platform administrator to set it up.'})
+      down: 'It is set up but not running, so Stratum Sensors cannot pair. Run the command below on the server; it restarts the hub and says what is wrong.',
+      off: 'Stratum Sensors have no address to reach this server. Run the command below on the server; it asks for the address.',
+      ...(platformAdmin ? {} : {down:'It is not running, so Stratum Sensors cannot pair. Ask a platform administrator to start it.',
+        off:'This server has no address for Stratum Sensors yet. Ask a platform administrator to set it up.'})
     }[setup.hub] || '', setup.hub === 'down' ? 'error' : 'pending');
     const networkForm = $('site-network');
     networkForm.hidden = network || (!platformAdmin && !setup.organization_networks);
@@ -2648,12 +2648,12 @@ function manageConnectors(site) {
       const certWarn = {expired:['error','Certificate expired'],expiring:['partial','Certificate expires '+day(c.certificate_expires)]}[c.certificate];
       const rot = c.rotation;
       const selfRenewing = rot && rot.state !== 'manual';
-      const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="${selfRenewing ? 'It gets a new certificate as soon as it connects.' : 'Pair a connector with a renewed certificate, then revoke this one.'}">${escapeText(certWarn[1])}</span>` : '';
+      const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="${selfRenewing ? 'It gets a new certificate as soon as it connects.' : 'Pair a Stratum Sensor with a renewed certificate, then revoke this one.'}">${escapeText(certWarn[1])}</span>` : '';
       const rotation = rot ? `<span class="version">${escapeText({
           automatic:`Certificate rotates every ${rot.every_days} days`+(rot.issued ? ' · current since '+day(rot.issued) : '')+(rot.next ? ' · next '+day(rot.next) : ''),
           rotating:'Certificate rotation in progress',
           problem:'Certificate rotation failed: '+(rot.problem || 'unknown problem')+'. It keeps its current certificate and tries again.',
-          manual:'Certificate does not rotate: update or reinstall this connector to turn rotation on.'}[rot.state])}</span>` : '';
+          manual:'Certificate does not rotate: update or reinstall this Stratum Sensor to turn rotation on.'}[rot.state])}</span>` : '';
       // Where the connector keeps its private key (connector_keys.py). Unknown until it reports.
       const key = c.key || {};
       const keyText = {
@@ -2661,16 +2661,16 @@ function manageConnectors(site) {
         'cng-tpm':'Private key in the TPM of its Windows host: it cannot be copied',
         cng:'Private key in Windows key storage with export blocked (no TPM on that host)',
         file:key.moving ? 'Private key is moving into protected storage'
-          : 'Private key in a file on its host (no TPM available to the connector)'}[key.store];
+          : 'Private key in a file on its host (no TPM available to the Stratum Sensor)'}[key.store];
       const keyLine = keyText ? `<span class="version">${escapeText(keyText)}</span>` : '';
       const retired = key.retired_used ? `<p class="uninstall-note"><span class="badge error">Old certificate used</span> ${escapeText(
-        'A certificate this connector had already replaced was presented on '+date(key.retired_used)+' and refused. That happens after its host is restored from an old backup. If that is not what happened, a copy of an old key may exist: choose Forget and pair the connector again.')}</p>` : '';
+        'A certificate this Stratum Sensor had already replaced was presented on '+date(key.retired_used)+' and refused. That happens after its host is restored from an old backup. If that is not what happened, a copy of an old key may exist: choose Forget and pair the Stratum Sensor again.')}</p>` : '';
       const rotate = rot && c.state==='connected' && ['automatic','problem'].includes(rot.state)
-        ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this connector's key and certificate now">Rotate certificate</button>` : '';
+        ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this Stratum Sensor's key and certificate now">Rotate certificate</button>` : '';
       const ports = c.fingerprint && !c.uninstall
         ? `<button data-intake="${escapeText(c.id)}" data-name="${escapeText(c.name)}" aria-label="Syslog and trap ports of ${escapeText(c.name)}">Ports</button>` : '';
       const hears = c.fingerprint && !c.uninstall
-        ? `<button data-heard="${escapeText(c.id)}" data-name="${escapeText(c.name)}" aria-label="What ${escapeText(c.name)} receives" title="Syslog, SNMP traps, flow records and RADIUS that reach this connector">What it receives</button>` : '';
+        ? `<button data-heard="${escapeText(c.id)}" data-name="${escapeText(c.name)}" aria-label="What ${escapeText(c.name)} receives" title="Syslog, SNMP traps, flow records and RADIUS that reach this Stratum Sensor">What it receives</button>` : '';
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
       const [utone,ulabel] = updateStates[c.update] || [];
@@ -2678,14 +2678,14 @@ function manageConnectors(site) {
         <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
       const update = ['available','queued','rolled_back'].includes(c.update) ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
       const leaving = c.uninstall ? `<p class="uninstall-note"><span class="badge pending">Uninstalling</span> ${escapeText(c.uninstall==='unsupported'
-        ? 'This connector runs a version without remote uninstall. Update it, or choose Forget and remove it from the host.'
+        ? 'This Stratum Sensor runs a version without remote uninstall. Update it, or choose Forget and remove it from the host.'
         : c.state==='connected' ? 'Finishing current work, then it stops and its certificate is revoked.'
         : 'It uninstalls when it next connects. If the host is gone, choose Forget.')}</p>${hostCleanup(c.runtime)}` : '';
       // The second connection opens a few seconds after the first.
       const settled = c.connected_since && Date.now()/1000 - c.connected_since > 45;
       const noRelay = c.relay === false && settled && !c.uninstall ? `<p class="uninstall-note"><span class="badge partial">${c.update==='current' ? 'No device traffic' : 'Update needed'}</span> ${escapeText(
-        c.update==='current' ? 'The connector is connected, but its second connection, which carries the device traffic, is not. It keeps trying. Until then Stratum does not read devices through it.'
-        : 'Device passwords stay on this server now, and this version of the connector still expects to receive them. Stratum sends it none, so no devices are read through it until it is updated.')}</p>` : '';
+        c.update==='current' ? 'The Stratum Sensor is connected, but its second connection, which carries the device traffic, is not. It keeps trying. Until then Stratum does not read devices through it.'
+        : 'Device passwords stay on this server now, and this version of the Stratum Sensor still expects to receive them. Stratum sends it none, so no devices are read through it until it is updated.')}</p>` : '';
       const uninstall = c.fingerprint && !c.uninstall ? `<button data-uninstall="${escapeText(c.id)}" aria-label="Uninstall ${escapeText(c.name)}">Uninstall</button>` : '';
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
@@ -2697,10 +2697,10 @@ function manageConnectors(site) {
     if (list.innerHTML !== rows) list.innerHTML = rows;
     const up = paired.filter(c=>c.state==='connected').length;
     const summary = {
-      redundant:['Redundant',`${up} of ${paired.length} connectors connected. Losing one host keeps the site monitored.`],
-      degraded:['Degraded',`${up} of ${paired.length} connectors connected. The site is monitored but has no backup right now.`],
-      single:['No backup',up ? 'One connector covers this site. Pair a second on another machine for redundancy.' : ''],
-      down:['Down','No connector is connected. Polling at this site is paused.'],
+      redundant:['Redundant',`${up} of ${paired.length} Stratum Sensors connected. Losing one host keeps the site monitored.`],
+      degraded:['Degraded',`${up} of ${paired.length} Stratum Sensors connected. The site is monitored but has no backup right now.`],
+      single:['No backup',up ? 'One Stratum Sensor covers this site. Pair a second on another machine for redundancy.' : ''],
+      down:['Down','No Stratum Sensor is connected. Polling at this site is paused.'],
     }[redundancy];
     $('connector-failover').hidden = !remote || !summary;
     if (summary) { $('redundancy-state').textContent = summary[0]; $('redundancy-detail').textContent = summary[1]; }
@@ -2710,21 +2710,21 @@ function manageConnectors(site) {
     if (release) {
       const behind = paired.filter(c=>c.update && c.update!=='current').length;
       $('release-detail').textContent = !release.enabled ? 'Automatic updates are turned off on the hub.' :
-        `Central offers ${release.label}. ${behind ? behind+' of '+paired.length+' connectors differ.' : 'Every connector matches.'}`;
+        `Central offers ${release.label}. ${behind ? behind+' of '+paired.length+' Stratum Sensors differ.' : 'Every Stratum Sensor matches.'}`;
       $('release-key').hidden = !release.key;
       $('release-key').querySelector('code').textContent = release.key || '';
       $('update-mode').disabled = !release.enabled;
       if (document.activeElement !== $('update-mode')) $('update-mode').value = updates;
     }
     const backup = remote && connectors.some(c=>c.state!=='expired');
-    $('connector-name-label').textContent = backup ? 'Add a backup connector' : 'Connector name';
+    $('connector-name-label').textContent = backup ? 'Add a backup Stratum Sensor' : 'Stratum Sensor name';
     $('backup-help').hidden = !backup;
     const field = $('connector-name');
     if (backup && !field.value && document.activeElement !== field) field.value = nextName(connectors.map(c=>c.name));
     const ready = readiness(setup, remote);
-    $('connector-help').textContent = !ready ? 'Finish the steps below, then name the connector and create its setup code here.' :
-      remote ? 'Only paired connectors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
-      'Name the connector and create a setup code. Then download the installer on the site computer, run it and paste the code. Creating a code moves monitoring of this site to its connectors; polling pauses until one pairs.';
+    $('connector-help').textContent = !ready ? 'Finish the steps below, then name the Stratum Sensor and create its setup code here.' :
+      remote ? 'Only paired Stratum Sensors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
+      'Name the Stratum Sensor and create a setup code. Then download the installer on the site computer, run it and paste the code. Creating a code moves monitoring of this site to its Stratum Sensors; polling pauses until one pairs.';
     $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
     form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;
@@ -2801,7 +2801,7 @@ function manageConnectors(site) {
   const trust=$('device-trust');
   const trustState=held=>{
     $('trust-state').textContent=!held.updated ? 'Nothing is recorded for this site yet.'
-      : held.source==='connector' ? 'Taken over from the connector '+date(held.updated)+'.'
+      : held.source==='connector' ? 'Taken over from the Stratum Sensor '+date(held.updated)+'.'
       : 'Changed by '+held.source+' '+date(held.updated)+'.';
   };
   const readTrust=async()=>{
@@ -2841,13 +2841,13 @@ function manageConnectors(site) {
   };
   $('failover-mode').onchange=e=>{
     const standby = e.target.value==='standby';
-    if (confirm(standby ? 'Only the preferred connector will poll. Others take over within about 15 seconds if it disconnects. Continue?'
-      : 'Every connected connector will share the polling. Continue?')) change('connectors/failover',{site:site.name,mode:e.target.value});
+    if (confirm(standby ? 'Only the preferred Stratum Sensor will poll. Others take over within about 15 seconds if it disconnects. Continue?'
+      : 'Every connected Stratum Sensor will share the polling. Continue?')) change('connectors/failover',{site:site.name,mode:e.target.value});
     else refresh();
   };
   $('update-mode').onchange=e=>{
-    if (confirm(e.target.value==='auto' ? 'Connectors at this site will install the central version automatically, one at a time. Continue?'
-      : 'Connectors will only update when you choose Update. Continue?')) change('connectors/updates',{site:site.name,mode:e.target.value});
+    if (confirm(e.target.value==='auto' ? 'Stratum Sensors at this site will install the central version automatically, one at a time. Continue?'
+      : 'Stratum Sensors will only update when you choose Update. Continue?')) change('connectors/updates',{site:site.name,mode:e.target.value});
     else refresh();
   };
   list.onclick=e=>{
@@ -2862,16 +2862,16 @@ function manageConnectors(site) {
     const prefer=e.target.closest('[data-prefer]');
     if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
     const others = id => connectorState.filter(c=>c.fingerprint && c.id!==id && !c.uninstall);
-    const lastWarning = id => others(id).length ? 'Another connector at this site takes over its work.'
-      : 'This is the last connector at '+site.name+'. Polling, syslog and SNMP trap intake for this site stop until you pair another connector or return monitoring to the polling worker.';
+    const lastWarning = id => others(id).length ? 'Another Stratum Sensor at this site takes over its work.'
+      : 'This is the last Stratum Sensor at '+site.name+'. Polling, syslog and SNMP trap intake for this site stop until you pair another Stratum Sensor or return monitoring to the polling worker.';
     const uninstall=e.target.closest('[data-uninstall]');
-    if (uninstall && confirm('Uninstall this connector?\n\nAt its next check-in it finishes current work, stops, deletes its pairing where the host allows it, and Stratum revokes its certificate. You then remove the container or app from the host.\n\n'+lastWarning(uninstall.dataset.uninstall)))
+    if (uninstall && confirm('Uninstall this Stratum Sensor?\n\nAt its next check-in it finishes current work, stops, deletes its pairing where the host allows it, and Stratum revokes its certificate. You then remove the container or app from the host.\n\n'+lastWarning(uninstall.dataset.uninstall)))
       return change('connectors/'+uninstall.dataset.uninstall+'/uninstall',{});
     const forget=e.target.closest('[data-forget]');
     if (!forget) return;
     const entry = connectorState.find(c=>c.id===forget.dataset.forget);
     if (!entry?.fingerprint ? confirm('Cancel this pairing code?')
-      : confirm('Forget this connector?\n\nStratum revokes its certificate and removes it from the site now. Use this when the host is offline or already gone. If it is still running, it can no longer connect; remove it from the host.\n\n'+lastWarning(entry.id)))
+      : confirm('Forget this Stratum Sensor?\n\nStratum revokes its certificate and removes it from the site now. Use this when the host is offline or already gone. If it is still running, it can no longer connect; remove it from the host.\n\n'+lastWarning(entry.id)))
       change('connectors/'+forget.dataset.forget+'/forget',{});
   };
   restore.onclick=()=>{
@@ -3138,7 +3138,7 @@ function editSite(row=null,name='') {
     moreOptions(field('Tags','tags',row?.tags,'maxlength="400" placeholder="For example: retail east-region" spellcheck="false"')+
       '<small>Short words that group sites. People can be given access to every site with a tag.</small>'+
       networkField(row?.networks,'No networks yet. The site uses the organization\'s networks.')+
-      '<small>Site admins can enroll devices, and the site connector accepts syslog, only within these networks.</small>'+copy,!!row),
+      '<small>Site admins can enroll devices, and the Stratum Sensor accepts syslog, only within these networks.</small>'+copy,!!row),
     async data=>{
       if (!data.copy_alerts) delete data.copy_alerts;
       await api('sites'+(row?'?original='+encodeURIComponent(row.name):''),siteMap.position(data));
@@ -3153,7 +3153,7 @@ function siteReady(entered) {
   const site = locations.find(s=>s.name===entered.name.trim()) || {...entered,name:entered.name.trim()};
   const choice = (id,mark,title,text,off='') => `<button type="button" class="next-choice" data-next="${id}" ${off?'disabled':''}>${icon(mark)}<span><b>${title}</b><small>${off || text}</small></span>${icon('right')}</button>`;
   editor(site.name+' is added','How will Stratum reach the devices there?',
-    choice('connector','topology','Set up a connector','For a site somewhere else. A small program on a computer there connects out to Stratum.')+
+    choice('connector','topology','Set up a Stratum Sensor','For a site somewhere else. A small program on a computer there connects out to Stratum.')+
     choice('device','plus','Add a device directly','For a site this server can already reach over your network.',
       enrollmentEnabled ? '' : 'First add the organization’s management networks in Getting started.'),
     async()=>{},'Not now');
@@ -3327,7 +3327,7 @@ function editDevice(d) {
   // Palo Alto: an optional API key for the users of GlobalProtect.
   const palo = d.platform==='panos', forti = d.platform==='fortigate' || palo, hasApi = forti && (!!d.latest?.api_read || d.latest?.status==='error');
   const rest = forti ?
-    (palo ? secret('PAN-OS API key (optional)','api_token','Shows who is connected to GlobalProtect. Use the key of an administrator whose role allows only Operational Requests in the XML API. Network, Client VPN lists the steps. Leave empty to keep the stored one.').replace('maxlength="500"','maxlength="2000"') : secret('FortiOS REST API token (optional)','api_token','Adds the FortiSwitches and FortiAPs this FortiGate manages, and its routing table and neighbors. On the FortiGate: System, Administrators, Create New, REST API Admin, with the site connector as a trusted host. Its profile needs Read on Network and WiFi & Switch, or Read/Write on both to configure switch ports and VLANs from Stratum. Read on VPN adds who is connected to its client VPN. Leave empty to keep the stored one.'))+
+    (palo ? secret('PAN-OS API key (optional)','api_token','Shows who is connected to GlobalProtect. Use the key of an administrator whose role allows only Operational Requests in the XML API. Network, Client VPN lists the steps. Leave empty to keep the stored one.').replace('maxlength="500"','maxlength="2000"') : secret('FortiOS REST API token (optional)','api_token','Adds the FortiSwitches and FortiAPs this FortiGate manages, and its routing table and neighbors. On the FortiGate: System, Administrators, Create New, REST API Admin, with the Stratum Sensor as a trusted host. Its profile needs Read on Network and WiFi & Switch, or Read/Write on both to configure switch ports and VLANs from Stratum. Read on VPN adds who is connected to its client VPN. Leave empty to keep the stored one.'))+
     field(palo?'API HTTPS port':'REST API HTTPS port','api_port','','inputmode="numeric" maxlength="5" placeholder="443 or unchanged"')+
     (hasApi?'<label class="check"><input type="checkbox" name="api_token_clear" value="1"> Remove the stored '+(palo?'API key':'REST API token')+'</label>':'') : '';
   editor('Edit '+d.name,'Change only what needs changing. Stratum polls the device again as soon as you save.',

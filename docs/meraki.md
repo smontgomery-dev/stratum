@@ -54,7 +54,7 @@ Wi-Fi passphrases are never read: Stratum does not call the one SSID endpoint th
    - **API key**.
 5. **Test connection** shows the organization and how many MS and MX it holds. Then add it.
 
-The Stratum server reads the Dashboard API itself, over HTTPS, every poll interval (`INTERVAL`, 120 seconds by default). It needs outbound HTTPS to the API host; a site connector is not used, even when the organization is listed at a connector site. Behind an outbound proxy, set `HTTPS_PROXY` for the server.
+The Stratum server reads the Dashboard API itself, over HTTPS, every poll interval (`INTERVAL`, 120 seconds by default). It needs outbound HTTPS to the API host; a Stratum Sensor is not used, even when the organization is listed at a Stratum Sensor site. Behind an outbound proxy, set `HTTPS_PROXY` for the server.
 
 ## What is read
 
@@ -80,7 +80,7 @@ An MX with a LAN IP inside its site's networks is registered under **Security �
 
 ## Syslog
 
-Under **Network-wide › General › Reporting**, add a syslog server: the site connector's address, port 514. Choose the roles you want (Event Log, Switch Event Log, Appliance Event Log, Flows, URLs, Security events). MS switches send from their LAN IP, which is how Stratum matches the lines to the switch.
+Under **Network-wide › General › Reporting**, add a syslog server: the Stratum Sensor's address, port 514. Choose the roles you want (Event Log, Switch Event Log, Appliance Event Log, Flows, URLs, Security events). MS switches send from their LAN IP, which is how Stratum matches the lines to the switch.
 
 Meraki lines (`1 <epoch> <device> <category> <message>`) are read for:
 
@@ -98,7 +98,7 @@ Meraki lines (`1 <epoch> <device> <category> <message>`) are read for:
 
 **Dashboard alerts.** Each poll reads the organization's open alerts (`GET /organizations/{id}/assurance/alerts`, active and not dismissed). An alert about an MS or MX opens a **Meraki dashboard alert** issue on that device, and one about no single device opens it on the organization. The issue closes on the first poll after Meraki resolves the alert. Critical alerts are critical issues, the rest warnings. This is how Stratum gets the events that Meraki would otherwise send as SNMP traps or webhooks.
 
-**Cloud SNMP traps are not supported.** Meraki sends traps from the Meraki cloud, not from the devices (Network-wide › Alerts), so they need a receiver on a public address. Site connectors sit behind NAT and accept traps only from their management networks, and opening them to the internet would widen what can reach them. Use the dashboard alerts above. Should a Meraki trap reach a receiver anyway, Stratum still names all 33 MERAKI-CLOUD-CONTROLLER-MIB notifications, files each under the MS or MX it names by MAC address, and drops sign-in e-mail addresses and administrator names.
+**Cloud SNMP traps are not supported.** Meraki sends traps from the Meraki cloud, not from the devices (Network-wide › Alerts), so they need a receiver on a public address. Stratum Sensors sit behind NAT and accept traps only from their management networks, and opening them to the internet would widen what can reach them. Use the dashboard alerts above. Should a Meraki trap reach a receiver anyway, Stratum still names all 33 MERAKI-CLOUD-CONTROLLER-MIB notifications, files each under the MS or MX it names by MAC address, and drops sign-in e-mail addresses and administrator names.
 
 **SNMP polling.** Meraki devices also answer local SNMP (SNMPv2-MIB and IF-MIB, Network-wide › General › Reporting), and the cloud answers at `snmp.meraki.com`. Stratum reads Meraki through the Dashboard API instead, which gives the same data and more.
 

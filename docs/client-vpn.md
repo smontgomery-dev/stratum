@@ -20,15 +20,15 @@ Poll and log complete each other: one connection is one line, whichever saw it f
 
 The page lists each firewall with what is missing and has these steps under **Set up each firewall**.
 
-**Palo Alto.** Device › Admin Roles: add a role of type Device with only Operational Requests on the XML API tab, nothing on the Web UI and REST API tabs, and Command Line set to None. Device › Administrators: add an administrator with that role for Stratum only, and commit. Get its key with a POST of `type=keygen`, `user` and `password` to `https://<firewall>/api/`. In Stratum open the firewall, **Edit**, and paste the key under PAN-OS API key. After the next poll compare and trust the certificate: the key is not sent before that. The management interface must accept HTTPS from the site connector.
+**Palo Alto.** Device › Admin Roles: add a role of type Device with only Operational Requests on the XML API tab, nothing on the Web UI and REST API tabs, and Command Line set to None. Device › Administrators: add an administrator with that role for Stratum only, and commit. Get its key with a POST of `type=keygen`, `user` and `password` to `https://<firewall>/api/`. In Stratum open the firewall, **Edit**, and paste the key under PAN-OS API key. After the next poll compare and trust the certificate: the key is not sent before that. The management interface must accept HTTPS from the Stratum Sensor.
 
 **FortiGate.** Nothing for SSL VPN. For IPsec users add a REST API token as in [firewall.md](firewall.md), with Read on VPN in its profile.
 
-**Cisco.** Nothing when SNMP works. If only the number of users appears, send messages 722051, 713228 and 113019 to the site connector.
+**Cisco.** Nothing when SNMP works. If only the number of users appears, send messages 722051, 713228 and 113019 to the Stratum Sensor.
 
 **Check Point.** For names, on the management server: `cp_log_export add name stratum target-server <connector> target-port <port> protocol udp format syslog`.
 
-**WatchGuard.** System › Logging › Syslog Server: send the log to the site connector.
+**WatchGuard.** System › Logging › Syslog Server: send the log to the Stratum Sensor.
 
 ## How sessions are kept
 

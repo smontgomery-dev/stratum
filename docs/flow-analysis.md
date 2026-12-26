@@ -6,18 +6,18 @@ Pick a device, then one of its interfaces or all of them, and a period from an h
 
 ## Set it up
 
-1. The site needs a [site connector](connectors.md) at the current version. Connectors update themselves.
-2. Open **Overview › Flow analysis** and choose **Turn on flow analysis** for the site (administrators). The connector then listens on UDP 2055 for NetFlow and IPFIX and on UDP 6343 for sFlow. Until then nothing listens. The ports can be changed there.
+1. The site needs a [Stratum Sensor](connectors.md) at the current version. Stratum Sensors update themselves.
+2. Open **Overview › Flow analysis** and choose **Turn on flow analysis** for the site (administrators). The Stratum Sensor then listens on UDP 2055 for NetFlow and IPFIX and on UDP 6343 for sFlow. Until then nothing listens. The ports can be changed there.
 3. Under **Point a device here**, choose the kind of device and run the shown commands on it yourself. Stratum never sends them.
 
 The first figures appear within a minute or two. NetFlow v9 and IPFIX devices first have to send the layout of their records (the template), which they repeat every few minutes. The page says when it waits for one.
 
-The page shows each connector's state and what to do when flow records cannot reach it:
+The page shows each Stratum Sensor's state and what to do when flow records cannot reach it:
 
-| Connector | What may be needed once |
+| Stratum Sensor | What may be needed once |
 |---|---|
 | Docker on Linux | Run `sudo sh /opt/stratum-site/install.sh` again. It publishes UDP 2055 and 6343 when they are free and allows the site's networks in ufw or firewalld. The ports are those the host publishes (`FLOW_NETFLOW_PUBLISH`, `FLOW_SFLOW_PUBLISH` in `.env`), not the ones set on the page. |
-| Windows | A connector installed before this feature has no Windows Firewall rule for these ports. The page shows the command to run as administrator. Add the site's networks to `remoteip` when they are outside the private ranges. |
+| Windows | A Stratum Sensor installed before this feature has no Windows Firewall rule for these ports. The page shows the command to run as administrator. Add the site's networks to `remoteip` when they are outside the private ranges. |
 
 ## Devices
 
@@ -49,10 +49,10 @@ None of them was tried on real hardware yet.
 - **Sampling.** sFlow, and NetFlow with a sampler, look at one packet in many. The figures are multiplied up: good for the large talkers, rough for small ones. The page shows the rate.
 - **Long transfers.** A device reports a running transfer only when its active timeout ends. With the usual 30 minutes, that shows as a spike. The commands set one minute.
 - **Enable every interface.** Where only some ports report, traffic between two others is not seen, and Sent of a port shows only what came in on a reporting port.
-- **Small conversations are summed.** The connector sends the 250 largest conversations of each device per 5 minutes and sums the rest per application and interface. Each hour keeps its 300 largest. Totals stay complete.
-- A connector takes up to 64 devices and about 4,000 packets a second. It holds batches for a while when the hub cannot be reached, in memory only.
+- **Small conversations are summed.** The Stratum Sensor sends the 250 largest conversations of each device per 5 minutes and sums the rest per application and interface. Each hour keeps its 300 largest. Totals stay complete.
+- A Stratum Sensor takes up to 64 devices and about 4,000 packets a second. It holds batches for a while when the hub cannot be reached, in memory only.
 - Senders must have an IPv4 address inside the site's management networks. The traffic they report may be IPv6.
-- When two connectors at a site hear the same device, one counts. The other takes over after 10 minutes of silence.
+- When two Stratum Sensors at a site hear the same device, one counts. The other takes over after 10 minutes of silence.
 - A FortiGate reports what passes through the firewall itself, not traffic between two ports of a switch behind it.
 
 ## What is kept
@@ -63,7 +63,7 @@ Monitor-only accounts see totals, interfaces and applications, but no talkers or
 
 ## How it works
 
-`flow_collector.py` runs in the site connector: it listens, decodes and adds up. Batches travel inside the connector's encrypted channel like syslog does. `flow_analysis.py` stores them (migration 101: `flow_sites`, `flow_receivers`, `flow_exporters`, `flow_interfaces`, `flow_usage`) and `flows.js` is the page.
+`flow_collector.py` runs in the Stratum Sensor: it listens, decodes and adds up. Batches travel inside the Stratum Sensor's encrypted channel like syslog does. `flow_analysis.py` stores them (migration 101: `flow_sites`, `flow_receivers`, `flow_exporters`, `flow_interfaces`, `flow_usage`) and `flows.js` is the page.
 
 A device can report a packet where it comes in and again where it goes out. The record made on the way out is left out when the port the packet came in on reports too. If the record does not name that port, it counts for its own interface only.
 

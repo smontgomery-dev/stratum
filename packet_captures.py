@@ -48,9 +48,9 @@ SETTING = "capture"
 PLATFORMS = ("iosxe",)
 
 FAILED = {
-    "windows": "Windows connectors cannot capture packets. Use a Linux connector, or a switch port.",
-    "permission": "This connector may not capture yet. Turn on the capture service on its host once.",
-    "system": "The connector's host cannot capture packets.",
+    "windows": "Windows Stratum Sensors cannot capture packets. Use a Linux Stratum Sensor, or a switch port.",
+    "permission": "This Stratum Sensor may not capture yet. Turn on the capture service on its host once.",
+    "system": "The Stratum Sensor's host cannot capture packets.",
     "interface": "The interface is not there, or it went down.",
     "running": "Another capture is already running on this host.",
     "outside": "The switch is outside the permitted management networks.",
@@ -62,12 +62,12 @@ FAILED = {
     "busy": "Another packet capture is running on this switch. A switch runs one at a time.",
     "rejected": "The switch did not accept the capture on this port.",
     "unread": "The switch captured packets, but its answer could not be read.",
-    "unsupported": "The site connector is too old to capture. It updates itself to this server's version; try again after it has.",
+    "unsupported": "The Stratum Sensor is too old to capture. It updates itself to this server's version; try again after it has.",
     "credentials": "The stored sign-in could not be read. Edit the device and enter it again.",
     "malformed": "The capture that came back was damaged, so it was not kept.",
     "failed": "The capture stopped on an unexpected error. Nothing was kept.",
     "off": "Packet capture on switches was turned off before this one started.",
-    "waiting": "Nothing picked up the capture. Check that the connector, or the worker on the Stratum server, is running.",
+    "waiting": "Nothing picked up the capture. Check that the Stratum Sensor, or the worker on the Stratum server, is running.",
     "lost": "The capture was started but never reported back.",
 }
 LEFT = f" The capture point {packet_probe.NAME} may still be on the switch. Remove it with: no monitor capture {packet_probe.NAME}"
@@ -183,7 +183,7 @@ def _place(c, user, data):
             s=row["site"],
         ).first()
         if remote and not connectors.live(c, user["tenant"], row["site"], now()):
-            raise HTTPException(409, "This site's connector is not connected.")
+            raise HTTPException(409, "This site's Stratum Sensor is not connected.")
         return row["site"], row["name"], data.interface
     row = (
         run(
@@ -197,16 +197,16 @@ def _place(c, user, data):
         .first()
     )
     if not row:
-        raise HTTPException(404, "Connector not found")
+        raise HTTPException(404, "Stratum Sensor not found")
     if row["id"] not in {
         r.id for r in connectors.live(c, user["tenant"], row["site"], now())
     }:
-        raise HTTPException(409, "This connector is not connected.")
+        raise HTTPException(409, "This Stratum Sensor is not connected.")
     able = _sources(row["capture"])
     if not able["ready"]:
         raise HTTPException(409, FAILED[able["reason"] or "unsupported"])
     if data.interface not in {i["name"] for i in able["interfaces"]}:
-        raise HTTPException(422, "Choose one of the connector's network cards.")
+        raise HTTPException(422, "Choose one of the Stratum Sensor's network cards.")
     return row["site"], row["name"], data.interface
 
 

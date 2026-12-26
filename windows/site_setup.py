@@ -246,7 +246,7 @@ def agent_problem(error):
         return str(error)
     if isinstance(error, PermissionError):
         return "Windows did not allow the change. Run setup as an administrator."
-    return "Pairing did not finish. Check that the site connector is running, then try again."
+    return "Pairing did not finish. Check that the Stratum Sensor is running, then try again."
 
 
 class NeedNetworks(Exception):
@@ -261,7 +261,7 @@ def explain(error):
     if isinstance(error, ValueError):
         return "Check the management networks. Use IPv4 ranges such as 192.0.2.0/25."
     if isinstance(error, PermissionError):
-        return "The hub did not accept this connector. Create a new setup code and try again."
+        return "The hub did not accept this Stratum Sensor. Create a new setup code and try again."
     if isinstance(error, OSError):
         return "The hub could not be reached for the connection test. Check outbound TCP 443."
     return "Setup could not finish. Run it again as an administrator."
@@ -360,7 +360,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
     if mark:
         tk.Label(rail, image=mark, bg=PANEL).pack(anchor="w")
     label(rail, "S T R A T U M", 9, ORANGE, True).pack(anchor="w", pady=(8, 0))
-    role_name = label(rail, "Site connector", 13, bold=True)
+    role_name = label(rail, "Stratum Sensor", 13, bold=True)
     role_name.pack(anchor="w", pady=(0, 18))
     marks = []
     for name in PAGES:
@@ -417,7 +417,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
         check()
 
     def go(page):
-        role_name.configure(text="Site connector")
+        role_name.configure(text="Stratum Sensor")
         state["page"] = max(0, page)
         for index, item in enumerate(marks):
             done = index < state["page"]
@@ -448,11 +448,11 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
                 if roles
                 else "Run this on a Windows DHCP or DNS server. "
             )
-            + "In Stratum, open Sites › Connectors › DHCP/DNS agents and choose Add agent: "
+            + "In Stratum, open Sites › Stratum Sensors › DHCP/DNS agents and choose Add agent: "
             "the setup code is copied for you. Paste it here. The agent sends leases and "
-            "names to this site's connector, never to the internet."
+            "names to this site's Stratum Sensor, never to the internet."
             + (
-                " This computer's site connector keeps running."
+                " This computer's Stratum Sensor keeps running."
                 if connector_paired
                 else ""
             ),
@@ -461,9 +461,9 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
         box.focus_set()
         # The other role. A paired connector has its settings, not a first setup.
         extra.configure(
-            text="Connector settings"
+            text="Stratum Sensor settings"
             if connector_paired
-            else "Set up a site connector",
+            else "Set up a Stratum Sensor",
             command=advanced if connector_paired else lambda: go(0),
         )
         extra.pack(side="right", padx=8)
@@ -489,7 +489,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
 
         def submit():
             value = box.get("1.0", "end")
-            say("Pairing through the site connector. This can take a minute…")
+            say("Pairing through the Stratum Sensor. This can take a minute…")
             background(lambda: pair_agent(value), done)
 
         def remove():
@@ -498,7 +498,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
                 "Remove the agent from this computer? It stops sending leases and "
                 "names. Also remove it in Stratum, under DHCP/DNS agents."
                 + (
-                    "\n\nThe site connector on this computer keeps running."
+                    "\n\nThe Stratum Sensor on this computer keeps running."
                     if connector_paired
                     else ""
                 ),
@@ -530,7 +530,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
             "The first report goes out within two minutes. The Stratum icon in the "
             "notification area shows the agent's state at any time."
             + (
-                " The site connector on this computer kept running."
+                " The Stratum Sensor on this computer kept running."
                 if connector_paired
                 else ""
             ),
@@ -561,7 +561,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
     def code():
         heading(
             "Paste the setup code",
-            "In Stratum, open Sites > Connectors, choose Create setup code and copy it. "
+            "In Stratum, open Sites > Stratum Sensors, choose Create setup code and copy it. "
             "It names your Stratum hub, works once and lasts one hour. This computer "
             "then connects out to the hub on TCP 443. Nothing needs to reach it.",
         )
@@ -574,7 +574,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
         # The other role of this app, for a Windows DHCP or DNS server.
         label(
             content,
-            "This computer is also the DHCP/DNS agent. Setting up the connector leaves it running."
+            "This computer is also the DHCP/DNS agent. Setting up the Stratum Sensor leaves it running."
             if agent_paired
             else "Is this a Windows DHCP or DNS server? It can run the DHCP/DNS agent too.",
             10,
@@ -714,7 +714,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
             "This site is connected" if good else "Setup is saved",
             "The Stratum icon in the notification area shows the connection at any time."
             if good
-            else "The connector keeps trying in the background. "
+            else "The Stratum Sensor keeps trying in the background. "
             "The Stratum icon in the notification area shows when it connects.",
         )
         card = tk.Frame(
@@ -731,7 +731,7 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
         if setup.paired:
             ports = state["ports"]
             for name, value in (
-                ("Connector", setup.paired.name),
+                ("Stratum Sensor", setup.paired.name),
                 ("Hub", state["host"]),
                 ("Monitors", setup.paired.networks.replace(",", ", ")),
                 ("Devices send", "syslog to UDP {}, traps to UDP {}".format(*ports)),

@@ -1701,7 +1701,7 @@ def _outage_subjects(c, row, params, t):
                     "subject": f"outage:{site}",
                     "site": site,
                     "since": last,
-                    "label": f"{site} · site connector offline, device data stale",
+                    "label": f"{site} · Stratum Sensor offline, device data stale",
                     "cause": "connector",
                     "down": [n for _, n, _ in down],
                     "total": total,
@@ -1739,7 +1739,7 @@ def _connector_subjects(c, row, t, restored=False):
                     "subject": f"connector:{site}",
                     "site": site,
                     "since": last,
-                    "label": f"{site} · connector connected",
+                    "label": f"{site} · Stratum Sensor connected",
                 }
             )
         elif not restored and not live:
@@ -1748,7 +1748,7 @@ def _connector_subjects(c, row, t, restored=False):
                     "subject": f"connector:{site}",
                     "site": site,
                     "since": last,
-                    "label": f"{site} · no live site connector",
+                    "label": f"{site} · no live Stratum Sensor",
                 }
             )
     return out
@@ -2905,9 +2905,9 @@ def step_connector(c, s):
     ).first()
     if not remote:
         line = (
-            f"{s.site} is polled by the central worker; no site connector is involved."
+            f"{s.site} is polled by the central worker; no Stratum Sensor is involved."
         )
-        s.collect("Site connector", [line])
+        s.collect("Stratum Sensor", [line])
         return {"state": "done", "summary": "Polled centrally", "lines": [line]}
     from connectors import OFFLINE_SECONDS
 
@@ -2932,14 +2932,14 @@ def step_connector(c, s):
             + (f", release {r.code_version}" if r.code_version else "")
         )
     if not lines:
-        lines = ["No site connector is installed for this site."]
+        lines = ["No Stratum Sensor is installed for this site."]
     verdict = (
-        "Confirmed: no site connector is connected, so device data from this site is stale."
+        "Confirmed: no Stratum Sensor is connected, so device data from this site is stale."
         if not live
-        else "A site connector is connected."
+        else "A Stratum Sensor is connected."
     )
     s.context["connector_live"] = live
-    s.collect("Site connector", [verdict, *lines])
+    s.collect("Stratum Sensor", [verdict, *lines])
     return {"state": "done", "summary": verdict, "lines": lines}
 
 
@@ -3442,7 +3442,7 @@ def step_report(c, s):
     lines.append(f"Failed configuration backups ({hours} h): {failed_backups or 0}")
     lines.append(f"Configuration changes ({hours} h): {changes or 0}")
     lines.append(
-        "Site connectors: "
+        "Stratum Sensors: "
         + (
             f"offline at {', '.join(sorted(offline))}"
             if offline
@@ -3494,7 +3494,7 @@ def step_incident(c, s):
     detail = {
         "collected": s.context.get("collected", []),
         "suspects": s.context.get("suspects", []),
-        "confirmed": ["Site connector offline"]
+        "confirmed": ["Stratum Sensor offline"]
         if s.context.get("connector_live") is False
         else [],
         "devices": trig.get("down")

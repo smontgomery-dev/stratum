@@ -26,25 +26,25 @@ The builder lays a workflow out as connected blocks: **WHEN** (one trigger), **I
 
 **Durability.** A trigger inserts one `automation_runs` row keyed `(automation, event_key)`, so the same event never runs twice even with two workers. A worker claims a run with a lease (2 minutes, renewed while it runs) and checkpoints every step in `automation_steps`; a crashed worker's run is reclaimed when its lease expires and resumes at the first unfinished step. Failed steps retry with backoff up to their limit. Before each step the engine re-checks the emergency stops, the automation's status and the owner's authority. Notifications go through `automation_outbox` with an idempotent id per step, so a retry never sends twice.
 
-**Detection.** Event triggers read the issues table (device down, link down, port flap, err-disabled, BGP and OSPF neighbours, hardware), `devices.latest` (CPU, memory, interface rates, uptime), backup jobs, config versions and site connectors. `automation_state` remembers each subject so a duration ("for at least 3 minutes"), hysteresis (separate recovery threshold), cooldowns and the recovery run work. Missing or stale data never satisfies a condition, and data from a disconnected site connector never counts as an outage.
+**Detection.** Event triggers read the issues table (device down, link down, port flap, err-disabled, BGP and OSPF neighbours, hardware), `devices.latest` (CPU, memory, interface rates, uptime), backup jobs, config versions and Stratum Sensors. `automation_state` remembers each subject so a duration ("for at least 3 minutes"), hysteresis (separate recovery threshold), cooldowns and the recovery run work. Missing or stale data never satisfies a condition, and data from a disconnected Stratum Sensor never counts as an outage.
 
 **Scheduling.** Daily, weekly, monthly, one-time and five-field cron schedules run in each site's IANA time zone (or one named zone). A time that a daylight-saving change skips runs right after the gap; a repeated time runs once. A slot missed by more than an hour (for example while the server was down) is recorded as skipped, not run late. Events older than 15 minutes when first seen are history, not triggers.
 
 ## Triggers, conditions and actions available in Phase 1
 
-- **Triggers** — device offline, back online, rebooted, CPU and memory thresholds, hardware alarm, configuration changed, backup failed, interface down, flapping, err-disabled, utilization above a threshold, BGP or OSPF neighbour down, site connector offline and restored, site outage, run manually, and the five schedule kinds. Triggers listed as *not yet available* in the builder name what they need (environmental sensors in Phase 3, inbound webhooks in Phase 5, and so on).
+- **Triggers** — device offline, back online, rebooted, CPU and memory thresholds, hardware alarm, configuration changed, backup failed, interface down, flapping, err-disabled, utilization above a threshold, BGP or OSPF neighbour down, Stratum Sensor offline and restored, site outage, run manually, and the five schedule kinds. Triggers listed as *not yet available* in the builder name what they need (environmental sensors in Phase 3, inbound webhooks in Phase 5, and so on).
 - **Conditions** — site, site tag, device, device type, vendor, platform, model, release, interface, description, VLAN, severity, device health, duration, occurrences, metric value, time of day, day of week and site outage in progress.
-- **Actions** — email, Microsoft Teams and signed webhook notifications; open and resolve incidents; poll a device now; check the site connector, the rest of the site, upstream devices from topology, interfaces, a metric trend and recent events; run and verify configuration backups; health report; wait and wait for recovery. Configuration changes, port shutdowns and similar write actions are listed as unavailable and cannot be saved.
+- **Actions** — email, Microsoft Teams and signed webhook notifications; open and resolve incidents; poll a device now; check the Stratum Sensor, the rest of the site, upstream devices from topology, interfaces, a metric trend and recent events; run and verify configuration backups; health report; wait and wait for recovery. Configuration changes, port shutdowns and similar write actions are listed as unavailable and cannot be saved.
 
 ## Templates
 
 | # | Template | What it does |
 |---|---|---|
-| 01 | Device offline investigation | After 3 minutes unreachable: poll again, check the connector, the site and upstream devices, collect events, open one incident and notify. Resolves and notifies on recovery. Skips devices already part of a site outage. |
+| 01 | Device offline investigation | After 3 minutes unreachable: poll again, check the Stratum Sensor, the site and upstream devices, collect events, open one incident and notify. Resolves and notifies on recovery. Skips devices already part of a site outage. |
 | 20 | Site outage correlation | When at least a set number and share of a site's devices are unreachable together, opens one critical site incident and attaches the device incidents to it, so per-device notifications can be suppressed. |
 | 04 | High bandwidth utilization | Interface above 80 % for 10 minutes, cleared below 70 %: trend, interface details and a notification. |
 | 09 | Nightly configuration backups | 01:30 site time: back up every device in scope (staggered), verify, report failures. |
-| 18 | Daily network health report | 07:00 on weekdays: devices down, connectors, backups, open issues and incidents per site. |
+| 18 | Daily network health report | 07:00 on weekdays: devices down, Stratum Sensors, backups, open issues and incidents per site. |
 
 ## Security model
 

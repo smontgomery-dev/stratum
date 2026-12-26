@@ -1,6 +1,6 @@
 # Operations in Stratum
 
-Use Wizards to review intent against a fresh poll. Device changes default to rehearsals. See [ChangeGuard and BGP peering](changeguard.md) for supported switch workflows, the optional write worker and 60-second automatic rollback. The existing vPC lab mode retains its separate opt-in. Site bootstrap creates the inventory record and hands off to connector pairing and explicit adoption.
+Use Wizards to review intent against a fresh poll. Device changes default to rehearsals. See [ChangeGuard and BGP peering](changeguard.md) for supported switch workflows, the optional write worker and 60-second automatic rollback. The existing vPC lab mode retains its separate opt-in. Site bootstrap creates the inventory record and hands off to Stratum Sensor pairing and explicit adoption.
 
 ## Command helper
 
@@ -38,7 +38,7 @@ Email requires STARTTLS. Add user and password to the email object for authentic
 
 ## Multivendor wired discovery
 
-The existing poll adds read-only observations on the releases below. Connector sites collect locally. Update the connector as well as the central installation. No new discovery endpoint or database is required.
+The existing poll adds read-only observations on the releases below. Stratum Sensor sites collect locally. Update the Stratum Sensor as well as the central installation. No new discovery endpoint or database is required.
 
 | Platform | Collection and vendor references |
 | --- | --- |
@@ -51,7 +51,7 @@ The existing poll adds read-only observations on the releases below. Connector s
 | HPE Aruba AOS-CX 10.08–10.16 | REST [LLDP neighbors](https://developer.arubanetworks.com/aoscx/reference/get_system-interfaces-interface-name-lldp-neighbors.md), [VLAN MACs](https://developer.arubanetworks.com/aoscx/reference/get_system-vlans-vlan-id-macs.md) and VRF neighbors (ARP) in the poll's session. See [HPE Aruba switches](aruba.md) |
 | HPE Aruba AOS-S 16.08–16.11 | REST lldp/remote-device and mac-table, and show arp through /cli with a manager account |
 
-For SONiC and OS10, pin the SSH host key in DEVICE_KNOWN_HOSTS on the polling worker or site connector. The account needs permission for these three commands. Without host trust, RESTCONF inventory continues and the optional tables stay unavailable. CDP is collected on supported Cisco platforms. Other adapters use LLDP.
+For SONiC and OS10, pin the SSH host key in DEVICE_KNOWN_HOSTS on the polling worker or Stratum Sensor. The account needs permission for these three commands. Without host trust, RESTCONF inventory continues and the optional tables stay unavailable. CDP is collected on supported Cisco platforms. Other adapters use LLDP.
 
 The poller joins forwarding entries only to recognized inventory interfaces. The private report is available to administrators through the existing Wired clients and port views. Matching requires a unicast MAC and a numeric VLAN. An IP is displayed only for one matching ARP address. Junos IRB unit numbers are treated as VLAN IDs, so verify that convention before relying on the IP match. No inference is made from an ambiguous address or a missing table. A port can report several downstream clients. An observation alone does not establish physical attachment.
 

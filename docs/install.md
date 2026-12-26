@@ -26,7 +26,7 @@ Open `http://SERVER-IP:8000` from another computer. The final step briefly recre
 
 A failed upgrade stops the command before it can change the listener. Do not run `git pull` first. For an already updated server, run `sudo ./stratumctl set-listen all` in the installation folder. If binding fails the CLI attempts to restore the previous listener. Existing TLS or tunnel deployments should keep their configured endpoint.
 
-Check the result with `sudo docker compose port api 8000` from the installation folder. Expect `0.0.0.0:8000` unless you previously selected a custom host port. Use the actual server address in the browser. This setting is independent of the connector service and `MANAGEMENT_CIDRS`.
+Check the result with `sudo docker compose port api 8000` from the installation folder. Expect `0.0.0.0:8000` unless you previously selected a custom host port. Use the actual server address in the browser. This setting is independent of the Stratum Sensor service and `MANAGEMENT_CIDRS`.
 
 ### Standard installation
 
@@ -42,7 +42,7 @@ The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL
 
 The `--lab` option uses the same installer and database as a standalone deployment. It selects `compose.yaml:compose.lab.yaml` in `.env`. Docker caps each of the API, worker and database containers at 768 MiB. Their combined limit is 2,304 MiB. Each service keeps up to three 10 MiB local log files. Database history and image storage are separate. Keep at least 8 GiB free and monitor disk space during testing.
 
-The installer uses one parallel Compose operation, skips tunnel and connector prompts, and leaves writes disabled. It does not enable HA or the updater. The limits target a small test inventory. Do a separate load test before sizing the full fleet.
+The installer uses one parallel Compose operation, skips tunnel and Stratum Sensor prompts, and leaves writes disabled. It does not enable HA or the updater. The limits target a small test inventory. Do a separate load test before sizing the full fleet.
 
 - **Local browser** — Open http://127.0.0.1:8000 and sign in as `admin`.
 - **Remote workstation** — Run `ssh -N -L 8000:127.0.0.1:8000 user@server` with your Ubuntu username and server address. Keep it open and use the same loopback URL on the workstation.
@@ -66,7 +66,7 @@ The host needs internet access for packages, image registries and build dependen
 
 On a clean Ubuntu or Debian server the installer uses Docker's signed apt repository. An existing engine is reused. Missing CLI plugins are installed with pinned checksums on x86-64 and ARM64. RHEL-family, Fedora and Alpine package paths are best effort. If a conflicting runtime prevents installation, reconcile it before retrying. The installer does not remove it. For macOS, set up Docker Desktop and Git first and run `sh install.sh` in a checkout.
 
-For a server with remote connectors you can provide the management subnet and hub name up front.
+For a server with Stratum Sensors you can provide the management subnet and hub name up front.
 
     sudo sh stratum.run --networks 10.20.0.0/16 --hub stratum.example.net
 
@@ -79,7 +79,7 @@ For a server with remote connectors you can provide the management subnet and hu
 |`--external-db`|Your own PostgreSQL server, without asking. Asks for the connection, or reads `STRATUM_DATABASE_URL`|
 |`--networks CIDRS`|Management networks Stratum may poll, comma-separated. Prompted for if left out. Leave empty to set later|
 |`--updater`|Also start the [in-app updater](updates.md). It controls Docker on this host|
-|`--hub ADDRESS`|Turn on the connector hub for [remote sites](connectors.md#one-line-site-install) at this DNS name or IP. Prompted for if left out|
+|`--hub ADDRESS`|Turn on the Stratum Sensor hub for [remote sites](connectors.md#one-line-site-install) at this DNS name or IP. Prompted for if left out|
 |`--no-hub`|Do not ask about remote sites|
 |`--tunnel HOSTNAME`|Publish Stratum at `https://HOSTNAME` through [Cloudflare Tunnel](cloudflare-tunnel.md), with no open ports. Remote sites use the same hostname. Reads `CLOUDFLARE_TUNNEL_TOKEN` or asks. Prompted for if left out|
 |`--connector-host HOSTNAME`|With `--tunnel`: remote sites get their own hostname, served on port 8001. Sites still connect over https on 443. See [two hostnames](cloudflare-tunnel.md#two-hostnames-two-ports)|

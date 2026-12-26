@@ -899,8 +899,8 @@ def management(platform, m):
 def setup_intent(fields, collectors, ports=None):
     """collectors are the LAN addresses the site's connectors reported, preferred
     first, and ports what each receives on (receiver_ports.by_address)."""
-    require(collectors, "No connector address is known for this site.")
-    collector = address(collectors[0], "site connector address")
+    require(collectors, "No Stratum Sensor address is known for this site.")
+    collector = address(collectors[0], "Stratum Sensor address")
     ntp = management_intent({"ntp": fields["ntp"]})["ntp"] if fields.get("ntp") else []
     require(
         fields.get("protocols") in ("LLDP and CDP", "LLDP only"),
@@ -917,7 +917,7 @@ def setup_intent(fields, collectors, ports=None):
         "port": ports.get("syslog", 514),
         "traps": ports.get("traps", 162),
         "standby": [
-            str(address(a, "standby connector address")) for a in collectors[1:]
+            str(address(a, "standby Stratum Sensor address")) for a in collectors[1:]
         ],
         "ntp": ntp,
         "vrf": vrf,
@@ -1016,7 +1016,7 @@ def setup(platform, s):
     if s["snmp"]:
         out += _snmp(platform, s["collector"], vrf, notes, s.get("traps") or 162)
         notes.append(
-            "Stratum created this site's SNMPv3 user and delivers it to the connector at its next check-in. Administrators see the secrets in place of the placeholders."
+            "Stratum created this site's SNMPv3 user and delivers it to the Stratum Sensor at its next check-in. Administrators see the secrets in place of the placeholders."
         )
     if platform == "sonic":
         out.append("sudo config save -y")
@@ -1025,12 +1025,12 @@ def setup(platform, s):
     )
     if s["standby"]:
         notes.append(
-            "The standby connector at "
+            "The standby Stratum Sensor at "
             + ", ".join(s["standby"])
             + " also holds the SNMP user. Add it as a second syslog and trap host if you want logs during failover."
         )
     notes.append(
-        f"Syslog and SNMP go only to the site connector at {s['collector']}. Allow UDP {s.get('port') or 514}, UDP 161 and UDP {s.get('traps') or 162} between the switch and the connector, never to the Stratum hub. The connector reaches the hub over its outbound TLS link."
+        f"Syslog and SNMP go only to the Stratum Sensor at {s['collector']}. Allow UDP {s.get('port') or 514}, UDP 161 and UDP {s.get('traps') or 162} between the switch and the Stratum Sensor, never to the Stratum hub. The Stratum Sensor reaches the hub over its outbound TLS link."
     )
     notes.append(
         "Use a read-only account for Stratum and save the configuration once the dashboard shows the switch online."
@@ -1085,7 +1085,7 @@ def _snmp(platform, collector, vrf, notes, port=162):
         ]
     if platform in ("aoss", "sonic"):
         notes.append(
-            f"This plan adds SNMP polling for the connector only. Add an SNMPv3 trap host for {collector} on UDP {port} from the switch's own guide."
+            f"This plan adds SNMP polling for the Stratum Sensor only. Add an SNMPv3 trap host for {collector} on UDP {port} from the switch's own guide."
         )
     if platform == "aoscx":
         return [

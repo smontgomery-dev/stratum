@@ -939,7 +939,7 @@ VIEWS = {
 
 
 FAILED = {
-    "memory": "The engine was stopped by the system, most likely because the connector's computer has too little memory. It needs about 1 GB free, and more for a busy network.",
+    "memory": "The engine was stopped by the system, most likely because the Stratum Sensor's computer has too little memory. It needs about 1 GB free, and more for a busy network.",
     "rules": "The engine could not read the rules.",
     "silent": "The engine runs, but it did not find the test that Stratum sends it every minute.",
 }
@@ -953,8 +953,8 @@ BREAKS = {
     "failed": "the engine stopped",
     "absent": "the engine was not installed",
     "starting": "the engine was starting",
-    "reader": "the connector could not read the copy",
-    "connector": "the connector was not connected",
+    "reader": "the Stratum Sensor could not read the copy",
+    "connector": "the Stratum Sensor was not connected",
 }
 
 
@@ -970,7 +970,7 @@ def _logs(on):
     return "running", "The sites and addresses in the logs are compared with the rules."
 
 
-OPTIONAL = "Optional. With a copy of the traffic, attacks and malware inside connections are found too. Open a terminal on the connector's computer, paste the line below, and press Enter. Then mirror a port of the firewall or switch to that computer."  # fmt: skip
+OPTIONAL = "Optional. With a copy of the traffic, attacks and malware inside connections are found too. Open a terminal on the Stratum Sensor's computer, paste the line below, and press Enter. Then mirror a port of the firewall or switch to that computer."  # fmt: skip
 
 
 def _copy(on, reader, status):
@@ -981,9 +981,9 @@ def _copy(on, reader, status):
     alone = reader["rules_only"]
     if not reader["enabled"]:
         if not reader["connectors"]:
-            return "none", "This needs a site connector on Linux."
+            return "none", "This needs a Stratum Sensor on Linux."
         if any(k["ready"] and not k["wide"] for k in reader["connectors"]):
-            return "none", "This needs the current version of the connector."
+            return "none", "This needs the current version of the Stratum Sensor."
         return "setup", OPTIONAL
     if alone and reader["state"] == "command":
         return "command" if on["worked"] else "setup", OPTIONAL
@@ -995,13 +995,13 @@ def _copy(on, reader, status):
     engine = status.get("engine")
     if engine is None:
         if now() - max(on["changed"], reader["changed"]) < 180:
-            return "starting", "Sending the rules to the connector."
-        return "command", "The connector cannot run rules yet. This needs the connector in Docker, with the current install. Open a terminal on the connector's computer, paste the line below, and press Enter."  # fmt: skip
+            return "starting", "Sending the rules to the Stratum Sensor."
+        return "command", "The Stratum Sensor cannot run rules yet. This needs the Stratum Sensor in Docker, with the current install. Open a terminal on the Stratum Sensor's computer, paste the line below, and press Enter."  # fmt: skip
     if engine["code"] == "absent":
         if alone and not on["worked"] and not reader["heard"]:
             return "setup", OPTIONAL
         begin = "A copy of the traffic arrives, but the" if reader["heard"] else "The"
-        return "command", f"{begin} detection engine is not installed next to the connector, or its container is stopped. Open a terminal on the connector's computer, paste the line below, and press Enter. After two minutes this page says Running."  # fmt: skip
+        return "command", f"{begin} detection engine is not installed next to the Stratum Sensor, or its container is stopped. Open a terminal on the Stratum Sensor's computer, paste the line below, and press Enter. After two minutes this page says Running."  # fmt: skip
     if engine["code"] == "failed" or (
         engine["code"] == "starting" and on["why"] in FELL
     ):
@@ -1013,7 +1013,7 @@ def _copy(on, reader, status):
         return "quiet", f"The engine is ready with {engine['loaded']:,} rules, but it gets nothing to compare. " + reader["text"]  # fmt: skip
     if engine["seen"] >= 1000 and engine["lost"] > engine["seen"] * LOST:
         share = max(1, round(100 * engine["lost"] / engine["seen"]))
-        return "partial", f"The connector's computer is overloaded: {share}% of the packets of the last 10 minutes were not compared. {MUSCLE}"  # fmt: skip
+        return "partial", f"The Stratum Sensor's computer is overloaded: {share}% of the packets of the last 10 minutes were not compared. {MUSCLE}"  # fmt: skip
     return "running", f"The traffic is compared with {engine['loaded']:,} rules."
 
 
@@ -1040,7 +1040,7 @@ def _state(on, rules, logs, copy, expected):
         return copy
     if logs[0] == "quiet" or copy[0] == "quiet" and on["worked"]:
         return "quiet", logs[1] if logs[0] == "quiet" else copy[1]
-    return "setup", "Ready, but nothing arrives from a firewall here yet. Let the firewall send its logs to this site's connector. Nothing else has to be set up."  # fmt: skip
+    return "setup", "Ready, but nothing arrives from a firewall here yet. Let the firewall send its logs to this site's Stratum Sensor. Nothing else has to be set up."  # fmt: skip
 
 
 def _notes(status, rules):
@@ -1400,7 +1400,7 @@ def _broken(c, tenant, site):
     elif (arrived or on.changed) < t - QUIET:
         why = "nothing has arrived from the firewall for a day"
     elif engine.get("seen", 0) >= 1000 and engine["lost"] > engine["seen"] * LOST * 5:
-        why = "the connector's computer is overloaded and skips packets"
+        why = "the Stratum Sensor's computer is overloaded and skips packets"
     yield (
         "engine",
         "Intrusion detection",

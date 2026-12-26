@@ -126,7 +126,7 @@ def test_undo_controller_and_no_collector():
     assert offboard.undo("unifi", ["192.0.2.5"])[0] == []
     lines, notes = offboard.undo("nxos", [])
     assert "no snmp-server user stratum" in lines
-    assert any("No connector address" in n for n in notes)
+    assert any("No Stratum Sensor address" in n for n in notes)
 
 
 def test_port_descriptions():

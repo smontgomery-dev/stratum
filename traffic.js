@@ -67,20 +67,20 @@ const trafficView = (() => {
     const one = sites.length === 1 && connectors.length > 1;
     const lead = one ? connectors[0] : loudest;
     const headline = lead && total
-      ? `<article class="op-box"><small>${one ? 'Loudest connector' : 'Loudest site'}</small><b style="font-size:22px;display:block">${esc(one ? lead.name || lead.id : lead.site)}</b>
+      ? `<article class="op-box"><small>${one ? 'Loudest Stratum Sensor' : 'Loudest site'}</small><b style="font-size:22px;display:block">${esc(one ? lead.name || lead.id : lead.site)}</b>
           <small>${value(lead)} · ${(lead[key] / total * 100).toFixed(0)}% of all ${esc(sorts[key].toLowerCase())} · ${esc(cause(lead))}</small></article>` : '';
     const tile = (label, v) => `<article class="op-box"><small>${label}</small><b style="font-size:22px;display:block">${v}</b></article>`;
     const sum = k => data.sites.reduce((n, s) => n + s[k], 0);
     return `<div class="op-grid">${headline}${tile('Data from all sites', bytes(sum('bytes')))}${tile('Log lines and traps', number(sum('lines')))}${tile('Device results', number(sum('results')))}</div>
       ${chart(data, top)}
-      <h2>Sites</h2>${table(['Site', sorts[key], 'Share', 'Syslog', 'Traps', 'Firewall', 'Results', 'Connectors', 'Mostly'],
+      <h2>Sites</h2>${table(['Site', sorts[key], 'Share', 'Syslog', 'Traps', 'Firewall', 'Results', 'Stratum Sensors', 'Mostly'],
         sites.map(s => `<tr><td><b>${esc(s.site)}</b></td><td>${value(s)}</td><td style="min-width:120px">${meter(s)}</td><td>${number(s.syslog)}</td><td>${number(s.traps)}</td>
           <td>${number(s.firewall)}</td><td>${number(s.results)}</td><td>${number(s.connectors)}</td><td>${esc(cause(s))}</td></tr>`),
-        'No connector has checked in during this window. Sites polled by the server itself do not appear here.')}
-      <h2>Connectors</h2>${table(['Connector', 'Site', sorts[key], 'Check-ins', 'Syslog', 'Traps', 'Firewall', 'Results', 'Last seen'],
+        'No Stratum Sensor has checked in during this window. Sites polled by the server itself do not appear here.')}
+      <h2>Stratum Sensors</h2>${table(['Stratum Sensor', 'Site', sorts[key], 'Check-ins', 'Syslog', 'Traps', 'Firewall', 'Results', 'Last seen'],
         connectors.map(c => `<tr><td>${esc(c.name || c.id)}</td><td>${esc(c.site)}</td><td>${value(c)}</td><td>${number(c.exchanges)}</td><td>${number(c.syslog)}</td>
           <td>${number(c.traps)}</td><td>${number(c.firewall)}</td><td>${number(c.results)}</td><td>${c.last_seen ? esc(date(c.last_seen)) : '—'}</td></tr>`), 'Nothing yet.')}
-      <p><small>Data is the size of each check-in as the hub reads it, before TLS. A connector that is idle still checks in every few seconds.</small></p>`;
+      <p><small>Data is the size of each check-in as the hub reads it, before TLS. A Stratum Sensor that is idle still checks in every few seconds.</small></p>`;
   }
 
   const views = `<div class="segmented" role="group" aria-label="View">${[['received','Received'],['projected','Projected']].map(([k,v]) => `<button type="button" data-view="${k}" aria-pressed="false">${v}</button>`).join('')}</div>`;
@@ -90,7 +90,7 @@ const trafficView = (() => {
   });
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = demoOnly('Connector traffic','It needs the Stratum server and a site connector.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Stratum Sensor traffic','It needs the Stratum server and a Stratum Sensor.'); return }
     if (state.view === 'projected') return projectionView.page(root, () => current() && state.view === 'projected', views, wireViews);
     const p = new URLSearchParams({hours:state.hours});
     if ($('site').value) p.set('site', $('site').value);
@@ -100,7 +100,7 @@ const trafficView = (() => {
     if (root.key === key && root.children.length) return;
     root.key = key;
     const windows = [['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days'],['2160','90 days'],['8760','1 year']].filter(([h]) => Number(h) <= Math.max(168,24*data.days));
-    root.innerHTML = `<div class="proj-views">${views}</div><p>Which sites and connectors send the hub the most: syslog lines, SNMP traps, firewall logs and device results, counted per 10 minutes for ${formatCount(data.days)} days.
+    root.innerHTML = `<div class="proj-views">${views}</div><p>Which sites and Stratum Sensors send the hub the most: syslog lines, SNMP traps, firewall logs and device results, counted per 10 minutes for ${formatCount(data.days)} days.
         Use it to find the site making the most noise.</p>
       <div class="op-row" style="justify-content:flex-end;gap:12px;flex-wrap:wrap">
         <label>Rank by <select id="traffic-sort">${options(Object.entries(sorts), state.sort)}</select></label>
@@ -136,7 +136,7 @@ const projectionView = (() => {
 
   // ------------------------------------------------------------ all sites
   function list(data) {
-    if (!data.sites.length) return empty('activity','No site has a connector yet','Sites that this server polls itself put no traffic on a connector.');
+    if (!data.sites.length) return empty('activity','No site has a Stratum Sensor yet','Sites that this server polls itself put no traffic on a Stratum Sensor.');
     return `<div class="table-scroll"><table class="hist-table proj-table"><thead><tr><th>Site</th><th>Last 30 days</th><th>Next 30 days</th><th>Later, a month</th><th>Trend</th><th>Busiest 10 minutes</th><th>Based on</th></tr></thead><tbody>${data.sites.map((s,i) =>
       `<tr><td><button type="button" class="link hist-open" data-open="${i}">${esc(s.site)}</button>${state.everyone ? `<small>${esc(s.organization)}</small>` : ''}</td>
         <td>${s.last30==null ? '—' : bytes(s.last30)}${s.last30 && s.last30_days < 30 ? `<small>${s.last30_days} day${s.last30_days===1 ? '' : 's'}</small>` : ''}</td>
@@ -154,7 +154,7 @@ const projectionView = (() => {
     if (!data.per_device) return '<p class="net-note">An estimate needs one site with devices that was measured for a full day.</p>';
     const t = plan(data.per_device,data.idle,count(state.devices)), n = data.per_device.sites;
     return `<p class="proj-answer"><b>About ${bytes(t.expected)} a month</b> <span>likely ${bytes(t.low)} to ${bytes(t.high)}</span></p>
-      <p class="net-note">Based on what a device causes at ${n===1 ? 'the one site' : `the ${formatCount(n)} sites`} measured so far, plus the connector's own check-ins. Firewall logs, flow records and debug logging can add much more.</p>`;
+      <p class="net-note">Based on what a device causes at ${n===1 ? 'the one site' : `the ${formatCount(n)} sites`} measured so far, plus the Stratum Sensor's own check-ins. Firewall logs, flow records and debug logging can add much more.</p>`;
   }
   const planner = data => `<section class="panel hist proj-plan"><div class="hist-head"><div class="hist-title"><h2>Plan a new site</h2></div><div class="hist-side"><label class="inline">Devices <input type="number" id="proj-devices" min="0" max="100000" value="${esc(state.devices)}"></label></div></div><div id="proj-planned">${planned(data)}</div></section>`;
 
@@ -183,7 +183,7 @@ const projectionView = (() => {
     const all = [...data.points,...data.ahead];
     historyView.hover(box,all,{start:all[0].at,end:all.at(-1).at+DAY,step:DAY},p => p.up==null
       ? [['Projected',bytes(p.expected)],['Likely',`${bytes(p.low)} to ${bytes(p.high)}`]]
-      : [['Upload',bytes(p.up)],['Download',p.down==null ? 'not counted yet' : bytes(p.down)],...(p.full ? [] : [['Connector','away part of the day']])]);
+      : [['Upload',bytes(p.up)],['Download',p.down==null ? 'not counted yet' : bytes(p.down)],...(p.full ? [] : [['Stratum Sensor','away part of the day']])]);
   }
   const months = data => data.months.length ? `<h3>Month by month</h3><div class="table-scroll"><table class="hist-table"><thead><tr><th>Month</th><th>Projected</th><th>Likely range</th></tr></thead><tbody>${data.months.map(m =>
     `<tr><td>${esc(date(m.at,{month:'long',year:'numeric'}))}</td><td><b>${bytes(m.expected)}</b></td><td>${bytes(m.low)} to ${bytes(m.high)}</td></tr>`).join('')}</tbody></table></div>` : '';
@@ -234,7 +234,7 @@ const projectionView = (() => {
     const intro = `<div class="proj-views">${views}</div>`;
     if (open) {
       root.innerHTML = `${intro}<section class="panel hist cap"><div class="hist-head"><div class="hist-title"><button type="button" data-back>${icon('left')}All sites</button><h2>${esc(open.site)}</h2><span class="net-quiet">${data ? esc(`${data.site.organization} · ${formatCount(data.site.devices)} device${data.site.devices===1 ? '' : 's'}`) : ''}</span></div></div>
-        ${data ? detail(data) : empty('activity','This site has no connector','This server polls it directly, so there is no connector traffic to project.')}</section>`;
+        ${data ? detail(data) : empty('activity','This site has no Stratum Sensor','This server polls it directly, so there is no Stratum Sensor traffic to project.')}</section>`;
       wire(root);
       root.querySelector('[data-back]').onclick = () => { state.open = null; again() };
       if (!data) return;
@@ -244,7 +244,7 @@ const projectionView = (() => {
       return;
     }
     const whose = currentUser.organizations.length > 1 ? `<div class="segmented" role="group" aria-label="Organizations"><button type="button" data-everyone="" aria-pressed="${!state.everyone}">This organization</button><button type="button" data-everyone="1" aria-pressed="${state.everyone}">All organizations</button></div>` : '';
-    root.innerHTML = `${intro}<p class="proj-views">How much traffic each site puts on the link between its connector and this server, and how much it will be. A client's own internet use is not part of it.</p>
+    root.innerHTML = `${intro}<p class="proj-views">How much traffic each site puts on the link between its Stratum Sensor and this server, and how much it will be. A client's own internet use is not part of it.</p>
       <section class="panel hist cap">${headline(data)}${whose ? `<div class="hist-head">${whose}</div>` : ''}<div class="proj-list">${list(data)}</div></section>${planner(data)}`;
     wire(root);
     root.querySelectorAll('[data-everyone]').forEach(b => { b.onclick = () => { state.everyone = !!b.dataset.everyone; again() } });

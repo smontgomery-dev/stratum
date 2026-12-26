@@ -727,7 +727,7 @@ def from_server(result):
     reason = result.get("reason")
     if isinstance(reason, str):
         reason = reason.replace(
-            "allowed from the connector", "allowed from the Stratum server"
+            "allowed from the Stratum Sensor", "allowed from the Stratum server"
         )
     return dict(result, reason=reason, polled_from={"connector": None, "address": None})
 

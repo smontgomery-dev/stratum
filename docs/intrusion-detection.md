@@ -6,8 +6,8 @@ It starts by itself at a site as soon as a firewall sends something there:
 
 | What arrives | What is found | What you do |
 |---|---|---|
-| **The firewall's logs** | Clients that ask for or connect to about 41,000 known bad sites and addresses: malware, fake sign-in pages, control servers | Send the logs to the site's connector, see [Firewall logs](firewall.md). Nothing to install |
-| **A copy of the traffic**, encrypted as it is | The same, and attacks and malware by what they send and how their encrypted connections look. All 48,000 rules | One line on the connector's computer, and a port mirror |
+| **The firewall's logs** | Clients that ask for or connect to about 41,000 known bad sites and addresses: malware, fake sign-in pages, control servers | Send the logs to the site's Stratum Sensor, see [Firewall logs](firewall.md). Nothing to install |
+| **A copy of the traffic**, encrypted as it is | The same, and attacks and malware by what they send and how their encrypted connections look. All 48,000 rules | One line on the Stratum Sensor's computer, and a port mirror |
 | **A decrypted copy** | Also what is inside encrypted pages and downloads | Optional: [Decrypted traffic](decrypted-traffic.md) |
 
 Each row includes the one before. Turn it off per site with **Turn off**. It then stays off.
@@ -56,19 +56,19 @@ Without them only the addresses in the traffic logs are compared, and the page s
 
 ## A copy of the traffic
 
-1. On the connector's computer, run once. It needs the connector **in Docker** on Linux (x86-64 or arm64) and about 1 GB of free memory:
+1. On the Stratum Sensor's computer, run once. It needs the Stratum Sensor **in Docker** on Linux (x86-64 or arm64) and about 1 GB of free memory:
 
    ```sh
    sudo STRATUM_IDS=1 sh /opt/stratum-site/install.sh
    ```
 
-   It starts one more container. `STRATUM_IDS=0` removes it again. The connector as a Linux service and the Windows connector cannot do this yet, and compare logs only.
+   It starts one more container. `STRATUM_IDS=0` removes it again. The Stratum Sensor as a Linux service and the Windows Stratum Sensor cannot do this yet, and compare logs only.
 2. Mirror a port to that computer. Any network card works, and Stratum finds it by itself. The best place is the port between your clients and the firewall, in both directions.
 
-| From | How it reaches the connector |
+| From | How it reaches the Stratum Sensor |
 |---|---|
 | Any switch | A port mirror (SPAN) by cable to a spare network card without an address |
-| A FortiSwitch, or a switch with ERSPAN | Over the network to the connector's normal address. GRE, ERSPAN, VXLAN and Geneve are understood |
+| A FortiSwitch, or a switch with ERSPAN | Over the network to the Stratum Sensor's normal address. GRE, ERSPAN, VXLAN and Geneve are understood |
 | A FortiGate with a built-in switch | A mirror of one port of that switch to another, by cable to a spare card |
 
 FortiSwitch, on the switch itself ([Fortinet's description](https://docs.fortinet.com/document/fortiswitch/7.2.8/administration-guide/428705)):
@@ -100,17 +100,17 @@ end
 
 A mirror carries as much as the port it copies. Over the network that adds the same load there. Do not mirror the port that the copy itself uses.
 
-On a card that the connector's computer uses for itself, only mirrored packets are read, not the computer's own traffic. On a card without an address everything is read. **Do not use a copy here** on the page stops that.
+On a card that the Stratum Sensor's computer uses for itself, only mirrored packets are read, not the computer's own traffic. On a card without an address everything is read. **Do not use a copy here** on the page stops that.
 
 When [Decrypted traffic](decrypted-traffic.md) is on, the engine reads the card that was chosen there and no other, so that nothing is counted twice. Turned off, it goes back to any mirror.
 
-The Stratum server needs to reach `rules.emergingthreats.net`, and the connector's computer needs Docker Hub once, for the engine. When `STRATUM_THREAT_INTEL=0` is set, no rules are downloaded and nothing starts by itself.
+The Stratum server needs to reach `rules.emergingthreats.net`, and the Stratum Sensor's computer needs Docker Hub once, for the engine. When `STRATUM_THREAT_INTEL=0` is set, no rules are downloaded and nothing starts by itself.
 
 ## How big the computer should be
 
-The engine for a copy of the traffic runs on the connector's computer, not on the Stratum server. Give the processors and memory to that computer.
+The engine for a copy of the traffic runs on the Stratum Sensor's computer, not on the Stratum server. Give the processors and memory to that computer.
 
-| Connector's computer | Traffic without loss | Memory for the engine |
+| Stratum Sensor's computer | Traffic without loss | Memory for the engine |
 |---|---|---|
 | 2 cores, 4 GB | About 600 Mbit/s | 2 GB |
 | **4 cores, 8 GB** (recommended) | About 2 Gbit/s | 4 GB |
@@ -133,7 +133,7 @@ Do this at one site, with one computer you can use, before clients rely on it.
 2. Install the engine as above. The site says **Running** and shows when the engine last proved that it detects.
 3. On the test computer, open `https://example.com/stratum-detection-test`. The browser shows an ordinary page or an error, both are fine. Within two minutes *Detection works* appears on the page, with that computer's address. This proves the whole way: the firewall decrypts, the copy arrives, the engine matches, and Stratum shows it.
 4. Add a rule of your own with severity **Serious** for a site you can visit, for example `alert http any any -> any any (msg:"My test"; http.host; content:"example.org"; startswith;)`. Turn on the alert rule **Serious match in Intrusion detection** for the site. Open that site and check that the alert reaches you. Then delete the rule.
-5. On the connector's computer run `sudo docker compose -f /opt/stratum-site/compose.connector.yaml stop ids`. Within a minute the page says in red that intrusion detection is not working, and after 15 minutes the alert comes. Bring it back with `start ids` in place of `stop ids`, and see it recover.
+5. On the Stratum Sensor's computer run `sudo docker compose -f /opt/stratum-site/compose.connector.yaml stop ids`. Within a minute the page says in red that intrusion detection is not working, and after 15 minutes the alert comes. Bring it back with `start ids` in place of `stop ids`, and see it recover.
 6. Browse normally for a day. Look at every match, and choose **This is normal here…** for what is harmless on your network.
 7. Add the other clients to the policy. Look at the page again after an hour: it must say **Running**, not **Overloaded**.
 
@@ -152,7 +152,7 @@ A page without matches must not be mistaken for a quiet network, so Stratum chec
 | The engine stops, hangs, or runs out of memory | Starts it again. This takes about a minute |
 | New rules do not start | Goes back to the last rules that worked, and says so |
 | The download fails, is damaged, or brings far fewer rules than before | Keeps the rules it has, tries again every hour (every five minutes while it has none), and says so after three days |
-| The connector loses Stratum | The engine goes on, and up to three hours of matches are sent later |
+| The Stratum Sensor loses Stratum | The engine goes on, and up to three hours of matches are sent later |
 | One rule matches many clients | Five alerts for that rule, then one for all the others |
 
 ## What the page shows
@@ -221,12 +221,12 @@ A match is a rule number, a client address, a site name, a port, a count and two
 | Rules against log lines | `intrusion_logs.py`, called by `firewall_logs.ingest` |
 | Any mirror, on any card | `packet_probe.py` (`Wide`), `decrypted.attach` |
 | Presets, topics and the words | `intrusion_words.py` |
-| The connector's side | `packet_probe.py` (`Engine`), `connector.rules_fetch`, `connector_hub.rules_stream` |
+| The Stratum Sensor's side | `packet_probe.py` (`Engine`), `connector.rules_fetch`, `connector_hub.rules_stream` |
 | The engine | service `ids` in `compose.connector.yaml`, pinned by digest |
 
-The engine reads traffic that strangers can shape, so its container has no network, no rights, no writable disk and no access to the connector. The capture service shares one folder with it, which the engine can only read: the rules and settings, a pipe for packets, a pipe for messages, and a socket for matches. Nothing arrives over the network. When the engine stops, it is started again within half a minute, and Decrypted traffic goes on without it. When the engine is too slow or its memory is full, packets are skipped and the page says how many. When the system ends it for its memory, it goes on with the settings for 2 GB.
+The engine reads traffic that strangers can shape, so its container has no network, no rights, no writable disk and no access to the Stratum Sensor. The capture service shares one folder with it, which the engine can only read: the rules and settings, a pipe for packets, a pipe for messages, and a socket for matches. Nothing arrives over the network. When the engine stops, it is started again within half a minute, and Decrypted traffic goes on without it. When the engine is too slow or its memory is full, packets are skipped and the page says how many. When the system ends it for its memory, it goes on with the settings for 2 GB.
 
-The rules go to the connector over its existing link and are checked against the checksum in the signed-in site settings.
+The rules go to the Stratum Sensor over its existing link and are checked against the checksum in the signed-in site settings.
 
 ## What was tested
 

@@ -21,7 +21,7 @@ const vpnClientsView = (() => {
 
   // ------------------------------------------------------------ setting up each vendor
   // Menu names follow each vendor's documentation; docs/client-vpn.md lists the sources.
-  const logTo = 'On the Firewall page in Stratum, choose this firewall for the exact address and port of the site connector.';
+  const logTo = 'On the Firewall page in Stratum, choose this firewall for the exact address and port of the Stratum Sensor.';
   const guides = {
     panos:['Palo Alto GlobalProtect',[
       'On the firewall, open Device > Admin Roles and add a role of type Device. On the XML API tab enable only Operational Requests. Disable everything on the Web UI and REST API tabs and set Command Line to None.',
@@ -31,19 +31,19 @@ const vpnClientsView = (() => {
       'SNMP on PAN-OS only gives the number of users, so the names need this key. A firewall that already sends its GlobalProtect log as syslog also shows users without a key, from the next time each one connects.'],
     fortigate:['Fortinet FortiGate',[
       'FortiGates polled over SNMP show SSL VPN users with nothing more to set up.',
-      'For IPsec (FortiClient) users too, add a FortiOS REST API token: System > Administrators > Create New > REST API Admin, with the site connector as a trusted host. Its profile needs Read on VPN.',
+      'For IPsec (FortiClient) users too, add a FortiOS REST API token: System > Administrators > Create New > REST API Admin, with the Stratum Sensor as a trusted host. Its profile needs Read on VPN.',
       'In Stratum, open the firewall, choose Edit and paste the token. If it already has a token, only add Read on VPN to its profile.'],
       'A FortiGate that sends its VPN event log as syslog also shows connects and disconnects between polls.'],
     asa:['Cisco ASA and Firepower',[
       'Firewalls polled over SNMP show Secure Client (AnyConnect) and IPsec users with nothing more to set up.',
-      'If the firewall only gives the number of users, send its log to the site connector at level informational or with messages 722051, 713228 and 113019. '+logTo],
+      'If the firewall only gives the number of users, send its log to the Stratum Sensor at level informational or with messages 722051, 713228 and 113019. '+logTo],
       'Firepower Threat Defense needs SNMP turned on under Platform Settings.'],
     checkpoint:['Check Point',[
       'Gateways polled over SNMP show each connected address and since when. Check Point does not give user names over SNMP.',
       'For the names, send the log with Log Exporter in syslog format from the management server: cp_log_export add name stratum target-server <connector> target-port <port> protocol udp format syslog. '+logTo],
       'A name appears the next time that user connects.'],
     watchguard:['WatchGuard Firebox',[
-      'A Firebox does not give its connected users over SNMP, so Stratum reads them from its log. In Fireware Web UI open System > Logging > Syslog Server and send the log to the site connector. '+logTo,
+      'A Firebox does not give its connected users over SNMP, so Stratum reads them from its log. In Fireware Web UI open System > Logging > Syslog Server and send the log to the Stratum Sensor. '+logTo,
       'Leave the event log type enabled, so sign-ins and sign-outs of Mobile VPN are sent.'],
       'Users who were connected before the log arrived appear the next time they connect.']
   };
@@ -59,10 +59,10 @@ const vpnClientsView = (() => {
     if (f.platform==='panos') {
       const why = {no_key:['partial','Needs an API key','Without a key only the number of users is known.'],denied:['error','Key refused','The firewall refused the API key. Check the key and that its admin role allows Operational Requests in the XML API.'],
         untrusted:['partial','Certificate not trusted','Compare and trust the certificate first. The API key was not sent.'],changed:['error','Certificate changed','The certificate is not the one that was trusted, so the API key was not sent.'],
-        unreachable:['error','API not reached','The site connector could not reach the HTTPS management interface.'],unavailable:['error','No list','The firewall answered without a list of users. Check that its admin role allows Operational Requests in the XML API.']}[f.state];
+        unreachable:['error','API not reached','The Stratum Sensor could not reach the HTTPS management interface.'],unavailable:['error','No list','The firewall answered without a list of users. Check that its admin role allows Operational Requests in the XML API.']}[f.state];
       if (why) return [why[0],why[1],why[2]+counted+listens];
     }
-    if (!f.state) return ['stale','Waiting','Not read yet. If this stays after the next poll, update the site connector.'+counted+listens];
+    if (!f.state) return ['stale','Waiting','Not read yet. If this stays after the next poll, update the Stratum Sensor.'+counted+listens];
     if (!f.fresh) return ['stale','Not read lately',(f.read ? `Last read ${esc(ago(f.read))}.` : 'The firewall gave no list of users.')+counted+listens];
     if (f.platform==='fortigate' && f.method==='snmp') return ['partial','SSL VPN only',({no_key:'IPsec users need a REST API token.',denied:'The REST API token cannot read VPN. Give its profile Read on VPN to add IPsec users.',
       untrusted:'Trust the REST API certificate to add IPsec users.',changed:'The REST API certificate changed. Trust it to add IPsec users.'}[f.state] || 'The REST API did not answer, so IPsec users are missing.')+listens];
@@ -117,7 +117,7 @@ const vpnClientsView = (() => {
     const read = d.firewalls.filter(f => f.fresh || f.logged).length;
     const twice = list && state.show==='active' ? new Set(list.sessions.filter(r => r.elsewhere.length).map(r => r.who)).size : 0;
     const any = d.firewalls.length, ever = d.connected || d.peak || list?.total;
-    if (!any) return `<section class="op-box"><h2>See who is connected to your VPN</h2><p>No supported firewall is known here yet. Add a Palo Alto, FortiGate, Cisco ASA or Firepower, Check Point or WatchGuard firewall on Devices, or let it send its log to the site connector.</p>
+    if (!any) return `<section class="op-box"><h2>See who is connected to your VPN</h2><p>No supported firewall is known here yet. Add a Palo Alto, FortiGate, Cisco ASA or Firepower, Check Point or WatchGuard firewall on Devices, or let it send its log to the Stratum Sensor.</p>
       ${admin ? '<button type="button" class="primary" data-goto="devices">Open Devices</button>' : ''}</section>${setup('')}`;
     const facts = historyView.facts([['Connected now',count(d.connected),d.users && d.users !== d.connected ? plural(d.users,'user') : ''],
       ['Most at once',count(d.peak),d.peak_at ? esc(moment(d.peak_at)) : ''],['Firewalls read',`${count(read)} of ${count(any)}`],
@@ -141,7 +141,7 @@ const vpnClientsView = (() => {
     return data;
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Client VPN','Client VPN users are read from firewalls through a site connector.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Client VPN','Client VPN users are read from firewalls through a Stratum Sensor.'); return }
     const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
     if (typing && !forced && root.children.length) return;
     const d = await get('vpn/clients/overview',{hours:state.hours});

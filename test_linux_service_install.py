@@ -143,7 +143,7 @@ def test_linux_service_install_pairs_and_connects(client, monkeypatch):
             # An update: no code, the files come over the paired certificate.
             again = await asyncio.to_thread(run, "sh", str(site / "install.sh"))
             assert again.returncode == 0, again.stdout + again.stderr
-            assert "Updating the Stratum site connector" in again.stdout
+            assert "Updating the Stratum Sensor" in again.stdout
             assert "Already paired" in again.stdout
             # The other kind is refused on a computer that has this one.
             other = await asyncio.to_thread(

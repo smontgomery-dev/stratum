@@ -52,9 +52,9 @@ def eligibility(c, user, plan):
         s=plan["intent"]["site"],
     ).first():
         if os.getenv("STRATUM_REMOTE_CHANGEGUARD") != "1":
-            return "Remote deployment is disabled. Enable ChangeGuard on the API and connector hub."
+            return "Remote deployment is disabled. Enable ChangeGuard on the API and Stratum Sensor hub."
         if not (plan.get("delivery") or {}).get("id"):
-            return "No active ChangeGuard connector covers all targets. Check site grants, trust files and connector version."
+            return "No active ChangeGuard Stratum Sensor covers all targets. Check site grants, trust files and Stratum Sensor version."
     elif plan.get("delivery"):
         return "Site assignment changed. Review again."
     return ""
@@ -145,7 +145,7 @@ def expire(c):
             c,
             overdue,
             "uncertain",
-            reason="No connector verified recovery. Restore site access and retry verification."
+            reason="No Stratum Sensor verified recovery. Restore site access and retry verification."
             if overdue["connector"]
             else "No ChangeGuard worker verified recovery. Check the switches, then retry verification.",
         )

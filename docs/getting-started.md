@@ -6,7 +6,7 @@
 |---|---|
 | Choose your management networks | The organization or a site has networks, or a device is already added |
 | Create your sites | A site exists |
-| Set up site connectors (optional) | A site connector has paired |
+| Set up Stratum Sensors (optional) | A Stratum Sensor has paired |
 | Add your first device | A device has answered a poll |
 | Turn on alerts (optional) | A rule delivers: by webhook or Teams, or by email with a working mailbox and at least one recipient |
 | Back up configurations (optional) | A device has a backup schedule or a stored version |
@@ -18,6 +18,6 @@
 - **Not needed** takes an optional step off the list for the whole organization. Open the step again to put it back.
 - When a step opens another page, a strip at the top says what to do there and leads back to the guide.
 - **Hide from the menu** hides the guide for the organization. It also leaves the menu when no steps are left. Search the console (Ctrl+K) for "Getting started" to open it again.
-- Platform administrators and administrators with Full organization access see the guide. Site administrators do not. Both can set up connectors. Only a platform administrator can give the organization its networks, which a connector's site needs.
+- Platform administrators and administrators with Full organization access see the guide. Site administrators do not. Both can set up Stratum Sensors. Only a platform administrator can give the organization its networks, which a Stratum Sensor's site needs.
 
 The API is `GET` and `POST /setup-guide` (`setup_guide.py`). Migration 093 stores only what was skipped and whether the guide is hidden.

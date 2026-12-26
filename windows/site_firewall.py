@@ -79,7 +79,7 @@ def check_ports(syslog, traps):
         raise ValueError("Syslog and SNMP traps need different ports.")
     for port in chosen:
         if port in RESERVED:
-            raise ValueError(f"The connector already uses port {port}.")
+            raise ValueError(f"The Stratum Sensor already uses port {port}.")
     return tuple(chosen)
 
 
@@ -200,11 +200,11 @@ def question(conflict):
     name = "Syslog" if what == "syslog" else "SNMP traps"
     text = f"{name} cannot use UDP {port} on this computer: {program} holds it."
     if free is None:
-        return text + " Choose a free port in Connector settings."
+        return text + " Choose a free port in Stratum Sensor settings."
     return (
         f"{text}\n\nUse UDP {free} instead?\n\nYou must then set port {free} on every "
         f"device that sends {'syslog' if what == 'syslog' else 'traps'} here. "
-        f"With No, the connector keeps UDP {port} and starts receiving when "
+        f"With No, the Stratum Sensor keeps UDP {port} and starts receiving when "
         f"{program} lets go of it. Stratum never stops the other program."
     )
 

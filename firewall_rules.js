@@ -68,7 +68,7 @@ const firewallRulesView = (() => {
     }[f.state];
     const last = f.read ? ` The rules below were read ${ago(f.read)} ago.` : '';
     if (why) return [why[0], why[1], why[2] + last];
-    if (!f.state) return ['stale', 'Waiting', 'Not read yet. If this stays for an hour, update the site connector.'];
+    if (!f.state) return ['stale', 'Waiting', 'Not read yet. If this stays for an hour, update the Stratum Sensor.'];
     if (!f.fresh) return ['stale', 'Not read lately', last.trim()];
     if (!f.counted) return ['partial', 'No counters', `The rules were read, but not how often they are used, so unused rules cannot be found. ${help}`];
     return ['online', 'Read', `${plural(f.rules, 'rule')}, ${formatCount(f.on)} switched on. Read ${ago(f.read)} ago.`];
