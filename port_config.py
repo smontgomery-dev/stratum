@@ -96,7 +96,7 @@ ELSEWHERE = {
     "meraki-ms": "Meraki",
 }
 OLD_CONNECTOR = (
-    "The site connector is too old to configure ports. It updates itself to this "
+    "The Stratum Sensor is too old to configure ports. It updates itself to this "
     "server's version; try again after it has."
 )
 MESSAGES = {
@@ -155,7 +155,7 @@ BOUNCE_MESSAGES = {
     "busy": "A guided change started on this switch first. The port was not bounced.",
     "undoing": "The port was shut down and Stratum lost contact. The switch turns it back on by itself within about 4 minutes. Stratum then reads the port again.",
     "undo_unknown": "The port was shut down and Stratum could not read it since. The switch was set to turn it back on by itself. Check it now.",
-    "old": "The site connector is too old to bounce ports. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Sensor is too old to bounce ports. It updates itself to this server's version; try again after it has.",
 }
 # A VLAN is created on the FortiGate, so its outcomes read differently.
 VLAN_MESSAGES = {
@@ -176,7 +176,7 @@ VLANSET_MESSAGES = {
     "partial": "The switch created only some of the VLANs. Check its VLAN list.",
     "unconfirmed": "The VLANs were sent but Stratum could not read the list afterwards.",
     "unreadable": "Stratum could not read the switch's VLAN list. Nothing was sent.",
-    "unsupported": "The site connector is too old to create VLANs. It updates itself to this server's version; try again after it has.",
+    "unsupported": "The Stratum Sensor is too old to create VLANs. It updates itself to this server's version; try again after it has.",
     "lost": "The poller did not report back. Try again: VLANs that exist are left alone.",
 }
 # Listing and adding VRFs (vrfs.py).
@@ -189,9 +189,9 @@ VRF_MESSAGES = {
     "partial": "Only part of the VRF was added and Stratum could not remove it again. Check the VRF on the switch.",
     "unconfirmed": "The VRF was sent but Stratum could not confirm it. Read the VRFs again before trying once more.",
     "unreadable": "Stratum could not read the VRFs of this switch. Its model or release may not have them.",
-    "unsupported": "Stratum could not read VRFs here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum could not read VRFs here. If the site has a Stratum Sensor, it may still be updating itself to this server's version; try again after it has.",
     "lost": "The poller did not report back. Read the VRFs again to see what is on the switch.",
-    "old": "The site connector is too old for VRFs. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Sensor is too old for VRFs. It updates itself to this server's version; try again after it has.",
 }
 # Reading and changing a switch's configuration (switch_config.py).
 SWITCH_MESSAGES = {
@@ -203,13 +203,13 @@ SWITCH_MESSAGES = {
     "reverted": "The switch did not take the whole change, so Stratum put the previous settings back.",
     "partial": "The change was only partly applied and the previous settings could not be fully restored. Check the switch.",
     "unconfirmed": "The change was sent but Stratum could not read the switch afterwards. Read it again to see what it has.",
-    "unreachable": "The switch could not be reached on the connection this needs. Nothing was sent. Cisco IOS, IOS XE, Cisco Business, AOS-CX, Junos, OS10 and SONiC need SSH open from Stratum, or from the site connector.",
+    "unreachable": "The switch could not be reached on the connection this needs. Nothing was sent. Cisco IOS, IOS XE, Cisco Business, AOS-CX, Junos, OS10 and SONiC need SSH open from Stratum, or from the Stratum Sensor.",
     "unreadable": "Stratum could not read this switch's configuration.",
-    "unsupported": "Stratum could not do this here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum could not do this here. If the site has a Stratum Sensor, it may still be updating itself to this server's version; try again after it has.",
     "lost": "The poller did not report back. Read the switch again to see what it has.",
     "undoing": "Stratum lost contact after the change. The switch puts the previous settings back by itself within about 4 minutes. Stratum then reads it again and shows the result here.",
     "undo_unknown": "Stratum lost contact after the change and could not read the switch since. It was set to put the previous settings back by itself. Check that you can reach it.",
-    "old": "The site connector is too old for this. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Sensor is too old for this. It updates itself to this server's version; try again after it has.",
 }
 # Reading and changing a firewall's rules, addresses and services (firewall_config.py).
 FIREWALL_MESSAGES = {
@@ -226,10 +226,10 @@ FIREWALL_MESSAGES = {
     "unreachable": "The firewall could not be reached on its HTTPS port, or its certificate is not trusted yet. Its device page says which. Nothing was sent.",
     "outside": "The firewall is outside the permitted management networks.",
     "unreadable": "Stratum could not read this firewall's configuration.",
-    "unsupported": "Stratum could not do this here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum could not do this here. If the site has a Stratum Sensor, it may still be updating itself to this server's version; try again after it has.",
     "off": "Changes were turned off for this firewall before this was sent.",
     "lost": "The poller did not report back. Read the firewall again to see what it has.",
-    "old": "The site connector is too old for this. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Sensor is too old for this. It updates itself to this server's version; try again after it has.",
 }
 # Reading and changing the Wi-Fi of a controller (wireless_config.py).
 WIFI_MESSAGES = {
@@ -245,11 +245,11 @@ WIFI_MESSAGES = {
     "unreachable": "The controller could not be reached over HTTPS. Nothing was sent.",
     "outside": "The controller is outside the permitted management networks.",
     "unreadable": "Stratum could not read this controller's Wi-Fi configuration. RESTCONF has to be on, and the login needs {hint}.",
-    "unsupported": "Stratum could not do this here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum could not do this here. If the site has a Stratum Sensor, it may still be updating itself to this server's version; try again after it has.",
     "off": "Changes were turned off for this controller before this was sent.",
     "busy": "A guided change started on this controller first. Nothing was sent.",
     "lost": "The poller did not report back. Read the controller again to see what it has.",
-    "old": "The site connector is too old for this. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Sensor is too old for this. It updates itself to this server's version; try again after it has.",
 }
 RESTART_MESSAGES = {
     "applied": "The controller took the restart. The access point is back in about 5 minutes.",
@@ -272,7 +272,7 @@ UNIFI_MESSAGES = {
     "unreachable": "The UniFi controller could not be reached. Nothing was sent.",
     "outside": "The UniFi controller is outside the permitted management networks.",
     "unreadable": "Stratum could not read this port from the UniFi controller.",
-    "unsupported": "Stratum cannot do this here. If the site has a connector, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum cannot do this here. If the site has a Stratum Sensor, it may still be updating itself to this server's version; try again after it has.",
     "off": "Changes were turned off for this controller before this was sent.",
 }
 UNIFI_BOUNCE = {
@@ -308,7 +308,7 @@ BLOCK_MESSAGES = {
     "unreachable": "The controller could not be reached. Nothing was sent.",
     "outside": "The controller is outside the permitted management networks.",
     "unreadable": "Stratum could not look up this client on the controller. Its release, or the login stored for it, may not allow that. Nothing was sent.",
-    "unsupported": "Clients cannot be blocked here yet. If the site has a connector, it may still be updating itself to this server's version.",
+    "unsupported": "Clients cannot be blocked here yet. If the site has a Stratum Sensor, it may still be updating itself to this server's version.",
     "lost": "The poller did not report back. Check the client on the controller.",
     "off": "Blocking clients on controllers is turned off in Settings › Device writes. Nothing was sent.",
     "busy": "A guided change started on this controller first. Nothing was sent.",
@@ -1877,7 +1877,7 @@ def _bounce_plan(port, item, latest):
             )
     if item.get("vlan") == "trunk" or item.get("mode") == "trunk":
         warnings.append(
-            "This is a trunk. Do not continue if Stratum or its site connector is "
+            "This is a trunk. Do not continue if Stratum or its Stratum Sensor is "
             "behind it."
         )
     return warnings

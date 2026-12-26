@@ -185,7 +185,7 @@ def prepare_tunnel():
     except Exception as exc:  # noqa: BLE001 - the console still runs; sites wait
         events.emit(
             "connector.tunnel.unavailable",
-            "Connector tunnel unavailable. Set CONNECTOR_HOST to the public name.",
+            "Stratum Sensor tunnel unavailable. Set CONNECTOR_HOST to the public name.",
             error=type(exc).__name__,
         )
 
@@ -1964,7 +1964,7 @@ async def console_host_key(user, uid):
         if not answer:
             raise HTTPException(
                 504,
-                "The site connector did not answer. Check that it is connected and up to date.",
+                "The Stratum Sensor did not answer. Check that it is connected and up to date.",
             )
         try:
             host, kind, blob = answer["key"].split()
@@ -3820,7 +3820,7 @@ def download_connector(filename: str, user: ScopedUser):
                 "Content-Disposition": f'attachment; filename="{DOCKER_CONNECTOR}"'
             },
         )
-    raise HTTPException(404, "Connector package unavailable.")
+    raise HTTPException(404, "Stratum Sensor package unavailable.")
 
 
 @app.post("/connectors")
@@ -4511,7 +4511,7 @@ def snmp_credential(site: str, user: ScopedUser):
             t=user["tenant"],
             s=site,
         ).first():
-            raise HTTPException(404, "Site has no connector")
+            raise HTTPException(404, "Site has no Stratum Sensor")
         cred = connector_address.snmp(c, user["tenant"], site)
         if not cred:
             raise HTTPException(404, "SNMP delivery needs the syslog intake release")

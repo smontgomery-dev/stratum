@@ -9,16 +9,16 @@ redirect other people's traffic or let others in:
   passes through it.
 - **Unknown switches.** A switch that nobody added to Stratum.
 
-A [connector on Linux](#what-the-connector-hears-itself) hears all three on its own network
+A [Stratum Sensor on Linux](#what-the-stratum-sensor-hears-itself) hears all three on its own network
 port. Stratum adds what switches, firewalls and DHCP servers report. It changes nothing on
 a switch. **What Stratum can see** on the page
 says which sources report. Without them an empty list does not mean a clean network.
 
-## What the connector hears itself
+## What the Stratum Sensor hears itself
 
-A connector on Linux listens on every network card that is connected to the site, for ARP,
+A Stratum Sensor on Linux listens on every network card that is connected to the site, for ARP,
 DHCP, LLDP, CDP and spanning tree and nothing else. No switch has to send syslog. The
-connector stores nothing of it on its disk and uses no password for it.
+Stratum Sensor stores nothing of it on its disk and uses no password for it.
 
 It also asks two questions, unless an administrator chooses **Only listen** for the site:
 
@@ -28,10 +28,10 @@ It also asks two questions, unless an administrator chooses **Only listen** for 
 
 It does not ask on a card without an address, where a copy of traffic usually arrives.
 
-It needs packet capture to be on for the connector
+It needs packet capture to be on for the Stratum Sensor
 ([how](packet-capture.md#turn-on-captures-on-a-connectors-host)). In a Docker install the
-capture service must also be from this release or later, so install the connector again
-once. The Linux service gets it with its automatic update. A connector on Windows cannot
+capture service must also be from this release or later, so install the Stratum Sensor again
+once. The Linux service gets it with its automatic update. A Stratum Sensor on Windows cannot
 listen, because Windows does not allow it.
 
 ### Which VLANs it hears
@@ -40,20 +40,20 @@ A switch port carries only its own VLANs. The page lists every VLAN of the site:
 
 | Heard | Meaning |
 |---|---|
-| Yes | The port of the connector carries the VLAN |
+| Yes | The port of the Stratum Sensor carries the VLAN |
 | Partly | A switch or gateway reports ARP entries from there. ARP spoofing can show, a second DHCP server only in switch logs or traffic records |
 | No | Nothing reports from there |
 
-To add a VLAN, tag it on the switch port of the connector. The connector needs no address
+To add a VLAN, tag it on the switch port of the Stratum Sensor. The Stratum Sensor needs no address
 in it.
 
 ## Unknown DHCP servers
 
 | Source | What it shows | What it needs |
 |---|---|---|
-| Site connector | Every server that answers in the VLANs it hears, with the gateway and DNS servers it hands out. Reported within about two minutes of an answer | A connector on Linux with packet capture |
+| Stratum Sensor | Every server that answers in the VLANs it hears, with the gateway and DNS servers it hands out. Reported within about two minutes of an answer | A Stratum Sensor on Linux with packet capture |
 | Switch logs | The port of a server whose answers the switch dropped. Read every minute | DHCP snooping on the switch, and [syslog](syslog.md) to Stratum |
-| Client DHCP requests | Which server each client accepted, also where no switch blocks it | [A copy of the requests](#client-requests) at the site connector |
+| Client DHCP requests | Which server each client accepted, also where no switch blocks it | [A copy of the requests](#client-requests) at the Stratum Sensor |
 | Firewall logs, flow records | Who sends from the DHCP server port | [Firewall syslog](firewall.md) or [NetFlow and sFlow](flow-analysis.md) |
 
 The MAC address and the switch port come from ARP and MAC tables. Of all switches that
@@ -77,24 +77,24 @@ server is not trusted for DHCP snooping.
 
 ### Client requests
 
-A connector that receives a copy of client DHCP requests sees the server each client
-chose (option 54). For a Docker connector installed or reinstalled from this release:
+A Stratum Sensor that receives a copy of client DHCP requests sees the server each client
+chose (option 54). For a Docker Stratum Sensor installed or reinstalled from this release:
 
-1. In the connector's `.env` set `CONNECTOR_INTAKE=udp,tls,snmp,dhcp` and
+1. In the Stratum Sensor's `.env` set `CONNECTOR_INTAKE=udp,tls,snmp,dhcp` and
    `INTAKE_DHCP_PUBLISH=0.0.0.0:67`, then run
    `docker compose -f compose.connector.yaml up -d`. The host must not
    run a DHCP server itself.
 2. Allow UDP 67 from the gateways in the host's firewall.
-3. On each client VLAN of the gateway add the connector as an extra helper, for example
+3. On each client VLAN of the gateway add the Stratum Sensor as an extra helper, for example
    `ip helper-address 192.0.2.20` on Cisco. Keep the existing one. The
    gateway's address must be in the site's management networks.
 
-The connector never answers. The Windows connector has no setting for this yet.
+The Stratum Sensor never answers. The Windows Stratum Sensor has no setting for this yet.
 
 ## ARP spoofing
 
 Stratum remembers the MAC address of each gateway, managed device, DHCP server and DNS server the
-first time it sees one (**Protected addresses**). ARP tables, and the answers a connector
+first time it sees one (**Protected addresses**). ARP tables, and the answers a Stratum Sensor
 hears, are compared every five minutes.
 
 | Finding | When | Severity |
@@ -115,7 +115,7 @@ hears, are compared every five minutes.
 
 | Source | What it shows |
 |---|---|
-| Site connector | The switch it is plugged into, and the switch that leads the spanning tree (LLDP, CDP, STP) |
+| Stratum Sensor | The switch it is plugged into, and the switch that leads the spanning tree (LLDP, CDP, STP) |
 | LLDP and CDP of managed switches | A neighbor that calls itself a switch or router and is not in Stratum |
 | MAC tables of managed switches | Four or more clients on one access port without a neighbor, for 10 minutes. A cheap switch announces nothing, but the clients behind it show |
 
@@ -133,7 +133,7 @@ phones and on-call. PagerDuty gets it as critical.
 ## What it cannot do
 
 - See an attack that no source reports. A switch does not pass on what one client sends
-  only to another, so the connector does not hear ARP spoofing aimed at a single client.
+  only to another, so the Stratum Sensor does not hear ARP spoofing aimed at a single client.
   It shows when the switch or the gateway reports its ARP table.
 - See a small switch with fewer than four clients that announces nothing.
 - Know that the first MAC address was the right one. Look through **Protected addresses**
@@ -149,7 +149,7 @@ phones and on-call. PagerDuty gets it as critical.
 | `POST /lan-threats/servers/{id}` `{trusted, note}` | administrators | trusts a server or stops |
 | `POST /lan-threats/arp/{id}` `{action}` | administrators | `accept`, `ignore` or `watch` |
 | `POST /lan-threats/switches/{id}` `{known, note}` | administrators | marks a switch as known, or removes the mark |
-| `POST /lan-threats/box` `{site, ask}` | administrators | lets the connectors of a site ask, or only listen |
+| `POST /lan-threats/box` `{site, ask}` | administrators | lets the Stratum Sensors of a site ask, or only listen |
 
 Decisions are in the audit log. Data: migration 114 (`dhcp_sources`, `arp_bindings`,
 `arp_threats`), 157 (`lan_watch`, `lan_watch_sites`, `lan_switches`,

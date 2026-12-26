@@ -56,7 +56,7 @@ operationsPages.audit = (() => {
   const about = e => e.device ? (e.device + ' ' + e.subject.split(' ').slice(1).join(' ')).trim() : e.subject === e.ip ? '' : e.subject;
   const sentence = text => text ? (text[0].toUpperCase() + text.slice(1)).replace(/^Sso\b/,'SSO') : '';
   const row = e => `<details class="audit-row"><summary><time datetime="${new Date(e.stamp * 1000).toISOString()}">${esc(date(e.stamp))}</time>
-    <b>${esc(e.actor)}</b><span class="audit-what">${esc(sentence(e.action))}${e.refused ? ' <span class="badge error">Refused or failed</span>' : ''}${about(e) ? `<small>${esc(about(e))}</small>` : ''}</span>
+    <b>${esc(e.actor)}</b><span class="audit-what">${esc(sentence(shownName(e.action)))}${e.refused ? ' <span class="badge error">Refused or failed</span>' : ''}${about(e) ? `<small>${esc(about(e))}</small>` : ''}</span>
     <span class="audit-where">${esc(e.site === e.subject ? '' : e.site || '')}<small>${esc(e.ip || (e.actor === 'local' ? 'Server console' : ''))}</small></span></summary><div>${detail(e)}</div></details>`;
 
   async function load(root, more='') {

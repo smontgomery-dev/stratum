@@ -15,7 +15,7 @@
 
 ## Set up
 
-The FortiGate needs a REST API token in Stratum, see [firewall.md](firewall.md#fortigate-rest-api-token). In the token's administrator profile give **Read** on **Firewall** (Policy, Address, Service). Read on Network lets Stratum see which interfaces lead to the internet. A site connector needs this release. The rules are read with a poll every 30 minutes.
+The FortiGate needs a REST API token in Stratum, see [firewall.md](firewall.md#fortigate-rest-api-token). In the token's administrator profile give **Read** on **Firewall** (Policy, Address, Service). Read on Network lets Stratum see which interfaces lead to the internet. A Stratum Sensor needs this release. The rules are read with a poll every 30 minutes.
 
 ## How it decides
 

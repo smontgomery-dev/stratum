@@ -345,7 +345,7 @@ def alerts(c, tenant, site, names):
         if r["baseline"]:
             continue
         p = r["place"]
-        spot = f"{names.get(p.get('device'), 'a switch')} {p.get('port') or ''}".rstrip() if p.get("device") else f"connector {p.get('box')}"  # fmt: skip
+        spot = f"{names.get(p.get('device'), 'a switch')} {p.get('port') or ''}".rstrip() if p.get("device") else f"Stratum Sensor {p.get('box')}"  # fmt: skip
         words = f" · {p['clients']} clients on {spot}" if r["how"] == "crowd" else f" · seen at {spot}"  # fmt: skip
         yield (
             f"switch/{r['id']}",

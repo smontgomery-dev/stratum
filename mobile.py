@@ -55,7 +55,7 @@ WATCHED = (
 TITLES = {
     "device": ("Device down", "Device recovered"),
     "port": ("Port down", "Port recovered"),
-    "connector": ("Connector problem", "Connector recovered"),
+    "connector": ("Stratum Sensor problem", "Stratum Sensor recovered"),
     "config": ("Configuration changed", "Configuration changed"),
     "backup": ("Backup failing", "Backup working again"),
     "compliance": ("Configuration drift", "Configuration back to baseline"),

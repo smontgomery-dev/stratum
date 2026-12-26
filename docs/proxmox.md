@@ -1,6 +1,6 @@
 # Proxmox VE hosts
 
-**Infrastructure › Virtual hosts** shows what is inside each Proxmox VE node at the chosen site: its bridges and SDN zones, the VLANs and guests on them, the physical adapters they leave by, and the traffic of every guest adapter. It is the same page as for [VMware ESXi](esxi.md). A node is added like any other device and polled on the normal schedule by the site connector or the central worker.
+**Infrastructure › Virtual hosts** shows what is inside each Proxmox VE node at the chosen site: its bridges and SDN zones, the VLANs and guests on them, the physical adapters they leave by, and the traffic of every guest adapter. It is the same page as for [VMware ESXi](esxi.md). A node is added like any other device and polled on the normal schedule by the Stratum Sensor or the central worker.
 
 Stratum only reads. The driver (`drivers.ProxmoxHost`) sends a fixed list of GET requests, all of which the built-in **PVEAuditor** role allows. It cannot change the node, a bridge or a guest.
 
@@ -9,7 +9,7 @@ Stratum only reads. The driver (`drivers.ProxmoxHost`) sends a fixed list of GET
 1. In Proxmox VE, open **Datacenter › Permissions › Users** and add a user for Stratum, such as `stratum@pve`. It needs no password that anyone uses.
 2. Open **API Tokens** and add a token for that user, such as `monitor`. Copy the secret: Proxmox VE shows it once.
 3. Open **Permissions › Add** and give the role **PVEAuditor** on the path `/` with **Propagate** on, to the user and, when **Privilege Separation** is on for the token, to the token as well.
-4. Make sure the site connector (or the central worker) reaches the node's management address on TCP 8006.
+4. Make sure the Stratum Sensor (or the central worker) reaches the node's management address on TCP 8006.
 5. In Stratum: **Add device → Virtualization host → Proxmox**, or **Add host** on the page. Enter the node's own address, the full token ID (`stratum@pve!monitor`) and the secret. Run **Test connection**: a self-signed certificate is shown with its fingerprint, and you accept it once.
 
 The same on the node's shell:
@@ -41,7 +41,7 @@ An uplink of a bridge that is turned off opens the same **link down** issue as a
 
 ## Data
 
-Migration 094 adds `proxmox` to `device_platforms`. Reports and traffic use the tables, the result contract (`remote_results.Esxi`) and the endpoints of [ESXi](esxi.md#data). The driver sends `counters`; `virtual.settle` turns them into rates. A connector needs a release that contains `ProxmoxHost`; it updates itself.
+Migration 094 adds `proxmox` to `device_platforms`. Reports and traffic use the tables, the result contract (`remote_results.Esxi`) and the endpoints of [ESXi](esxi.md#data). The driver sends `counters`; `virtual.settle` turns them into rates. A Stratum Sensor needs a release that contains `ProxmoxHost`; it updates itself.
 
 ## Limits
 

@@ -29,14 +29,14 @@ from db import now, run
 
 # kind: (name, protocol, how it is turned on when the connector does not listen)
 KINDS = {
-    "udp": ("Syslog", "UDP", "Syslog is off on this connector."),
-    "tls": ("Syslog over TLS", "TCP", "Syslog over TLS is off on this connector."),
+    "udp": ("Syslog", "UDP", "Syslog is off on this Stratum Sensor."),
+    "tls": ("Syslog over TLS", "TCP", "Syslog over TLS is off on this Stratum Sensor."),
     "tcp": (
         "Syslog over TCP",
         "TCP",
-        "Off unless the connector's own settings turn it on. Use TLS or UDP instead.",
+        "Off unless the Stratum Sensor's own settings turn it on. Use TLS or UDP instead.",
     ),
-    "snmp": ("SNMP traps", "UDP", "SNMP traps are off on this connector."),
+    "snmp": ("SNMP traps", "UDP", "SNMP traps are off on this Stratum Sensor."),
     "netflow": (
         "NetFlow and IPFIX",
         "UDP",
@@ -52,7 +52,7 @@ KINDS = {
     "dhcp": (
         "DHCP requests",
         "UDP",
-        "Optional. Turned on in the connector's own settings.",
+        "Optional. Turned on in the Stratum Sensor's own settings.",
     ),
 }
 # Listed only when a connector reports them.
@@ -65,10 +65,10 @@ MAX_REPORT = 60_000
 # What to do about a refusal, by the reason the connector gives.
 HELP = {
     "outside management ranges": "The sender is not in this site's management networks. Add its network in the site's settings.",
-    "rate limited": "The sender sends more than the connector takes from one device. Lower its logging level.",
+    "rate limited": "The sender sends more than the Stratum Sensor takes from one device. Lower its logging level.",
     "buffer full": "Messages arrived faster than they could be forwarded, so the oldest were dropped.",
     "too many connections": "Too many devices are connected at once over TCP or TLS.",
-    "too many devices": "More devices send flow records than one connector keeps track of.",
+    "too many devices": "More devices send flow records than one Stratum Sensor keeps track of.",
     "malformed": "This is not the kind of traffic this port expects. Check what the device sends here.",
     "SNMP malformed": "This is not an SNMP trap. Check what the device sends to this port.",
     "SNMP credentials not set": "This site has no SNMPv3 trap user yet. Set one up in Syslog, under Receivers.",
@@ -84,7 +84,7 @@ HELP = {
     "SNMP informs not supported": "The device sends informs. Set it to send traps.",
     "DHCP malformed": "This is not a client DHCP request.",
     "wrong shared secret": "The shared secret differs between the device and Stratum.",
-    "too many senders": "More devices send RADIUS accounting than one connector keeps track of.",
+    "too many senders": "More devices send RADIUS accounting than one Stratum Sensor keeps track of.",
     "not accounting": "This is RADIUS, but not accounting. Send only accounting to this port. Sign-ins stay with the RADIUS server.",
 }
 

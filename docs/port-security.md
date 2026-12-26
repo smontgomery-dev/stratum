@@ -6,7 +6,7 @@ On the dashboard, select a red lockout alert to open that switch and port. You c
 
 **Allowed MACs** lists switch-reported static, sticky and dynamic secure addresses by VLAN. A dynamic secure address can age out. Counts are unique MACs per port. The same MAC can have entries on several VLANs. A missing table means the data is unavailable. An empty table does not establish whether a security policy is enabled. On IOS XE 17.6 and later (including 26.1 and 26.2) a RESTCONF 404 for the psecure model is an empty container, so the port shows **No secure addresses on this port** instead of unavailable. Learned clients remain separate. Administrators can add and remove addresses from the port panel (see [Adding and removing allowed MACs](#adding-and-removing-allowed-macs)).
 
-Only administrators with client access can read addresses. Per-device `GET /wired?device=ID` uses the existing tenant, site, role, expiry and poll checks. Private addresses share the encrypted latest wired snapshot with learned clients. The site-wide endpoint omits secure entries. Snapshots from earlier versions remain readable. No new MACs enter inventory or sample history. Upgrade the API, poller and any remote site connectors together.
+Only administrators with client access can read addresses. Per-device `GET /wired?device=ID` uses the existing tenant, site, role, expiry and poll checks. Private addresses share the encrypted latest wired snapshot with learned clients. The site-wide endpoint omits secure entries. Snapshots from earlier versions remain readable. No new MACs enter inventory or sample history. Upgrade the API, poller and any remote Stratum Sensors together.
 
 ## Verified read profiles
 
@@ -19,7 +19,7 @@ Only administrators with client access can read addresses. Per-device `GET /wire
 
 Select **Edit description**, enter 1–64 plain characters and review the before and after values. The ChangeGuard intent is `description`, restricted to one switch and one reported interface. The compiler selects that interface and changes only its description. See Cisco’s [Catalyst 9300 IOS XE 17.12 interface guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/int_hw/b_1712_int_and_hw_9300_cg/configuring_interface_characteristics.pdf) and [Nexus 9000 NX-OS 10.3 interface guide](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/interfaces/cisco-nexus-9000-nx-os-interfaces-configuration-guide-103x.pdf).
 
-Writes are disabled by default. An administrator can rehearse a supported plan. Live changes require [ChangeGuard](changeguard.md), the correct device grant for `description`, and explicit approval. Remote connectors must support this intent and have a local grant. Nexus requires approved configuration files. Confirm before the 60-second device timer expires. Verify the resulting description on the next poll. Demo edits stay in memory until reload.
+Writes are disabled by default. An administrator can rehearse a supported plan. Live changes require [ChangeGuard](changeguard.md), the correct device grant for `description`, and explicit approval. Stratum Sensors must support this intent and have a local grant. Nexus requires approved configuration files. Confirm before the 60-second device timer expires. Verify the resulting description on the next poll. Demo edits stay in memory until reload.
 
 ## Lock, sticky lock and turn off
 
@@ -48,7 +48,7 @@ Syntax follows Cisco's Catalyst 9300 port security guide and the NX-OS 10.3 secu
 
 ## Adding and removing allowed MACs
 
-Administrators see **Add MAC** in the port-security box of an IOS XE or NX-OS access port, and **Remove** beside each static address (and each sticky address on IOS XE). Trunks, uplinks, UniFi members and stale polls show no buttons. The ChangeGuard intent is `port_security` with fields `action` (`add` or `remove`), `mac`, optional `voice=yes` (IOS XE voice VLAN) and `source` (`static` or `sticky`, removals only). Plans read the newest encrypted secure-address report to refuse duplicates and to require that a removal names a static or sticky entry from the last poll; dynamic entries are cleared by the switch. The lines compile from the fields alone, so a site connector reproduces them:
+Administrators see **Add MAC** in the port-security box of an IOS XE or NX-OS access port, and **Remove** beside each static address (and each sticky address on IOS XE). Trunks, uplinks, UniFi members and stale polls show no buttons. The ChangeGuard intent is `port_security` with fields `action` (`add` or `remove`), `mac`, optional `voice=yes` (IOS XE voice VLAN) and `source` (`static` or `sticky`, removals only). Plans read the newest encrypted secure-address report to refuse duplicates and to require that a removal names a static or sticky entry from the last poll; dynamic entries are cleared by the switch. The lines compile from the fields alone, so a Stratum Sensor reproduces them:
 
 ```
 interface GigabitEthernet1/0/1

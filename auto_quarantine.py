@@ -117,7 +117,7 @@ WHY = {
     ),
     "intrusion": (
         (
-            "The rule describes traffic of malware or of a successful attack. The connector saw "
+            "The rule describes traffic of malware or of a successful attack. The Stratum Sensor saw "
             "it in the client's traffic or in the firewall's logs."
         ),
         (
@@ -227,7 +227,7 @@ def belongs(c, tenant, t):
         (
             """SELECT site,name,lan_address AS address FROM site_connectors
             WHERE tenant=:t AND revoked IS NULL AND lan_address IS NOT NULL""",
-            "Site connector {}",
+            "Stratum Sensor {}",
         ),
         (
             "SELECT site,name,address FROM radius_servers WHERE tenant=:t",
@@ -846,7 +846,7 @@ def _unsafe(c, row, settings, t):
         return (
             (
                 "Stratum does not know the client's IP address, so it cannot rule out a "
-                "server or connector."
+                "server or Stratum Sensor."
             ),
             method,
             at,
@@ -883,7 +883,7 @@ def _unsafe(c, row, settings, t):
     if lost:
         return (
             (
-                f"Stratum does not know the address of the site connector {lost}, so it "
+                f"Stratum does not know the address of the Stratum Sensor {lost}, so it "
                 "cannot rule out that this is it."
             ),
             method,
@@ -1343,7 +1343,7 @@ def _reasons(row, d, names):
         if row["ip"]:
             out.append(("DHCP server address", row["ip"]))
         words = {
-            "box": "A site connector heard its answers",
+            "box": "A Stratum Sensor heard its answers",
             "requests": "Clients asked it for an address",
             "firewall": "Firewall logs show its answers",
             "flows": "Flow records show its answers",

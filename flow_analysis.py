@@ -147,7 +147,7 @@ def save(user, data: FlowSite):
     except ValueError:
         raise HTTPException(
             422,
-            "Choose two different UDP ports that the connector does not use for "
+            "Choose two different UDP ports that the Stratum Sensor does not use for "
             "syslog, SNMP traps or its agents.",
         ) from None
     with db.engine.begin() as c:
@@ -658,14 +658,14 @@ def _receiver(row, status, online, fresh, wanted):
     """(state, sentence, open ports) for one connector."""
     names = {"netflow": "NetFlow", "sflow": "sFlow"}
     if not online:
-        return "offline", "The connector is offline.", {}
+        return "offline", "The Stratum Sensor is offline.", {}
     if not fresh:
         waited = now() - max(row["changed"] or 0, row["connected_at"] or 0)
         if waited < 90:
-            return "pending", "Waiting for the connector to open its ports.", {}
+            return "pending", "Waiting for the Stratum Sensor to open its ports.", {}
         return (
             "unsupported",
-            "This connector has not reported on flow records. Update it to the current version.",
+            "This Stratum Sensor has not reported on flow records. Update it to the current version.",
             {},
         )
     ports = {
@@ -676,7 +676,7 @@ def _receiver(row, status, online, fresh, wanted):
     if status.get("docker") and any(v is None for v in ports.values()):
         closed = " and ".join(names[k] for k, v in ports.items() if v is None)
         text = (
-            f"The connector's Docker host does not publish a port for {closed}. "
+            f"The Stratum Sensor's Docker host does not publish a port for {closed}. "
             f"Run this there: {DOCKER_FIX}"
         )
         return "host", text, {k: v for k, v in ports.items() if v}
@@ -689,12 +689,12 @@ def _receiver(row, status, online, fresh, wanted):
     if blocked:
         numbers = ",".join(str(wanted[k]) for k in names if k in blocked)
         text = (
-            "Windows Firewall on the connector's computer keeps flow records out. "
+            "Windows Firewall on the Stratum Sensor's computer keeps flow records out. "
             f"Run this there as administrator: {WINDOWS_FIX.format(numbers)}"
         )
         return "blocked", text, ports
     if not ports:
-        return "pending", "The connector is opening its ports.", {}
+        return "pending", "The Stratum Sensor is opening its ports.", {}
     text = " and ".join(f"{names[k]} on UDP {ports[k]}" for k in names if k in ports)
     return "ready", f"Listening for {text}.", ports
 

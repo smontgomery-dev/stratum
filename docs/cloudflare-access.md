@@ -14,7 +14,7 @@ Microsoft 365 (Entra ID) → Cloudflare Access → Stratum. Cloudflare Access do
 
   An email address alone never links an account or grants anything. After approval, the binding follows the Entra object ID when the token carries it.
 - **Global administrator rights exist only through the internal address.** A session through a customer's address opens that organization only, with whatever access it granted that account. This holds even for an account that is a Global administrator elsewhere. A customer's identity provider can never act as an internal administrator.
-- **Machine paths never ask for Access.** These are `/health`, the site connectors on `/stratum/` (their own certificates and secrets), and `/api/v1` with a bearer token. Stratum also refuses Access service tokens as people.
+- **Machine paths never ask for Access.** These are `/health`, the Stratum Sensors on `/stratum/` (their own certificates and secrets), and `/api/v1` with a bearer token. Stratum also refuses Access service tokens as people.
 
 ### Modes
 
@@ -60,7 +60,7 @@ Do these steps for the internal address first, then for each customer.
    - Login methods: only that customer's identity provider. Turn on instant auth.
    - Policy: Allow. Include the people or groups who may use it. Require "Login Methods" set to that provider.
    - Copy the **Application Audience (AUD) tag** from the application's overview.
-3. **Site connectors:** if connectors use the same hostname, add a second application for the path `/stratum/` with a Bypass or Service Auth policy. Better, give connectors their own hostname, such as `api.stratumnetops.com`, which needs no Access application. Stratum shows a warning when the connector host is also a sign-in address.
+3. **Stratum Sensors:** if Stratum Sensors use the same hostname, add a second application for the path `/stratum/` with a Bypass or Service Auth policy. Better, give Stratum Sensors their own hostname, such as `api.stratumnetops.com`, which needs no Access application. Stratum shows a warning when the Stratum Sensor host is also a sign-in address.
 4. **Tunnel:** route the hostname to Stratum through Cloudflare Tunnel. See [cloudflare-tunnel.md](cloudflare-tunnel.md).
 
 ## Microsoft 365 (Entra) configuration, for each customer

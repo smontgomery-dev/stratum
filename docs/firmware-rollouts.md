@@ -46,8 +46,8 @@ A rollout pauses when a switch fails, goes back, stops answering or loses links 
 ## Limits
 
 - Catalyst 9000 switches in install mode only. Stacks have not been tried.
-- One step runs at a time per site connector. The Stratum server copies images and reloads switches in two separate lanes.
-- A site connector must be updated before it can send `install abort`. Until then, the switch's own timer brings it back.
+- One step runs at a time per Stratum Sensor. The Stratum server copies images and reloads switches in two separate lanes.
+- A Stratum Sensor must be updated before it can send `install abort`. Until then, the switch's own timer brings it back.
 - Tested against simulated switches only. Try it on a spare switch first.
 
 `firmware_rollouts.py` holds the plan and the waves; `software_updates.py` runs the steps on each switch; `rollouts.js` is the screen. Data is in `firmware_rollouts` and `firmware_jobs` (migration 100).

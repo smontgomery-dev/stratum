@@ -48,6 +48,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — The removal of a session on Cisco Business is not confirmed in its manual. A connector from before this release refuses the change, and does not say which card gets the copy. The port that gets the copy is only safe to choose as far as the last poll knows; UniFi checks its uplink again before writing.
 - Next — Merge when Sam agrees. Try one real switch per platform.
 
+## 2026-12-26 · Claude · Site connectors are called Stratum Sensors, with a logo
+
+- Branch `claude/stratum-sensors` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — Site connectors are now called Stratum Sensors in the menu, pages, messages and guides. Installed ones keep working and need nothing.
+- Feature — Stratum Sensors have a logo of their own: a brain that is half circuit board. It takes the color of the theme.
+- How — `rename_connectors.py` rewrites texts and nothing else; `NAME` is the one place for the name. Files, services, images, routes, tables, settings and log event names keep "connector", and so does every file that runs at a site or is signed for it (`shipped()`). `shownName` in `app.js` shows the name for stored audit actions and system log messages.
+- API and data — None. The labels in some API answers changed, no keys.
+- Migrations: none. No signed file changed (`outer_build.py check`).
+- Checks — Whole suite on SQLite: 3,356 passed, 40 skipped, 6 failed. Five of the six quoted the old wording or found a text that was missed; the sixth found a wrong rewrite in `poll.py` that is now undone. Those files, `test_deploy.py` and `test_app.py` pass after the fix (187); the whole suite was not run again. Browser checks `tenancy`, `dhcp_agents`, `switch_face`, `wireless_config`, `local_ai` and `safe_undo` pass. `browser.cjs` stops at `#console-key`, and does so on main too. Pages looked at in five themes and at 390 pixels, the logo in all 19. PostgreSQL not run.
+- Watch — When merging: on a conflict take the other side's text and run `python rename_connectors.py`, then the tests. The Windows app is still named Stratum Site Connector, and the installers and the texts of `drivers.py`, `events.py` and `dhcp_role.py` still say connector: those change with the next signed install. The audit log's search looks in the stored words, so there it is "connector".
+- Next — Merge with the combined release. Put `sensorLogo()` in the header of the page from `claude/connector-reliability` (`.sensor-name` in `sensor.js`).
+
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
 - Branch `claude/intrusion-any-traffic` · base `880628e` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.

@@ -1,15 +1,15 @@
 # Security model and internet exposure
 
-This page records the December 2026 review done before publishing Stratum on the internet (see [Cloudflare Tunnel](cloudflare-tunnel.md)), what changed, and what is still open. It complements [administration](administration.md) (tenant isolation) and [connectors](connectors.md).
+This page records the December 2026 review done before publishing Stratum on the internet (see [Cloudflare Tunnel](cloudflare-tunnel.md)), what changed, and what is still open. It complements [administration](administration.md) (tenant isolation) and [Stratum Sensors](connectors.md).
 
 ## Already sound (kept)
 
 - **Tenant and site isolation.** Every route resolves the organization and site scope per request (`tenancy.context`) and every read or write filters by `tenant` and site in SQL. Delegation rules stop site administrators from granting more than they have.
-- **RBAC on routes.** Each API route either checks `require_admin` (with `organization=` or `platform=` where needed) in the route or in the module it calls, or filters to the caller's scope. Reviewed route by route, including backups, ChangeGuard, vPC, discovery, connectors, updates and alerts.
+- **RBAC on routes.** Each API route either checks `require_admin` (with `organization=` or `platform=` where needed) in the route or in the module it calls, or filters to the caller's scope. Reviewed route by route, including backups, ChangeGuard, vPC, discovery, Stratum Sensors, updates and alerts.
 - **Secrets at rest.** Device credentials, AP and wired reports and configuration versions are Fernet-encrypted with the installation key. Passwords use scrypt (N=32768, r=8, p=3). Session tokens, pairing codes and console tickets are stored only as SHA-256 hashes.
 - **SSH console.** Off unless a grant file names the account, device and purpose; single-use tickets bound to the session; verified host keys; device lock shared with vPC; WebSocket origin checked.
 - **Updater.** Runs only from a separate opt-in container. The API only writes a request file; the updater applies only the commit it fetched itself, backs up first and rolls back on failed health checks.
-- **Connector pairing.** One-hour, single-use codes stored as hashes and spent in the same transaction that binds the certificate; site keys never leave the site; the hub derives scope on every exchange and sites check their own management ranges before any device read.
+- **Stratum Sensor pairing.** One-hour, single-use codes stored as hashes and spent in the same transaction that binds the certificate; site keys never leave the site; the hub derives scope on every exchange and sites check their own management ranges before any device read.
 - **Dependencies.** `pip-audit` against the PyPI advisory database found no known vulnerabilities in `requirements.txt` (16 Dec 2026).
 
 ## Fixed in this change
@@ -26,10 +26,10 @@ This page records the December 2026 review done before publishing Stratum on the
 | API schema | `/openapi.json` public | needs a session |
 | Console WebSocket behind TLS proxy | refused (scheme was ws) | accepts the public origin |
 | SSH to devices | asyncssh defaults, including SHA-1 key exchange, MACs and ssh-rsa signatures | SHA-2 only unless `STRATUM_SSH_LEGACY=1` |
-| Connector TLS | Python defaults (TLS 1.2 also allowed CBC and DHE suites) | ECDHE with AEAD only, no compression or renegotiation |
+| Stratum Sensor TLS | Python defaults (TLS 1.2 also allowed CBC and DHE suites) | ECDHE with AEAD only, no compression or renegotiation |
 | HTML escaping | `&` and `<` only, so quotes in device-reported names could break out of attributes (inline scripts were still blocked by the CSP) | also `>`, `"` and `'` |
 | Containers | non-root | also read-only root file system, `/tmp` tmpfs, all capabilities dropped, `no-new-privileges` for api, worker, hub, changeguard and cloudflared |
-| Connectors through Cloudflare | impossible (mTLS ends at the edge) | signed, end-to-end encrypted channel, see [Cloudflare Tunnel](cloudflare-tunnel.md#why-not-mutual-tls-through-the-tunnel) |
+| Stratum Sensors through Cloudflare | impossible (mTLS ends at the edge) | signed, end-to-end encrypted channel, see [Cloudflare Tunnel](cloudflare-tunnel.md#why-not-mutual-tls-through-the-tunnel) |
 
 ## Still open
 
@@ -38,15 +38,15 @@ This page records the December 2026 review done before publishing Stratum on the
 - **Helm and `k8s.yaml`** do not yet set the new variables or a read-only root file system; set `STRATUM_PUBLIC_URL`, `STRATUM_TRUSTED_PROXIES` and `STRATUM_REQUIRE_MFA` yourself there.
 - **Rate limits are per API replica's database**, so they hold across restarts and replicas; the per-minute pacing is per process.
 - **Single sign-on.** SAML 2.0 and OpenID Connect sign-in methods (Microsoft 365, Duo, Okta, Google Workspace and others), with groups mapped to access, are set up with a guided setup on Settings → Authentication; see [sso.md](sso.md). Local accounts remain the break-glass path. Cloudflare Access (for example with Duo) can still sit in front; `./stratumctl set-sso TEAM AUD` makes Stratum verify the Access token so the console cannot be reached around it.
-- **Connector client certificates** still have no renewal (825 days); pair again before expiry (Health warns 30 days ahead).
+- **Stratum Sensor client certificates** still have no renewal (825 days); pair again before expiry (Health warns 30 days ahead).
 
 ## Protocols in use
 
 | Link | Protocol |
 |---|---|
 | Browser → Cloudflare | HTTPS with Cloudflare's certificate (set minimum TLS 1.2, Always Use HTTPS); HSTS from Stratum |
-| Site connector → hub, direct | TLS 1.2+ with mutual certificates, TLS 1.2 limited to ECDHE with AES-GCM or ChaCha20-Poly1305; TLS 1.3 preferred |
-| Site connector → hub, tunnel | the same TLS to Cloudflare, plus X25519 + HKDF-SHA256 + AES-256-GCM inside, ECDSA P-256 signatures |
+| Stratum Sensor → hub, direct | TLS 1.2+ with mutual certificates, TLS 1.2 limited to ECDHE with AES-GCM or ChaCha20-Poly1305; TLS 1.3 preferred |
+| Stratum Sensor → hub, tunnel | the same TLS to Cloudflare, plus X25519 + HKDF-SHA256 + AES-256-GCM inside, ECDSA P-256 signatures |
 | Stratum → switches, HTTPS | TLS 1.2+ with certificate verification (`DEVICE_CA` for private CAs), or a SHA-256 certificate pin an administrator confirmed for a self-signed certificate |
 | Stratum → switches, SSH | verified host keys; Curve25519/ML-KEM/ECDH/DH-SHA2 key exchange, AES-GCM/ChaCha20/AES-CTR, SHA-2 MACs, Ed25519/ECDSA/RSA-SHA2 host keys. SHA-1 algorithms only with `STRATUM_SSH_LEGACY=1` (older IOS 15 switches may need it) |
 | Passwords | scrypt; one-time codes TOTP SHA-1 per RFC 6238 (what authenticator apps support) |
@@ -56,7 +56,7 @@ Static checks: Bandit reports no injection, shell or deserialization issues (its
 
 ## December 19, 2026 audit
 
-A second full review of the hub (every API route, tenancy, sessions, single sign-on, the browser console and the features added on 18 and 19 December) and a read-only review of the site connector. No critical issue and no way across organizations was found: every route checks the session or token, and every query filters by organization and site. Protocols and dependencies are listed in [protocols.md](protocols.md).
+A second full review of the hub (every API route, tenancy, sessions, single sign-on, the browser console and the features added on 18 and 19 December) and a read-only review of the Stratum Sensor. No critical issue and no way across organizations was found: every route checks the session or token, and every query filters by organization and site. Protocols and dependencies are listed in [protocols.md](protocols.md).
 
 ### Fixed in the hub
 
@@ -66,7 +66,7 @@ A second full review of the hub (every API route, tenancy, sessions, single sign
 | AI connection set by organization admins | Plain http allowed to any "private" address, which included loopback (the hub itself) and 169.254.169.254 (cloud metadata); Test reported status and model names, so it could map the hub's network | Loopback, link-local, metadata, multicast, reserved and 100.64/10 refused when saving and again before each use |
 | Status webhooks | Any address, including loopback and metadata | Same refusal when saving and before each delivery |
 | Firewall summary and leases | Monitor-only accounts and viewers saw client MACs, addresses, DNS queries and DHCP leases | Monitor-only accounts get totals without client details (as every other client view); viewers see masked MACs; the leases route requires client access |
-| Moving a device to another site | Scheduled restarts, staged software updates, a queued save to startup and the console login carried over to the new site's connector and administrators | Cancelled or removed on the move |
+| Moving a device to another site | Scheduled restarts, staged software updates, a queued save to startup and the console login carried over to the new site's Stratum Sensor and administrators | Cancelled or removed on the move |
 | Save to startup | A save queued before the setting was turned off was still sent | Refused when the poll claims it |
 | Recovery codes | Two simultaneous sign-ins could spend the same code | Spent once |
 | Console | Configure-mode SSH consoles (an interactive shell, usually with the privilege-15 monitoring login) worked while device writes were off, and site-only administrators could set them up; an idle-expired session could still open a console | Configure mode is a device write: **Settings › Device writes › Configure-mode console**, off by default. While off, only Observe with its own read-only login opens. Console setup needs an organization administrator; an idle-expired session cannot open one |
@@ -83,9 +83,9 @@ A second full review of the hub (every API route, tenancy, sessions, single sign
 - **Syslog and SNMP over UDP** can be spoofed from inside a site's management networks; firewall DHCP and DNS data can be forged that way. Use syslog over TLS where the firewall offers it.
 - **Webhook and AI checks resolve names twice** (when checked and when connecting), so a DNS-rebinding name can still slip through; the central Local AI server pins the address and is not affected.
 
-### Site connector findings (handed to the connector work)
+### Stratum Sensor findings (handed to the Stratum Sensor work)
 
-Reviewed by the audit without changes. Status after the connector work of 19 December (Windows connector 0.6.1):
+Reviewed by the audit without changes. Status after the Stratum Sensor work of 19 December (Windows Stratum Sensor 0.6.1):
 
 | # | Status |
 |---|---|
@@ -101,10 +101,10 @@ Reviewed by the audit without changes. Status after the connector work of 19 Dec
 The findings as written by the audit:
 
 1. *High, tunnel mode:* the rebuild path downloads and runs `install.sh` / `install.ps1` as root/administrator over plain public TLS (Cloudflare or a TLS-inspecting proxy could replace it). Sign the install files with the release key or fetch them over the secure channel.
-2. *Medium-high, direct mode:* pairing accepts any certificate from the hub's CA as the hub (no server-auth usage or hostname check), so another site's connector certificate could pose as the hub.
+2. *Medium-high, direct mode:* pairing accepts any certificate from the hub's CA as the hub (no server-auth usage or hostname check), so another site's Stratum Sensor certificate could pose as the hub.
 3. *Medium:* the hub can widen a site's management networks without a site-side ceiling.
 4. *Medium, tunnel mode:* the pairing code is sent in a download header that Cloudflare can read.
-5. *Medium:* a stolen current connector key can rotate itself a new certificate at any time and lock out the real site; renewals should wait for rotation to be due.
+5. *Medium:* a stolen current Stratum Sensor key can rotate itself a new certificate at any time and lock out the real site; renewals should wait for rotation to be due.
 6. *Medium:* SNMPv3 traps with random engine IDs force a 1 MiB key derivation each before authentication (CPU exhaustion).
 7. *Medium:* releases trust the first signing key seen and have no rollback counter; the signing key lives with the internet-facing API in tunnel mode.
 8. *Lower:* pre-authentication message size and handshake limits, Windows install folder permissions and firewall profile, uninstall leaving keys, keys written before `chmod`, uncaught `LimitOverrunError` on long TCP syslog frames, images not pinned by digest.
@@ -134,9 +134,9 @@ Docker publishes ports in its own iptables chains, so UFW rules do not apply to 
    sudo iptables -I DOCKER-USER -p tcp --dport 8000 -m conntrack --ctorigdstport 8000 ! -s 10.0.0.5 -j DROP
    ```
 
-   Add the same rule for port 8001, the site connector port ([two hostnames](cloudflare-tunnel.md#two-hostnames-two-ports)). Repeat with `ip6tables` if Docker publishes on IPv6.
+   Add the same rule for port 8001, the Stratum Sensor port ([two hostnames](cloudflare-tunnel.md#two-hostnames-two-ports)). Repeat with `ip6tables` if Docker publishes on IPv6.
 3. Set `STRATUM_TRUSTED_PROXIES=10.0.0.5/32` in `.env` and `docker compose up -d`, so only the tunnel host may set the client address.
-4. Check from another machine that port 8000 is refused, and that sign-in, the console terminal (WebSocket) and connector reconnects still work through the public hostname. Undo with `sudo ./stratumctl set-listen all` and by deleting the rule.
+4. Check from another machine that port 8000 is refused, and that sign-in, the console terminal (WebSocket) and Stratum Sensor reconnects still work through the public hostname. Undo with `sudo ./stratumctl set-listen all` and by deleting the rule.
 
 Moving cloudflared onto this host (`./stratumctl set-tunnel HOSTNAME`) and `set-listen local` avoids the firewall rule altogether.
 
@@ -144,5 +144,5 @@ Moving cloudflared onto this host (`./stratumctl set-tunnel HOSTNAME`) and `set-
 
 - **Updater design.** A short-lived updater started by an operator for one approved update (no standing Docker socket) needs a decision on how the Update now button should work without it.
 - **Backup encryption and off-server copies.** Backups hold the installation key; encrypt them with a separately kept key before they leave the server, keep an offline copy and test a restore in a disposable environment. Not automated.
-- **Off-host security events and alerting**, separate **connector hostname** for machine traffic and **Cloudflare Access / Entra** in front of the console: operator choices, see [logging.md](logging.md), [cloudflare-tunnel.md](cloudflare-tunnel.md) and [sso.md](sso.md).
+- **Off-host security events and alerting**, separate **Stratum Sensor hostname** for machine traffic and **Cloudflare Access / Entra** in front of the console: operator choices, see [logging.md](logging.md), [cloudflare-tunnel.md](cloudflare-tunnel.md) and [sso.md](sso.md).
 - **Stale-poll alerts** independent of the console (the health checks above only show a stopped process).

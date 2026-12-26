@@ -13,7 +13,7 @@ A schedule is off until you set one.
 
 ## What is read
 
-The backup is one fixed read with the monitoring account, at the server or the site connector, with the normal poll.
+The backup is one fixed read with the monitoring account, at the server or the Stratum Sensor, with the normal poll.
 
 | Device | Read |
 |---|---|
@@ -22,7 +22,7 @@ The backup is one fixed read with the monitoring account, at the server or the s
 | Ubiquiti UniFi | A settings snapshot of the console: networks, Wi-Fi, ACLs, firewall policies and device inventory |
 | FortiGate | The global configuration file over the REST API, with every VDOM and the FortiSwitches and FortiAPs it manages |
 
-**FortiGate** needs the REST API token from [fortinet.md](fortinet.md), and FortiOS only hands out the file to a token whose profile has **System: Read/Write**. That is more access than monitoring needs, so leave it out if you do not want these backups. Limit the token to the server's or connector's address as a trusted host. Stratum only asks for the file. References, checked 2026-12-22: Fortinet's notes on [the 7.6 change from GET to POST](https://community.fortinet.com/fortigate-3/troubleshooting-tip-resolving-405-method-not-allowed-error-when-generating-system-backup-via-api-on-fortigate-7-6-0-217301) and on [the minimum permissions](https://community.fortinet.com/t5/FortiGate/Technical-Tip-Minimum-permissions-required-to-backup-the-config/ta-p/333853).
+**FortiGate** needs the REST API token from [fortinet.md](fortinet.md), and FortiOS only hands out the file to a token whose profile has **System: Read/Write**. That is more access than monitoring needs, so leave it out if you do not want these backups. Limit the token to the server's or Stratum Sensor's address as a trusted host. Stratum only asks for the file. References, checked 2026-12-22: Fortinet's notes on [the 7.6 change from GET to POST](https://community.fortinet.com/fortigate-3/troubleshooting-tip-resolving-405-method-not-allowed-error-when-generating-system-backup-via-api-on-fortigate-7-6-0-217301) and on [the minimum permissions](https://community.fortinet.com/t5/FortiGate/Technical-Tip-Minimum-permissions-required-to-backup-the-config/ta-p/333853).
 
 Not backed up: firewalls and switches read over SNMP, Aruba Mobility controllers, Meraki (the Dashboard keeps the configuration), UPS units and virtualization hosts. The page lists them with the reason.
 
@@ -57,4 +57,4 @@ The page says why: no answer, too slow, no rights, unsupported release, untruste
 
 ## API
 
-`GET /backups` (overview), `POST /backups/policy` (`site`, empty for all; `hours`; `replace`), `POST /backups/devices` (`devices`, with `hours`, `follow` or `immediate`), `GET` and `POST /devices/{id}/backups`, `GET /devices/{id}/backups/{version}`, `/restore`, `POST .../note`, `GET /devices/{id}/comparison?left=&right=&context=`. Code: `backups.py`, `config_reader.py` (runs in connectors), `config_restore.py`, `config_backups.js`, migration 098.
+`GET /backups` (overview), `POST /backups/policy` (`site`, empty for all; `hours`; `replace`), `POST /backups/devices` (`devices`, with `hours`, `follow` or `immediate`), `GET` and `POST /devices/{id}/backups`, `GET /devices/{id}/backups/{version}`, `/restore`, `POST .../note`, `GET /devices/{id}/comparison?left=&right=&context=`. Code: `backups.py`, `config_reader.py` (runs in Stratum Sensors), `config_restore.py`, `config_backups.js`, migration 098.

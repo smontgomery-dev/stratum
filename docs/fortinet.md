@@ -17,11 +17,11 @@ Add the FortiGate once and give it a REST API token. Stratum then adds the Forti
 
    To back up the FortiGate's configuration as well, also give **System** Read/Write. FortiOS requires it for that download ([config-backups.md](config-backups.md#what-is-read)).
 
-3. Create the token under **System › Administrators › Create New › REST API Admin** with that profile, and the server's or site connector's address as a trusted host. Allow HTTPS administrative access on the interface Stratum reaches.
+3. Create the token under **System › Administrators › Create New › REST API Admin** with that profile, and the server's or Stratum Sensor's address as a trusted host. Allow HTTPS administrative access on the interface Stratum reaches.
 4. In Stratum open the FortiGate, choose **Edit** and enter the token under **FortiOS REST API token**.
 5. If the FortiGate uses its own certificate, its page shows the fingerprint. Compare it and choose **Trust this certificate and poll again**. The token is not sent before that.
 
-The devices appear with the next poll, also when the FortiGate does not answer SNMP. A site connector has to update itself to this release first, which it does on its own.
+The devices appear with the next poll, also when the FortiGate does not answer SNMP. A Stratum Sensor has to update itself to this release first, which it does on its own.
 
 An existing token keeps working for routing. If its profile lacks WiFi & Switch, the FortiGate's page says so.
 

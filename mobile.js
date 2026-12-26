@@ -12,7 +12,7 @@ const ICONS = {
   check:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM7 12l4 4 6-8'
 };
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
-const KINDS = {device:'Devices down', connector:'Connectors down', port:'Ports down'};
+const KINDS = {device:'Devices down', connector:'Stratum Sensors down', port:'Ports down'};
 const STATUS = {online:['up','Online'], partial:['warn','Partly read'], stale:['warn','No recent data'], error:['down','Unreachable'], pending:['','Waiting for first poll'], ignored:['','Marked offline']};
 const store = {
   get:k => { try { return localStorage.getItem('stratum.app.' + k) || '' } catch { return '' } },
@@ -156,7 +156,7 @@ async function ask(covered) {
   if (!state || !$('ask')) return;
   $('ask').innerHTML = state !== 'on' && store.get('later') !== '1' ? `<div class="card note"><h3>Get alerts on this phone</h3><p><small>A notification when something goes down, and when it is back.</small></p>
       <div class="actions"><button type="button" class="primary" data-do="settings">Set up</button><button type="button" data-do="later">Not now</button></div></div>`
-    : state === 'on' && !covered && isAdmin() ? `<div class="card note"><h3>No rule sends to phones yet</h3><p><small>Turn on alerts for devices and connectors that go down at ${home.sites.length === 1 ? 'your site' : `all ${home.sites.length} sites`}. You can change this under Alerts in the console.</small></p>
+    : state === 'on' && !covered && isAdmin() ? `<div class="card note"><h3>No rule sends to phones yet</h3><p><small>Turn on alerts for devices and Stratum Sensors that go down at ${home.sites.length === 1 ? 'your site' : `all ${home.sites.length} sites`}. You can change this under Alerts in the console.</small></p>
       <div class="actions"><button type="button" class="primary" data-do="rules">Turn on</button></div></div>` : '';
 }
 actions.later = () => { store.set('later', '1'); $('ask').innerHTML = '' };
@@ -457,7 +457,7 @@ async function settingsPage(r, current) {
   $('view').innerHTML = `<section class="card"><h3>Alerts on this phone</h3>
       ${state === 'on' ? `<p><small>On. Alerts come from the rules that send to phones, for sites you can open.</small></p>
         ${phone.problem ? `<p class="error">${esc(phone.problem)}</p>` : ''}
-        ${picks('level', 'Send', [['all', 'Every alert'], ['outages', 'Only devices and connectors that go down']], phone.level)}
+        ${picks('level', 'Send', [['all', 'Every alert'], ['outages', 'Only devices and Stratum Sensors that go down']], phone.level)}
         ${many ? picks('everywhere', 'For', [...(phone.tenant && phone.tenant !== home.user.tenant ? [[phone.tenant, 'Only ' + phone.organization]] : []), [home.user.tenant, 'Only ' + orgName], ['', 'Every organization I can open']], phone.tenant || '') : ''}
         <div class="actions"><button type="button" data-do="test">Send a test</button><button type="button" data-do="off">Turn off</button></div><p role="status" id="tested"></p>`
       : state === 'off' ? '<p><small>A notification when something goes down, and when it is back.</small></p><button type="button" class="primary wide" data-do="on">Turn on</button>' : WHY[state]}</section>

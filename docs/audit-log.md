@@ -14,7 +14,7 @@
 - Sign-ins with their method (password, or the name of the sign-in method), failed and blocked sign-ins, and why single sign-on refused someone after the identity provider confirmed them.
 - Access: administrators, sites, tags, organization roles, two-step sign-in, sessions and API tokens. When someone's identity provider groups change, the next sign-in records their access before and after.
 - Single sign-on settings, including every group mapping that was added or removed.
-- Sites, devices, connectors, port and VLAN changes, scheduled restarts and software, backups, automations and settings.
+- Sites, devices, Stratum Sensors, port and VLAN changes, scheduled restarts and software, backups, automations and settings.
 - Reads of sensitive data: site SNMP credentials and configuration versions.
 
 Values before and after are kept for access, sites, devices, alert rules, organization status, Cloudflare Access and single sign-on. Other actions record what was done and to what. Passwords, keys and tokens are never recorded, only that they changed. A single sign-on answer that fails its signature or expiry check is in the System log (event 1208) and not here, because anyone can send one.

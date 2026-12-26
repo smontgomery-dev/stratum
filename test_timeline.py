@@ -340,12 +340,12 @@ def test_alerts_are_listed_once(net):
         ("Rogue DHCP server", ""),
         ("Device unreachable", "name-sw1"),
         ("Device not reporting", "name-sw2"),
-        ("Site connector offline", "closet-pi"),
+        ("Stratum Sensor offline", "closet-pi"),
     }
     assert found[("Scope Guests is full", "")]["end"] == t + 600
     assert "maintenance" in found[("Rogue DHCP server", "")]["text"]
-    assert found[("Site connector offline", "closet-pi")]["kind"] == "outage"
-    assert found[("Site connector offline", "closet-pi")]["end"] == t + 330
+    assert found[("Stratum Sensor offline", "closet-pi")]["kind"] == "outage"
+    assert found[("Stratum Sensor offline", "closet-pi")]["end"] == t + 330
     only = read(net, kinds="alert")["entries"]
     assert {e["title"] for e in only} == {"Scope Guests is full", "Rogue DHCP server"}
 

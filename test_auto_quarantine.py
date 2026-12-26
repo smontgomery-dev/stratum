@@ -532,7 +532,7 @@ def test_not_next_to_a_connector_it_cannot_place(net):
         certificate="x",
     )
     offer(uid, at=db.now() + 1)
-    refuses(client, uid, switch, "site connector probe")
+    refuses(client, uid, switch, "Stratum Sensor probe")
 
 
 def test_a_server_that_cannot_tell_its_own_address(net, monkeypatch):

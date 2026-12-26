@@ -12,15 +12,15 @@ const pingTests = (() => {
   const counts = [['5','5 pings'],['10','10 pings'],['30','30 pings'],['60','60 pings (1 minute)']];
   const sizes = [['56','Normal (56 bytes)'],['512','512 bytes'],['1472','Full size (1,472 bytes)']];
   const failures = {
-    waiting:'Nothing picked up the test. An older site connector can ping after it has updated itself to this version. See Site settings, Connectors.',
-    lost:'The connector stopped reporting before the test finished. Its link to Stratum may have dropped.',
-    blocked:'The connector refused this address because it is outside its management networks.',
+    waiting:'Nothing picked up the test. An older Stratum Sensor can ping after it has updated itself to this version. See Site settings, Stratum Sensors.',
+    lost:'The Stratum Sensor stopped reporting before the test finished. Its link to Stratum may have dropped.',
+    blocked:'The Stratum Sensor refused this address because it is outside its management networks.',
     icmp:'This host does not let Stratum send pings.',
     route:'This host has no network route to the address.',
     failed:'The test stopped on an unexpected error.'
   };
   const target = t => t.name || t.address;
-  const from = t => t.runner ? t.connector || 'Site connector' : 'Stratum server';
+  const from = t => t.runner ? t.connector || 'Stratum Sensor' : 'Stratum server';
 
   // What the figures mean: [badge tone, short word, sentence].
   function verdict(t) {
@@ -41,8 +41,8 @@ const pingTests = (() => {
     const busy = state.busy || data.tests.some(t => running(t) && t.runner === source);
     const site = esc($('site').value);
     const ready = remote ? usable.length : data.devices.length;
-    const note = !remote ? `<b>${site}</b> has no site connector. The Stratum server reaches its devices itself, so it sends the pings.`
-      : 'The pings leave from the connector’s host at the site, one each second.';
+    const note = !remote ? `<b>${site}</b> has no Stratum Sensor. The Stratum server reaches its devices itself, so it sends the pings.`
+      : 'The pings leave from the Stratum Sensor’s host at the site, one each second.';
     const away = data.connectors.filter(c => !c.connected);
     return `<section class="op-box"><h2>Ping a device</h2>
       ${ready ? `<form id="ping-form"><div class="cap-fields">
@@ -52,7 +52,7 @@ const pingTests = (() => {
         <label>Send<select name="count" id="ping-count">${options(counts, f.count)}</select></label>
         <label>Packet size<select name="size" id="ping-size">${options(sizes, f.size)}</select></label></div>
         <div class="cap-start"><button type="submit" id="ping-start" class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Pinging…' : 'Start ping'}</button><p>${note}</p></div></form>`
-      : `<p>${remote ? 'No site connector is connected, so nothing at this site can ping now.' : 'This site has no devices with an address to ping yet.'}</p>`}
+      : `<p>${remote ? 'No Stratum Sensor is connected, so nothing at this site can ping now.' : 'This site has no devices with an address to ping yet.'}</p>`}
       ${ready && away.length ? `<p class="speed-note">Not connected now: ${away.map(c => esc(c.name)).join(', ')}.</p>` : ''}
       ${state.error ? `<p class="speed-error" role="alert">${esc(state.error)}</p>` : ''}</section>`;
   }
@@ -114,7 +114,7 @@ const pingTests = (() => {
   async function view(root, current) {
     clearTimeout(state.timer);
     const site = $('site').value;
-    if (!site) { root.innerHTML = '<section class="op-box"><p>Create a site first. A ping test runs from one site\'s connector.</p></section>'; return }
+    if (!site) { root.innerHTML = '<section class="op-box"><p>Create a site first. A ping test runs from one site\'s Stratum Sensor.</p></section>'; return }
     if (state.site !== tenant + '|' + site) Object.assign(state, {site:tenant + '|' + site, form:fresh(), open:'', error:'', busy:false});
     const data = await api('pings?site=' + encodeURIComponent(site));
     if (!current()) return;

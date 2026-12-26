@@ -73,6 +73,8 @@ Everything runs from the repository root, and the layout is flat **on purpose**:
 - Never push to `main`; Sam approves merges. Branch `codex/*` or `claude/*` from `codex/release-candidate`, the shared base, and merge back into it through a pull request.
 - Before marking a milestone complete run the README development checks plus `docker compose config`, image smoke tests, `helm lint`, template validation and lab verification. Exact commands are in docs/agents/NEXT.md.
 
+- People read "Stratum Sensor" where the code says "connector". Write "connector" in new texts if you like and run `python rename_connectors.py` before you commit (also after a merge): it writes the name into pages, messages and guides, and leaves names in code and everything that runs at a site alone. `NAME` in that file is the one place for the name; `test_product_name.py` fails while a text is missing it. The logo is `sensorLogo` in `app.js`.
+
 ## 5. Shared change log and release notes
 
 - `CHANGELOG-AGENTS.md` is the single shared record. With each commit, prepend one short dated entry: `## YYYY-MM-DD · <Codex|Claude> · <title>` with branch, base and tip, `API and data`, `Migrations`, `Checks` (run and skipped), `- Next —` for the receiving agent and `- Watch —` for overlaps, blockers or open questions. Keep it short; put detail in docs.

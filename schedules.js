@@ -707,7 +707,7 @@ const scheduled = (() => {
   function draw_() {
     const view = $('tasks-view');
     if (!view) return;
-    if (preview()) { view.innerHTML = `<section class="panel">${empty('history','Scheduled tasks need the Stratum server','Restarts and software updates run through the server and its site connectors.')}</section>`; return }
+    if (preview()) { view.innerHTML = `<section class="panel">${empty('history','Scheduled tasks need the Stratum server','Restarts and software updates run through the server and its Stratum Sensors.')}</section>`; return }
     if (!$('tasks-upcoming')) {
       view.innerHTML = `<div class="tasks-head"><p id="tasks-intro"></p>
           ${admin ? `<button class="primary" data-task-new>${icon('plus')}Schedule a task</button>` : ''}</div>
@@ -760,7 +760,7 @@ const scheduled = (() => {
     if (!el || !pageState.images) return;
     const u = state.uploading;
     el.innerHTML = `<div class="panel-title"><h2>Software images</h2><span class="count">${pageState.images.length}</span></div>
-      <p class="report-note-muted">Cisco Catalyst 9000 install images (cat9k_iosxe, cat9k_lite_iosxe). Kept on the Stratum server and sent to a switch, or to a site connector, only for a scheduled update.</p>
+      <p class="report-note-muted">Cisco Catalyst 9000 install images (cat9k_iosxe, cat9k_lite_iosxe). Kept on the Stratum server and sent to a switch, or to a Stratum Sensor, only for a scheduled update.</p>
       ${pageState.images.length ? table(['Image','Release','For','Size','Checksums','Uploaded',''], pageState.images.map(i=>[
         `<code>${esc(i.filename)}</code>${i.present ? '' : ' <span class="badge error">File missing</span>'}`, esc(i.version), esc(i.models), esc(sizeText(i.size)),
         `<small class="mono" title="SHA-512 ${esc(i.sha512)}">MD5 ${esc(i.md5)}</small>${i.published ? ' <span class="badge online">Matches Cisco</span>' : ''}`,

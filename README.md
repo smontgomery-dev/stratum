@@ -4,7 +4,7 @@
 
 For automatic failover, open **Settings → HA setup**. The [routed Docker preset](docs/ha.md#routed-networks-with-two-servers-and-a-small-witness) runs redundant load balancers and PostgreSQL on two servers with a small witness VM. A floating-IP option is available for shared subnets. The single-host install is unchanged.
 
-For a fresh multi-site installation, see the [one-line Docker fleet deployment](docs/fleet.md) with bundled PostgreSQL, outbound connectors, polling controls and a 120-site load check.
+For a fresh multi-site installation, see the [one-line Docker fleet deployment](docs/fleet.md) with bundled PostgreSQL, outbound Stratum Sensors, polling controls and a 120-site load check.
 
 Development preview that monitors switches and Cisco Catalyst 9800 wireless controllers and configures switch ports, across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md). All guides are listed in the [documentation index](docs/README.md); agents start at [AGENTS.md](AGENTS.md).
 
@@ -12,11 +12,11 @@ Development preview that monitors switches and Cisco Catalyst 9800 wireless cont
 
 ## Operations
 
-[ChangeGuard and routing](docs/changeguard.md) covers the optional deployment worker, 60-second rollback, supported Cisco platforms and BGP peering with a switch or upstream firewall. It does not run [through a site connector](docs/changeguard.md#remote-sites), because no switch password is kept at a site. See migrations 025–026. Run `python handoff.py` after fetching to review the newest agent notes and migration numbers.
+[ChangeGuard and routing](docs/changeguard.md) covers the optional deployment worker, 60-second rollback, supported Cisco platforms and BGP peering with a switch or upstream firewall. It does not run [through a Stratum Sensor](docs/changeguard.md#remote-sites), because no switch password is kept at a site. See migrations 025–026. Run `python handoff.py` after fetching to review the newest agent notes and migration numbers.
 
-[Syslog and SNMP traps](docs/syslog.md) are received by site connectors and forwarded inside their encrypted link (migration 031); [logging](docs/logging.md) lists Stratum's own event types, the System log and log forwarding.
+[Syslog and SNMP traps](docs/syslog.md) are received by Stratum Sensors and forwarded inside their encrypted link (migration 031); [logging](docs/logging.md) lists Stratum's own event types, the System log and log forwarding.
 
-See [Wizards, backup history, alert delivery and discovery profiles](docs/operations.md) for the workflows, credential handling and supported reads in migrations 015–020. Upgrade workers and remote connectors together. Admins can compare backups, manage firmware targets and check site templates. Device writes remain disabled by default.
+See [Wizards, backup history, alert delivery and discovery profiles](docs/operations.md) for the workflows, credential handling and supported reads in migrations 015–020. Upgrade workers and Stratum Sensors together. Admins can compare backups, manage firmware targets and check site templates. Device writes remain disabled by default.
 
 ## Interface configuration
 
@@ -24,7 +24,7 @@ Open **Interfaces**, choose a switch and select **Configure** on a port. From **
 
 - **Access** sets the untagged VLAN. Use **Trunk** for a native (untagged) VLAN and a separate comma-separated list of tagged VLANs. Existing trunks add allowances and keep other VLANs. Blank native leaves the native VLAN unchanged. New trunks allow only the submitted VLANs. Check VLAN existence, management reachability, matching native VLANs and the peer configuration first.
 - **VXLAN** attaches an access port or trunk to a VLAN mapped to an existing Layer 2 VNI on a Nexus EVPN leaf. The mapping affects the entire switch. The preflight expects enabled NV overlay, VLAN-based VN segments and an explicit individual member VNI on nve1. Use **Fabric wizard** for the separate manual build plan. Verify tenant and EVPN policy independently.
-- **Review in ChangeGuard** uses workflow grants `port_vlan` (C9300 IOS XE 17.12 or N9K NX-OS 10.3) and `port_vxlan` (N9K NX-OS 10.3). Update the API, worker and remote connectors together. Writes remain off by default. Apply requires approval and [ChangeGuard setup](docs/changeguard.md), including an independently approved full candidate on Nexus. Confirm within 60 seconds or the device timer reverts. Manual console changes have no timer. Demo edits are temporary.
+- **Review in ChangeGuard** uses workflow grants `port_vlan` (C9300 IOS XE 17.12 or N9K NX-OS 10.3) and `port_vxlan` (N9K NX-OS 10.3). Update the API, worker and Stratum Sensors together. Writes remain off by default. Apply requires approval and [ChangeGuard setup](docs/changeguard.md), including an independently approved full candidate on Nexus. Confirm within 60 seconds or the device timer reverts. Manual console changes have no timer. Demo edits are temporary.
 
 Command references include [Catalyst VLAN trunks](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/vlan/b_1712_vlan_9300_cg.pdf), [Nexus interfaces](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/interfaces/cisco-nexus-9000-nx-os-interfaces-configuration-guide-103x/b-cisco-nexus-9000-nx-os-interfaces-configuration-guide-93x_chapter_0100.html) and [Nexus VXLAN EVPN](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/vxlan/cisco-nexus-9000-series-nx-os-vxlan-configuration-guide-release-103x/m_configuring_vxlan_bgp_evpn.html).
 
@@ -104,7 +104,7 @@ The separate lab executor is disabled by default. It requires independently appr
 
 ## Wireless controllers and configured SSIDs
 
-**Wireless → SSIDs** and the controller detail show configured networks, including idle and disabled profiles. Check the AP view separately for observed broadcasts. Missing permissions, old connectors and stale polls can make configuration unavailable. Upgrade remote connectors with the server. Names stay in encrypted per-device snapshots, gated by the same site and client permissions as AP details. Polls replace these snapshots and discard security settings.
+**Wireless → SSIDs** and the controller detail show configured networks, including idle and disabled profiles. Check the AP view separately for observed broadcasts. Missing permissions, old Stratum Sensors and stale polls can make configuration unavailable. Upgrade Stratum Sensors with the server. Names stay in encrypted per-device snapshots, gated by the same site and client permissions as AP details. Polls replace these snapshots and discard security settings.
 
 - Cisco Catalyst 9800 uses the [IOS XE 17.12.1 WLAN configuration model](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-wlan-cfg.yang). Grant read access to the WLAN configuration list in addition to operational tables.
 - Ubiquiti UniFi uses [Network 10.6.106 Integration API v1 WiFi broadcasts](https://developer.ui.com/network/v10.6.106/getwifibroadcastpage). Enter the site name or internal reference and a read-only API key.
@@ -124,9 +124,9 @@ Select a **connected client** for hostname, IP address, current AP, SSID and sig
 
 **Windows x64** has a [separate MSI and configuration menu](docs/windows-connector.md). Install it at the remote site, point it to your hub hostname, test mutual TLS and choose **Save & connect**. The Windows service initiates every connection. The full installation never opens a connection to the service. See the [Windows configuration screen](docs/windows-connector.png).
 
-Use **Sites → Connectors** to pair a trusted remote collector with the full installation. The optional hub accepts outbound site connections over mutual TLS. The site service needs no inbound port or database access. It handles scheduled read-only monitoring and the Add switch connection test. Creating the first code pauses local collection for that site until it pairs or you restore its polling worker.
+Use **Sites → Stratum Sensors** to pair a trusted remote collector with the full installation. The optional hub accepts outbound site connections over mutual TLS. The site service needs no inbound port or database access. It handles scheduled read-only monitoring and the Add switch connection test. Creating the first code pauses local collection for that site until it pairs or you restore its polling worker.
 
-Platform administrators can open **Sites → Download connector** before creating a site. Choose **Windows x64** for the service and tray app or **Docker** for build files and guides. Tunnel deployments use Docker. [Downloading](docs/connectors.md#download-a-connector) leaves polling unchanged. The CLI equivalent for the ZIP is `python package_connector.py`. The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
+Platform administrators can open **Sites → Download Stratum Sensor** before creating a site. Choose **Windows x64** for the service and tray app or **Docker** for build files and guides. Tunnel deployments use Docker. [Downloading](docs/connectors.md#download-a-stratum-sensor) leaves polling unchanged. The CLI equivalent for the ZIP is `python package_connector.py`. The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
 
 ## Install with one command
 
@@ -168,7 +168,7 @@ If setup stops **after cloning**, resume with `sudo /opt/stratum/install.sh`. Fo
 
 ## Upgrade, back up and restore
 
-Run these from the install folder. Each command checks prerequisites first with `./stratumctl doctor`, which prints PASS, WARN or FAIL for Docker and Compose (2.40 or later recommended, required for the fleet and failover presets), disk, memory, ports, clock sync, `.env` permissions, required settings, connector DNS and an external PostgreSQL's reachability and version. It exits non-zero on any failure.
+Run these from the install folder. Each command checks prerequisites first with `./stratumctl doctor`, which prints PASS, WARN or FAIL for Docker and Compose (2.40 or later recommended, required for the fleet and failover presets), disk, memory, ports, clock sync, `.env` permissions, required settings, Stratum Sensor DNS and an external PostgreSQL's reachability and version. It exits non-zero on any failure.
 
     ./stratumctl upgrade                      # check, back up, update, build, migrate, verify
     ./stratumctl backup                       # database, key and connector identity, now
@@ -186,7 +186,7 @@ Restore checks the selected files, installation key and migration compatibility 
 
 `./stratumctl install` refuses to write new settings next to `stratum_data` or `stratum_pgdata` volumes left by an earlier installation, because a new password and key cannot open them. Put that installation's `.env` back, or remove the volumes to start over.
 
-Backups go to `./backups` (`STRATUM_BACKUP_DIR`), one folder each, readable only by the folder's owner. Each holds the database (a SQLite copy or `pg_dump`), the vault key, the connector CA, hub certificate and update signing key, the hub and SSH trust folders, the fleet database password and a copy of `.env`, with SHA-256 checksums and a manifest of the release, migrations and row counts. `backup verify` restores into a temporary SQLite file or a throwaway PostgreSQL container on an internal network, then compares migrations and row counts with the manifest and decrypts a stored credential with the backup's key. They hold every secret of the installation, so they leave the host only encrypted: `./stratumctl backup offsite` copies each scheduled backup to a bucket, an SFTP server or a mounted folder and test-restores the newest copy every week ([system-backups.md](docs/system-backups.md)).
+Backups go to `./backups` (`STRATUM_BACKUP_DIR`), one folder each, readable only by the folder's owner. Each holds the database (a SQLite copy or `pg_dump`), the vault key, the Stratum Sensor CA, hub certificate and update signing key, the hub and SSH trust folders, the fleet database password and a copy of `.env`, with SHA-256 checksums and a manifest of the release, migrations and row counts. `backup verify` restores into a temporary SQLite file or a throwaway PostgreSQL container on an internal network, then compares migrations and row counts with the manifest and decrypts a stored credential with the backup's key. They hold every secret of the installation, so they leave the host only encrypted: `./stratumctl backup offsite` copies each scheduled backup to a bucket, an SFTP server or a mounted folder and test-restores the newest copy every week ([system-backups.md](docs/system-backups.md)).
 
 **Restores and migrations.** A backup can only be restored onto the release whose migrations match it exactly. A backup taken before migration N is refused on a release that ships N, because the new code would run on an old schema, unless `--with-code` also moves the checkout back to the backup's release and rebuilds it. A backup with migrations the release does not have is refused until the code is upgraded. A restore is also refused when `STRATUM_KEY` in `.env` differs from the backup's key; `.env` is never changed for you. Host folders that already exist are left alone. Every restore first takes a `pre-restore` safety backup.
 
@@ -238,14 +238,14 @@ runtime:
   STRATUM_LOG_FORWARD_CA: /logging-tls/ca.pem
 ```
 
-Provision the claim before enabling the tunnel. Use one replica and a dedicated volume writable by UID 10001. The API keeps its connector CA and keys there. Preserve it across upgrades and back it up securely. The chart uses Recreate with a claim, so plan for brief downtime. Choose either this tunnel or the separate direct hub (`connectorHubSecret`). The proxy runs separately. Keep its token out of the chart. The optional `connectorSigningSecret` provides `signing.key` to the selected hub for signed updates.
+Provision the claim before enabling the tunnel. Use one replica and a dedicated volume writable by UID 10001. The API keeps its Stratum Sensor CA and keys there. Preserve it across upgrades and back it up securely. The chart uses Recreate with a claim, so plan for brief downtime. Choose either this tunnel or the separate direct hub (`connectorHubSecret`). The proxy runs separately. Keep its token out of the chart. The optional `connectorSigningSecret` provides `signing.key` to the selected hub for signed updates.
 
 The log Secret is mounted read-only at `/logging-tls`. For mutual TLS set `STRATUM_LOG_FORWARD_CERT` and `STRATUM_LOG_FORWARD_KEY` to file paths in that mount. Other supported settings include `STRATUM_LOG_ROOTS`, `STRATUM_EVENT_DAYS`, `STRATUM_SYSLOG_DAYS`, `STRATUM_TRUSTED_PROXIES`, `STRATUM_ACCESS_TEAM`, `STRATUM_ACCESS_AUD`, `STRATUM_REQUIRE_MFA` and `STRATUM_SESSION_IDLE`. Scope trusted proxies to the ingress. Use only writable directories under /state for local journals. Scratch data is lost on pod replacement.
 
 For plain `k8s.yaml`, put the same string values in the optional `stratum-runtime` ConfigMap and log certificates in the optional `stratum-log-tls` Secret. Replace the api-state emptyDir with a persistentVolumeClaim and set the deployment strategy to Recreate before enabling a tunnel. Restart the deployment after changing settings. Keep credentials in the existing Secret. Its values override duplicate ConfigMap keys, so define tunnel settings only in the ConfigMap.
 
 ## Recovery
-For Docker Compose installations use `./stratumctl backup verify` and `./stratumctl restore NAME` ([details](#upgrade-back-up-and-restore)). Otherwise stop the API, all workers and any connector hub before copying the complete state volume for SQLite. With PostgreSQL take a consistent database dump and separately escrow the matching key. Encrypt backups. Restore into an isolated environment with polling egress blocked, verify migration versions, account access and sample counts, then verify decryption against an authorized lab device before resuming. Never start two independent restored schedulers against the same fleet.
+For Docker Compose installations use `./stratumctl backup verify` and `./stratumctl restore NAME` ([details](#upgrade-back-up-and-restore)). Otherwise stop the API, all workers and any Stratum Sensor hub before copying the complete state volume for SQLite. With PostgreSQL take a consistent database dump and separately escrow the matching key. Encrypt backups. Restore into an isolated environment with polling egress blocked, verify migration versions, account access and sample counts, then verify decryption against an authorized lab device before resuming. Never start two independent restored schedulers against the same fleet.
 
 ## Development
 Use Python 3.12 in a virtual environment. Install with python -m pip install -r requirements-dev.txt. Run python db.py operator admin, then python -m uvicorn api:app --ws wsproto and python poll.py in separate shells sharing the same environment and working directory. Set LOCAL_HTTP=1 for loopback development only.

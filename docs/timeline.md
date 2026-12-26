@@ -14,7 +14,7 @@ Choose a site at the top left, or all sites. Filter by kind, period (24 hours to
 | Changes | A configuration that differs from the last backup | [Config backups](config-backups.md) |
 | Changes | A configuration changed on the device or firewall itself | Syslog and [firewall logs](firewall.md) |
 | Restarts | A device whose uptime went back | Polling |
-| Outages | Device unreachable, UPS on battery, internet down, site connector offline | Issues, [internet monitoring](internet.md), alerts |
+| Outages | Device unreachable, UPS on battery, internet down, Stratum Sensor offline | Issues, [internet monitoring](internet.md), alerts |
 | Faults | Every other issue, such as link down, a routing neighbor down or a failed fan | [Monitoring](monitoring.md) |
 | Alerts | Every other alert that a rule raised | Alerts |
 

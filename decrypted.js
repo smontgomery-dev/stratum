@@ -24,7 +24,7 @@ const decryptedView = (() => {
   const vendors = {
     fortigate:['FortiGate',`<ol>
         <li>Pick a free port that belongs to no switch, zone or aggregate. On small models, first remove it from the built-in switch (Network › Interfaces). It needs no address.</li>
-        <li>Connect it to the connector's extra card, by its own cable or its own VLAN.</li>
+        <li>Connect it to the Stratum Sensor's extra card, by its own cable or its own VLAN.</li>
         <li>In Policy &amp; Objects › Firewall Policy, open the policy your clients use to reach the internet. Set SSL inspection to a <b>full (deep) inspection</b> profile, and keep at least one security profile on, such as Web filter.</li>
         <li>Turn on <b>Decrypted traffic mirror</b>, accept Fortinet's terms, press <b>+</b> and choose the free port. Leave the destination MAC address at ff:ff:ff:ff:ff:ff and the traffic source at client.</li></ol>`,
       `config firewall decrypted-traffic-mirror
@@ -44,7 +44,7 @@ end`],
     paloalto:['Palo Alto',`<ol>
         <li>Get the free <b>Decryption Port Mirror</b> license in Palo Alto's support portal, retrieve it under Device › Licenses, and restart the firewall.</li>
         <li>Device › Setup › Content-ID: turn on <b>Allow forwarding of decrypted content</b>. With several virtual systems, set it per system under Device › Virtual Systems.</li>
-        <li>Network › Interfaces › Ethernet: set a free port to the type <b>Decrypt Mirror</b> and connect it to the connector's extra card, by its own cable or its own VLAN.</li>
+        <li>Network › Interfaces › Ethernet: set a free port to the type <b>Decrypt Mirror</b> and connect it to the Stratum Sensor's extra card, by its own cable or its own VLAN.</li>
         <li>Objects › Decryption Profile: choose that port under Decryption Mirroring. <b>Forwarded Only</b> leaves out what a security rule blocks.</li>
         <li>Policies › Decryption: use the profile in a rule whose action is Decrypt, then commit.</li></ol>`,'']
   };
@@ -57,7 +57,7 @@ end`],
   }
 
   const badges = {reading:['online','Reading'],starting:['stale','Starting'],waiting:['pending','Waiting for traffic'],silent:['stale','Quiet'],encrypted:['partial','Still encrypted'],
-    command:['partial','One step left'],update:['partial','Update needed'],failed:['error','Not reading'],gone:['error','No connector'],offline:['error','Offline'],off:['stale','Off']};
+    command:['partial','One step left'],update:['partial','Update needed'],failed:['error','Not reading'],gone:['error','No Stratum Sensor'],offline:['error','Offline'],off:['stale','Off']};
 
   function siteBlock(s) {
     const [tone,word] = badges[s.state] || badges.failed, c = s.counts;
@@ -65,10 +65,10 @@ end`],
     const button = `<button type="button" data-settings="${esc(s.site)}" class="${s.enabled ? '' : 'primary'}">${s.enabled ? 'Settings' : 'Turn on'}</button>`;
     const blocked = s.connectors.filter(k => !k.ready);
     const locked = blocked.some(k => k.reason==='permission'), command = s.command || (!s.enabled && !cards && locked);
-    const needs = s.enabled || cards ? '' : !s.connectors.length ? 'This needs a site connector on Linux, and this site has none yet.'
-      : locked ? 'The connector may not read network cards yet. Run the command below once on its computer.'
-      : blocked.length===s.connectors.length ? blocked.every(k => k.reason==='windows') ? 'This needs a site connector on Linux. A connector on Windows cannot read network cards.' : 'The connector has not reported its network cards yet. That follows once it runs the current version.'
-      : 'The connector needs a second network card, with nothing on it but the cable from the firewall.';
+    const needs = s.enabled || cards ? '' : !s.connectors.length ? 'This needs a Stratum Sensor on Linux, and this site has none yet.'
+      : locked ? 'The Stratum Sensor may not read network cards yet. Run the command below once on its computer.'
+      : blocked.length===s.connectors.length ? blocked.every(k => k.reason==='windows') ? 'This needs a Stratum Sensor on Linux. A Stratum Sensor on Windows cannot read network cards.' : 'The Stratum Sensor has not reported its network cards yet. That follows once it runs the current version.'
+      : 'The Stratum Sensor needs a second network card, with nothing on it but the cable from the firewall.';
     const figures = s.enabled && c.connections ? `<p><small>Since the reader started: ${plural(c.connections,'connection')}, ${plural(c.requests,'request')}${c.encrypted ? `, ${formatCount(c.encrypted)} still encrypted` : ''}${c.gaps ? `, ${plural(c.gaps,'gap')} in the copy` : ''}${c.dropped ? `, ${plural(c.dropped,'packet')} missed because the computer was busy` : ''}.</small></p>` : '';
     return `<article class="flow-site"><div class="op-row"><b>${esc(s.site)}</b><span class="badge ${tone}">${word}</span>${s.enabled || cards ? button : ''}${s.stored ? `<button type="button" data-clear-site="${esc(s.site)}">Delete stored data</button>` : ''}</div>
       <p>${esc(s.enabled ? s.text : needs || 'Off. Nothing is read.')}${s.enabled && s.connector_name ? ` <small>${esc(s.connector_name)}</small>` : ''}</p>${figures}
@@ -146,7 +146,7 @@ end`],
   }
 
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Decrypted traffic','This needs a Stratum server, a site connector and a firewall that sends it a decrypted copy.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Decrypted traffic','This needs a Stratum server, a Stratum Sensor and a firewall that sends it a decrypted copy.'); return }
     const {list,data} = await load();
     if (!current()) return;
     const key = JSON.stringify([list,data,state]);
@@ -158,8 +158,8 @@ end`],
         <div class="segmented" role="group" aria-label="Period">${periods.filter(([h]) => h <= Math.max(24,24*list.days)).map(([h,t]) => `<button type="button" data-hours="${h}" aria-pressed="${h===state.hours}">${t}</button>`).join('')}</div></div>
       ${state.client || state.host ? `<div class="op-row flow-filters"><span>Showing only</span>${state.client ? `<button type="button" data-drop="client">${esc(data.names[state.client] || state.client)} ${icon('close')}</button>` : ''}${state.host ? `<button type="button" data-drop="host">${esc(state.host)} ${icon('close')}</button>` : ''}</div>` : ''}` : '';
     const working = list.sites.some(s => ['reading','silent'].includes(s.state));
-    root.innerHTML = `${data ? `<section class="panel hist flows">${head}${body(data)}</section>` : `<p>A firewall that decrypts HTTPS can send a readable copy to the connector at its site. Stratum then shows which sites clients use, how much they move, and what needs a look: threat-listed sites, passwords in web addresses, downloaded programs, large uploads. Contents are never kept.</p>`}
-      <h2>Where it is read</h2>${list.sites.map(siteBlock).join('') || '<p>Add a site with a connector first.</p>'}
+    root.innerHTML = `${data ? `<section class="panel hist flows">${head}${body(data)}</section>` : `<p>A firewall that decrypts HTTPS can send a readable copy to the Stratum Sensor at its site. Stratum then shows which sites clients use, how much they move, and what needs a look: threat-listed sites, passwords in web addresses, downloaded programs, large uploads. Contents are never kept.</p>`}
+      <h2>Where it is read</h2>${list.sites.map(siteBlock).join('') || '<p>Add a site with a Stratum Sensor first.</p>'}
       <details class="flow-site dec-guide" data-keep="guide" ${working ? '' : 'open'}><summary>Set up the firewall</summary>${guide()}</details>`;
     root.querySelectorAll('details[data-keep]').forEach(e => { if (kept.has(e.dataset.keep)) e.open = kept.get(e.dataset.keep) });
     const box = root.querySelector('.hist-chart');

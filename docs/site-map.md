@@ -37,7 +37,7 @@ Links are read with every normal poll, so an outage shorter than the polling int
 | Cisco Meraki MX | Uplinks from the Dashboard API, including the public address | Dashboard API `uplinksLossAndLatency` (latency and loss) |
 | UniFi gateway | WAN links from the console | Latency from the console |
 
-SNMP is read-only and nothing is configured on the firewall. A site behind a connector needs its connector on this version; connectors update themselves unless that is turned off.
+SNMP is read-only and nothing is configured on the firewall. A site behind a Stratum Sensor needs its Stratum Sensor on this version; Stratum Sensors update themselves unless that is turned off.
 
 API: `GET /wan?site=&hours=` (1 to 720 hours), scoped to the caller's organization and sites. Code: `wan.py`, `wan.js`, `drivers.SnmpFirewall.internet`, `meraki.attach_quality`, `places.py`, `sitemap.js`.
 
