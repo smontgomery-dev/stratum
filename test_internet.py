@@ -174,7 +174,7 @@ def site(client, name="HQ"):
 
 
 def remote(name="HQ"):
-    return {"tenant": "default", "site": name}
+    return {"id": "remote-1", "tenant": "default", "site": name}
 
 
 def send(blocks, clock=None, address=None, name="HQ"):
