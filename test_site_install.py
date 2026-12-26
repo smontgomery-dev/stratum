@@ -1189,6 +1189,24 @@ def test_intrusion_detection_is_chosen_with_one_setting(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert env["COMPOSE_PROFILES"] == "capture,ids"
     assert "Intrusion detection is installed" in result.stdout
+    # The engine may use more on a computer that has more, and Stratum knows how much.
+    told = tmp_path / "site" / "updater" / "engine-memory"
+    info = tmp_path / "meminfo"
+    for total, limit, number in (
+        (4_000_000, "2g", "2048"),
+        (8_000_000, "4g", "4096"),
+        (16_300_000, "8g", "8192"),
+        (4_000_000, "2g", "2048"),
+    ):
+        info.write_text(f"MemTotal: {total} kB\nMemAvailable: {total} kB\n")
+        result, env, _ = run(STRATUM_IDS="1", STRATUM_MEMINFO=info.as_posix())
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert env["IDS_MEMORY"] == limit and told.read_text().strip() == number
+    # A limit that somebody chose stays.
+    dotenv = tmp_path / "site" / ".env"
+    dotenv.write_text(dotenv.read_text().replace("IDS_MEMORY=2g", "IDS_MEMORY=6000m"))
+    result, env, _ = run(STRATUM_IDS="1", STRATUM_MEMINFO=info.as_posix())
+    assert env["IDS_MEMORY"] == "6000m" and told.read_text().strip() == "6000"
     # Asking for packet capture again does not remove it.
     result, env, _ = run(STRATUM_CAPTURE="1")
     assert result.returncode == 0 and env["COMPOSE_PROFILES"] == "capture,ids"

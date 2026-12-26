@@ -388,7 +388,7 @@ def evaluate():
                 elif k == "threat":
                     found = auto_quarantine.alerts(c, t, s, old)
                 elif k == "intrusion":
-                    found = intrusion.alerts(c, t, s)
+                    found = intrusion.alerts(c, t, s, old)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
                 elif k == "agent":

@@ -122,8 +122,8 @@ WHY = {
         ),
         (
             "Rules can match harmless programs that behave the same way. Look at the site and "
-            "at what the client runs. If it is harmless, choose Ignore in Security › Intrusion "
-            "detection."
+            "at what the client runs. If it is harmless, choose This is normal here in "
+            "Security › Intrusion detection."
         ),
     ),
 }
@@ -569,7 +569,7 @@ def _intrusions(c, tenant, t):
         if not mac:
             continue
         rules = [
-            {k: r[k] for k in ("sid", "name", "host", "hits")}
+            {k: r[k] for k in ("sid", "name", "host", "hits", "topic")}
             | {"last": r["last_seen"]}
             for r in items
         ]
@@ -1133,7 +1133,10 @@ def summary(kind, d):
     if kind == "intrusion":
         x = d["rules"][0]
         more = f" and {d['count'] - 1} more" if d["count"] > 1 else ""
-        return f"{x['name']}, seen with {x['host'] or 'an unknown site'}{more}."
+        words = intrusion.intrusion_words.tell(
+            x.get("topic", "other"), "high", "This client", [x["host"]], x["name"]
+        )
+        return f"Matched a detection rule. {words['head']}. {words['means']} Rule: {x['name']}{more}."
     x = d["listed"][0]
     more = f" and {d['count'] - 1} more" if d["count"] > 1 else ""
     verb = "Looked up" if x["kind"] == "domain" else "Contacts"

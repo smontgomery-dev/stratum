@@ -4333,8 +4333,37 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .ops .dec-kind>p {margin:8px 0;font-size:13px;max-width:90ch}
 /* Security › Intrusion detection (intrusion.js) */
 .ops td small.ids-refused {color:var(--red)}
-.ids-found td:nth-child(2) {min-width:220px;white-space:normal;overflow-wrap:anywhere}
+.ids-found td:first-child {min-width:220px;white-space:normal;overflow-wrap:anywhere}
 .ids-own {margin-top:12px}
+.ids-verdict {margin:0 0 16px;padding:13px 16px;border:1px solid var(--line);border-left:4px solid var(--green);border-radius:10px;background:var(--panel)}
+.ids-verdict.bad {border-left-color:var(--red)}
+.ids-verdict.part {border-left-color:var(--yellow)}
+.ids-verdict strong {font-size:16px}
+.ops .ids-verdict p {margin:4px 0 0;color:var(--secondary)}
+.ids-findings {list-style:none;margin:0;padding:0}
+.ids-finding {--tone:var(--stroke);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:start;padding:16px 20px;border-top:1px solid var(--line);box-shadow:inset 3px 0 var(--tone);font-size:13.5px}
+.ids-finding.high {--tone:var(--red)}
+.ids-finding.medium {--tone:var(--yellow)}
+.ids-finding>:not(h3,.badge) {grid-column:1/-1}
+.ops .ids-finding h3 {margin:0;font-size:15px;font-weight:600;text-transform:none;letter-spacing:normal;color:var(--text);overflow-wrap:anywhere}
+.ops .ids-finding p {margin:0;max-width:90ch;color:var(--secondary);line-height:1.5;overflow-wrap:anywhere}
+.ids-finding>small {color:var(--muted);overflow-wrap:anywhere}
+.ops .ids-finding details {margin:0;padding:0;border:0;background:none}
+.ids-finding summary,.ids-expert>summary {cursor:pointer;font-weight:600}
+.ids-finding details:nth-of-type(2)>summary {font-weight:400;color:var(--muted)}
+.ids-finding ol {margin:8px 0;padding-left:22px;display:grid;gap:7px;max-width:88ch;line-height:1.5}
+.ids-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.ops .ids-expert {margin-top:24px;padding-bottom:20px}
+.ids-expert>summary {font-size:15px}
+.ids-expert[open]>summary {margin-bottom:12px}
+#guide .ids-presets {margin:0;padding:0;border:0;display:grid;gap:8px}
+.ids-presets legend {padding:0 0 8px;font-weight:600}
+#guide .ids-presets label {display:flex;flex-direction:row;gap:10px;align-items:flex-start;margin:0;padding:11px 13px;border:1px solid var(--line);border-radius:9px;cursor:pointer}
+#guide .ids-presets label:has(:checked) {border-color:var(--accent)}
+#guide .ids-presets input {width:auto;margin:2px 0 0;flex:none}
+#guide .ids-presets b {color:var(--text)}
+.ids-presets small {display:block;margin-top:3px;color:var(--muted);line-height:1.45}
+.ids-note {color:var(--yellow)}
 .ops .ids-found .net-quiet {margin:0;padding:16px 20px}
 .ids-health {margin:0 0 16px;padding:13px 16px;border:1px solid var(--yellow);border-radius:10px;font-size:13.5px}
 .ids-health.bad {border-color:var(--red);background:var(--error-bg)}

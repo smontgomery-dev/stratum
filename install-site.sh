@@ -47,7 +47,10 @@
 #
 # STRATUM_IDS=1 adds intrusion detection with Suricata (Security > Intrusion detection).
 # Docker only. It starts one more container, without a network, and turns packet capture
-# on, because that service reads the traffic. It needs about 1 GB of free memory.
+# on, because that service reads the traffic. It needs about 1 GB of free memory. With
+# 8 GB in this computer the engine may use 4 GB, and with 16 GB it may use 8 GB. Then it
+# keeps up with more connections. IDS_MEMORY=6g in .env chooses another limit.
+# Run it again after adding memory.
 # STRATUM_IDS=0 removes it and leaves packet capture on.
 #
 # Behind a Cloudflare Access policy, pass a service token:
@@ -772,6 +775,29 @@ case ${STRATUM_IDS:-} in
         memory=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null || echo)
         [ -z "$memory" ] || [ "$memory" -ge 900 ] ||
             say "Only $memory MB of memory is free. Intrusion detection needs about 1 GB and may stop again and again."
+        # The container's limit, and the same number for the settings the connector writes.
+        # A limit that somebody chose in .env stays.
+        memory=$(awk '/^MemTotal:/ {print int($2 / 1024)}' "${STRATUM_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo)
+        case $(setting IDS_MEMORY) in
+            ''|2g|4g|8g)
+                limit=2g
+                [ "${memory:-0}" -lt 7000 ] || limit=4g
+                [ "${memory:-0}" -lt 15000 ] || limit=8g
+                store IDS_MEMORY "$limit"
+                ;;
+        esac
+        limit=$(setting IDS_MEMORY)
+        case ${limit%?} in
+            ''|0*|*[!0-9]*) limit= ;;
+            *) case $limit in
+                *[gG]) limit=$((${limit%?} * 1024)) ;;
+                *[mM]) limit=${limit%?} ;;
+                *) limit= ;;
+            esac ;;
+        esac
+        [ -n "$limit" ] || fail "IDS_MEMORY in .env must be a size like 4g or 3500m"
+        printf '%s\n' "$limit" > "$DIR/updater/engine-memory"
+        chmod 644 "$DIR/updater/engine-memory"
         store COMPOSE_PROFILES capture,ids
         ;;
     0)
