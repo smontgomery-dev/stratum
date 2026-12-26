@@ -1,41 +1,5 @@
 const stratumReleases = [
   {
-    "version": "2026.12.26.7",
-    "date": "2026-12-26",
-    "id": "af5972df778a",
-    "features": [
-      "Maintenance update · Stratum"
-    ],
-    "fixes": []
-  },
-  {
-    "version": "2026.12.26.6",
-    "date": "2026-12-26",
-    "id": "fae5f9d58bfc",
-    "features": [
-      "Maintenance update · Service"
-    ],
-    "fixes": []
-  },
-  {
-    "version": "2026.12.26.5",
-    "date": "2026-12-26",
-    "id": "649eee00dfb3",
-    "features": [
-      "Maintenance update · Stratum"
-    ],
-    "fixes": []
-  },
-  {
-    "version": "2026.12.26.4",
-    "date": "2026-12-26",
-    "id": "417640bbd4bf",
-    "features": [
-      "Maintenance update · Stratum"
-    ],
-    "fixes": []
-  },
-  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",
