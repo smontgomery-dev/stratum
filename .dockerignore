@@ -108,6 +108,7 @@
 !decrypted.js
 !intrusion.js
 !dns_lookups.js
+!port_mirror.js
 !mobile.html
 !mobile.js
 !mobile.css

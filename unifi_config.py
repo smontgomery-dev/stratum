@@ -484,6 +484,80 @@ class Port(drivers._Undo):
         return self.device.get("state") == 1 and last >= self.stamp + SEEN_AFTER
 
 
+class Mirrors(Port):
+    """The port mirrors of a UniFi switch. The port that gets the copy names the one it
+    copies, so a mirror is an entry of that port and has its name."""
+
+    topic = "mirrors"
+
+    def __init__(self, site, mac, job):
+        self.before, self.wanted = job.get("before") or {}, job.get("after") or {}
+        super().__init__(site, mac, (self.wanted or self.before).get("target"))
+        self.state: dict = {}
+
+    async def load(self):
+        await super().load()
+        held = self.device.get("port_overrides")
+        table = [p for p in self.device.get("port_table") or [] if isinstance(p, dict)]
+        rows = []
+        for p in held or []:
+            if not isinstance(p, dict) or p.get("op_mode") != "mirror":
+                continue
+            source, target = p.get("mirror_port_idx"), p.get("port_idx")
+            known = type(source) is int and source > 0
+            rows.append(
+                {
+                    "name": f"Port {target}",
+                    "sources": [f"Port {source}"] if known else [],
+                    "way": "both",
+                    "target": f"Port {target}",
+                    "locked": not known,
+                }
+            )
+        self.state = {
+            **drivers._plain_state([], [], [], []),
+            "mirrors": sorted(rows, key=lambda m: drivers._natural(m["name"])),
+            "ports": [
+                {
+                    "name": f"Port {p['port_idx']}",
+                    "mode": "",
+                    "channel": None,
+                    "enabled": p.get("enable") is not False,
+                }
+                for p in table
+                if type(p.get("port_idx")) is int
+            ],
+        }
+
+    async def read(self):
+        await self.load()
+        if self.row() is None:
+            raise PortProblem("unreadable")
+        if self.original is None:
+            self.original = dict(self.entry())
+        return drivers.switch_now(self.state, self.topic, self.before, self.wanted)
+
+    async def apply(self, before, after):
+        if self.device.get("state") != 1:
+            raise PortProblem("offline")
+        entry = {**self.entry(), "port_idx": self.index}
+        entry.pop("mirror_port_idx", None)
+        if not after:
+            entry["op_mode"] = "switch"
+            return await self._put(entry)
+        if self.uplink():
+            raise PortProblem("uplink")
+        row, table = self.row() or {}, self.state["ports"]
+        if entry.get("op_mode") not in (None, "switch", "mirror") or row.get(
+            "aggregated_by"
+        ):
+            raise PortProblem("rejected")  # It is part of an aggregate.
+        if after["sources"][0] not in {p["name"] for p in table}:
+            raise PortProblem("changed")
+        entry.update(op_mode="mirror", mirror_port_idx=port_index(after["sources"][0]))
+        await self._put(entry)
+
+
 @contextlib.asynccontextmanager
 async def port_adapter(address, account, name, member, transport=None):
     async with member_site(address, account, member, transport) as (site, mac):

@@ -307,10 +307,24 @@ def read_pcap(data):
 # ------------------------------------------------------------------ network cards
 
 
+# When a packet of a mirror last came to a card, by the number of the card. The reader
+# of all cards (ALL) writes it, and cards() of the same process tells it.
+COPIED: dict[int, float] = {}
+
+
+def _fact(place, name):
+    """One line the system keeps about a card, or ""."""
+    try:
+        with open(place + name, encoding="ascii") as fact:
+            return fact.read(100).strip()
+    except (OSError, ValueError):  # it has none while the cable is out
+        return ""
+
+
 def cards():
     """The Ethernet interfaces of this Linux host, physical ones first."""
     found = []
-    for _, name in socket.if_nameindex():
+    for number, name in socket.if_nameindex():
         place = f"/sys/class/net/{name}/"
         if name.startswith("veth") or not IFACE.fullmatch(name):
             continue  # one end of a container's own cable
@@ -331,6 +345,15 @@ def cards():
                 "address": _address(name),
                 "up": up,
                 "physical": physical,
+                # In Mb/s. Virtual cards and those without a cable have none.
+                "speed": int(rate)
+                if (rate := _fact(place, "speed")).isdecimal()
+                else None,
+                "mac": _fact(place, "address").lower() or None,
+                # Seconds since a copy of other computers' traffic arrived here.
+                "copy": max(0, round(time.monotonic() - COPIED[number]))
+                if number in COPIED
+                else None,
             }
         )
     return sorted(found, key=lambda c: (not c["physical"], not c["up"], c["name"]))[:32]
@@ -2417,6 +2440,7 @@ class Ring:
         import mmap
 
         self.s, self.blocks, self.at = s, size, 0
+        self.others = 0  # where the card of a packet for somebody else is
         s.setsockopt(SOL_PACKET, self.VERSION, 2)
         frame = 2048
         # A block that is not full is handed over after 20 ms.
@@ -2440,10 +2464,17 @@ class Ring:
         at, unpack = start + first, self.PACKET.unpack_from
         for _ in range(count):
             ahead, seconds, ns, kept, _, _, begin = unpack(memory, at)
-            # The address of the packet follows its header. 4: sent by this host.
-            if memory[at + 58] != 4:
+            # The address of the packet follows its header: the number of the card at
+            # 52, and at 58 whom it is for. 3: somebody else. 4: sent by this host.
+            kind = memory[at + 58]
+            if kind == 3:
+                self.others = at + 52
+            if kind != 4:
                 yield memory[at + begin : at + begin + kept], seconds + ns / 1e9
             at += ahead
+        if self.others:
+            COPIED[int.from_bytes(memory[self.others : self.others + 4], "little")] = time.monotonic()  # fmt: skip
+            self.others = 0
         memory[start + 8 : start + 12] = bytes(4)
         self.at = (self.at + 1) % self.blocks
 
@@ -2468,6 +2499,9 @@ class Calls:
                 if i or not self.poll.poll(wait * 1000):
                     return
                 continue
+            if place[2] == 3 and i % 64 == 0:  # for somebody else (PACKET_OTHERHOST)
+                with contextlib.suppress(OSError):
+                    COPIED[socket.if_nametoindex(place[0])] = time.monotonic()
             # 4: sent by this host itself (PACKET_OUTGOING).
             if place[2] != 4:
                 yield frame, time.time()

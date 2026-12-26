@@ -4378,6 +4378,24 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .proj-add {display:inline-flex;align-items:center;gap:10px;margin:0;font-size:13px;color:var(--muted)}
 @media (max-width:640px) {.table-scroll .proj-table {min-width:0;width:100%;table-layout:fixed}.proj-table td small {white-space:normal}.proj-table .hist-open {white-space:normal;text-align:left;min-width:0;max-width:100%}.proj-table :is(th,td):is(:nth-child(2),:nth-child(5),:nth-child(6),:nth-child(7)) {display:none}}
 
+#guide .dialog-head h2 {margin:0 auto 0 0}
+/* Copy the firewall's port (port_mirror.js) */
+.mirror-step {display:grid;gap:12px;min-width:0}
+#guide .mirror-step>* {margin:0;min-width:0}
+#guide .mirror-step select {width:100%;min-width:0;text-overflow:ellipsis}
+#guide .mirror-step .pc-hint {line-height:1.5}
+.mirror-step ol {padding-left:22px;display:grid;gap:8px;line-height:1.5}
+.mirror-commands {overflow-x:auto;padding:12px 14px;border:1px solid var(--border);border-radius:9px;background:var(--base);font-size:12.5px;line-height:1.55}
+.mirror-step .pc-note b:not(.mirror-head) {display:inline!important;font-size:inherit!important}
+#guide .mirror-step .pc-changes {width:100%}
+#guide .mirror-step .pc-changes td {white-space:normal;overflow-wrap:anywhere}
+.mirror-list {list-style:none;padding:0;border:1px solid var(--line);border-radius:9px}
+.mirror-list li {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px}
+.mirror-list li+li {border-top:1px solid var(--line)}
+.mirror-list span {min-width:0;overflow-wrap:anywhere}
+.mirror-list small {display:block;margin-top:2px;color:var(--muted)}
+.mirror-list button {flex:none}
+
 /* Security › Decrypted traffic (decrypted.js) */
 .dec-kind {margin:0 20px;padding:10px 0;border-top:1px solid var(--line)}
 .dec-kind summary {display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13.5px}

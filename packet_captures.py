@@ -105,6 +105,10 @@ class Card(BaseModel):
     address: str | None = Field(default=None, max_length=15)
     up: bool
     physical: bool
+    # Newer connectors also say these. copy: seconds since a mirror's packet came.
+    speed: int | None = Field(default=None, ge=0, le=1_000_000)
+    mac: str | None = Field(default=None, max_length=17)
+    copied: int | None = Field(default=None, ge=0, alias="copy")
 
 
 class Sources(BaseModel):
