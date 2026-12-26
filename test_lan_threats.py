@@ -406,3 +406,101 @@ def test_ipam_still_works_when_this_fails(hq, monkeypatch):  # noqa: F811
     ipam.work(hq.start)
     with db.engine.connect() as c:
         assert db.run(c, "SELECT COUNT(*) FROM ip_sightings").scalar() == 1
+
+
+def agent(address="198.51.100.5", **report):
+    """One report of the agent on dc01, through the hub's own intake."""
+    with db.engine.begin() as c:
+        row = db.run(c, "SELECT id,tenant,site,name FROM dhcp_servers").mappings().one()
+        client_identity.ingest(
+            c,
+            dict(row),
+            client_identity.Report.model_validate(report),
+            "connector",
+            address,
+        )
+
+
+def head(dhcp, dns, **more):
+    return {"head": True, "roles": {"dhcp": dhcp, "dns": dns}, **more}
+
+
+def test_a_server_with_the_dhcp_role_is_trusted_by_itself(hq):  # noqa: F811
+    client = hq.client
+    seen = look(client)
+    assert seen["servers"] == seen["dns"] == [] and not seen["coverage"]["agents"]
+    agent(**head(True, True, complete=True, scopes=["198.51.100.0"]))
+    seen = look(client)
+    (server,), (dns,) = seen["servers"], seen["dns"]
+    assert (server["ip"], server["status"]) == ("198.51.100.5", "known")
+    assert server["agent"] == {"name": "dc01", "current": True, "scopes": 1}
+    assert server["active"] and server["heard"] == [] and seen["counts"]["servers"] == 0
+    assert (dns["ip"], dns["agent"]["name"]) == ("198.51.100.5", "dc01")
+    assert seen["coverage"]["agents"] == 1
+    # Heard as well: still one entry, still trusted.
+    request("198.51.100.5")
+    (server,) = look(client)["servers"]
+    assert server["status"] == "known" and server["clients"] == 1 and server["agent"]
+    # The role is gone, and the server still answers: now it is a stranger.
+    agent(**head(False, True))
+    seen = look(client)
+    assert [s["status"] for s in seen["servers"]] == ["unknown"] and seen["dns"]
+    assert not seen["coverage"]["agents"]
+
+
+def test_a_read_that_fails_does_not_end_the_trust(hq):  # noqa: F811
+    agent(**head(True, False, complete=True, scopes=["198.51.100.0"]))
+    agent(head=True, problem="PowerShell could not read DHCP or DNS: access denied")
+    assert [s["status"] for s in look(hq.client)["servers"]] == ["known"]
+
+
+def test_the_dns_role_alone_does_not_approve_a_dhcp_server(hq):  # noqa: F811
+    agent(**head(False, True))
+    request("198.51.100.5")
+    seen = look(hq.client)
+    assert [s["status"] for s in seen["servers"]] == ["unknown"] and len(seen["dns"]) == 1  # fmt: skip
+
+
+def test_another_device_on_the_address_of_a_trusted_server(hq):  # noqa: F811
+    client = hq.client
+    agent(**head(True, False, complete=True))
+    table(hq, ("Gi1/0/4", C, ["198.51.100.5"]))
+    ipam.work()
+    assert look(client)["protected"][0]["role"] == "dhcp"
+    say(OFFER.replace("198.51.100.66", "198.51.100.5"), hq.uid)
+    lan_threats.work()
+    found = {s["mac"]: s["status"] for s in look(client)["servers"]}
+    assert found == {EVIL: "unknown", C: "known"}
+
+
+def test_the_roles_of_an_older_agent():
+    roles = lambda **x: client_identity._roles(client_identity.Report(**x))
+    assert roles(head=True, complete=True, scopes=["198.51.100.0"]) == {"dhcp": True}
+    assert roles(head=True) == {"dhcp": False}
+    assert roles(head=True, problem="access denied") == {}
+    assert roles(names=[{"name": "a.example", "ip": "198.51.100.9"}]) == {"dns": True}
+
+
+def test_an_agent_beside_its_connector_has_the_address_of_the_connector():
+    remote = {"lan_address": "192.0.2.20"}
+    assert client_identity._address(remote, "127.0.0.1") == "192.0.2.20"
+    assert client_identity._address(remote, "::1") == "192.0.2.20"
+    assert client_identity._address(remote, "192.0.2.5") == "192.0.2.5"
+    assert client_identity._address({}, "127.0.0.1") == ""
+
+
+def test_a_firewall_does_not_count_as_a_switch_that_logs(hq):  # noqa: F811
+    client = hq.client
+    say(OFFER, hq.uid)
+    assert look(client)["coverage"]["logs"] == 1
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET platform='fortigate' WHERE id=:i", i=hq.uid)
+        db.run(
+            c,
+            """INSERT INTO firewalls(id,tenant,site,name,address,created,actor,last_seen)
+            VALUES('f','default',:s,'fw','192.0.2.1',:t,'admin',:t)""",
+            s=SITE,
+            t=db.now(),
+        )
+    seen = look(client)["coverage"]
+    assert (seen["logs"], seen["firewalls"], seen["flows"]) == (0, 1, 0)

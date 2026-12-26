@@ -10,7 +10,7 @@ const lanThreatsView = (() => {
   const mono = value => `<span class="mono">${esc(value)}</span>`;
   const seen = at => at ? `<span title="${esc(date(at))}">${ago(at)} ago</span>` : 'Never';
   const again = () => { $('operations-view').lanKey = null; return showOperation() };
-  const roles = {gateway:'gateway', device:'managed device', dhcp:'DHCP server'};
+  const roles = {gateway:'gateway', device:'managed device', dhcp:'DHCP server', dns:'DNS server'};
 
   // ------------------------------------------------------------ pieces
 
@@ -46,7 +46,7 @@ const lanThreatsView = (() => {
     let title, body, check, lead = '';
     if (x.kind === 'claim') {
       lead = x.ip;
-      title = `Another device answers for ${x.role === 'gateway' ? 'the gateway' : `${x.role === 'device' ? '' : 'DHCP server '}${x.label}`}`;
+      title = `Another device answers for ${x.role === 'gateway' ? 'the gateway' : `${{dhcp:'DHCP server ', dns:'DNS server '}[x.role] || ''}${x.label}`}`;
       body = `${mono(x.mac)} claims this address. ${x.expected ? `It belongs to ${mono(x.expected)}${x.both ? ', which still answers too' : ''}.` : 'Two devices answer for it, and Stratum has not learned which one is right.'}${at}`
         + (x.own?.length ? ` The same device also uses ${x.own.map(mono).join(', ')}.` : '')
         + (x.blocked ? ` ${esc(x.logged_by || 'A switch')} dropped its packets.` : x.logged_by ? ` ${esc(x.logged_by)} logged a duplicate address${x.times > 1 ? ` ${formatCount(x.times)} times` : ''}.` : '');
@@ -69,14 +69,15 @@ const lanThreatsView = (() => {
   // ------------------------------------------------------------ what is watched
 
   function coverage(c) {
+    const traffic = c.firewalls + c.flows;
     const rows = [
       ['ARP tables', c.arp, `${plural(c.arp, 'address', 'addresses')} read in the last hour`, 'No switch reports client addresses. ARP spoofing cannot be seen without them.'],
-      ['Switch logs', c.logs, `${plural(c.logs, 'device')} ${c.logs === 1 ? 'sends' : 'send'} logs. Turn on DHCP snooping and ARP inspection there to catch and block both attacks at once`, 'No device sends syslog. With DHCP snooping on, a switch names the port of a false DHCP server.'],
+      ['Switch logs', c.logs, `${plural(c.logs, 'switch', 'switches')} ${c.logs === 1 ? 'sends' : 'send'} syslog. Turn on DHCP snooping and ARP inspection there to catch and block both attacks at once`, `No switch sends syslog. With DHCP snooping on, a switch names the port of a false DHCP server.${c.firewalls ? ' Firewall logs count under Traffic records.' : ''}`],
       ['Client DHCP requests', c.requests, `${plural(c.requests, 'client')} heard in the last 24 hours`, 'Not received. Point an extra IP helper address at the site connector to see which server each client uses.'],
-      ['Traffic records', c.traffic, `${plural(c.traffic, 'source')} ${c.traffic === 1 ? 'reports' : 'report'}`, 'No firewall logs or flow records.'],
-      ['Your DHCP servers', c.agents, `${plural(c.agents, 'agent')} ${c.agents === 1 ? 'reports' : 'report'}`, 'No DHCP/DNS agent. Trust your own servers in the list as they appear.'],
+      ['Traffic records', traffic, [c.firewalls ? `${plural(c.firewalls, 'firewall')} ${c.firewalls === 1 ? 'sends' : 'send'} logs` : '', c.flows ? `${plural(c.flows, 'device')} ${c.flows === 1 ? 'sends' : 'send'} flow records` : ''].filter(Boolean).join(', '), 'No firewall logs or flow records.'],
+      ['Your DHCP servers', c.agents, `${plural(c.agents, 'server')} ${c.agents === 1 ? 'is' : 'are'} trusted automatically, because the DHCP/DNS agent there confirms the DHCP role`, 'No DHCP/DNS agent on a DHCP server reports. Trust your own servers in the list as they appear.'],
     ];
-    const dhcp = c.logs || c.requests || c.traffic;
+    const dhcp = c.logs || c.requests || traffic;
     return `<section class="panel"><div class="panel-title"><h2>What Stratum can see</h2></div>
       ${c.arp && dhcp ? '' : `<p class="wclient-meta">${icon('warning')} ${!c.arp && !dhcp ? 'Nothing here can be detected yet.' : c.arp ? 'A rogue DHCP server cannot be detected yet.' : 'ARP spoofing cannot be detected yet.'} An empty list does not mean the network is clean.</p>`}
       <ul class="lan-sources">${rows.map(([name, n, on, off]) => `<li class="${n ? 'on' : ''}"><i aria-hidden="true">${n ? '✓' : '–'}</i><span><b>${name}</b><small>${n ? on + '.' : off}</small></span></li>`).join('')}</ul></section>`;
@@ -89,14 +90,19 @@ const lanThreatsView = (() => {
     const rogue = data.servers.filter(s => s.status === 'unknown' && s.active);
     const live = data.threats.filter(x => !x.ignored), off = data.threats.filter(x => x.ignored);
     const tile = (label, value, bad) => `<div class="metric ${bad ? 'weak' : ''}"><span>${label}</span><strong>${formatCount(value)}</strong></div>`;
-    const how = s => [s.clients ? `${plural(s.clients, 'client')} in 24 h` : '', s.blocked ? `Answers blocked by ${s.blocked.by || 'a switch'}` : '', s.heard.includes('firewall') ? 'Firewall log' : '', s.heard.includes('flows') ? 'Flow records' : ''].filter(Boolean).join(' · ') || 'Not heard yet';
+    const how = s => [s.agent ? `Its own agent${s.agent.scopes ? `, ${plural(s.agent.scopes, 'scope')}` : ''}` : '', s.clients ? `${plural(s.clients, 'client')} in 24 h` : '', s.blocked ? `Answers blocked by ${s.blocked.by || 'a switch'}` : '', s.heard.includes('firewall') ? 'Firewall log' : '', s.heard.includes('flows') ? 'Flow records' : ''].filter(Boolean).join(' · ') || 'Not heard yet';
+    const automatic = role => `<span class="badge online">Trusted</span><small class="port-sub">Automatically: its agent confirms the ${role} role</small>`;
+    const who = s => `${s.ip ? mono(s.ip) : '<span class="muted">No address yet</span>'}${s.agent ? `<small class="port-sub">${esc(s.agent.name)}</small>` : ''}${s.mac ? `<small class="port-sub mono">${esc(s.mac)}</small>` : ''}`;
     const badge = s => s.status === 'unknown' ? `<span class="badge ${s.active ? 'error' : 'stale'}">Unknown</span>`
       : s.status === 'trusted' ? `<span class="badge online">Trusted</span><small class="port-sub">By ${esc(s.trusted_by)}${s.note ? `: ${esc(s.note)}` : ''}</small>`
+      : s.agent ? automatic('DHCP')
       : `<span class="badge online">Yours</span><small class="port-sub">${esc(s.why)}</small>`;
     const stuck = data.servers.filter(s => s.status !== 'unknown' && s.active && s.blocked);
-    const servers = data.servers.map(s => [`${s.ip ? mono(s.ip) : '<span class="muted">No address yet</span>'}${s.mac ? `<small class="port-sub mono">${esc(s.mac)}</small>` : ''}`,
+    const servers = data.servers.map(s => [who(s),
       ...(every ? [esc(s.site)] : []), badge(s), place(s.place), esc(how(s)), seen(s.last_seen),
       ...(admin ? [s.status === 'trusted' ? `<button type="button" data-untrust="${esc(s.id)}">Stop trusting</button>` : s.status === 'unknown' ? `<button type="button" data-trust="${esc(s.id)}">Trust</button>` : ''] : [])]);
+    const dns = data.dns.map(s => [who(s), ...(every ? [esc(s.site)] : []), automatic('DNS'), place(s.place),
+      s.names ? plural(s.names, 'name') : 'None read', seen(s.last_seen)]);
     const list = state.all ? data.protected : data.protected.slice(0, 10);
     root.innerHTML = `<div class="ipam lan-threats">
       <section class="panel"><div class="wclient-stats">${tile('Unknown DHCP servers', data.counts.servers, data.counts.servers)}${tile('ARP spoofing findings', data.counts.arp, data.counts.arp)}${tile('DHCP servers seen', data.servers.filter(s => s.active).length)}${tile('Protected addresses', data.protected_total)}</div>
@@ -106,11 +112,13 @@ const lanThreatsView = (() => {
       ${coverage(data.coverage)}
       <section class="panel"><div class="panel-title"><h2>DHCP servers</h2>${admin ? `<button type="button" data-add>${icon('plus')}Trust a server</button>` : ''}</div>
         ${stuck.map(s => `<p class="wclient-meta">${icon('warning')} ${esc(s.blocked.by || 'A switch')} drops answers from your own DHCP server ${esc(s.ip || s.mac)}. Make the port towards that server trusted for DHCP snooping.</p>`).join('')}
-        ${servers.length ? `<div class="ip-table">${table(['Server', ...(every ? ['Site'] : []), 'Status', 'Where', 'Heard from', 'Last seen', ...(admin ? [''] : [])], servers)}</div>` : '<p class="wclient-meta">No DHCP server was heard yet.</p>'}</section>
+        ${servers.length ? `<div class="ip-table">${table(['Server', ...(every ? ['Site'] : []), 'Status', 'Where', 'Heard from', 'Last seen', ...(admin ? [''] : [])], servers)}</div>` : '<p class="wclient-meta">No DHCP server yet. A Windows DHCP server appears here by itself when it has a DHCP/DNS agent (Sites › Connectors). Others appear when they are heard.</p>'}</section>
+      <section class="panel"><div class="panel-title"><h2>DNS servers</h2></div>
+        ${dns.length ? `<div class="ip-table">${table(['Server', ...(every ? ['Site'] : []), 'Status', 'Where', 'Names', 'Last seen'], dns)}</div>` : '<p class="wclient-meta">No DNS server yet. A Windows DNS server appears here by itself when it has a DHCP/DNS agent (Sites › Connectors).</p>'}</section>
       <section class="panel"><div class="panel-title"><h2>Protected addresses</h2></div>
-        <p class="wclient-meta">Stratum remembers the MAC address of every gateway, managed device and DHCP server, and warns when another device answers for it.${data.waiting ? ` ${plural(data.waiting, 'more address was', 'more addresses were')} not in an ARP table yet.` : ''}</p>
+        <p class="wclient-meta">Stratum remembers the MAC address of every gateway, managed device, DHCP server and DNS server, and warns when another device answers for it.${data.waiting ? ` ${plural(data.waiting, 'more address was', 'more addresses were')} not in an ARP table yet.` : ''}</p>
         ${list.length ? `<div class="ip-table">${table(['Address', ...(every ? ['Site'] : []), 'What it is', 'MAC address', 'Known since', 'Last seen'], list.map(p => [mono(p.ip), ...(every ? [esc(p.site)] : []),
-          `${{gateway:'Gateway', device:'Managed device', dhcp:'DHCP server'}[p.role]}<small class="port-sub">${esc(p.label)}</small>`, mono(p.mac), `${esc(day(p.learned))}${p.actor ? `<small class="port-sub">Confirmed by ${esc(p.actor)}</small>` : ''}`, seen(p.last_seen)]))}</div>
+          `${{gateway:'Gateway', device:'Managed device', dhcp:'DHCP server', dns:'DNS server'}[p.role]}<small class="port-sub">${esc(p.label)}</small>`, mono(p.mac), `${esc(day(p.learned))}${p.actor ? `<small class="port-sub">Confirmed by ${esc(p.actor)}</small>` : ''}`, seen(p.last_seen)]))}</div>
           ${data.protected.length > list.length ? `<p class="wclient-meta"><button type="button" class="link" data-all>Show all ${formatCount(data.protected.length)}</button></p>` : ''}` : ''}</section></div>`;
     const on = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     on('[data-open]', b => inspect(b.dataset.open, b.dataset.port));
@@ -136,7 +144,7 @@ const lanThreatsView = (() => {
   }
   function add() {
     const site = $('site').value;
-    panel('Trust a DHCP server', `<p>Add a server Stratum has not heard yet. Managed devices, gateways and DHCP/DNS agents need no entry.</p>
+    panel('Trust a DHCP server', `<p>Add a server Stratum has not heard yet. Managed devices, gateways and servers with a DHCP/DNS agent need no entry.</p>
       ${site ? '' : opUI.field('site', 'Site', locations.map(s => s.name))}<label>IP address <input name="ip" required maxlength="15" inputmode="decimal" autocomplete="off"></label>${noteField}${action('Trust', true)}`,
       async v => { await api('lan-threats/servers', {site:site || v.site, ip:v.ip.trim(), note:v.note}); done() });
   }
