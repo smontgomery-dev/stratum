@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.6",
+    "date": "2026-12-26",
+    "id": "85db6ebef654",
+    "features": [
+      "Security → Overview can show a line for Decoys once that page exists."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.5",
     "date": "2026-12-26",
     "id": "145f41df6293",

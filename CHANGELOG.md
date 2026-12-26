@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.6 · 2026-12-26 · `85db6ebef654`
+
+### Features and improvements
+
+- Security → Overview can show a line for Decoys once that page exists.
+
 ## 2026.12.26.5 · 2026-12-26 · `145f41df6293`
 
 ### Features and improvements

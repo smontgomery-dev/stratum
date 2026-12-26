@@ -31,6 +31,7 @@ const securityOverview = (() => {
     dns: {path:site => 'dns-lookups/summary?site=' + site, optional:true, need:() => has('dnslookups') && !currentUser.monitor_only},
     scans: {path:site => 'site-scans/summary?site=' + site, optional:true, need:() => has('exposure') && !currentUser.monitor_only},
     incidents: {path:site => 'incidents/summary?site=' + site, optional:true, need:() => has('incidents') && admin},
+    decoys: {path:site => 'decoys/summary?site=' + site, optional:true, need:() => has('decoys') && admin},
   };
 
   async function read(names) {
@@ -141,6 +142,12 @@ const securityOverview = (() => {
       if (d.open || n) return {state:'look', count:d.open || n, head:d.open ? `${plural(d.open, 'incident')} nobody has looked at` : `${plural(n, 'incident')} not resolved`, text:d.high ? `${plural(d.high, 'serious incident')} not resolved.` : 'Open the page to see what happened, in order.'};
       return {state:'clear', head:'No open incident', text:'Related alarms at a site are shown together as one incident.'};
     },
+    decoys(r) {
+      const d = r.decoys.data, n = d.high || d.hits || 0;
+      if (n) return {state:'look', count:n, head:`${plural(d.hits || n, 'source')} touched a decoy in 24 hours`, text:d.high ? `${plural(d.high, 'of them is', 'of them are')} serious.` : 'Open the page to see who it was.'};
+      if (!d.listening) return {state:'blind', head:d.sites ? 'No decoy listens now' : 'Off', text:d.sites ? 'Decoys are turned on, but the connector does not offer them now.' : 'Turn decoys on for a site to see who probes the network from inside.'};
+      return {state:'clear', head:'Nobody touched a decoy in 24 hours', text:`Decoys listen at ${plural(d.listening, 'site')}.`};
+    },
     exposure(r) {
       const d = r.scans.data, n = (d.open_public || 0) + (d.high || 0);
       if (!d.scanned) return {state:'blind', head:'Nothing scanned yet', text:'Open the page to scan this site from the internet side and from its connector.'};
@@ -170,6 +177,7 @@ const securityOverview = (() => {
     ['threatintel', 'Threat intelligence', ['intel', 'feeds']],
     ['dnslookups', 'DNS lookups', ['dns']],
     ['exposure', 'Exposure scan', ['scans']],
+    ['decoys', 'Decoys', ['decoys']],
     ['incidents', 'Incidents', ['incidents']],
   ];
 
@@ -182,6 +190,7 @@ const securityOverview = (() => {
       if (page === 'dnslookups' && !r.dns?.data) continue;
       if (page === 'exposure' && !r.scans?.data) continue;
       if (page === 'incidents' && !r.incidents?.data) continue;
+      if (page === 'decoys' && !r.decoys?.data) continue;
       if (page === 'threatintel' && !r.intel?.data && !r.feeds?.data) continue;
       if (page !== 'threatintel' && got.some(g => g?.denied)) continue;
       if (page === 'threatintel' && r.feeds?.denied) continue;
