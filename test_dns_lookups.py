@@ -481,6 +481,19 @@ def test_names_and_addresses_are_compared_with_the_stored_lists(client):
     assert after != before
 
 
+def test_a_listed_name_becomes_an_incident(client, lab):
+    """The connection to incidents.py, which asks this module for its findings."""
+    import incidents
+
+    lab.lookups(("192.0.2.50", "evil.example", 2, 0, 0))
+    incidents.work()
+    (case,) = client.get(f"/incidents?site={SITE}").json()["incidents"]
+    (event,) = client.get(f"/incidents/{case['id']}").json()["entries"]
+    assert event["source"] == "dns_lookups" and event["ip"] == "192.0.2.50"
+    assert "evil.example" in event["text"] and event["page"] == "dnslookups"
+    assert client.get(f"/incidents/summary?site={SITE}").is_success
+
+
 def test_only_administrators_and_only_while_it_is_on(client, lab):
     lab.lookups(("192.0.2.50", "www.example.com", 1, 0, 0))
     path = f"/dns-lookups/servers/{lab.uid}"

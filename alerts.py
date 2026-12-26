@@ -21,6 +21,7 @@ import capacity
 import db
 import dns_lookups
 import events
+import incidents
 import intrusion
 import ipam
 import lan_threats
@@ -58,6 +59,7 @@ class Rule(BaseModel):
         "newcomer",
         "capacity",
         "dns",
+        "incident",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
     # worker), or "ch:<id>" for a channel
@@ -382,6 +384,7 @@ def evaluate():
                 "newcomer",
                 "capacity",
                 "dns",
+                "incident",
             ):
                 if k == "synthetic":
                     found = synthetics.alerts(c, t, s, old)
@@ -405,6 +408,8 @@ def evaluate():
                     found = site_scans.device_alerts(c, t, s, old)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
+                elif k == "incident":
+                    found = incidents.alerts(c, t, s, old)
                 elif k == "agent":
                     import client_identity
 

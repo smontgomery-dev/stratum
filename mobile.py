@@ -23,6 +23,7 @@ import alerts
 import auto_quarantine
 import db
 import drivers
+import incidents
 import maintenance
 import port_config
 import security
@@ -53,6 +54,7 @@ WATCHED = (
     "dns",
     "exposure",
     "newcomer",
+    "incident",
 )
 TITLES = {
     "device": ("Device down", "Device recovered"),
@@ -75,6 +77,7 @@ TITLES = {
     "dns": ("Malicious DNS lookup", "Malicious DNS lookup: over"),
     "exposure": ("Exposure scan", "Exposure scan: solved"),
     "newcomer": ("New device on the network", "New device confirmed"),
+    "incident": ("Incident", "Incident over"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works
@@ -592,6 +595,8 @@ def _acknowledge(c, tenant, site, kinds, actor, ref):
         a=actor,
         n=t,
     )
+    if ref.startswith("incident/"):
+        incidents.acknowledged(c, tenant, ref, actor, t)
     log(c, actor, "Alert acknowledged", found["message"], tenant, found["site"])
     return found | {"acknowledged": {"by": actor, "stamp": t}}
 

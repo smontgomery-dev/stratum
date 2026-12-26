@@ -131,6 +131,15 @@ KINDS = {
         low=7,
         high=1830,
     ),
+    "incidents": Kind(
+        title="Incidents",
+        text="Overview › Incidents: what happened together at a site, with its notes. What still goes on always stays.",
+        tables=(("incidents", "last_at", 0), ("incident_events", "last", 0)),
+        compact=400,
+        roomy=1830,
+        low=30,
+        high=3660,
+    ),
     "syslog": Kind(
         title="Syslog and traps",
         text="Every message devices sent.",
@@ -816,6 +825,7 @@ def _prune(table, column, cut, *, where="", batch=6 * HOUR, batches=400):
 def prune(t=None):
     """What is past its time. Poll results, issues, syslog, firewall logs and the
     system log are pruned by the modules that write them."""
+    import incidents
     import reports
     import timeline
     import vpn_clients  # imports this module; resolve at call time
@@ -858,6 +868,7 @@ def prune(t=None):
         removed += reports.prune(c, t - seconds("reports"))
         removed += vpn_clients.prune(c, t)
         removed += timeline.prune(c, t - seconds("issues"))
+        removed += incidents.prune(c, t - seconds("incidents"))
     removed += _prune("audit", "stamp", t - seconds("audit"), batch=30 * DAY)
     with db.engine.begin() as c:
         for table, column, _ in KINDS["internet"].tables:

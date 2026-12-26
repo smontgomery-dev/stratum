@@ -116,6 +116,20 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — A firewall may block the address a public scan comes from. When that is also the address of the Stratum server that a connector talks to, the site's link drops; the page warns about it. `connector_release.ADDED` must keep every name when branches are merged.
 - Next — Merge when Sam agrees. Try it at a real site with its printers and phones.
 
+## 2026-12-26 · Claude · Incidents: related alarms as one
+
+- Branch `claude/incidents` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — Overview › Incidents puts alarms that belong together into one incident per site: outages, devices and links that are down, detections, threat list matches and bursts of blocked connections, in the order they happened.
+- Feature — Every event in an incident says why it is there: the same client, the same device, an outage at the same site, or only close in time. "Not related" takes an event out.
+- Feature — An incident can be acknowledged, resolved and given notes, and keeps its history. An incident of outages alone closes by itself 30 minutes after everything recovered.
+- Feature — A new alert rule sends one alert per incident instead of one per alarm, by email and to the phone. It is off until it is added to a site.
+- How — `incidents.worker` runs in `poll.py` every minute, reads what other modules already stored (`SOURCES`) and copies it into its own tables. `_link` decides the tie, strongest first, and it is stored with the event. Modules in `HOOKS` (`dns_lookups`, `threat_feeds`, `site_scans`, `decoys`) bring their own findings through `incident_events(c, tenant, since, until)` once they are merged. See `docs/incidents.md`.
+- API and data — `GET /incidents`, `/incidents/summary`, `/incidents/{uid}`; `POST /incidents/{uid}/status`, `/notes`, `/separate`. All for administrators. Alert rule kind `incident`; history kind `incidents`.
+- Migrations: 151 (`incidents`, `incident_events`, `incident_log`, `incident_turns`).
+- Checks — Whole suite on SQLite: 3,375 passed, 40 skipped, before small later edits to types, spacing and tests; `test_incidents.py`, `test_app.py` and `test_deploy.py` again after them. `test_incidents.py` on PostgreSQL 16. The page in Chrome at 1376 and 390 pixels with made-up events. In a throwaway merge with `claude/dns-lookups` and `claude/threat-intel-all`, a DNS finding joined an incident and the threat list reader ran without a match. Not run with a real site, a real phone or `site_scans` and `decoys`.
+- Watch — `threat_feeds` is read by `incidents._threats` only until it has `incident_events`. The other alert rules keep sending next to the new one. `claude/simplify-menu` moves the menu, so the button in `index.html` will conflict.
+- Next — Merge when Sam agrees. Look at the first days of a real site: whether 10 and 30 minutes are the right times, and whether 200 blocked connections is the right limit.
+
 
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
