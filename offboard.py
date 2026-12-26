@@ -567,6 +567,43 @@ def offboard(user, uid, data: Offboard):
     return {"archive": archive, "removed": counts, "snmp_rotated": rotated}
 
 
+def release(c, tenant, uid, actor):
+    """Offboard a device that its controller no longer has. History is archived.
+
+    Runs inside the controller's poll, for no signed-in user. Returns False, and
+    changes nothing, while the device is in use; the next poll tries again.
+    """
+    d = (
+        run(
+            c,
+            """SELECT id,name,address,site,platform,latest FROM devices
+            WHERE id=:i AND tenant=:t AND parent IS NOT NULL""",
+            i=uid,
+            t=tenant,
+        )
+        .mappings()
+        .first()
+    )
+    if not d:
+        return False
+    try:
+        _idle(c, uid)
+    except HTTPException:
+        return False
+    if run(
+        c,
+        "SELECT 1 FROM port_jobs WHERE device=:i AND state IN ('queued','sending')",
+        i=uid,
+    ).first():
+        return False
+    user = {"tenant": tenant, "name": actor}
+    _archive(c, user, d, "offboarded", _history(c, uid))
+    _clear_alert_state(c, tenant, d["site"], uid)
+    purge(c, uid)
+    audit(c, user, "release device removed from UniFi (archived)", d["name"], d["site"])
+    return True
+
+
 def replace(user, uid, data: Replace):
     require_admin(user)
     rename = [r.model_dump() for r in data.rename]

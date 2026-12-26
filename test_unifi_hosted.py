@@ -856,6 +856,7 @@ def test_a_console_that_refuses_the_classic_reads_is_still_read():
     # The page can say why a switch shows link and speed only, and a UniFi serial
     # number is the MAC address, so it is there all the same.
     assert sample["unifi"]["classic"] == "refused"
+    assert sample["unifi"]["listed"] is True
     assert all(
         d["serial"] and re.fullmatch(r"[0-9A-F]{12}", d["serial"])
         for d in sample["unifi"]["devices"]

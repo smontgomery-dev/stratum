@@ -372,10 +372,10 @@ const commandHelper=(()=>{
     },
     unifi:{
       examples:{interface:'Port 10',mac:'00:50:56:ab:cd:ef'},
-      mode:'UniFi switches are configured through their controller, not the CLI. Configure on a port and VLANs on the switch do that from Stratum. Changes made over SSH are lost at the next provision or restart. Labels below follow UniFi Network 9.',
+      mode:'UniFi switches have no command line. They are configured through their controller: use Configure on a port and VLANs on the switch in Stratum, or the steps below in UniFi. Labels below follow UniFi Network 9.',
       docs:['UniFi Help Center','https://help.ui.com/'],
       tasks:{
-        version:{lines:['info'],ui:['UniFi Devices, select the switch, Overview shows model, firmware and uptime.'],note:'info runs in a device SSH session with the device SSH credentials from Settings, System.'},
+        version:{ui:['UniFi Devices, select the switch, Overview shows model, firmware and uptime.']},
         interfaces:{ui:['UniFi Devices, select the switch, Ports shows link state, speed and PoE for every port.']},
         interface:{ui:['UniFi Devices, select the switch, Ports, select the port for counters, errors and the connected client.']},
         running:{ui:['UniFi Devices, select the switch, Port Manager, select the port to see its profile and VLANs.']},

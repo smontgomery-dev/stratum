@@ -998,6 +998,7 @@ class Classic:
             vlans=reader.networks(nets) if extra.get("networks") is not None else None,
             notes=notes,
             legacy=reader.legacy_devices(devices),
+            listed=len(overview) == len(devices),
         )
 
 

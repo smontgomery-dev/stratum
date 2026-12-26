@@ -520,3 +520,280 @@ def test_connector_claims_actions_at_its_site_only(client, monkeypatch):
         unifi_actions.accept_remote(c, remote, {"id": job["id"], "result": result})
     assert client.get(f"/change-plans/{restart}/unifi").json()["state"] == "confirmed"
     assert console.actions == [("garage-switch", {"action": "RESTART"})]
+
+
+# ------------------------------------------------------ no command line, issues
+def test_a_unifi_switch_has_no_remote_console(client, monkeypatch):
+    """Not from the page, not with an SSH login stored before, not over the API."""
+    import db
+    import gateway
+
+    _, switch = enroll_and_poll(client, monkeypatch, Console())
+    path = f"/devices/{switch['id']}"
+    client.post("/settings/device-writes", json={"name": "console", "enabled": True})
+    with db.engine.begin() as c:
+        secret = db.vault().encrypt(json.dumps(["ubnt", "x"]).encode()).decode()
+        db.run(
+            c,
+            """INSERT INTO console_access(device,host_key,secret,access,actor,stamp,expires)
+            VALUES(:d,'k',:s,'configure','admin',:t,:e)""",
+            d=switch["id"],
+            s=secret,
+            t=db.now(),
+            e=db.now() + 86400,
+        )
+    access = client.get(f"{path}/access").json()
+    assert access["access"] is None and access["setup"] == gateway.NO_CLI
+    assert client.post(f"{path}/console", json={"purpose": "configure"}).status_code == 403  # fmt: skip
+    for call in ("console-setup/auto", "console-setup/key"):
+        refused = client.post(f"{path}/{call}", json={})
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"] == gateway.NO_CLI
+    # Its page still reads, and a login that was stored can still be removed.
+    assert client.get(f"{path}/routing").status_code == 200
+    assert client.post(f"{path}/console-setup/remove").status_code == 200
+
+
+def test_an_offline_unifi_switch_is_an_issue(client, monkeypatch):
+    import db
+
+    def active():
+        found = client.get("/issues").json()["issues"]
+        return [
+            (i["device_name"], i["detail"])
+            for i in found
+            if i["kind"] == "device_down" and i["closed"] is None
+        ]
+
+    def again():
+        import poll
+
+        with db.engine.begin() as c:
+            db.run(c, "UPDATE devices SET due=0 WHERE platform='unifi'")
+        assert asyncio.run(poll.once())
+
+    console = Console()
+    row = next(d for d in console.devices if d["id"] == SW)
+    row["state"] = "OFFLINE"
+    enroll_and_poll(client, monkeypatch, console)
+    # From the poll that added it, not one poll later.
+    assert active() == [("garage-switch", "Offline in UniFi")]
+    row["state"] = "ONLINE"
+    again()
+    assert active() == []
+
+
+def test_a_switch_has_its_serial_and_uplink_rate(client, monkeypatch):
+    """The console names the serial number and the uplink rate of every switch."""
+    _, switch = enroll_and_poll(client, monkeypatch, Console())
+    member = switch["latest"]["unifi_member"]
+    assert member["rx_bps"] is not None and member["tx_bps"] is not None
+    assert switch["latest"]["serial"] and ":" not in switch["latest"]["serial"]
+
+
+def test_a_console_that_refuses_the_classic_reads_still_gives_serial_and_uplink(
+    client, monkeypatch
+):
+    console_id, switch = enroll_and_poll(client, monkeypatch, Console(legacy=False))
+    devices = client.get("/inventory").json()["devices"]
+    console = next(d for d in devices if d["id"] == console_id)
+    assert console["latest"]["unifi"]["classic"] == "refused"
+    assert not any(p["rx_bps"] for p in switch["latest"]["ports"])
+    assert switch["latest"]["unifi_member"]["rx_bps"] is not None
+    assert switch["latest"]["serial"]
+
+
+class Removal:
+    """A console enrolled in Stratum, polled at chosen times by the test's own clock."""
+
+    def __init__(self, client, monkeypatch, console):
+        import poll
+        import unifi_members
+
+        self.client, self.console = client, console
+        self.row = next(d for d in console.devices if d["id"] == SW)
+        self.uid, self.switch = enroll_and_poll(client, monkeypatch, console)
+        self.ahead = 0
+        inner = unifi_members.sync
+
+        def sync(c, console_id, result, stamp, *rest):
+            self.result = result
+            return inner(c, console_id, result, stamp + self.ahead, *rest)
+
+        monkeypatch.setattr(poll.unifi_members, "sync", sync)
+
+    def poll(self, times=1, minutes=5):
+        import db
+        import poll
+
+        for _ in range(times):
+            self.ahead += minutes * 60
+            with db.engine.begin() as c:
+                db.run(c, "UPDATE devices SET due=0 WHERE platform='unifi'")
+            assert asyncio.run(poll.once())
+
+    def found(self):
+        return next(
+            (
+                d
+                for d in self.client.get("/inventory").json()["devices"]
+                if d["parent"] == self.uid
+            ),
+            None,
+        )
+
+    def down(self):
+        return [
+            i["detail"]
+            for i in self.client.get("/issues").json()["issues"]
+            if i["kind"] == "device_down" and i["closed"] is None
+        ]
+
+
+def test_a_switch_removed_in_unifi_is_released(client, monkeypatch):
+    import db
+
+    way = Removal(client, monkeypatch, Console())
+    way.console.devices.remove(way.row)
+    way.poll()
+    # One list without it is not enough, and it is no outage either.
+    waiting = way.found()
+    assert waiting["id"] == way.switch["id"]
+    assert waiting["latest"]["reason"].startswith("Removed from UniFi")
+    assert waiting["latest"]["serial"] == way.switch["latest"]["serial"]
+    assert way.down() == []
+    way.poll(2)
+    assert way.found() is None and way.down() == []
+    with db.engine.connect() as c:
+        for table in ("samples", "issues", "wired_reports"):
+            left = db.run(
+                c, f"SELECT COUNT(*) FROM {table} WHERE device=:i", i=way.switch["id"]
+            ).scalar()
+            assert left == 0, table
+        actor = db.run(
+            c, "SELECT actor FROM audit WHERE action LIKE 'release device%'"
+        ).scalars()
+        assert list(actor) == ["UniFi console lake-house"]
+    # Its history is kept, as for a device that a person offboards.
+    archive = client.get("/archives").json()
+    assert [a["name"] for a in archive] == ["garage-switch"]
+    assert archive[0]["summary"]["serial"] == way.switch["latest"]["serial"]
+    # Adopted again: it is added again.
+    way.console.devices.append(way.row)
+    way.poll()
+    assert way.found()["name"] == "garage-switch"
+
+
+def test_a_switch_that_comes_back_in_time_stays(client, monkeypatch):
+    way = Removal(client, monkeypatch, Console())
+    way.console.devices.remove(way.row)
+    way.poll(2)
+    way.console.devices.append(way.row)
+    way.poll()
+    assert way.found()["latest"]["status"] == "online"
+    way.console.devices.remove(way.row)
+    way.poll(2)  # the count starts again
+    assert way.found()["id"] == way.switch["id"]
+
+
+def test_only_a_whole_device_list_releases_a_switch(client, monkeypatch):
+    """Offline, unreachable, refused, cut off or unknown: the switch stays."""
+    way = Removal(client, monkeypatch, Console())
+    keep = way.switch["id"]
+    way.row["state"] = "OFFLINE"
+    way.poll(6, minutes=600)
+    assert way.found()["id"] == keep and way.down() == ["Offline in UniFi"]
+    way.row["state"] = "ONLINE"
+    way.poll()
+
+    way.console.devices.remove(way.row)
+    way.console.key = "another-key"  # the API key was revoked
+    way.poll(6, minutes=600)
+    assert way.result["status"] == "error" and way.found()["id"] == keep
+    way.console.key = KEY
+    way.console.limit_after = 0  # every read is refused
+    way.poll(6, minutes=600)
+    assert way.found()["id"] == keep
+    way.console.limit_after = None
+
+    # The console counts more devices than it sends.
+    page = way.console.page
+
+    def short(request, rows):
+        answer = page(request, rows)
+        if not request.url.path.endswith("/devices"):
+            return answer
+        body = answer.json()
+        if body["offset"]:
+            body["data"] = []
+        return httpx.Response(200, json=body | {"totalCount": len(rows) + 1})
+
+    way.console.page = short
+    way.poll(6, minutes=600)
+    assert way.result["unifi"]["listed"] is False
+    assert way.found()["id"] == keep
+    assert way.down() == ["No longer reported by the UniFi console"]
+    way.console.page = page
+    way.poll(2)
+    assert way.found()["id"] == keep  # only whole lists were counted
+    way.poll()
+    assert way.found() is None
+
+
+def test_an_empty_console_waits_a_day_before_a_switch_is_released(client, monkeypatch):
+    way = Removal(client, monkeypatch, Console())
+    way.console.devices.clear()
+    way.poll(5, minutes=60)
+    assert way.result["unifi"]["listed"] is True
+    assert way.found()["id"] == way.switch["id"]
+    way.poll(3, minutes=600)
+    assert way.found() is None
+
+
+def test_a_switch_in_use_is_released_when_that_ends(client, monkeypatch):
+    import db
+
+    way = Removal(client, monkeypatch, Console())
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            """INSERT INTO port_jobs(id,device,port,kind,state,actor,requested)
+            VALUES('j',:d,'Port 1','apply','queued','admin',:t)""",
+            d=way.switch["id"],
+            t=db.now(),
+        )
+    way.console.devices.remove(way.row)
+    way.poll(4)
+    assert way.found()["id"] == way.switch["id"]
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE port_jobs SET state='failed'")
+    way.poll()
+    assert way.found() is None
+
+
+@pytest.mark.parametrize("serial", [True, False])
+def test_a_switch_keeps_its_device_when_unifi_changes_its_id(
+    client, monkeypatch, serial
+):
+    """The classic reads and the Network API number the same switch differently."""
+    import db
+
+    way = Removal(client, monkeypatch, Console())
+    if not serial:  # stored by a release that kept no serial number
+        latest = {k: v for k, v in way.switch["latest"].items() if k != "serial"}
+        with db.engine.begin() as c:
+            db.run(
+                c,
+                "UPDATE devices SET latest=:l WHERE id=:i",
+                l=json.dumps(latest),
+                i=way.switch["id"],
+            )
+    way.row["id"] = "classic00000000000000001"
+    way.poll(4)
+    kept = way.found()
+    assert kept["id"] == way.switch["id"] and kept["latest"]["status"] == "online"
+    with db.engine.connect() as c:
+        members = db.run(
+            c, "SELECT member FROM devices WHERE parent=:p", p=way.uid
+        ).scalars()
+        assert list(members) == ["classic00000000000000001"]

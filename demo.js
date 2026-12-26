@@ -264,7 +264,7 @@ window.demoTerminal=function(term,d) {
     return all.filter(m=>(m.role==='switch'||m.role==='gateway') && m.address!==console.address).map(m=>{
       const up = byId.get(m.uplink);
       return {id:console.id+'-'+m.id,parent:console.id,platform:'unifi-device',address:m.address,name:m.name,site:console.site,
-        due:console.due,until_at:0,latest:{stamp:console.latest.stamp,status:m.state==='online'?'online':'error',
+        due:console.due,until_at:0,latest:{stamp:console.latest.stamp,status:m.state==='online'?'online':'error',learned_count:m.clients,
           reason:m.state==='online'?undefined:'Offline in UniFi',model:m.model,hostname:m.name,serial:null,release:m.firmware,uptime_seconds:m.uptime??null,
           ports:(m.ports||[]).map(p=>({port:p.port,state:p.state==='up'?'connected':'notconnect',speed:speed(p.speed_mbps),
             vlan:null,description:null,rx_bps:null,tx_bps:null,connector:p.connector,max_speed:speed(p.max_mbps),
@@ -330,6 +330,10 @@ window.demoTerminal=function(term,d) {
           vlan:Number(p.vlan)||100,port:p.port,ip:k?null:'198.51.100.'+(j+1),
           name:k||p.vlan==='trunk'?null:['Workstation','IP phone','Printer','Access point'][j%4]+'-'+(j+1)
         })));
+        // UniFi with an API key names the switch of a client, but not the port.
+        if (d.platform==='unifi-device') entries.push(...Array.from({length:d.latest.unifi_member.clients},(_,j)=>({
+          mac:[2,42,16,d.name.length,1,j+1].map(n=>n.toString(16).padStart(2,'0')).join(':'),vlan:null,port:null,
+          ip:'192.168.1.'+(d.name.length*10+j-70),name:['desktop','printer','television','camera'][j%4]+'-'+(j+1)})));
         // The phone is directly advertised. Its downstream PC is learned on
         // the same jack and on the uplink of the other switch at this site.
         if (d.id==='6') {

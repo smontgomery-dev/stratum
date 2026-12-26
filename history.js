@@ -193,7 +193,7 @@ const historyView = (() => {
   const who = c => c.name || (c.kind==='shared' ? `${c.clients || 'Several'} clients` : c.ip || c.mac || 'Unknown client');
   function clientsTab(data) {
     const rows = data.clients.filter(c => matches([who(c),c.ip,c.mac,c.device_name]));
-    if (!data.client_count) return empty('activity','No client traffic in this period','Client traffic is measured on Catalyst switches over RESTCONF and Catalyst 9800 controllers.');
+    if (!data.client_count) return empty('activity','No client traffic in this period','Client traffic is measured on switches that report traffic per port and on Catalyst 9800 controllers.');
     const top = Math.max(1,...rows.map(c => c.rx+c.tx));
     return facts([['Clients',formatCount(data.client_count)],['Downloaded',bytes(data.total.tx)],['Uploaded',bytes(data.total.rx)]])
       +chart(data.timeline,data,{title:'Client traffic',format:bytes,lines:[{key:'tx',name:'Download',tone:'out'},{key:'rx',name:'Upload',tone:'in'}]})

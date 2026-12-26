@@ -335,15 +335,28 @@ const monitor = (() => {
   const measured=p=>Number.isFinite(p[rx]) || Number.isFinite(p[tx]);
   const traffic=p=>(p[rx]||0)+(p[tx]||0);
   const busiest=s=>physical(s).filter(measured).sort((a,b)=>traffic(b)-traffic(a));
-  function total(sample) {
+  // An API key gives no rate per UniFi port, but it does give the rate of the switch's uplink.
+  const uplinkOf=s=>s?.unifi_member && measured(s.unifi_member) ? s.unifi_member : null;
+  function total(sample,uplink=false) {
     const ports=physical(sample);
-    const out={size:ports.length};
+    // A port without a link carries nothing, so its missing rate leaves no gap in the total.
+    const out={size:ports.length,missing:ports.filter(p=>connected(p) && !(Number.isFinite(p[rx]) && Number.isFinite(p[tx]))).length};
     for (const dir of [rx,tx]) {
       const values=ports.map(p=>p[dir]).filter(Number.isFinite);
-      out[dir]=values.length?values.reduce((a,b)=>a+b,0):null;
+      out[dir]=uplink?uplinkOf(sample)?.[dir]??null:values.length?values.reduce((a,b)=>a+b,0):null;
       out[dir+'Count']=values.length;
     }
     return out;
+  }
+  // Why a switch shows no rate per port, in the terms of its own platform.
+  function noRates(d,uplink) {
+    if (d.platform==='iosxe') return 'No physical port rates reported. Check IOS XE interface statistics.';
+    if (d.platform!=='unifi-device') return 'This switch reports no traffic per port.';
+    // Another switch of the same console with rates means that the sign-in is not the reason.
+    const others=devices.some(o=>o.parent===d.parent && o!==d && busiest(o.latest).length);
+    const why=others?'':unifiDetail(devices.find(o=>o.id===d.parent));
+    return (uplink?'UniFi reports no traffic per port for this switch, so this is the traffic of its uplink.':'UniFi reports no traffic for this switch.')+
+      (why && ' '+why.replace('them','the traffic per port'));
   }
   const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   function chart(samples,large=false) {
@@ -536,6 +549,13 @@ const monitor = (() => {
       return [];
     }).sort((a,b)=>a.rank-b.rank || (b.at||0)-(a.at||0) || a.d.name.localeCompare(b.d.name));
   }
+  function noClients() {
+    const rows=scoped();
+    if (rows.some(d=>d.platform==='unifi-device') && !rows.some(d=>busiest(d.latest).length || d.platform==='c9800')) {
+      return 'UniFi reports no traffic per port here, so the traffic of each client cannot be measured.';
+    }
+    return 'No client traffic measured yet. It appears after two polls of a switch that reports traffic per port, or of a Catalyst 9800.';
+  }
   function clientsPanel(x) {
     const mode=extras.window;
     const tabs=`<div class="segmented" role="group" aria-label="Top clients window">${[['now','Right now'],['hour','1 hour'],['day','24 hours']]
@@ -559,7 +579,7 @@ const monitor = (() => {
     }).join('');
     const summary=x.clients.length?`<p class="noc-sub">${mode==='now'?'Current rate at the last poll, among the busiest clients of the past hour':`${bytes(x.total.rx+x.total.tx)} measured · ${plural(x.client_count,'client')}`} · Download ↓ is toward the client</p>`:'';
     return section('clients','Top clients',rows?`${summary}<ol class="talker-list noc-talkers">${rows}</ol>`:
-      quiet(x.clients.length?'No client is moving traffic right now.':'No client traffic measured yet. It appears after two polls of a switch that reports port rates or a Catalyst 9800.'),tabs);
+      quiet(x.clients.length?'No client is moving traffic right now.':noClients()),tabs);
   }
   function issuesPanel(x) {
     const open=`<button class="link" data-page="monitoring">All issues</button>`;
@@ -635,7 +655,7 @@ const monitor = (() => {
       ${t('Devices up',`${formatCount(up+partial)}<small> / ${formatCount(rows.length)}</small>`,down?'error':partial?'partial':'online',
         [down?formatCount(down)+' not answering':null,partial?formatCount(partial)+' partial':null,restarted?formatCount(restarted)+' restarted in 24 h':null].filter(Boolean).join(' · ')||'All answering')}
       ${t('Active issues',s?formatCount(s.active):'—',s?.critical?'error':s?.warning?'partial':s?'online':'',s?`${formatCount(s.critical)} critical · ${formatCount(s.warning)} warning`:'Unavailable')}
-      ${t(extras.window==='day'?'Client traffic · 24 h':'Client traffic · 1 h',talk?bytes(talk.total.rx+talk.total.tx):'—','',talk?plural(talk.client_count,'client')+' measured':'Unavailable')}
+      ${t(extras.window==='day'?'Client traffic · 24 h':'Client traffic · 1 h',talk?.client_count?bytes(talk.total.rx+talk.total.tx):'—','',talk?talk.client_count?plural(talk.client_count,'client')+' measured':'No clients measured':'Unavailable')}
       ${t('Busiest client now',busiest?rate(busiest.rx_bps+busiest.tx_bps):'—','',busiest?(busiest.name||busiest.ip||busiest.mac||'Unknown client'):'No current rates')}
       ${t('Exploited CVEs',kev==null?'—':formatCount(kev),kev?'error':c?'online':'',c?plural(c.findings.length,'matched CVE'):'Unavailable')}
       ${t('Next maintenance',next?esc(until(next.at)):'None','',next?`${next.kind} · ${next.device_name||''}`:'Nothing scheduled')}
@@ -658,7 +678,7 @@ const monitor = (() => {
     let prefs={};
     try { prefs=JSON.parse(temporary.get(scope)||preference.get(storage)||'{}')||{} } catch {}
     const saved=switches.find(d=>d.id===prefs.id);
-    const d=saved || (prefs.id ? null : switches.find(s=>fresh(s) && busiest(s.latest).length) || switches[0]);
+    const d=saved || (prefs.id ? null : switches.find(s=>fresh(s) && busiest(s.latest).length) || switches.find(s=>fresh(s) && uplinkOf(s.latest)) || switches[0]);
     const auto=d ? busiest(d.latest).slice(0,3).map(p=>p.port) : [];
     const pins=Array.isArray(prefs.pins)?prefs.pins.slice(0,6):auto;
     const title=prefs.title||'Switch throughput';
@@ -686,11 +706,14 @@ const monitor = (() => {
     ]);
     if (id!==lastBoard || scope!==key() || page!=='noc') return;
     const current=fresh(d)?d.latest:null;
-    const sum=total(current);
-    const samples=history.map(h=>({stamp:h.stamp,...total(h)}));
+    // One measure for the figures and the chart: every port, or the uplink where ports report no rate.
+    const known=current?[current]:history;
+    const uplink=!known.some(s=>busiest(s).length) && known.some(uplinkOf);
+    const sum=total(current,uplink);
+    const samples=history.map(h=>({stamp:h.stamp,...total(h,uplink)}));
     const issue=!current?'No current sample. Historical traffic is shown where available.':
-      !measured(sum)?'No physical port rates reported. Check IOS XE interface statistics.':
-      sum[rx+'Count']<sum.size || sum[tx+'Count']<sum.size?'Partial coverage. Totals include only reporting ports.':'';
+      uplink || !measured(sum)?noRates(d,uplink):
+      sum.missing?'Partial coverage. Totals include only reporting ports.':'';
     const traces=[];
     const cards=pins.map(name=>{
       const p=current?.ports?.find(p=>p.port===name);
@@ -712,12 +735,12 @@ const monitor = (() => {
       ${issue || error?`<p class="rate-issue">${issue} ${error?'Traffic history unavailable.':''}</p>`:''}
       <div class="traffic-grid"><div class="totals">${[rx,tx].map(dir=>`<div>
         <span class="${dir}">${dir===rx?'Receive · RX':'Transmit · TX'}</span><strong>${rate(sum[dir])}</strong>
-        <small>${sum[dir+'Count']} / ${sum.size} physical ports</small></div>`).join('')}</div>
+        <small>${uplink?'Uplink of this switch':`${sum[dir+'Count']} / ${sum.size} physical ports`}</small></div>`).join('')}</div>
         ${chart(samples,true)}</div></section>
       ${cards?`<section class="pin-grid" aria-label="Pinned interfaces">${cards}</section>`:''}
       ${prefs.rank!==false && ranking?`<section class="panel ranking"><div class="traffic-head"><h2>Busiest ports</h2><small>RX / TX · ranked by combined rate</small></div>${ranking}</section>`:''}
       ${fleetPanels(rows,fleet,off)}
-      <p class="board-note">${history.length} polls · Local time · Each direction sums physical ports separately. Forwarded traffic can appear in both.</p>`;
+      <p class="board-note">${history.length} polls · Local time · ${uplink?'Traffic of the uplink, as the UniFi controller reports it.':'Each direction sums physical ports separately. Forwarded traffic can appear in both.'}</p>`;
     body.querySelectorAll('[data-window]').forEach(b=>b.onclick=()=>{extras.window=b.dataset.window;noc()});
     bindTrend(body.querySelector('.traffic-grid'),samples);
     body.querySelectorAll('.pin-card').forEach((card,i)=>bindTrend(card,traces[i]));

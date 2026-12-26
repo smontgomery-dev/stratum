@@ -895,6 +895,8 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#ports').waitFor();
     assert.match(await page.innerText('#detail'),/Read through lake-house[\s\S]*Ubiquiti UniFi[\s\S]*USW Pro 24 PoE/);
     assert.match(await page.innerText('#detail'),/Switch face\s*20 of 26 connected/);
+    // UniFi has no command line: no terminal, no console button and no command guide.
+    for (const id of ['terminal-dock','switch-console','switch-commands']) assert(await page.isHidden('#'+id),id);
     await shot('unifi-switch');
     await page.keyboard.press('Escape');
     await page.locator('#list tbody tr',{hasText:'lake-house'}).click();
@@ -907,6 +909,14 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#device-report h3',{hasText:'WAN'}).scrollIntoViewIfNeeded();
     await shot('unifi-console');
     await page.keyboard.press('Escape');
+    // UniFi gives no rate per port here, so the dashboard shows the uplink of a switch and says so.
+    await page.click('nav [data-page=noc]');
+    await page.waitForSelector('#noc-view .traffic .totals');
+    assert.match(await page.innerText('#noc-view .traffic'),/so this is the traffic of its uplink[\s\S]*Receive · RX\s*[\d.]+ [KMG]bps\s*Uplink of this switch/);
+    assert.equal(await page.locator('#noc-view .traffic polyline').count(),2);
+    assert.doesNotMatch(await page.innerText('#noc-view'),/IOS XE/);
+    await shot('unifi-noc');
+    await page.click('nav [data-page=dashboard]');
     await chooseScope('org','demo');
     await page.click('#choose-org');
     await page.click('#site-tab');

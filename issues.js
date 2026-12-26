@@ -145,8 +145,8 @@ const issuesView = (() => {
           ${traffic.clients.length ? `<div class="talker-total"><span>Total measured</span><strong>${bytes(traffic.total.rx+traffic.total.tx)}</strong>
               <small>${bytes(traffic.total.tx)} download · ${bytes(traffic.total.rx)} upload · ${formatCount(traffic.reporting_devices)} reporting device${traffic.reporting_devices===1?'':'s'}</small></div>
             <ol class="talker-list">${traffic.clients.map((c,i)=>talkerRow(c,top,i+1)).join('')}</ol>`
-            : empty('activity','No client traffic measured yet','Traffic appears after two polls of a switch that reports port rates or a Catalyst 9800.')}
-          <p class="view-note issue-note">${icon('shield')}<span>Wired traffic is the rate of the client’s switch port (IOS XE today); ports to other switches, routers and access points are left out. Wireless traffic comes from Catalyst 9800 client counters. Download is toward the client.${admin ? '' : ' Viewers see shortened MAC addresses.'}</span></p>
+            : empty('activity','No client traffic measured yet','Traffic appears after two polls of a switch that reports traffic per port, or of a Catalyst 9800.')}
+          <p class="view-note issue-note">${icon('shield')}<span>Wired traffic is the rate of the client’s switch port where the switch reports it; ports to other switches, routers and access points are left out. Wireless traffic comes from Catalyst 9800 client counters. Download is toward the client.${admin ? '' : ' Viewers see shortened MAC addresses.'}</span></p>
         </section>
       </div>`;
     adviceView.mount();

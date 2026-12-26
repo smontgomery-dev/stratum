@@ -4607,6 +4607,10 @@ class UniFi:
 
     async def page(self, client, path):
         """Read a paged list. Return None when the shape is not the documented envelope."""
+        return (await self.listing(client, path))[0]
+
+    async def listing(self, client, path):
+        """A paged list, and whether it is the whole list by the console's own count."""
         rows: list = []
         for _ in range(self.PAGES):
             data = await self.get(client, path, offset=len(rows), limit=200)
@@ -4614,12 +4618,12 @@ class UniFi:
             if not isinstance(batch, list) or not all(
                 isinstance(r, dict) for r in batch
             ):
-                return None
+                return None, False
             rows.extend(batch)
             total = data.get("totalCount")
             if not batch or not isinstance(total, int) or len(rows) >= total:
-                return rows
-        return rows
+                return rows, isinstance(total, int) and len(rows) >= total
+        return rows, False
 
     async def optional(self, client, path):
         try:
@@ -5177,17 +5181,20 @@ class UniFi:
         async with self.client(address, password, settings) as client:
             version = await self.info(client)
             modern = unifi_version(version) is None or unifi_version(version) >= (10, 0)
-            sites = await self.page(client, "/v1/sites")
+            sites, listed_all = await self.listing(client, "/v1/sites")
             if not sites:
                 raise UniFiProblem("The console reports no UniFi sites.")
             chosen = self.pick(sites, username)
+            if len(chosen) > 1 and len(chosen) < len(sites):
+                listed_all = False  # "all" stops at ten sites
             for site in chosen:
                 root = f"/v1/sites/{site['id']}"
-                overview = await self.page(client, root + "/devices")
+                overview, whole = await self.listing(client, root + "/devices")
                 if overview is None:
                     raise UniFiProblem(
                         "The console's device list was not in the documented form."
                     )
+                listed_all = listed_all and whole and self.whole(overview)
                 # The classic reads come first and each stands alone: one list holds
                 # what two requests per device below cannot (port names and traffic,
                 # LLDP, MAC tables, serial numbers), so it must not be the one that
@@ -5299,7 +5306,13 @@ class UniFi:
             else "refused"
             if classic
             else "full",
+            listed=listed_all,
         )
+
+    @staticmethod
+    def whole(rows):
+        """Whether assemble() keeps every row of a device list."""
+        return len(rows) <= 500 and all(isinstance(r.get("id"), str) for r in rows)
 
     def networks(self, rows):
         """Networks of a site as VLANs: name, VLAN ID and, where reported, the subnet."""
@@ -5339,6 +5352,7 @@ class UniFi:
         notes=(),
         legacy=None,
         classic="full",
+        listed=False,
     ):
         """One console sample from what was read: Network API rows, whoever fetched them.
 
@@ -5481,6 +5495,9 @@ class UniFi:
                 # Whether the classic device read answered: "full", "refused" or
                 # "timeout". Without it a switch shows link, speed and PoE only.
                 "classic": classic,
+                # Whether "devices" is every device the console has. Only then does a
+                # missing one mean that it was removed (unifi_members.release).
+                "listed": listed and len(devices) <= 500,
                 **(
                     {
                         "hosted": self.hosted.label,

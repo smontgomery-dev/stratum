@@ -66,7 +66,7 @@ Each matched UniFi site becomes one **UniFi console** device at its Stratum site
 
 What differs from a local console:
 
-- The devices' addresses are the customer's LAN addresses. Stratum does not connect to them: SSH, the remote console and per-device polls are not available, and `MANAGEMENT_CIDRS` does not apply to them.
+- The devices' addresses are the customer's LAN addresses. Stratum does not connect to them: per-device polls are not available, and `MANAGEMENT_CIDRS` does not apply to them.
 - With a **user name and password** Stratum reads the controller's classic API (`/api/s/<site>/stat/device`, `stat/sta`, `stat/health`, `rest/networkconf`, `rest/wlanconf`) and keeps the session between polls.
 - Through the **Ubiquiti cloud**, requests are limited by Ubiquiti to 100 a minute per console. Stratum's poll of one site is well under that.
 - Stratum only connects to a controller whose address is public or inside `MANAGEMENT_CIDRS`, only over HTTPS, and never follows a redirect with the credentials.
@@ -90,7 +90,25 @@ After each console poll, Stratum creates or updates one device per UniFi switch 
 - When a console reads `all` UniFi sites, a member goes to the Stratum site with the same name as its UniFi site, if there is one. Otherwise it stays at the console's site.
 - A gateway on the console's own address (UDM, UCG, UX) is the console itself. It gets no separate device, and the diagram roots the site at the console. Gateways are recognised by the API's `gateway` feature, or by model (UDM, UDR, UCG, UXG, USG, UX, EFG) on releases that do not report it.
 - A device whose address is outside the permitted ranges or already registered is skipped, and the console's poll says why.
-- A device that the console stops reporting is marked **No longer reported by the UniFi console**.
+- A device that is removed from UniFi is released from Stratum by itself. See [Removing a device](#removing-a-device).
+
+### Removing a device
+
+Remove (forget) a switch or gateway in UniFi, and Stratum releases it at the next polls:
+
+1. The device shows **Removed from UniFi** while Stratum makes sure. It takes three complete device lists in a row without the device, over at least ten minutes.
+2. Stratum then offboards it: it leaves the device list, the counts, issues and alerts. Its history is kept under **Operations › Offboarded switches**, and the audit log names the console that released it.
+3. A device that is adopted again is added again, as a new device.
+
+Stratum keeps a device in these cases:
+
+- It is only offline. UniFi still lists it.
+- The console cannot be reached, refuses the API key or the sign-in, or sends an incomplete list. When the list is incomplete, a missing device shows **No longer reported by the UniFi console** and is an issue.
+- A change of one of its ports is still running. It is released after that.
+
+Stratum waits a full day when something else may explain it: the console lists no device at all, or a whole UniFi site is missing from the answer.
+
+The console itself is never released: when it is removed from UniFi Site Manager, Stratum only sees that it does not answer. Use **Offboard** on its page. A site connector must run this release or later, because older ones do not say whether a list is complete.
 
 ## What Stratum reads
 
@@ -154,7 +172,7 @@ The middle column is what Stratum reads from the controller's classic reads (`st
 
 A controller hosted by another company does not need 8443, or any port, open to the internet. Choose **Through Ubiquiti's cloud** and paste a Site Manager API key from unifi.ui.com. Ubiquiti's connector (`https://api.ui.com/v1/connector/consoles/<id>/…`) passes each request on to the controller's own `/proxy/…` over the connection the controller already keeps to Ubiquiti, so the read comes from the same API with the same detail. Ubiquiti's limits apply: 100 requests a minute per console, 25 seconds a request, UniFi OS 5.0.3 or later. A UniFi Network Application without UniFi OS (the older Java install, usually on port 8443) is not served by the connector, even when unifi.ui.com shows it: the walkthrough then says that the console could not be reached through Ubiquiti's cloud, and the host has to move it to UniFi OS Server or allow the Stratum server's address on its firewall.
 
-Not read from UniFi yet, by any way in: the tagged VLANs of each port, spanning tree state, port error counters and optic light levels. UniFi has no CDP and no running configuration to back up (Stratum keeps a settings snapshot instead). A UniFi switch has no login for Stratum, so the remote console and per-switch commands are not available on a hosted controller.
+Not read from UniFi yet, by any way in: the tagged VLANs of each port, spanning tree state, port error counters and optic light levels. UniFi has no CDP and no running configuration to back up (Stratum keeps a settings snapshot instead). A UniFi switch has no command line, so there is no remote console for it.
 
 ## Changing UniFi from Stratum
 
@@ -202,9 +220,16 @@ UniFi works in the same wizards as other platforms.
 
 The Network API has no configuration export or restore. When a backup schedule is set on the console, Stratum saves a **settings snapshot**: the device list, plus networks, Wi-Fi broadcasts and ACL rules from 10.0 and firewall policies from 10.1. Backups reuse the console port and TLS trust settings selected at enrollment. If the poll has no usable release, the snapshot checks the console version once and skips version-specific lists when it remains unknown. Passphrases and keys are redacted. It is kept in the same encrypted version history as other backups and compared the same way. Member switches are covered by their console's snapshot.
 
-## Remote console
+## No command line
 
-UniFi switches and gateways can be opened in the remote console like other switches, through the same operator grant file (`STRATUM_CONSOLE_GRANTS`) with the site's **UniFi device SSH** login and a pinned host key. UniFi devices open a Linux shell, not a network CLI. Use it to look, not to configure: the controller overwrites what is set there, and a restart clears it. The page says so above the terminal.
+UniFi switches have no network command line, so Stratum offers none: their pages have no remote console and no command guide, and the server refuses a console for them, also with an SSH login that was stored before. Change them with **Configure** on a port, **VLANs** on the switch, or in UniFi. **Operations › Command helper** lists the steps in UniFi Network.
+
+## On the NOC dashboard
+
+- Where UniFi reports traffic per port, the dashboard adds up the ports, as for any switch.
+- Where it does not (see the table above), it shows the traffic of the switch's **uplink**, says so, and cannot measure the traffic of single clients.
+- A switch that is offline in UniFi, also when it is first added, or that is missing from an incomplete device list, is a **Device unreachable** issue.
+- While the console itself cannot be read, its switches count as not answering once their last report is five minutes old.
 
 ## Troubleshooting
 

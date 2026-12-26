@@ -498,6 +498,13 @@ function setDevices(data) {
     if (network) { d.merakiNetwork = network; d.address = 'Meraki dashboard' }
     else if (d.parent && /^meraki-/.test(d.platform)) d.address = String(d.address).split('/')[0].replace(/^none$/,'No address');
   }
+  // A UniFi switch is never due itself: its console's poll brings its state. While the
+  // console cannot be read, that state is old, however good it was.
+  const consoles = new Map(devices.filter(d=>d.platform==='unifi').map(d=>[d.id,d]));
+  for (const d of devices) {
+    const from = d.platform==='unifi-device' && consoles.get(d.parent);
+    d.unread = !!from && ['stale','error'].includes(status(from)) && now()-(d.latest.stamp||0)>300;
+  }
   $('tenant').replaceChildren(...currentUser.organizations.map(o=>new Option(o.name,o.id)));
   $('tenant').value = currentUser.tenant;
   const sites = locations.map(s=>s.name);
@@ -519,6 +526,7 @@ function scoped() {
 }
 function status(d) {
   if (!d.latest.stamp) return 'pending';
+  if (d.unread) return 'stale';
   if (d.due && now() > d.due + 60) return 'stale';
   return Object.hasOwn(labels,d.latest.status) ? d.latest.status : 'pending';
 }
@@ -1582,6 +1590,41 @@ function fortiMember(d) {
     ['CPU',m.cpu!=null && m.cpu+'%'],['Memory',m.memory!=null && m.memory+'%']].filter(([,val])=>val);
   return facts.length ? '<h3>FortiLink</h3><dl>'+facts.map(([k,val])=>`<div><dt>${k}</dt><dd>${val}</dd></div>`).join('')+'</dl>' : '';
 }
+// Why a UniFi console gives no detail per port, and what helps. Empty when the sign-in is not the reason.
+function unifiDetail(from) {
+  const u = from?.latest?.unifi;
+  if (u?.classic==='timeout') return 'The controller did not send them in time. Stratum asks again at the next poll.';
+  if (u?.classic==='full' || u?.sign_in==='user') return '';
+  return 'A sign-in to the controller with the user name and password of a local UniFi administrator can give them.';
+}
+// A UniFi switch or gateway: what its controller says about the whole device, and what
+// it leaves out per port. How much it gives depends on how Stratum signs in to it.
+function unifiSwitch(d) {
+  const v = d.latest || {}, m = v.unifi_member, from = devices.find(x=>x.id===d.parent);
+  if (!m || v.status==='error') return '';
+  const uplink = (v.neighbors||[]).find(n=>n.port==='Uplink');
+  const facts = [['Uplink',uplink?.remote_name && escapeText(uplink.remote_name)],
+    ['Uplink RX / TX',(m.rx_bps!=null || m.tx_bps!=null) && monitor.pair(m)],
+    ['Clients',m.clients!=null && formatCount(m.clients)],
+    ['CPU',m.cpu_pct!=null && m.cpu_pct+'%'],['Memory',m.memory_pct!=null && m.memory_pct+'%']].filter(([,val])=>val);
+  const live = (v.ports||[]).filter(connected), none = k => !live.some(p=>p[k]!=null && p[k]!=='');
+  const absent = !live.length ? [] : [none('description') && 'descriptions',none('vlan') && 'VLANs',none('mac_count') && 'MAC addresses',
+    none('rx_bps') && 'traffic',!(v.neighbors||[]).some(n=>n.port!=='Uplink') && 'discovered devices'].filter(Boolean);
+  // One missing item can simply be how the network is set up. All of them is the sign-in.
+  const why = unifiDetail(from);
+  const note = absent.length<4 ? '' : `<p class="report-note">UniFi gives only the link, speed and PoE of each port here. Missing per port: ${absent.join(', ')}.${why && ' '+why}${
+    from ? ` <button type="button" class="link" data-device="${escapeText(from.id)}">Open ${escapeText(from.name)}</button>` : ''}</p>`;
+  return (facts.length ? '<h3>UniFi</h3><dl>'+facts.map(([k,val])=>`<div><dt>${k}</dt><dd>${val}</dd></div>`).join('')+'</dl>' : '')+note;
+}
+// Clients UniFi places on this switch without naming the port. The port table cannot show them.
+function unifiClients(d,wired) {
+  if (d.platform!=='unifi-device' || !wired?.current) return '';
+  const rows = [...wired.rows].filter(([port])=>!port).flatMap(([,list])=>list);
+  if (!rows.length) return '';
+  return `<h3>Clients on this switch</h3><p>UniFi reports that ${rows.length===1?'this client connects':`these ${formatCount(rows.length)} clients connect`} through this switch, but not on which port.</p>`+
+    table(['Client','IP address','MAC address'],rows.slice(0,200).map(e=>[escapeText(e.name||'—'),escapeText(e.ip||'—'),escapeText(e.mac)]))+
+    (rows.length>200 ? '<p>Showing the first 200. Network › Clients lists all of them.</p>' : '');
+}
 function merakiMember(v) {
   const m = v.meraki_member;
   if (!m) return '';
@@ -1687,12 +1730,10 @@ async function inspect(id,requested) {
   $('firewall-web').onclick=()=>firewallSetup.open(d,'web');
   $('wireless-actions').hidden=!admin||!wirelessSetup.capable(d);
   $('wireless-config').onclick=()=>wirelessSetup.open(d);
-  // UniFi devices are configured in their controller: what is typed on them is lost.
+  // UniFi switches have no command line. They are configured through their controller.
   const unifiMember=d.platform==='unifi-device';
   $('unifi-actions').hidden=!admin||d.platform!=='unifi'||!unifiSetup.capable(d);
   $('unifi-config').onclick=()=>unifiSetup.open(d);
-  $('terminal-lost').hidden=!unifiMember;
-  $('switch-console').classList.toggle('primary',!unifiMember);
   $('switch-routes').hidden=fortiManaged;
   $('switch-vlans').hidden=!fortiManaged&&!(admin&&unifiMember&&unifiSetup.capable(d));
   $('switch-vlans').onclick=()=>unifiMember?unifiSetup.open(d):portConfig.vlans(d);
@@ -1703,12 +1744,12 @@ async function inspect(id,requested) {
   // Where Configure opens on the ports, changing several is offered there.
   $('switch-ports').hidden=setup||!(admin||preview())||!portConfig.capable(d)||!d.latest.ports?.length;
   $('switch-ports').onclick=()=>portConfig.several(d);
-  $('switch-config').hidden=$('switch-console').hidden=fortiManaged||!(admin || location.protocol==='file:');
+  $('switch-config').hidden=$('switch-console').hidden=fortiManaged||unifiMember||!(admin || location.protocol==='file:');
   $('switch-backups').hidden=!admin||!can(d.platform,'backup')||preview();
   $('switch-backups').onclick=()=>{ $('detail').close(); backupsView.open(d.id) };
   $('switch-routes').onclick=()=>{ $('detail').close(); openRouting(d.id) };
   // Everyone who can see a switch can read its command guide. It changes nothing.
-  $('switch-commands').hidden=!commandHelper.supports(d.platform);
+  $('switch-commands').hidden=unifiMember||!commandHelper.supports(d.platform);
   $('switch-commands').onclick=()=>commandHelper.open(d.platform);
   $('switch-config').onclick=()=>setup?switchSetup.open(d):configureSwitch(d,$('ports')?.dataset.selected);
   $('terminal-dock').hidden=isController(d) || isFirewall(d) || isUps(d) || isHost(d) || merakiManaged || $('switch-console').hidden;
@@ -1749,15 +1790,16 @@ async function inspect(id,requested) {
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:isUps(d)?upsView.report(d,history):isHost(d)?virtualView.report(d,history):switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
     const past=preview()?'':`<p class="device-past"><button type="button" class="link" data-device-history="${escapeText(d.id)}">Long-term history</button>${admin && connectionTestable(d) ? `<button type="button" class="link" data-connection-test="${escapeText(d.id)}">Test connection</button>` : ''}${admin && deviceTests.supported(d) ? `<button type="button" class="link" data-device-test="${escapeText(d.id)}">Test what Stratum reads</button>` : ''}</p>`;
-    const summaryBlock='<dl>'+summary.join('')+'</dl>'+past+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+report;
-    const markup=summaryBlock+tables+String(wired?.state);
+    const summaryBlock='<dl>'+summary.join('')+'</dl>'+past+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+unifiSwitch(d)+report;
+    const below=(list?.length?tables.replace('<h3>Recent polls</h3>',()=>unifiClients(d,wired)+'<h3>Recent polls</h3>'):tables);
+    const markup=summaryBlock+below+String(wired?.state);
     if (lastInspection !== markup || requested) {
       faceSize?.disconnect();
       const saved = requested ? {} : {left:$('face-window')?.scrollLeft,name:$('ports')?.dataset.selected, query:$('port-search')?.value,
         state:$('port-state')?.value, focus:document.activeElement===$('port-search')};
       const scroll = Array.from($('inspection').querySelectorAll('.scroll'),el=>[el.scrollLeft,el.scrollTop]);
       $('device-report').innerHTML=summaryBlock;
-      $('switch-tables').innerHTML=tables;
+      $('switch-tables').innerHTML=below;
       lastInspection = markup;
       showPorts(isHost(d)?null:list,history,saved,requested,v.model,wired);
       $('inspection').querySelectorAll('.scroll').forEach((el,i)=>{

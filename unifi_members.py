@@ -6,6 +6,8 @@ appear in Devices, Interfaces, Health, Firmware and the diagram like any switch.
 Children carry no credentials and are never polled on their own: the console's
 poll writes their samples. A gateway on the console's own address is the console
 itself and gets no separate entry.
+
+A device that is removed from UniFi is released from Stratum: see release().
 """
 
 import ipaddress
@@ -15,6 +17,7 @@ import re
 import secrets
 
 import issues
+import offboard
 import talkers
 from db import run, vault
 from drivers import permitted, uptime_seconds
@@ -22,6 +25,11 @@ from drivers import permitted, uptime_seconds
 PLATFORM = "unifi-device"
 NEVER = 2**62  # The poller never claims a child. Its console writes its samples.
 ROLES = ("gateway", "switch")
+# A device is released once this many whole device lists in a row, over at least this
+# many seconds, leave it out. DOUBT is the time when something else may explain it.
+READS = 3
+WAIT = 600
+DOUBT = 86400
 
 
 def speed(mbps):
@@ -209,12 +217,107 @@ def traffic(c, uid, tenant, latest, payload, stamp, entries):
         logging.getLogger(__name__).warning("UniFi client traffic skipped", exc_info=True)
 
 
+def rekey(c, existing, devices):
+    """Follow devices whose UniFi id changed. ``existing`` is updated in place.
+
+    The Network API and the classic reads give one device different ids, and a poll
+    may use either. The serial number (the MAC address) is the same in both. A sample
+    from before Stratum stored it is matched by address and name.
+    """
+    listed = {m["id"] for m in devices}
+    serials, places = {}, {}
+    for key, row in existing.items():
+        if key in listed:
+            continue
+        latest = json.loads(row.latest or "{}")
+        if latest.get("serial"):
+            serials[latest["serial"]] = key
+        elif latest.get("hostname"):
+            places[(row.address.split("/")[0], latest["hostname"])] = key
+    for m in devices:
+        if m["id"] in existing:
+            continue
+        old = serials.pop(m.get("serial"), None) or places.pop(
+            (m.get("address"), m.get("name")), None
+        )
+        if old:
+            row = existing[m["id"]] = existing.pop(old)
+            run(c, "UPDATE devices SET member=:m WHERE id=:i", m=m["id"], i=row.id)
+
+
+def doubtful(console, unifi, devices, key, before):
+    """Whether something other than a removal may explain a missing device."""
+    if not devices:
+        return True  # An empty console may be starting, or was reset.
+    if "/" not in console["address"]:
+        # A hosted site is fixed by its address. Any other key may lose a UniFi site.
+        site = (before.get("unifi_member") or {}).get("site")
+        if site and site not in {unifi.get("site"), *(unifi.get("sites") or [])}:
+            return True
+    # The other kind of id, and no serial number to recognise the device by.
+    return not before.get("serial") and not any(
+        ("-" in m["id"]) == ("-" in key) for m in devices
+    )
+
+
+def release(c, console, unifi, devices, key, row, stamp):
+    """Handle one device that the console no longer lists.
+
+    Removing it in UniFi releases it here: it is offboarded with its history kept as
+    an archive, and is added again when the console lists it again. Only whole lists
+    count (``unifi.listed``), so a failed, refused or cut-off read never releases.
+    A device that is offline is still listed.
+    """
+    before = json.loads(row.latest or "{}")
+    kept = {
+        k: before[k]
+        for k in ("model", "hostname", "serial", "release", "unifi_member")
+        if before.get(k) is not None
+    }
+    if unifi.get("listed") is not True:
+        payload = {
+            **kept,
+            "status": "error",
+            "reason": "No longer reported by the UniFi console",
+            "stamp": stamp,
+        }
+        watch(c, row.id, row.latest, payload, stamp)
+    else:
+        gone = before.get("gone") or {"since": stamp, "reads": 0}
+        gone = {"since": gone["since"], "reads": gone["reads"] + 1}
+        wait = DOUBT if doubtful(console, unifi, devices, key, before) else WAIT
+        if gone["reads"] >= READS and stamp - gone["since"] >= wait:
+            try:
+                with c.begin_nested():
+                    if offboard.release(
+                        c, console["tenant"], row.id, f"UniFi console {console['name']}"
+                    ):
+                        return
+            except Exception:
+                logging.getLogger(__name__).warning(
+                    "UniFi device release skipped", exc_info=True
+                )
+        payload = {
+            **kept,
+            "status": "partial",
+            "reason": "Removed from UniFi. Stratum releases it soon",
+            "stamp": stamp,
+            "gone": gone,
+        }
+    run(
+        c,
+        "UPDATE devices SET latest=:l WHERE id=:i",
+        l=json.dumps(payload),
+        i=row.id,
+    )
+
+
 def sync(c, console_id, result, stamp, wired=None, due=None):
     """Bring the console's children in line with its latest poll. Return notes."""
     console = (
         run(
             c,
-            "SELECT id,tenant,site,collector,address FROM devices WHERE id=:i",
+            "SELECT id,name,tenant,site,collector,address FROM devices WHERE id=:i",
             i=console_id,
         )
         .mappings()
@@ -234,11 +337,10 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
     if not isinstance(unifi, dict):
         # The console could not be read. Children keep their last state but go stale.
         return []
-    members = [
-        m
-        for m in unifi.get("devices") or []
-        if m.get("role") in ROLES and isinstance(m.get("id"), str)
-    ]
+    devices = [m for m in unifi.get("devices") or [] if isinstance(m.get("id"), str)]
+    rekey(c, existing, devices)
+    # A device that is already here stays, whatever role UniFi gives it now.
+    members = [m for m in devices if m.get("role") in ROLES or m["id"] in existing]
     names = {m["id"]: m.get("name") for m in unifi.get("devices") or []}
     addresses = {m["id"]: m.get("address") for m in unifi.get("devices") or []}
     sites = {
@@ -321,6 +423,8 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
                 m=key,
                 l=json.dumps(payload),
             )
+            # A switch that is already offline when it is added is an issue from the start.
+            watch(c, uid, None, payload, stamp)
         else:
             uid = row.id
             watch(c, uid, row.latest, payload, stamp)
@@ -358,17 +462,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
         import poll  # poll imports this module; resolve at call time.
 
         poll.store_sample(c, uid, stamp, json.dumps(payload), payload.get("status"))
-    gone = {
-        "status": "error",
-        "reason": "No longer reported by the UniFi console",
-        "stamp": stamp,
-    }
     for key, row in existing.items():
         if key not in seen:
-            run(
-                c,
-                "UPDATE devices SET latest=:l WHERE id=:i",
-                l=json.dumps(gone),
-                i=row.id,
-            )
+            release(c, console, unifi, devices, key, row, stamp)
     return notes
