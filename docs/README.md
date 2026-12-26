@@ -72,6 +72,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [compliance.md](compliance.md) — baselines for configurations, drift, exceptions and alerts.
 - [cable-health.md](cable-health.md) — Troubleshooting › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
 - [ping-test.md](ping-test.md) — ping a device from a site connector, or trace the way to it, and read the result.
+- [site-scanning.md](site-scanning.md) — exposure scan: what a site has open to the internet, devices and weak spots on its network, new devices, schedule and alerts.
 - [packet-capture.md](packet-capture.md) — capture packets on a connector's network card or a Catalyst port and download the pcap.
 - [intrusion-detection.md](intrusion-detection.md) — detection rules on what a firewall sends, its logs or a copy of the traffic, encrypted or not: findings in plain words, alerts, and whether anything arrives.
 - [dns-lookups.md](dns-lookups.md) — Security › DNS lookups: which client asked the Windows DNS server for which name, and names on a threat list.

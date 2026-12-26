@@ -28,6 +28,7 @@ import mail as organization_mail
 import maintenance
 import quarantine
 import radius_auth
+import site_scans
 import synthetics
 from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
@@ -53,6 +54,8 @@ class Rule(BaseModel):
         "quarantine",
         "threat",
         "intrusion",
+        "exposure",
+        "newcomer",
         "capacity",
         "dns",
     ]
@@ -375,6 +378,8 @@ def evaluate():
                 "quarantine",
                 "threat",
                 "intrusion",
+                "exposure",
+                "newcomer",
                 "capacity",
                 "dns",
             ):
@@ -394,6 +399,10 @@ def evaluate():
                     found = intrusion.alerts(c, t, s, old)
                 elif k == "dns":
                     found = dns_lookups.alerts(c, t, s, old)
+                elif k == "exposure":
+                    found = site_scans.alerts(c, t, s, old)
+                elif k == "newcomer":
+                    found = site_scans.device_alerts(c, t, s, old)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
                 elif k == "agent":

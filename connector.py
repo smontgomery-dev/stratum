@@ -72,6 +72,10 @@ try:
 except ImportError:  # installs from before synthetic monitoring
     synthetic_probe = None  # type: ignore[assignment]
 try:
+    import site_scan_probe
+except ImportError:  # installs from before security scans, until their first update
+    site_scan_probe = None  # type: ignore[assignment]
+try:
     import wan_speed
 except ImportError:  # installs from before speed tests
     wan_speed = None  # type: ignore[assignment]
@@ -494,6 +498,8 @@ ACTIVITY = getattr(site_receiver, "ACTIVITY", None)
 SYNTHETICS = synthetic_probe.Runner(permitted) if synthetic_probe else None
 # Ping tests (pings.py on the server): one at a time, in a thread.
 PINGS = ping_probe.Runner(permitted) if ping_probe else None
+# Security scans (site_scans.py on the server): one at a time, in a thread.
+SCANS = site_scan_probe.Runner(permitted) if site_scan_probe else None
 # RADIUS accounting from this site's servers and switches, and checks of its RADIUS
 # servers. Its settings hold a shared secret: they are kept in memory only.
 RADIUS = radius_collector.Collector() if radius_collector else None
@@ -871,6 +877,9 @@ async def _channel(
             pinged = PINGS.message() if PINGS is not None else None
             if pinged:
                 message["ping"] = pinged
+            scanned = SCANS.message() if SCANS is not None else None
+            if scanned:
+                message["site_scan"] = scanned
             # Certificate rotation and pushed settings (hubs from 2026-12-19 on).
             identity = rotation.report(ident)
             if identity:
@@ -931,6 +940,9 @@ async def _channel(
             if pinged:
                 PINGS.delivered(pinged)
                 PINGS.start(jobs.pop("ping", None))
+            if scanned:
+                SCANS.delivered(scanned)
+                SCANS.start(jobs.pop("site_scan", None))
             if jobs.get("uninstalled"):
                 raise Uninstalled()
             if jobs.pop("uninstall", None) and not leaving:
@@ -992,8 +1004,11 @@ async def _channel(
                     # Finish the jobs in hand, take no new ones, then restart on the release.
                     hold = True
                     notify("updating")
-                # A speed or ping test takes about a minute: let it finish and report first.
-                testing = any(m and (m["busy"] or m["report"]) for m in (speed, pinged))
+                # A speed or ping test takes about a minute and a security scan some
+                # minutes, an hour at most: let it finish and report first.
+                testing = any(
+                    m and (m["busy"] or m["report"]) for m in (speed, pinged, scanned)
+                )
                 if hold and drained and not pending and not testing:
                     raise runtime.Restart()
                 idle = drained and not pending and not testing

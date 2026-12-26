@@ -102,6 +102,21 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — `claude/…` threads for the connector box, its reliability and site scans edit the connector too; agreed that none touches `ping_probe.py`, `pings.py` or the `ping` key. The menu thread may move the page: its id stays `ping`. No signed file changed (`outer_build.py check`).
 - Next — Merge when Sam agrees. Run it once from a real connector in Docker and on Windows.
 
+## 2026-12-26 · Claude · Exposure scan of a site's public address and network
+
+- Branch `claude/site-scanning` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — Security › Exposure scan shows what a site has open to the internet. The Stratum server, or a connector at another site, looks at the site's public address from outside.
+- Feature — The same page scans the site's subnets from its connector: which devices are there, what is open on them, and what is weak about it, each with what to do. Versions are compared with published vulnerabilities.
+- Feature — Devices that were not there in earlier scans are listed as new, with an alert if you want one. Phones that make up a new hardware address raise none.
+- Feature — Scans can repeat every day, week or 30 days, and two alert rules tell about a serious finding and about a new device.
+- How — `site_scan_probe.py` is plain Python, runs in the connector's own thread at a low priority, never signs in and stores nothing at the site. It reaches installed connectors as `connector_release.ADDED`. `site_scans.py` allows only a public address the site was seen with in the last three hours and that an administrator confirmed, and only the site's management networks. The connector checks those once more. `site_scan_findings.py` judges results when they are shown.
+- API and data — `GET /site-scans`, `/site-scans/results`, `/site-scans/summary`; `POST /site-scans`, `/site-scans/{id}/stop`, `/site-scans/plan`, `/site-scans/accept`, `/site-scans/devices`. Exchange key `site_scan`. Alert kinds `exposure` and `newcomer`. For other modules: `site_scans.incident_events`, `site_scans.alerted`; it uses `lan_switches.listed` and `decoys.open_ports` when they are installed.
+- Migrations: 150 (`site_scans`, `site_scan_hosts`, `site_scan_devices`, `site_scan_owned`, `site_scan_plans`, `site_scan_accepted`).
+- Checks — Whole suite on SQLite: 3,401 passed, 40 skipped. `test_site_scans.py`, `test_connectors.py`, the alert, mobile app and connector update tests and `test_app.py` on PostgreSQL. One scan over a real connector link on loopback. The page in Chrome at 1440 and 390 pixels with simulated data. No signed file changed (`outer_build.py check`). Not run: a real site, a real public address, a Windows connector, a real NVD answer.
+- Watch — A firewall may block the address a public scan comes from. When that is also the address of the Stratum server that a connector talks to, the site's link drops; the page warns about it. `connector_release.ADDED` must keep every name when branches are merged.
+- Next — Merge when Sam agrees. Try it at a real site with its printers and phones.
+
+
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
 - Branch `claude/intrusion-any-traffic` · base `880628e` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.

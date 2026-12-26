@@ -116,6 +116,7 @@
 !device_tests.js
 !packet_captures.js
 !pings.js
+!exposure.js
 !synthetics.js
 !radius.js
 !vpnclients.js

@@ -45,6 +45,7 @@ import reboots
 import replacement
 import reports
 import routing
+import site_scans
 import software_updates
 import speedtests
 import talkers
@@ -939,6 +940,7 @@ async def main():
         device_tests.worker(os.getenv("COLLECTOR", "local")),
         packet_captures.worker(os.getenv("COLLECTOR", "local")),
         pings.worker(os.getenv("COLLECTOR", "local")),
+        site_scans.worker(os.getenv("COLLECTOR", "local")),
         *(worker() for _ in range(concurrency())),
     )
 

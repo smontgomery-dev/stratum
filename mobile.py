@@ -51,6 +51,8 @@ WATCHED = (
     "threat",
     "intrusion",
     "dns",
+    "exposure",
+    "newcomer",
 )
 TITLES = {
     "device": ("Device down", "Device recovered"),
@@ -71,6 +73,8 @@ TITLES = {
     "threat": ("Client is a threat", "Threat dealt with"),
     "intrusion": ("Intrusion detection", "Intrusion detection: over"),
     "dns": ("Malicious DNS lookup", "Malicious DNS lookup: over"),
+    "exposure": ("Exposure scan", "Exposure scan: solved"),
+    "newcomer": ("New device on the network", "New device confirmed"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works
