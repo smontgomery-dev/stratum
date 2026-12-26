@@ -4331,6 +4331,12 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .dec-kind summary small {color:var(--muted)}
 .dec-kind .table-scroll {margin:0}
 .ops .dec-kind>p {margin:8px 0;font-size:13px;max-width:90ch}
+/* Security › DNS lookups (dns_lookups.js) */
+.dns-search {display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:4px 20px 14px}
+.dns-search [type=search] {flex:1 1 220px;max-width:380px}
+.dns-search label {margin:0}
+.ops button.link.dns-name {white-space:normal;text-align:left;overflow-wrap:anywhere}
+.dns-lookups td small {white-space:normal}
 /* Security › Intrusion detection (intrusion.js) */
 .ops td small.ids-refused {color:var(--red)}
 .ids-found td:first-child {min-width:220px;white-space:normal;overflow-wrap:anywhere}

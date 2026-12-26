@@ -231,8 +231,8 @@ def test_a_release_brings_modules_the_install_does_not_list(
     import connector_release
     import connector_runtime
 
-    # Nothing needs it today: device work moved to the server (site_relay.py).
-    assert connector_release.ADDED == ()
+    # dns_watch.py reads DNS lookups on a DHCP/DNS agent.
+    assert connector_release.ADDED == ("dns_watch",)
     monkeypatch.setattr(connector_release, "ADDED", ("firewall_tunnel",))
     monkeypatch.delitem(sys.modules, "firewall_tunnel", raising=False)
     # So a new site-side module needs no new signed install (connector_release.ADDED).

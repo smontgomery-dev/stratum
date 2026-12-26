@@ -26,6 +26,7 @@ import firewall_rules
 import firmware_rollouts
 import fortinet
 import history
+import dns_lookups
 import intrusion
 import ipam
 import issues
@@ -927,6 +928,7 @@ async def main():
         ipam.worker(),
         capacity_forecast.worker(),
         intrusion.worker(),
+        dns_lookups.worker(),
         lan_threats.worker(),
         quarantine.worker(),
         auto_quarantine.worker(),

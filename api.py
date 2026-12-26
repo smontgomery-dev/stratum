@@ -78,6 +78,7 @@ import gateway
 import history
 import hub_traffic
 import impact
+import dns_lookups
 import intrusion
 import ipam
 import isp
@@ -787,6 +788,11 @@ def pings_script():
 @app.get("/device_tests.js", include_in_schema=False)
 def device_tests_js():
     return FileResponse(ASSETS / "device_tests.js", media_type="application/javascript")
+
+
+@app.get("/dns_lookups.js", include_in_schema=False)
+def dns_lookups_js():
+    return FileResponse(ASSETS / "dns_lookups.js", media_type="application/javascript")
 
 
 @app.get("/intrusion.js", include_in_schema=False)
@@ -5625,6 +5631,41 @@ def decrypted_settings(data: decrypted.Setup, user: ScopedUser):
 @app.post("/decrypted/clear")
 def decrypted_clear(data: decrypted.Clear, user: ScopedUser):
     return decrypted.clear(user, data)
+
+
+# --------------------------------------------- Security › DNS lookups (dns_lookups.py)
+
+
+@app.get("/dns-lookups")
+def dns_lookup_overview(user: ScopedUser, site: str = "", hours: int = 24):
+    """Who asks for what, and which names are on a threat list."""
+    return dns_lookups.overview(user, site, hours)
+
+
+@app.get("/dns-lookups/summary")
+def dns_lookup_summary(user: ScopedUser, site: str = ""):
+    return dns_lookups.summary(user, site)
+
+
+@app.post("/dns-lookups/log")
+def dns_lookup_log(data: dns_lookups.Query, user: ScopedUser):
+    """Every lookup. POST keeps names and addresses out of URLs and logs."""
+    return dns_lookups.log(user, data)
+
+
+@app.post("/dns-lookups/threats/{uid}")
+def dns_lookup_expect(uid: str, data: dns_lookups.Expected, user: ScopedUser):
+    return dns_lookups.expect(user, uid, data)
+
+
+@app.post("/dns-lookups/servers/{uid}")
+def dns_lookup_switch(uid: str, data: dns_lookups.Reading, user: ScopedUser):
+    return dns_lookups.switch(user, uid, data)
+
+
+@app.post("/dns-lookups/servers/{uid}/clear")
+def dns_lookup_clear(uid: str, user: ScopedUser):
+    return dns_lookups.clear(user, uid)
 
 
 # ------------------------------------------- intrusion detection (intrusion.py)
