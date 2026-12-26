@@ -83,6 +83,8 @@ import ipam
 import isp
 import issues
 import lan_ai
+import lan_box
+import lan_switches
 import lan_threats
 import link_health
 import listeners
@@ -6048,6 +6050,16 @@ def dhcp_server_trust(uid: str, data: lan_threats.Decision, user: ScopedUser):
 @app.post("/lan-threats/arp/{uid}")
 def arp_finding_decide(uid: str, data: lan_threats.ArpDecision, user: ScopedUser):
     return lan_threats.decide(user, uid, data)
+
+
+@app.post("/lan-threats/switches/{uid}")
+def lan_switch_decide(uid: str, data: lan_switches.Decision, user: ScopedUser):
+    return lan_switches.decide(user, uid, data)
+
+
+@app.post("/lan-threats/box")
+def lan_box_settings(data: lan_box.Settings, user: ScopedUser):
+    return lan_box.save(user, data)
 
 
 @app.get("/clients/identities")
