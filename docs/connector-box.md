@@ -66,6 +66,10 @@ When a box is stolen, choose **Forget** at once: it can no longer connect.
 
 **Recovery key.** The box makes one after its first connection and seals it to the server. **Show disk recovery key** in the connectors dialog shows it, and the audit log records each look. You need it at the box, with a keyboard, after a firmware update that changes Secure Boot, a reset of the chip or a new main board. To avoid that by accident, a box does not update its firmware or its first boot loader (`shim-signed`) by itself.
 
+## Updates
+
+Ubuntu's security updates install by themselves. When one needs a restart, the box restarts at 09:00 UTC, which is night in the Americas, and is back in a minute or two. To choose another time, change `Automatic-Reboot-Time` in `box-setup.sh` before the install is signed. The connector's own updates come from your Stratum server, as on every connector.
+
 ## Tamper alerts
 
 A guard on the box looks once a minute, and the connector passes on what it finds. The connectors dialog shows it until someone chooses **Acknowledge**. For an email or a message, turn on **Possible tampering with an on-site box** under **Alerts**.

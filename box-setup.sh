@@ -138,6 +138,15 @@ Storage=none
 ProcessSizeMax=0
 FILE
     on_box systemctl mask apport.service whoopsie.service kdump-tools.service 2>/dev/null || true
+    # Ubuntu's security updates install by themselves. Nobody is there to restart the
+    # computer for a new kernel, so it does that itself: at 09:00 UTC, which is night
+    # in the Americas. The security chip opens the disk again.
+    write /etc/apt/apt.conf.d/52stratum-box <<'FILE'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "09:00";
+FILE
     # USB sticks and other disks are of no use to a box, so their drivers stay out.
     write /etc/modprobe.d/50-stratum-box.conf <<'FILE'
 install usb-storage /bin/false
