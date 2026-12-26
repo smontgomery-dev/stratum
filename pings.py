@@ -1,9 +1,13 @@
-"""Troubleshooting > Ping test: can a site's connector reach a device, and how well.
+"""Troubleshooting > Ping and traceroute: can a site's connector reach a device, how well
+and by which way.
 
 An administrator picks a connector and a device of the site, or types an address. That
 connector sends one ping a second (ping_probe.py) and reports the answers in its normal
 exchanges with the hub, so the page fills while the test runs. A site without a connector
 is polled by the Stratum server, so there the server pings, and only the site's devices.
+
+A traceroute is the same kind of test in the same table, with its hops in ``trace``. What
+reaches a connector is an address that was checked here, and it checks it again.
 """
 
 import asyncio
@@ -11,10 +15,10 @@ import ipaddress
 import json
 import logging
 import secrets
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 import connectors
@@ -28,6 +32,8 @@ from db import now, run
 from drivers import permitted
 
 QUEUE_SECONDS = 45  # for a connector or worker to take the test
+# The longest traceroute: every hop silent but one in QUIET, then the two ports.
+TRACE_SECONDS = 120
 SPARE_SECONDS = 60  # to finish after the last ping, with room for a dropped hub link
 KEEP = 50  # tests kept per site
 AT_ONCE = 8  # tests the server runs side by side, one per site
@@ -36,12 +42,30 @@ ERRORS = ("blocked", "icmp", "route", "failed")
 Took = Annotated[int, Field(ge=0, le=100_000)]
 
 
+def _probe(value):
+    """[address, tenths of a millisecond] of one probe of a traceroute, or [None, None]."""
+    if value == [None, None]:
+        return value
+    if len(value) != 2 or type(value[1]) is not int or not 0 <= value[1] <= 100_000:
+        raise ValueError("probe")
+    if not isinstance(value[0], str) or ipv4(value[0]) != value[0]:
+        raise ValueError("probe")
+    return value
+
+
+Hop = Annotated[
+    list[Annotated[list[Any], AfterValidator(_probe)]],
+    Field(min_length=ping_probe.PROBES, max_length=ping_probe.PROBES),
+]
+
+
 class Start(BaseModel):
     model_config = ConfigDict(extra="forbid")
     site: str = Field(min_length=1, max_length=80)
     connector: str | None = Field(default=None, max_length=64)
     device: str | None = Field(default=None, max_length=64)
     address: str | None = Field(default=None, max_length=64)
+    kind: Literal["ping", "trace"] = "ping"
     count: Literal[ping_probe.COUNTS] = 10  # type: ignore[valid-type]
     size: Literal[ping_probe.SIZES] = 56  # type: ignore[valid-type]
 
@@ -53,6 +77,9 @@ class Report(remote_results.Record):
     replies: list[Took | None] = Field(
         default_factory=list, max_length=ping_probe.COUNTS[-1]
     )
+    hops: list[Hop] = Field(default_factory=list, max_length=ping_probe.HOPS)
+    ending: Literal["reached", "refused", "silent", "limit"] | None = None
+    boxed: bool = False
     port: Literal[ping_probe.PORTS] | None = None  # type: ignore[valid-type]
     done: bool = False
     error: Literal[ERRORS] | None = None  # type: ignore[valid-type]
@@ -139,7 +166,7 @@ def create(user, data):
     tenancy.require_admin(user)
     if user["scope"] and user["scope"] != data.site:
         raise HTTPException(403, "Site outside your scope")
-    uid, t = secrets.token_hex(16), now()
+    uid, t, traced = secrets.token_hex(16), now(), data.kind == "trace"
     try:
         with db.engine.begin() as c:
             expire(c)
@@ -163,8 +190,8 @@ def create(user, data):
             run(
                 c,
                 """INSERT INTO ping_tests(id,tenant,site,actor,runner,connector,device,
-                name,address,count,size,state,created)
-                VALUES(:i,:t,:s,:a,:r,:n,:d,:dn,:ip,:count,:size,'queued',:now)""",
+                name,address,count,size,state,created,trace)
+                VALUES(:i,:t,:s,:a,:r,:n,:d,:dn,:ip,:count,:size,'queued',:now,:trace)""",
                 i=uid,
                 t=user["tenant"],
                 s=data.site,
@@ -177,10 +204,10 @@ def create(user, data):
                 count=data.count,
                 size=data.size,
                 now=t,
+                trace="{}" if traced else None,
             )
-            tenancy.audit(
-                c, user, f"ping test to {address}", name or address, data.site
-            )
+            what = "traceroute" if traced else "ping test"
+            tenancy.audit(c, user, f"{what} to {address}", name or address, data.site)
             run(
                 c,
                 """DELETE FROM ping_tests WHERE tenant=:t AND site=:s
@@ -191,7 +218,9 @@ def create(user, data):
                 keep=KEEP,
             )
     except IntegrityError:
-        raise HTTPException(409, "A ping test is already running there.") from None
+        raise HTTPException(
+            409, "A ping or traceroute is already running there."
+        ) from None
     return {"id": uid}
 
 
@@ -200,6 +229,7 @@ def create(user, data):
 
 def _claim(c, row, owner):
     t = now()
+    traced = row is not None and row.trace is not None
     if (
         not row
         or not run(
@@ -207,21 +237,26 @@ def _claim(c, row, owner):
             """UPDATE ping_tests SET state='running',started=:t,lease_until=:u
             WHERE id=:i AND runner=:o AND state='queued'""",
             t=t,
-            u=t + row.count + SPARE_SECONDS,
+            u=t + (TRACE_SECONDS if traced else row.count + SPARE_SECONDS),
             o=owner,
             i=row.id,
         ).rowcount
     ):
         return None
+    if traced:
+        return {"id": row.id, "address": row.address, "trace": True}
     return {"id": row.id, "address": row.address, "count": row.count, "size": row.size}
 
 
-def claim(c, remote):
-    """The waiting test of this very connector. A standby pings too when asked."""
+def claim(c, remote, traces=False):
+    """The waiting test of this very connector. A standby pings too when asked. A
+    traceroute waits for a connector that knows it."""
     row = run(
         c,
-        """SELECT id,address,count AS count,size FROM ping_tests WHERE state='queued'
-        AND runner=:o AND tenant=:t AND site=:s AND created>:cut""",
+        """SELECT id,address,count AS count,size,trace FROM ping_tests
+        WHERE state='queued' AND runner=:o AND tenant=:t AND site=:s AND created>:cut
+        AND (trace IS NULL OR :traces=1)""",
+        traces=int(traces),
         o=remote["id"],
         t=remote["tenant"],
         s=remote["site"],
@@ -234,7 +269,7 @@ def claim_here(c, pool):
     """The oldest waiting test to a device that this server polls itself."""
     row = run(
         c,
-        """SELECT p.id,p.address,p.count AS count,p.size FROM ping_tests p
+        """SELECT p.id,p.address,p.count AS count,p.size,p.trace FROM ping_tests p
         JOIN devices d ON d.id=p.device WHERE p.state='queued' AND p.runner=''
         AND p.created>:cut AND d.collector=:pool ORDER BY p.created,p.id LIMIT 1""",
         cut=now() - QUEUE_SECONDS,
@@ -252,7 +287,7 @@ def exchange(c, remote, message, idle):
         accept(c, message["report"], remote["id"])
     if not idle or message.get("busy") is not False:
         return None
-    return claim(c, remote)
+    return claim(c, remote, message.get("trace") is True)
 
 
 def accept(c, raw, owner=""):
@@ -262,7 +297,7 @@ def accept(c, raw, owner=""):
         return
     held = run(
         c,
-        """SELECT count AS count FROM ping_tests WHERE id=:i AND state='running'
+        """SELECT count AS count,trace FROM ping_tests WHERE id=:i AND state='running'
         AND runner=:o AND lease_until>:t""",
         i=uid,
         o=owner,
@@ -273,7 +308,10 @@ def accept(c, raw, owner=""):
     try:
         report = Report.model_validate(raw)
         size = len(report.replies)
-        if size > held.count or (report.done and size != held.count):
+        if held.trace is not None:
+            if size or (report.done and not (report.hops and report.ending)):
+                raise ValueError()
+        elif report.hops or size > held.count or (report.done and size != held.count):
             raise ValueError()
     except (ValidationError, ValueError):
         # Close the test instead of the session: the site would send it again forever.
@@ -282,12 +320,16 @@ def accept(c, raw, owner=""):
     run(
         c,
         """UPDATE ping_tests SET state=:s,finished=:f,port=:p,error=:e,
-        replies=CASE WHEN :r='[]' THEN replies ELSE :r END WHERE id=:i""",
+        replies=CASE WHEN :r='[]' THEN replies ELSE :r END,
+        trace=CASE WHEN :h='' THEN trace ELSE :h END WHERE id=:i""",
         s="failed" if report.error else "done" if report.done else "running",
         f=now() if ended else None,
         p=report.port,
         e=report.error,
         r=json.dumps(report.replies),
+        h=json.dumps(report.model_dump(include={"hops", "ending", "boxed"}))
+        if report.hops
+        else "",
         i=uid,
     )
 
@@ -334,8 +376,32 @@ async def worker(pool):
 # --------------------------------------------------------------------- console
 
 
-def shown(row):
-    """A test as the page gets it. Times in milliseconds."""
+def _hops(trace, names):
+    """The routers of a traceroute for the page: who answered, and how fast."""
+    found = []
+    for number, probes in enumerate(trace.get("hops", []), 1):
+        # More than one address: the way splits there over several routers.
+        who = dict.fromkeys(a for a, _ in probes if a)
+        found.append(
+            {
+                "hop": number,
+                "routers": [{"address": a, "name": names.get(a)} for a in who],
+                "ms": [None if t is None else t / 10 for _, t in probes],
+                "own": number == 1 and trace.get("boxed") is True,
+            }
+        )
+    return found
+
+
+def shown(row, names=None):
+    """A test as the page gets it. Times in milliseconds. names: {address: device}."""
+    if row["trace"] is not None:
+        trace = json.loads(row["trace"])
+        return {k: v for k, v in row.items() if k not in ("replies", "trace")} | {
+            "kind": "trace",
+            "hops": _hops(trace, names or {}),
+            "ending": trace.get("ending"),
+        }
     replies = json.loads(row["replies"])
     sent, lost, average, low, high, jitter = site_probe.figures(
         [None if r is None else r / 1e4 for r in replies]
@@ -344,7 +410,8 @@ def shown(row):
     def ms(tenths):
         return None if tenths is None else tenths / 10
 
-    return {k: v for k, v in row.items() if k != "replies"} | {
+    return {k: v for k, v in row.items() if k not in ("replies", "trace")} | {
+        "kind": "ping",
         "replies": [ms(r) for r in replies],
         "sent": sent,
         "lost": lost,
@@ -383,11 +450,12 @@ def report(user, site=""):
         rows = run(
             c,
             """SELECT id,actor,runner,connector,device,name,address,count,size,state,
-            created,started,finished,replies,port,error FROM ping_tests
+            created,started,finished,replies,port,error,trace FROM ping_tests
             WHERE tenant=:t AND site=:s ORDER BY created DESC,id""",
             **scope,
         ).mappings()
-        tests = [shown(dict(r)) for r in rows]
+        names = {ip: d.name for d in devices if (ip := ipv4(d.address))}
+        tests = [shown(dict(r), names) for r in rows]
     return {
         "runner": "connector" if place.remote else "server",
         "connectors": [

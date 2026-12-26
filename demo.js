@@ -850,16 +850,25 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       const params=new URLSearchParams(query), site=params.get('site'), key=tenant+'|'+site;
       const inventory=window.previewData('inventory',tenant), remote=!!inventory.sites.find(s=>s.name===site)?.remote;
       const devices=inventory.devices.filter(d=>d.site===site&&/^[\d.]+$/.test(d.address||'')).map(({id,name,address})=>({id,name,address}));
-      if (route.endsWith('start')) { pingRuns.set(key,{at:end,device:devices.find(d=>d.id===params.get('device')),address:params.get('address'),count:+params.get('count'),size:+params.get('size')}); return {id:'demo'} }
+      if (route.endsWith('start')) { pingRuns.set(key,{at:end,device:devices.find(d=>d.id===params.get('device')),address:params.get('address'),count:+params.get('count'),size:+params.get('size'),kind:params.get('kind')}); return {id:'demo'} }
       const one=(id,at,device,count,size,sent,quiet)=>{
         const replies=Array.from({length:sent},(_,i)=>quiet||i%13===8?null:Math.round((1.2+size/900+(i*7%5)*.3+(i%11===4?4:0))*10)/10);
         const heard=replies.filter(r=>r!=null), n=heard.length;
-        return {id:'demo-'+id,actor:'Demo admin',runner:remote?'demo':'',connector:remote?'site-connector-1':null,device:device.id||null,name:device.name||null,address:device.address,count,size,
+        return {id:'demo-'+id,kind:'ping',actor:'Demo admin',runner:remote?'demo':'',connector:remote?'site-connector-1':null,device:device.id||null,name:device.name||null,address:device.address,count,size,
           state:sent<count?'running':'done',created:at,started:at,finished:sent<count?null:at+count,port:quiet?443:null,error:null,replies,sent,lost:sent-n,
           average_ms:n?Math.round(heard.reduce((a,b)=>a+b)/n*10)/10:null,low_ms:n?Math.min(...heard):null,high_ms:n?Math.max(...heard):null,jitter_ms:n>1?.8:null};
       };
       const tests=devices.slice(0,3).map((d,i)=>one(i,end-3600*(i*20+2),d,[10,30,5][i],56,[10,30,5][i],i===2)), began=pingRuns.get(key);
-      if (began) tests.unshift(one('run',began.at,began.device||{address:began.address},began.count,began.size,Math.min(began.count,Math.floor(end-began.at)),false));
+      const trace=(id,at,device,done)=>{
+        const way=[...(remote?[['172.18.0.1',null,.1]]:[]),['10.20.0.1','site-gateway',.6],null,[device.address,device.name||null,1.4]].slice(0,done);
+        const total=remote?4:3, over=way.length===total;
+        return {id:'demo-'+id,kind:'trace',actor:'Demo admin',runner:remote?'demo':'',connector:remote?'site-connector-1':null,device:device.id||null,name:device.name||null,address:device.address,count:10,size:56,
+          state:over?'done':'running',created:at,started:at,finished:over?at+total:null,port:null,error:null,ending:over?'reached':null,
+          hops:way.map((h,i)=>({hop:i+1,routers:h?[{address:h[0],name:h[1]}]:[],ms:h?[h[2],Math.round((h[2]+.2)*10)/10,h[2]]:[null,null,null],own:remote&&!i}))};
+      };
+      if (devices[0]) tests.splice(1,0,trace('trace',end-3600*9,devices[0],9));
+      if (began?.kind==='trace') tests.unshift(trace('run',began.at,began.device||{address:began.address},Math.floor(end-began.at)));
+      else if (began) tests.unshift(one('run',began.at,began.device||{address:began.address},began.count,began.size,Math.min(began.count,Math.floor(end-began.at)),false));
       return {runner:remote?'connector':'server',connectors:remote?[{id:'demo',name:'site-connector-1',connected:true}]:[],devices,tests};
     }
     if (route === 'speedtests' || route === 'speedtests/start') {

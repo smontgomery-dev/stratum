@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "775cc1a3cc38",
+    "features": [
+      "Troubleshooting › Ping and traceroute (it was Ping test) also traces the way from a site's connector to a device: every router in between, how fast each one answers, and where the way ends."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",

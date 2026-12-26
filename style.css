@@ -3772,7 +3772,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #connector-list article:has([data-heard])>div:first-child {flex:1 1 100%;min-width:0}
 #connector-list article:has([data-heard]) .actions-row {flex-wrap:wrap}
 
-/* Troubleshooting › Ping test (pings.js). The form shares .cap-fields and .cap-start. */
+/* Troubleshooting › Ping and traceroute (pings.js). The form shares .cap-fields and .cap-start. */
 #ping-tests {display:grid;gap:16px}
 #ping-tests>* {margin:0;min-width:0}
 .ops #ping-tests .op-box>h2 {margin:0 0 12px}
@@ -3785,6 +3785,10 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .ping-bars .lost {height:100%;background:repeating-linear-gradient(135deg,var(--red) 0 3px,transparent 3px 7px);opacity:.75}
 .ping-bars .next {height:3px;background:var(--line)}
 .ping-scale {display:flex;justify-content:space-between;gap:12px;margin-top:7px;font-size:12px;color:var(--muted)}
+#ping-tests .ping-hops {margin-top:16px}
+#ping-tests .ping-hops table {min-width:0}
+#ping-tests .ping-hops td:last-child {font-variant-numeric:tabular-nums}
+#ping-tests .hop-silent {color:var(--muted)}
 #ping-tests .ping-history td {white-space:nowrap}
 #ping-tests .ping-history td:last-child {text-align:right}
 

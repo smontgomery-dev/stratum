@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.4 · 2026-12-26 · `775cc1a3cc38`
+
+### Features and improvements
+
+- Troubleshooting › Ping and traceroute (it was Ping test) also traces the way from a site's connector to a device: every router in between, how fast each one answers, and where the way ends.
+
 ## 2026.12.26.3 · 2026-12-26 · `75e8690b4838`
 
 ### Features and improvements
