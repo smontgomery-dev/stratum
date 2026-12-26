@@ -11,8 +11,8 @@ const suspiciousView = (() => {
   const units = {port_replug:['unplug','unplugs'],many_macs:['MAC','MACs'],mac_two_ports:['port','ports'],ip_two_macs:['MAC','MACs'],
     mac_many_ips:['IP','IPs'],security_logs:['message','messages'],duplicate_ip:['message','messages'],random_mac:['MAC','MACs'],after_hours:['night','nights'],
     threat_destination:['connection','connections'],threat_inbound:['connection','connections'],threat_domain:['lookup','lookups'],device_threat:['contact','contacts']};
-  const feedTone = {ready:'online',error:'error',pending:'partial',needs_key:'stale',disabled:'stale',off:'stale'};
-  const feedState = {ready:'Ready',error:'Failed',pending:'Waiting for refresh',needs_key:'Needs abuse.ch key',disabled:'Off',off:'Off on this server'};
+  const feedTone = {ready:'online',error:'error',pending:'partial',needs_key:'stale',disabled:'stale',consent:'stale',stale:'partial',off:'stale'};
+  const feedState = {ready:'Ready',error:'Failed',pending:'Waiting for refresh',needs_key:'Needs a key',disabled:'Off',consent:'Off',stale:'Last copy in use',off:'Off on this server'};
   const vtLink = i => `https://www.virustotal.com/gui/${i.kind==='domain'?'domain':'ip-address'}/${encodeURIComponent(i.value)}`;
   const counted = f => f.count==null || !units[f.rule] ? '' : `${formatCount(f.count)} ${units[f.rule][f.count===1?0:1]}`;
   const state = {rule:'', severity:'', q:'', expected:false, open:'', marking:'', report:null, note:''};
@@ -78,11 +78,11 @@ const suspiciousView = (() => {
 
   function feedsCard(feeds) {
     if (!feeds) return '';
-    const ready = feeds.feeds.filter(f=>f.state==='ready').length;
+    const ready = feeds.feeds.filter(f=>['ready','stale'].includes(f.state)).length;
     const rows = feeds.feeds.map(f=>[`<a href="${esc(f.info)}" target="_blank" rel="noopener noreferrer">${esc(f.name)}</a>`, esc(f.category),
       `<span class="badge ${feedTone[f.state]}">${feedState[f.state]}</span>${f.error ? ` <small>${esc(f.error)}</small>` : ''}`,
       f.count==null ? '—' : formatCount(f.count), f.fetched ? esc(ago(f.fetched)) : '—',
-      platformAdmin && feeds.enabled ? `<label class="inline"><input type="checkbox" data-feed="${esc(f.id)}" ${f.state==='disabled'?'':'checked'}> Use</label>` : '']);
+      platformAdmin && feeds.enabled && f.state!=='consent' ? `<label class="inline"><input type="checkbox" data-feed="${esc(f.id)}" ${f.state==='disabled'?'':'checked'}> Use</label>` : '']);
     const vt = feeds.vt_key ? (feeds.vt ? `On: the most-reached public destinations are checked each refresh, ${formatCount(feeds.vt_checked)} answers kept. ${feeds.vt_minimum} or more engines must call one malicious.` : 'Key saved, lookups off.') : 'Not set up.';
     const settings = platformAdmin && feeds.enabled ? `<details class="cve-settings"><summary>Threat feed settings</summary>
         <form id="feed-abuse" class="op-row"><label>abuse.ch Auth-Key <input name="key" type="password" autocomplete="off" maxlength="100" ${feeds.abuse_key_env?'disabled':''}
