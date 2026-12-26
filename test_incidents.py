@@ -406,8 +406,7 @@ def test_the_page_says_what_changed_and_what_was_scanned(desk, monkeypatch):
     grouped = next(e for e in page["entries"] if e["items"])
     assert len(grouped["items"]) == 4 and grouped["why"]["how"] == "device"
     with db.engine.begin() as c:
-        run(c, "CREATE TABLE site_scans(tenant TEXT,site TEXT,kind TEXT,started BIGINT,finished BIGINT)")  # fmt: skip
-        run(c, "INSERT INTO site_scans VALUES('default','Campus','network',:a,:b)", a=t - 60, b=t + 60)  # fmt: skip
+        run(c, "INSERT INTO site_scans(id,tenant,site,kind,target,actor,runner,state,created,started,finished) VALUES('s1','default','Campus','network','192.0.2.0/24','ann','','done',:a,:a,:b)", a=t - 60, b=t + 60)  # fmt: skip
     assert opened(desk, one["id"])["scans"][0]["kind"] == "network"
 
 
