@@ -48,6 +48,7 @@ import reboots
 import receiver_ports
 import remote_results
 import routing
+import sealed
 import site_install
 import site_relay
 import site_trust
@@ -565,6 +566,9 @@ def site_config(c, remote):
         "firewalls": firewall_logs.addresses(c, remote["tenant"], remote["site"]),
         "probe": wan_quality.config(c, remote["tenant"], remote["site"]),
     }
+    # What the connector seals captured data to before any of it touches its disk
+    # (sealed.py). It names a public key: it opens nothing.
+    config["seal"] = sealed.target(remote["id"])
     # Only when someone set a port here, so the connector's own setting stands.
     if ports := receiver_ports.requested(remote):
         config["ports"] = ports
