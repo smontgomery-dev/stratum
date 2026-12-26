@@ -21,6 +21,7 @@ import connection_checks
 import credential_rotation
 import dbfailover
 import device_tests
+import dns_lookups
 import events
 import firewall_rules
 import firmware_rollouts
@@ -927,6 +928,7 @@ async def main():
         ipam.worker(),
         capacity_forecast.worker(),
         intrusion.worker(),
+        dns_lookups.worker(),
         lan_threats.worker(),
         quarantine.worker(),
         auto_quarantine.worker(),

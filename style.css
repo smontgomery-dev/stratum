@@ -4331,6 +4331,19 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .dec-kind summary small {color:var(--muted)}
 .dec-kind .table-scroll {margin:0}
 .ops .dec-kind>p {margin:8px 0;font-size:13px;max-width:90ch}
+/* Security › DNS lookups (dns_lookups.js) */
+.ops .dns-lookups {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.ops .dns-lookups .panel {margin:0}
+.ops .dns-lookups .panel-title {display:flex}
+.ops .dns-lookups .panel-title h2 {margin-right:auto}
+.ops .dns-lookups .ip-group {border:0;border-top:1px solid var(--line);border-radius:0;margin:0;padding:0}
+.ops form.dns-search {display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:4px 20px 14px}
+.ops form.dns-search [type=search] {flex:1 1 220px;max-width:380px;width:auto}
+.ops form.dns-search button {width:auto;flex:none}
+.ops form.dns-search label {display:flex;align-items:center;gap:7px;margin:0;width:auto}
+.ops button.link.dns-name {white-space:normal;text-align:left;overflow-wrap:anywhere}
+@media (max-width:700px) {.dns-lookups td {min-width:86px} .dns-lookups td:nth-child(2) {min-width:150px}}
+.dns-lookups td small {white-space:normal}
 /* Security › Intrusion detection (intrusion.js) */
 .ops td small.ids-refused {color:var(--red)}
 .ids-found td:first-child {min-width:220px;white-space:normal;overflow-wrap:anywhere}

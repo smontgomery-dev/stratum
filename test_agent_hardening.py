@@ -581,7 +581,7 @@ def test_stratum_tells_agents_where_the_connectors_are(client, monkeypatch, tmp_
     added = client.post("/dhcp-servers", json={"site": SITE, "name": "dc01"}).json()
     pair = {"nonce": "n1", "code": added["code"], "host": "DC01", "agent": "2.2.0"}
     answer = site.exchange({"dhcp": {"pair": [pair]}})["dhcp"]["agents"]
-    assert answer["link"] == {"a": ["192.0.2.30"], "p": [pin]}
+    assert answer["link"] == {"a": ["192.0.2.30"], "p": [pin], "q": [added["id"]]}
     assert "dhcp" not in site.exchange({"dhcp": {"digest": answer["digest"]}})
     # The connector gets another address: the list goes out again, with it.
     message = dict(EMPTY, lan="192.0.2.77", dhcp={"digest": answer["digest"]})

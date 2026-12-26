@@ -19,6 +19,7 @@ import assets
 import auto_quarantine
 import capacity
 import db
+import dns_lookups
 import events
 import intrusion
 import ipam
@@ -53,6 +54,7 @@ class Rule(BaseModel):
         "threat",
         "intrusion",
         "capacity",
+        "dns",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
     # worker), or "ch:<id>" for a channel
@@ -374,6 +376,7 @@ def evaluate():
                 "threat",
                 "intrusion",
                 "capacity",
+                "dns",
             ):
                 if k == "synthetic":
                     found = synthetics.alerts(c, t, s, old)
@@ -389,6 +392,8 @@ def evaluate():
                     found = auto_quarantine.alerts(c, t, s, old)
                 elif k == "intrusion":
                     found = intrusion.alerts(c, t, s, old)
+                elif k == "dns":
+                    found = dns_lookups.alerts(c, t, s, old)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
                 elif k == "agent":

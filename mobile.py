@@ -50,6 +50,7 @@ WATCHED = (
     "quarantine",
     "threat",
     "intrusion",
+    "dns",
 )
 TITLES = {
     "device": ("Device down", "Device recovered"),
@@ -69,6 +70,7 @@ TITLES = {
     "quarantine": ("Quarantine problem", "Quarantine in order"),
     "threat": ("Client is a threat", "Threat dealt with"),
     "intrusion": ("Intrusion detection", "Intrusion detection: over"),
+    "dns": ("Malicious DNS lookup", "Malicious DNS lookup: over"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works
