@@ -41,7 +41,9 @@ from port_config import SWITCH, Vlan
 from tenancy import log, require_admin
 
 TOPICS = drivers.SWITCH_TOPICS
-Topic = Literal["vlans", "interfaces", "routes", "lags", "stp", "acls", "routing"]
+Topic = Literal[
+    "vlans", "interfaces", "routes", "lags", "stp", "acls", "routing", "mirrors"
+]
 # Settings that belong to an address: they go when the interface moves to another VRF.
 ON_ADDRESS = ("ip ", "ipv6", "standby", "vrrp", "hsrp", "glbp", "active-gateway")
 NO_NAMES = {"routes": ("name",)}  # AOS-CX has none for static routes.
@@ -140,6 +142,14 @@ class PortItem(Item):
     enabled: bool
 
 
+class MirrorItem(Item):
+    name: Name
+    sources: list[Name] = Field(max_length=256)
+    way: Literal["both", "rx", "tx"]
+    target: Name
+    locked: bool
+
+
 class State(Item):
     vlans: list[VlanItem] = Field(max_length=4094)
     interfaces: list[InterfaceItem] = Field(max_length=5000)
@@ -151,6 +161,7 @@ class State(Item):
     vrfs: list[Name] = Field(max_length=4096)
     routing: bool | None
     gateway: bool
+    mirrors: list[MirrorItem] = Field(default_factory=list, max_length=200)
     # Junos: how many aeN the switch has room for (chassis device-count).
     lag_count: Annotated[int, Field(ge=0, le=4096)] | None = None
 
@@ -238,6 +249,11 @@ class RoutingForm(Form):
     enabled: bool
 
 
+class MirrorForm(Form):
+    sources: list[Name] = Field(min_length=1, max_length=drivers.MIRROR_SOURCES)
+    target: Name
+
+
 FORMS: dict[str, type[Form]] = {
     "vlans": VlanForm,
     "interfaces": InterfaceForm,
@@ -246,6 +262,7 @@ FORMS: dict[str, type[Form]] = {
     "stp": StpForm,
     "acls": AclForm,
     "routing": RoutingForm,
+    "mirrors": MirrorForm,
 }
 
 
@@ -314,9 +331,17 @@ def _offer(c, uid, latest):
     }
 
 
+def _here(row):
+    """Whether Stratum configures this switch. One behind a FortiGate or a UniFi console
+    is reached through that."""
+    return row["platform"] in TOPICS and (
+        not row["parent"] or row["platform"] in port_config.THROUGH_PARENT
+    )
+
+
 def _view(c, user, row):
     platform = row["platform"]
-    supported = platform in TOPICS and not row["parent"]
+    supported = _here(row)
     port_config._expire(c, row["id"])
     state = read_at = None
     if supported and user["role"] == "admin":
@@ -369,7 +394,7 @@ def _view(c, user, row):
 
 def _switch(c, user, uid):
     row = port_config._device(c, user, uid)
-    if row["platform"] not in TOPICS or row["parent"]:
+    if not _here(row):
         raise HTTPException(409, "Stratum cannot configure this device from here.")
     return row
 
@@ -748,6 +773,29 @@ def _routing_item(platform, state, form, before):
     return {"enabled": form.enabled}
 
 
+def _mirror_item(platform, state, form, before):
+    names = [drivers.port_name(drivers._syntax(platform), p) for p in form.sources]
+    target = drivers.port_name(drivers._syntax(platform), form.target)
+    if not target or not all(names):
+        raise bad("Choose ports of this switch.")
+    if target in names:
+        raise bad("A port cannot get a copy of itself. Choose two different ports.")
+    if platform == "unifi-device" and len(names) > 1:
+        raise bad("A UniFi switch copies one port. Choose one.")
+    name = before.get("name") or drivers.mirror_name(platform, state, target)
+    if not name:
+        raise HTTPException(
+            409, "The switch has no room for another port mirror. Remove one first."
+        )
+    return {
+        "name": name,
+        "sources": sorted(set(names), key=drivers._natural),
+        "way": "both",
+        "target": target,
+        "locked": False,
+    }
+
+
 ITEMS = {
     "vlans": _vlan_item,
     "interfaces": _interface_item,
@@ -756,6 +804,7 @@ ITEMS = {
     "stp": _stp_item,
     "acls": _acl_item,
     "routing": _routing_item,
+    "mirrors": _mirror_item,
 }
 
 
@@ -809,6 +858,8 @@ def _title(topic, item):
         return f"port-channel {item['id']}"
     if topic == "acls":
         return f"access list {item['name']}"
+    if topic == "mirrors":
+        return f"port mirror to {item['target']}"
     return "spanning tree" if topic == "stp" else "routing"
 
 
@@ -878,6 +929,12 @@ def _rows(topic, item):
     if topic == "acls":
         return [
             (f"Rule {n}", rule_text(r)) for n, r in enumerate(item["rules"] or [], 1)
+        ]
+    if topic == "mirrors":
+        return [
+            ("Copy", ", ".join(item["sources"])),
+            ("To", item["target"]),
+            ("Direction", {"rx": "In only", "tx": "Out only"}.get(item["way"], "Both")),
         ]
     return [("Routing between VLANs", "On" if item["enabled"] else "Off")]
 
@@ -1168,6 +1225,12 @@ def _judge_routing(platform, state, latest, managed, before, after):
     return ["Traffic between the VLANs of this switch stops."], True
 
 
+def _judge_mirrors(platform, state, latest, managed, before, after):
+    import port_mirror
+
+    return port_mirror.judge(platform, state, latest, before, after)
+
+
 JUDGES = {
     "vlans": _judge_vlans,
     "interfaces": _judge_interfaces,
@@ -1176,6 +1239,7 @@ JUDGES = {
     "stp": _judge_stp,
     "acls": _judge_acls,
     "routing": _judge_routing,
+    "mirrors": _judge_mirrors,
 }
 
 
@@ -1199,6 +1263,11 @@ def _plan(c, row, state, data):
     except ValueError:
         latest = {}
     managed = _managed(c, row["id"], state)
+    if data.topic == "mirrors":
+        import port_mirror
+
+        # Who is on the ports, which the last poll alone does not say.
+        latest = {**latest, "places": port_mirror.places(c, row)}
     warnings, serious = JUDGES[data.topic](
         platform, state, latest, managed, before, after
     )
@@ -1209,6 +1278,10 @@ def _plan(c, row, state, data):
             "switch.",
         )
     undo = "skip" if _harmless(data.topic, before, after) else "must"
+    if data.topic == "mirrors":
+        # It never goes to a port that leads anywhere (port_mirror.judge), so the undo
+        # is a help here and not a condition.
+        undo = "try"
     if undo == "must" and platform not in drivers.SWITCH_UNDOES:
         # Said before anything is sent, instead of a refusal afterwards.
         undo, serious = "skip", True
@@ -1222,6 +1295,8 @@ def _plan(c, row, state, data):
         )
     elif data.topic == "interfaces" and (before or after)["kind"] == "port":
         ports = [(before or after)["name"]]
+    elif data.topic == "mirrors" and after:
+        ports = [after["target"]]
     return {
         "before": before,
         "after": after,

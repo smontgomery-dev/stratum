@@ -104,6 +104,7 @@
 !flows.js
 !decrypted.js
 !intrusion.js
+!port_mirror.js
 !mobile.html
 !mobile.js
 !mobile.css

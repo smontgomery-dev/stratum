@@ -109,6 +109,7 @@ import pings
 import places
 import platforms
 import port_config
+import port_mirror
 import profile_pictures
 import quarantine
 import radius_auth
@@ -791,6 +792,11 @@ def pings_script():
 @app.get("/device_tests.js", include_in_schema=False)
 def device_tests_js():
     return FileResponse(ASSETS / "device_tests.js", media_type="application/javascript")
+
+
+@app.get("/port_mirror.js", include_in_schema=False)
+def port_mirror_js():
+    return FileResponse(ASSETS / "port_mirror.js", media_type="application/javascript")
 
 
 @app.get("/intrusion.js", include_in_schema=False)
@@ -5671,6 +5677,12 @@ def decrypted_clear(data: decrypted.Clear, user: ScopedUser):
 def intrusion_list(user: ScopedUser, site: str = ""):
     """Sites with their detection engine, the rules, and what is ignored."""
     return intrusion.listing(user, site)
+
+
+@app.get("/port-mirrors")
+def port_mirror_overview(user: ScopedUser, site: str):
+    """The switches of a site, for a copy of the firewall's port (port_mirror.py)."""
+    return port_mirror.overview(user, site)
 
 
 @app.get("/intrusion/matches")

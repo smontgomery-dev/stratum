@@ -34,6 +34,20 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — A Docker connector needs an image with this `packet_probe.py`; until then the page says that its capture service is too old. `connector_release.ADDED` brings `lan_watch.py`; `Dockerfile.connector` and `connector_runtime.EXTRA` are signed files, so they and `site_install.BUNDLE` and `package_connector.py` were left to the combined install. No signed file changed (`outer_build.py check`).
 - Next — Merge when Sam agrees. Try it on a real network.
 
+## 2026-12-26 · Claude · Copy the firewall's switch port to the connector
+
+- Branch `claude/switch-mirror` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — Security › Intrusion detection sets up a port mirror (SPAN) on the switch, so that a spare network card of the connector's computer gets everything that goes to and from the firewall. It works with any firewall, also one that Stratum cannot read. Encrypted traffic stays encrypted.
+- Feature — Stratum sets the mirror on Cisco Catalyst, Nexus and Business, Arista, Aruba CX, ArubaOS-Switch, Juniper, FortiSwitch behind a FortiGate and UniFi switches, with a review, approval and read-back. For Dell OS10, SONiC, Meraki and others it shows the exact steps.
+- Feature — The review refuses a port that another device needs, and warns when the port is too slow for the firewall's or when a mirror that is in use would be replaced.
+- Feature — Intrusion detection names the network card that the copy arrives on, and says when a cable is in the wrong port or the card is nearly full.
+- How — Topic `mirrors` of `switch_config.py` with `drivers.mirror_state`, `mirror_lines` and `mirror_back`; `_FortiMirrors` and `unifi_config.Mirrors` for switches behind a controller. `port_mirror.judge` is the review, `overview` finds the ports (LLDP or CDP names, else the place of the site's gateway). `packet_probe.COPIED` notes per card when a packet for somebody else came.
+- API and data — `GET /port-mirrors?site=`. `GET /intrusion`: `copy.cards` and `copy.notes`. The connector's `capture_sources` cards have `speed`, `mac` and `copy`. `switch-config` state has `mirrors`, and FortiSwitch and UniFi switches answer to it with that one topic.
+- Migrations: none. No signed file changed (`outer_build.py check`).
+- Checks — Whole suite on SQLite: 3,422 passed, 40 skipped. `test_port_mirror.py` sets, changes, refuses and removes a mirror on a simulated switch of each platform. The dialog in a browser at 1280 and 390 pixels against a simulated Catalyst. Not run on a real switch.
+- Watch — The removal of a session on Cisco Business is not confirmed in its manual. A connector from before this release refuses the change, and does not say which card gets the copy. The port that gets the copy is only safe to choose as far as the last poll knows; UniFi checks its uplink again before writing.
+- Next — Merge when Sam agrees. Try one real switch per platform.
+
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
 - Branch `claude/intrusion-any-traffic` · base `880628e` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.

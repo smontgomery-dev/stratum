@@ -63,7 +63,7 @@ Without them only the addresses in the traffic logs are compared, and the page s
    ```
 
    It starts one more container. `STRATUM_IDS=0` removes it again. The connector as a Linux service and the Windows connector cannot do this yet, and compare logs only.
-2. Mirror a port to that computer. Any network card works, and Stratum finds it by itself. The best place is the port between your clients and the firewall, in both directions.
+2. Mirror a port to that computer. Any network card works, and Stratum finds it by itself. The best place is the port between your clients and the firewall, in both directions. **Copy the firewall's port** on the page does this on a switch, see below.
 
 | From | How it reaches the connector |
 |---|---|
@@ -97,6 +97,35 @@ config system virtual-switch
     next
 end
 ```
+
+### From a switch, with any firewall
+
+This needs nothing from the firewall: no API, no logs, no decryption. The computer needs a second network card. The first one stays as it is.
+
+1. Plug the second card into a free port of the switch that the firewall is on.
+2. Open **Security › Intrusion detection › Copy the firewall's port**. Stratum suggests the port to the firewall: the one where a firewall names itself (LLDP or CDP), else the one where the gateway of the site is.
+3. Choose the port of the second card and read the review. **Apply** sets the mirror, reads it back, and waits until the copy arrives at the computer.
+
+| Switch | What Stratum does |
+|---|---|
+| Cisco Catalyst (IOS, IOS XE), Nexus, Business 250 and 350 | Sets the mirror |
+| Arista EOS, Aruba CX, ArubaOS-Switch, Juniper EX and QFX (ELS) | Sets the mirror |
+| FortiSwitch behind a FortiGate, UniFi | Sets the mirror through the FortiGate or the UniFi console |
+| Dell OS10, SONiC, Meraki, other | Shows the steps, with your ports filled in |
+
+The copy is what is on the cable, so **encrypted traffic stays encrypted**. Names of sites, addresses, DNS questions and the start of connections are compared. To look inside, a firewall has to decrypt the traffic and send that copy ([Decrypted traffic](decrypted-traffic.md)).
+
+What the review says before anything is sent:
+
+- **Refused:** a port that leads to another network device, is an uplink, belongs to a port-channel, has an IP address, is used by more than one device, or is how the computer itself reaches Stratum.
+- **Asked once more:** the switch already has a mirror and this replaces it, one device is on the port, or the port is slower than the firewall's port. A copy holds both directions, so 1 Gb/s to the firewall can need up to 2 Gb/s.
+- A mirror with settings Stratum does not show (VLANs, a remote session, a filter) is listed and never changed.
+
+Many switches allow only one or two mirrors. When there is no room, the switch refuses and nothing changes.
+
+Afterwards the page names the card that the copy arrives on. It also says when a cable is in the wrong port (a spare card that gets broadcasts only), and when the card was nearly full in the last hour.
+
+### Good to know
 
 A mirror carries as much as the port it copies. Over the network that adds the same load there. Do not mirror the port that the copy itself uses.
 
@@ -220,6 +249,7 @@ A match is a rule number, a client address, a site name, a port, a count and two
 | Rules download, matches, page | `intrusion.py`, `intrusion.js`, migrations 139, 141 and 146 |
 | Rules against log lines | `intrusion_logs.py`, called by `firewall_logs.ingest` |
 | Any mirror, on any card | `packet_probe.py` (`Wide`), `decrypted.attach` |
+| The switch's side | `port_mirror.py`, `port_mirror.js`, topic `mirrors` of `switch_config.py`, "port mirrors" in `drivers.py`, `unifi_config.Mirrors` |
 | Presets, topics and the words | `intrusion_words.py` |
 | The connector's side | `packet_probe.py` (`Engine`), `connector.rules_fetch`, `connector_hub.rules_stream` |
 | The engine | service `ids` in `compose.connector.yaml`, pinned by digest |
@@ -236,6 +266,8 @@ With all 48,038 rules, on 2026-12-26:
 - 910 MB of recorded browsing: nothing but one list of bad networks, because the recording has made-up addresses. The engine used 524 MB of memory.
 - Log lines as a FortiGate, SonicWall, Meraki and Palo Alto write them, made up from their descriptions. 1,000 lines take the server under 0.1 seconds.
 - Which packets are read: 13 kinds on a normal and on a spare card.
+
+Port mirrors were set, changed, refused halfway and removed on simulated switches of all ten platforms, not on real ones. The commands come from the vendors' manuals, named in `drivers.py`. For Cisco Business the line that removes a session is not confirmed.
 
 With Suricata 8.0.9 and 25,500 to 27,800 rules, in the container as shipped:
 
