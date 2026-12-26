@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.5",
+    "date": "2026-12-26",
+    "id": "61be0d75c85b",
+    "features": [],
+    "fixes": [
+      "The menu and pages open again. One script of the console was missing from the server's package in 2026.12.26.4, so every click stopped with an error."
+    ]
+  },
+  {
     "version": "2026.12.26.4",
     "date": "2026-12-26",
     "id": "7698b8cc43b4",

@@ -1517,6 +1517,31 @@ def test_api_image_contains_every_imported_module():
     assert sorted(m + ".py" for m in seen if m + ".py" not in copied) == []
 
 
+def test_api_image_contains_every_file_that_the_console_loads():
+    """The image holds only what its Dockerfile names. A script that is missing there
+    works in every other test and stops the console on a real server."""
+    import re
+    from fnmatch import fnmatch
+
+    copied = set()
+    for line in Path("Dockerfile").read_text().splitlines():
+        if line.startswith("COPY") and "--from" not in line:
+            copied.update(line.split()[1:-1])
+    pages = "".join(p.read_text() for p in (Path("index.html"), Path("mobile.html")))
+    code = "".join(p.read_text() for p in (Path("api.py"), Path("connector_hub.py")))
+    named = set(re.findall(r"""(?:src|href)=["']\./([\w.-]+)["'?]""", pages))
+    named |= set(re.findall(r"""["']([\w-]+\.[\w.]+)["']""", code))
+    needed = {n for n in named if Path(n).is_file() and not n.endswith(".md")}
+    assert "sensor.js" in needed and "app.js" in needed
+    assert sorted(needed - copied) == []
+    kept = [
+        line[1:]
+        for line in Path(".dockerignore").read_text().splitlines()
+        if line.startswith("!")
+    ]
+    assert not [n for n in needed if not any(fnmatch(n, k) for k in kept)]
+
+
 # Device writes stay off unless an operator turns them on ----------------------
 
 WRITE_FLAGS = ("STRATUM_CHANGEGUARD", "STRATUM_REMOTE_CHANGEGUARD")
@@ -1689,7 +1714,6 @@ def test_setup_leaves_an_own_tunnel_alone(ctl):
     assert "Stratum Sensor hub" not in done.stdout and env.read_text() == before
     env.write_text(before.replace("CONNECTOR_TUNNEL=1", "CONNECTOR_TUNNEL=0"))
     assert "The connector hub for connect.example.net" in ctl["run"]("setup").stdout
-
 
 
 def test_offsite_copies_are_set_up_tested_and_turned_off(ctl, tmp_path):

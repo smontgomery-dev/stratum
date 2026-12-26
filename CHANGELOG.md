@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.5 · 2026-12-26 · `61be0d75c85b`
+
+### Bug fixes
+
+- The menu and pages open again. One script of the console was missing from the server's package in 2026.12.26.4, so every click stopped with an error.
+
 ## 2026.12.26.4 · 2026-12-26 · `7698b8cc43b4`
 
 ### Features and improvements
