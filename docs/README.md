@@ -36,6 +36,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 ## Monitoring
 - [monitoring.md](monitoring.md) — issues and top talkers.
 - [timeline.md](timeline.md) — Overview › Timeline: every configuration change, restart, outage and alert at a site, and what changed just before something broke.
+- [incidents.md](incidents.md) — Overview › Incidents: alarms that belong together as one incident per site, why they are together, status, notes and one alert per incident.
 - [history.md](history.md) — Overview › History: ports, devices and clients over months and years, and how long every kind of history is kept.
 - [capacity.md](capacity.md) — Overview › Capacity: when uplinks, PoE budgets and DHCP ranges run out.
 - [reports.md](reports.md) — Overview › Reports: a weekly PDF per organization about uptime, capacity and risks, by email.

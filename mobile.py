@@ -23,6 +23,7 @@ import alerts
 import auto_quarantine
 import db
 import drivers
+import incidents
 import maintenance
 import port_config
 import security
@@ -50,6 +51,7 @@ WATCHED = (
     "quarantine",
     "threat",
     "intrusion",
+    "incident",
 )
 TITLES = {
     "device": ("Device down", "Device recovered"),
@@ -69,6 +71,7 @@ TITLES = {
     "quarantine": ("Quarantine problem", "Quarantine in order"),
     "threat": ("Client is a threat", "Threat dealt with"),
     "intrusion": ("Intrusion detection", "Intrusion detection: over"),
+    "incident": ("Incident", "Incident over"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works
@@ -586,6 +589,8 @@ def _acknowledge(c, tenant, site, kinds, actor, ref):
         a=actor,
         n=t,
     )
+    if ref.startswith("incident/"):
+        incidents.acknowledged(c, tenant, ref, actor, t)
     log(c, actor, "Alert acknowledged", found["message"], tenant, found["site"])
     return found | {"acknowledged": {"by": actor, "stamp": t}}
 

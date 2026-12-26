@@ -4547,3 +4547,49 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #enroll-profiles .enroll-way-help b {display:inline;margin:0;color:var(--text);font-weight:560}
 #uh-body .uh-closed {display:flex;gap:8px;align-items:flex-start;margin-top:8px}
 #uh-body .uh-closed svg {width:15px;height:15px;flex:none;margin-top:2px;color:var(--muted)}
+
+/* Overview › Incidents (incidents.js). The list of events uses the styles of the timeline. */
+.incidents {display:grid;gap:14px;min-width:0}
+.incidents>p {margin:0;max-width:80ch;color:var(--secondary)}
+.inc-filter {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.ops .inc-filter select {width:auto;margin:0}
+.ops .inc-filter .link {margin-left:auto}
+.inc-list {list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ops .inc-list button {--line:var(--border);display:grid;justify-content:start;justify-items:start;gap:3px;width:100%;height:auto;padding:12px 16px;border:1px solid var(--border);border-left:3px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);text-align:left;white-space:normal}
+.ops .inc-list button:hover {background:var(--raised)}
+.ops .inc-list .inc-high button {--line:var(--red)}
+.ops .inc-list .inc-medium button {--line:var(--yellow)}
+.ops .inc-list .inc-done button {--line:var(--border)}
+.inc-list b {font-weight:600;overflow-wrap:anywhere}
+.inc-list button>span:not(.inc-badges) {color:var(--secondary);font-weight:450;overflow-wrap:anywhere}
+.inc-list small {color:var(--muted);font-weight:450}
+.inc-badges {display:flex;flex-wrap:wrap;gap:6px 14px}
+.ops .inc-back {justify-self:start;padding:0}
+.inc-head {display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.inc-head>div:first-child {display:grid;gap:4px;min-width:0;flex:1 1 320px}
+.ops .inc-head h2 {margin:0;font-size:19px;overflow-wrap:anywhere}
+.inc-head small {color:var(--muted)}
+.inc-actions {display:flex;gap:8px}
+.inc-columns {display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+.inc-aside {display:grid;gap:14px;align-content:start;min-width:0}
+.ops .inc-columns h2 {margin:14px 0 6px;font-size:15px}
+.ops .inc-side {padding:2px 16px 14px}
+.inc-side ul {list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.inc-side li {overflow-wrap:anywhere}
+.inc-side li small {display:block;color:var(--muted)}
+.inc-side li b+small {display:block}
+.inc-side li p {margin:3px 0 0;color:var(--secondary);white-space:pre-wrap}
+.inc-side>small {display:block;margin-top:9px;color:var(--muted)}
+.ops .inc-side .link {display:inline;min-height:0;padding:0;font-size:inherit;text-align:left;white-space:normal}
+.ops .inc-note form {display:grid;gap:8px;margin:0 0 12px;padding:0;border:0;background:none;max-width:none}
+.inc-note textarea {width:100%;margin:0;resize:vertical}
+.inc-note form button {justify-self:start}
+.inc-note [role=alert] {color:var(--red)}
+.inc-note [role=alert]:empty {display:none}
+.inc-note-line {margin:0;color:var(--secondary)}
+.ops .inc-columns .view-note {margin:12px 0 14px}
+.tl-list .inc-why,.tl-items .inc-why {display:block;color:var(--muted);font-size:13px}
+.tl-list .inc-weak {padding-left:9px;border-left:2px dashed var(--yellow)}
+@media (max-width:1100px) {
+ .inc-columns {grid-template-columns:minmax(0,1fr)}
+}

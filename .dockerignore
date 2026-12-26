@@ -32,6 +32,7 @@
 !lan_threats.js
 !cables.js
 !timeline.js
+!incidents.js
 !wifi_health.js
 !quarantine.js
 !auto_quarantine.js

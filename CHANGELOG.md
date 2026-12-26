@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.4 · 2026-12-26 · `1030b5030650`
+
+### Features and improvements
+
+- Overview › Incidents puts alarms that belong together into one incident per site: outages, devices and links that are down, detections, threat list matches and bursts of blocked connections, in the order they happened.
+- Every event in an incident says why it is there: the same client, the same device, an outage at the same site, or only close in time. "Not related" takes an event out.
+- An incident can be acknowledged, resolved and given notes, and keeps its history. An incident of outages alone closes by itself 30 minutes after everything recovered.
+- A new alert rule sends one alert per incident instead of one per alarm, by email and to the phone. It is off until it is added to a site.
+
 ## 2026.12.26.3 · 2026-12-26 · `75e8690b4838`
 
 ### Features and improvements

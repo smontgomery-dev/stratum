@@ -78,6 +78,7 @@ import gateway
 import history
 import hub_traffic
 import impact
+import incidents
 import intrusion
 import ipam
 import isp
@@ -634,6 +635,11 @@ def ip_addresses_script():
 @app.get("/notes.js", include_in_schema=False)
 def notes_script():
     return FileResponse(ASSETS / "notes.js", media_type="application/javascript")
+
+
+@app.get("/incidents.js", include_in_schema=False)
+def incidents_script():
+    return FileResponse(ASSETS / "incidents.js", media_type="application/javascript")
 
 
 @app.get("/timeline.js", include_in_schema=False)
@@ -6011,6 +6017,46 @@ def network_timeline(
         until=until,
         before=before,
     )
+
+
+# ------------------------------------------- Overview › Incidents (incidents.py)
+@app.get("/incidents")
+def incident_list(
+    user: ScopedUser,
+    site: Annotated[str, Query(max_length=120)] = "",
+    status: Annotated[str, Query(max_length=20)] = "",
+    hours: int = 168,
+):
+    """Alarms that belong together, as one incident per site."""
+    return incidents.listing(user, site, status, hours)
+
+
+@app.get("/incidents/summary")
+def incident_summary(
+    user: ScopedUser, site: Annotated[str, Query(max_length=120)] = ""
+):
+    return incidents.summary(user, site)
+
+
+@app.get("/incidents/{uid}")
+def incident_detail(uid: str, user: ScopedUser):
+    return incidents.detail(user, uid)
+
+
+@app.post("/incidents/{uid}/status")
+def incident_status(uid: str, data: incidents.Status, user: ScopedUser):
+    return incidents.decide(user, uid, data)
+
+
+@app.post("/incidents/{uid}/notes")
+def incident_note(uid: str, data: incidents.Note, user: ScopedUser):
+    return incidents.note(user, uid, data)
+
+
+@app.post("/incidents/{uid}/separate")
+def incident_separate(uid: str, data: incidents.Separate, user: ScopedUser):
+    """Take an event out that has nothing to do with the rest."""
+    return incidents.separate(user, uid, data)
 
 
 # ------------------------- Troubleshooting › Cables and optics (link_health.py)
