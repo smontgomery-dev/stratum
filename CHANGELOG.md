@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.2 · 2026-12-26 · `460bc3a487e0`
+
+### Bug fixes
+
+- An upgrade no longer stops and rolls back because the first device in the database is a UniFi, FortiGate or Meraki member. Such a device has no sign-in of its own, and the check of the encryption key tried to read it.
+- When the health check of an upgrade fails, it says which part failed.
+
 ## 2026.12.26.1 · 2026-12-26 · `6ba64d1a2843`
 
 ### Features and improvements

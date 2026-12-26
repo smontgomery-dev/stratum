@@ -276,7 +276,7 @@ def verify(up, target, database=None):
                 with sqlite3.connect(copy) as c:
                     row = c.execute(
                         "SELECT secret FROM devices WHERE secret IS NOT NULL "
-                        "AND secret<>'' LIMIT 1"
+                        "AND secret NOT IN ('','-') LIMIT 1"
                     ).fetchone()
                 secret = row[0] if row else None
         else:
@@ -380,7 +380,7 @@ def verify_postgres(up, target, database):
         secret = (
             query(
                 "SELECT secret FROM devices WHERE secret IS NOT NULL "
-                "AND secret<>'' LIMIT 1"
+                "AND secret NOT IN ('','-') LIMIT 1"
             ).strip()
             or None
         )

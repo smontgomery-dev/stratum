@@ -25,7 +25,11 @@ def verify():
             run(c, "SELECT COUNT(*) FROM devices").scalar_one()
             run(c, "SELECT COUNT(*) FROM users").scalar_one()
             result["database"] = True
-            secret = run(c, "SELECT secret FROM devices LIMIT 1").scalar()
+            # A device read through its console or controller has no sign-in of its own,
+            # only "-" in this column. Whichever row came first used to be tried.
+            secret = run(
+                c, "SELECT secret FROM devices WHERE secret NOT IN ('','-') LIMIT 1"
+            ).scalar()
         # The restored key must still decrypt stored device credentials.
         cipher = db.vault()
         if secret:

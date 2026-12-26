@@ -1373,7 +1373,11 @@ stop_app() {
 start_all() { docker compose up -d --wait --wait-timeout 300; }
 
 health() {
-    docker compose exec -T "$(app_service)" python update_check.py >/dev/null 2>&1
+    # One line that holds no secrets: which of the three failed, and the kind of error.
+    if ! checked=$(docker compose exec -T "$(app_service)" python update_check.py 2>/dev/null); then
+        say "Check result: ${checked:-no answer}"
+        return 1
+    fi
 }
 
 confirm() { # confirm WORD "question"

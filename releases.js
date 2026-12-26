@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.2",
+    "date": "2026-12-26",
+    "id": "460bc3a487e0",
+    "features": [],
+    "fixes": [
+      "An upgrade no longer stops and rolls back because the first device in the database is a UniFi, FortiGate or Meraki member. Such a device has no sign-in of its own, and the check of the encryption key tried to read it.",
+      "When the health check of an upgrade fails, it says which part failed."
+    ]
+  },
+  {
     "version": "2026.12.26.1",
     "date": "2026-12-26",
     "id": "6ba64d1a2843",

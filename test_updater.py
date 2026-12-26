@@ -1247,3 +1247,38 @@ def test_restore_of_a_legacy_backup_checks_its_key_file(system, monkeypatch):
     assert (system["state"] / "stratum.db").read_bytes() == before
     monkeypatch.setenv("STRATUM_KEY", system["key"])
     system_backup.restore(up, target)
+
+
+def test_key_check_skips_devices_without_a_sign_in(client):
+    """A UniFi, FortiGate or Meraki member keeps "-" for a sign-in. It may be the first row."""
+    import db
+    import update_check
+
+    with db.engine.begin() as c:
+        db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','Lab')")
+
+    def add(uid, secret, parent=None):
+        with db.engine.begin() as c:
+            db.run(
+                c,
+                """INSERT INTO devices(id,name,address,site,tenant,collector,secret,platform,parent,member)
+                VALUES(:i,:i,:i,'Lab','default','local',:s,'unifi',:p,:m)""",
+                i=uid,
+                s=secret,
+                p=parent,
+                m=uid if parent else None,
+            )
+
+    def answer():
+        done = update_check.verify()
+        return done["ok"], done.get("error")
+
+    assert answer() == (True, None)
+    add("first", "-")
+    assert answer() == (True, None)
+    add("console", db.vault().encrypt(b"[]").decode())
+    add("member", "-", "console")
+    assert answer() == (True, None)
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET secret='not-this-key' WHERE id='console'")
+    assert answer() == (False, "InvalidToken")
