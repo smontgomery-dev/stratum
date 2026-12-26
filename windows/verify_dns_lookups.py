@@ -74,6 +74,20 @@ def main():
     if sys.platform != "win32" or os.environ.get("STRATUM_RUNNER") != "github-hosted":
         raise SystemExit("Run this only on a disposable Windows host.")
     print(powershell("(Get-CimInstance Win32_OperatingSystem).Caption"))
+    print(powershell("""
+        Get-Service DNS | Out-String
+        Get-ChildItem $env:windir\\System32\\dns -Recurse | Out-String
+        Get-Item HKLM:\\SYSTEM\\CurrentControlSet\\Services\\DNS\\Parameters | Out-String
+        dnscmd /zoneadd a1.example /primary /file a1.example.dns
+        dnscmd /zoneadd b1.test /primary /file b1.dns
+        dnscmd /zoneadd c1-c.test /primary
+        try { Add-DnsServerPrimaryZone -Name d1.test -ZoneFile d1.test.dns -ErrorAction Stop; 'd ok' } catch { $_ | Out-String }
+        $e = 'e1.test' + '.dns'
+        try { Add-DnsServerPrimaryZone -Name e1.test -ZoneFile $e -ErrorAction Stop; 'e ok' } catch { $_ | Out-String }
+        foreach ($z in 'f1.test') { try { Add-DnsServerPrimaryZone -Name $z -ZoneFile ([string]$e.Replace('e1','f1')) -ErrorAction Stop; 'f ok' } catch { $_ | Out-String } }
+        Get-DnsServerZone | Out-String
+        Get-WinEvent 'DNS Server' -MaxEvents 8 | Format-List Id,Message | Out-String
+        exit 0"""), flush=True)
     powershell(
         f"""$ErrorActionPreference='Stop'
         Restart-Service DNS; Start-Sleep 3
