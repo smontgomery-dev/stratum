@@ -65,12 +65,7 @@ def match_domains(c, names: Iterable[str]) -> dict[str, list]:
     wanted = {n: _bare(n) for n in names}
     if not wanted or not threat_feeds.enabled():
         return {}
-    batch = getattr(threat_feeds, "match_domains", None)
-    if batch:
-        found = batch(c, sorted(set(wanted.values())))
-    else:
-        index = threat_feeds.load(c)
-        found = {n: index.domain(n) for n in set(wanted.values())}
+    found = threat_feeds.match_domains(c, sorted(set(wanted.values())))
     return {n: found[b] for n, b in wanted.items() if found.get(b)}
 
 
@@ -78,22 +73,12 @@ def match_ips(c, addresses: Iterable[str]) -> dict[str, list]:
     wanted = sorted(set(addresses))
     if not wanted or not threat_feeds.enabled():
         return {}
-    batch = getattr(threat_feeds, "match_ips", None)
-    if batch:
-        return {a: h for a, h in batch(c, wanted).items() if h}
-    index = threat_feeds.load(c)
-    return {a: h for a in wanted if (h := index.ip(a))}
+    return {a: h for a, h in threat_feeds.match_ips(c, wanted).items() if h}
 
 
 def revision(c) -> str:
     """Changes whenever a threat list does."""
-    ask = getattr(threat_feeds, "revision", None)
-    if ask:
-        return str(ask(c))
-    row = run(
-        c, "SELECT COUNT(*) AS n,MAX(fetched) AS at FROM threat_intel WHERE name LIKE 'feed:%'"
-    ).first()  # fmt: skip
-    return f"{row.n}/{row.at}"
+    return str(threat_feeds.revision(c))
 
 
 def _severity(hits) -> str:

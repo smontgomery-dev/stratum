@@ -1,7 +1,6 @@
 """DNS lookups per client: the agent's reader (dns_watch.py), its way through the site
 connector, and Security › DNS lookups (dns_lookups.py)."""
 
-import json
 import struct
 import time
 
@@ -463,23 +462,23 @@ def test_new_lists_are_compared_with_earlier_lookups(lab, lists):
     ]
 
 
-def test_the_lists_stratum_already_had(client, lab, monkeypatch):
-    """Without the batch calls, the index of threat_feeds does the same."""
+def test_names_and_addresses_are_compared_with_the_stored_lists(client):
+    """The real tables of threat_feeds, without a stand-in."""
     import db
 
-    for name in ("match_domains", "match_ips", "revision"):
-        monkeypatch.delattr(threat_feeds, name, raising=False)
+    def look(c):
+        names = dns_lookups.match_domains(c, ["a.evil-lab.com", "good-lab.com"])
+        return names, dns_lookups.match_ips(c, ["8.8.8.8"]), dns_lookups.revision(c)
+
     with db.engine.begin() as c:
-        db.run(
-            c,
-            "INSERT INTO threat_intel(name,body,fetched) VALUES('feed:urlhaus',:b,1)",
-            b=json.dumps({"items": [{"domain": "evil.example", "label": "Mozi"}]}),
-        )
-        assert set(
-            dns_lookups.match_domains(c, ["a.evil.example", "good.example"])
-        ) == {"a.evil.example"}
-        assert dns_lookups.match_ips(c, ["8.8.8.8"]) == {}
-        assert dns_lookups.revision(c) == "1/1"
+        names, addresses, before = look(c)
+        assert names == addresses == {}
+        threat_feeds.store(c, "certpl", [("domain", "evil-lab.com", "Phishing")])
+        threat_feeds._bump(c)
+    with db.engine.begin() as c:
+        names, addresses, after = look(c)
+    assert set(names) == {"a.evil-lab.com"} and addresses == {}
+    assert after != before
 
 
 def test_only_administrators_and_only_while_it_is_on(client, lab):
