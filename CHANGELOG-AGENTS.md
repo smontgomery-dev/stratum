@@ -7,7 +7,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-26 · Claude · Stay signed in, and passkeys
 
-- Branch `claude/stay-signed-in` · base `c014212` (`claude/release-1226-4`) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26. For the release after 1226.
+- Branch `claude/stay-signed-in` · base `dcb133c` (main, 2026.12.26.4) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26. For the release after 1226.
 - Feature — Stay signed in on a phone or computer you choose, for 14 days. An administrator can set 1 to 90 days or turn it off.
 - Feature — Sign in with Face ID, a fingerprint, Windows Hello or another passkey instead of a password and code.
 - Feature — A device that stayed signed in asks for a passkey or password before the first change after a break.
@@ -15,9 +15,53 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - How — `api.who` refuses a change from a locked session with 403 and `confirm`; `signin.OPEN` lists what stays possible. `start_session` now takes the request.
 - API and data — `POST /auth/passkey`, `/auth/passkey/options`, `/account/confirm`, `/account/confirm/options`, `/account/passkeys`, `/account/passkeys/options`, `/account/passkeys/remove`, `/account/sessions/end`, `GET /account/confirm`, `GET` and `POST /settings/stay-signed-in`. `POST /login` takes `keep`. New dependency `webauthn` 3.1.0 (server image only).
 - Migrations: 159 (`passkeys`, `passkey_challenges`, `signin_settings`, columns in `sessions`, `users`, `push_phones`).
-- Checks — Whole suite on SQLite: 3,677 passed, 42 skipped, 7 failed. Two were tests of the sign-in options, corrected and passing. The other five fail on `c014212` too: they wait for the signed installers. `test_signin.py`, `test_mobile.py`, `test_hardening.py` on PostgreSQL 16. `tests/phone_app.py` and `tests/signin_app.py` in Chromium. `ruff check` clean. Not run: image, Helm and Docker checks.
+- Checks — After merging `dcb133c`: whole suite on SQLite, 3,684 passed, 42 skipped. `test_signin.py`, `test_mobile.py`, `test_hardening.py` on PostgreSQL 16. `tests/phone_app.py` and `tests/signin_app.py` in Chromium. `ruff check` clean. Not run: image, Helm and Docker checks.
 - Watch — Accounts from single sign-on keep their access on such a device until the limit when they are blocked only at the provider. No signed file changed.
-- Next — Merge after 1226 when Sam agrees. Try a passkey on a real iPhone at Sam's address.
+- Next — Merge into the next release when Sam agrees. Try a passkey on a real iPhone at Sam's address.
+
+## 2026-12-26 · Claude · Combined release: Security pages, incidents, Stratum Sensors and the on-site box
+
+- Branch `claude/release-1226-4` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Merged on Sam's request of 2026-12-26. The entries below describe each part.
+- Feature — Site connectors are now called Stratum Sensors, with a logo of their own. Installed ones keep working and need nothing.
+- Feature — The main menu starts closed and has 8 sections instead of 10. A closed section shows how many problems its pages count.
+- Feature — Security › Overview shows every Security page of a site in one list: what needs a look, what works and found nothing, and what cannot see anything yet.
+- Feature — Overview › Incidents puts alarms that belong together into one incident per site, says why each event is there, and keeps notes and a history. A new alert rule sends one alert per incident; it is off until you add it to a site.
+- Feature — Security › Threat intelligence reads 36 public lists of known bad addresses, domains, web addresses and files instead of 5, compares everything Stratum sees with them, and lets you look something up. Nothing about your network is sent out.
+- Feature — Security › DNS lookups shows which client asked your Windows DNS server for which name, compares every name with the threat lists, and can raise an alert. Lookups are kept for 7 days unless you change it, and only administrators see them.
+- Feature — Security › Exposure scan shows what a site has open to the internet, and what is open and weak on the site's own network, each with what to do. Scans can repeat, and new devices are listed.
+- Feature — Security › Decoys: the computer of a Stratum Sensor can pretend to be a file share, an old sign-in page and Telnet. Any connection shows that somebody looks around in the network. A password typed there is never stored or sent.
+- Feature — A Stratum Sensor on Linux finds a second DHCP server, a false gateway and unknown switches from its own network port. No switch has to send syslog.
+- Feature — Security › Intrusion detection sets up a port mirror (SPAN) on the switch, with a review, approval and read-back, so that a spare network card of the Stratum Sensor gets everything that goes to and from the firewall.
+- Feature — Troubleshooting › Ping and traceroute also traces the way from a site to a device: every router in between and where the way ends.
+- Feature — When a site's internet drops, its Stratum Sensor keeps the logs on its own disk, encrypted for your server only, and sends them after it reconnects. Up to 10 GB or 14 days.
+- Feature — Click a Stratum Sensor to see its system status: processor, memory, disk, version, and whether each of its jobs runs and receives anything. A full disk, a wrong clock or a failed update can send an alert.
+- Feature — A mini PC with Ubuntu Server becomes a site's Stratum Sensor from a USB kit: it installs itself, encrypts its disk, shows a claim code, and joins the site where you enter that code. It has no accounts and no remote login, and reports tampering.
+- Fix — No switch password can be kept at a site any more. Remote ChangeGuard, which used an account typed into a file there, is gone. Use Apply to switch or Configure, which sign in from the server.
+- Fix — An upgrade that goes wrong can be undone on PostgreSQL 13 to 16 too. Restoring the backup failed there, and Stratum stayed stopped.
+- Fix — A threat list that cannot be downloaded keeps its last good copy, and one that comes back empty or much smaller is not believed for 7 days.
+- Fix — Names, warnings and alerts of one site no longer reach people who may only see another site of the same organization, also when both sites use the same private addresses.
+- Fix — Suspicious clients no longer reports ARP spoofing or a cloned MAC address when two sites use the same address range, or when a laptop is carried from one site to another.
+- Fix — A quarantine that waits for approval no longer changes a switch port when the client has left that port in the meantime.
+- Fix — Three faults in ACL plans: a SONiC table that already exists, an entry that moves to another number, and extended entries for a standard list.
+- Fix — When the memory of a Stratum Sensor was full, messages that had not been sent yet could be dropped as if they had arrived.
+- How — `updater.portable_dump` turns pg_dump 17's `transaction_timeout` line into a comment. `dns_lookups` uses `threat_feeds.match_*` directly. `incident` is in `alert_channels.UNIQUE`.
+- Migrations: 147, 148, 150 to 153 and 155 to 157.
+- Checks — On `6cce79d`, whole suite: SQLite 3,667 passed, 42 skipped; PostgreSQL 3,677 passed, 31 skipped. Five failures waited for the signatures and pass on the signed commit; one was a random id in `test_synthetics.py`, corrected. `./stratumctl upgrade` from `f04b45d` on Docker with an external PostgreSQL 17: upgrade and forced rollback kept all rows. The Windows workflow passed on `2dd362c`. Not run: the signed MSIs on a computer, real switches, real sites.
+- Watch — When an upgrade that starts from 2026.12.26.3 or older has to be undone on PostgreSQL 13 to 16 before the new images are built, the old updater still makes a backup that cannot be restored there.
+
+## 2026-12-26 · Claude · Signed installers 2026.12.26.20
+
+- Branch `claude/signed-1226-20` · base `ea01363` (`claude/release-1226-4`) · tip is the commit adding this entry. The Windows installers are built from `6cce79d`, and sam signed `windows`, `docker` and `native` on 2026-12-26.
+- API and data — none. Migrations: none.
+- Checks — `outer_build.py check` is clean. Workflow run 52003238509 on `2dd362c` passed in all four jobs: install, pairing, upgrade from 0.1.0, the agent beside the sensor and its removal alone, hub restart, revocation, uninstall, DNS lookups on Windows Server 2022 and 2025. It built its own MSI from the same source. Not run: these exact MSIs on a computer, an automatic update to them.
+- Watch — A change to any file in `outer_build.inputs()` needs a new version, build and signature.
+
+## 2026-12-26 · Claude · What the Windows install check showed for 2026.12.26.20
+
+- Branch `claude/windows-install-check-2` · base `6cce79d` (`claude/release-1226-4`) · tip is the commit adding this entry. Only `windows/verify_install.py`: no signed file.
+- How — The check read the agent's progress file as a standard user. An agent that is refused reads no leases and writes none, so the file was missing. The check now puts one there.
+- API and data — none. Migrations: none.
+- Checks — Workflow run 51987725123 on `6cce79d`, once, with Sam's approval. Passed on real Windows: install, pairing, the signed release and its trial, listeners and firewall rules, upgrade in place from 0.1.0 with its profile kept, the agent's service beside the connector, uninstall, and DNS lookups on Windows Server 2022 and 2025. `verify` and `upgrade` then stopped at the missing file. Not reached: removing only the agent, a hub restart in `verify`, revocation, and the checks after the uninstall that nothing is left.
 
 ## 2026-12-26 · Claude · Checks before signing the installers of 2026.12.26.20
 
@@ -215,7 +259,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - How — Claim: `connector_enroll.claim` proves the key made in the TPM with a CSR, `connector_hub.grant` answers `waiting` until `connectors.claim` has the code (SHA-256 of the public key, 80 bits). `box_guard.py` writes `updater/box.json`, `site_box.py` sends it over the signed channel, `box_security.accept_from_site` keeps it. `sealed.py` seals with X25519 and AES-GCM to a key in `config["seal"]`.
 - API and data — `POST /connectors` takes `claim`. New: `GET /connectors/box`, `GET /connectors/box-kit`, `POST /connectors/{uid}/box/acknowledge`, `POST /connectors/{uid}/box/recovery`. Alert kind `box`.
 - Migrations: 152 (`site_connectors.claim_code`, tables `box_status` and `box_events`).
-- Checks — `test_box.py` with a software TPM and a real loopback hub, and the connector, alert, install and deployment tests on SQLite. A real Ubuntu 26.04 install in a virtual machine is under way. Not run yet: whole suite, PostgreSQL, real hardware.
+- Checks — `test_box.py` with a software TPM and a real loopback hub, and the connector, alert, install and deployment tests on SQLite. `test_box.py`, `test_sealed.py` and `test_connectors.py` on PostgreSQL too, and the whole suite on SQLite. A real Ubuntu 26.04 install in a virtual machine with Secure Boot and a software TPM: encrypted disk, first start without a passphrase, the key bound to PCR 7 afterwards, GRUB locked, no sign-in at the screen, nothing listening on the network. Not run: Docker and joining the server from that virtual machine, real hardware.
 - Watch — `connector_enroll.py`, `install-site.sh`, `box-setup.sh`, `box_guard.py` and `site_install.py` belong to signed installs. `test_the_shipped_install_is_signed_and_current` fails until Sam signs all three (Docker, native, Windows MSI).
 - Next — Finish the virtual machine test, combine the other box branches, bump the outer versions once, ask Sam to sign.
 

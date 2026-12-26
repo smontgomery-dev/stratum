@@ -383,6 +383,10 @@ class Installed:
             return config
 
         site_service.save_agent(root, "", pair, self.settings)
+        # A refused agent reads no leases, so it writes no progress file of its own.
+        # This one shows that a standard user cannot read what the agent keeps.
+        progress = '{"full": 0, "names": 0, "hashes": {}}'
+        (root / "dhcp-agent-state.json").write_text(progress, encoding="ascii")
         site_menu.start(AGENT_SERVICE)
         for _ in range(120):
             shown = site_status.read(AGENT_SERVICE, root)

@@ -16,7 +16,8 @@
 # box's own key is made in its security chip (TPM). The disk opens with that chip.
 set -eu
 umask 022
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# The caller's own path stays behind these: Ubuntu's installer keeps curtin in its snap.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${PATH:+:$PATH}
 export PATH LC_ALL=C
 
 HUB='@HUB@'
@@ -72,6 +73,7 @@ install() {
     chmod 700 "$ROOT$STATE"
     for name in $FILES; do cp "$KIT/$name" "$ROOT$HOME_DIR/$name"; done
 
+    have curtin || fail "The installer's curtin was not found. The install stops here."
     disk=$(luks_device)
     [ -n "$disk" ] || fail "The disk was not encrypted. The install stops here."
     # What unlocks the disk early in the start: dracut on Ubuntu 26.04, initramfs-tools before.
@@ -138,6 +140,8 @@ Storage=none
 ProcessSizeMax=0
 FILE
     on_box systemctl mask apport.service whoopsie.service kdump-tools.service 2>/dev/null || true
+    # Without crash dumps, the memory that Ubuntu sets aside for them is free for the box.
+    rm -f "$ROOT/etc/default/grub.d/kdump-tools.cfg"
     # Ubuntu's security updates install by themselves. Nobody is there to restart the
     # computer for a new kernel, so it does that itself: at 09:00 UTC, which is night
     # in the Americas. The security chip opens the disk again.
@@ -357,6 +361,9 @@ first() {
     chmod 600 "$LOG"
     say "---- $(date '+%Y-%m-%d %H:%M:%S') setting up"
     bind_disk
+    # The installer copied its own log here last. It holds nothing that opens anything,
+    # and nobody needs it any more.
+    [ ! -f "$STATE/managed-disk" ] || rm -rf /var/log/installer
     # On a computer that somebody else set up, the network and the firewall are theirs.
     if [ -f "$STATE/managed-disk" ]; then
         spare_cards || fail "This box has no network connection yet."

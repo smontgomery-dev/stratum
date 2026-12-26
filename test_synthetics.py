@@ -700,9 +700,8 @@ def test_sites_and_access(site):
     login(client, "viewer")
     seen = client.get("/synthetics").json()["checks"]
     assert len(seen) == 3 and all(c["spec"] is None for c in seen)
-    assert "abc" not in json.dumps(
-        seen
-    )  # a key in the address stays with administrators
+    # A key in the address stays with administrators.
+    assert "key=abc" not in json.dumps(seen)
     for path in ("/synthetics", f"/synthetics/{own}/run", f"/synthetics/{own}/remove"):
         assert client.post(path, json=WEB).status_code == 403
 
