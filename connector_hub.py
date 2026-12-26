@@ -18,6 +18,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
 import backups
+import box_security
 import config_save
 import connection_checks as checks
 import connector_address
@@ -520,6 +521,10 @@ def exchange(identity, message):
         flow_analysis.accept_from_site(c, remote, message.get("flows"), intake_allowed)
         # A firewall's decrypted copy of traffic, added up at the site (packet_probe.py).
         decrypted.accept_from_site(c, remote, message.get("decrypted"))
+        # What guards the box, and credentials left at the site (site_box.py).
+        box = box_security.accept_from_site(c, remote, message.get("box"))
+        if box:
+            jobs["box"] = box
         # What each listener at the site received and refused (site_receiver.Activity).
         listeners.accept_from_site(c, remote, message.get("listeners"))
         # RADIUS accounting and server checks (radius_collector.py). The reply holds
@@ -630,16 +635,24 @@ async def unproven(ws):
 
 
 async def grant(ws):
-    """Read {code, csr} and answer with the issued certificate."""
+    """Read {code, csr} or {claim, csr} and answer with the issued certificate."""
     data = await asyncio.wait_for(ws.recv(), 15)
     if not isinstance(data, str) or len(data) > 16384:
         raise PermissionError()
     request = json.loads(data)
-    if (
-        not isinstance(request, dict)
-        or not isinstance(request.get("code"), str)
-        or not isinstance(request.get("csr"), str)
-    ):
+    if not isinstance(request, dict) or not isinstance(request.get("csr"), str):
+        raise PermissionError()
+    if request.get("claim") is True:
+        # A box that nobody may have entered yet. Nothing is kept about it.
+        claimed = await asyncio.to_thread(connector_pki.claim_code, request["csr"])
+        granted = await asyncio.to_thread(
+            connectors.claim,
+            claimed,
+            lambda name: connector_pki.sign(request["csr"], name),
+        )
+        await ws.send(json.dumps(granted or {"waiting": True}))
+        return
+    if not isinstance(request.get("code"), str):
         raise PermissionError()
     granted = await asyncio.to_thread(
         connectors.enroll,

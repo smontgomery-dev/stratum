@@ -1,5 +1,20 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.5",
+    "date": "2026-12-26",
+    "id": "bf6fc695bbf6",
+    "features": [
+      "A mini PC with Ubuntu Server becomes a site's connector without anyone configuring it on site. It installs itself from a USB kit, shows a claim code, and joins the site where you enter that code.",
+      "The box encrypts its disk with a key held by its security chip, has no accounts and no remote login, and starts again by itself after a power cut. Its disk recovery key is sealed to your server and shown on request.",
+      "Tamper alerts for on-site boxes: USB devices, sign-ins, changed files, new disk keys, Secure Boot or the firewall turned off, power loss, a moved box and an opened case where the hardware has a switch.",
+      "The connectors dialog lists what is still a credential at a site, and which devices use SNMPv2c, which sends its community readable."
+    ],
+    "fixes": [
+      "No switch password can be kept at a site any more. Remote ChangeGuard, which used an account typed into a file there, is gone. Use Apply to switch or Configure, which sign in from the server.",
+      "A connector refuses a proxy address that contains a password."
+    ]
+  },
+  {
     "version": "2026.12.26.4",
     "date": "2026-12-26",
     "id": "41b00d776d98",

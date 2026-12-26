@@ -8,6 +8,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 
+import connector_release
 import connector_runtime
 import outer_build
 import outer_update
@@ -23,7 +24,12 @@ def test_the_shipped_install_is_signed_and_current(kind):
 
 
 def test_every_file_a_release_does_not_replace_is_watched():
-    replaced = {f"{m}.py" for m in connector_runtime.MODULES + connector_runtime.EXTRA}
+    replaced = {
+        f"{m}.py"
+        for m in connector_runtime.MODULES
+        + connector_runtime.EXTRA
+        + connector_release.ADDED
+    }
     watched = {*outer_build.inputs("docker"), *outer_build.inputs("native")}
     unwatched = set(site_install.BUNDLE) - replaced - watched
     # The names and versions the .lock file was made from.

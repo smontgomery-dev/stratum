@@ -14,7 +14,7 @@ const connectorsView = (() => {
     const down = rows.filter(c => c.state === 'offline').length;
     const list = rows.length ? table(['Status','Connector','Runs on','Version','Last seen',''], rows.map(c => {
       const [tone, label] = states[c.state];
-      const seen = c.state === 'connected' ? 'Now' : c.last_seen ? esc(date(c.last_seen)) : c.expires ? (c.state === 'expired' ? 'Expired ' : 'Code valid until ') + esc(date(c.expires)) : '—';
+      const seen = c.state === 'connected' ? 'Now' : c.last_seen ? esc(date(c.last_seen)) : c.expires ? (c.state === 'expired' ? 'Expired ' : 'Valid until ') + esc(date(c.expires)) : '—';
       const behind = c.update && !['current','unknown'].includes(c.update) ? '<br><small class="muted">Update pending</small>' : '';
       return [`<span class="badge ${tone}">${label}</span>`, `<b>${esc(c.name)}</b>${c.address ? `<br><small class="muted mono">${esc(c.address)}</small>` : ''}`,
         c.runtime ? esc(runtimes[c.runtime] || c.runtime) : '—', c.version ? esc(c.version) + behind : '—', seen,

@@ -12,7 +12,7 @@ Development preview that monitors switches and Cisco Catalyst 9800 wireless cont
 
 ## Operations
 
-[ChangeGuard and routing](docs/changeguard.md) covers the optional deployment worker, 60-second rollback, supported Cisco platforms and BGP peering with a switch or upstream firewall. [Remote deployment](docs/changeguard.md#remote-sites) uses the paired connector on TCP 443, separately enabled hub and API flags and site-local grants. See migrations 025–026. Run `python handoff.py` after fetching to review the newest agent notes and migration numbers.
+[ChangeGuard and routing](docs/changeguard.md) covers the optional deployment worker, 60-second rollback, supported Cisco platforms and BGP peering with a switch or upstream firewall. It does not run [through a site connector](docs/changeguard.md#remote-sites), because no switch password is kept at a site. See migrations 025–026. Run `python handoff.py` after fetching to review the newest agent notes and migration numbers.
 
 [Syslog and SNMP traps](docs/syslog.md) are received by site connectors and forwarded inside their encrypted link (migration 031); [logging](docs/logging.md) lists Stratum's own event types, the System log and log forwarding.
 

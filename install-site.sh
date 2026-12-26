@@ -549,7 +549,11 @@ if ! paired; then
     [ -n "$TOKEN" ] || fail "Create a new setup code in Sites > Connectors"
     if [ "$MODE" = docker ]; then
         chown 10001 "$SECRETS" && chmod 700 "$SECRETS"
-        STRATUM_TOKEN=$TOKEN docker run --rm -e STRATUM_TOKEN -e CONNECTOR_HOST="$HUB" \
+        # A box that waits for its claim code makes its key in the TPM right away.
+        claim=
+        case $TOKEN in claim.*) claim="--tmpfs /tmp $TPM_RUN" ;; esac
+        # shellcheck disable=SC2086 # words by design
+        STRATUM_TOKEN=$TOKEN docker run --rm $claim -e STRATUM_TOKEN -e CONNECTOR_HOST="$HUB" \
             -e CONNECTOR_TRANSPORT="$TRANSPORT" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
             -e CONNECTOR_TLS=/site-tls -v "$DIR/$SECRETS:/site-tls" "$IMAGE" python connector_enroll.py ||
             fail "Pairing did not work. The lines above say why. A setup code works once, for one hour"

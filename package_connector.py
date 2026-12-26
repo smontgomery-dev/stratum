@@ -24,6 +24,8 @@ FILES = (
     "synthetic_probe.py",
     "ping_probe.py",
     "radius_collector.py",
+    "sealed.py",
+    "site_box.py",
     "snmp_trap.py",
     "dhcp_role.py",
     "site_probe.py",

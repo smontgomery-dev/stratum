@@ -51,10 +51,11 @@ def eligibility(c, user, plan):
         t=user["tenant"],
         s=plan["intent"]["site"],
     ).first():
-        if os.getenv("STRATUM_REMOTE_CHANGEGUARD") != "1":
-            return "Remote deployment is disabled. Enable ChangeGuard on the API and connector hub."
-        if not (plan.get("delivery") or {}).get("id"):
-            return "No active ChangeGuard connector covers all targets. Check site grants, trust files and connector version."
+        if (
+            os.getenv("STRATUM_REMOTE_CHANGEGUARD") != "1"
+            or not (plan.get("delivery") or {}).get("id")
+        ):
+            return "No switch password is kept at a site, so ChangeGuard does not run through a connector. Use Apply to switch or Configure on the port."
     elif plan.get("delivery"):
         return "Site assignment changed. Review again."
     return ""

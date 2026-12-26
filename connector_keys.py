@@ -69,6 +69,14 @@ def _reference(value: dict) -> bytes:
     return ("\n".join([HEAD, *lines, TAIL]) + "\n").encode("ascii")
 
 
+def claim_code(public) -> str:
+    """The code a new box shows until Stratum takes it in: 80 bits of the SHA-256 of
+    its public key. It is not a secret. Only the box that holds the private key can
+    use it, so it may be read out, photographed or printed on a label."""
+    code = base64.b32encode(hashlib.sha256(_spki(public)).digest()[:10]).decode()
+    return "-".join(code[i : i + 4] for i in range(0, 16, 4))
+
+
 class FileKey:
     """A key in a PEM file. The only kind TLS itself can use."""
 

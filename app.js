@@ -2508,7 +2508,7 @@ function manageConnectors(site) {
   // DHCP/DNS agents pair through this site's connector: their dialog lives in clientdetail.js.
   $('add-dhcp-agent').onclick = () => { modal.close(); clientDetail.manage(site.name) };
   const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
-  let timer, pairing, generation = 0, connectorState = [], heard = {};
+  let timer, pairing, generation = 0, connectorState = [], heard = {}, boxes = {}, plainSnmp = [];
   function clearCode() {
     pairing = null;
     code.value = '';
@@ -2581,6 +2581,37 @@ function manageConnectors(site) {
     copies('copy-msi-link', () => install.msi);
     $('connector-install').hidden = false;
   }
+  // What guards the computer a connector runs on (box_security.py), and what to look at.
+  function boxPanel(id, name) {
+    const box = boxes[id];
+    if (!box) return '';
+    const held = box.held.map(words=>`<p class="uninstall-note"><span class="badge error">Credential at the site</span> ${escapeText(words)}</p>`).join('');
+    if (!box.managed) return held;
+    const f = box.facts, chip = (good, yes, no, tone='error') => `<span class="badge ${good ? 'online' : tone}">${escapeText(good ? yes : no)}</span>`;
+    const facts = [
+      chip(f.encrypted,'Disk encrypted','Disk not encrypted'),
+      f.encrypted ? chip(f.unlock==='tpm','Opens only in this box','Not tied to this box','partial') : '',
+      chip(f.secure_boot,'Secure Boot on','Secure Boot off'),
+      chip(f.firewall,'Firewall on','Firewall off','partial'),
+      chip(!f.accounts && !f.ssh,'Nobody can sign in',f.ssh ? 'SSH is on' : 'Has sign-in accounts','partial'),
+      f.case==='none' ? '' : chip(f.case!=='open','Case closed','Case opened')
+    ].join('');
+    const open = box.events.filter(e=>!e.acknowledged), done = box.events.filter(e=>e.acknowledged);
+    const line = e => `<li><b>${escapeText(e.title)}</b><small>${escapeText(date(e.at)+(e.detail ? ' · '+e.detail : ''))}</small><small>${escapeText(e.acknowledged
+      ? 'Acknowledged by '+e.acknowledged_by+' '+date(e.acknowledged) : e.advice)}</small></li>`;
+    return `<section class="box-panel" aria-label="Security of ${escapeText(name)}">
+      <div class="box-facts">${facts}</div>
+      ${box.watched ? '' : `<p class="uninstall-note"><span class="badge partial">Not watched</span> ${escapeText('The guard on this box last reported '+date(box.reported)+'.')}</p>`}
+      ${held}
+      ${open.length ? `<p class="box-open"><span class="badge error">Check this box</span></p><ul>${open.map(line).join('')}</ul>` : ''}
+      <div class="box-actions">
+        ${open.length ? `<button data-box-seen="${escapeText(id)}">Acknowledge</button>` : ''}
+        ${box.recovery ? `<button data-box-key="${escapeText(id)}" data-name="${escapeText(name)}">Show disk recovery key</button>`
+          : f.encrypted ? '<small>The disk recovery key has not arrived yet.</small>' : ''}
+      </div>
+      ${done.length ? `<details><summary>Earlier alerts · ${done.length}</summary><ul>${done.slice(0,20).map(line).join('')}</ul></details>` : ''}
+    </section>`;
+  }
   // How to take an uninstalled connector off its host. Nothing here runs remotely.
   function hostCleanup(runtime) {
     const steps = runtime==='windows'
@@ -2638,7 +2669,9 @@ function manageConnectors(site) {
     const paired = connectors.filter(c=>c.fingerprint);
     const rows = connectors.map(c=>{
       const [tone,label] = states[c.state];
-      const when = c.last_seen ? 'Last seen '+date(c.last_seen) : (c.state==='expired'?'Expired ':'Expires ')+date(c.expires);
+      const waits = c.claim && !c.last_seen;
+      const when = waits ? c.fingerprint ? 'Claimed. It connects in a moment.' : 'Waiting for the box with code '+c.claim+', until '+date(c.expires)
+        : c.last_seen ? 'Last seen '+date(c.last_seen) : (c.state==='expired'?'Expired ':'Expires ')+date(c.expires);
       const work = c.fingerprint ? ' · '+(c.results||0)+' polls delivered'+(c.last_result ? ', last '+date(c.last_result) : '') : '';
       const role = c.role && paired.length > 1 ? `<span class="role">${escapeText(roles[c.role]||c.role)}</span>` : '';
       const tag = c.preferred && paired.length > 1 ? '<span class="role">Preferred</span>' : '';
@@ -2689,11 +2722,13 @@ function manageConnectors(site) {
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${noRelay}${leaving}</div>
+        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${noRelay}${leaving}${boxPanel(c.id,c.name)}</div>
         <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
-    if (list.innerHTML !== rows) list.innerHTML = rows;
+    // Compared with what was set: a browser hands the same page back in other words,
+    // and drawing it again would close what someone just opened.
+    if (list.shown !== rows || !list.children.length) { list.innerHTML = rows; list.shown = rows; }
     const up = paired.filter(c=>c.state==='connected').length;
     const summary = {
       redundant:['Redundant',`${up} of ${paired.length} connectors connected. Losing one host keeps the site monitored.`],
@@ -2727,11 +2762,18 @@ function manageConnectors(site) {
     $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
     form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;
+    $('box-setup').hidden = !ready || setup?.hub !== 'ready' || !!activeCode;
+    if (!$('claim-name').value && document.activeElement !== $('claim-name')) $('claim-name').value = connectors.length ? nextName(connectors.map(c=>c.name)) : 'box-01';
+    $('plain-snmp').hidden = !plainSnmp.length;
+    $('plain-snmp').querySelector('small').textContent = plainSnmp.length ? plainSnmp.slice(0,5).join(', ')+(plainSnmp.length>5 ? ' and '+(plainSnmp.length-5)+' more' : '')
+      +': SNMP version 2c sends its community string readable, so it passes through the connector and the site’s network that way. It is not stored there. Use SNMPv3 on these devices.' : '';
   }
   async function refresh() {
     const ticket=++generation;
     try {
-      const [data,traffic]=await Promise.all([api('connectors?site='+encodeURIComponent(site.name)), connectorTraffic.load(site.name).catch(()=>null)]);
+      const [data,traffic,box]=await Promise.all([api('connectors?site='+encodeURIComponent(site.name)), connectorTraffic.load(site.name).catch(()=>null),
+        api('connectors/box?site='+encodeURIComponent(site.name)).catch(()=>null)]);
+      if (box) { boxes=Object.fromEntries(box.boxes.map(b=>[b.id,b])); plainSnmp=box.plain_snmp; }
       if (traffic) heard=Object.fromEntries(traffic.connectors.map(c=>[c.id,c]));
       if (modal.open && ticket===generation && data) render(data);
     } catch(err) {
@@ -2779,6 +2821,23 @@ function manageConnectors(site) {
   form.onsubmit=e=>{
     e.preventDefault();
     change('connectors',{site:site.name,name:$('connector-name').value.trim()});
+  };
+  $('box-setup').open=false;
+  $('box-setup').hidden=$('plain-snmp').hidden=true;
+  $('box-kit').hidden = location.protocol === 'file:';
+  $('claim-box').onsubmit=async e=>{
+    e.preventDefault();
+    const button=e.target.querySelector('button');
+    button.disabled=true;
+    message('connector-error');
+    try {
+      await api('connectors',{site:site.name,name:$('claim-name').value.trim(),claim:$('claim-code').value.trim()});
+      e.target.reset();
+      $('box-setup').open=false;
+      clearTimeout(timer);
+      refresh();
+    } catch(err) { message('connector-error',err.message) }
+    finally { button.disabled=false }
   };
   $('site-network-value').value='';
   $('site-network').onsubmit=async e=>{
@@ -2849,7 +2908,26 @@ function manageConnectors(site) {
       : 'Connectors will only update when you choose Update. Continue?')) change('connectors/updates',{site:site.name,mode:e.target.value});
     else refresh();
   };
+  // Every look is in the audit log, so it is asked for and not simply there.
+  async function showRecovery(id,name) {
+    if (!confirm('Show the disk recovery key of '+name+'?\n\nIt opens the disk of this box without its security chip. You need it at the box when its firmware or main board changed. The audit log records that you looked.')) return;
+    message('connector-error');
+    try {
+      const {key}=await api('connectors/'+id+'/box/recovery',{});
+      if (!modal.open) return;
+      $('recovery-key').value=key;
+      $('recovery-for').textContent='Type it at the box when it asks for the passphrase of its disk ('+name+').';
+      $('box-recovery').hidden=false;
+      $('recovery-key').select();
+    } catch(err) { message('connector-error',err.message) }
+  }
+  $('hide-recovery').onclick=()=>{ $('recovery-key').value=''; $('box-recovery').hidden=true };
+  $('hide-recovery').onclick();
   list.onclick=e=>{
+    const seen=e.target.closest('[data-box-seen]');
+    if (seen) return change('connectors/'+seen.dataset.boxSeen+'/box/acknowledge',{});
+    const unlock=e.target.closest('[data-box-key]');
+    if (unlock) return showRecovery(unlock.dataset.boxKey,unlock.dataset.name);
     const upgrade=e.target.closest('[data-update]');
     if (upgrade) return change('connectors/'+upgrade.dataset.update+'/update',{});
     const receives=e.target.closest('[data-heard]');
@@ -2869,7 +2947,7 @@ function manageConnectors(site) {
     const forget=e.target.closest('[data-forget]');
     if (!forget) return;
     const entry = connectorState.find(c=>c.id===forget.dataset.forget);
-    if (!entry?.fingerprint ? confirm('Cancel this pairing code?')
+    if (!entry?.fingerprint ? confirm(entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?')
       : confirm('Forget this connector?\n\nStratum revokes its certificate and removes it from the site now. Use this when the host is offline or already gone. If it is still running, it can no longer connect; remove it from the host.\n\n'+lastWarning(entry.id)))
       change('connectors/'+forget.dataset.forget+'/forget',{});
   };
@@ -2880,6 +2958,8 @@ function manageConnectors(site) {
     generation++;
     clearTimeout(timer);
     clearCode();
+    $('hide-recovery').onclick();
+    $('claim-box').reset();
     list.replaceChildren();
     if (page==='connectors') sync().catch(()=>{});
     form.reset();

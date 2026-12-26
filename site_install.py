@@ -42,6 +42,11 @@ BUNDLE = (
     "routing.py",
     "guard_device.py",
     "site_guard.py",
+    "sealed.py",
+    "site_box.py",
+    # Not part of the image: root on a managed box runs it (box-setup.sh).
+    "box_guard.py",
+    "box-setup.sh",
     "wizard_commands.py",
     "events.py",
     "site_receiver.py",

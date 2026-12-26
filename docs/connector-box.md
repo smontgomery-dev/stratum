@@ -1,0 +1,92 @@
+# The Stratum box: a mini PC at a client's site
+
+A box is a mini PC with Ubuntu Server that holds a [site connector](connectors.md) and nothing else. It takes in logs, reads a copy of the firewall's traffic and scans the network. This guide covers setting one up without configuring it on site, what is kept on it, and what protects it.
+
+## What you need
+
+- A mini PC (x86-64) with **UEFI, Secure Boot and a TPM 2.0** security chip, all turned on. Most mini PCs since 2016 have them; the chip is called Intel PTT or AMD fTPM in the firmware settings. 8 GB of memory or more for intrusion detection.
+- Two network ports if it will read a mirror port: one for the network, one for the copy.
+- Two USB sticks, used once.
+
+## Set one up
+
+1. In Stratum open the site's connectors, choose **Set up a mini PC** and **Download the box kit**. One kit works for every client.
+2. Write Ubuntu Server 26.04 or 24.04 to the first stick. Format the second as FAT32 with the name `CIDATA` and unzip the kit onto it.
+3. Put both sticks and a network cable with internet access into the mini PC and start it from the Ubuntu stick. Answer `yes` to **Continue with autoinstall?** That is the only question. **The largest disk is erased.**
+4. Take the sticks out when it restarts. After about ten minutes the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`.
+5. Enter the code at the right site in Stratum. The box connects within half a minute.
+
+Do this in your office. You can enter the code there, or note it and enter it later, for up to 90 days before the box is unpacked. At the client, plug in power and the network cable. It uses DHCP and connects out on TCP 443, so the client's firewall needs no opening.
+
+Set a firmware (BIOS) password and turn off starting from USB and network before you ship it. Software cannot do that.
+
+### Why the claim code is not a secret
+
+The box makes its own key inside its security chip and shows a short fingerprint of that key. Stratum gives a certificate only to the computer that proves it holds the key. Whoever reads or photographs the code can do nothing with it. A box nobody has entered may ask, gets "waiting", and Stratum stores nothing about it.
+
+### A computer that already runs Ubuntu Server
+
+Unzip the kit there and run `sudo sh stratum/box-setup.sh adopt`. It installs the connector and the guard and shows the claim code. It cannot encrypt a disk that is in use, and it leaves accounts, SSH, network cards and the firewall alone. Stratum shows what is open.
+
+## No credentials on the box
+
+| What | On the box? |
+|---|---|
+| Passwords, API tokens and SNMP secrets of devices | Never sent there. The server signs in itself ([how](connectors.md#passwords-stay-on-the-server)). |
+| Switch account for remote ChangeGuard (`guard-grants.json`) | No longer used. The connector does not read the file and Stratum says so when one is left over. |
+| Cloudflare Access service token | A box does not take one. Let `/stratum/` through with a Bypass policy ([Cloudflare Access](cloudflare-access.md)). An older connector that has one is reported. |
+| Password in a proxy address | Refused. Allow the box at the proxy by its address. |
+| Accounts on the box | None. No user, no root password, no SSH, no login prompt. |
+| Setup | The USB sticks and the claim code hold nothing secret. The disk's first passphrase is made in the installer's memory and removed before the first start. |
+
+Two things remain, and have to:
+
+- **Its own key**, so that Stratum knows which box is calling. It is made in the security chip and cannot be copied out. **Forget** or **Uninstall** in Stratum cancels it within seconds. The key for encrypted syslog and for DHCP/DNS agents is a file on the encrypted disk; it proves only that this box is itself.
+- **SNMPv2c** community strings pass through the connector and the site's network readable, because that protocol has no encryption. They are not stored. Stratum lists the devices that still use it, so you can move them to SNMPv3.
+
+### Passwords inside logs and decrypted traffic
+
+Logs and decrypted traffic can contain the passwords of the people on that network. That cannot be sorted out reliably, so all of it is treated as secret:
+
+- Captures and decrypted traffic are read in memory and are not written to the box's disk. Crash dumps are off, and swap is on the encrypted disk.
+- Anything a connector has to keep while the internet is down is sealed first (`sealed.py`): only your Stratum server can open it. The box cannot read back what it stored.
+
+## Disk encryption and power cuts
+
+The whole system disk is encrypted (LUKS2, AES), except the small start partition. The security chip opens it, and only in this mini PC with Secure Boot unchanged. A disk taken out of the box is unreadable.
+
+**The box starts by itself after a power cut.** That is a choice with a price:
+
+| Choice | After a power cut | If the whole box is stolen |
+|---|---|---|
+| **Opens by itself (used here)** | Back in a minute or two | It also starts for the thief. They meet no login, but a specialist with time could get at the running system. What was sealed for the server stays unreadable. |
+| Asks for a passphrase | Stays off until someone types it at the box | Unreadable |
+
+When a box is stolen, choose **Forget** at once: it can no longer connect.
+
+**Recovery key.** The box makes one after its first connection and seals it to the server. **Show disk recovery key** in the connectors dialog shows it, and the audit log records each look. You need it at the box, with a keyboard, after a firmware update that changes Secure Boot, a reset of the chip or a new main board. To avoid that by accident, a box does not update its firmware or its first boot loader (`shim-signed`) by itself.
+
+## Tamper alerts
+
+A guard on the box looks once a minute, and the connector passes on what it finds. The connectors dialog shows it until someone chooses **Acknowledge**. For an email or a message, turn on **Possible tampering with an on-site box** under **Alerts**.
+
+It reports: a USB device plugged in, a sign-in, a new account or SSH key, Stratum's files changed outside an update, Secure Boot or the firewall turned off, a key added to the disk, a new program that accepts connections, a power loss, another router (the box was moved), a clock that jumped, and the case being opened when the hardware has a switch for that.
+
+An alert about a new USB device or a power cut does not prove an attack. Whoever becomes root on the box can also silence the guard. A box that goes quiet is a sign as well: turn on **Connector down** too.
+
+## What software cannot do
+
+- **Stop someone from taking the box**, or notice its case being opened without a switch in it. Put it in a locked cabinet. Few mini PCs have a case switch.
+- **Protect the start partition from a specialist with the box in hand.** Secure Boot checks the boot loader and the kernel, but Ubuntu Server does not check the small start system (initramfs) between them.
+- **Set the firmware password**, turn on Secure Boot or the TPM, or make the PC switch on when power returns. The last is a firmware setting, often called "Restore on AC power loss". **Turn it on**, or the box stays off after a power cut.
+- **Repair a client's network.** The box needs DHCP and outgoing TCP 443.
+
+## Network cards
+
+The card that has the network at the first start is the box's own. Every other wired card is brought up without an address, so it can only listen to a mirror port. Packet capture is on, and intrusion detection too from 4 GB of memory. When the network cable is in another socket later, the box notices within ten minutes and sorts its cards again.
+
+## For developers
+
+`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the connector's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). `box-setup.sh` and `box_guard.py` belong to the signed Docker install ([outer updates](connectors.md)).
+
+Background: Ubuntu's [disk unlocking with TPM and Clevis](https://ubuntu.com/server/docs/how-to/security/tpm-backed-luks-decryption-with-clevis/) and [autoinstall reference](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html).

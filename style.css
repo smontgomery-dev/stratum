@@ -3766,6 +3766,26 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .heard details,#guide [data-kind=off] {margin-top:10px;font-size:13px}
 .heard summary,#guide [data-kind=off]>summary {cursor:pointer}
 #connector-list button[data-heard],#connector-list button[data-intake] {color:inherit}
+.box-panel {margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--base)}
+.box-facts {display:flex;flex-wrap:wrap;gap:6px}
+.box-open {margin:12px 0 4px}
+.box-panel ul {list-style:none;margin:6px 0 0;padding:0;display:grid;gap:10px}
+.box-panel li b {display:block;font-weight:600;font-size:13px}
+.box-panel li small {display:block}
+#connector-list .box-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+#connector-list .box-actions:empty {display:none}
+#connector-list .box-actions button {color:inherit}
+#connector-list article:has(.box-panel) {flex-wrap:wrap}
+#connector-list article:has(.box-panel)>div:first-child {flex:1 1 100%;min-width:0}
+#box-setup {margin:14px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+#box-setup summary {cursor:pointer;font-weight:600}
+#box-setup ol {margin:12px 0 0;padding-left:20px;display:grid;gap:14px}
+#box-setup small {display:block;color:var(--secondary);line-height:1.5}
+#claim-box {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#connectors #claim-code {flex:1 1 100%;font-family:var(--mono)}
+#connectors #claim-name {flex:1 1 110px}
+#box-recovery {margin:14px 0;padding:12px 14px;border:1px solid var(--accent-line);border-radius:10px;background:var(--tint)}
+#connectors #recovery-key {font-family:var(--mono)}
 #connector-list .version .badge {font-size:12px}
 .heard .table-scroll {overflow-x:auto}
 #connector-list article:has([data-heard]) {flex-wrap:wrap}

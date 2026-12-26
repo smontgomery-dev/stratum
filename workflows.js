@@ -341,19 +341,6 @@ const startWorkflow=(()=>{
         panel(title,heading(3,'Validation passed')+`<p>${plan.devices.length} ${bootstrap?'site':'devices'} · ${esc(x.site)}</p><p>${esc(plan.risk)}</p>`+controls('Review plan'),()=>review(plan)).querySelector('[data-back]').onclick=details;
       }).querySelector('[data-back]').onclick=scope
     }
-    function grantTemplate(plan){
-      if(!admin||!plan.delivery||!plan.devices.every(d=>d.lines?.length&&d.serial))return '';
-      const draft=Object.fromEntries(plan.devices.map(d=>[d.id,{
-        tenant:currentUser.tenant,site:plan.intent.site,actor:currentUser.name,address:d.address,
-        platform:d.platform,serial:d.serial,release:d.release,workflows:[plan.intent.kind],
-        from:0,until:0,username:'',password:'',...(d.platform==='nxos'?{baseline:'',candidate:''}:{})
-      }]));
-      const data=JSON.stringify(draft,null,2);
-      return `<details class="site-grant"><summary>Connector setup · grant template</summary>
-        <p>Complete the time window and credentials privately on the site host. Include verified known_hosts and release.pub in its certificate folder. Validate again after setup.</p>
-        <a download="guard-grants.json" href="data:application/json;charset=utf-8,${encodeURIComponent(data)}">Download inactive template</a>
-        <pre>${esc(data)}</pre></details>`;
-    }
     // The Change impact tab: the chosen ports, or without any all that relies on the device.
     function affects(plan,html){
       if(bootstrap)return html;
@@ -365,7 +352,7 @@ const startWorkflow=(()=>{
       const manual=referenceKinds.includes(kind);
       if(!bootstrap&&admin&&!plan.apply_blocked&&!manual){
         const nx=plan.devices.some(d=>d.platform==='nxos');
-        const f=panel(title,heading(4,'ChangeGuard review')+affects(plan,diff(plan)+grantTemplate(plan))+
+        const f=panel(title,heading(4,'ChangeGuard review')+affects(plan,diff(plan))+
           `<div class="guard-peer"><b>60-second automatic rollback</b>
           ${plan.delivery?`<p>Via <b>${esc(plan.delivery.name)}</b> · Outbound TLS on TCP 443</p><p>This connector applies and confirms the change. If it disconnects, let the timers expire. A standby can verify recovery.</p>`:''}
           <p>Applying starts a timer on each device. Confirm before the cutoff or the switches revert. Keep recovery access available. A connection loss during confirmation can leave a partial change.</p>
@@ -389,7 +376,7 @@ const startWorkflow=(()=>{
       const label=bootstrap?'Create site':'Approve rehearsal';
       const unifiRun=typeof plan.unifi_run==='string';
       const unifiNote=unifiRun?'<p class="guard-note">'+(plan.unifi_run?esc(plan.unifi_run):'After approval you can send this '+(kind==='poe'?'PoE power-cycle':'restart')+' through the UniFi console\'s API. Nothing else is sent.')+'</p>':'';
-      const shown=panel(title,heading(4,'ChangeGuard review')+affects(plan,diff(plan)+grantTemplate(plan))+unifiNote+(unifiRun?'':manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.devices.some(d=>applies(plan,d))?'<p class="guard-note">Use <b>Apply to switch</b> above to run the lines through the remote console. Approving below only keeps a record of the plan.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      const shown=panel(title,heading(4,'ChangeGuard review')+affects(plan,diff(plan))+unifiNote+(unifiRun?'':manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.devices.some(d=>applies(plan,d))?'<p class="guard-note">Use <b>Apply to switch</b> above to run the lines through the remote console. Approving below only keeps a record of the plan.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
         const saved=await api('change-plans',{...x,approve:plan.digest});
         await sync();

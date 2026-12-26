@@ -92,6 +92,9 @@ def test_connector_downloads(client, monkeypatch):
             "site-update.ps1",
             "site-service.sh",
             "outer_linux.py",
+            # Only on a box that installed itself (box_kit.py).
+            "box_guard.py",
+            "box-setup.sh",
         }
         assert set(archive.namelist()) == (set(site_install.BUNDLE) - updater) | {
             ".dockerignore",

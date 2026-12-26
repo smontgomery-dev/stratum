@@ -654,6 +654,12 @@
       <details id="release-key" hidden><summary>Release signing key SHA-256</summary><code></code></details>
     </section>
     <div id="connector-list"></div>
+    <section id="box-recovery" hidden>
+      <label for="recovery-key">Disk recovery key</label>
+      <div class="install-row"><input readonly spellcheck="false" id="recovery-key" autocomplete="off"><button type="button" id="hide-recovery">Hide</button></div>
+      <small id="recovery-for"></small>
+    </section>
+    <p id="plain-snmp" class="uninstall-note" hidden><span class="badge partial">Readable SNMP</span> <small></small></p>
     <section id="connector-trust" hidden>
       <div><strong>Device sign-ins</strong><span>Passwords stay on this server. It signs in to the devices of this site itself, and the connector only passes the encrypted traffic on.</span></div>
       <details id="device-trust"><summary>Trusted certificates and SSH host keys</summary>
@@ -708,6 +714,20 @@
       <div><input readonly spellcheck="false" id="pairing-code" autocomplete="off"><button id="copy-code">Copy</button></div>
       <small id="pairing-help"></small>
     </section>
+    <details id="box-setup" hidden>
+      <summary>Set up a mini PC</summary>
+      <p>A mini PC installs itself: Ubuntu Server, an encrypted disk and the connector. Nobody types anything at the site, and no password is kept on it.</p>
+      <ol>
+        <li><strong>Make the USB sticks</strong>
+          <div class="install-row"><a id="box-kit" class="button" href="./connectors/box-kit" download><i data-icon="download"></i>Download the box kit</a></div>
+          <small>The same kit works for every client and holds nothing secret. README.txt inside says what goes on which stick.</small></li>
+        <li><strong>Start the mini PC from them</strong>
+          <small>It needs a network cable with internet access. Its largest disk is erased. After about ten minutes its screen shows a claim code.</small></li>
+        <li><strong>Enter the claim code for this site</strong>
+          <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box"><button class="primary">Add box</button></form>
+          <small>You can do this in your office and ship the box after that. The code stays valid for 90 days and works for that one box only.</small></li>
+      </ol>
+    </details>
     <form id="pair-connector" hidden>
       <label for="connector-name" id="connector-name-label">Connector name</label>
       <small id="backup-help" hidden>Install it on a separate machine at the site with its own client certificate. It connects out to the same hub on TCP 443. Pairing it does not interrupt polling.</small>

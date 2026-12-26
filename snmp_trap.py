@@ -30,7 +30,9 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
 try:
     from cryptography.hazmat.decrepit.ciphers.modes import CFB
 except ImportError:  # pragma: no cover - older cryptography
-    from cryptography.hazmat.primitives.ciphers.modes import CFB  # type: ignore[assignment,no-redef]
+    from cryptography.hazmat.primitives.ciphers.modes import (
+        CFB,  # type: ignore[assignment,no-redef]
+    )
 
 AUTH = {
     # name: (hash, truncated MAC length)

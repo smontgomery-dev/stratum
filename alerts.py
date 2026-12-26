@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 import alert_channels
 import assets
 import auto_quarantine
+import box_security
 import capacity
 import db
 import events
@@ -53,6 +54,7 @@ class Rule(BaseModel):
         "threat",
         "intrusion",
         "capacity",
+        "box",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
     # worker), or "ch:<id>" for a channel
@@ -374,6 +376,7 @@ def evaluate():
                 "threat",
                 "intrusion",
                 "capacity",
+                "box",
             ):
                 if k == "synthetic":
                     found = synthetics.alerts(c, t, s, old)
@@ -389,6 +392,8 @@ def evaluate():
                     found = auto_quarantine.alerts(c, t, s, old)
                 elif k == "intrusion":
                     found = intrusion.alerts(c, t, s, old)
+                elif k == "box":
+                    found = box_security.alerts(c, t, s, old)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
                 elif k == "agent":

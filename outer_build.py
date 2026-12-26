@@ -40,6 +40,8 @@ OWN_CODE = (
     "outer_version.py",
 )
 DOCKER = (
+    "box_guard.py",
+    "box-setup.sh",
     "Dockerfile.connector",
     "compose.connector.yaml",
     "requirements-connector.lock",

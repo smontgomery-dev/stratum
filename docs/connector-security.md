@@ -20,7 +20,7 @@ There are no shared passwords or long-lived API tokens between a connector and t
 
 ## What a connector does not have
 
-Changed 2026-12-24. A connector is never sent a device password, API token, SNMP secret or RADIUS shared secret. The server signs in to the site's devices itself and the connector passes the encrypted connections on. See [Passwords stay on the server](connectors.md#passwords-stay-on-the-server) for what that covers, its one exception (ChangeGuard, set up by hand at the site) and what a taken-over connector could still do. `test_site_relay.py` records everything a real hub sends a real connector during polls, a terminal and RADIUS accounting, and fails if a password is in it.
+Changed 2026-12-24. A connector is never sent a device password, API token, SNMP secret or RADIUS shared secret. The server signs in to the site's devices itself and the connector passes the encrypted connections on. See [Passwords stay on the server](connectors.md#passwords-stay-on-the-server) for what that covers and what a taken-over connector could still do. `test_site_relay.py` records everything a real hub sends a real connector during polls, a terminal and RADIUS accounting, and fails if a password is in it. Since 2026-12-26 the connector also ignores a switch account left in `guard-grants.json`, refuses a proxy address with a password, and reports credentials it finds at the site. [The Stratum box](connector-box.md) covers disk encryption, claim codes and tamper alerts.
 
 ## Key protection
 
