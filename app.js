@@ -386,6 +386,7 @@ $('logout').onclick = async () => {
     const phone = localStorage.getItem('stratum.app.phone');
     if (phone) { await api('mobile/phones/remove',{id:phone}).catch(()=>{}); localStorage.removeItem('stratum.app.phone') }
     const out = await api('logout',{});
+    openGroups.set([]);
     setHash('');
     // Signed in through Cloudflare Access: end that session too.
     if (out?.access_logout) location.assign(out.access_logout); else location.reload();
@@ -423,7 +424,12 @@ function showConsole(result) {
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
   // Each menu item shows only when the account may open it. A group with nothing left is hidden.
   document.querySelectorAll('nav button[data-page]').forEach(b=>b.hidden=!accessible(b.dataset.page));
-  document.querySelectorAll('nav .nav-group').forEach(g=>g.hidden=![...g.querySelectorAll('button[data-page]')].some(b=>!b.hidden));
+  // A submenu with one page left shows that page without the submenu around it.
+  document.querySelectorAll('nav :is(.nav-group,.nav-sub)').forEach(g=>{
+    const left=[...g.querySelectorAll('button[data-page]')].filter(b=>!b.hidden).length;
+    g.hidden=!left;
+    if(g.matches('.nav-sub'))g.classList.toggle('nav-single',left===1);
+  });
   layoutNavigation();
   setDevices(result.devices);
   window.reloadVpc?.(); window.refreshChanges?.(); window.refreshApprovals?.();
@@ -1845,18 +1851,42 @@ const preference = {
   set: (key,value) => { try { localStorage.setItem('stratum.' + key,value) } catch { /* storage disabled */ } }
 };
 const mobileNavigation=matchMedia('(max-width:900px)');
-const groups=[...document.querySelectorAll('#sidebar .nav-group')];
+// Every section and submenu of the menu starts closed. What a person opens stays open for this
+// browser tab, through a reload, and is closed again at the next sign-in.
+const groups=[...document.querySelectorAll('#sidebar nav details')];
+const openGroups={
+  get:()=>{ try { return JSON.parse(sessionStorage.getItem('stratum.menu')) || [] } catch { return [] } },
+  set:list=>{ try { sessionStorage.setItem('stratum.menu',JSON.stringify(list)) } catch { /* storage disabled */ } }
+};
+// Scrolls to the current page when its section is open. A closed section stays closed and is marked instead.
 function revealPage(){
-  const item=document.querySelector('#sidebar [aria-current="page"]');
-  const group=item?.closest('.nav-group');
-  if(!group)return;
-  group.open=true;
-  const scroller=group.parentElement;
+  const item=document.querySelector('#sidebar nav [aria-current="page"]');
+  if(!item?.offsetParent)return;
+  const scroller=item.closest('nav');
   const bounds=scroller.getBoundingClientRect(),box=item.getBoundingClientRect();
   if(box.top<bounds.top||box.bottom>bounds.bottom){
     scroller.scrollTop+=box.top-bounds.top-scroller.clientHeight/3;
   }
 }
+// A closed section or submenu shows what the pages inside it count, so a problem is not hidden with them.
+// The number of devices, the setup steps and the overview's own total are not open problems of their own.
+const uncounted=['count','setup-count','security-all-count'];
+function sumCounts(){
+  for(const group of groups){
+    const marks=[...group.querySelectorAll('button[data-page]:not([hidden]) small:not([hidden])')];
+    const total=marks.filter(m=>!uncounted.includes(m.id)).reduce((n,m)=>n+(Number(m.textContent)||0),0);
+    const dot=marks.find(m=>m.matches('.nav-health'));
+    const sum=group.querySelector(':scope>summary .nav-sum');
+    const text=total?String(total):'', style='nav-sum'+(!total&&dot?' '+dot.className:'');
+    const title=total?total+' open in '+group.querySelector(':scope>summary span').textContent:dot?.title||'';
+    if(sum.textContent!==text)sum.textContent=text;
+    if(sum.className!==style)sum.className=style;
+    if(sum.title!==title)sum.title=title;
+    if(sum.hidden!==(!total&&!dot))sum.hidden=!total&&!dot;
+  }
+}
+new MutationObserver(sumCounts).observe(document.querySelector('#sidebar nav'),
+  {subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','class']});
 function layoutNavigation(){
   const slim=!mobileNavigation.matches && $('shell').classList.contains('compact');
   const expanded=!mobileNavigation.matches&&!slim;
@@ -1864,15 +1894,14 @@ function layoutNavigation(){
   const anchor=document.querySelector('#sidebar .account');
   if(anchor.nextElementSibling!==$('scope-bar'))anchor.after($('scope-bar'));
   $('menu').setAttribute('aria-expanded',String(expanded || $('shell').classList.contains('open')));
-  for(const group of groups){
-    const saved=preference.get('more-'+group.dataset.more);
-    group.open=slim || (saved ? saved==='open' : group.dataset.more!=='ops');
-  }
+  const opened=openGroups.get();
+  for(const group of groups)group.open=slim || group.matches('.nav-single') || opened.includes(group.dataset.more);
   revealPage();
 }
 for(const group of groups){
   group.querySelector('summary').addEventListener('click',()=>{
-    preference.set('more-'+group.dataset.more,group.open?'closed':'open');
+    const others=openGroups.get().filter(id=>id!==group.dataset.more);
+    openGroups.set(group.open?others:[...others,group.dataset.more]);
   });
 }
 mobileNavigation.addEventListener('change',()=>{ closeMenu();layoutNavigation() });
@@ -1958,7 +1987,7 @@ function matches() {
     if (listed.has(id) || !titles[id] || !accessible(id)) continue;
     listed.add(id);
     commands.push({id,title:titles[id],words:button.textContent,glyph:button.querySelector('.object-icon')?.outerHTML,
-      hint:button.closest('.nav-group')?.querySelector('summary')?.textContent.trim() || 'Page',run:()=>navigate(id)});
+      hint:[button.closest('.nav-group'),button.closest('.nav-sub:not(.nav-single)')].filter(Boolean).map(g=>g.querySelector('summary span').textContent).join(' › ') || 'Page',run:()=>navigate(id)});
   }
   for (const [id,title] of Object.entries(titles)) {
     if (!listed.has(id) && accessible(id)) commands.push({id,title,hint:'Page',run:()=>navigate(id)});

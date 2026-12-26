@@ -20,6 +20,19 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — `threat_feeds.py` is untouched. `dns_lookups` uses `match_domains`, `match_ips` and `revision` of `claude/threat-intel-all` when they exist, else `threat_feeds.load`. `dns_lookups.flagged` is there for `threat_feeds.scan`, `incident_events` for `claude/incidents`. The workflow *Windows site connector* is disabled on GitHub (by hand, since 2026-12-19), so its new job `dns-lookups` runs only when somebody enables it. No signed file changed.
 - Next — Merge when Sam agrees. Look at it on a DNS server in production. The branch `claude/dns-lookups-windows-test` was for one test and can be deleted.
 
+## 2026-12-26 · Claude · Simpler main menu
+
+- Branch `claude/simplify-menu` · base `f04b45d` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26. Not to be merged until Sam says so.
+- Feature — The main menu starts closed. Open a section to see its pages. It stays open in that tab until you log out.
+- Feature — Fewer sections in the menu: 8 instead of 10, with related pages in submenus such as Internet and VPN, Infrastructure, and Troubleshooting. Security is laid out as before.
+- Feature — A closed section shows how many problems its pages count, and is highlighted when it holds the page you are on.
+- Fix — On a phone, the site map no longer shows through the open menu.
+- How — Markup in `index.html`, code at `openGroups`, `revealPage` and `sumCounts` in `app.js`. Open sections are in sessionStorage (`stratum.menu`); the old `stratum.more-*` values are no longer read. Any visible `<small>` count in a menu button is added to its closed section, except the ids in `uncounted`.
+- API and data: none. Migrations: none.
+- Checks — `tests/menu.cjs` (new), `tests/tenancy.cjs`, `tests/local_ai.cjs`, and pytest `test_app.py test_deploy.py test_setup_guide.py test_release_notes.py`: pass. Whole suite not run, no Python changed. `tests/browser.cjs` stops at `#console-key`, on main too, before most menu steps; it opens closed sections through `tests/open_menus.cjs` now.
+- Watch — `claude/security-overhaul`, `claude/dns-lookups` and the threat intel, exposure and incidents work add buttons to Security: when merging, keep their buttons in a flat Security section and this branch's `<summary>`. A count of a new overview that adds up other counts belongs in `uncounted`. Browser tests that click a menu page need `openMenus(page)`.
+- Next — Merge with the Security work when Sam agrees.
+
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
 - Branch `claude/intrusion-any-traffic` · base `880628e` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
