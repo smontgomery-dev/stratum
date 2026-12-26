@@ -1019,7 +1019,9 @@ def follow(config: dict, hello: dict, address: str, state: Path | None) -> bool:
     if state is not None:
         with contextlib.suppress(OSError):
             save_config(state, config)
-    note("The site's Stratum Sensors changed. Following them.", addresses=len(addresses))
+    note(
+        "The site's Stratum Sensors changed. Following them.", addresses=len(addresses)
+    )
     return True
 
 

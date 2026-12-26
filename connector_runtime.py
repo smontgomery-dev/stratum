@@ -275,7 +275,9 @@ class Runtime:
         except (TypeError, ValueError):
             api = -1
         if api > API:
-            raise Rejected("Incompatible: this update needs a newer Stratum Sensor install.")
+            raise Rejected(
+                "Incompatible: this update needs a newer Stratum Sensor install."
+            )
         if (
             manifest.get("format") != FORMAT
             or api < 1

@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.19",
+    "date": "2026-12-26",
+    "id": "06c2390ab6d3",
+    "features": [
+      "Maintenance update · Service"
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.18",
     "date": "2026-12-26",
     "id": "4cf5c193e1be",

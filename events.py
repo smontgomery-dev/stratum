@@ -153,7 +153,9 @@ CATALOG: dict[str, Event] = {
     "connector.link.certificate": Event(
         1606, "security", E, "Hub certificate rejected"
     ),
-    "connector.update.staged": Event(1607, "connector", I, "Stratum Sensor update staged"),
+    "connector.update.staged": Event(
+        1607, "connector", I, "Stratum Sensor update staged"
+    ),
     "connector.update.confirmed": Event(
         1608, "connector", I, "Stratum Sensor update confirmed"
     ),

@@ -486,7 +486,10 @@ def _reader(row, chosen):
     from connectors import OFFLINE_SECONDS
 
     if chosen is None:
-        return "gone", "The Stratum Sensor that read the copy was removed. Choose another."
+        return (
+            "gone",
+            "The Stratum Sensor that read the copy was removed. Choose another.",
+        )
     if not chosen["session_id"] or (chosen["last_seen"] or 0) <= now() - OFFLINE_SECONDS:  # fmt: skip
         return "offline", "The Stratum Sensor is offline."
     since = max(row["changed"], chosen["connected_at"] or 0)
