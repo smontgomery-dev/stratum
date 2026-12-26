@@ -5138,6 +5138,16 @@ class UniFi:
             return await unifi_hosted.Classic(self.transport).collect(
                 address, username, password
             )
+        if UniFiHosted.applies(address):
+            # With a key, through Ubiquiti's cloud or at the controller: the full
+            # classic read first, where the controller takes the key for it.
+            import unifi_hosted
+
+            full = await unifi_hosted.Classic(self.transport).with_key(
+                address, username, password
+            )
+            if full is not None:
+                return full
         try:
             return await self.read(address, username, password)
         except httpx.HTTPStatusError as exc:
@@ -5158,6 +5168,7 @@ class UniFi:
         clients_failed = False
         legacy_seen = False
         legacy_rows: dict = {}
+        classic: set = set()
         busy: dict = {}
         vlans: list | None = []
         self.macs: dict = {}
@@ -5177,6 +5188,28 @@ class UniFi:
                     raise UniFiProblem(
                         "The console's device list was not in the documented form."
                     )
+                # The classic reads come first and each stands alone: one list holds
+                # what two requests per device below cannot (port names and traffic,
+                # LLDP, MAC tables, serial numbers), so it must not be the one that
+                # runs out of time. 9.0 lists no internalReference: a console's only
+                # site is "default".
+                reference = site.get("internalReference") or (
+                    "default" if len(sites) == 1 else None
+                )
+                health = stations = air = None
+                try:
+                    async with asyncio.timeout_at(min(deadline, loop.time() + 6)):
+                        air = await self.legacy(client, reference, "device")
+                    if air is None:
+                        classic.add("refused")
+                except TimeoutError:
+                    classic.add("timeout")
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout_at(min(deadline, loop.time() + 4)):
+                        stations = await self.legacy(client, reference, "sta")
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout_at(min(deadline, loop.time() + 3)):
+                        health = await self.legacy(client, reference, "health")
                 networks = wans = None
                 if modern:
                     with contextlib.suppress(TimeoutError, httpx.HTTPError, ValueError):
@@ -5244,22 +5277,6 @@ class UniFi:
                     clients = None
                 if clients is None:
                     clients_failed = True
-                health = stations = air = None
-                if loop.time() < deadline - 3:
-                    # 9.0 lists no internalReference. A console's only site is "default".
-                    reference = site.get("internalReference") or (
-                        "default" if len(sites) == 1 else None
-                    )
-                    health = await self.legacy(client, reference, "health")
-                    if health is not None:
-                        stations = await self.legacy(client, reference, "sta")
-                    if stations is not None:
-                        # Serial numbers, port names, LLDP neighbors, MAC tables and how
-                        # busy each radio's channel is. The largest of the extras, so
-                        # it is the first to go when the time runs out.
-                        with contextlib.suppress(TimeoutError):
-                            async with asyncio.timeout_at(deadline - 1):
-                                air = await self.legacy(client, reference, "device")
                 legacy_seen = legacy_seen or health is not None
                 busy.update(self.airtime(air))
                 legacy_rows.update(self.legacy_devices(air))
@@ -5277,6 +5294,11 @@ class UniFi:
             busy=busy,
             vlans=vlans if self.hosted is not None and modern else None,
             legacy=legacy_rows,
+            classic="timeout"
+            if "timeout" in classic
+            else "refused"
+            if classic
+            else "full",
         )
 
     def networks(self, rows):
@@ -5316,6 +5338,7 @@ class UniFi:
         vlans=None,
         notes=(),
         legacy=None,
+        classic="full",
     ):
         """One console sample from what was read: Network API rows, whoever fetched them.
 
@@ -5394,10 +5417,14 @@ class UniFi:
                 )
         by_mac = {self.macs.get(d["id"]): d for d in devices}
         for d in devices:
-            extra = legacy.get(self.macs.get(d["id"]))
+            mac = self.macs.get(d["id"])
+            extra = legacy.get(mac)
+            # A UniFi serial number is the device's MAC address, which every read gives.
+            d["serial"] = (extra or {}).get("serial") or (
+                mac.replace(":", "").upper() if mac else None
+            )
             if not extra:
                 continue
-            d["serial"] = extra["serial"]
             d["neighbors"] = self.neighbors(extra, by_mac)
             for port in d["ports"] or []:
                 more = extra["ports"].get(int(port["port"].split()[-1]))
@@ -5451,6 +5478,9 @@ class UniFi:
                 "version": version,
                 "wan": links[:16] or None,
                 "legacy": legacy_seen,
+                # Whether the classic device read answered: "full", "refused" or
+                # "timeout". Without it a switch shows link, speed and PoE only.
+                "classic": classic,
                 **(
                     {
                         "hosted": self.hosted.label,

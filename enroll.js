@@ -261,7 +261,7 @@ const enroll = (() => {
   let unifiWay='';
   const unifiAsks=()=>!demo && !currentUser.scope;
   const UNIFI_WAYS=[
-    ['cloud','unifihosted','wifi','Through Ubiquiti\'s cloud','You open it at unifi.ui.com or in the UniFi app, signed in with a UI account.','An API key from unifi.ui.com'],
+    ['cloud','unifihosted','wifi','Through Ubiquiti\'s cloud','You open it at unifi.ui.com or in the UniFi app, signed in with a UI account. Also for a controller hosted by another company: no port has to be open to the internet.','An API key from unifi.ui.com'],
     ['hosted','unifihosted','topology','By a controller hosted somewhere else','A hosting provider or your own server runs the controller, at an address like unifi.example.com:8443.','The address, and a user name and password or an API key'],
     ['local','unifi','switch','By a console or controller on this site\'s network','A Dream Machine, Cloud Gateway, Cloud Key or UniFi OS Server that Stratum or the site connector reaches by its IP address.','The console\'s IP address and an API key'],
     ['other','unifi','guide','Something else, or I am not sure','For example a switch that was never adopted, or a site you have not seen yet.','']];
