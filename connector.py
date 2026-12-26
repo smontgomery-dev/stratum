@@ -601,7 +601,8 @@ def apply_config(data, intake=None, save=True):
             rules = DECRYPTED.detection(copied)
             if STATE["path"]:
                 DECRYPTED.folder = str(Path(STATE["path"]) / "rules")
-            DECRYPTED.configure(DECRYPTED.settings(copied), rules)
+            calls = isinstance(copied, dict) and copied.get("calls") is True
+            DECRYPTED.configure(DECRYPTED.settings(copied), rules, calls=calls)
         except ValueError:
             copied = None
             DECRYPTED.configure(None)

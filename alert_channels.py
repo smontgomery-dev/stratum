@@ -57,6 +57,7 @@ SEVERITY = {
     "address": "warning",
     "capacity": "warning",
     "agent": "error",
+    "calls": "warning",
     "lan": "critical",
     "config": "info",
     "test": "info",

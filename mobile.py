@@ -57,6 +57,7 @@ WATCHED = (
     "incident",
     "box",
     "decoy",
+    "calls",
 )
 TITLES = {
     "device": ("Device down", "Device recovered"),
@@ -82,6 +83,7 @@ TITLES = {
     "incident": ("Incident", "Incident over"),
     "box": ("Possible tampering with a box", "Box alert acknowledged"),
     "decoy": ("Somebody touched a decoy", "Decoy: over"),
+    "calls": ("Bad calls", "Bad calls: over"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works

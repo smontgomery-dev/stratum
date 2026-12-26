@@ -14,6 +14,7 @@ import alerts
 import auto_quarantine
 import automations
 import backups
+import call_quality
 import capacity as capacity_forecast
 import config_reader
 import config_save
@@ -933,6 +934,7 @@ async def main():
         dns_lookups.worker(),
         lan_threats.worker(),
         incidents.worker(),
+        call_quality.worker(),
         quarantine.worker(),
         auto_quarantine.worker(),
         credential_rotation.worker(),

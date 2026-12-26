@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.7",
+    "date": "2026-12-26",
+    "id": "16657be3b9ef",
+    "features": [
+      "Network › Call quality shows which voice and video calls were bad, minute by minute, and whether the Wi-Fi, a switch or the internet caused it. It works for Microsoft Teams, Zoom, Google Meet, Webex and phones. It is off until an administrator turns it on, reads packet headers only, and needs a Stratum Sensor on Linux that receives a copy of the firewall's traffic.",
+      "A new alert tells you when three or more people at a site have bad calls for the same reason."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.6",
     "date": "2026-12-26",
     "id": "13cb27e6333d",

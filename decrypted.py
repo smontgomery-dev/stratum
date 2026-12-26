@@ -124,9 +124,12 @@ def _site(c, user, site):
 
 
 def attach(c, where, wanted):
-    """Read what a mirror sends to a connector of this site for intrusion detection
-    alone, or stop that. A card that an administrator chose here goes first: the engine
-    then reads that one."""
+    """Read what a mirror sends to a connector of this site for intrusion detection and
+    call quality alone, or stop that. A card that an administrator chose here goes first:
+    both then read that one."""
+    import call_quality
+
+    wanted = wanted or call_quality.wanted(c, where["t"], where["s"])
     row = run(
         c,
         """SELECT enabled,sites_too,connector FROM decrypted_sites
@@ -174,10 +177,15 @@ def config(c, remote):
     ).scalar()
     if not name:
         return None
+    import call_quality
     import intrusion
 
-    rules = intrusion.config(c, remote["tenant"], remote["site"])
-    return {"interface": name, "intrusion": rules} if rules else {"interface": name}
+    out = {"interface": name}
+    if rules := intrusion.config(c, remote["tenant"], remote["site"]):
+        out["intrusion"] = rules
+    if call_quality.wanted(c, remote["tenant"], remote["site"]):
+        out["calls"] = True
+    return out
 
 
 def _connectors(c, where):
@@ -314,8 +322,11 @@ def _state(c, where, held, status):
         for k in COUNTERS
         if type(status.get(k)) is int and 0 <= status[k] < 2**63
     }
+    import call_quality
     import intrusion
 
+    if calls := call_quality.reported(status.get("calls")):
+        shown["calls"] = calls
     if engine := intrusion._engine(status.get("engine")):
         shown["engine"] = engine
     intrusion.report(c, where, engine if code == "reading" else None)
@@ -436,6 +447,10 @@ def store(c, where, before, batch, skew=0):
             for key, (hits, last) in sorted(kept.items())
         ],
     )
+    if "calls" in batch:
+        import call_quality
+
+        call_quality.store(c, where, batch["calls"], skew)
     if "matches" in batch:
         import intrusion
 
