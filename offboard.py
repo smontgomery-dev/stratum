@@ -92,7 +92,7 @@ def undo(platform, collectors, *, vrf="", api_off=False, ports=None):
 
     if not hosts:
         notes.append(
-            "No connector address is on record for this site, so syslog and trap host lines are left out. Remove any host that points at a former connector."
+            "No Stratum Sensor address is on record for this site, so syslog and trap host lines are left out. Remove any host that points at a former Stratum Sensor."
         )
     if platform in ("iosxe", "ios"):
         out += [

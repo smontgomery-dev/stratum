@@ -1,6 +1,6 @@
 # Logging and event types
 
-Every Stratum service (api, worker, hub and site connectors) writes structured logs through `events.py`. Each record has a defined **event type** from a fixed catalog, so you can filter, alert and search on names instead of free text.
+Every Stratum service (api, worker, hub and Stratum Sensors) writes structured logs through `events.py`. Each record has a defined **event type** from a fixed catalog, so you can filter, alert and search on names instead of free text.
 
 ## Where logs go
 
@@ -22,7 +22,7 @@ A JSON record looks like this:
 
 Every API response carries an `X-Request-ID` header. When the console shows "Stratum hit an internal error. Reference 4fbcc058ed71c1ed", search the System log (or `docker compose logs api | grep 4fbcc058ed71c1ed`) for that reference. The `http.error` record holds the route and the traceback. Database errors never include bound values (the engine runs with `hide_parameters`), so tracebacks carry no secrets or device data.
 
-For more detail, set `STRATUM_LOG_LEVEL=debug` in `.env` and restart. Debug adds every read request and connector exchange failure tracebacks. Set it back to `info` afterwards.
+For more detail, set `STRATUM_LOG_LEVEL=debug` in `.env` and restart. Debug adds every read request and Stratum Sensor exchange failure tracebacks. Set it back to `info` afterwards.
 
 ## What is never logged
 
@@ -54,12 +54,12 @@ Every event type has a permanent numeric **event ID** (like Windows event IDs) a
 | 1300–1399 | Audit (changes made in Stratum) |
 | 1400–1499 | Polling and connection tests |
 | 1500–1599 | Alerts |
-| 1600–1699 | Site connectors |
+| 1600–1699 | Stratum Sensors |
 | 1700–1799 | Syslog and SNMP trap intake |
 | 1800–1899 | Delivery of Stratum's own logs |
 | 1900–1999 | Cluster health: failover, replication and degraded service |
 | 2000–2099 | External database, failover and the onboard fallback ([database.md](database.md)) |
-| 2100–2199 | RADIUS accounting at the connector ([authentication.md](authentication.md)) |
+| 2100–2199 | RADIUS accounting at the Stratum Sensor ([authentication.md](authentication.md)) |
 | 9000 | Uncatalogued log lines |
 
 Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` calls use `app.log`. Rows marked "not stored" go to the container output only.
@@ -110,31 +110,31 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1521 | `alert.report.sent` | alert | info | Weekly report emailed |
 | 1522 | `alert.report.failed` | alert | warning | Weekly report failed |
 | 1523 | `alert.report.incomplete` | alert | warning | Weekly report is missing a part |
-| 1600 | `connector.connected` | connector | info | Site connector connected |
-| 1601 | `connector.disconnected` | connector | info | Site connector disconnected |
-| 1602 | `connector.rejected` | security | warning | Site connector rejected |
-| 1603 | `connector.enrolled` | connector | info | Site connector paired |
-| 1604 | `connector.exchange.failed` | connector | error | Connector exchange failed |
+| 1600 | `connector.connected` | connector | info | Stratum Sensor connected |
+| 1601 | `connector.disconnected` | connector | info | Stratum Sensor disconnected |
+| 1602 | `connector.rejected` | security | warning | Stratum Sensor rejected |
+| 1603 | `connector.enrolled` | connector | info | Stratum Sensor paired |
+| 1604 | `connector.exchange.failed` | connector | error | Stratum Sensor exchange failed |
 | 1605 | `connector.link.down` | connector | warning | Hub link unavailable |
 | 1606 | `connector.link.certificate` | security | error | Hub certificate rejected |
-| 1607 | `connector.update.staged` | connector | info | Connector update staged |
-| 1608 | `connector.update.confirmed` | connector | info | Connector update confirmed |
-| 1609 | `connector.update.rejected` | connector | warning | Connector update rejected |
-| 1610 | `connector.tunnel.unavailable` | connector | warning | Connector tunnel unavailable |
-| 1611 | `connector.uninstall` | connector | info | Site connector uninstall requested |
-| 1612 | `connector.uninstalled` | connector | warning | Site connector uninstalled |
-| 1613 | `connector.certificate.rotated` | security | info | Connector certificate rotated |
-| 1614 | `connector.certificate.reverted` | security | warning | Rotated connector certificate refused |
-| 1615 | `connector.link.blocked` | connector | error | Proxy in front of the hub blocked the connector |
+| 1607 | `connector.update.staged` | connector | info | Stratum Sensor update staged |
+| 1608 | `connector.update.confirmed` | connector | info | Stratum Sensor update confirmed |
+| 1609 | `connector.update.rejected` | connector | warning | Stratum Sensor update rejected |
+| 1610 | `connector.tunnel.unavailable` | connector | warning | Stratum Sensor tunnel unavailable |
+| 1611 | `connector.uninstall` | connector | info | Stratum Sensor uninstall requested |
+| 1612 | `connector.uninstalled` | connector | warning | Stratum Sensor uninstalled |
+| 1613 | `connector.certificate.rotated` | security | info | Stratum Sensor certificate rotated |
+| 1614 | `connector.certificate.reverted` | security | warning | Rotated Stratum Sensor certificate refused |
+| 1615 | `connector.link.blocked` | connector | error | Proxy in front of the hub blocked the Stratum Sensor |
 | 1616 | `connector.hub.renewed` | security | info | Hub certificate renewed |
 | 1617 | `connector.hub.renewal_failed` | security | error | Hub certificate renewal failed |
-| 1618 | `connector.config.applied` | connector | info | Connector settings from Stratum applied |
+| 1618 | `connector.config.applied` | connector | info | Stratum Sensor settings from Stratum applied |
 | 1619 | `connector.result.rejected` | connector | warning | Site poll result did not match this Stratum version |
 | 1620 | `console.refused` | connector | warning | Remote console session could not be opened |
 | 1621 | `console.legacy` | security | warning | Remote console used older SSH algorithms |
-| 1622 | `connector.certificate.retired_used` | security | warning | Retired connector certificate presented and refused |
-| 1623 | `connector.key.protected` | security | info | Connector key moved to protected storage |
-| 1624 | `connector.update.incomplete` | connector | warning | Connector update does not receive everything |
+| 1622 | `connector.certificate.retired_used` | security | warning | Retired Stratum Sensor certificate presented and refused |
+| 1623 | `connector.key.protected` | security | info | Stratum Sensor key moved to protected storage |
+| 1624 | `connector.update.incomplete` | connector | warning | Stratum Sensor update does not receive everything |
 | 1700 | `syslog.listener.started` | syslog | info | Syslog listener started |
 | 1701 | `syslog.listener.failed` | syslog | error | Syslog listener could not start |
 | 1702 | `syslog.tls.failed` | security | warning | Syslog TLS handshake failed |

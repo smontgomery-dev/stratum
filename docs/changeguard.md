@@ -31,9 +31,9 @@ Eligible grant names are `routing`, `neighbors`, `profile`, `vlan` and `lacp`. N
 
 ## Remote sites
 
-ChangeGuard's timed rollback runs for switches this server reaches itself. It does not run through a site connector: it would need a switch account with its password stored at the site, and Stratum keeps no credentials there. Until 2026-12-26 that was possible with `guard-grants.json`. A connector no longer reads that file, and **Sites → Connectors** says so when one is left. Delete it at the site and change that account's password.
+ChangeGuard's timed rollback runs for switches this server reaches itself. It does not run through a Stratum Sensor: it would need a switch account with its password stored at the site, and Stratum keeps no credentials there. Until 2026-12-26 that was possible with `guard-grants.json`. A Stratum Sensor no longer reads that file, and **Sites → Stratum Sensors** says so when one is left. Delete it at the site and change that account's password.
 
-At connector sites use **Apply to switch** below, or **Configure** on a port. The server signs in through the connector, the password stays on the server, and [Safe undo](safe-undo.md) puts the earlier configuration back when a change cuts Stratum off.
+At Stratum Sensor sites use **Apply to switch** below, or **Configure** on a port. The server signs in through the Stratum Sensor, the password stays on the server, and [Safe undo](safe-undo.md) puts the earlier configuration back when a change cuts Stratum off.
 
 ## Applying on other switches
 
@@ -43,7 +43,7 @@ ChangeGuard's timed rollback drives Catalyst 9300 17.12 and Nexus 9000 10.3. On 
 
 This needs console access with **Configure** on the switch and a login that opens in privileged mode; the terminal says so when either is missing. **Apply all lines** has the switch put its earlier configuration back by itself if the plan cuts Stratum off, see [Safe undo](safe-undo.md). **Type next line** sets no undo and remains for going one line at a time, and Copy for pasting from your own SSH client. Approving the rehearsal keeps a record; it does not change the switch.
 
-For the site-wide VLAN, trunks come from the poll. Catalyst IOS XE reads `switchport mode` from RESTCONF (see [Catalyst IOS XE collection](administration.md#catalyst-ios-xe-collection)); internal ports such as AppGigabitEthernet are skipped. If a switch reports no trunk, the plan creates only the VLAN and says so. At connector sites the connector must run this release to report trunks.
+For the site-wide VLAN, trunks come from the poll. Catalyst IOS XE reads `switchport mode` from RESTCONF (see [Catalyst IOS XE collection](administration.md#catalyst-ios-xe-collection)); internal ports such as AppGigabitEthernet are skipped. If a switch reports no trunk, the plan creates only the VLAN and says so. At Stratum Sensor sites the Stratum Sensor must run this release to report trunks.
 
 **Choosing switches.** Every switch at the site starts included. Clear a switch's box in step 1 to leave it out (or **Clear all**, then tick the ones you want); the count shows how many are in. Left-out switches get no lines, keep their VLANs and trunks, cannot own the gateway SVI, and are named at the top of the review. The API takes them as `exclude` (device ids) on `POST /change-plans` for `kind: "vlan"` only.
 

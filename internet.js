@@ -123,15 +123,15 @@ const internetView = (() => {
     return l.down ? ['error','Down'] : l.loss_pct >= 5 ? ['partial','Losing packets'] : ['online','Up'];
   }
   function measured() {
-    const by = {connector:'Measured inside the site by its connector',server:'Measured by the Stratum server at this site',
+    const by = {connector:'Measured inside the site by its Stratum Sensor',server:'Measured by the Stratum server at this site',
       outside:'Measured from the Stratum server to the site\'s public address'}[data.live?.source || data.source];
     return by ? `${by}, ${every[data.settings.every].toLowerCase()}` : '';
   }
   function reason() {
     if (!data.enabled) return admin ? 'Measuring is turned off for this site. Turn it on under Measurement below.' : 'Measuring is turned off for this site.';
-    if (data.source==='none') return 'Nothing can be measured yet: this site has no connector, and no firewall has reported a public address. Add either one, or tell Stratum under Measurement that its server stands at this site.';
-    if (data.source==='outside') return 'The site\'s public address has not answered a ping from the Stratum server. Many firewalls ignore pings on their internet port. Allow ping from the server there, or add a site connector.';
-    if (data.source==='connector') return 'The site connector has not reported any measurements yet. It starts by itself about a minute after it has updated to this version.';
+    if (data.source==='none') return 'Nothing can be measured yet: this site has no Stratum Sensor, and no firewall has reported a public address. Add either one, or tell Stratum under Measurement that its server stands at this site.';
+    if (data.source==='outside') return 'The site\'s public address has not answered a ping from the Stratum server. Many firewalls ignore pings on their internet port. Allow ping from the server there, or add a Stratum Sensor.';
+    if (data.source==='connector') return 'The Stratum Sensor has not reported any measurements yet. It starts by itself about a minute after it has updated to this version.';
     return 'The first figures appear within half a minute.';
   }
   function now_() {
@@ -197,7 +197,7 @@ const internetView = (() => {
       ].filter(([,v]) => v);
       const links = [n.status_page && site_(n.status_page,'Status page'),n.website && site_(n.website,'Website'),n.looking_glass && site_(n.looking_glass,'Looking glass')].filter(Boolean);
       return `<article class="net-isp"><div class="net-isp-head">${logo(p,title)}<strong>${esc(title || (p.private ? 'Behind another router' : 'Provider not known yet'))}</strong>
-        <span class="tag">${p.link ? `${esc(p.link)} · ${p.main ? 'Primary' : 'Backup'}` : 'Seen by the connector'}</span><span class="net-links">${links.join('')}</span></div>
+        <span class="tag">${p.link ? `${esc(p.link)} · ${p.main ? 'Primary' : 'Backup'}` : 'Seen by the Stratum Sensor'}</span><span class="net-links">${links.join('')}</span></div>
         ${facts.length ? `<dl class="net-facts slim">${facts.map(([k,v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
         ${title ? '' : `<p class="net-note">${p.private ? 'The firewall has a private address on this link, so it cannot tell the public one.' : isp.lookup ? 'The provider is looked up from the public address within about 15 minutes.' : 'Provider lookup is turned off on this server.'}</p>`}</article>`;
     };
@@ -207,7 +207,7 @@ const internetView = (() => {
       `<tr><td>${s.site===data.site ? `<b>${esc(s.site)}</b>` : `<button type="button" class="link" data-site="${esc(s.site)}">${esc(s.site)}</button>`}</td>${several ? `<td>${provider(s.asn)}</td>` : ''}<td>${percent(s.availability)}</td><td>${ms(s.latency_ms)}</td><td>${ms(s.jitter_ms)}</td><td>${loss(s.loss_pct)}</td></tr>`).join('')}</tbody></table></div>` : '';
     const before = isp.earlier.length ? `<p class="net-note">Earlier: ${isp.earlier.map(e => `${esc(e.address || e.name || 'another address')} until ${esc(new Date(e.last_seen*1000).toLocaleDateString())}`).join(', ')}.</p>` : '';
     return `<section class="panel"><div class="panel-title"><h2>Internet provider</h2><button type="button" data-page="outages">${icon('warning')}Outages in the area</button></div>
-      ${rows.length ? rows.map(card).join('') : '<p class="net-none">The provider appears once the site connector or a firewall has reported the site\'s public address.</p>'}${peers}${before}</section>`;
+      ${rows.length ? rows.map(card).join('') : '<p class="net-none">The provider appears once the Stratum Sensor or a firewall has reported the site\'s public address.</p>'}${peers}${before}</section>`;
   }
   function settings() {
     if (!admin || preview()) return '';

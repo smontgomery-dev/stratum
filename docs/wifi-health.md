@@ -45,5 +45,5 @@ Aruba controllers give Stratum access points and SSIDs but no single clients, so
 
 - `wifi_health.judge` is a plain function: one client's readings in, verdict, findings and checks out. `listing` and `client` collect the readings.
 - `GET /wireless/health?site=` and `GET /devices/{id}/clients/{client}/health`.
-- `wireless.quality` holds the optional per-client readings: `snr`, `retries_pct`, `rate_mbps`, `streams`, `since`. A roaming event may carry `ms` and `how`. All are optional in `remote_results.py`, so an older site connector keeps working and its clients show fewer readings.
+- `wireless.quality` holds the optional per-client readings: `snr`, `retries_pct`, `rate_mbps`, `streams`, `since`. A roaming event may carry `ms` and `how`. All are optional in `remote_results.py`, so an older Stratum Sensor keeps working and its clients show fewer readings.
 - Field names come from Cisco's published YANG models (17.3 to 17.15) and, for FortiGate and UniFi's older reads, from open source clients of those APIs. None was read from a real controller yet.

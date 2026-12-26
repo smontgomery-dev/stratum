@@ -249,13 +249,13 @@ def build_preview(c, user, x):
                     t=user["tenant"],
                     s=x.site,
                 ).first(),
-                "Switch setup points syslog and SNMP at this site's connector. Pair a connector here first.",
+                "Switch setup points syslog and SNMP at this site's Stratum Sensor. Pair a Stratum Sensor here first.",
             )
             # The address comes from the connector itself, never from the form.
             collectors = connector_address.collectors(c, user["tenant"], x.site)
             check(
                 collectors,
-                "No connector at this site has reported its LAN address yet. Update it to this release and let it reconnect.",
+                "No Stratum Sensor at this site has reported its LAN address yet. Update it to this release and let it reconnect.",
             )
             if f.get("snmp") == "SNMPv3 read-only":
                 # Created once per site; the syslog intake delivers it to the connectors.

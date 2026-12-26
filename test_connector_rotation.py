@@ -511,7 +511,7 @@ def test_launcher_api2_takes_site_modules_but_not_shadows(tmp_path):
     with pytest.raises(connector_runtime.Rejected, match="malformed"):
         runtime.check(*signed(missing), raw)
     newer = dict(offer["manifest"], runtime_api=3)
-    with pytest.raises(connector_runtime.Rejected, match="newer connector"):
+    with pytest.raises(connector_runtime.Rejected, match="newer Stratum Sensor"):
         runtime.check(newer, key.sign(connector_runtime.canonical(newer)), raw)
 
 

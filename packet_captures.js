@@ -31,15 +31,15 @@ const packetCaptures = (() => {
     const locked = off.filter(c => c.reason === 'permission');
     if (locked.length) list.push(`<p>${named(locked)} may not read network traffic yet. Run this once on its host:</p><div class="cap-command"><code>${esc(command)}</code><button type="button" data-copy>Copy</button></div>`);
     const windows = off.filter(c => c.reason === 'windows');
-    if (windows.length) list.push(`<p>${named(windows)} runs on Windows, where the connector cannot capture on the computer's network card.</p>`);
+    if (windows.length) list.push(`<p>${named(windows)} runs on Windows, where the Stratum Sensor cannot capture on the computer's network card.</p>`);
     const waiting = off.filter(c => !c.reason);
-    if (waiting.length) list.push(`<p>${named(waiting)} has not reported its network cards yet. That follows once the connector has updated itself to this version.</p>`);
+    if (waiting.length) list.push(`<p>${named(waiting)} has not reported its network cards yet. That follows once the Stratum Sensor has updated itself to this version.</p>`);
     const away = data.connectors.filter(c => !c.connected);
     if (away.length) list.push(`<p>${named(away)} is not connected.</p>`);
     if (data.switches.length && !data.switches_on) list.push(`<p>Captures on switch ports are off. ${accessible('settings') ? 'Turn them on in <button type="button" class="link" data-settings>Settings › Device writes</button>.' : 'A platform administrator can turn them on in Settings › Device writes.'}</p>`);
     const unknown = data.switches_on ? data.switches.filter(s => !s.trusted) : [];
     if (unknown.length) list.push(`<p>To capture on ${unknown.length > 3 ? plural(unknown.length, 'more switch').replace('switchs', 'switches') : named(unknown)}, open Routing on the device page and trust the SSH key first.</p>`);
-    if (!data.switches.length && !data.connectors.length) list.push('<p>This site has no site connector and no Catalyst switch with IOS XE, so there is nothing to capture on yet.</p>');
+    if (!data.switches.length && !data.connectors.length) list.push('<p>This site has no Stratum Sensor and no Catalyst switch with IOS XE, so there is nothing to capture on yet.</p>');
     return list.join('');
   }
 
@@ -56,7 +56,7 @@ const packetCaptures = (() => {
     const busy = state.busy || data.captures.some(c => running(c) && `${c.source}:${c.target}` === f.place);
     return `<section class="op-box cap-box"><h2>New capture</h2>
       ${place ? `<form id="cap-form"><div class="cap-fields">
-        <label>Capture on<select name="place" id="cap-place">${group('Site connectors', cards)}${group('Switches', switches)}</select></label>
+        <label>Capture on<select name="place" id="cap-place">${group('Stratum Sensors', cards)}${group('Switches', switches)}</select></label>
         <label>${onSwitch ? 'Port' : 'Network card'}<select name="interface" id="cap-interface">${options(place[2], f.interface)}</select></label>
         <label>For<select name="seconds" id="cap-seconds">${options([['10','10 seconds'],['30','30 seconds'],['60','1 minute']], f.seconds)}</select></label>
         <label>At most<select name="packets" id="cap-packets">${options(limits.map(n => [n, formatCount(+n) + ' packets']), f.packets)}</select></label>
@@ -65,7 +65,7 @@ const packetCaptures = (() => {
         <label>IP or MAC address<input name="host" id="cap-host" maxlength="64" placeholder="Any" autocomplete="off" value="${esc(f.host)}"></label>
         <label>TCP or UDP port<input name="port" id="cap-port" type="number" min="1" max="65535" placeholder="Any" value="${esc(f.port)}" ${['icmp','arp'].includes(f.protocol) ? 'disabled' : ''}></label></div>
         <div class="cap-start"><button type="submit" class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Capturing…' : 'Start capture'}</button>
-        <p>${onSwitch ? 'The switch captures on this port in both directions. Its configuration does not change.' : 'This sees the traffic of the connector’s own host. To see a switch port of any brand, mirror that port to this network card.'}
+        <p>${onSwitch ? 'The switch captures on this port in both directions. Its configuration does not change.' : 'This sees the traffic of the Stratum Sensor’s own host. To see a switch port of any brand, mirror that port to this network card.'}
         ${f.length === '128' ? '' : 'Captured packets can hold passwords and private content.'}</p></div></form>` : ''}
       ${state.error ? `<p class="speed-error" role="alert">${esc(state.error)}</p>` : ''}
       ${notes ? `<div class="cap-hints">${notes}</div>` : ''}</section>`;
@@ -161,7 +161,7 @@ const packetCaptures = (() => {
     clearTimeout(state.timer);
     if (preview()) { root.innerHTML = '<section class="op-box"><p>Sign in to a Stratum server to capture packets.</p></section>'; return }
     const site = $('site').value;
-    if (!site) { root.innerHTML = '<section class="op-box"><p>Create a site first. A capture runs on one site\'s connector or switch.</p></section>'; return }
+    if (!site) { root.innerHTML = '<section class="op-box"><p>Create a site first. A capture runs on one site\'s Stratum Sensor or switch.</p></section>'; return }
     if (state.site !== tenant + '|' + site) Object.assign(state, {site:tenant + '|' + site, form:fresh(), open:'', detail:null, note:'', error:''});
     const data = await api('packet-captures?site=' + encodeURIComponent(site));
     if (!current()) return;

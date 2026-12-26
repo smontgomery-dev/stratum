@@ -45,7 +45,7 @@ Command-line backups (Cisco NX-OS, IOS and Business, Arista EOS, Aruba AOS-CX an
 
 The checks were tested with simulated configurations. Compare the first results with a real device of each platform.
 
-NTP servers with a key number (`ntp server 192.0.2.1 key 4`) were left out of backups before this release. Until a site's connector has updated and taken a new backup, they count as missing.
+NTP servers with a key number (`ntp server 192.0.2.1 key 4`) were left out of backups before this release. Until a site's Stratum Sensor has updated and taken a new backup, they count as missing.
 
 References, checked 2026-12-22: the Cisco IOS XE 17.12 YANG models ([YangModels](https://github.com/YangModels/yang/tree/main/vendor/cisco/xe/17121)), [Arista connection management](https://arista.com/um-eos/eos-connection-management), [Cisco NX-OS security primer](https://www.cisco.com/c/en/us/td/docs/dcn/whitepapers/cisco-software-security.html), and the CIS and vendor hardening audits for [AOS-CX](https://www.tenable.com/audits/items/CIS_HPE_Aruba_Networking_CX_Switch_v1.0.1_L1.audit:ca841a87192146b347da80b8063fd0d7), [AOS-S](https://www.tenable.com/audits/items/ArubaOS-Switch-16.x-Hardening-Guide-v1.0.0.audit:8545279680a36282798c87110038f1fd) and [NX-OS](https://tenable.com/audits/items/CIS_Cisco_NX-OS-v1.1.0_Level_1.audit:501eeb119e69bc412a9dbb71580730d4).
 

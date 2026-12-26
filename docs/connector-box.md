@@ -1,6 +1,6 @@
 # The Stratum box: a mini PC at a client's site
 
-A box is a mini PC with Ubuntu Server that holds a [site connector](connectors.md) and nothing else. It takes in logs, reads a copy of the firewall's traffic and scans the network. This guide covers setting one up without configuring it on site, what is kept on it, and what protects it.
+A box is a mini PC with Ubuntu Server that holds a [Stratum Sensor](connectors.md) and nothing else. It takes in logs, reads a copy of the firewall's traffic and scans the network. This guide covers setting one up without configuring it on site, what is kept on it, and what protects it.
 
 ## What you need
 
@@ -10,7 +10,7 @@ A box is a mini PC with Ubuntu Server that holds a [site connector](connectors.m
 
 ## Set one up
 
-1. In Stratum open the site's connectors, choose **Set up a mini PC** and **Download the box kit**. One kit works for every client.
+1. In Stratum open the site's Stratum Sensors, choose **Set up a mini PC** and **Download the box kit**. One kit works for every client.
 2. Write Ubuntu Server 26.04 or 24.04 to the first stick. Format the second as FAT32 with the name `CIDATA` and unzip the kit onto it.
 3. Put both sticks and a network cable with internet access into the mini PC and start it from the Ubuntu stick. Answer `yes` to **Continue with autoinstall?** That is the only question. **The largest disk is erased.**
 4. Take the sticks out when it restarts. After about ten minutes the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`.
@@ -26,15 +26,15 @@ The box makes its own key inside its security chip and shows a short fingerprint
 
 ### A computer that already runs Ubuntu Server
 
-Unzip the kit there and run `sudo sh stratum/box-setup.sh adopt`. It installs the connector and the guard and shows the claim code. It cannot encrypt a disk that is in use, and it leaves accounts, SSH, network cards and the firewall alone. Stratum shows what is open.
+Unzip the kit there and run `sudo sh stratum/box-setup.sh adopt`. It installs the Stratum Sensor and the guard and shows the claim code. It cannot encrypt a disk that is in use, and it leaves accounts, SSH, network cards and the firewall alone. Stratum shows what is open.
 
 ## No credentials on the box
 
 | What | On the box? |
 |---|---|
 | Passwords, API tokens and SNMP secrets of devices | Never sent there. The server signs in itself ([how](connectors.md#passwords-stay-on-the-server)). |
-| Switch account for remote ChangeGuard (`guard-grants.json`) | No longer used. The connector does not read the file and Stratum says so when one is left over. |
-| Cloudflare Access service token | A box does not take one. Let `/stratum/` through with a Bypass policy ([Cloudflare Access](cloudflare-access.md)). An older connector that has one is reported. |
+| Switch account for remote ChangeGuard (`guard-grants.json`) | No longer used. The Stratum Sensor does not read the file and Stratum says so when one is left over. |
+| Cloudflare Access service token | A box does not take one. Let `/stratum/` through with a Bypass policy ([Cloudflare Access](cloudflare-access.md)). An older Stratum Sensor that has one is reported. |
 | Password in a proxy address | Refused. Allow the box at the proxy by its address. |
 | Accounts on the box | None. No user, no root password, no SSH, no login prompt. |
 | Setup | The USB sticks and the claim code hold nothing secret. The disk's first passphrase is made in the installer's memory and removed before the first start. |
@@ -42,14 +42,14 @@ Unzip the kit there and run `sudo sh stratum/box-setup.sh adopt`. It installs th
 Two things remain, and have to:
 
 - **Its own key**, so that Stratum knows which box is calling. It is made in the security chip and cannot be copied out. **Forget** or **Uninstall** in Stratum cancels it within seconds. The key for encrypted syslog and for DHCP/DNS agents is a file on the encrypted disk; it proves only that this box is itself.
-- **SNMPv2c** community strings pass through the connector and the site's network readable, because that protocol has no encryption. They are not stored. Stratum lists the devices that still use it, so you can move them to SNMPv3.
+- **SNMPv2c** community strings pass through the Stratum Sensor and the site's network readable, because that protocol has no encryption. They are not stored. Stratum lists the devices that still use it, so you can move them to SNMPv3.
 
 ### Passwords inside logs and decrypted traffic
 
 Logs and decrypted traffic can contain the passwords of the people on that network. That cannot be sorted out reliably, so all of it is treated as secret:
 
 - Captures and decrypted traffic are read in memory and are not written to the box's disk. Crash dumps are off, and swap is on the encrypted disk.
-- Anything a connector has to keep while the internet is down is sealed first (`sealed.py`): only your Stratum server can open it. The box cannot read back what it stored.
+- Anything a Stratum Sensor has to keep while the internet is down is sealed first (`sealed.py`): only your Stratum server can open it. The box cannot read back what it stored.
 
 ## Disk encryption and power cuts
 
@@ -64,15 +64,15 @@ The whole system disk is encrypted (LUKS2, AES), except the small start partitio
 
 When a box is stolen, choose **Forget** at once: it can no longer connect.
 
-**Recovery key.** The box makes one after its first connection and seals it to the server. **Show disk recovery key** in the connectors dialog shows it, and the audit log records each look. You need it at the box, with a keyboard, after a firmware update that changes Secure Boot, a reset of the chip or a new main board. To avoid that by accident, a box does not update its firmware or its first boot loader (`shim-signed`) by itself.
+**Recovery key.** The box makes one after its first connection and seals it to the server. **Show disk recovery key** in the Stratum Sensors dialog shows it, and the audit log records each look. You need it at the box, with a keyboard, after a firmware update that changes Secure Boot, a reset of the chip or a new main board. To avoid that by accident, a box does not update its firmware or its first boot loader (`shim-signed`) by itself.
 
 ## Tamper alerts
 
-A guard on the box looks once a minute, and the connector passes on what it finds. The connectors dialog shows it until someone chooses **Acknowledge**. For an email or a message, turn on **Possible tampering with an on-site box** under **Alerts**.
+A guard on the box looks once a minute, and the Stratum Sensor passes on what it finds. The Stratum Sensors dialog shows it until someone chooses **Acknowledge**. For an email or a message, turn on **Possible tampering with an on-site box** under **Alerts**.
 
 It reports: a USB device plugged in, a sign-in, a new account or SSH key, Stratum's files changed outside an update, Secure Boot or the firewall turned off, a key added to the disk, a new program that accepts connections, a power loss, another router (the box was moved), a clock that jumped, and the case being opened when the hardware has a switch for that.
 
-An alert about a new USB device or a power cut does not prove an attack. Whoever becomes root on the box can also silence the guard. A box that goes quiet is a sign as well: turn on **Connector down** too.
+An alert about a new USB device or a power cut does not prove an attack. Whoever becomes root on the box can also silence the guard. A box that goes quiet is a sign as well: turn on **Stratum Sensor down** too.
 
 ## What software cannot do
 
@@ -87,6 +87,6 @@ The card that has the network at the first start is the box's own. Every other w
 
 ## For developers
 
-`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the connector's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). `box-setup.sh` and `box_guard.py` belong to the signed Docker install ([outer updates](connectors.md)).
+`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Sensor's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). `box-setup.sh` and `box_guard.py` belong to the signed Docker install ([outer updates](connectors.md)).
 
 Background: Ubuntu's [disk unlocking with TPM and Clevis](https://ubuntu.com/server/docs/how-to/security/tpm-backed-luks-decryption-with-clevis/) and [autoinstall reference](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html).

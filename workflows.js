@@ -56,7 +56,7 @@ const startWorkflow=(()=>{
     firmware:['sync','Firmware upgrade','Sequence reboots and health checks by wave.'],
     restart:['power','Restart device','Plan a restart and the checks that confirm recovery.'],
     poe:['plug','PoE power-cycle','Power-cycle PoE ports to reboot access points, cameras or phones.'],
-    bootstrap:['pin','New site','Create a site, pair a connector and review devices for adoption.'],
+    bootstrap:['pin','New site','Create a site, pair a Stratum Sensor and review devices for adoption.'],
     vxlan:['topology','VXLAN / EVPN','Stretch a VLAN over a routed fabric with a VNI, EVPN and an optional anycast gateway.'],
     edge:['shield','Edge port protection','Mark access ports as edge ports and add BPDU guard against loops.'],
     static:['routing','Static route','Add one route on several switches, in the global table or a VRF.'],
@@ -92,7 +92,7 @@ const startWorkflow=(()=>{
       if(!root.isConnected)return;
       for(const pre of root.querySelectorAll('.cmd-code pre'))
         pre.textContent=pre.textContent.replaceAll('<AUTH-SECRET>',cred.auth_password).replaceAll('<PRIV-SECRET>',cred.priv_password);
-      status.textContent=`SNMPv3 user ${cred.username} · SHA / AES-128 · created by Stratum and sent to the connector at ${cred.connectors.join(', ')} on its next check-in.`;
+      status.textContent=`SNMPv3 user ${cred.username} · SHA / AES-128 · created by Stratum and sent to the Stratum Sensor at ${cred.connectors.join(', ')} on its next check-in.`;
     }catch(error){status.textContent='SNMP secrets unavailable: '+error.message}
   }
   // Plans whose exact lines the remote console can run: Cisco CLI, not the reference guides.
@@ -319,7 +319,7 @@ const startWorkflow=(()=>{
           `<div class="guard-fields">${input('l3vlan','L3 VNI VLAN',null,'',true)}${input('gateway','Anycast gateway IPv4 / prefix',null,'',true)}</div>`,
         edge:input('guard','Protection',['BPDU guard and edge port','Edge port only']),
         static:`<div class="guard-fields">${input('prefix','Destination · e.g. 10.40.0.0/16')}${input('nexthop','Next hop IPv4')}</div>`+input('vrf','VRF · optional',null,'',true)+input('label','Route name · optional',null,'',true),
-        setup:'<p>Syslog and SNMP go to this site\'s connector on the local network, never to the Stratum hub, so the hub needs no extra open ports. Stratum uses the address the connector reports and creates the SNMPv3 user for you.</p>'+
+        setup:'<p>Syslog and SNMP go to this site\'s Stratum Sensor on the local network, never to the Stratum hub, so the hub needs no extra open ports. Stratum uses the address the Stratum Sensor reports and creates the SNMPv3 user for you.</p>'+
           input('protocols','Neighbor discovery',['LLDP and CDP','LLDP only'])+
           input('snmp','SNMP',['SNMPv3 read-only','Skip SNMP'])+
           input('ntp','NTP servers · optional, comma separated',null,'',true)+
@@ -354,7 +354,7 @@ const startWorkflow=(()=>{
         const nx=plan.devices.some(d=>d.platform==='nxos');
         const f=panel(title,heading(4,'ChangeGuard review')+affects(plan,diff(plan))+
           `<div class="guard-peer"><b>60-second automatic rollback</b>
-          ${plan.delivery?`<p>Via <b>${esc(plan.delivery.name)}</b> · Outbound TLS on TCP 443</p><p>This connector applies and confirms the change. If it disconnects, let the timers expire. A standby can verify recovery.</p>`:''}
+          ${plan.delivery?`<p>Via <b>${esc(plan.delivery.name)}</b> · Outbound TLS on TCP 443</p><p>This Stratum Sensor applies and confirms the change. If it disconnects, let the timers expire. A standby can verify recovery.</p>`:''}
           <p>Applying starts a timer on each device. Confirm before the cutoff or the switches revert. Keep recovery access available. A connection loss during confirmation can leave a partial change.</p>
           ${nx?'<p>Nexus requires independently approved full configuration files on bootflash.</p>':''}
           <label class="inline"><input type="checkbox" name="consent" required>I reviewed the plan and approve applying it to ${plan.devices.length} ${plan.devices.length===1?"switch":"switches"}.</label></div>
@@ -382,10 +382,10 @@ const startWorkflow=(()=>{
         await sync();
         if(unifiRun&&!plan.unifi_run&&saved?.id)return unifiSend(saved.id);
         if(!bootstrap)return panel(title,'<h3>Rehearsal saved</h3><p>Devices are unchanged. Review the plan and rollback instructions under Recent approvals.</p>');
-        const form=panel(title,'<h3>Site created</h3><p>Pair the connector, then open discovery to scan and adopt approved devices.</p><button type="button" id="guide-pair">1 · Pair connector</button>'+action('2 · Scan and adopt',true),async()=>{
+        const form=panel(title,'<h3>Site created</h3><p>Pair the Stratum Sensor, then open discovery to scan and adopt approved devices.</p><button type="button" id="guide-pair">1 · Pair Stratum Sensor</button>'+action('2 · Scan and adopt',true),async()=>{
           await sync();
           const s=locations.find(s=>s.name===x.site);
-          if(!s?.connected)throw Error('Connect the site connector first.');
+          if(!s?.connected)throw Error('Connect the Stratum Sensor first.');
           $('guide').close();$('site').value=x.site;navigate('discovered');discovery.newScan()
         });
         form.querySelector('#guide-pair').onclick=()=>manageConnectors(locations.find(s=>s.name===x.site))
@@ -425,7 +425,7 @@ const startWorkflow=(()=>{
 // only thing it creates is a pairing code (step 3). Everything else is read-only.
 const connectorWizard=(()=>{
   const {esc,options,panel,action}=opUI;
-  const title='Connector setup';
+  const title='Stratum Sensor setup';
   const kinds={
     app:['Windows app','A Windows PC or server that stays on at the site. Runs as a service with a tray icon and guided setup.'],
     linux:['Linux or Raspberry Pi','One command to paste into Ubuntu, Debian or Raspberry Pi OS. It installs everything, Docker included.'],
@@ -433,9 +433,9 @@ const connectorWizard=(()=>{
   const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
   const controls=(text,back=true)=>'<footer>'+(back?'<button type="button" data-back>Back</button>':'')+action(text,true)+'</footer>';
   const hubProblem={
-    starting:'The connector service on the server is still starting. Wait a few seconds and try again.',
-    down:'The connector service on the server is set up but not running, so nothing can pair. On the server run: sudo ./stratumctl doctor',
-    off:'This server has no address for connectors to reach yet. On the server run: sudo ./stratumctl set-hub'};
+    starting:'The Stratum Sensor service on the server is still starting. Wait a few seconds and try again.',
+    down:'The Stratum Sensor service on the server is set up but not running, so nothing can pair. On the server run: sudo ./stratumctl doctor',
+    off:'This server has no address for Stratum Sensors to reach yet. On the server run: sudo ./stratumctl set-hub'};
   let timer=0, x={};
   const stop=()=>{clearInterval(timer);timer=0};
   $('guide').addEventListener('close',stop);
@@ -447,17 +447,17 @@ const connectorWizard=(()=>{
     stop();
     const sites=locations.map(s=>s.name);
     const form=panel(title,heading(1,'Choose the site')+
-      `<p>A connector is a small program on a computer at the site. It reaches the switches there and reports to Stratum over one outbound connection, so the site needs no inbound firewall rule.</p>
+      `<p>A Stratum Sensor is a small program on a computer at the site. It reaches the switches there and reports to Stratum over one outbound connection, so the site needs no inbound firewall rule.</p>
       <label>Site<select name="site" required>${options(sites,x.site||$('site').value||sites[0]||'')}</select></label>
-      <label>Name for this connector<input name="name" required maxlength="64" pattern="[\\w.\\-]{1,64}" value="${esc(x.name||'')}" placeholder="for example office-pc-01">
+      <label>Name for this Stratum Sensor<input name="name" required maxlength="64" pattern="[\\w.\\-]{1,64}" value="${esc(x.name||'')}" placeholder="for example office-pc-01">
         <small>Usually the name of the computer it runs on. Letters, digits, dots and dashes.</small></label>`+controls('Continue',false),
       async data=>{
         x.site=data.site;x.name=data.name.trim();
         const row=locations.find(s=>s.name===x.site);
         const info=await status(x.site);
-        if(!preview()&&!row?.networks)throw Error('This site has no management network yet. Open All sites in the site selector, choose Connectors for this site and enter the network of its switches (for example 10.42.50.0/24). Then run this wizard again.');
-        if(info.setup&&hubProblem[info.setup.hub])throw Error(platformAdmin||info.setup.hub==='starting'?hubProblem[info.setup.hub]:'The connector service on the server is not ready. Ask a platform administrator to set it up.');
-        if((info.connectors||[]).some(c=>c.name===x.name))throw Error('This site already has a connector with that name. Choose another name, or remove the old one under Overview › Connectors.');
+        if(!preview()&&!row?.networks)throw Error('This site has no management network yet. Open All sites in the site selector, choose Stratum Sensors for this site and enter the network of its switches (for example 10.42.50.0/24). Then run this wizard again.');
+        if(info.setup&&hubProblem[info.setup.hub])throw Error(platformAdmin||info.setup.hub==='starting'?hubProblem[info.setup.hub]:'The Stratum Sensor service on the server is not ready. Ask a platform administrator to set it up.');
+        if((info.connectors||[]).some(c=>c.name===x.name))throw Error('This site already has a Stratum Sensor with that name. Choose another name, or remove the old one under Overview › Stratum Sensors.');
         x.remote=!!info.remote;x.manual=info.setup?.hub==='manual';x.existing=(info.connectors||[]).filter(c=>c.state==='connected').length;
         where();
       });
@@ -474,13 +474,13 @@ const connectorWizard=(()=>{
     panel(title,heading(2,'Where will it run?')+
       `<p>Pick a computer at <b>${esc(x.site)}</b> that stays on and can reach the switches. ${x.existing?'This site already has '+x.existing+' connected. A second one on another computer gives it a backup.':''}</p>
       ${Object.entries(kinds).map(choice).join('')}
-      ${x.manual?'<p class="guard-note">This server runs with your own connector certificates, so the Windows app and one-line installs are not offered. The wizard gives you the pairing code for a manual install (docs/connectors.md).</p>':''}`+
+      ${x.manual?'<p class="guard-note">This server runs with your own Stratum Sensor certificates, so the Windows app and one-line installs are not offered. The wizard gives you the pairing code for a manual install (docs/connectors.md).</p>':''}`+
       controls('Continue'),data=>{x.os=data.os;install()}).querySelector('[data-back]').onclick=choose;
   }
 
   function install(){
     stop();
-    const move=x.remote?'':`<p class="guard-note">From this step on, the switches at ${esc(x.site)} are polled by its connector instead of by the server. Polling pauses until the connector is connected.</p>`;
+    const move=x.remote?'':`<p class="guard-note">From this step on, the switches at ${esc(x.site)} are polled by its Stratum Sensor instead of by the server. Polling pauses until the Stratum Sensor is connected.</p>`;
     const first=x.os==='app'?`<ol class="wizard-steps"><li>Download the installer and run it on the site computer.<br><a class="button" href="./connectors/download/Stratum-Site-Connector-x64.msi" download>${icon('download')}Download Windows installer</a></li>
         <li>Create the setup code below and paste it into the installer's guided setup.</li></ol>`
       :`<ol class="wizard-steps"><li>Open ${x.os==='windows'?'PowerShell as an administrator':'a terminal as root or a user with sudo'} on the site computer.</li><li>Create the command below, paste it there and press Enter.</li></ol>`;
@@ -498,11 +498,11 @@ const connectorWizard=(()=>{
     stop();
     const issued=x.issued, text=issued.install?.[x.os]||issued.code;
     const what=!issued.install?'Pairing code':x.os==='app'?'Setup code':'Command';
-    const form=panel(title,heading(4,'Waiting for the connector')+
+    const form=panel(title,heading(4,'Waiting for the Stratum Sensor')+
       `<label>${what}<textarea id="wizard-code" readonly rows="${x.os==='app'||!issued.install?2:7}" spellcheck="false">${esc(text)}</textarea></label>
       <p><button type="button" id="wizard-copy">${icon('copy')}<span>Copy</span></button> <small>Works once, until ${esc(date(issued.expires))}.</small></p>
-      ${issued.install?'':'<p class="guard-note">Save this code in the connector\'s pairing-code file as described in docs/connectors.md.</p>'}
-      <div class="wizard-wait" id="wizard-wait" role="status"><span class="badge pending">Waiting</span> <span>Run it on the site computer. This page notices by itself when the connector connects.</span></div>
+      ${issued.install?'':'<p class="guard-note">Save this code in the Stratum Sensor\'s pairing-code file as described in docs/connectors.md.</p>'}
+      <div class="wizard-wait" id="wizard-wait" role="status"><span class="badge pending">Waiting</span> <span>Run it on the site computer. This page notices by itself when the Stratum Sensor connects.</span></div>
       <footer><button type="button" data-back>New code</button><button type="button" id="wizard-done" class="primary" hidden>Done</button></footer>`);
     form.querySelector('[data-back]').onclick=install;
     $('wizard-copy').onclick=async()=>{
@@ -531,14 +531,14 @@ const connectorWizard=(()=>{
         stop();
         box.innerHTML='<span class="badge error">Expired</span> <span>The code was not used in time or was cancelled. Choose New code and try again.</span>';
       }else if(c.state==='offline'){
-        box.innerHTML='<span class="badge partial">Paired</span> <span>The connector paired but is not connected right now. It reconnects by itself; check that the computer is on and can reach Stratum.</span>';
+        box.innerHTML='<span class="badge partial">Paired</span> <span>The Stratum Sensor paired but is not connected right now. It reconnects by itself; check that the computer is on and can reach Stratum.</span>';
       }
     };
     timer=setInterval(check,3000);
   }
 
   const card=document.createElement('button');
-  card.innerHTML=icon('plug')+'<b>'+title+'</b><span>Put a connector at a site: pick the computer, install, pair and watch it connect.</span>';
+  card.innerHTML=icon('plug')+'<b>'+title+'</b><span>Put a Stratum Sensor at a site: pick the computer, install, pair and watch it connect.</span>';
   card.dataset.workflow='connector';
   card.onclick=()=>{x={os:/Windows/.test(navigator.userAgent)?'app':'linux'};choose()};
   $('wizard-grid').append(card);
@@ -698,9 +698,9 @@ function observeChange(id){
     if(!valid()||!job)return;
     const sec=Math.max(0,Math.ceil(job.deadline-job.server_time-(performance.now()-stamp)/1000));
     const timer=['applying','pending','confirming','committing'].includes(job.state);
-    zone.innerHTML=`<small>${job.remote?"Remote connector · ":""}${esc(job.site)} · ${esc(job.kind)} · ${esc(job.actor)}</small>
+    zone.innerHTML=`<small>${job.remote?"Stratum Sensor · ":""}${esc(job.site)} · ${esc(job.kind)} · ${esc(job.actor)}</small>
       <h3>${esc(job.state)} ${timer?`<strong>${sec}s</strong>`:''}</h3>
-      <p>${esc(job.remote && job.state==='queued'?'Waiting for the approved site connector.':messages[job.state])}</p>${job.reason?`<p class="vpc-risk">${esc(job.reason)}</p>`:''}`;
+      <p>${esc(job.remote && job.state==='queued'?'Waiting for the approved Stratum Sensor.':messages[job.state])}</p>${job.reason?`<p class="vpc-risk">${esc(job.reason)}</p>`:''}`;
     const buttons=(job.state==='uncertain'?'<button type="button" data-act="verify">Verify rollback</button>':'')+
       (['queued','preflight','applying','pending','confirming'].includes(job.state)?'<button type="button" data-act="rollback">Cancel / let revert</button>':'')+
       (job.state==='pending'&&sec>5?'<button type="button" class="primary" data-act="confirm">Confirm change</button>':'');

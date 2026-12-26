@@ -86,16 +86,16 @@ CAUSES = {
 CHECK_WORDS = {
     "timeout": "No answer within 3 seconds, asked twice.",
     "closed": "Nothing listens on the server's RADIUS port.",
-    "unreachable": "The connector has no route to the server.",
-    "secret": "It answers, but not with this site's shared secret. Add the connector "
+    "unreachable": "The Stratum Sensor has no route to the server.",
+    "secret": "It answers, but not with this site's shared secret. Add the Stratum Sensor "
     "as a RADIUS client on the server with the site's shared secret.",
     "outside": "The server's address is outside this site's management networks.",
 }
 CERT_WORDS = {
     "timeout": "The server did not answer the test sign-in.",
     "rejected": "The server rejected the test sign-in before showing a certificate. "
-    "It needs a policy that lets an 802.1X sign-in from the connector begin.",
-    "secret": "The server does not share this site's secret with the connector.",
+    "It needs a policy that lets an 802.1X sign-in from the Stratum Sensor begin.",
+    "secret": "The server does not share this site's secret with the Stratum Sensor.",
     "method": "The server offered no PEAP, EAP-TTLS or EAP-TLS.",
     "alert": "The server ended the secure connection early. It may accept TLS 1.3 only.",
     "anonymous": "The server showed no certificate.",
@@ -172,7 +172,7 @@ def save_site(user, data: SiteSettings):
     if data.port in radius_collector.RESERVED:
         raise HTTPException(
             422,
-            "Choose a UDP port the connector does not use for syslog, SNMP traps, "
+            "Choose a UDP port the Stratum Sensor does not use for syslog, SNMP traps, "
             "flow records or its agents.",
         )
     if data.secret is not None and not data.secret.isascii():
@@ -2157,14 +2157,14 @@ def _certificate(r, t) -> dict:
 def _receiver(row, status, online, fresh):
     """(state, sentence, port) for one connector's accounting listener."""
     if not online:
-        return "offline", "The connector is offline.", None
+        return "offline", "The Stratum Sensor is offline.", None
     if not fresh:
         waited = now() - max(row["changed"] or 0, row["connected_at"] or 0)
         if waited < 90:
-            return "pending", "Waiting for the connector to open its port.", None
+            return "pending", "Waiting for the Stratum Sensor to open its port.", None
         return (
             "unsupported",
-            "This connector has not reported on RADIUS. Update it to the current version.",
+            "This Stratum Sensor has not reported on RADIUS. Update it to the current version.",
             None,
         )
     port = status.get("port")
@@ -2175,7 +2175,7 @@ def _receiver(row, status, online, fresh):
         return (
             "host",
             (
-                "The connector's Docker host does not publish a port for RADIUS accounting. "
+                "The Stratum Sensor's Docker host does not publish a port for RADIUS accounting. "
                 f"Run this there: {DOCKER_FIX}"
             ),
             None,
@@ -2184,13 +2184,13 @@ def _receiver(row, status, online, fresh):
         return (
             "blocked",
             (
-                "Windows Firewall on the connector's computer keeps RADIUS accounting out. "
+                "Windows Firewall on the Stratum Sensor's computer keeps RADIUS accounting out. "
                 f"Run this there as administrator: {WINDOWS_FIX.format(port or row['port'])}"
             ),
             port,
         )
     if port is None:
-        return "pending", "The connector is opening its port.", None
+        return "pending", "The Stratum Sensor is opening its port.", None
     return "ready", f"Listening for RADIUS accounting on UDP {port}.", port
 
 
@@ -2264,7 +2264,7 @@ def _server(c, r, t, counts, outages, hidden, hourly):
         "up": f"Answers in {r['ms'] or 0} ms.",
         "down": CHECK_WORDS.get(r["problem"], "It does not answer."),
         "secret": CHECK_WORDS["secret"],
-        "silent": "No connector has checked it for 10 minutes.",
+        "silent": "No Stratum Sensor has checked it for 10 minutes.",
         "unchecked": "Not checked. Turn on a check to see whether it answers and how fast.",
         "": "Waiting for the first check.",
     }

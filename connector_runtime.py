@@ -234,7 +234,7 @@ class Runtime:
         return [v for v in value if isinstance(v, str) and VERSION.match(v)][-5:]
 
     def reject(self, version, reason):
-        LOG.warning("Connector update rejected: %s", reason)
+        LOG.warning("Stratum Sensor update rejected: %s", reason)
         self.problem = reason
         if version and self.writable:
             self.write("rejected.json", (self.rejected() + [version])[-5:])
@@ -267,7 +267,7 @@ class Runtime:
         except (TypeError, ValueError):
             api = -1
         if api > API:
-            raise Rejected("Incompatible: this update needs a newer connector install.")
+            raise Rejected("Incompatible: this update needs a newer Stratum Sensor install.")
         if (
             manifest.get("format") != FORMAT
             or api < 1
@@ -289,7 +289,7 @@ class Runtime:
         wrong = sorted(n for n, v in need.items() if have.get(n) != v)
         if wrong:
             raise Rejected(
-                "Incompatible: reinstall the connector to update "
+                "Incompatible: reinstall the Stratum Sensor to update "
                 + ", ".join(f"{n} {need[n]}" for n in wrong)
                 + "."
             )
@@ -373,7 +373,7 @@ class Runtime:
         os.replace(temporary, target)
         self.write("trial.json", {"version": version, "tries": 0})
         self.problem = None
-        LOG.info("Connector update %s staged.", version[:12])
+        LOG.info("Stratum Sensor update %s staged.", version[:12])
         return True
 
     def healthy(self):
@@ -391,7 +391,7 @@ class Runtime:
         for folder in (self.state / "releases").iterdir():
             if folder.name not in keep:
                 shutil.rmtree(folder, ignore_errors=True)
-        LOG.info("Connector update %s confirmed.", self.version[:12])
+        LOG.info("Stratum Sensor update %s confirmed.", self.version[:12])
 
     def reached(self):
         """The hub answered this code. Settle what an outage left open."""
@@ -410,7 +410,7 @@ class Runtime:
                 [v for v in self.rejected() if v != doubt["version"]],
             )
             self.problem = None
-            LOG.info("Connector update %s may run again.", doubt["version"][:12])
+            LOG.info("Stratum Sensor update %s may run again.", doubt["version"][:12])
 
     def crashed(self):
         """A confirmed release ended in an error. True when the one before it takes over."""

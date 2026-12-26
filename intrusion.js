@@ -101,7 +101,7 @@ const intrusionView = (() => {
     opUI.panel('Turn on intrusion detection · '+s.site,`<p>Stratum looks for malware, fake sign-in pages and attacks in what this site's firewall sends: its logs, and a copy of the traffic if there is one. When it finds something, this page says what happened and what to do.</p>
       ${choice(s.preset)}
       ${tell ? `<label class="inline"><input type="checkbox" name="alert" checked> Tell me about serious findings by ${esc(ways(s.alerts.ready))}, like this site's other alerts</label>` : ''}
-      <p><small>It warns and blocks nothing, because it only sees copies. Comparing logs needs nothing more. The engine for a copy of the traffic runs beside the connector and needs about 1 GB of free memory there, or a computer with 4 processor cores and 8 GB for a busy network. Stratum keeps the rule, the client, the site and the time. The content stays at the site.</small></p><footer>${opUI.action('Turn on',true)}</footer>`,
+      <p><small>It warns and blocks nothing, because it only sees copies. Comparing logs needs nothing more. The engine for a copy of the traffic runs beside the Stratum Sensor and needs about 1 GB of free memory there, or a computer with 4 processor cores and 8 GB for a busy network. Stratum keeps the rule, the client, the site and the time. The content stays at the site.</small></p><footer>${opUI.action('Turn on',true)}</footer>`,
       async v => { await api('intrusion/settings',{site:s.site,enabled:true,preset:v.preset,alert:v.alert==='on'}); $('guide').close(); again(true) });
   }
   function preset(s) {
@@ -266,10 +266,10 @@ end`;
 end`;
   const block = text => `<pre><code>${esc(text)}</code></pre>`;
   const guide = list => `<details class="flow-site dec-guide" data-keep="guide" ${state.open.has('guide') || !state.shut.has('guide') && list.sites.length && !used(list).length ? 'open' : ''}><summary>What the firewall should send</summary>
-      <p><b>1. Its logs.</b> Send them to the site's connector, as <button type="button" class="link" data-firewalls>Firewall logs</button> describes. Detection starts by itself. It finds computers that ask for or connect to sites and addresses that are known to be bad.</p>
+      <p><b>1. Its logs.</b> Send them to the site's Stratum Sensor, as <button type="button" class="link" data-firewalls>Firewall logs</button> describes. Detection starts by itself. It finds computers that ask for or connect to sites and addresses that are known to be bad.</p>
       <p>It can only compare names that the firewall logs. On a FortiGate, use a web filter and a DNS filter profile in the policy of your clients and have them log everything, not only what they block:</p>${block(names)}
-      <p><b>2. A copy of the traffic</b>, if you want more. This also finds attacks and malware by what they send. Install the engine once with the line under Copy of the traffic, then mirror the port that your clients or the firewall use to the connector. Any network card works, and nothing has to be decrypted.</p>
-      <p>From a switch, set a normal port mirror (SPAN) to a spare card of the connector's computer. A FortiSwitch can send the copy over the network, without a cable of its own. On the switch:</p>${block(erspan)}
+      <p><b>2. A copy of the traffic</b>, if you want more. This also finds attacks and malware by what they send. Install the engine once with the line under Copy of the traffic, then mirror the port that your clients or the firewall use to the Stratum Sensor. Any network card works, and nothing has to be decrypted.</p>
+      <p>From a switch, set a normal port mirror (SPAN) to a spare card of the Stratum Sensor's computer. A FortiSwitch can send the copy over the network, without a cable of its own. On the switch:</p>${block(erspan)}
       <p>A FortiGate can mirror a port of its built-in switch. Both ports have to belong to that switch, and not every model can do this:</p>${block(span)}
       <p><small>A mirror copies everything on that port. Give it a path that can carry as much. Stratum changes nothing on the firewall or switch.</small></p></details>`;
 
@@ -277,13 +277,13 @@ end`;
     esc([i.client || 'Every client',i.site || 'every site'].join(' at ')),`${esc(date(i.created))}<small>${esc(i.actor)}</small>`,i.site || list.whole ? `<button type="button" data-unignore="${esc(i.id)}">No longer normal</button>` : '']))}</article>`;
 
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Intrusion detection','This needs a Stratum server, a site connector and a firewall that sends it logs or a copy of the traffic.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Intrusion detection','This needs a Stratum server, a Stratum Sensor and a firewall that sends it logs or a copy of the traffic.'); return }
     const {list,data} = await load();
     if (!current()) return;
     const key = JSON.stringify([list,data,state.hours,state.severity,state.view]);
     if (root.key===key && root.children.length) return;
     root.key = key;
-    root.innerHTML = `${pulse(list)}${health(data,list)}${verdict(data,list)}${found(data,list)}<h2>Where it runs</h2>${list.sites.map(siteBlock).join('') || '<p>Add a site with a connector first.</p>'}${guide(list)}${ignored(list)}<details class="ids-expert" data-keep="expert" ${state.open.has('expert') || list.own.some(r => r.refused) ? 'open' : ''}><summary>Rules, for specialists</summary>${own(list)}</details>`;
+    root.innerHTML = `${pulse(list)}${health(data,list)}${verdict(data,list)}${found(data,list)}<h2>Where it runs</h2>${list.sites.map(siteBlock).join('') || '<p>Add a site with a Stratum Sensor first.</p>'}${guide(list)}${ignored(list)}<details class="ids-expert" data-keep="expert" ${state.open.has('expert') || list.own.some(r => r.refused) ? 'open' : ''}><summary>Rules, for specialists</summary>${own(list)}</details>`;
     const on = (selector,act) => root.querySelectorAll(selector).forEach(e => { e.onclick = () => act(e) });
     const show = change => { Object.assign(state,change); again() };
     on('[data-severity]',e => show({severity:e.dataset.severity}));

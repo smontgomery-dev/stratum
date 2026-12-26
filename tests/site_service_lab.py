@@ -91,7 +91,7 @@ class Lab:
                 elif item.name == "site-service.sh":
                     # Each version writes a unit of its own.
                     data = data.replace(
-                        b'Description=Stratum site connector"',
+                        b'Description=Stratum Sensor"',
                         f'Description=Stratum site connector {version}"'.encode(),
                     )
                 item.size = len(data)

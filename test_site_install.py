@@ -395,10 +395,10 @@ def test_site_script_logs_steps_and_writes_the_command(tmp_path):
         (
             "Checking what this computer needs",
             "Downloading the connector from hub.example.net",
-            "Building the connector image",
+            "Building the Stratum Sensor image",
             "Pairing with hub.example.net",
             "Setting up ports and the firewall",
-            "Starting the connector",
+            "Starting the Stratum Sensor",
         ),
         1,
     ):

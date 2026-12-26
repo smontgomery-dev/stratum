@@ -243,7 +243,7 @@ async def perform(kind, job):
     if len(json.dumps(result)) > MAX_RESULT - 16384:
         result = {
             "status": "error",
-            "reason": "Observation exceeds the connector size limit",
+            "reason": "Observation exceeds the Stratum Sensor size limit",
         }
     return {"id": job["id"], "result": result}
 

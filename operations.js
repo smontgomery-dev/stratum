@@ -58,31 +58,31 @@ function siteHealth(site) {
   const issues = [];
   const silent = used.length && count('stale') + count('error') === used.length;
   if (known && site.remote && !site.connected) {
-    issues.push({tone:'error',site,text:'No site connector is connected. Polling at this site is paused.'});
+    issues.push({tone:'error',site,text:'No Stratum Sensor is connected. Polling at this site is paused.'});
   } else if (silent) {
     issues.push({tone:'error',site,text:'No device at this site has reported recently. Check the '+
-      (known && site.remote ? 'site connectors' : 'polling worker')+' and management network.'});
+      (known && site.remote ? 'Stratum Sensors' : 'polling worker')+' and management network.'});
   }
   const outdated = {rolled_back:'its update was rolled back',incompatible:'it needs a reinstall to update',
     blocked:'it cannot write its update folder',unknown:'it predates automatic updates and needs one reinstall',
     installer:'the new installer has to be run on its computer once'};
   for (const c of siteConnectors(site) || []) {
     if (outdated[c.update])
-      issues.push({tone:'stale',site,text:`Connector ${c.name} is not on the central version: ${outdated[c.update]}.`});
+      issues.push({tone:'stale',site,text:`Stratum Sensor ${c.name} is not on the central version: ${outdated[c.update]}.`});
     if (c.certificate === 'expired')
-      issues.push({tone:'error',site,text:`Connector ${c.name}’s client certificate expired ${day(c.certificate_expires)}. It cannot reconnect until you pair it again with a new setup code.`});
+      issues.push({tone:'error',site,text:`Stratum Sensor ${c.name}’s client certificate expired ${day(c.certificate_expires)}. It cannot reconnect until you pair it again with a new setup code.`});
     else if (c.certificate === 'expiring') {
       const days = Math.max(0,Math.ceil((c.certificate_expires*1000 - Date.now())/86400000));
       issues.push({tone:'stale',site,text:c.rotation && c.rotation.state!=='manual'
-        ? `Connector ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). It renews itself once it connects; check that the connector host is running.`
-        : `Connector ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). Update or reinstall it so it rotates its certificate on its own.`});
+        ? `Stratum Sensor ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). It renews itself once it connects; check that the Stratum Sensor host is running.`
+        : `Stratum Sensor ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). Update or reinstall it so it rotates its certificate on its own.`});
     }
     if (c.key?.retired_used)
-      issues.push({tone:'error',site,text:`A certificate connector ${c.name} had already replaced was presented on ${day(c.key.retired_used)} and refused. If its host was not restored from a backup, forget the connector and pair it again.`});
+      issues.push({tone:'error',site,text:`A certificate Stratum Sensor ${c.name} had already replaced was presented on ${day(c.key.retired_used)} and refused. If its host was not restored from a backup, forget the Stratum Sensor and pair it again.`});
     if (c.rotation?.state === 'problem')
-      issues.push({tone:'stale',site,text:`Connector ${c.name} could not rotate its certificate: ${c.rotation.problem || 'unknown problem'}. It keeps working with its current certificate.`});
+      issues.push({tone:'stale',site,text:`Stratum Sensor ${c.name} could not rotate its certificate: ${c.rotation.problem || 'unknown problem'}. It keeps working with its current certificate.`});
     if (c.state === 'offline' && site.connected)
-      issues.push({tone:'stale',site,text:`Connector ${c.name} is offline. Last seen ${c.last_seen ? ago(c.last_seen)+' ago' : 'never'}.`});
+      issues.push({tone:'stale',site,text:`Stratum Sensor ${c.name} is offline. Last seen ${c.last_seen ? ago(c.last_seen)+' ago' : 'never'}.`});
   }
   const interrupted = issues.some(i=>i.tone==='error');
   for (const d of local) {
@@ -107,7 +107,7 @@ function collection(site) {
   const list = siteConnectors(site);
   const total = list ? list.filter(c=>c.state!=='expired').length : null;
   return {tone:site.connected ? (list && list.some(c=>c.state==='offline') ? 'partial' : 'online') : 'error',
-    name:'Site connectors',detail:site.connected+(total !== null ? ' of '+total : '')+' connected'};
+    name:'Stratum Sensors',detail:site.connected+(total !== null ? ' of '+total : '')+' connected'};
 }
 // The navigation marker covers every site, whatever the site filter shows.
 function healthIndicator() {
@@ -146,10 +146,10 @@ function healthPage() {
   const hub = sites.map(s=>connectorDetail.get(s.name)?.data?.hub).find(h=>h?.certificate);
   const hubIssues = [];
   if (hub?.certificate === 'expired')
-    hubIssues.push({tone:'error',text:`The connector hub’s server certificate expired ${day(hub.certificate_expires)}. Stratum renews it on its own; if this stays, run ./stratumctl status on the server.`});
+    hubIssues.push({tone:'error',text:`The Stratum Sensor hub’s server certificate expired ${day(hub.certificate_expires)}. Stratum renews it on its own; if this stays, run ./stratumctl status on the server.`});
   else if (hub?.certificate === 'expiring') {
     const days = Math.max(0,Math.ceil((hub.certificate_expires*1000 - Date.now())/86400000));
-    hubIssues.push({tone:'stale',text:`The connector hub’s server certificate expires in ${days} day${days===1?'':'s'} (${day(hub.certificate_expires)}). Stratum renews its built-in certificate on its own; a certificate you installed yourself must be replaced before then.`});
+    hubIssues.push({tone:'stale',text:`The Stratum Sensor hub’s server certificate expires in ${days} day${days===1?'':'s'} (${day(hub.certificate_expires)}). Stratum renews its built-in certificate on its own; a certificate you installed yourself must be replaced before then.`});
   }
   const server = platformAdmin ? posture.findings.map(f=>({tone:f.tone==='info' ? 'info' : 'stale',text:f.text,server:true})) : [];
   const issues = [...hubIssues,...reports.flatMap(r=>r.issues),...server].sort((a,b)=>rank(a)-rank(b));
@@ -168,7 +168,7 @@ function healthPage() {
   else if (!remote.length) connectorMetric = ['—','','No remote sites'];
   else if (details.every(Boolean)) {
     const all = details.flat().filter(c=>c.state!=='expired');
-    connectorMetric = [all.filter(c=>c.state==='connected').length,all.length,'Connectors online'];
+    connectorMetric = [all.filter(c=>c.state==='connected').length,all.length,'Stratum Sensors online'];
   } else connectorMetric = [remote.filter(s=>s.connected).length,remote.length,'Remote sites connected'];
   const versions = versionPanel(remote);
   if (versions.paired) connectorMetric[3] = `${versions.current} of ${versions.paired} on the central version`;
@@ -188,7 +188,7 @@ function healthPage() {
       r.latest ? `<time title="${date(r.latest)}">${ago(r.latest)} ago</time>` : '—'];
   });
   let connectors;
-  if (!known) connectors = empty('shield','Connector status is restricted','Administrators can see how each site is polled.');
+  if (!known) connectors = empty('shield','Stratum Sensor status is restricted','Administrators can see how each site is polled.');
   else if (!remote.length) connectors = empty('check','No remote sites','Every site in this view is polled by the organization’s worker.');
   else if (!connectorAccess()) connectors = table(['Site','Connected'],remote.map(s=>[escapeText(s.name),
     `<span class="badge ${s.connected?'online':'error'}">${s.connected ? s.connected+' connected' : 'None connected'}</span>`]));
@@ -205,7 +205,7 @@ function healthPage() {
         return [escapeText(s.name),`<span class="mono">${escapeText(c.name)}</span>`,`<span class="badge ${tone}">${label}</span>${role}`,seen,manage(s)];
       });
     });
-    connectors = table(['Site','Connector','State','Last seen',''],list);
+    connectors = table(['Site','Stratum Sensor','State','Last seen',''],list);
   }
   const html = `<div class="panel health-summary ${overall}">
       <div class="health-state"><span class="health-pulse" aria-hidden="true"></span>
@@ -220,7 +220,7 @@ function healthPage() {
     <div class="health-grid">
       <section class="panel"><div class="panel-title"><h2>Needs attention</h2><span class="count">${formatCount(issues.length)}</span></div>
         ${issues.length ? `<ul class="health-issues">${attention}</ul>` : empty('check','Nothing needs attention','Every device in this view reported on schedule.')}</section>
-      <section class="panel"><div class="panel-title"><h2>Site connectors</h2></div><div class="health-connectors">${connectors}</div></section>
+      <section class="panel"><div class="panel-title"><h2>Stratum Sensors</h2></div><div class="health-connectors">${connectors}</div></section>
     </div>
     ${versions.html}
     <section class="panel"><div class="panel-title"><h2>Sites</h2><span class="count">${formatCount(reports.length)}</span></div>
@@ -260,12 +260,12 @@ function versionPanel(remote) {
   }
   const behind = out.paired - out.current;
   const head = !release.enabled ? 'Automatic updates are turned off on the hub.' :
-    `Central offers connector version <span class="mono">${escapeText(release.label)}</span>.`;
-  out.html = `<div class="panel versions" role="region" aria-label="Connector versions"><div class="panel-title"><h2>Connector versions</h2>
+    `Central offers Stratum Sensor version <span class="mono">${escapeText(release.label)}</span>.`;
+  out.html = `<div class="panel versions" role="region" aria-label="Stratum Sensor versions"><div class="panel-title"><h2>Stratum Sensor versions</h2>
       <span class="badge ${behind ? 'partial' : 'online'}">${behind ? formatCount(behind)+' behind' : 'All on central version'}</span></div>
-      <p class="view-note">${icon('shield')}<span>${head} Connectors update themselves one at a time per site. <b>Patch now</b> asks a connector to install it at its next check-in, even when the site is set to manual. <b>Retry update</b> tries a release that rolled back once more. Connectors marked <b>Needs reinstall</b> or <b>Version unknown</b> need a new image or installer.</span></p>
+      <p class="view-note">${icon('shield')}<span>${head} Stratum Sensors update themselves one at a time per site. <b>Patch now</b> asks a Stratum Sensor to install it at its next check-in, even when the site is set to manual. <b>Retry update</b> tries a release that rolled back once more. Stratum Sensors marked <b>Needs reinstall</b> or <b>Version unknown</b> need a new image or installer.</span></p>
       <div id="patch-error" class="alert" role="alert" hidden></div>
-      ${rows.length ? table(['Site','Connector','Version','Runs on','Update',''],rows) : empty('check','No paired connectors','Pair a connector to see its version.')}
+      ${rows.length ? table(['Site','Stratum Sensor','Version','Runs on','Update',''],rows) : empty('check','No paired Stratum Sensors','Pair a Stratum Sensor to see its version.')}
     </div>`;
   return out;
 }
@@ -310,10 +310,10 @@ for (const id of ['health-view','diagram-view']) {
     }
     const patch = e.target.closest('[data-patch]');
     if (patch) return patchConnectors(`connectors/${encodeURIComponent(patch.dataset.patch)}/update`,{},patch.dataset.site,
-      'Install the central connector version on this connector at its next check-in?');
+      'Install the central Stratum Sensor version on this Stratum Sensor at its next check-in?');
     const all = e.target.closest('[data-patch-site]')?.dataset.patchSite;
     if (all) return patchConnectors('connectors/patch',{site:all},all,
-      `Patch every connector at ${all} that is behind? They update one at a time, so the site stays monitored.`);
+      `Patch every Stratum Sensor at ${all} that is behind? They update one at a time, so the site stays monitored.`);
     const name = e.target.closest('[data-connectors]')?.dataset.connectors;
     const target = locations.find(s=>s.name===name);
     if (target) manageConnectors(target);

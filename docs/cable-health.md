@@ -22,7 +22,7 @@ Click a port for its history: damaged frames and received light per day for 90 d
 
 ## What each platform reports
 
-Port speeds come with every poll. Damaged frames, duplex and light are read beside a poll about every 15 minutes, from the server or the site connector, and take at most 8 seconds more over HTTPS. Over SSH and SNMP they use the time the poll leaves.
+Port speeds come with every poll. Damaged frames, duplex and light are read beside a poll about every 15 minutes, from the server or the Stratum Sensor, and take at most 8 seconds more over HTTPS. Over SSH and SNMP they use the time the poll leaves.
 
 | Platform | Damaged frames | Duplex | Light levels | Limits of the transceiver |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ The first count of errors needs two readings. Weakening light needs about two we
 
 ## For developers
 
-- `drivers.LinkMonitor`, `ClassicCatalyst.links` and `SnmpSwitch.links` read. `drivers.observe` adds `_links` to a poll result; `remote_results.Link` checks what a connector sends.
+- `drivers.LinkMonitor`, `ClassicCatalyst.links` and `SnmpSwitch.links` read. `drivers.observe` adds `_links` to a poll result; `remote_results.Link` checks what a Stratum Sensor sends.
 - `link_health.py`: `poll` runs from `poll.store_sample`, `judge` holds the rules, the constants at the top hold the numbers. `cables.js` is the page.
 - Migration 127: `link_state` (last reading and problems per device), `link_history` (per hour and day, kept as long as the hourly and daily history in [history.md](history.md)), `link_resets`.
 - API: `GET /links?site=`, `GET /devices/{id}/links?port=`, `POST /devices/{id}/links/fixed`.

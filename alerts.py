@@ -362,7 +362,7 @@ def evaluate():
                             r.name + " · client certificate",
                             cert == "expired",
                             words=(
-                                " · expired, the connector cannot reconnect",
+                                " · expired, the Stratum Sensor cannot reconnect",
                                 " · valid",
                             ),
                         )

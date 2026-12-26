@@ -327,7 +327,7 @@ def _connector(c, user, uid):
         t=user["tenant"],
     ).first()
     if not row:
-        raise HTTPException(404, "Connector unavailable.")
+        raise HTTPException(404, "Stratum Sensor unavailable.")
     return row
 
 

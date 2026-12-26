@@ -127,7 +127,7 @@ const adviceView = (() => {
     address:['Talks to a botnet server','It keeps calling a server on a botnet list, and few other clients do.']};
   function settings(data) {
     return `<section class="panel"><div class="panel-title"><h2>Acting without a person</h2></div>
-      <p class="wclient-meta">Off unless you turn it on for a site. Stratum then quarantines the clearest cases by itself, always for a limited time, and tells you. It leaves everything else to you, and never touches uplinks, managed devices, servers of the network, connectors or its own address.${data.approval ? ' Your organization requires a second administrator for every change, so Stratum only recommends.' : ''}</p>
+      <p class="wclient-meta">Off unless you turn it on for a site. Stratum then quarantines the clearest cases by itself, always for a limited time, and tells you. It leaves everything else to you, and never touches uplinks, managed devices, servers of the network, Stratum Sensors or its own address.${data.approval ? ' Your organization requires a second administrator for every change, so Stratum only recommends.' : ''}</p>
       ${table(['Site','By itself','How','Set by',''],data.sites.map((s,i)=>[esc(s.site),s.kinds.length ? s.kinds.map(k=>esc(KINDS[k][0])).join('<br>') : '<span class="muted">Off</span>',
         s.kinds.length ? `${s.method==='vlan' ? 'Move to '+(s.vlan ? 'VLAN '+esc(s.vlan) : 'the quarantine VLAN') : 'Shut the port'}<small class="port-sub">For ${plural(s.hours,'hour')}, up to ${formatCount(s.limit)} a day</small>` : '—',esc(s.actor || '—'),
         `<button type="button" data-advice-auto="${i}">Change</button>`]))}</section>`;

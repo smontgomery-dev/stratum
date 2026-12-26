@@ -103,7 +103,7 @@ HINTS = {
 }
 SAVED = "Running configuration saved to the startup configuration."
 UNREACHABLE = "The switch could not be reached, so nothing was saved."
-OLD_CONNECTOR = "The site connector is too old to save. It updates itself to this server's version; try again after it has."
+OLD_CONNECTOR = "The Stratum Sensor is too old to save. It updates itself to this server's version; try again after it has."
 EXPIRED = "No poll picked up the save in 15 minutes. Nothing was sent."
 MESSAGES = {
     "saved": SAVED,

@@ -69,8 +69,8 @@ const firewallView = (() => {
       if (shown === next) return; // leave a selection or a closed section alone
       shown = next;
       hint.innerHTML = (waiting ? `<p class="error" role="status"><b>Do not use these steps yet.</b> ${esc(waiting)}</p>`
-        : at ? `<p role="status">The connector is ready on UDP ${esc(at.port)}.</p>` : '') +
-        `<details open><summary>How to point it here${waiting ? ' (after the connector is ready)' : ''}</summary><p>${setupHint(vendor, at)}</p></details>`;
+        : at ? `<p role="status">The Stratum Sensor is ready on UDP ${esc(at.port)}.</p>` : '') +
+        `<details open><summary>How to point it here${waiting ? ' (after the Stratum Sensor is ready)' : ''}</summary><p>${setupHint(vendor, at)}</p></details>`;
     };
     const start = () => {
       edit?.stop(); at = null; draw();
@@ -87,7 +87,7 @@ const firewallView = (() => {
   function setupPanel(f, added=false) {
     const {panel, action} = opUI;
     const form = panel((added ? 'Added · ' : 'Syslog setup · ') + f.name,
-      (added ? `<p>${esc(f.name)} is added. Now point its syslog at the connector.</p>` : '') +
+      (added ? `<p>${esc(f.name)} is added. Now point its syslog at the Stratum Sensor.</p>` : '') +
       `<div data-logs></div><footer>${action('Done', true)}</footer>`,
       async () => { await logs.store(); logs.stop(); $('guide').close(); showOperation() });
     const logs = logSetup(form.querySelector('[data-logs]'), f.site, f.vendor);
@@ -101,7 +101,7 @@ const firewallView = (() => {
        <label>Address the firewall sends syslog from<input name="address" maxlength="15" required placeholder="192.168.1.1" inputmode="decimal"></label>` +
       field('vendor', 'Make', vendors.map(v => [v, vendorNames[v] || v]), 'auto') +
       `<div data-logs></div>
-       <p>The address must be inside the site's management networks. Its messages count against a larger allowance at the connector, and only traffic, DNS, DHCP and security lines are kept. The connector picks the change up within a minute, with no restart.</p>` +
+       <p>The address must be inside the site's management networks. Its messages count against a larger allowance at the Stratum Sensor, and only traffic, DNS, DHCP and security lines are kept. The Stratum Sensor picks the change up within a minute, with no restart.</p>` +
       `<footer>${action('Add', true)}</footer>`,
       async values => {
         // The port first: when it is refused, nothing is added and the form stays as typed.
@@ -124,7 +124,7 @@ const firewallView = (() => {
     };
     const rows = list.firewalls.map(f => {
       const fresh = f.last_seen && now() - f.last_seen < 900;
-      const badge = !f.connector ? '<span class="badge error">No connector at this site</span>'
+      const badge = !f.connector ? '<span class="badge error">No Stratum Sensor at this site</span>'
         : fresh ? '<span class="badge online">Receiving</span>'
         : f.last_seen ? `<span class="badge stale">Last message ${esc(date(f.last_seen))}</span>` : '<span class="badge partial">Waiting for first message</span>';
       return `<article><div class="op-row"><span class="fw-firewalls-logo">${firewallVendors.badge(f.vendor)}</span><b>${esc(f.name)}</b><span>${esc(f.address)} · ${esc(vendorNames[f.vendor] || f.vendor)} · ${esc(f.site)}</span>${badge}
@@ -132,7 +132,7 @@ const firewallView = (() => {
         <p><small>${number(f.messages)} messages · traffic ${number(f.traffic)} · DNS ${number(f.dns)} · DHCP ${number(f.dhcp)} · events ${number(f.events)}</small></p>
         ${!f.last_seen ? `<details><summary>How to point it here</summary><p>${setupHint(f.vendor, receiver(f.site))}</p></details>` : ''}</article>`;
     }).join('');
-    return rows || `<p>No firewall added yet. ${admin ? 'Add one, then point its remote syslog at the connector of its site.' : 'An administrator can add one.'}</p>`;
+    return rows || `<p>No firewall added yet. ${admin ? 'Add one, then point its remote syslog at the Stratum Sensor of its site.' : 'An administrator can add one.'}</p>`;
   }
 
   const count = (n, one, many=one+'s') => `${number(n)} ${n === 1 ? one : many}`;
@@ -284,7 +284,7 @@ const firewallView = (() => {
   const redraw = () => { forced = true; held = null; return showOperation() };
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = demoOnly('Firewall logs','Firewall logs need a Stratum server and a site connector that receives the firewall\'s syslog.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Firewall logs','Firewall logs need a Stratum server and a Stratum Sensor that receives the firewall\'s syslog.'); return }
     const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
     const mine = root.querySelector('.fwlog');
     // The page refreshes itself: leave it alone while someone types or reads older rows.
@@ -319,7 +319,7 @@ const firewallView = (() => {
     // First run: one explanation and one button, not empty tabs.
     if (!list.firewalls.length) {
       root.innerHTML = `<section class="panel fwlog-none">${empty('shield', 'No firewall yet',
-        `Add a firewall and point its syslog at the connector of its site. Stratum then shows its traffic, security events, VPN, sign-ins and changes, DNS lookups and DHCP leases, kept for ${list.days} days.`,
+        `Add a firewall and point its syslog at the Stratum Sensor of its site. Stratum then shows its traffic, security events, VPN, sign-ins and changes, DNS lookups and DHCP leases, kept for ${list.days} days.`,
         admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : '')}</section>`;
       const first = root.querySelector('#firewall-add');
       if (first) first.onclick = () => addForm(sites, list.vendors);
@@ -511,19 +511,19 @@ const firewallView = (() => {
     if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'firewall', 'The names of GlobalProtect users are not read until you trust it.');
     const why = {ok:'GlobalProtect users are read with the PAN-OS API key.',
       denied:'The firewall refused the API key. Check the key and that its admin role allows Operational Requests in the XML API.',
-      unreachable:'The site connector could not reach the HTTPS management interface. Check its permitted addresses and the API port.',
+      unreachable:'The Stratum Sensor could not reach the HTTPS management interface. Check its permitted addresses and the API port.',
       unavailable:'The firewall answered without a list of GlobalProtect users. Check that its admin role allows Operational Requests in the XML API.',
       untrusted:'The firewall\'s HTTPS certificate could not be read.',changed:'The firewall\'s HTTPS certificate could not be read.'}[a.state];
     return why ? `<p class="report-note"><b>API:</b> ${esc(why)}</p>` : '';
   }
   function routingApi(d) {
     const a = d.latest?.api_read;
-    if (!a && d.latest?.status === 'error') return typeof admin !== 'undefined' && admin ? '<p class="report-note">With a REST API token under Edit, Stratum reads this FortiGate, its FortiSwitches and its FortiAPs even while SNMP does not answer. One already saved is kept, and is used once the site connector has updated itself.</p>' : '';
+    if (!a && d.latest?.status === 'error') return typeof admin !== 'undefined' && admin ? '<p class="report-note">With a REST API token under Edit, Stratum reads this FortiGate, its FortiSwitches and its FortiAPs even while SNMP does not answer. One already saved is kept, and is used once the Stratum Sensor has updated itself.</p>' : '';
     if (!a) return typeof admin !== 'undefined' && admin ? `<p class="report-note">Add a REST API token under Edit to bring in the FortiSwitches and FortiAPs this FortiGate manages, and its full routing table and neighbors. Without it, routing is read over SNMP, which on FortiOS leaves out OSPF and often BGP neighbors.</p>` : '';
     if (a.state === 'ok') return `<p class="report-note">Routing is read over the FortiOS REST API.</p>`;
     if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'FortiGate', d.latest.status === 'error' ? 'SNMP does not answer either, so nothing is read until you trust it.' : 'Routing is read over SNMP until you trust it.');
     const why = {denied:'The FortiGate refused the REST API token (check the token, its trusted hosts and that its profile can read Network, Router).',
-      unreachable:'The FortiGate\'s HTTPS API could not be reached from the site connector (check HTTPS administrative access on that interface and the API port).',
+      unreachable:'The FortiGate\'s HTTPS API could not be reached from the Stratum Sensor (check HTTPS administrative access on that interface and the API port).',
       unavailable:'The FortiGate answered, but returned no routing monitors for this token.',
       untrusted:'The FortiGate\'s HTTPS certificate could not be read.',changed:'The FortiGate\'s HTTPS certificate could not be read.'}[a.state];
     const instead = d.latest.status === 'error' || restOnly(d) ? '' : ' Routing falls back to SNMP.';

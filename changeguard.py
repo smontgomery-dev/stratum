@@ -55,7 +55,7 @@ def eligibility(c, user, plan):
             os.getenv("STRATUM_REMOTE_CHANGEGUARD") != "1"
             or not (plan.get("delivery") or {}).get("id")
         ):
-            return "No switch password is kept at a site, so ChangeGuard does not run through a connector. Use Apply to switch or Configure on the port."
+            return "No switch password is kept at a site, so ChangeGuard does not run through a Stratum Sensor. Use Apply to switch or Configure on the port."
     elif plan.get("delivery"):
         return "Site assignment changed. Review again."
     return ""
@@ -146,7 +146,7 @@ def expire(c):
             c,
             overdue,
             "uncertain",
-            reason="No connector verified recovery. Restore site access and retry verification."
+            reason="No Stratum Sensor verified recovery. Restore site access and retry verification."
             if overdue["connector"]
             else "No ChangeGuard worker verified recovery. Check the switches, then retry verification.",
         )

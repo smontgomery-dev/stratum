@@ -63,7 +63,7 @@ class Failed(Exception):
 
 USED = (
     "Stratum did not accept the setup code. A code works once, for one hour. "
-    "Create a new one in Sites > Connectors and paste it again."
+    "Create a new one in Sites > Stratum Sensors and paste it again."
 )
 
 
@@ -115,8 +115,8 @@ def problem(error, host):
         )
     if isinstance(error, PermissionError):
         return (
-            "Stratum did not accept this connector. It may have been removed in "
-            "Sites > Connectors. Create a new setup code and pair again."
+            "Stratum did not accept this Stratum Sensor. It may have been removed in "
+            "Sites > Stratum Sensors. Create a new setup code and pair again."
         )
     if isinstance(error, OSError):
         return (
@@ -301,7 +301,7 @@ def keep(folder, key, pem, ca_pem, reply):
     )
     # Last: with it the site counts as paired.
     private(folder / "cert.pem", cert.encode("ascii"))
-    return f"paired as {reply.get('name') or 'connector'}"
+    return f"paired as {reply.get('name') or 'Stratum Sensor'}"
 
 
 def claim(host, pin, folder, port=PORT):
@@ -366,8 +366,8 @@ def refused(error) -> str:
         )
     if error.code == 403:
         return (
-            "Stratum refused it (HTTP 403). This connector may have been removed in "
-            "Sites > Connectors, or this computer's clock is wrong"
+            "Stratum refused it (HTTP 403). This Stratum Sensor may have been removed in "
+            "Sites > Stratum Sensors, or this computer's clock is wrong"
         )
     return f"the server answered HTTP {int(error.code)}"
 
@@ -448,4 +448,4 @@ if __name__ == "__main__":
         )
     except Failed as exc:
         sys.exit(str(exc))
-    print(f"Stratum site connector {outcome}.")
+    print(f"Stratum Sensor {outcome}.")

@@ -255,10 +255,10 @@ const writeOptions = [
   ['ports','Port changes','Administrators can configure a switch port from the device page: access or trunk, VLANs, description, shut down and more. Stratum reads the port first, shows the exact change for review, reads it back afterwards and restores the old settings if the switch did not take them. On unless you turn it off. Cisco IOS, IOS XE and NX-OS, Arista EOS and HPE Aruba CX. Changes to the Wi-Fi of a Catalyst 9800 need this too, and are allowed for each controller on its own.'],
   ['quarantine','Block clients on controllers','Administrators can quarantine a client by its MAC address on a Catalyst 9800, a UniFi console or a FortiGate. Stratum adds one entry, reads it back, and removes only its own entry on release. UniFi has no published call for this, so Stratum uses the one behind the console\'s own Block button. Moving a client to a quarantine VLAN or shutting its port follows Port changes instead.'],
   ['logins','Password changes on switches','Administrators can change the password Stratum signs in with, and a site\'s SNMP user, on many switches at once under Configuration › Switch passwords. Stratum checks that the new one works before the old one goes, and saves the switch\'s configuration. IOS XE, IOS, NX-OS, Arista EOS and Aruba CX (login password only).'],
-  ['save_startup','Save to startup','Administrators can save a switch\'s running configuration to its startup configuration from the device page. Works for switches the server polls and switches at connector sites.'],
+  ['save_startup','Save to startup','Administrators can save a switch\'s running configuration to its startup configuration from the device page. Works for switches the server polls and switches at Stratum Sensor sites.'],
   ['restart','Scheduled restarts','Administrators can schedule a restart in the site\'s time zone from the device page (Schedule). Stratum checks the device clock and NTP first and does nothing if the clock is off. Cisco, Arista, Juniper and HPE Aruba CX.'],
   ['firmware','Scheduled software updates','Administrators can upload Cisco Catalyst 9000 images and schedule an update. The image is copied to the switch ahead of time; at the scheduled time the switch activates it and rolls back on its own if Stratum cannot confirm it.'],
-  ['capture','Packet capture on switches','Administrators can capture packets on a port of a Catalyst switch with IOS XE from Troubleshooting, for up to a minute. The switch\'s configuration does not change, but the capture uses its processor, and captured packets can hold private data. Captures on a site connector\'s own network card do not need this.'],
+  ['capture','Packet capture on switches','Administrators can capture packets on a port of a Catalyst switch with IOS XE from Troubleshooting, for up to a minute. The switch\'s configuration does not change, but the capture uses its processor, and captured packets can hold private data. Captures on a Stratum Sensor\'s own network card do not need this.'],
   ['console','Configure-mode console','Administrators of an organization can open an SSH console in configure mode from the device page, using the monitoring login or one they enter. Stratum cannot limit what is typed, so this is a device write. While it is off, the console opens only in Observe mode with a read-only login.'],
 ];
 function writesTab() {
@@ -415,7 +415,7 @@ function clusterTab() {
       ['Connections',d.max_connections ? `${formatCount(d.connections)} <span>of ${formatCount(d.max_connections)}</span>` : '—'],
       ['Longest transaction',d.longest_transaction==null ? '—' : `${formatCount(d.longest_transaction)} s`],
       ['Replicas',replicas]])}</section>`;
-  const polling = `<section class="panel"><div class="panel-title"><h2>Polling and site connectors</h2></div>${facts([
+  const polling = `<section class="panel"><div class="panel-title"><h2>Polling and Stratum Sensors</h2></div>${facts([
       ['Devices',formatCount(p.devices || 0)],
       ['Polling now',formatCount(p.in_flight || 0)],
       ['Waiting',formatCount(p.queued || 0)],
@@ -500,7 +500,7 @@ function haSetup() {
       ${field('c','C · Witness VM','10.82.0.13')}
     </div></fieldset>
     <fieldset><legend>2 &nbsp; Site connectivity</legend><div class="ha-fields">
-      ${field('host','Connector DNS name','hub.example.net','maxlength="253"')}
+      ${field('host','Stratum Sensor DNS name','hub.example.net','maxlength="253"')}
       ${field('networks','Management networks · comma-separated CIDRs','10.40.0.0/16, 10.60.0.0/16','maxlength="1400"')}
     </div>
     <p id="ha-routed">A and B need stable addresses reachable from your sites. Publish both load balancers under one DNS name. C only needs private connectivity to A and B. While a database is offline, the other can accept writes without a second copy.</p>
@@ -520,7 +520,7 @@ function haReview(p) {
   const edges=p.nodes.split(',').slice(0,2).map(escapeText).join(' and ');
   const copy=(value)=>`<div class="ha-command"><code>${escapeText(value)}</code><button type="button" data-ha-copy>Copy</button></div>`;
   return `<div class="actions"><button type="button" id="ha-edit">Edit addresses</button><span class="badge online">Address checks passed</span></div>
-    <p>Copy the same verified stratum.run file to each fresh Linux host. These steps create a new cluster. They do not migrate your existing inventory, users or connector keys.</p>
+    <p>Copy the same verified stratum.run file to each fresh Linux host. These steps create a new cluster. They do not migrate your existing inventory, users or Stratum Sensor keys.</p>
     <h3>1 &nbsp; Generate once on A</h3>${copy(command)}
     <h3>2 &nbsp; Transfer the matching files privately</h3>
     <p>On A, keep <code>/opt/stratum/ha-secrets/a</code> in place. Transfer only the matching folder (including the hidden <code>.env</code> and <code>cluster-ca.pem</code>) to <code>/secure/b</code> on B and <code>/secure/c</code> on C. Keep an encrypted offline copy of all three folders.</p>
@@ -532,7 +532,7 @@ function haReview(p) {
     ${copy('cd /opt/stratum && sudo ./stratumctl admin')}
     <h3>4 &nbsp; Verify before switching traffic</h3>
     ${!p.vip ? `<p>Check <b>Settings → Cluster</b> for one active app, one standby and one streaming replica. Publish <b>${escapeText(p.host)}</b> with both A records pointing to ${edges} for site TLS on 443. Exclude C. For the console, put TLS in front of both private upstreams on port 8080. Use health-checked DNS or an existing redundant frontend to remove unreachable endpoints. See <code>docs/ha.md</code>.</p>` :
-    `<p>Check <b>Settings → Cluster</b> for one active app, one standby and two streaming replicas. Put TLS in front of the private console at <code>${escapeText(p.vip.split('/')[0])}:8080</code>. Point <b>${escapeText(p.host)}</b> to the floating IP for connectors on TCP 443. See <code>docs/ha.md</code> for firewall and failover checks.</p>`}
+    `<p>Check <b>Settings → Cluster</b> for one active app, one standby and two streaming replicas. Put TLS in front of the private console at <code>${escapeText(p.vip.split('/')[0])}:8080</code>. Point <b>${escapeText(p.host)}</b> to the floating IP for Stratum Sensors on TCP 443. See <code>docs/ha.md</code> for firewall and failover checks.</p>`}
     <div class="actions"><button type="button" id="ha-download">Download instructions</button>
     <button type="button" data-settings-tab="cluster" class="primary">View cluster</button></div>`;
 }
@@ -731,8 +731,8 @@ $('settings-view').addEventListener('click',async e=>{
     const name = `${v.commit.slice(0,12)} (“${v.subject}”)`;
     const restore = Boolean(v.undo?.length);
     const question = restore
-      ? `Roll back to ${name}?\n\nThis version came before database changes ${v.undo.join(', ')}. To go back, Stratum restores the backup ${v.backup}${v.backup_stamp ? ' from '+date(v.backup_stamp) : ''}.\n\nEverything changed after that backup is lost: devices, sites, people, settings, audit entries and history added or changed since then.\n\nA backup of the current database is taken first and kept under Backups. Monitoring pauses for a few minutes and site connectors switch to the same version.`
-      : `Roll back to ${name}?\n\nMonitoring pauses while Stratum backs up the database, switches to that version, rebuilds and checks it. Your data stays as it is. Site connectors switch to the same version. If a check fails, the current version comes back.`;
+      ? `Roll back to ${name}?\n\nThis version came before database changes ${v.undo.join(', ')}. To go back, Stratum restores the backup ${v.backup}${v.backup_stamp ? ' from '+date(v.backup_stamp) : ''}.\n\nEverything changed after that backup is lost: devices, sites, people, settings, audit entries and history added or changed since then.\n\nA backup of the current database is taken first and kept under Backups. Monitoring pauses for a few minutes and Stratum Sensors switch to the same version.`
+      : `Roll back to ${name}?\n\nMonitoring pauses while Stratum backs up the database, switches to that version, rebuilds and checks it. Your data stays as it is. Stratum Sensors switch to the same version. If a check fails, the current version comes back.`;
     if (!confirm(question)) return;
     if (restore && !confirm(`Restore the backup and lose the changes made since ${v.backup_stamp ? date(v.backup_stamp) : 'it was taken'}? This is the last confirmation.`)) return;
     updateBusy = true;

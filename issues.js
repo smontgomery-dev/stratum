@@ -122,7 +122,7 @@ const issuesView = (() => {
     const emptyIssues = state.range==='active' ? empty('check','Nothing is wrong right now','Ended issues stay listed under the longer periods.')
       : empty('check','No issues in this window','Port flaps, links and neighbors going down, and hardware faults appear here.');
     const syslogHint = data.syslog_seen ? `Syslog last reported ${ago(data.syslog_seen)} ago.` :
-      'No syslog received yet. Hardware faults, and flaps shorter than the poll interval, need switches to send syslog to their site connector.';
+      'No syslog received yet. Hardware faults, and flaps shorter than the poll interval, need switches to send syslog to their Stratum Sensor.';
     view.innerHTML = `${adviceView.slot()}<div class="panel issue-summary ${tone}">
         <div class="health-state"><span class="health-pulse" aria-hidden="true"></span>
           <div><small>Issues${$('site').value ? ' · '+escapeText($('site').value) : ''}</small><strong>${headline}</strong><p>${detail}</p></div></div>

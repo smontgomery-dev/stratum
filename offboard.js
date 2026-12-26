@@ -48,7 +48,7 @@ const offboardView = (() => {
     function first() {
       open('Offboard '+d.name, steps(0) + `
         <p>${esc(d.name)} · ${esc(d.address)} · ${esc(platforms[d.platform]||d.platform)} · ${esc(d.site)}${plan.device.serial ? ' · Serial '+esc(plan.device.serial) : ''}</p>
-        <p>If the switch stays in service elsewhere, paste these lines on it to remove what Switch setup added: the SNMPv3 user and the syslog and trap hosts that point at this site's connector${plan.collectors.length ? ' ('+esc(plan.collectors.join(', '))+')' : ''}. Skip this step if the switch is already unplugged or will be wiped.</p>
+        <p>If the switch stays in service elsewhere, paste these lines on it to remove what Switch setup added: the SNMPv3 user and the syslog and trap hosts that point at this site's Stratum Sensor${plan.collectors.length ? ' ('+esc(plan.collectors.join(', '))+')' : ''}. Skip this step if the switch is already unplugged or will be wiped.</p>
         <form id="offboard-config" class="offboard-form">
           <label>Management VRF <input name="vrf" maxlength="32" value="${esc(state.vrf)}" placeholder="Same as in Switch setup, or blank"></label>
           <label class="inline"><input type="checkbox" name="api" ${state.api?'checked':''}> Also turn off the management API Stratum used</label>
@@ -77,7 +77,7 @@ const offboardView = (() => {
           </fieldset>
           ${plan.snmp.site_user ? `<fieldset><legend>Site SNMPv3 user</legend>
             <label class="inline"><input type="radio" name="snmp" value="keep" ${state.snmp==='keep'?'checked':''}>
-              Keep it. The connector drops traps and syslog from this address once the switch is gone, and lists the address under unknown senders if it keeps sending.</label>
+              Keep it. The Stratum Sensor drops traps and syslog from this address once the switch is gone, and lists the address under unknown senders if it keeps sending.</label>
             <label class="inline"><input type="radio" name="snmp" value="rotate" ${state.snmp==='rotate'?'checked':''}>
               Rotate it so this switch's copy stops authenticating.${others ? ' '+count(others,'other switch','other switches')+' at this site must get the new secrets from Switch setup again.' : ''}</label>
           </fieldset>` : ''}

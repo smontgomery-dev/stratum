@@ -45,13 +45,13 @@ OPEN = ("queued", "running")
 
 FAILED = {
     "outside": "The device is outside the permitted management networks.",
-    "unsupported": "The site connector does not know this platform yet. It updates itself to this server's version; try again after it has.",
+    "unsupported": "The Stratum Sensor does not know this platform yet. It updates itself to this server's version; try again after it has.",
     "failed": "The test stopped on an unexpected answer. Nothing was kept.",
     "credentials": "The stored sign-in could not be read. Edit the device and enter it again.",
-    "malformed": "The site connector sent a report this server does not accept.",
+    "malformed": "The Stratum Sensor sent a report this server does not accept.",
 }
 WAITED = "No polling worker picked up the test. Check that the worker is running."
-WAITED_SITE = "The site connector did not pick up the test. Check that it is connected. A connector older than this server updates itself first."
+WAITED_SITE = "The Stratum Sensor did not pick up the test. Check that it is connected. A Stratum Sensor older than this server updates itself first."
 SILENT = "The test was started but never reported back."
 
 THROUGH = {

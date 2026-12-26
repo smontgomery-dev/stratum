@@ -54,8 +54,8 @@ When some switches could not be changed, choose **Try again**, or **Finish witho
 - Not supported: Cisco Business (it asks for the current password in a dialog), Junos, Dell, SONiC, ArubaOS-Switch and switches managed by a controller or cloud.
 - On IOS and IOS XE, `archive` with `log config` and without `hidekeys` writes typed passwords to the switch's own log. Turn `hidekeys` on.
 - With [change approvals](approvals.md) on, a second administrator approves a rotation before it starts.
-- A site connector must run this version. An older one answers that it cannot do this, and nothing changes.
+- A Stratum Sensor must run this version. An older one answers that it cannot do this, and nothing changes.
 
 ## For developers
 
-`credential_rotation.py` keeps rotations and hands out work, `drivers.login_job` does one switch, on the server (through the connector's relay for a site), as a `port_jobs` row with the port `(Login)` and no secret in it. `outcome` receives only a code. Tables: `credential_rotations`, `credential_items` and `snmp_credentials.pending` (migration 128). Tests: `test_credential_rotation.py`.
+`credential_rotation.py` keeps rotations and hands out work, `drivers.login_job` does one switch, on the server (through the Stratum Sensor's relay for a site), as a `port_jobs` row with the port `(Login)` and no secret in it. `outcome` receives only a code. Tables: `credential_rotations`, `credential_items` and `snmp_credentials.pending` (migration 128). Tests: `test_credential_rotation.py`.

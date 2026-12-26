@@ -1,6 +1,6 @@
-# Remote site connectors
+# Remote Stratum Sensors
 
-Stratum can poll devices behind a site firewall. The connector opens an outbound WebSocket over TLS to the full installation on **TCP 443**. Only the hub listens for connector traffic. The dashboard and the existing polling worker continue serving other sites.
+Stratum can poll devices behind a site firewall. The Stratum Sensor opens an outbound WebSocket over TLS to the full installation on **TCP 443**. Only the hub listens for Stratum Sensor traffic. The dashboard and the existing polling worker continue serving other sites.
 
 ```text
 Remote site                                      Full installation
@@ -15,57 +15,57 @@ The site service has no HTTP listener, database, Stratum user account, installat
 
 ## Passwords stay on the server
 
-The server signs in to the devices of a site itself. The connector opens the connections it asks for and passes the bytes on, the way a network cable would (`site_relay.py`, `connector_link.Edge`).
+The server signs in to the devices of a site itself. The Stratum Sensor opens the connections it asks for and passes the bytes on, the way a network cable would (`site_relay.py`, `connector_link.Edge`).
 
-- **A connector never gets** a device password, API token, SNMP secret, SNMPv3 trap user or RADIUS shared secret. That covers polls, connection tests, scans, port changes, the console, configuration backups, software updates, password rotation, traps and RADIUS.
-- **HTTPS and SSH end on the server.** It checks the device's certificate or host key before it signs in, so the connector sees encrypted traffic only. A connector that answered for a switch itself would show another certificate and get no password.
-- **Traps and RADIUS accounting** are passed on as they came. The server checks and reads them. While the server cannot be reached, RADIUS accounting gets no answer: senders repeat it or turn to their next accounting server. What the connector heard is kept and delivered later.
-- **It connects only inside the site's management networks**, which the connector checks for itself as well.
-- **Nothing is kept at the site by hand either.** Until 2026-12-26 remote ChangeGuard signed in from the site with an account in `guard-grants.json`. A connector no longer reads that file. Stratum shows **Credential at the site** when one is left, or when a Cloudflare Access token is stored there. To put a connector on its own mini PC, see [the Stratum box](connector-box.md).
+- **A Stratum Sensor never gets** a device password, API token, SNMP secret, SNMPv3 trap user or RADIUS shared secret. That covers polls, connection tests, scans, port changes, the console, configuration backups, software updates, password rotation, traps and RADIUS.
+- **HTTPS and SSH end on the server.** It checks the device's certificate or host key before it signs in, so the Stratum Sensor sees encrypted traffic only. A Stratum Sensor that answered for a switch itself would show another certificate and get no password.
+- **Traps and RADIUS accounting** are passed on as they came. The server checks and reads them. While the server cannot be reached, RADIUS accounting gets no answer: senders repeat it or turn to their next accounting server. What the Stratum Sensor heard is kept and delivered later.
+- **It connects only inside the site's management networks**, which the Stratum Sensor checks for itself as well.
+- **Nothing is kept at the site by hand either.** Until 2026-12-26 remote ChangeGuard signed in from the site with an account in `guard-grants.json`. A Stratum Sensor no longer reads that file. Stratum shows **Credential at the site** when one is left, or when a Cloudflare Access token is stored there. To put a Stratum Sensor on its own mini PC, see [the Stratum box](connector-box.md).
 
-What a taken-over connector could still do: cut connections, send made-up syslog, and reach devices inside the site's networks as any computer there could. Two things need care:
+What a taken-over Stratum Sensor could still do: cut connections, send made-up syslog, and reach devices inside the site's networks as any computer there could. Two things need care:
 
-- **The first time you trust a device**, compare its certificate or SSH fingerprint with the device's own screen, not only with what Stratum shows. That first reading came through the connector.
-- **SNMPv2c** has no encryption, so its community string can be read by whoever passes the traffic on, the connector included. Use SNMPv3.
+- **The first time you trust a device**, compare its certificate or SSH fingerprint with the device's own screen, not only with what Stratum shows. That first reading came through the Stratum Sensor.
+- **SNMPv2c** has no encryption, so its community string can be read by whoever passes the traffic on, the Stratum Sensor included. Use SNMPv3.
 
 ### Trusted certificates and host keys
 
-**Sites → Connectors → Device sign-ins** holds the private certificate authorities (PEM) and SSH host keys that apply to the whole site. The first connector of a site that connects after this update hands over the `devices.pem` and `known_hosts` it was installed with, once. After that only an administrator of the organization changes them, here, and every change is audited. The files at the site are no longer used. Without a certificate authority of its own, a site uses the server's `DEVICE_CA`.
+**Sites → Stratum Sensors → Device sign-ins** holds the private certificate authorities (PEM) and SSH host keys that apply to the whole site. The first Stratum Sensor of a site that connects after this update hands over the `devices.pem` and `known_hosts` it was installed with, once. After that only an administrator of the organization changes them, here, and every change is audited. The files at the site are no longer used. Without a certificate authority of its own, a site uses the server's `DEVICE_CA`.
 
-### Connectors from before this change
+### Stratum Sensors from before this change
 
-A connector that has not been updated gets no passwords either, so **its site is not polled until it has updated**. The dialog shows **Update needed**. Automatic updates install the new version by themselves; at a site set to manual, choose **Update**. Update connectors soon after the server. A connector that updates by itself does so as soon as it reconnects, which takes about a minute. Before you upgrade the server, open **Overview → Connectors**. A connector that is **Connected** and shows a version without **Update pending** updates by itself, unless its site is set to manual updates. One without a version was installed before 2026-12-16 and has to be installed again once.
+A Stratum Sensor that has not been updated gets no passwords either, so **its site is not polled until it has updated**. The dialog shows **Update needed**. Automatic updates install the new version by themselves; at a site set to manual, choose **Update**. Update Stratum Sensors soon after the server. A Stratum Sensor that updates by itself does so as soon as it reconnects, which takes about a minute. Before you upgrade the server, open **Overview → Stratum Sensors**. A Stratum Sensor that is **Connected** and shows a version without **Update pending** updates by itself, unless its site is set to manual updates. One without a version was installed before 2026-12-16 and has to be installed again once.
 
 Every request to a device now crosses the site's internet link, so a poll of a far site takes longer. Software images cross it once per switch.
 
 
-The quickest way to add one connector is **Wizards → Connector setup**: it asks for the site and the computer, gives you the installer and a one-time code or command, and shows when the connector connects. **Sites → Connectors** has the same pairing plus everything else (a second connector, failover, updates, certificate rotation, uninstall).
+The quickest way to add one Stratum Sensor is **Wizards → Stratum Sensor setup**: it asks for the site and the computer, gives you the installer and a one-time code or command, and shows when the Stratum Sensor connects. **Sites → Stratum Sensors** has the same pairing plus everything else (a second Stratum Sensor, failover, updates, certificate rotation, uninstall).
 
-## Download a connector
+## Download a Stratum Sensor
 
-Sign in as an administrator and open **Sites → Download connector**, even if the site list is empty. The same button is available inside a site's **Connectors** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
+Sign in as an administrator and open **Sites → Download Stratum Sensor**, even if the site list is empty. The same button is available inside a site's **Stratum Sensors** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
 
 - **Windows x64 · MSI** installs the [service, tray and guided setup](windows-connector.md#guided-setup-recommended). It works with a direct TLS hub and, from 0.5.0, through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
 - **Docker · ZIP** contains the build files, source and guides for Linux, Raspberry Pi and Windows. Extract it and follow the [manual setup](#1-prepare-the-installation) with your own certificates. Building requires network access for the base image and dependencies. With a built-in CA, the [one-line install](#one-line-site-install) handles setup and downloads its own bundle.
 
 Use a trusted connection to the console. Expand **Verify downloads** to compare the SHA-256 with `Get-FileHash .\Stratum-Site-Connector-x64.msi` on Windows or `sha256sum stratum-site-connector.zip` on Linux. Create a pairing code only when ready to move the site off the local polling worker.
 
-## Who can manage connectors
+## Who can manage Stratum Sensors
 
-Platform administrators, and administrators with Full access to an organization for the sites of that organization: create setup codes, see, prefer, update, rotate, uninstall and forget connectors, and change their syslog and trap ports. Site administrators, read-only accounts and other organizations are refused by the server.
+Platform administrators, and administrators with Full access to an organization for the sites of that organization: create setup codes, see, prefer, update, rotate, uninstall and forget Stratum Sensors, and change their syslog and trap ports. Site administrators, read-only accounts and other organizations are refused by the server.
 
-Setting up a connector shows nobody a password: [they stay on the server](#passwords-stay-on-the-server). Use dedicated read-only accounts for monitoring all the same.
+Setting up a Stratum Sensor shows nobody a password: [they stay on the server](#passwords-stay-on-the-server). Use dedicated read-only accounts for monitoring all the same.
 
 The server's own list of allowed networks and the hub certificate are shown to platform administrators only.
 
-## Set up the first connector
+## Set up the first Stratum Sensor
 
-**Sites → Connectors** on a site lists what pairing still needs and fixes what it can:
+**Sites → Stratum Sensors** on a site lists what pairing still needs and fixes what it can:
 
 1. **This site's management network.** Enter it in the dialog and choose **Save network** (or use **Edit** on the site). For a platform administrator, a network that the server or the organization does not include yet is added to both as it is saved. Server-wide networks added this way are stored in `/state/management-networks`, combined with `MANAGEMENT_CIDRS` from `.env`, and audited as *allow management networks*. Only `.env` can narrow the list. Ranges wider than /8, loopback, link-local, multicast and reserved ranges are refused. Organization administrators can choose any network inside the organization's own; a range outside it takes a platform administrator.
-2. **Connector hub.** The address site connectors dial on TCP 443. The dialog shows *Not running* when the hub has not checked in for 90 seconds (it beats every 30). Run `cd /opt/stratum && sudo ./stratumctl setup` on the server: it asks for the address (suggesting the server's IPv4) or restarts a stopped hub, and waits until the hub is ready. `sudo ./stratumctl set-hub ADDRESS` does the same directly; it refuses when another program holds TCP 443 and puts `CONNECTOR_HOST` back if the hub cannot start.
+2. **Stratum Sensor hub.** The address Stratum Sensors dial on TCP 443. The dialog shows *Not running* when the hub has not checked in for 90 seconds (it beats every 30). Run `cd /opt/stratum && sudo ./stratumctl setup` on the server: it asks for the address (suggesting the server's IPv4) or restarts a stopped hub, and waits until the hub is ready. `sudo ./stratumctl set-hub ADDRESS` does the same directly; it refuses when another program holds TCP 443 and puts `CONNECTOR_HOST` back if the hub cannot start.
 
-The connector name and **Create setup code** appear only when both are done, so the dialog never hands out a code the Windows app cannot use.
+The Stratum Sensor name and **Create setup code** appear only when both are done, so the dialog never hands out a code the Windows app cannot use.
 
 ### Install in three steps
 
@@ -76,13 +76,13 @@ The connector name and **Create setup code** appear only when both are done, so 
    - Linux or Raspberry Pi, in Docker: `wget -qO- https://HUB/stratum/site/docker.sh | sudo sh`
 
    No `wget`? `curl -fsSL URL | sudo sh` does the same. Each line is the whole install: see [Linux: a service or Docker](#linux-a-service-or-docker).
-3. **Paste the code when it asks.** The connector pairs, connects out to the hub on TCP 443 and shows as **Connected** in the dialog.
+3. **Paste the code when it asks.** The Stratum Sensor pairs, connects out to the hub on TCP 443 and shows as **Connected** in the dialog.
 
 The Linux script and the Windows installer are the same for every site and hold no code or key, so the hub serves them without a sign-in. The script reads the code from the terminal: it is not in the command, the shell history or the process list. For an unattended install set `STRATUM_SETUP_CODE` instead. The Linux command is offered when the hub has a public certificate ([Cloudflare Tunnel](cloudflare-tunnel.md)). A hub with only its own certificates shows the [one-line install](#one-line-site-install) for Linux, which pins the hub's key.
 
 ### Linux: a service or Docker
 
-Both lines install everything they need, show six numbered steps and end when the connector is connected. Choose by what the computer is for:
+Both lines install everything they need, show six numbered steps and end when the Stratum Sensor is connected. Choose by what the computer is for:
 
 | | Linux service (`linux.sh`) | Docker (`docker.sh`) |
 |---|---|---|
@@ -90,7 +90,7 @@ Both lines install everything they need, show six numbered steps and end when th
 | Needs | 64-bit Intel, AMD or ARM with systemd. No Docker | Any Linux with Docker, also 32-bit Raspberry Pi OS. Docker Engine and Compose are installed if missing |
 | Installs | Its own Python 3.12 and the pinned packages in `/opt/stratum-site`, each checked by SHA-256. The computer's Python is not touched | The image, built on the computer |
 | Reaches out to | The hub, `github.com` (uv and Python) and `pypi.org` | The hub, Docker Hub and `pypi.org` |
-| Updates | Connector code, Python and packages by themselves ([automatic updates](#automatic-updates-of-the-install-itself)) | Connector code and the image by themselves ([automatic updates](#automatic-updates)) |
+| Updates | Stratum Sensor code, Python and packages by themselves ([automatic updates](#automatic-updates-of-the-install-itself)) | Stratum Sensor code and the image by themselves ([automatic updates](#automatic-updates)) |
 
 Both also install `curl`, `tar` and `iproute2` when missing, with `apt`, `dnf`, `yum` or `zypper`, allow syslog through ufw or firewalld from the site's networks only, and leave a port another program holds alone, saying which program it is. The Docker install tells Stratum the computer's address on the site network (the one it reaches the hub from), which DHCP/DNS agents and switch setup aim at; `sudo STRATUM_LAN_ADDRESS=192.0.2.10 sh /opt/stratum-site/install.sh` chooses another. A computer keeps the kind it was installed with: to change, run `sudo stratum-site uninstall` and paste the other line with a new setup code.
 
@@ -113,7 +113,7 @@ Afterwards the computer has one command for both kinds:
 | Command | What it does |
 |---|---|
 | `stratum-site status` | Is it running, connected and paired; which ports it listens on |
-| `stratum-site logs -f` | What the connector is doing (journal or container log) |
+| `stratum-site logs -f` | What the Stratum Sensor is doing (journal or container log) |
 | `stratum-site doctor` | Checks DNS, TCP 443 to the hub, the clock, the pairing, the service and disk space, with the next step for each failure |
 | `sudo stratum-site restart` | Also `start` and `stop` |
 | `sudo stratum-site update` | Rebuilds with the hub's current version. No new code |
@@ -127,12 +127,12 @@ Afterwards the computer has one command for both kinds:
 
 ## Reach the hub from other sites
 
-Connectors open a direct TLS connection to the hub on **TCP 443** and prove themselves with their own certificate. Nothing in between may end that TLS session.
+Stratum Sensors open a direct TLS connection to the hub on **TCP 443** and prove themselves with their own certificate. Nothing in between may end that TLS session.
 
 - **On the server's own network**, the server's LAN address works as is, for example `10.10.10.254`.
-- **From other sites**, use a public DNS name that points straight at your public IP, and forward TCP 443 on your router to the server. In Cloudflare this record must be **DNS only** (grey cloud). A proxied record (orange cloud) or a Cloudflare Tunnel hostname ends TLS at Cloudflare, so the direct hub cannot pair through it. Use [Cloudflare Tunnel mode](cloudflare-tunnel.md) instead, or add a second, DNS-only name such as `hub.example.net` for connectors.
-- Give the hub both names so either works: `sudo ./stratumctl set-hub hub.example.net 10.10.10.254`. The first name goes into setup codes, and every name is in the hub certificate (`CONNECTOR_HOST`, `CONNECTOR_ALIASES`). In the Connectors dialog, the **Windows app** tab then asks where the site computer is and shows the matching setup code. `sudo ./stratumctl setup` asks for the public name when the hub only has a private address, and `set-hub` warns when a name resolves to Cloudflare.
-- [Cloudflare Tunnel mode](cloudflare-tunnel.md) carries Docker connectors and the Windows app (MSI 0.5.0 and later) through the tunnel instead, with no inbound port.
+- **From other sites**, use a public DNS name that points straight at your public IP, and forward TCP 443 on your router to the server. In Cloudflare this record must be **DNS only** (grey cloud). A proxied record (orange cloud) or a Cloudflare Tunnel hostname ends TLS at Cloudflare, so the direct hub cannot pair through it. Use [Cloudflare Tunnel mode](cloudflare-tunnel.md) instead, or add a second, DNS-only name such as `hub.example.net` for Stratum Sensors.
+- Give the hub both names so either works: `sudo ./stratumctl set-hub hub.example.net 10.10.10.254`. The first name goes into setup codes, and every name is in the hub certificate (`CONNECTOR_HOST`, `CONNECTOR_ALIASES`). In the Stratum Sensors dialog, the **Windows app** tab then asks where the site computer is and shows the matching setup code. `sudo ./stratumctl setup` asks for the public name when the hub only has a private address, and `set-hub` warns when a name resolves to Cloudflare.
+- [Cloudflare Tunnel mode](cloudflare-tunnel.md) carries Docker Stratum Sensors and the Windows app (MSI 0.5.0 and later) through the tunnel instead, with no inbound port.
 
 Paste the whole setup code (`HOST CODE.FINGERPRINT`) into the Windows app. The bare one-time code is only for manual installs with your own certificates, and the dialog keeps it behind **Manual install with your own certificates**.
 
@@ -143,31 +143,31 @@ Behind [Cloudflare Tunnel](cloudflare-tunnel.md), sites connect to the tunnel ho
 This is the easy path. The hub runs its own certificate authority and each site pairs with one command. Steps 1 to 3 below are for operator-managed certificates instead.
 
 1. On the central host, turn on the hub with the address sites will use: `./stratumctl set-hub stratum.example.net` (or `--hub` when installing). Allow **TCP 443** to it from the sites. The hub creates its CA and server certificate in the state volume on first start.
-2. In **Sites → Connectors**, enter a connector name and choose **Create pairing code**. The dialog shows a ready-to-paste command on the **Linux · with the code**, **Docker · with the code** and **Windows · Docker** tabs, with the code filled in. It works once, for one hour. **Wizards → Connector setup** shows the same command. If the hub has a LAN address as well, choose where the site computer is and the command uses the matching address.
+2. In **Sites → Stratum Sensors**, enter a Stratum Sensor name and choose **Create pairing code**. The dialog shows a ready-to-paste command on the **Linux · with the code**, **Docker · with the code** and **Windows · Docker** tabs, with the code filled in. It works once, for one hour. **Wizards → Stratum Sensor setup** shows the same command. If the hub has a LAN address as well, choose where the site computer is and the command uses the matching address.
 3. Paste it on the site host. On Ubuntu, Debian and Raspberry Pi OS (64-bit or 32-bit) use root or a user with `sudo`. A minimal install without `curl` or `sudo` is fine: the command adds `curl` itself, and root needs no `sudo`. Windows needs an administrator PowerShell.
 
-The command downloads the site installer from your hub and checks its SHA-256 before running it. The installer installs Docker and Docker Compose if they are missing (Docker Desktop on Windows; on Linux from Docker, or from the distribution's own packages when Docker's site is unreachable), waits for a new machine's own background updates to finish, downloads and checks the connector bundle, builds the image for the host's CPU (x86-64, arm64 or armv7), pairs, writes `.env` with the site's management networks, starts the connector and says when it is connected. It lives in `/opt/stratum-site` or `C:\ProgramData\StratumSite`.
+The command downloads the site installer from your hub and checks its SHA-256 before running it. The installer installs Docker and Docker Compose if they are missing (Docker Desktop on Windows; on Linux from Docker, or from the distribution's own packages when Docker's site is unreachable), waits for a new machine's own background updates to finish, downloads and checks the Stratum Sensor bundle, builds the image for the host's CPU (x86-64, arm64 or armv7), pairs, writes `.env` with the site's management networks, starts the Stratum Sensor and says when it is connected. It lives in `/opt/stratum-site` or `C:\ProgramData\StratumSite`.
 
 How pairing stays safe:
 
 - The command carries the pairing code and the SHA-256 of the hub's CA. Downloads pin the hub's server key, so the code is only sent to your hub.
 - The site makes its own key. It checks the CA against the fingerprint and that the hub's certificate was issued by it before it sends the code with a certificate request. The private key never leaves the site.
-- The code is spent in the same database transaction that records the new certificate, so it yields one connector at most. Only its hash is stored.
-- The hub serves the connector bundle and `install.ps1` only to a pending code or a paired connector. `install.sh` holds public values only (the hub's name and key fingerprints) and is served to anyone, so it can ask for the code itself. The separate console downloads require an administrator session; they hold no pairing code, key or site profile.
+- The code is spent in the same database transaction that records the new certificate, so it yields one Stratum Sensor at most. Only its hash is stored.
+- The hub serves the Stratum Sensor bundle and `install.ps1` only to a pending code or a paired Stratum Sensor. `install.sh` holds public values only (the hub's name and key fingerprints) and is served to anyone, so it can ask for the code itself. The separate console downloads require an administrator session; they hold no pairing code, key or site profile.
 
 To rebuild a site later, run `sudo stratum-site update`, which is `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, see [Trusted certificates and host keys](#trusted-certificates-and-host-keys).
 
 The Windows app pairs through its [guided setup](windows-connector.md#guided-setup-recommended), with the setup code from the **Windows app** tab on direct TLS hubs.
 
-Limits: Client certificates are short-lived and [rotate on their own](#certificate-rotation), so a connected site never needs pairing again for expiry. Pair again only if a connector stays offline until its certificate expires (45 days by default). Docker Desktop on Windows starts only after a user signs in. The Docker install has been run on Ubuntu 22.04 and 24.04. The Linux service install has been run on Ubuntu 24.04 up to a connected connector, but its systemd service has only been checked with `systemd-analyze verify`, not started on a real host yet. Neither has been run on a real Debian, Fedora or Raspberry Pi host yet. A Linux service does not update its Python or packages by itself.
+Limits: Client certificates are short-lived and [rotate on their own](#certificate-rotation), so a connected site never needs pairing again for expiry. Pair again only if a Stratum Sensor stays offline until its certificate expires (45 days by default). Docker Desktop on Windows starts only after a user signs in. The Docker install has been run on Ubuntu 22.04 and 24.04. The Linux service install has been run on Ubuntu 24.04 up to a connected Stratum Sensor, but its systemd service has only been checked with `systemd-analyze verify`, not started on a real host yet. Neither has been run on a real Debian, Fedora or Raspberry Pi host yet. A Linux service does not update its Python or packages by itself.
 
 ## 1. Prepare the installation
 
-Use the same Stratum version on both ends. Back up the full installation before upgrading. Stop old pollers before enabling remote sites. Migration 009 adds site assignments, connector sessions and job ownership. Pre-upgrade polling workers do not honor remote assignments. Set the full installation's `MANAGEMENT_CIDRS` to the approved management networks. Set the organization's ranges and a more specific network under **Sites → Edit**. Use distinct collector pools for organizations with overlapping addresses.
+Use the same Stratum version on both ends. Back up the full installation before upgrading. Stop old pollers before enabling remote sites. Migration 009 adds site assignments, Stratum Sensor sessions and job ownership. Pre-upgrade polling workers do not honor remote assignments. Set the full installation's `MANAGEMENT_CIDRS` to the approved management networks. Set the organization's ranges and a more specific network under **Sites → Edit**. Use distinct collector pools for organizations with overlapping addresses.
 
 Give the hub its own reachable DNS name, for example `hub.example.net`. Route **TCP 443** to its listener on port 8443. If the dashboard already occupies 443, use a separate IP or route by SNI with TLS passthrough. The hub verifies the client's certificate itself. A conventional HTTP reverse proxy that terminates TLS will break pairing. Keep the UI behind its usual HTTPS access controls. Allow only approved site sources where practical.
 
-Use a dedicated private CA and a unique client certificate per connector. The hub certificate needs server authentication and a subject alternative name matching the configured DNS name. Client certificates need client authentication. Keep the signing key offline. Store PEM files outside source control, readable only by the service account (container UID 10001). Include the leaf and any intermediate certificates in `cert.pem`.
+Use a dedicated private CA and a unique client certificate per Stratum Sensor. The hub certificate needs server authentication and a subject alternative name matching the configured DNS name. Client certificates need client authentication. Keep the signing key offline. Store PEM files outside source control, readable only by the service account (container UID 10001). Include the leaf and any intermediate certificates in `cert.pem`.
 
 | File | Central host in `connector-secrets/hub/` | Site host in `connector-secrets/site/` |
 |---|---|---|
@@ -195,8 +195,8 @@ For Helm, set `connectorHubSecret` to an existing Secret containing `cert.pem`, 
 
 **Windows x64** users can follow the [MSI and Start menu instructions](windows-connector.md) after starting the hub. The menu handles the certificate files, pairing code, service startup and reconnection. The following steps cover Docker and native Python installations.
 
-1. Sign in as a platform administrator or an administrator with Full access to the organization. Choose the organization, then **Sites → Connectors**. Prepare the remote host before creating the code. **Creating the first code pauses local polling for the site immediately.** Wait for any active local poll, check, console or vPC change to finish first.
-2. Enter a unique connector name. Choose **Create pairing code**. The code is shown once and expires in one hour. The server stores its hash.
+1. Sign in as a platform administrator or an administrator with Full access to the organization. Choose the organization, then **Sites → Stratum Sensors**. Prepare the remote host before creating the code. **Creating the first code pauses local polling for the site immediately.** Wait for any active local poll, check, console or vPC change to finish first.
+2. Enter a unique Stratum Sensor name. Choose **Create pairing code**. The code is shown once and expires in one hour. The server stores its hash.
 3. Transfer the code securely to the site's `connector-secrets/site/pairing-code` file as a single ASCII line. Keep it out of command lines, logs, URLs and version control. Use the site archive built with `python package_connector.py` on the central checkout, a dedicated site checkout or a site image. Never copy the central `.env` file.
 4. Set the following variables in the **site host's** `.env`. Replace the example network with the smallest permitted local management range. It is checked independently by the site process.
 
@@ -218,9 +218,9 @@ A native site host can install `requirements-connector.txt` and run `python conn
 
 ![Pairing status in the Sites dialog](connector.png)
 
-## Remove a site connector
+## Remove a Stratum Sensor
 
-In Stratum, open **Sites > Connectors** and choose **Uninstall** for the connector. It finishes its current work, confirms, and its pairing is revoked. It then stays idle and reports that it was uninstalled. On a Linux or Raspberry Pi site host, remove it with `sudo stratum-site uninstall`. An install from before that command existed:
+In Stratum, open **Sites > Stratum Sensors** and choose **Uninstall** for the Stratum Sensor. It finishes its current work, confirms, and its pairing is revoked. It then stays idle and reports that it was uninstalled. On a Linux or Raspberry Pi site host, remove it with `sudo stratum-site uninstall`. An install from before that command existed:
 
 ```sh
 cd /opt/stratum-site
@@ -228,49 +228,49 @@ sudo sh site-firewall.sh remove   # syslog rules it added to ufw or firewalld
 docker compose -f compose.connector.yaml down -v
 ```
 
-`down -v` also deletes the volume with downloaded connector updates. Delete the folder afterwards if you no longer need its certificates and settings. A Windows site is removed through **Installed apps** (see [windows-connector.md](windows-connector.md)).
+`down -v` also deletes the volume with downloaded Stratum Sensor updates. Delete the folder afterwards if you no longer need its certificates and settings. A Windows site is removed through **Installed apps** (see [windows-connector.md](windows-connector.md)).
 
-## Redundant connectors at one site
+## Redundant Stratum Sensors at one site
 
-Install two connectors at the same site on **separate machines**, for example two Windows hosts, two Docker hosts or one of each. Each machine needs its own client certificate and key and its own pairing code. Both dial the same hub on outbound TCP 443. Nothing at the site listens, and the two hosts never talk to each other. Migration 013 adds the failover mode, the preferred connector and per-connector delivery counts.
+Install two Stratum Sensors at the same site on **separate machines**, for example two Windows hosts, two Docker hosts or one of each. Each machine needs its own client certificate and key and its own pairing code. Both dial the same hub on outbound TCP 443. Nothing at the site listens, and the two hosts never talk to each other. Migration 013 adds the failover mode, the preferred Stratum Sensor and per-connector delivery counts.
 
-1. Pair the first connector as above.
-2. Open **Sites → Connectors** again. The form now reads **Add a backup connector** and suggests the next name, such as `branch-02` after `branch-01`. Create the code. Pairing a second connector never pauses polling.
+1. Pair the first Stratum Sensor as above.
+2. Open **Sites → Stratum Sensors** again. The form now reads **Add a backup Stratum Sensor** and suggests the next name, such as `branch-02` after `branch-01`. Create the code. Pairing a second Stratum Sensor never pauses polling.
 3. On the second machine, use its own certificate folder. With the lab script, `python connector_lab.py hub.example.net --connectors 2` writes `site` and `site-2`. Copy `site-2` to the second machine and name it `site` there. Never copy one host's key to the other.
 4. Choose a failover mode in the dialog:
-   - **Shared** (default): every connected connector claims work. A device lease lets only one connector read a device at a time, so nothing is polled twice. If one host fails, the other keeps going without any switchover.
-   - **Active / standby**: only the preferred connector claims work. The standby stays connected and reports *Standby* on its Windows status or in the dialog. When the active connector disconnects, or misses heartbeats for 15 seconds, the standby takes new work on its next exchange. A returning preferred connector waits 30 seconds of stable connection before taking work back, so a flapping link cannot bounce polling. Use **Make preferred** to pick the host. Choose this mode when one host has the better path to the devices or you want predictable load.
-5. The dialog shows **Redundant**, **Degraded**, **No backup** or **Down**, each connector's role and how many polls it delivered. The Health page lists every connector with its role.
+   - **Shared** (default): every connected Stratum Sensor claims work. A device lease lets only one Stratum Sensor read a device at a time, so nothing is polled twice. If one host fails, the other keeps going without any switchover.
+   - **Active / standby**: only the preferred Stratum Sensor claims work. The standby stays connected and reports *Standby* on its Windows status or in the dialog. When the active Stratum Sensor disconnects, or misses heartbeats for 15 seconds, the standby takes new work on its next exchange. A returning preferred Stratum Sensor waits 30 seconds of stable connection before taking work back, so a flapping link cannot bounce polling. Use **Make preferred** to pick the host. Choose this mode when one host has the better path to the devices or you want predictable load.
+5. The dialog shows **Redundant**, **Degraded**, **No backup** or **Down**, each Stratum Sensor's role and how many polls it delivered. The Health page lists every Stratum Sensor with its role.
 
-A device read already leased to a failed connector finishes or times out after 60 seconds before another connector can lease that device. Other devices move immediately. Revoking a connector hands its work to the other. For certificate rotation with no monitoring gap, pair the replacement, confirm it is connected, then revoke the old registration.
+A device read already leased to a failed Stratum Sensor finishes or times out after 60 seconds before another Stratum Sensor can lease that device. Other devices move immediately. Revoking a Stratum Sensor hands its work to the other. For certificate rotation with no monitoring gap, pair the replacement, confirm it is connected, then revoke the old registration.
 
 ## Find and adopt switches with a scan
 
-A connector can look for switches on its site and hand them to you to adopt. Open **Devices → Discovered**, choose **New scan**, pick the connector site, the ranges (up to 1024 addresses inside the site's management networks), a dedicated read-only monitoring account and the platforms to try. Migration 014 stores scans and their results.
+A Stratum Sensor can look for switches on its site and hand them to you to adopt. Open **Devices → Discovered**, choose **New scan**, pick the Stratum Sensor site, the ranges (up to 1024 addresses inside the site's management networks), a dedicated read-only monitoring account and the platforms to try. Migration 014 stores scans and their results.
 
-- The server, through the connector, checks each address for the management port of the chosen platforms (HTTPS 443, Junos 3443, SSH 22 for classic IOS), 32 at a time, and runs the same fixed identity read as **Test connection**. It tries at most three platforms per address and stops at the first rejected login, to avoid account lockouts.
+- The server, through the Stratum Sensor, checks each address for the management port of the chosen platforms (HTTPS 443, Junos 3443, SSH 22 for classic IOS), 32 at a time, and runs the same fixed identity read as **Test connection**. It tries at most three platforms per address and stops at the first rejected login, to avoid account lockouts.
 - **The account is only sent to devices the site already trusts.** HTTPS reads verify the device certificate and SSH reads the host key, against the [lists of the site](#trusted-certificates-and-host-keys), before authenticating. Switches with untrusted certificates show **Not identified** with a trust reason. Add their CA or host keys there and scan again.
-- Results list address, hostname, platform, model, serial and release, and mark addresses that are already managed. Tick the switches and choose **Adopt selected**. Adoption enrolls them at that site with the scan's account through the same site, organization and `MANAGEMENT_CIDRS` checks as the wizard. They are polled through the site's connectors from then on.
-- The encrypted account and results are deleted after 24 hours, or at once with **Discard**. The API never returns the account. A scan whose connector disappears is retried once on another connector, then marked failed. Only an active connector runs scans; a standby does not.
-- Scans need administrator rights for the site and a paired connector. Sites polled by the central worker cannot be scanned yet.
+- Results list address, hostname, platform, model, serial and release, and mark addresses that are already managed. Tick the switches and choose **Adopt selected**. Adoption enrolls them at that site with the scan's account through the same site, organization and `MANAGEMENT_CIDRS` checks as the wizard. They are polled through the site's Stratum Sensors from then on.
+- The encrypted account and results are deleted after 24 hours, or at once with **Discard**. The API never returns the account. A scan whose Stratum Sensor disappears is retried once on another Stratum Sensor, then marked failed. Only an active Stratum Sensor runs scans; a standby does not.
+- Scans need administrator rights for the site and a paired Stratum Sensor. Sites polled by the central worker cannot be scanned yet.
 
-## Automatic connector updates
+## Automatic Stratum Sensor updates
 
-Connectors keep themselves on the central version. Each one reports the version of its code on every exchange with the hub. When central is updated, the hub offers the new connector code over the same outbound connection, and the connector installs it, restarts on it and confirms. Nothing at the site listens, and no package registry or Docker socket is involved. Migration 024 stores what each connector runs and what it was offered.
+Stratum Sensors keep themselves on the central version. Each one reports the version of its code on every exchange with the hub. When central is updated, the hub offers the new Stratum Sensor code over the same outbound connection, and the Stratum Sensor installs it, restarts on it and confirms. Nothing at the site listens, and no package registry or Docker socket is involved. Migration 024 stores what each Stratum Sensor runs and what it was offered.
 
-- **What updates:** the connector's own modules (`connector.py`, `connector_link.py`, `drivers.py`, `config_reader.py`, `routing.py`, `wireless.py`), exactly as central runs them. Launchers from this release (launcher API 2: the Docker image or Windows MSI built from it) also take `site_receiver.py`, `snmp_trap.py`, `site_guard.py`, `guard_device.py` and `wizard_commands.py`, so syslog intake and ChangeGuard follow central too. The hub builds both releases and offers each connector the one its launcher accepts. The version is a SHA-256 over those files, so "up to date" means byte-for-byte the same code.
-- **Named after Stratum:** each release carries the Stratum version it shipped with (for example `2026.12.19.24`, from `releases.js` or `STRATUM_VERSION`). The console and Health show that name, with the code hash under it, and migration 054 keeps the names of earlier releases so an older connector still shows which Stratum it matches. Every Stratum update is a connector update: when you run `./stratumctl upgrade`, connectors pick up the matching code within a minute, without a restart of the host. The small launcher (`connector_runtime.py`), Python and the pinned packages in `requirements-connector.txt` do not change this way. When a release needs different packages or a newer launcher, the connector refuses it and the console shows **Needs reinstall**: rebuild the Docker image or install the new MSI.
-- **Signed releases:** the hub signs each release with an Ed25519 key that is separate from its TLS key, created as `connector-release/signing.key` in the state volume on first start. Set `CONNECTOR_SIGNING_KEY` to a PEM file to use your own. Back this key up with the installation: if it changes, connectors refuse updates. A connector pins the key the first time it sees one, over the mutually authenticated hub connection. For strict pinning, copy `connector-release/signing.pub` to the site as `release.pub` beside `cert.pem` before the first update. **Sites → Connectors** shows the key's SHA-256 for comparison.
+- **What updates:** the Stratum Sensor's own modules (`connector.py`, `connector_link.py`, `drivers.py`, `config_reader.py`, `routing.py`, `wireless.py`), exactly as central runs them. Launchers from this release (launcher API 2: the Docker image or Windows MSI built from it) also take `site_receiver.py`, `snmp_trap.py`, `site_guard.py`, `guard_device.py` and `wizard_commands.py`, so syslog intake and ChangeGuard follow central too. The hub builds both releases and offers each Stratum Sensor the one its launcher accepts. The version is a SHA-256 over those files, so "up to date" means byte-for-byte the same code.
+- **Named after Stratum:** each release carries the Stratum version it shipped with (for example `2026.12.19.24`, from `releases.js` or `STRATUM_VERSION`). The console and Health show that name, with the code hash under it, and migration 054 keeps the names of earlier releases so an older Stratum Sensor still shows which Stratum it matches. Every Stratum update is a Stratum Sensor update: when you run `./stratumctl upgrade`, Stratum Sensors pick up the matching code within a minute, without a restart of the host. The small launcher (`connector_runtime.py`), Python and the pinned packages in `requirements-connector.txt` do not change this way. When a release needs different packages or a newer launcher, the Stratum Sensor refuses it and the console shows **Needs reinstall**: rebuild the Docker image or install the new MSI.
+- **Signed releases:** the hub signs each release with an Ed25519 key that is separate from its TLS key, created as `connector-release/signing.key` in the state volume on first start. Set `CONNECTOR_SIGNING_KEY` to a PEM file to use your own. Back this key up with the installation: if it changes, Stratum Sensors refuse updates. A Stratum Sensor pins the key the first time it sees one, over the mutually authenticated hub connection. For strict pinning, copy `connector-release/signing.pub` to the site as `release.pub` beside `cert.pem` before the first update. **Sites → Stratum Sensors** shows the key's SHA-256 for comparison.
 - **Checks at the site:** the signature, every file's SHA-256, plain module names only, at most 4 MiB, the launcher API, the Python version and the exact package versions. A refused release is never staged.
-- **Trial and rollback:** the connector finishes the jobs in hand, takes no new ones, then restarts on the release in place. The release must connect to the hub and complete three exchanges within three minutes. It must also receive everything the version before it did: a syslog, trap or DHCP port that no longer opens counts as a failure. If it crashes, fails to connect in time or the process dies before it confirms, the previous code returns and that release is not tried again on that host. The console shows **Update rolled back**. Certificates, the pairing, the profile and the trust files are untouched.
-- **One at a time:** at a site with two connectors only one updates at a time, and in active/standby mode the standby goes first, so the site stays monitored. A single connector updates on its own and is back within seconds.
-- **Policy:** each site defaults to **Automatically**. Choose **When I choose Update** in **Sites → Connectors** to hold updates and use the **Update** button per connector. Set `CONNECTOR_UPDATES=0` on the hub to stop all offers.
-- **Health:** the Health page has a **Connector versions** panel with the version central offers and, for every connector, its version, how it runs (Docker, Windows service or Python) and **Up to date**, **Updating**, **Patch requested**, **Update queued**, **Update available**, **Update rolled back**, **Needs reinstall**, **Cannot update** or **Version unknown**. The connectors tile counts how many are on the central version, and **Needs attention** lists connectors stuck off it.
-- **Manual patching:** organization and platform administrators can choose **Patch now** on a connector, **Patch site** for every connector at a site that is behind, or **Retry update** on a connector that rolled a release back. A patch installs at the connector's next check-in even when the site is set to manual, still one connector per site at a time. A retry clears that release from the connector's rolled-back list only after the release verifies again. Connectors that need a reinstall or report no version cannot be patched remotely.
+- **Trial and rollback:** the Stratum Sensor finishes the jobs in hand, takes no new ones, then restarts on the release in place. The release must connect to the hub and complete three exchanges within three minutes. It must also receive everything the version before it did: a syslog, trap or DHCP port that no longer opens counts as a failure. If it crashes, fails to connect in time or the process dies before it confirms, the previous code returns and that release is not tried again on that host. The console shows **Update rolled back**. Certificates, the pairing, the profile and the trust files are untouched.
+- **One at a time:** at a site with two Stratum Sensors only one updates at a time, and in active/standby mode the standby goes first, so the site stays monitored. A single Stratum Sensor updates on its own and is back within seconds.
+- **Policy:** each site defaults to **Automatically**. Choose **When I choose Update** in **Sites → Stratum Sensors** to hold updates and use the **Update** button per Stratum Sensor. Set `CONNECTOR_UPDATES=0` on the hub to stop all offers.
+- **Health:** the Health page has a **Stratum Sensor versions** panel with the version central offers and, for every Stratum Sensor, its version, how it runs (Docker, Windows service or Python) and **Up to date**, **Updating**, **Patch requested**, **Update queued**, **Update available**, **Update rolled back**, **Needs reinstall**, **Cannot update** or **Version unknown**. The Stratum Sensors tile counts how many are on the central version, and **Needs attention** lists Stratum Sensors stuck off it.
+- **Manual patching:** organization and platform administrators can choose **Patch now** on a Stratum Sensor, **Patch site** for every Stratum Sensor at a site that is behind, or **Retry update** on a Stratum Sensor that rolled a release back. A patch installs at the Stratum Sensor's next check-in even when the site is set to manual, still one Stratum Sensor per site at a time. A retry clears that release from the Stratum Sensor's rolled-back list only after the release verifies again. Stratum Sensors that need a reinstall or report no version cannot be patched remotely.
 - **Where updates are kept:** Docker uses the `updates` volume at `/state` (see `compose.connector.yaml`). The Windows service uses `Site\updates`, which the configuration tool creates with write access for the service only; open the menu and save once after upgrading the MSI. A native install uses `CONNECTOR_STATE` (default `connector-state`) and must be started with `python connector_runtime.py`.
-- **First time:** connectors installed before this feature report no version (**Version unknown**). Reinstall each once (new image or MSI) to get the launcher. After that they follow central automatically.
+- **First time:** Stratum Sensors installed before this feature report no version (**Version unknown**). Reinstall each once (new image or MSI) to get the launcher. After that they follow central automatically.
 - **API 2 safety:** an API 2 launcher refuses any release that would replace the launcher, Python packages, the Windows service or the setup tools, or a standard-library module name, and still checks every signature and hash. A release that needs a newer launcher is refused with **Needs reinstall**.
-- **Helm:** set `connectorSigningSecret` to a Secret holding `signing.key`. Without it the hub has no persistent key, so the chart turns connector updates off.
+- **Helm:** set `connectorSigningSecret` to a Secret holding `signing.key`. Without it the hub has no persistent key, so the chart turns Stratum Sensor updates off.
 
 The next three points need the launcher of the next signed install:
 
@@ -280,20 +280,20 @@ The next three points need the launcher of the next signed install:
 
 ## Logs during an outage
 
-A connector on this version keeps syslog, SNMP traps and firewall logs on its own disk when it cannot reach Stratum, and sends them after it reconnects (`log_spool.py`, `connector_health.py`, migration 153).
+A Stratum Sensor on this version keeps syslog, SNMP traps and firewall logs on its own disk when it cannot reach Stratum, and sends them after it reconnects (`log_spool.py`, `connector_health.py`, migration 153).
 
 - **When:** 20 seconds without an answer from the server, or when more than 10,000 messages wait in memory. What is in memory is written out about every minute, and when the service stops or the computer restarts. A power cut loses at most about the last minute.
-- **Nobody can read them on the box.** Each file is encrypted for this server only (`sealed.py`), before it touches the disk. The connector itself cannot read it back, and a stolen disk gives nothing away. A message can hold a password that somebody typed in the wrong place, so nothing is ever written in the clear. A connector that has not received the server's key yet keeps messages in memory only.
+- **Nobody can read them on the box.** Each file is encrypted for this server only (`sealed.py`), before it touches the disk. The Stratum Sensor itself cannot read it back, and a stolen disk gives nothing away. A message can hold a password that somebody typed in the wrong place, so nothing is ever written in the clear. A Stratum Sensor that has not received the server's key yet keeps messages in memory only.
 - **The disk cannot fill:** the files take at most 10 GB, or 10% of the disk if that is less. They always leave at least 2 GB and 10% of the disk free. When the space is used up, the oldest are deleted first. Files older than 14 days are deleted.
-- **You are told:** the connector's page shows how much waits. Deleted messages are counted, shown under **Needs attention** and reported by the site's **connector** alert rule.
-- **After the outage:** new messages go first, the kept ones follow, oldest first. They keep the time they arrived at the connector, corrected when its clock is wrong. Each file is stored once, even when the link breaks while it is sent. Old messages do not open new issues, because a port that went down hours ago may be up again.
+- **You are told:** the Stratum Sensor's page shows how much waits. Deleted messages are counted, shown under **Needs attention** and reported by the site's **Stratum Sensor** alert rule.
+- **After the outage:** new messages go first, the kept ones follow, oldest first. They keep the time they arrived at the Stratum Sensor, corrected when its clock is wrong. Each file is stored once, even when the link breaks while it is sent. Old messages do not open new issues, because a port that went down hours ago may be up again.
 - **Not kept:** flow records, decrypted traffic, RADIUS accounting and copies of DHCP requests wait in memory only, as before. A long outage loses them.
 
-## System status of a connector
+## System status of a Stratum Sensor
 
-Click a connector's name in **Overview › Connectors** to open its page. It shows the processor, memory, disk and how long the computer has been running, the last 24 hours as charts, the logs that wait on its disk, its version, and each of its jobs: device monitoring, everything it listens for, the copy of the traffic and intrusion detection. Each job says whether it runs and when it last heard something. The connector reports every 15 seconds and the page refreshes with the console. Only administrators of the whole organization can open it.
+Click a Stratum Sensor's name in **Overview › Stratum Sensors** to open its page. It shows the processor, memory, disk and how long the computer has been running, the last 24 hours as charts, the logs that wait on its disk, its version, and each of its jobs: device monitoring, everything it listens for, the copy of the traffic and intrusion detection. Each job says whether it runs and when it last heard something. The Stratum Sensor reports every 15 seconds and the page refreshes with the console. Only administrators of the whole organization can open it.
 
-These show under **Needs attention**, in the list, and send an alert through the site's **connector** rule, once when they start and once when they end:
+These show under **Needs attention**, in the list, and send an alert through the site's **Stratum Sensor** rule, once when they start and once when they end:
 
 | Problem | Limit |
 |---|---|
@@ -305,84 +305,84 @@ These show under **Needs attention**, in the list, and send an alert through the
 | Intrusion detection | Missed 1% or more of the copied traffic |
 | Update | One went back by itself |
 
-Processor, memory and running time are read on Linux. A Windows connector reports its disk only.
+Processor, memory and running time are read on Linux. A Windows Stratum Sensor reports its disk only.
 
 ## Automatic updates of the install itself
 
-The section above replaces the connector's own code. The rest of an install (the Windows app, the Docker image with its Compose file and scripts, or the Linux service with its Python) changes rarely, and updates itself too, with a second signature that no Stratum server can make. How it is protected is in [connector-security.md](connector-security.md#updates-of-the-install-itself).
+The section above replaces the Stratum Sensor's own code. The rest of an install (the Windows app, the Docker image with its Compose file and scripts, or the Linux service with its Python) changes rarely, and updates itself too, with a second signature that no Stratum server can make. How it is protected is in [connector-security.md](connector-security.md#updates-of-the-install-itself).
 
 | Install | What updates it | First time |
 |---|---|---|
-| Windows site connector | The service **Stratum Updater** (`StratumUpdater`) | Run the new installer once |
+| Windows Stratum Sensor | The service **Stratum Updater** (`StratumUpdater`) | Run the new installer once |
 | Windows DHCP/DNS agent | The same service | Arrives by itself with a normal release |
 | Linux service (`linux.sh`) | A systemd timer, every minute as root (`site-service.sh`) | From the first install |
 | Linux, Raspberry Pi with Docker | A systemd timer (or cron), every minute as root | `sudo sh /opt/stratum-site/install.sh` once |
 | Docker Desktop | A scheduled task of the person who installed it, while signed in | `C:\ProgramData\StratumSite\install.ps1` once |
 | ZIP package, plain Python | Nothing: update by hand | |
 
-- **Order:** a connector's code goes first. Then one computer in the whole installation takes the new install, and the others wait until it runs it. After that one computer at a time at each site, the standby before the active connector.
+- **Order:** a Stratum Sensor's code goes first. Then one computer in the whole installation takes the new install, and the others wait until it runs it. After that one computer at a time at each site, the standby before the active Stratum Sensor.
 - **Going back:** the new version has ten minutes to reach Stratum. Otherwise the old one is put back and the new one waits for **Retry update**. If the old one cannot reach Stratum either, it was an outage, and the update is tried again after six hours. A power cut continues where it stopped. The very first self-updating Windows app of a DHCP/DNS agent has only Windows Installer's own undo.
 - **Policy:** the site's setting applies. At a manual site **Update** covers the code and the install. `CONNECTOR_UPDATES=0` stops both everywhere.
 - **Off on one computer:** Linux `sudo stratum-site auto-update off` (without that command `sudo sh /opt/stratum-site/site-update.sh off`); Docker Desktop `site-update.ps1 off`; Windows, as administrator: `reg add "HKLM\SOFTWARE\Stratum\Site Connector" /v UpdaterOff /d 1`. Delete the value, or use `on`, to turn it on again.
 - **Logs:** Linux `journalctl -u stratum-site-update` and `/var/lib/stratum-site-updater/*.log`; Windows `C:\Program Files\Stratum Site Connector\Updater\install.log`.
-- **Needs:** a Docker site builds its image, so it must reach Docker Hub and PyPI. A Linux service builds its Python in a new folder beside the one in use, from github.com and PyPI. The old connector keeps working during the build. `.env`, certificates and pairing are never touched.
+- **Needs:** a Docker site builds its image, so it must reach Docker Hub and PyPI. A Linux service builds its Python in a new folder beside the one in use, from github.com and PyPI. The old Stratum Sensor keeps working during the build. `.env`, certificates and pairing are never touched.
 
 ## Certificate rotation
 
-With the built-in CA (the one-line install, the Windows setup code and every tunnel hub), each connector swaps its key and certificate on its own, so a leaked key stops working within days and nobody has to re-pair a site. Migration 054 adds the tracking.
+With the built-in CA (the one-line install, the Windows setup code and every tunnel hub), each Stratum Sensor swaps its key and certificate on its own, so a leaked key stops working within days and nobody has to re-pair a site. Migration 054 adds the tracking.
 
 - **How often:** every `CONNECTOR_ROTATE_DAYS` (default 7). New client certificates last `CONNECTOR_CERT_DAYS` (default 45, so a site can be offline for weeks and still reconnect). Set both on the hub.
-- **Two steps, never a lockout:** the hub asks a connected connector to rotate. The site makes a new P-256 key, which never leaves it, and sends a certificate request inside its authenticated link. The hub signs it (the hub decides the name, usage and lifetime, never the request) and keeps the old certificate valid. The connector stores the new one in its state folder (Docker `/state`, Windows `Site\updates`, native `CONNECTOR_STATE`, mode 600) and reconnects with it. The first connection with the new certificate makes it the current one and ends the old sessions. If the new certificate is refused before that first use, the connector goes back to the previous one by itself.
-- **Key protection:** the new key is created in the host's TPM when it has one, in Windows key storage with export blocked otherwise, and in a file only where neither exists. The state folder then holds a reference, not a key. A connector whose key is still in a file on a host with a better store rotates at its next check-in, without pairing again. The console shows the store per connector. Details and limits: [connector-security.md](connector-security.md#key-protection).
-- **Overlap window:** the certificate a connector rotated away from still opens a session for `CONNECTOR_OVERLAP_HOURS` (default 24, 0 to 168, set on the hub; 1 hour at most when the old key was a file and the new one is protected). A host restored from a snapshot, or one that lost its last disk writes, comes back with the previous certificate and is told to rotate at once. After the window the old certificate is refused and the console shows **Old certificate used** if anyone presents it.
-- **No reboot:** the connector reconnects in about a second. Polling, syslog and consoles continue on the new session.
+- **Two steps, never a lockout:** the hub asks a connected Stratum Sensor to rotate. The site makes a new P-256 key, which never leaves it, and sends a certificate request inside its authenticated link. The hub signs it (the hub decides the name, usage and lifetime, never the request) and keeps the old certificate valid. The Stratum Sensor stores the new one in its state folder (Docker `/state`, Windows `Site\updates`, native `CONNECTOR_STATE`, mode 600) and reconnects with it. The first connection with the new certificate makes it the current one and ends the old sessions. If the new certificate is refused before that first use, the Stratum Sensor goes back to the previous one by itself.
+- **Key protection:** the new key is created in the host's TPM when it has one, in Windows key storage with export blocked otherwise, and in a file only where neither exists. The state folder then holds a reference, not a key. A Stratum Sensor whose key is still in a file on a host with a better store rotates at its next check-in, without pairing again. The console shows the store per Stratum Sensor. Details and limits: [connector-security.md](connector-security.md#key-protection).
+- **Overlap window:** the certificate a Stratum Sensor rotated away from still opens a session for `CONNECTOR_OVERLAP_HOURS` (default 24, 0 to 168, set on the hub; 1 hour at most when the old key was a file and the new one is protected). A host restored from a snapshot, or one that lost its last disk writes, comes back with the previous certificate and is told to rotate at once. After the window the old certificate is refused and the console shows **Old certificate used** if anyone presents it.
+- **No reboot:** the Stratum Sensor reconnects in about a second. Polling, syslog and consoles continue on the new session.
 - **Pairing still wins:** pairing a host again (new setup code) always uses the new install certificate, not a rotated one left in the state folder.
-- **Retired certificates:** after the overlap window they are kept only so an older install script can still download install files, and only until they expire (at most `CONNECTOR_CERT_DAYS`). They never open a connector session.
-- **Direct hub and protected keys:** a key in a TPM cannot be a TLS client certificate, so such a connector checks the hub with TLS and then proves its key inside the signed channel that tunnel hubs already use. Connectors with a key in a file keep using mutual TLS. Both arrive on the same port.
-- **Console:** **Sites → Connectors** shows "Certificate rotates every 7 days · current since … · next …", **Rotation in progress**, or the last rotation problem. **Rotate certificate** asks a connected connector to rotate at its next check-in (audited). Health lists a connector that could not rotate.
+- **Retired certificates:** after the overlap window they are kept only so an older install script can still download install files, and only until they expire (at most `CONNECTOR_CERT_DAYS`). They never open a Stratum Sensor session.
+- **Direct hub and protected keys:** a key in a TPM cannot be a TLS client certificate, so such a Stratum Sensor checks the hub with TLS and then proves its key inside the signed channel that tunnel hubs already use. Stratum Sensors with a key in a file keep using mutual TLS. Both arrive on the same port.
+- **Console:** **Sites → Stratum Sensors** shows "Certificate rotates every 7 days · current since … · next …", **Rotation in progress**, or the last rotation problem. **Rotate certificate** asks a connected Stratum Sensor to rotate at its next check-in (audited). Health lists a Stratum Sensor that could not rotate.
 - **Hub certificate:** the built-in hub certificate lasts 90 days and is renewed 45 days before it ends. The direct hub loads the new one within an hour without a restart; the tunnel uses it on the next connection. A hub certificate from before this release (825 days) is replaced on the next start. The CA itself lasts 10 years.
 - **Event log:** `connector.certificate.rotated`, `connector.certificate.reverted`, `connector.certificate.retired_used`, `connector.key.protected`, `connector.hub.renewed` and `connector.hub.renewal_failed`.
-- **Limits:** connectors with operator-managed certificates, and connectors whose code predates this release, show **Certificate does not rotate**. They update their code automatically and then rotate. Sessions are capped at 12 hours so every connection proves a current certificate.
+- **Limits:** Stratum Sensors with operator-managed certificates, and Stratum Sensors whose code predates this release, show **Certificate does not rotate**. They update their code automatically and then rotate. Sessions are capped at 12 hours so every connection proves a current certificate.
 
-## What a connector receives
+## What a Stratum Sensor receives
 
-**Sites → Connectors** shows on each connector what it receives right now and what it refuses. **What it receives** opens the details, also from **Syslog → Receivers**. Use it when a device's logs, traps, flow records or RADIUS do not show up.
+**Sites → Stratum Sensors** shows on each Stratum Sensor what it receives right now and what it refuses. **What it receives** opens the details, also from **Syslog → Receivers**. Use it when a device's logs, traps, flow records or RADIUS do not show up.
 
-- One block per port: syslog (UDP, TLS, TCP), SNMP traps, NetFlow and IPFIX, sFlow, DHCP requests, and RADIUS accounting on connectors that receive it. Each says how much arrived in the last hour and since the connector started, with a bar per minute and when something last arrived.
+- One block per port: syslog (UDP, TLS, TCP), SNMP traps, NetFlow and IPFIX, sFlow, DHCP requests, and RADIUS accounting on Stratum Sensors that receive it. Each says how much arrived in the last hour and since the Stratum Sensor started, with a bar per minute and when something last arrived.
 - **Receiving**: something was taken in the last ten minutes. **Quiet**: it was heard before, not lately. **Nothing yet**: no packet ever reached the port, so look at the device's settings and the firewalls on the way.
-- **Refusing**: packets arrive and are not taken, by the connector or, for a wrong trap or RADIUS password, by the server. The reason and what to do about it are listed, such as a sender outside the management networks, or SNMP v2c instead of v3.
+- **Refusing**: packets arrive and are not taken, by the Stratum Sensor or, for a wrong trap or RADIUS password, by the server. The reason and what to do about it are listed, such as a sender outside the management networks, or SNMP v2c instead of v3.
 - **Senders** names who sent, how much was taken and refused, and when. A syslog or trap sender that is not a device in Stratum is marked: its messages are not kept.
 - **Not listening for** lists what is off, and where to turn it on.
 
-The connector counts in memory and reports every 15 seconds while something arrives, else every minute. Its counts start again when it restarts; the time something was last heard is kept on the server (`connector_listeners`, migration 116). It sends counts, sender addresses, times and reasons, never a message. A connector remembers 256 senders per kind and reports the latest 12 it took from and 12 it only refused. Older connectors show their ports without counts until they update.
+The Stratum Sensor counts in memory and reports every 15 seconds while something arrives, else every minute. Its counts start again when it restarts; the time something was last heard is kept on the server (`connector_listeners`, migration 116). It sends counts, sender addresses, times and reasons, never a message. A Stratum Sensor remembers 256 senders per kind and reports the latest 12 it took from and 12 it only refused. Older Stratum Sensors show their ports without counts until they update.
 
-SNMP polling is not listed, because there the connector asks the devices. API: `GET /connectors/listeners?site=&connector=` (administrators, their own organization and site).
+SNMP polling is not listed, because there the Stratum Sensor asks the devices. API: `GET /connectors/listeners?site=&connector=` (administrators, their own organization and site).
 
 A new listener calls `site_receiver.ACTIVITY.saw`, `.refuse` and `.port`, and has a line in `listeners.KINDS`.
 
 ## Client DHCP requests (optional)
 
-A connector can listen for client DHCP requests so Stratum learns hostnames and device fingerprints (DHCP option 55) even without access to the DHCP server. It only listens and never answers, so the real DHCP server is unaffected.
+A Stratum Sensor can listen for client DHCP requests so Stratum learns hostnames and device fingerprints (DHCP option 55) even without access to the DHCP server. It only listens and never answers, so the real DHCP server is unaffected.
 
-1. Add `dhcp` to the connector's `CONNECTOR_INTAKE` (for example `udp,tls,snmp,dhcp`). Docker listens on UDP 6767 inside the container: publish host UDP 67 to it. A native install sets `CONNECTOR_INTAKE_PORTS` with `dhcp=67` and needs an inbound firewall rule for UDP 67.
-2. On each client VLAN's gateway add a second `ip helper-address` pointing at the connector, next to the one for the DHCP server.
+1. Add `dhcp` to the Stratum Sensor's `CONNECTOR_INTAKE` (for example `udp,tls,snmp,dhcp`). Docker listens on UDP 6767 inside the container: publish host UDP 67 to it. A native install sets `CONNECTOR_INTAKE_PORTS` with `dhcp=67` and needs an inbound firewall rule for UDP 67.
+2. On each client VLAN's gateway add a second `ip helper-address` pointing at the Stratum Sensor, next to the one for the DHCP server.
 
 Requests are accepted only from relay addresses inside the site's management networks. Anything that is not a client request is dropped.
 
 ## Settings from the hub
 
-The hub sends each connector its site's management networks and the addresses of the site's [firewalls](firewall.md) whenever they change (the connector reports a digest, so nothing is resent otherwise). The connector applies them at once, without a restart, and keeps them in its state folder for the next start. A setting outside sane limits (a network wider than /8, a firewall that is not a single IPv4 address, more than 64 firewalls) is refused and the old one stays. `connector.config.applied` records each change.
+The hub sends each Stratum Sensor its site's management networks and the addresses of the site's [firewalls](firewall.md) whenever they change (the Stratum Sensor reports a digest, so nothing is resent otherwise). The Stratum Sensor applies them at once, without a restart, and keeps them in its state folder for the next start. A setting outside sane limits (a network wider than /8, a firewall that is not a single IPv4 address, more than 64 firewalls) is refused and the old one stays. `connector.config.applied` records each change.
 
 ## Outbound proxy
 
-Set `CONNECTOR_PROXY=http://proxy.example.net:3128` on a site that must leave through an HTTP proxy. The connector sends `CONNECT` to it and keeps every certificate check end to end. Only `http://` or `https://` with a host and port is accepted.
+Set `CONNECTOR_PROXY=http://proxy.example.net:3128` on a site that must leave through an HTTP proxy. The Stratum Sensor sends `CONNECT` to it and keeps every certificate check end to end. Only `http://` or `https://` with a host and port is accepted.
 
 ## Operation and limits
 
 - The hub derives the tenant, site and collector from the authenticated registration. No credentials are sent to the site ([passwords stay on the server](#passwords-stay-on-the-server)). Still isolate the site host and limit its outbound device access with firewall rules.
-- For each connector the server has up to `STRATUM_SITE_POLLS` poll slots (3 unless set, at most 4) and an independent identity check slot. Pair additional connectors with separate certificates for parallel work and failover. See [redundant connectors](#redundant-connectors-at-one-site). Active leases prevent duplicate writes. A disconnected device job can be reassigned after its 60-second lease. A check expires after 22 seconds and requires a manual retry.
+- For each Stratum Sensor the server has up to `STRATUM_SITE_POLLS` poll slots (3 unless set, at most 4) and an independent identity check slot. Pair additional Stratum Sensors with separate certificates for parallel work and failover. See [redundant Stratum Sensors](#redundant-stratum-sensors-at-one-site). Active leases prevent duplicate writes. A disconnected device job can be reassigned after its 60-second lease. A check expires after 22 seconds and requires a manual retry.
 - The site sends exchanges roughly every 1.5 seconds. A lost session goes offline on disconnect or after 15 seconds without a heartbeat. Reconnects use increasing delays up to about 30 seconds. A job that is under way when the link drops waits up to 20 seconds for it. Expired leases, revoked sessions and duplicate results cannot update history. No new polling occurs without the hub. Reports are limited to 16 MiB and timestamps represent central receipt.
-- **Revoke** invalidates the registration at the hub. Connections it carries end within seconds. Device passwords need no change because of a compromised site connector, unless a device uses SNMPv2c or ChangeGuard was set up there before 2026-12-26. Built-in CA connectors [rotate their certificates on their own](#certificate-rotation). With operator certificates, pair a replacement with a new name and key, verify its heartbeat, then revoke the old registration. The hub records each connector's client certificate expiry at every handshake (migration 027). From 30 days before it, the connector dialog shows **Certificate expires**, Health lists it under **Needs attention**, and a site's **connector** alert rule sends one message when it starts expiring and another if it expires. An expired certificate cannot reconnect. Connectors paired before 027 show their expiry after their next reconnect. The hub records its own server certificate expiry when it starts and whenever it renews it (migration 028), and Health warns 30 days ahead; the built-in certificate renews itself, while an operator certificate needs a hub restart after you install a renewed one. Restart the hub when changing its TLS files.
-- With no paired connector, monitoring stays paused. To return to the original worker, revoke every connector, including expired codes, then choose **Restore polling worker**. Confirm the worker has an authorized network path first.
+- **Revoke** invalidates the registration at the hub. Connections it carries end within seconds. Device passwords need no change because of a compromised Stratum Sensor, unless a device uses SNMPv2c or ChangeGuard was set up there before 2026-12-26. Built-in CA Stratum Sensors [rotate their certificates on their own](#certificate-rotation). With operator certificates, pair a replacement with a new name and key, verify its heartbeat, then revoke the old registration. The hub records each Stratum Sensor's client certificate expiry at every handshake (migration 027). From 30 days before it, the Stratum Sensor dialog shows **Certificate expires**, Health lists it under **Needs attention**, and a site's **Stratum Sensor** alert rule sends one message when it starts expiring and another if it expires. An expired certificate cannot reconnect. Stratum Sensors paired before 027 show their expiry after their next reconnect. The hub records its own server certificate expiry when it starts and whenever it renews it (migration 028), and Health warns 30 days ahead; the built-in certificate renews itself, while an operator certificate needs a hub restart after you install a renewed one. Restart the hub when changing its TLS files.
+- With no paired Stratum Sensor, monitoring stays paused. To return to the original worker, revoke every Stratum Sensor, including expired codes, then choose **Restore polling worker**. Confirm the worker has an authorized network path first.
 - For a pending or offline site, check the DNS name, certificate expiry, clock, mutual trust, pairing deadline, firewall and TLS passthrough. Check the host process can read the key. For missing data, compare the central and site CIDRs, collector pool and device trust files.
 - Under Python 3.12 with development dependencies installed, `python -m pytest -q test_connectors.py` runs isolated simulated monitoring. `python tests/connector_install.py` requires free loopback TCP 443 and stages the two Dockerfile file sets in temporary directories. It runs separate API, worker, hub and site processes and verifies pairing, disconnect, hub restart and certificate-only reconnect. It does not build container images or contact switches.

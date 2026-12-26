@@ -319,12 +319,12 @@ AGENT_STATES = {
 # One line in the Windows Application log when the agent's state changes. Fixed
 # words only: the sentence in the status file can name addresses.
 AGENT_EVENTS = {
-    "agent": "The Stratum DHCP/DNS agent is reporting to the site connector.",
+    "agent": "The Stratum DHCP/DNS agent is reporting to the Stratum Sensor.",
     "agent-problem": "The Stratum DHCP/DNS agent cannot read the DHCP or DNS server in full. Stratum shows what it could not read, under Sites, DHCP/DNS agents.",
-    "agent-waiting": "The Stratum DHCP/DNS agent cannot reach the site connector. It tries again every two minutes.",
-    "agent-certificate": "The Stratum DHCP/DNS agent does not trust the site connector's certificate. Run the agent setup again with a new setup code.",
+    "agent-waiting": "The Stratum DHCP/DNS agent cannot reach the Stratum Sensor. It tries again every two minutes.",
+    "agent-certificate": "The Stratum DHCP/DNS agent does not trust the Stratum Sensor's certificate. Run the agent setup again with a new setup code.",
     "agent-rejected": "Stratum does not know this DHCP/DNS agent any more. Run the agent setup again with a new setup code.",
-    "agent-refused": "The site connector refused the Stratum DHCP/DNS agent: this server's address is not in the site's management networks.",
+    "agent-refused": "The Stratum Sensor refused the Stratum DHCP/DNS agent: this server's address is not in the site's management networks.",
     "agent-unpaired": "The Stratum DHCP/DNS agent is not paired. Run its setup with a setup code from Stratum.",
 }
 
@@ -488,7 +488,7 @@ class SiteService(Host):
     _svc_name_ = SERVICE
     _svc_display_name_ = DISPLAY
     root = SETTINGS
-    kind = "Stratum connector"
+    kind = "Stratum Sensor"
 
     def __init__(self, args):
         super().__init__(args)

@@ -12,23 +12,23 @@ const connectorsView = (() => {
   function render(data, site) {
     const rows = data.connectors.filter(c => c.site === site.name), up = rows.filter(c => c.state === 'connected').length;
     const down = rows.filter(c => c.state === 'offline').length;
-    const list = rows.length ? table(['Status','Connector','Health','Runs on','Version','Last seen',''], rows.map(c => {
+    const list = rows.length ? table(['Status','Stratum Sensor','Health','Runs on','Version','Last seen',''], rows.map(c => {
       const [tone, label] = states[c.state];
       const seen = c.state === 'connected' ? 'Now' : c.last_seen ? esc(date(c.last_seen)) : c.expires ? (c.state === 'expired' ? 'Expired ' : 'Valid until ') + esc(date(c.expires)) : '—';
       const behind = c.update && !['current','unknown'].includes(c.update) ? '<br><small class="muted">Update pending</small>' : '';
       return [`<span class="badge ${tone}">${label}</span>`, `${c.last_seen ? `<button type="button" class="cell-link" data-box="${esc(c.id)}" title="Open its system status">${esc(c.name)}</button>` : `<b>${esc(c.name)}</b>`}${c.address ? `<br><small class="muted mono">${esc(c.address)}</small>` : ''}`,
         health(c), c.runtime ? esc(runtimes[c.runtime] || c.runtime) : '—', c.version ? esc(c.version) + behind : '—', seen,
         `<span class="row-actions"><button data-manage aria-label="Manage ${esc(c.name)}">Manage</button></span>`];
-    })) : empty('desktop','No connectors at this site', site.remote ? 'Its connector was removed, so nothing watches this site. Add a connector.'
-      : devices.some(d => d.site === site.name) ? 'This server watches the site itself. Add a connector if it cannot reach the devices there.'
+    })) : empty('desktop','No Stratum Sensors at this site', site.remote ? 'Its Stratum Sensor was removed, so nothing watches this site. Add a Stratum Sensor.'
+      : devices.some(d => d.site === site.name) ? 'This server watches the site itself. Add a Stratum Sensor if it cannot reach the devices there.'
         : 'Add one if this server cannot reach the site by itself.');
     const hub = data.setup?.hub === 'down' || data.setup?.hub === 'off' ? `<p class="alert" role="status">${data.setup.hub === 'down'
-      ? 'Connectors cannot reach this server right now: its connector service is not running.' : 'This server has no address for connectors yet.'}
-      ${platformAdmin ? 'Choose Add connector to see how to fix it.' : 'Ask a platform administrator to fix it.'}</p>` : '';
+      ? 'Stratum Sensors cannot reach this server right now: its Stratum Sensor service is not running.' : 'This server has no address for Stratum Sensors yet.'}
+      ${platformAdmin ? 'Choose Add Stratum Sensor to see how to fix it.' : 'Ask a platform administrator to fix it.'}</p>` : '';
     return `<p>The programs that watch ${esc(site.name)} from the inside. Click one to see its system status, or Manage to update, replace or remove it.</p>${hub}
-      ${summaryTiles([['Connectors', rows.length], ['Connected', up, 'online'], ['Offline', down, down ? 'attention' : '']])}
-      <section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Connectors</h2><span>${formatCount(rows.length)}</span></div>
-        ${preview() ? '' : `<button id="org-downloads">${icon('download')}Download connector</button>`}</div>${list}</section>`;
+      ${summaryTiles([['Stratum Sensors', rows.length], ['Connected', up, 'online'], ['Offline', down, down ? 'attention' : '']])}
+      <section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Stratum Sensors</h2><span>${formatCount(rows.length)}</span></div>
+        ${preview() ? '' : `<button id="org-downloads">${icon('download')}Download Stratum Sensor</button>`}</div>${list}</section>`;
   }
 
   // The worst thing wrong with it, or how busy its computer is.
@@ -44,11 +44,11 @@ const connectorsView = (() => {
     if (await sensorView.page(root, current)) return;
     const site = chosen();
     $('create').hidden = false;
-    $('create').innerHTML = icon('plus') + (site ? 'Add connector' : 'Add site');
+    $('create').innerHTML = icon('plus') + (site ? 'Add Stratum Sensor' : 'Add site');
     $('create').onclick = () => site ? manageConnectors(site) : editSite();
     const data = site && await api('connectors/overview');
     if (!current() || site && !data) return;
-    const html = site ? render(data, site) : `<div class="panel">${empty('pin','No sites yet','Add a site first, then its connector.')}</div>`;
+    const html = site ? render(data, site) : `<div class="panel">${empty('pin','No sites yet','Add a site first, then its Stratum Sensor.')}</div>`;
     if (root.key === html && root.children.length) return;
     root.key = html;
     root.innerHTML = `<div class="connectors-page">${html}</div>`;
@@ -66,7 +66,7 @@ const connectorsView = (() => {
     const n = accessible('connectors') ? locations.filter(s => (!site || s.name === site) && s.remote && !s.connected).length : 0;
     $('connectors-count').hidden = !n;
     $('connectors-count').textContent = String(n);
-    $('connectors-count').title = n + (n === 1 ? ' site has' : ' sites have') + ' no connector connected';
+    $('connectors-count').title = n + (n === 1 ? ' site has' : ' sites have') + ' no Stratum Sensor connected';
   }
   return {page, badge};
 })();

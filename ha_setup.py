@@ -26,13 +26,13 @@ def generate(folder, edge, a, b, host, networks):
     if len({edge, a, b}) != 3:
         raise ValueError("Use three distinct private addresses")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", host) or "." not in host:
-        raise ValueError("Use a full connector DNS name without scheme or port")
+        raise ValueError("Use a full Stratum Sensor DNS name without scheme or port")
     try:
         ipaddress.IPv4Address(host)
     except ValueError:
         pass
     else:
-        raise ValueError("Use a connector DNS name, not an address")
+        raise ValueError("Use a Stratum Sensor DNS name, not an address")
     ranges = []
     for text in networks.split(","):
         try:

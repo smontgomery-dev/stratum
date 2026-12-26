@@ -73,7 +73,7 @@ const lanThreatsView = (() => {
     const rows = [
       ['ARP tables', c.arp, `${plural(c.arp, 'address', 'addresses')} read in the last hour`, 'No switch reports client addresses. ARP spoofing cannot be seen without them.'],
       ['Switch logs', c.logs, `${plural(c.logs, 'switch', 'switches')} ${c.logs === 1 ? 'sends' : 'send'} syslog. Turn on DHCP snooping and ARP inspection there to catch and block both attacks at once`, `No switch sends syslog. With DHCP snooping on, a switch names the port of a false DHCP server.${c.firewalls ? ' Firewall logs count under Traffic records.' : ''}`],
-      ['Client DHCP requests', c.requests, `${plural(c.requests, 'client')} heard in the last 24 hours`, 'Not received. Point an extra IP helper address at the site connector to see which server each client uses.'],
+      ['Client DHCP requests', c.requests, `${plural(c.requests, 'client')} heard in the last 24 hours`, 'Not received. Point an extra IP helper address at the Stratum Sensor to see which server each client uses.'],
       ['Traffic records', traffic, [c.firewalls ? `${plural(c.firewalls, 'firewall')} ${c.firewalls === 1 ? 'sends' : 'send'} logs` : '', c.flows ? `${plural(c.flows, 'device')} ${c.flows === 1 ? 'sends' : 'send'} flow records` : ''].filter(Boolean).join(', '), 'No firewall logs or flow records.'],
       ['Your DHCP servers', c.agents, `${plural(c.agents, 'server')} ${c.agents === 1 ? 'is' : 'are'} trusted automatically, because the DHCP/DNS agent there confirms the DHCP role`, 'No DHCP/DNS agent on a DHCP server reports. Trust your own servers in the list as they appear.'],
     ];

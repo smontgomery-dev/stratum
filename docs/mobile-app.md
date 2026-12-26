@@ -20,7 +20,7 @@ nothing extra to run.
    rules that should reach phones. An organization administrator can also add the rules
    from the app.
 
-Each phone chooses **Every alert** or **Only devices and connectors that go down**, and
+Each phone chooses **Every alert** or **Only devices and Stratum Sensors that go down**, and
 one organization or every organization the account can see. An account can have ten phones.
 
 ## What you can do
@@ -44,7 +44,7 @@ for a second administrator when [approvals](approvals.md) are required.
 - If the connection drops while the port is off, Stratum connects again and keeps trying
   to turn the port on. If that fails, the app says that the port may still be off.
 - The running configuration ends as it was, and nothing is saved to startup.
-- At a site with a connector, the server signs in to the switch through it. The connector
+- At a site with a Stratum Sensor, the server signs in to the switch through it. The Stratum Sensor
   must be connected and must have updated itself since 2026.12.25.4, or the port is not
   bounced.
 
