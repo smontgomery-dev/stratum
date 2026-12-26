@@ -1,7 +1,7 @@
 **
 !*.py
 !*.sql
-!requirements.txt
+!requirements.lock
 !requirements-connector.txt
 !requirements-connector.lock
 !index.html

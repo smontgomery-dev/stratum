@@ -1,5 +1,20 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.8",
+    "date": "2026-12-26",
+    "id": "449030a2c884",
+    "features": [
+      "Strangers who guess at your password can no longer lock you out on a browser where you signed in before.",
+      "The sign-in page warns when the connection is not encrypted and links to the secure address.",
+      "New passwords made of common words, years or your username are refused. Passwords in use keep working."
+    ],
+    "fixes": [
+      "Newer security libraries on the server, including the one that reads Microsoft and Duo sign-ins. Every package is now checked against a known fingerprint when the server is built.",
+      "Sign-in cookies are tied to Stratum's exact address. Everybody signs in once more after this upgrade.",
+      "Sign-in limits can no longer be avoided with made-up or IPv6 addresses."
+    ]
+  },
+  {
     "version": "2026.12.26.7",
     "date": "2026-12-26",
     "id": "6f550e9b40e5",

@@ -313,6 +313,7 @@ async function signInOptions() {
   let options;
   try { options = await api('auth/providers') } catch (err) { if (err.body?.access) message('login-error',err.message); return }
   if (!options) { message('login-error','Your sign-in expired. Reload the page to sign in again.'); return }
+  plainHttp(options.secure_url);
   if (accessSignIn(options.access || {})) { $('keep-row').hidden = $('passkey-login').hidden = true; return }
   $('passkey-login').hidden = !(signin.supported && options.passkeys);
   $('passkey-login').innerHTML = `${icon('lock')}Sign in with ${escapeText(signin.name)}`;
@@ -324,6 +325,13 @@ async function signInOptions() {
   box.hidden = !list.length;
   box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start" data-sso>${p.vendor==='entra' ? microsoftMark : icon('shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
     + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
+}
+// Without https a password can be read on its way, unless it never leaves this computer.
+function plainHttp(secure) {
+  const open = location.protocol === 'http:' && !['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+  $('plain-http').hidden = !open;
+  if (open) $('plain-http').innerHTML = 'This connection is not encrypted. Others on the network can read your password. '
+    + (/^https:\/\//.test(secure || '') ? `<a href="${escapeText(secure)}">Open the secure address</a>` : 'Ask your administrator for the https address.');
 }
 // The last choice on this device. The phone app starts with yes.
 function keepChoice() {

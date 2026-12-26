@@ -39,6 +39,19 @@ def file_keys(monkeypatch):
     connector_keys._failed.clear()
 
 
+@pytest.fixture(autouse=True)
+def site_packages(monkeypatch):
+    """These tests play a site with the server's packages, which may be newer than the
+    ones a site installs (requirements-connector.txt) and an update asks for."""
+    import connector_release
+    import connector_runtime
+
+    found = connector_runtime.packages
+    monkeypatch.setattr(
+        connector_runtime, "packages", lambda: found() | connector_release.requires()
+    )
+
+
 @pytest.fixture
 def client(monkeypatch, request):
     with tempfile.TemporaryDirectory() as folder:

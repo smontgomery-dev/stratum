@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.8 · 2026-12-26 · `449030a2c884`
+
+### Features and improvements
+
+- Strangers who guess at your password can no longer lock you out on a browser where you signed in before.
+- The sign-in page warns when the connection is not encrypted and links to the secure address.
+- New passwords made of common words, years or your username are refused. Passwords in use keep working.
+
+### Bug fixes
+
+- Newer security libraries on the server, including the one that reads Microsoft and Duo sign-ins. Every package is now checked against a known fingerprint when the server is built.
+- Sign-in cookies are tied to Stratum's exact address. Everybody signs in once more after this upgrade.
+- Sign-in limits can no longer be avoided with made-up or IPv6 addresses.
+
 ## 2026.12.26.7 · 2026-12-26 · `6f550e9b40e5`
 
 ### Features and improvements

@@ -25,6 +25,14 @@ A passkey signs you in with Face ID, a fingerprint, Windows Hello or the screen 
 - The server stores the public key only. An account can have ten passkeys.
 - The password, and two-step sign-in, stay as they are and remain the other way in.
 
+## Too many failed sign-ins
+
+After several wrong passwords Stratum makes that address, and in the end the account, wait 15 minutes. A browser where you signed in with your password before has its own count, so strangers who guess at your account do not lock you out there. A passkey also works during that time.
+
+## If the public address does not work
+
+On the server itself, or through an SSH tunnel to it, open `http://localhost:8000` and sign in with a Stratum password. `sudo ./stratumctl` has the commands to reset two-step sign-in (`reset-mfa NAME`).
+
 ## A lost phone
 
 1. On another device open **Account › Sessions** and choose **Sign out** next to the lost phone. This also stops the alerts of the phone app on it.

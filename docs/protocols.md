@@ -6,7 +6,7 @@ Every network protocol, port, cryptographic choice and third-party component tha
 
 | Port (default) | Protocol | Who connects | Protection |
 |---|---|---|---|
-| 8000/TCP (`STRATUM_LISTEN`, default 127.0.0.1) | HTTP/1.1 + WebSocket (console, SSH terminal) | Browsers, through Cloudflare Tunnel or a TLS reverse proxy | TLS at the tunnel or proxy (`STRATUM_PUBLIC_URL` https); session cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CSRF header plus `Origin`/`Sec-Fetch-Site`; CSP without inline script; HSTS |
+| 8000/TCP (`STRATUM_LISTEN`, default 127.0.0.1) | HTTP/1.1 + WebSocket (console, SSH terminal) | Browsers, through Cloudflare Tunnel or a TLS reverse proxy | TLS at the tunnel or proxy (`STRATUM_PUBLIC_URL` https); session cookie `__Host-session`, `HttpOnly`, `Secure`, `SameSite=Strict`; CSRF header plus `Origin`/`Sec-Fetch-Site`; CSP without inline script; HSTS |
 | 8001/TCP (`STRATUM_LISTEN`, `STRATUM_CONNECTOR_PORT`) | HTTP/1.1 + WebSocket (`/stratum/connector/`, `/stratum/site/`, `/health` only) | Cloudflare Tunnel for the Stratum Sensor hostname. Sites themselves use https on 443 | Every other path answers 404; the channel's own keys as in tunnel mode |
 | 443/TCP → 8443 in the `hub` container (`CONNECTOR_BIND`) | TLS 1.2+ WebSocket (`/stratum/connector/v1`) | Stratum Sensors, direct mode | Mutual TLS with the hub's private P-256 CA, ECDHE + AEAD suites only, no compression or renegotiation |
 | Same path through Cloudflare Tunnel | HTTPS WebSocket, then Stratum's own channel | Stratum Sensors, tunnel mode | X25519 key exchange, ECDSA P-256 signatures over the transcript, HKDF-SHA256, AES-256-GCM with per-direction counters (see [cloudflare-tunnel.md](cloudflare-tunnel.md)) |
@@ -64,7 +64,7 @@ Docker installs bind the listeners to 127.0.0.1 unless the installer publishes t
 
 ## Dependencies
 
-Pinned Python packages (`requirements.txt`, `requirements-connector.txt`) and what they pull in, as installed on 19 Dec 2026. `pip-audit` against the PyPI advisory database found **no known vulnerabilities** in either file that day.
+Pinned Python packages (`requirements.lock` for the hub, made from `requirements.txt`; `requirements-connector.lock` for the Stratum Sensor) and what they pull in, with hashes. Hub versions as of 26 Dec 2026. `pip-audit` against the PyPI advisory database found **no known vulnerabilities** that day; see [security.md](security.md#december-26-2026-what-sign-in-rests-on) for two updates it did not name.
 
 | Package | Version | Used by | Purpose |
 |---|---|---|---|
@@ -77,12 +77,14 @@ Pinned Python packages (`requirements.txt`, `requirements-connector.txt`) and wh
 | sqlalchemy | 2.1.10 | hub | Database |
 | psycopg[binary] | 3.3.10 | hub | PostgreSQL driver |
 | signxml | 5.4.0 | hub | SAML signature verification |
-| lxml | 6.1.3 | hub | XML (SAML) with a hardened parser |
+| lxml | 6.2.1 | hub | XML (SAML) with a hardened parser |
+| webauthn / cbor2 | 3.1.0 / 6.3.0 | hub | Passkeys |
+| PyJWT | 2.15.1 | hub | Cloudflare Access tokens |
 | segno | 1.6.6 | hub | QR code for MFA setup |
 | tzdata | 2026.6 | hub | Time zones for schedules |
 | websockets | 17.3 | hub, Stratum Sensor | Stratum Sensor link |
 | httpx / httpcore | 0.29.0 / 1.0.9 | hub, Stratum Sensor | Outbound HTTPS |
-| cryptography | 50.0.2 | hub, Stratum Sensor | TLS certificates, Fernet, signatures |
+| cryptography | 51.0.1 (hub), 50.0.2 (Stratum Sensor) | hub, Stratum Sensor | TLS certificates, Fernet, signatures |
 | asyncssh | 2.24.2 | hub, Stratum Sensor | SSH to devices |
 | anyio, idna, certifi, cffi, pycparser, click, typing_extensions, typing-inspection, annotated-types, annotated-doc, opentelemetry-api | (transitive) | hub | Pulled in by the packages above |
 

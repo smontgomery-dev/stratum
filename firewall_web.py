@@ -64,6 +64,10 @@ PRIVATE = ("cf-", "x-forwarded-", "x-real-ip", "forwarded", "x-stratum", "cdn-lo
 DROPPED = {"strict-transport-security", "alt-svc", "clear-site-data", "public-key-pins", "service-worker-allowed", "report-to", "nel"}  # fmt: skip
 
 
+# Stratum's own cookies, should a browser send them here.
+OURS = {p + n for n in ("session", "stratum_setup", "stratum_sso", "stratum_device") for p in ("", "__Host-")}  # fmt: skip
+
+
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
@@ -536,7 +540,7 @@ async def enter(scope, send, sent):
         (b"set-cookie", f"{cookie_name()}={key}; Path=/; HttpOnly; SameSite=Strict{secure}".encode()),
         # What an earlier firewall left behind. "cookies" would also clear Stratum's.
         (b"clear-site-data", b'"cache", "storage"'),
-        *((b"set-cookie", f"{n}=; Path=/; Max-Age=0".encode("latin-1")) for n, _ in sent if n not in (cookie_name(), "session")),
+        *((b"set-cookie", f"{n}=; Path=/; Max-Age=0".encode("latin-1")) for n, _ in sent if n not in (cookie_name(), *OURS)),
     ]  # fmt: skip
     return await say(send, 200, "Opening the firewall", "One moment.", headers, '<meta http-equiv="refresh" content="0;url=/">')  # fmt: skip
 
@@ -555,7 +559,7 @@ def outgoing(session, headers, sent):
             value = (session.origin + text[len(ours) :]).encode("latin-1")
         out.append((name, value))
     # Stratum's own cookie never reaches the firewall, whatever domain it was set for.
-    kept = [v for n, v in sent if n not in (cookie_name(), "session")]
+    kept = [v for n, v in sent if n not in (cookie_name(), *OURS)]
     if kept:
         out.append((b"Cookie", "; ".join(kept).encode("latin-1")))
     return out

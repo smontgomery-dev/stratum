@@ -1,8 +1,8 @@
 FROM python:3.12-slim
 WORKDIR /srv
 COPY redundancy.py ha_setup.py ./
-COPY requirements.txt requirements-connector.txt ./
-RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratum && mkdir /state /run/stratum-db && chown stratum /state /run/stratum-db
+COPY requirements.lock requirements-connector.txt ./
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock && useradd -u 10001 -m stratum && mkdir /state /run/stratum-db && chown stratum /state /run/stratum-db
 COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py wizard_reference.py connector_address.py ./
 COPY compliance.py compliance_checks.py compliance.js firmware.py alerts.py alert_channels.py maintenance.py read_api.py backups.py config_reader.py config_save.py port_config.py vrfs.py switch_config.py wireless_config.py wirelesssetup.js approvals.py approvals.js credential_rotation.py rotation.js unifi_members.py unifi_actions.py meraki.py fortinet.py platforms.py acl.py ./
 COPY workflows.js alerts.js config_backups.js config_restore.py audit_log.js audit_log.py workflows.css workflows.py commands.js ./

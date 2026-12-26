@@ -758,11 +758,11 @@ async def resume(ws, uid, key, cookie, seen):
 
 
 async def terminal(ws, uid):
-    if not trusted_origin(ws) or not ws.cookies.get("session"):
+    if not trusted_origin(ws) or not security.cookie(ws, "session"):
         await ws.close(code=1008)
         return
     await ws.accept()
-    cookie = ws.cookies["session"]
+    cookie = security.cookie(ws, "session")
     claimed = False
     live = None
     key = ""

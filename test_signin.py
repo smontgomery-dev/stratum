@@ -191,14 +191,14 @@ def test_locked_sessions_open_no_console(client):
     import firewall_web
 
     class Session:
-        stratum = api.token(client.cookies["session"])
+        stratum = api.token(client.cookies["__Host-session"])
 
     assert firewall_web._still(Session) is False
 
 
 def test_sign_one_device_out(client):
     sign_in(client, agent=IPHONE)
-    phone_cookie = client.cookies["session"]
+    phone_cookie = client.cookies["__Host-session"]
     browser = Browser()
     assert client.post("/mobile/phones", json=browser.body(label="iPhone")).is_success
     sign_in(client, agent="Mozilla/5.0 (Windows NT 10.0) Chrome/150 Safari/537")
@@ -211,7 +211,7 @@ def test_sign_one_device_out(client):
     assert client.post("/account/sessions/end", json={"id": other["id"]}).status_code == 404  # fmt: skip
     assert client.get("/inventory").is_success
     client.cookies.clear()
-    client.cookies.set("session", phone_cookie)
+    client.cookies.set("__Host-session", phone_cookie)
     assert client.get("/inventory").status_code == 401
     # Somebody else's device is not mine to end.
     sign_in(client)
@@ -316,7 +316,7 @@ def test_single_sign_on_accounts_return_to_their_provider(client, duo_keys):  # 
         api.security.reset_throttle()
         page, _, _ = duo_sign_in(client, duo_keys, groups=("net-admins",))
         if keep:
-            client.cookies.set("stratum_keep", "1")
+            client.cookies.set("__Host-stratum_keep", "1")
         api.security.reset_throttle()
         return client.get(finish_url(page), follow_redirects=False)
 

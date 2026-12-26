@@ -485,6 +485,10 @@ if __name__ == "__main__":
         password = getpass.getpass("New password (14+ characters): ")
         if len(password) < 14 or role not in ("admin", "viewer"):
             raise SystemExit("Invalid password or role")
+        import security
+
+        if problem := security.password_problem(password, name):
+            raise SystemExit(problem)
         with engine.begin() as c:
             run(
                 c,
