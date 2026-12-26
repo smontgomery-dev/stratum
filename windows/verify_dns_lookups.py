@@ -76,7 +76,8 @@ def main():
     print(powershell("(Get-CimInstance Win32_OperatingSystem).Caption"))
     powershell(
         f"""$ErrorActionPreference='Stop'
-        foreach ($z in '{ZONE}','{OTHER}') {{ Add-DnsServerPrimaryZone -Name $z -ZoneFile "$z.dns" }}
+        Restart-Service DNS; Start-Sleep 3
+        foreach ($z in '{ZONE}','{OTHER}') {{ Add-DnsServerPrimaryZone -Name $z -ZoneFile ($z + '.dns') }}
         Add-DnsServerResourceRecordA -ZoneName {ZONE} -Name www -IPv4Address 198.51.100.7
         Add-DnsServerResourceRecordAAAA -ZoneName {ZONE} -Name www -IPv6Address 2001:4860:4860::8888
         Add-DnsServerResourceRecordA -ZoneName {OTHER} -Name cdn -IPv4Address 8.8.4.4"""
