@@ -12,7 +12,7 @@ COPY recommendations.py lifecycle.py assets.py assets.js ai_review.py recommenda
 COPY automations.py automation_catalog.py automations.js automations.css mail.py ./
 COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py vpn_clients.py vpnclients.js firewall_rules.py firewall_rules.js wan.py places.py places.tsv.gz sitemap.js wan.js map_data.js ./
 COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.json.gz utilities.json.gz internet.js outages.js ./
-COPY wan_speed.py speedtests.py receiver_ports.py listeners.py troubleshooting.js ./
+COPY wan_speed.py speedtests.py receiver_ports.py listeners.py log_spool.py box_health.py connector_health.py troubleshooting.js ./
 COPY reports.py report_layout.py pdf.py site_documentation.py documentation_layout.py reports.js ./
 COPY mobile.py web_push.py mobile.html mobile.js mobile.css mobile.webmanifest mobile_worker.js app-180.png app-192.png app-512.png app-maskable.png app-badge.png ./
 COPY flow_collector.py flow_analysis.py flows.js decrypted.py decrypted.js dns_lookups.py dns_lookups.js dns_watch.py intrusion.py intrusion_words.py intrusion_logs.py port_mirror.py intrusion.js port_mirror.js ./
@@ -22,7 +22,7 @@ COPY firewall_access.py firewall_config.py firewall_device.py firewall_tunnel.py
 COPY unifi_config.py unifi_settings.py unifisetup.js ./
 COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY ping_probe.py pings.py pings.js ./
-COPY site_scan_probe.py site_scan_findings.py site_scans.py exposure.js ./
+COPY decoy.py decoys.py decoys.js site_scan_probe.py site_scan_findings.py site_scans.py exposure.js ./
 COPY unifi_hosted.py unifi_hosted.js meraki_networks.py meraki_networks.js ./
 COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./
 COPY vendor/ ./vendor/

@@ -838,7 +838,7 @@ def test_install_turns_on_the_hub(sandbox):
     values = settings(target)
     assert values["COMPOSE_PROFILES"] == "postgres,connectors"
     assert values["CONNECTOR_HOST"] == "hub.example.net"
-    assert "Sites > Connectors" in done.stdout
+    assert "Sites > Stratum Sensors" in done.stdout
     done, _ = run_install(sandbox, "--hub", "https://hub.example.net:443")
     assert done.returncode != 0 and "DNS name" in done.stderr
 

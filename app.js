@@ -124,6 +124,7 @@ const navigationIcons = {
   speedtest: '<path class="steel" d="M0 12.500a8 8 0 0 1 16 0v.5H0z"/><path class="cut" d="M2.500 12.500a5.500 5.500 0 0 1 11 0z"/><path class="leaf" d="M11.900 8.600a5.500 5.500 0 0 1 1.600 3.900H8z"/><path class="wire" d="M8 12.500l3.200-4.300"/><circle class="gold" cx="8" cy="12.500" r="1.500"/>',
   ping:'<path class="steel" d="M1 5h5v6H1zM11 6.500h4v3h-4z"/><path class="cut" d="M2 6h3v4H2z"/><path class="wire" d="M6.500 6.500h3.500M8.700 5.200L10 6.500 8.700 7.800M10.500 10.500H7M8.300 9.200L7 10.500l1.300 1.300"/><circle class="gold" cx="3.500" cy="8" r="1"/>',
   exposure:'<circle class="steel" cx="6.800" cy="6.800" r="6.300"/><circle class="cut" cx="6.800" cy="6.800" r="4.300"/><circle class="gold" cx="6.800" cy="6.800" r="1.700"/><path class="gold" d="m11.200 12.600 1.400-1.400 3 3-1.400 1.400z"/>',
+  decoys:'<path class="steel" d="M1 2h14v9H1z"/><path class="cut" d="M2 3h12v7H2z"/><path class="steel" d="M5 12.500h6V14H5z"/><circle class="gold" cx="8" cy="6.500" r="2.600"/><circle class="cut" cx="8" cy="6.500" r="1.100"/>',
   intrusion:'<path class="steel" d="M8 0.500 14.500 3v5c0 3.800-2.700 6.300-6.500 7.500C4.200 14.300 1.500 11.800 1.500 8V3z"/><path class="gold" d="M8 4.200 11.800 11H4.200z"/><path class="cut" d="M7.500 6.500h1v2.300h-1zm0 2.900h1v1h-1z"/>',
   dnslookups:'<path class="steel" d="M1.500 2h13v4.500h-13zm0 6h7v4.500h-7z"/><path class="cut" d="M3.500 4.250h1M3.500 10.250h1"/><circle class="gold" cx="11.500" cy="11" r="2.800"/><path class="wire" d="m13.500 13 1.700 1.700"/>',
   decrypted:'<path class="wire" d="M4 7V4.500a3 3 0 0 1 5.800-1"/><path class="steel" d="M2 7h9v8H2z"/><circle class="gold" cx="11" cy="10" r="3"/><circle class="cut" cx="11" cy="10" r="1.500"/><path class="wire" d="m13.200 12.200 2 2"/>',
@@ -132,7 +133,7 @@ const navigationIcons = {
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
 const illustratedIcons = new Set(["dashboard","organizations","locations","monitoring","noc","devices","interfaces","wireless","wired","routing","diagram","wizards","recommendations","commands","syslog","health","inventory","firmware","site","settings","release","polling","account"]);
-const securityPages = ['sec-overview','security','acls','cves','exposure','suspicious','lan-threats','quarantine','firewall-rules','firewall','decrypted','intrusion','dnslookups','threatintel'];
+const securityPages = ['sec-overview','security','acls','cves','exposure','suspicious','lan-threats','quarantine','firewall-rules','firewall','decrypted','intrusion','decoys','dnslookups','threatintel'];
 function objectIcon(name) {
   if(illustratedIcons.has(name))return `<i class="object-icon illustrated art-${name}" aria-hidden="true"></i>`;
   return `<svg class="object-icon" viewBox="0 0 16 16" aria-hidden="true">${navigationIcons[name]}</svg>`;
@@ -165,7 +166,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started','sec-overview':'Security overview',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',exposure:'Exposure scan',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Stratum Sensor traffic',connectors:'Stratum Sensors',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',intrusion:'Intrusion detection',dnslookups:'DNS lookups',threatintel:'Threat intelligence',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping and traceroute','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',incidents:'Incidents',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
+const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started','sec-overview':'Security overview',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',exposure:'Exposure scan',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Stratum Sensor traffic',connectors:'Stratum Sensors',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',intrusion:'Intrusion detection',dnslookups:'DNS lookups',decoys:'Decoys',threatintel:'Threat intelligence',flows:'Flow analysis',synthetics:'Synthetic monitoring',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping and traceroute','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',incidents:'Incidents',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -180,7 +181,7 @@ let currentUser = {}, locations = [], members = [], platformAdmin = false;
 let organizationAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
 // return to the same view. The hash leaves relative asset and API paths intact behind a proxy prefix.
-const routeKeys = ['org','site','q','state','sort','dir','device','port','wall','platform'];
+const routeKeys = ['org','site','q','state','sort','dir','device','port','wall','platform','box'];
 function readRoute() {
   const [path,query=''] = location.hash.replace(/^#\/?/,'').split('?');
   const params = new URLSearchParams(query);
@@ -1008,6 +1009,7 @@ function navigate(next,filter='',view={}) {
   if (next!=='noc') monitor.wall(false);
   if(next!==page)$('port-switch').value='';
   page = next;
+  sensorView.choose(page==='connectors' && view.box || '');
   rememberPage(page);
   offset = 0;
   sort = Number.isInteger(view.sort) ? view.sort : -1;
@@ -1058,7 +1060,8 @@ function routeHash() {
   const values = {wall:page==='noc' && $('shell').classList.contains('wall')?'1':'',org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
-    platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
+    platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : '',
+    box:page==='connectors' ? sensorView.current() : ''};
   if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients','vlans','internet','outages','tasks',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   if (page==='ssids') values.q='';
   const params = new URLSearchParams();
@@ -1098,7 +1101,7 @@ function applyRoute(route=readRoute()) {
     $('count').textContent = scoped().length;
     const column = /^\d{1,2}$/.test(route.sort) ? Number(route.sort) : -1;
     monitor.wall(target==='noc' && route.wall==='1');
-    navigate(target,route.state,{query:route.q,sort:column,ascending:route.dir!=='desc'});
+    navigate(target,route.state,{query:route.q,sort:column,ascending:route.dir!=='desc',box:route.box});
     if (route.device && devices.some(d=>d.id===route.device)) inspect(route.device,route.port || undefined);
     else if ($('detail').open) $('detail').close();
   } finally {
@@ -1943,6 +1946,7 @@ $('start-guide').onclick = () => navigate('setup');
 $('range').onchange = activity;
 $('site').onchange = () => {
   if ($('site').value) chooseSite($('site').value);
+  sensorView.choose('');
   // Accounts with access to some sites only get each site's data from the server.
   if (currentUser.sites && $('site').value !== currentUser.scope) { writeRoute(); return sync() }
   offset = 0;
@@ -2086,7 +2090,7 @@ function accessible(next) {
   if (next==='quarantine') return admin;
   if (next==='threatintel' && currentUser.monitor_only) return false;
   if (next==='firewall-rules') return admin;
-  if (next==='decrypted' || next==='intrusion' || next==='dnslookups' || next==='incidents') return admin;
+  if (next==='decrypted' || next==='intrusion' || next==='dnslookups' || next==='incidents' || next==='decoys') return admin;
   if (next==='switch-passwords') return admin;
   if (next==='offboarded') return admin;
   if (next==='alerts') return admin;

@@ -22,6 +22,8 @@ There are no shared passwords or long-lived API tokens between a Stratum Sensor 
 
 Changed 2026-12-24. A Stratum Sensor is never sent a device password, API token, SNMP secret or RADIUS shared secret. The server signs in to the site's devices itself and the Stratum Sensor passes the encrypted connections on. See [Passwords stay on the server](connectors.md#passwords-stay-on-the-server) for what that covers and what a taken-over Stratum Sensor could still do. `test_site_relay.py` records everything a real hub sends a real Stratum Sensor during polls, a terminal and RADIUS accounting, and fails if a password is in it. Since 2026-12-26 the Stratum Sensor also ignores a switch account left in `guard-grants.json`, refuses a proxy address with a password, and reports credentials it finds at the site. [The Stratum box](connector-box.md) covers disk encryption, claim codes and tamper alerts.
 
+Logs that a Stratum Sensor keeps during an outage are encrypted for the server before they reach its disk (X25519, HKDF-SHA256, AES-256-GCM, a fresh key for every file). The Stratum Sensor holds only the public half. `test_connector_reliability.py` searches everything a real Stratum Sensor writes during an outage for the messages it received. See [Logs during an outage](connectors.md#logs-during-an-outage).
+
 ## Key protection
 
 Reviewed 2026-12-22. **Sites → Stratum Sensors** shows where each Stratum Sensor keeps its key.
@@ -84,6 +86,8 @@ The Windows app also bundles CPython 3.12, pywin32 312 (service, tray, file perm
 - Plain syslog on UDP 514 is not encrypted. Use TCP 6514 where the device supports it.
 - The legacy SSH set for old switches uses SHA-1 and CBC. It is limited to the remote console and to a pinned host key.
 - SNMPv2c, when chosen, sends its community string in clear text on the site network, and through the Stratum Sensor.
+- The files of kept logs show their size, the number of messages and the times of the first and last one in their names. Their text, senders and kind do not show.
+- Someone with root access to the box can delete kept logs or read new messages as they arrive.
 - The MSI is not code-signed, so Windows SmartScreen may warn on first run. The console shows its SHA-256 next to the download.
 
 ## Updates of the install itself

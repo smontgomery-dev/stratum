@@ -45,6 +45,8 @@ BUNDLE = (
     "sealed.py",
     "lan_watch.py",
     "site_box.py",
+    "log_spool.py",
+    "box_health.py",
     # Not part of the image: root on a managed box runs it (box-setup.sh).
     "box_guard.py",
     "box-setup.sh",
@@ -54,6 +56,7 @@ BUNDLE = (
     "flow_collector.py",
     "device_capture.py",
     "packet_probe.py",
+    "decoy.py",
     "synthetic_probe.py",
     "ping_probe.py",
     "radius_collector.py",

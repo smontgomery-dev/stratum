@@ -345,6 +345,13 @@ HISTORY: tuple[History, ...] = (
         key=("server", "bucket"),
     ),
     History(
+        "decoy_hits",
+        ("last_seen", "tenant", "site", "source", "service"),
+        column="last_seen",
+        counters=("last_seen", "hits", "signins", "handled"),
+        key=("tenant", "site", "day", "source", "service"),
+    ),
+    History(
         "vpn_sessions",
         ("seen", "id"),
         column="seen",

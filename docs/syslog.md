@@ -10,7 +10,7 @@ site connector ══ existing encrypted hub link (mutual TLS or tunnel channel)
 ```
 
 - Devices send only to the **Stratum Sensor at their own site**. The main Stratum install opens **no** syslog or SNMP ports.
-- The Stratum Sensor accepts senders inside the site's management ranges only, rate limits each sender (200 messages/s, burst 2000), buffers up to 20,000 messages while the hub is unreachable, and forwards them inside the hub link it already uses. A message leaves the buffer only after the hub has committed it.
+- The Stratum Sensor accepts senders inside the site's management ranges only, rate limits each sender (200 messages/s, burst 2000), keeps messages on its disk while the hub is unreachable ([logs during an outage](connectors.md#logs-during-an-outage)), and forwards them inside the hub link it already uses. A message leaves the buffer only after the hub has committed it.
 - The hub matches each source address to an enrolled device at that Stratum Sensor's site. Messages from other addresses are counted under **Unknown senders** and their text is not kept.
 - Stored text is sanitized: control characters removed, passwords, secrets, keys and community strings replaced with `[redacted]`, 1 KiB cap. Viewers see user names masked. Messages are kept `STRATUM_SYSLOG_DAYS` (30) days; Settings › History changes it.
 - Parsed transitions also feed the issues dashboard (link down/up, err-disabled, routing neighbors, hardware, MAC flaps) when it is installed.

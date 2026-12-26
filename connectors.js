@@ -12,12 +12,12 @@ const connectorsView = (() => {
   function render(data, site) {
     const rows = data.connectors.filter(c => c.site === site.name), up = rows.filter(c => c.state === 'connected').length;
     const down = rows.filter(c => c.state === 'offline').length;
-    const list = rows.length ? table(['Status','Stratum Sensor','Runs on','Version','Last seen',''], rows.map(c => {
+    const list = rows.length ? table(['Status','Stratum Sensor','Health','Runs on','Version','Last seen',''], rows.map(c => {
       const [tone, label] = states[c.state];
       const seen = c.state === 'connected' ? 'Now' : c.last_seen ? esc(date(c.last_seen)) : c.expires ? (c.state === 'expired' ? 'Expired ' : 'Valid until ') + esc(date(c.expires)) : '—';
       const behind = c.update && !['current','unknown'].includes(c.update) ? '<br><small class="muted">Update pending</small>' : '';
-      return [`<span class="badge ${tone}">${label}</span>`, `<b>${esc(c.name)}</b>${c.address ? `<br><small class="muted mono">${esc(c.address)}</small>` : ''}`,
-        c.runtime ? esc(runtimes[c.runtime] || c.runtime) : '—', c.version ? esc(c.version) + behind : '—', seen,
+      return [`<span class="badge ${tone}">${label}</span>`, `${c.last_seen ? `<button type="button" class="cell-link" data-box="${esc(c.id)}" title="Open its system status">${esc(c.name)}</button>` : `<b>${esc(c.name)}</b>`}${c.address ? `<br><small class="muted mono">${esc(c.address)}</small>` : ''}`,
+        health(c), c.runtime ? esc(runtimes[c.runtime] || c.runtime) : '—', c.version ? esc(c.version) + behind : '—', seen,
         `<span class="row-actions"><button data-manage aria-label="Manage ${esc(c.name)}">Manage</button></span>`];
     })) : empty('desktop','No Stratum Sensors at this site', site.remote ? 'Its Stratum Sensor was removed, so nothing watches this site. Add a Stratum Sensor.'
       : devices.some(d => d.site === site.name) ? 'This server watches the site itself. Add a Stratum Sensor if it cannot reach the devices there.'
@@ -25,13 +25,23 @@ const connectorsView = (() => {
     const hub = data.setup?.hub === 'down' || data.setup?.hub === 'off' ? `<p class="alert" role="status">${data.setup.hub === 'down'
       ? 'Stratum Sensors cannot reach this server right now: its Stratum Sensor service is not running.' : 'This server has no address for Stratum Sensors yet.'}
       ${platformAdmin ? 'Choose Add Stratum Sensor to see how to fix it.' : 'Ask a platform administrator to fix it.'}</p>` : '';
-    return `<div class="sensor-head">${sensorLogo()}<p>The programs that watch ${esc(site.name)} from the inside. Open one to update, replace or remove it.</p></div>${hub}
+    return `<div class="sensor-head">${sensorLogo()}<p>The programs that watch ${esc(site.name)} from the inside. Click one to see its system status, or Manage to update, replace or remove it.</p></div>${hub}
       ${summaryTiles([['Stratum Sensors', rows.length], ['Connected', up, 'online'], ['Offline', down, down ? 'attention' : '']])}
       <section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Stratum Sensors</h2><span>${formatCount(rows.length)}</span></div>
         ${preview() ? '' : `<button id="org-downloads">${icon('download')}Download Stratum Sensor</button>`}</div>${list}</section>`;
   }
 
+  // The worst thing wrong with it, or how busy its computer is.
+  function health(c) {
+    const h = c.health;
+    if (h?.problems.length) return `<span class="badge ${h.problems.some(p => p.severity==='high') ? 'error' : 'partial'}">${esc(h.problems[0].text)}</span>${h.problems.length > 1 ? `<br><small class="muted">and ${h.problems.length-1} more</small>` : ''}`;
+    if (h?.cpu == null && h?.disk == null) return '—';
+    const part = (name,n) => n == null ? '' : `${name} ${Math.round(n)}%`;
+    return `<span class="badge online">Good</span><br><small class="muted">${[part('CPU',h.cpu),part('memory',h.memory),part('disk',h.disk)].filter(Boolean).join(' · ')}</small>`;
+  }
+
   async function page(root, current) {
+    if (await sensorView.page(root, current)) return;
     const site = chosen();
     $('create').hidden = false;
     $('create').innerHTML = icon('plus') + (site ? 'Add Stratum Sensor' : 'Add site');
@@ -44,6 +54,8 @@ const connectorsView = (() => {
     root.innerHTML = `<div class="connectors-page">${html}</div>`;
     root.onclick = e => {
       if (e.target.closest('#org-downloads')) return downloadConnectors();
+      const box = e.target.closest('[data-box]');
+      if (box) return sensorView.open(box.dataset.box);
       if (e.target.closest('[data-manage]')) manageConnectors(chosen());
     };
   }

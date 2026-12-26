@@ -47,6 +47,7 @@ The Stratum Sensor opens the connections below and passes them on. SSH, TLS and 
 | 5515/TCP | Plain syslog over TCP | Optional |
 | 162/UDP (5162 in the container) | SNMPv3 traps, authPriv only | HMAC-SHA-1/SHA-2 with AES-128-CFB; v1/v2c, MD5 and DES refused; no informs |
 | 67/UDP (6767 in the container), off by default | Copies of client DHCP requests ([dhcp-arp.md](dhcp-arp.md#client-requests)) | None; listen only, nothing is answered |
+| 445, 80 and 23/TCP, off by default | Decoys ([decoys.md](decoys.md)): a fake file share, sign-in page and Telnet | Private addresses only, answered only for the site's networks. Run apart from the Stratum Sensor, without network, files or secrets; what is typed is never kept |
 
 Docker installs bind the listeners to 127.0.0.1 unless the installer publishes them; the Windows service listens on the standard ports. UDP 514 and 162 can be [changed in the console or on the host](syslog.md#another-port-when-514-or-162-is-taken).
 

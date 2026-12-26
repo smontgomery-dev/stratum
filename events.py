@@ -160,6 +160,9 @@ CATALOG: dict[str, Event] = {
     "connector.update.rejected": Event(
         1609, "connector", W, "Stratum Sensor update rejected"
     ),
+    "connector.update.incomplete": Event(
+        1624, "connector", W, "Stratum Sensor update does not receive everything"
+    ),
     "connector.tunnel.unavailable": Event(
         1610, "connector", W, "Stratum Sensor tunnel unavailable"
     ),

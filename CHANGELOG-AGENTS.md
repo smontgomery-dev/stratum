@@ -149,6 +149,22 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — see the next entry of this branch.
 - Next — Merge the last two branches, raise the versions in `outer_version.py` and `outer_linux.py`, run every check, then Sam builds and signs once.
 
+## 2026-12-26 · Claude · Connectors keep logs during an outage and show their system status
+
+- Branch `claude/connector-reliability` · on top of `claude/connector-box-setup` (it needs `sealed.py`) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — When a site's internet drops, its connector keeps the logs on its own disk and sends them after it reconnects, with the time they arrived. Up to 10 GB or 14 days, and it never fills the disk.
+- Feature — Kept logs are encrypted so that only the Stratum server can read them. Nothing readable, and no password, is stored on the connector.
+- Feature — Click a connector in Overview › Connectors to see its system status: processor, memory, disk, running time, the last 24 hours, its version, and whether each of its jobs runs and receives anything.
+- Feature — A nearly full disk, little free memory, a busy processor, a wrong clock, deleted logs or an update that went back now show on the connector and send an alert.
+- Feature — A connector update is only accepted when the connector still receives everything it did before. Otherwise the previous version returns by itself.
+- Fix — When a connector's memory was full, messages that had not been sent yet could be dropped as if they had arrived.
+- How — `log_spool.py` (box) seals chunks of up to 2,000 messages; `Keeper` writes after 20 s without an answer. `connector_health.accept_spooled` stores each chunk once (`connector_spooled`). `site_receiver.Intake.flight` marks what is under way. `box_health.py` reads /proc. `connector.lost_listeners` blocks the confirmation of an update.
+- API and data — `GET /connectors/{id}/health` (organization administrators); `health` per connector in `GET /connectors/overview`. Exchange: `box` and `spool` from the site, `spooled` back. Event 1624. Address key `box` on the Connectors page.
+- Migrations: 153 (`connector_health`, `connector_health_history`, `connector_spooled`).
+- Checks — Whole suite on SQLite, on top of the setup branch's 697044c: 3,434 passed, 42 skipped, 5 failed. Three of those say that the signed installs changed and pass once Sam signs; `test_app.py::test_relative_assets` and `test_internet.py::test_settings_reach_the_connector_and_are_guarded` come from the setup branch and are reported there. `test_connector_reliability.py` (32) on PostgreSQL too: a real hub and connector over loopback with an outage and a restart in between, SIGTERM to a real process, and a search of everything on the connector's disk. The page in Chrome against a running server at 1360 and 390 pixels. Not run on a real mini PC, not with a real outage.
+- Watch — `connector_runtime.py` and `events.py` changed, so they belong in the next signed install (outage or bad update, crash loop, restart during a trial). `outer_build.py` was not run and no version bumped: the setup branch signs once for all. Everything else arrives as a normal code update. Flow, decrypted and RADIUS accounting queues are still in memory only. Old messages (kept or not) open no issues except a changed configuration.
+- Next — Try it on the real mini PC: pull the network cable for an hour, then the power. Merge when Sam agrees.
+
 ## 2026-12-26 · Claude · A mini PC as the on-site box, and no credentials at a site
 
 - Branch `claude/connector-box-setup` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
@@ -205,6 +221,28 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — Whole suite on SQLite: 3,356 passed, 40 skipped, 6 failed. Five of the six quoted the old wording or found a text that was missed; the sixth found a wrong rewrite in `poll.py` that is now undone. Those files, `test_deploy.py` and `test_app.py` pass after the fix (187); the whole suite was not run again. Browser checks `tenancy`, `dhcp_agents`, `switch_face`, `wireless_config`, `local_ai` and `safe_undo` pass. `browser.cjs` stops at `#console-key`, and does so on main too. Pages looked at in five themes and at 390 pixels, the logo in all 19. PostgreSQL not run.
 - Watch — When merging: on a conflict take the other side's text and run `python rename_connectors.py`, then the tests. The Windows app is still named Stratum Site Connector, and the installers and the texts of `drivers.py`, `events.py` and `dhcp_role.py` still say connector: those change with the next signed install. The audit log's search looks in the stored words, so there it is "connector".
 - Next — Merge with the combined release. Put `sensorLogo()` in the header of the page from `claude/connector-reliability` (`.sensor-name` in `sensor.js`).
+
+## 2026-12-26 · Claude · Install changes for the decoys, to be signed
+
+- Branch `claude/decoy-services-box` · base `claude/decoy-services` · tip is the commit adding this entry. For the box setup branch to take over, so that Sam signs once.
+- How — `STRATUM_DECOYS=1` (kept as `DECOYS` in `.env`) allows the two programs of `decoy.py`: services `door` and `decoy` in Docker (profile `decoy`), units `stratum-site-door` and `stratum-site-decoy` as a Linux service. The host firewall opens TCP 23, 80 and 445 to private addresses. `outer_build` watches `decoy.py`, because these two run from the install and not from a release.
+- Migrations: none.
+- Checks — Site install, host firewall, deployment and connector update tests pass. Two tests of `test_outer_build.py` fail on purpose: the Docker and Linux installs changed and are not signed again. The services themselves ran in Docker and on Ubuntu 24.04 in containers; `install-site.sh` from start to end and the real image were not run.
+- Watch — Versions in `outer_version.py` and `outer_linux.py`, both packages and the signatures are not changed here.
+- Next — Combine with the box setup, raise the versions, build and let Sam sign.
+
+## 2026-12-26 · Claude · Decoy services that catch somebody looking around
+
+- Branch `claude/decoy-services` · base `f04b45d` (main, 2026.12.26.3) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.
+- Feature — Security › Decoys: the site connector's computer can pretend to be a file share, an old sign-in page and Telnet. Nobody has a reason to use them, so any connection shows that somebody looks around in the network. The page names the device, what it did and what to do, and it can raise an alert.
+- Feature — A password typed into a decoy is never stored, logged or sent. Decoys run apart from the connector and its data, and answer private addresses only, never the internet.
+- Feature — Stratum's own network scans do not set decoys off, and an administrator can approve other scanners.
+- How — `decoy.py` runs as two programs beside the connector: `door` has the network and passes bytes on unread, `play` answers and has no network, rights or files. `Link` in `connector.py` asks the door every 2 seconds and sends contacts to the server in batches with an id. `decoys.py` matches approved scanners when it reads, so approving one also settles the past.
+- API and data — `GET /decoys`, `GET /decoys/summary`, `POST /decoys/settings`, `/decoys/handled`, `/decoys/scanners`, `/decoys/scanners/{uid}/delete`; administrators only. Alert kind `decoy`. The connector's site settings and report have `decoys`. `decoys.incident_events` for incidents, `decoys.open_ports` for subnet scans. `decoy.py` reaches connectors in a normal update (`connector_release.ADDED`).
+- Migrations: 156 (`decoy_sites`, `decoy_status`, `decoy_hits`, `decoy_scanners`).
+- Checks — Whole suite on SQLite: 3,374 passed, 40 skipped. `test_decoys.py` on PostgreSQL too. impacket and smbprotocol, curl and Telnet against the running decoys. The two programs in Docker and as systemd services on Ubuntu 24.04 in containers: a visitor is reported, the password is in no log or file, and `play` reaches no network, key or connector file. The page in a browser at 1280 and 390 pixels. Not run: the real connector image, `install-site.sh` from start to end, a real site.
+- Watch — No signed file changed here. A site can run decoys only after the connector install has the `door` and `decoy` services: the tested changes are on `claude/decoy-services-box` for the box setup branch, so that Sam signs once. Until then the page shows a line to run that an older install does not know. Do not merge this before that install is signed.
+- Next — One run at a real site, and Windows' own file browser against the file share.
 
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 

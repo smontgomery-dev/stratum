@@ -56,11 +56,13 @@ import compliance
 import config_save
 import connection_checks
 import connector_address
+import connector_health
 import connector_updates
 import connectors
 import console_relay
 import credential_rotation
 import dbfailover
+import decoys
 import decrypted
 import device_pages
 import device_tests
@@ -785,6 +787,11 @@ def connectors_script():
     return FileResponse(ASSETS / "connectors.js", media_type="application/javascript")
 
 
+@app.get("/sensor.js", include_in_schema=False)
+def sensor_script():
+    return FileResponse(ASSETS / "sensor.js", media_type="application/javascript")
+
+
 @app.get("/packet_captures.js", include_in_schema=False)
 def packet_captures_js():
     return FileResponse(
@@ -822,6 +829,11 @@ def dns_lookups_js():
 @app.get("/port_mirror.js", include_in_schema=False)
 def port_mirror_js():
     return FileResponse(ASSETS / "port_mirror.js", media_type="application/javascript")
+
+
+@app.get("/decoys.js", include_in_schema=False)
+def decoys_js():
+    return FileResponse(ASSETS / "decoys.js", media_type="application/javascript")
 
 
 @app.get("/intrusion.js", include_in_schema=False)
@@ -3798,6 +3810,12 @@ def connector_list(user: ScopedUser):
     return {"connectors": connectors.listing(user), "setup": connector_setup(user)}
 
 
+@app.get("/connectors/{uid}/health")
+def connector_health_page(uid: str, user: ScopedUser):
+    """One connector: its computer, its link and version, and what each job does."""
+    return connector_health.view(user, uid)
+
+
 def connector_hub_heartbeat():
     return 30  # connector_hub.HEARTBEAT_SECONDS, without importing the hub here
 
@@ -5818,6 +5836,38 @@ def dns_lookup_switch(uid: str, data: dns_lookups.Reading, user: ScopedUser):
 @app.post("/dns-lookups/servers/{uid}/clear")
 def dns_lookup_clear(uid: str, user: ScopedUser):
     return dns_lookups.clear(user, uid)
+# ------------------------------------------------------------ decoys (decoys.py)
+
+
+@app.get("/decoys")
+def decoy_list(user: ScopedUser, site: str = ""):
+    """Fake services per site, who touched them, and the approved scanners."""
+    return decoys.listing(user, site)
+
+
+@app.get("/decoys/summary")
+def decoy_summary(user: ScopedUser, site: str = ""):
+    return decoys.summary(user, site)
+
+
+@app.post("/decoys/settings")
+def decoy_settings(data: decoys.Setup, user: ScopedUser):
+    return decoys.save(user, data)
+
+
+@app.post("/decoys/handled")
+def decoy_handled(data: decoys.Handled, user: ScopedUser):
+    return decoys.handle(user, data)
+
+
+@app.post("/decoys/scanners")
+def decoy_scanner(data: decoys.Scanner, user: ScopedUser):
+    return decoys.approve(user, data)
+
+
+@app.post("/decoys/scanners/{uid}/delete")
+def decoy_scanner_delete(uid: str, user: ScopedUser):
+    return decoys.withdraw(user, uid)
 
 
 # ------------------------------------------- intrusion detection (intrusion.py)

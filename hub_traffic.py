@@ -44,6 +44,7 @@ TYPES = {
     "port": "devices",
     "test": "devices",
     "syslog": "logs",
+    "spool": "logs",
     "flows": "flows",
     "decrypted": "decrypted",
     "radius": "signins",

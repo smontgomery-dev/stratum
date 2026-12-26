@@ -60,6 +60,7 @@
 !firewall.js
 !traffic.js
 !connectors.js
+!sensor.js
 !issues.js
 !recommendations.js
 !automations.js
@@ -111,6 +112,7 @@
 !intrusion.js
 !dns_lookups.js
 !port_mirror.js
+!decoys.js
 !mobile.html
 !mobile.js
 !mobile.css

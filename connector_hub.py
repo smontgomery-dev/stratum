@@ -22,12 +22,14 @@ import box_security
 import config_save
 import connection_checks as checks
 import connector_address
+import connector_health
 import connector_pki
 import connector_release
 import connector_updates
 import connectors
 import console_relay
 import db
+import decoys
 import decrypted
 import device_tests
 import discovery_scans
@@ -523,6 +525,12 @@ def exchange(identity, message):
             jobs["uninstall"] = True
         # Syslog and SNMP traps received at the site (site_receiver.py).
         jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
+        # The computer it runs on, and logs it kept on disk while this server was away.
+        connector_health.accept(c, remote, message.get("box"))
+        if "spool" in message:
+            jobs["spooled"] = connector_health.accept_spooled(
+                c, remote, message["spool"], intake_allowed
+            )
         # NetFlow and sFlow, added up at the site (flow_collector.py).
         flow_analysis.accept_from_site(c, remote, message.get("flows"), intake_allowed)
         # A firewall's decrypted copy of traffic, added up at the site (packet_probe.py).
@@ -533,6 +541,8 @@ def exchange(identity, message):
             jobs["box"] = box
         # What the connector's computer hears on its own network port (lan_watch.py).
         lan_box.accept_from_site(c, remote, message.get("watch"))
+        # Who touched a fake service there (decoy.py).
+        decoys.accept_from_site(c, remote, message.get("decoys"))
         # What each listener at the site received and refused (site_receiver.Activity).
         listeners.accept_from_site(c, remote, message.get("listeners"))
         # RADIUS accounting and server checks (radius_collector.py). The reply holds
@@ -594,6 +604,9 @@ def site_config(c, remote):
     if copied := decrypted.config(c, remote):
         config["decrypted"] = copied
     config["watch"] = lan_box.config(c, remote)
+    # Fake services beside the connector (decoy.py), where they are turned on.
+    if baits := decoys.config(c, remote["tenant"], remote["site"], remote["networks"]):
+        config["decoys"] = baits
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

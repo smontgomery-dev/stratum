@@ -41,6 +41,7 @@ import events
 import firewall_logs
 import history
 import hub_traffic
+import log_spool
 import meraki
 import radius_auth
 import radius_logs
@@ -895,12 +896,7 @@ def store(c, records, directory: Directory, receiver: str, allowed=None) -> dict
         transport = (
             record.get("transport") if record.get("transport") in TRANSPORTS else "udp"
         )
-        received = record.get("received")
-        received = (
-            int(received)
-            if isinstance(received, (int, float)) and abs(received - stamp_now) < 86400
-            else stamp_now
-        )
+        received = log_spool.arrived(record, stamp_now)
         device = directory.lookup(c, source)
         if device and allowed is not None and not allowed(source):
             device = None
@@ -936,7 +932,7 @@ def store(c, records, directory: Directory, receiver: str, allowed=None) -> dict
                 "via": receiver[:64],
             }
         )
-        feed.append((device, msg, received))
+        feed.append((device, msg, received, record.get("late") is True))
         if isinstance(raw, str) and radius_logs.QUICK.search(raw):
             # 802.1X and MAC sign-ins and RADIUS servers that stopped answering.
             radius_auth.from_switch(c, device, raw, received)
@@ -955,8 +951,8 @@ def store(c, records, directory: Directory, receiver: str, allowed=None) -> dict
         )
     for source, entry in unknown.items():
         _unknown(c, receiver, source, entry, directory)
-    for device, msg, stamp in feed:
-        _feed_issues(c, device, msg, stamp)
+    for device, msg, stamp, late in feed:
+        _feed_issues(c, device, msg, stamp, late)
     return {"kept": kept, "unknown": sum(e["count"] for e in unknown.values())}
 
 
@@ -994,8 +990,12 @@ def _unknown(c, receiver, source, entry, directory):
         )
 
 
-def _feed_issues(c, device, msg: Message, stamp):
+def _feed_issues(c, device, msg: Message, stamp, late=False):
     """Hand transitions to the issues dashboard. Never fails the syslog write."""
+    if late and msg.kind != "config_change":
+        # From an outage. Polls have looked at the device since: a port that went down
+        # then must not open an issue now.
+        return
     if msg.kind == "config_change":
         import backups
 
@@ -1559,11 +1559,11 @@ class Traps:
 _traps: dict[str, Traps] = {}
 
 
-def open_traps(c, remote, records) -> list:
+def open_traps(c, remote, records, late=False) -> list:
     """Decode the SNMPv3 traps among a connector's records (site_receiver.py)."""
     if not any(isinstance(r, dict) and "sealed" in r for r in records):
         return records
-    traps = _traps.setdefault(remote["id"], Traps())
+    traps = _traps.setdefault(remote["id"] + ("/late" if late else ""), Traps())
     traps.configure(snmp_config(c, remote))
     tally = hub_traffic.tally(remote["id"])
     out = []
@@ -1573,6 +1573,23 @@ def open_traps(c, remote, records) -> list:
         if record is not None:
             out.append(record)
     return out
+
+
+def accept_late(c, remote, records, allowed):
+    """Records a connector kept on disk during an outage, oldest first. They go where
+    live ones go, with the time they arrived at the site."""
+    # The switches' clocks are followed apart: these are older than the live traps.
+    records = open_traps(c, remote, records, late=True)
+    records = firewall_logs.split(c, remote, records)
+    records = radius_auth.split(c, remote, records)
+    if records:
+        store(
+            c,
+            records,
+            site_directory(remote),
+            remote["id"],
+            allowed=lambda address: allowed(remote, address),
+        )
 
 
 def accept_from_site(c, remote, message, allowed) -> dict:

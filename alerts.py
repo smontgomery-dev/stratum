@@ -19,7 +19,9 @@ import assets
 import auto_quarantine
 import box_security
 import capacity
+import connector_health
 import db
+import decoys
 import dns_lookups
 import events
 import incidents
@@ -58,6 +60,7 @@ class Rule(BaseModel):
         "intrusion",
         "exposure",
         "newcomer",
+        "decoy",
         "capacity",
         "dns",
         "incident",
@@ -372,6 +375,8 @@ def evaluate():
                                 " · valid",
                             ),
                         )
+                for key, label, down, words in connector_health.alerts(c, t, s, old):
+                    visit(key, label, down, words=words)
             elif k in (
                 "scope",
                 "address",
@@ -384,6 +389,7 @@ def evaluate():
                 "intrusion",
                 "exposure",
                 "newcomer",
+                "decoy",
                 "capacity",
                 "dns",
                 "incident",
@@ -411,6 +417,8 @@ def evaluate():
                     found = site_scans.device_alerts(c, t, s, old)
                 elif k == "box":
                     found = box_security.alerts(c, t, s, old)
+                elif k == "decoy":
+                    found = decoys.alerts(c, t, s, old)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
                 elif k == "incident":
