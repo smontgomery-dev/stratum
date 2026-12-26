@@ -6,13 +6,7 @@ import json
 import api
 from db import run
 from test_app import login
-from test_sso import (  # noqa: F401
-    add_site,
-    configure_duo,
-    duo_keys,
-    duo_sign_in,
-    finish_url,
-)
+from test_sso import add_site, configure_duo, duo_keys, duo_sign_in, finish_url  # noqa: F401
 from test_sso import sign_in as sso_password_sign_in
 from test_tenant_isolation import TEST_PASS, provision
 
