@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "ef62db8e1922",
+    "features": [
+      "The main menu starts closed. Open a section to see its pages. It stays open in that tab until you log out.",
+      "Fewer sections in the menu: 8 instead of 10, with related pages in submenus such as Internet and VPN, Infrastructure, and Troubleshooting. Security is laid out as before.",
+      "A closed section shows how many problems its pages count, and is highlighted when it holds the page you are on."
+    ],
+    "fixes": [
+      "On a phone, the site map no longer shows through the open menu."
+    ]
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",

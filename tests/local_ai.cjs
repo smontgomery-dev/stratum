@@ -5,6 +5,7 @@ const {once} = require('node:events');
 const {randomUUID} = require('node:crypto');
 const {createInterface} = require('node:readline');
 const assert = require('node:assert/strict');
+const openMenus = require('./open_menus.cjs');
 
 const server = `
 import os, socket, tempfile
@@ -57,6 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
     origin='http://127.0.0.1:'+Number(port);
     browser=await chromium.launch({channel:process.env.TEST_BROWSER,headless:true});
     page=await browser.newPage({viewport:{width:1376,height:850}});
+    openMenus(page);
     page.setDefaultTimeout(11000);
     page.on('pageerror',e=>{errors.push(e.message); console.error(e.message)});
     await page.goto(origin+'/console/');

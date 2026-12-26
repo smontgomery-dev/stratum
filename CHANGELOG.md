@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.4 · 2026-12-26 · `ef62db8e1922`
+
+### Features and improvements
+
+- The main menu starts closed. Open a section to see its pages. It stays open in that tab until you log out.
+- Fewer sections in the menu: 8 instead of 10, with related pages in submenus such as Internet and VPN, Infrastructure, and Troubleshooting. Security is laid out as before.
+- A closed section shows how many problems its pages count, and is highlighted when it holds the page you are on.
+
+### Bug fixes
+
+- On a phone, the site map no longer shows through the open menu.
+
 ## 2026.12.26.3 · 2026-12-26 · `75e8690b4838`
 
 ### Features and improvements

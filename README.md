@@ -272,6 +272,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check switch_models.js
     node --check demo.js
     node --check tests/browser.cjs
+    node tests/menu.cjs
     node tests/switch_face.cjs
 
 For browser tests, install Playwright for Node and Chromium in your development environment. Run `node tests/browser.cjs` from this directory. Set TEST_BROWSER to msedge to use installed Edge, or TEST_PYTHON to the path of your Python interpreter. Set STRATUM_TEST_DEADLINE=1 to include a real 60-second rehearsal timeout with the page closed. Tests start a temporary loopback server with a new database, exercise authentication and the local demo, then save screenshots under .ui_cache/.

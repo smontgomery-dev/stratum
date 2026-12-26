@@ -6,6 +6,7 @@ const {pathToFileURL} = require('node:url');
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
 const {createInterface} = require('node:readline');
+const openMenus = require('./open_menus.cjs');
 
 const server = `
 import os, socket, tempfile
@@ -138,6 +139,7 @@ with tempfile.TemporaryDirectory() as folder:
     browser = await chromium.launch({channel:process.env.TEST_BROWSER,headless:true});
     const page = await browser.newPage({viewport:{width:1376,height:816}});
     page.setDefaultTimeout(6000);
+    openMenus(page);
     const errors = [];
     page.on('pageerror',e=>errors.push(e.message));
     // A reload or sign-out cancels the console's own background fetches and images
@@ -334,9 +336,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.keyboard.press('Escape');
     await page.click('[data-page=dashboard]');
     await page.waitForSelector('#activity .empty');
-    // Less-used pages sit in a More list. It opens on click, remembers that, and opens by itself for its current page.
+    // Every section starts closed and opens on click (tests/menu.cjs covers the menu itself).
     assert(!(await page.isVisible('nav [data-page=backups]')));
-    await page.click('.nav-more[data-more=ops] summary');
+    await page.click('.nav-more[data-more=ops]>summary');
     await page.click('nav [data-page=backups]');
     assert.equal(await page.locator('.nav-more[data-more=ops]').getAttribute('open'),'');
     assert.equal(await page.locator('nav [data-page=clients]').count(),0);
@@ -945,13 +947,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(palettes.size,19);
     assert.deepEqual(await page.locator('#theme-list h3').allInnerTexts(),['DARK','LIGHT','AUTOMATIC']);
     await page.keyboard.press('Escape');
-    await page.click('[data-more=network] summary');
+    if (await page.isVisible('#sidebar [data-page=devices]')) await page.click('[data-more=network]>summary');
     assert.equal(await page.isVisible('#sidebar [data-page=devices]'),false);
     await page.click('#menu');
     assert(await page.isVisible('#sidebar [data-page=devices]'));
     await page.click('#menu');
     assert.equal(await page.isVisible('#sidebar [data-page=devices]'),false);
-    await page.click('[data-more=network] summary');
     await page.click('#chart-type');
     await page.waitForSelector('.chart rect.online');
     await page.click('#chart-type');
