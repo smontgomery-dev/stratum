@@ -536,6 +536,34 @@ def test_the_ubuntu_answers_leave_no_way_in():
     assert "@DISK_PASSPHRASE@" in Path("box-setup.sh").read_text()
 
 
+def test_a_box_takes_no_cloudflare_access_token():
+    """The two lines that decide it, run as they are in the installer."""
+    text = Path("install-site.sh").read_text(encoding="utf-8")
+    start = text.index("# A box joined by a claim code keeps")
+    check = text[start : text.index("esac\n", start) + 5]
+
+    def outcome(token, secret):
+        script = f'fail() {{ echo "$*"; exit 1; }}\n{check}echo went on\n'
+        env = {
+            "TOKEN": token,
+            "CF_ACCESS_CLIENT_ID": secret,
+            "CF_ACCESS_CLIENT_SECRET": secret,
+        }
+        done = subprocess.run(
+            ["/bin/sh", "-c", script],
+            check=False,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        return done.returncode, done.stdout.strip()
+
+    assert outcome("claim." + "a" * 64, "") == (0, "went on")
+    assert outcome("ABCD.ef", "id") == (0, "went on")
+    code, said = outcome("claim." + "a" * 64, "id")
+    assert code == 1 and "Bypass policy" in said
+
+
 @pytest.mark.skipif(not shutil.which("shellcheck"), reason="shellcheck is missing")
 def test_box_setup_is_clean_shell():
     done = subprocess.run(

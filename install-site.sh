@@ -199,6 +199,10 @@ case $CF_ACCESS_CLIENT_ID$CF_ACCESS_CLIENT_SECRET in *[!A-Za-z0-9._-]*) fail "Th
 export CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET
 HUB=${1:-}
 TOKEN=${2:-}
+# A box joined by a claim code keeps no credentials, and this token would be one.
+case $TOKEN:$CF_ACCESS_CLIENT_ID$CF_ACCESS_CLIENT_SECRET in
+    claim.*:?*) fail "A box keeps no Cloudflare Access token. Let the path /stratum/ through with a Bypass policy instead" ;;
+esac
 if [ -z "$HUB" ] && [ -f "$DIR/.env" ]; then
     HUB=$(sed -n 's/^CONNECTOR_HOST=//p' "$DIR/.env" | tail -n 1)
 fi
