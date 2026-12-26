@@ -30,6 +30,7 @@ const securityOverview = (() => {
     intel: {path:() => 'threat-intel/summary', optional:true, need:() => has('threatintel')},
     dns: {path:site => 'dns-lookups/summary?site=' + site, optional:true, need:() => has('dnslookups') && !currentUser.monitor_only},
     scans: {path:site => 'site-scans/summary?site=' + site, optional:true, need:() => has('exposure') && !currentUser.monitor_only},
+    incidents: {path:site => 'incidents/summary?site=' + site, optional:true, need:() => has('incidents') && admin},
   };
 
   async function read(names) {
@@ -135,6 +136,11 @@ const securityOverview = (() => {
       if (!ready) return {state:'blind', head:'No list downloaded yet', text:'The first download has not finished.'};
       return {state:'clear', head:`${formatCount(d.indicators)} known bad addresses and names`, text:`From ${formatCount(ready)} of ${plural(d.feeds.length, 'list')}${d.finished ? `, ${span(now() - d.finished)} ago` : ''}. Matches show under Suspicious clients.`};
     },
+    incidents(r) {
+      const d = r.incidents.data, n = (d.high || 0) + (d.medium || 0);
+      if (d.open || n) return {state:'look', count:d.open || n, head:d.open ? `${plural(d.open, 'incident')} nobody has looked at` : `${plural(n, 'incident')} not resolved`, text:d.high ? `${plural(d.high, 'serious incident')} not resolved.` : 'Open the page to see what happened, in order.'};
+      return {state:'clear', head:'No open incident', text:'Related alarms at a site are shown together as one incident.'};
+    },
     exposure(r) {
       const d = r.scans.data, n = (d.open_public || 0) + (d.high || 0);
       if (!d.scanned) return {state:'blind', head:'Nothing scanned yet', text:'Open the page to scan this site from the internet side and from its connector.'};
@@ -164,6 +170,7 @@ const securityOverview = (() => {
     ['threatintel', 'Threat intelligence', ['intel', 'feeds']],
     ['dnslookups', 'DNS lookups', ['dns']],
     ['exposure', 'Exposure scan', ['scans']],
+    ['incidents', 'Incidents', ['incidents']],
   ];
 
   function judge(r) {
@@ -174,6 +181,7 @@ const securityOverview = (() => {
       const link = page === 'threatintel' ? !!r.intel?.data && !!titles[page] : !!titles[page];
       if (page === 'dnslookups' && !r.dns?.data) continue;
       if (page === 'exposure' && !r.scans?.data) continue;
+      if (page === 'incidents' && !r.incidents?.data) continue;
       if (page === 'threatintel' && !r.intel?.data && !r.feeds?.data) continue;
       if (page !== 'threatintel' && got.some(g => g?.denied)) continue;
       if (page === 'threatintel' && r.feeds?.denied) continue;

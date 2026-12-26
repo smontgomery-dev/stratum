@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.5",
+    "date": "2026-12-26",
+    "id": "145f41df6293",
+    "features": [
+      "Security → Overview can show a line for Exposure scan and for Incidents once those pages exist."
+    ],
+    "fixes": [
+      "The Security menu is in the order it had before, with Overview added as its first entry. The earlier entry below moved the pages; sam asked to keep the layout as it is."
+    ]
+  },
+  {
     "version": "2026.12.26.4",
     "date": "2026-12-26",
     "id": "590f6b7e6453",

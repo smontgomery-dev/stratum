@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.5 · 2026-12-26 · `145f41df6293`
+
+### Features and improvements
+
+- Security → Overview can show a line for Exposure scan and for Incidents once those pages exist.
+
+### Bug fixes
+
+- The Security menu is in the order it had before, with Overview added as its first entry. The earlier entry below moved the pages; sam asked to keep the layout as it is.
+
 ## 2026.12.26.4 · 2026-12-26 · `590f6b7e6453`
 
 ### Features and improvements
