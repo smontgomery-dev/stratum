@@ -751,3 +751,22 @@ def test_codes_have_words():
             "actor": "a", "requested": 0, "finished": 0,
         }  # fmt: skip
         assert port_config._job("c9800", row_)["message"]
+
+
+def test_an_approval_after_the_client_left_touches_nothing(port):
+    """The approver answers hours later. By then another device can be on the port."""
+    client, uid, switch = port
+    people("second", "third")
+    require(client)
+    q, _ = send(client, body(uid, revision=read(client, uid, switch), reason="Malware"))
+    assert q["state"] == "waiting"
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE client_places SET port='Eth1/9' WHERE mac=:m", m=LAPTOP)
+    (request,) = client.get("/approvals").json()["requests"]
+    login(client, "second")
+    client.post(f"/approvals/{request['id']}/approve", json={})
+    run_poll(uid, switch.nxapi)
+    quarantine.work()
+    assert switch.sent == []
+    assert row(q["id"])["state"] == "cancelled"
+    assert "not on this port any more" in row(q["id"])["result"]

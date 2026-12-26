@@ -42,7 +42,7 @@ Rules without a number get 10, 20, … after the previous one. A rule with sever
 
 ## Editing in place
 
-When the newest backup of a switch already has a list with the same name and family, the plan edits it rather than replacing it: on sequenced CLIs it removes and re-adds only the entries that changed, by sequence number. It also lists the existing attachments in the plan's "before". Plans only read backups for administrators, and the read is audited like opening a version in Config backups.
+When the newest backup of a switch already has a list with the same name and family, the plan edits it rather than replacing it: on sequenced CLIs it removes and re-adds only the entries that changed, by sequence number. An entry that only moves to another number is removed before it is added again, because a switch refuses an entry it already holds. A list the switch holds as a standard ACL is not edited: the plan stops and asks for another name. It also lists the existing attachments in the plan's "before". Plans only read backups for administrators, and the read is audited like opening a version in Config backups.
 
 ## Syntax references
 

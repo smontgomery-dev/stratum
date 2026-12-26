@@ -51,6 +51,46 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — The first refresh after the upgrade downloads everything again, about a minute, and the database grows by 200 to 300 MB. `BEACON` is still only botnet and malware infrastructure, so automatic quarantine acts on no more than before. Lists built from web addresses flag the site of a bad page, because logs only show names; the guard list, the provider list and the Public Suffix List keep that safe. Matches are not stored: they are found again from the logs. The connectors for abuse.ch exports, AbuseIPDB and OTX were written from documentation and never run with a real key. `claude/security-overhaul` reorders the same menu lines in `app.js` and `index.html`.
 - Next — Merge when Sam agrees. See the Threat intelligence paragraph in `docs/agents/NEXT.md`.
 
+## 2026-12-26 · Claude · Security overview can show Decoys
+
+- Branch `claude/security-overhaul` · on top of `69cb1f4` · tip is the commit adding this entry.
+- Feature — Security → Overview can show a line for Decoys once that page exists.
+- How — `security_overview.js` asks `GET /decoys/summary` only when the console has a page with id `decoys` (`claude/decoy-services`). `docs/security-overview.png` shows the menu in its kept order.
+- Migrations: none. No signed file changed.
+- Checks — The whole suite on PostgreSQL (`STRATUM_TEST_POSTGRES=1`, Python 3.12, pgserver): 3,375 passed, 29 skipped, none failed. On SQLite: 3,364 passed, 40 skipped. Both ran on `b67e309`; after the two small commits since, `test_app.py` and `test_release_notes.py` on SQLite and the overview in Chromium.
+- Next — Waits for sam, who merges the Security work together. The optional overview lines (Threat intelligence, DNS lookups, Exposure scan, Incidents, Decoys) are written against what those branches announced and need one look in a browser once each is merged.
+
+## 2026-12-26 · Claude · The Security menu keeps its order
+
+- Branch `claude/security-overhaul` · on top of `b67e309` · tip is the commit adding this entry.
+- Fix — The Security menu is in the order it had before, with Overview added as its first entry. The earlier entry below moved the pages; sam asked to keep the layout as it is.
+- Feature — Security → Overview can show a line for Exposure scan and for Incidents once those pages exist.
+- How — `index.html` only: the ten buttons are in the order of main `f04b45d`, and `sec-overview` stands before them. `security_overview.js` asks `GET /site-scans/summary` and `GET /incidents/summary` only when the console has a page with id `exposure` or `incidents` (`claude/site-scanning`, `claude/incidents`).
+- Migrations: none. No signed file changed.
+- Checks — `test_app.py`, `node --check`. The whole suite on SQLite passed on `b67e309` (3,364 passed, 40 skipped).
+- Watch — `claude/simplify-menu` owns the menu markup and leaves the inside of Security alone.
+
+## 2026-12-26 · Claude · Security overview, and four faults found by reading the Security code
+
+- Branch `claude/security-overhaul` · main `f04b45d` (2026.12.26.3) merged in · tip is the commit adding this entry. The first commit of the branch (`a7b592b`) had the overview and the ARP fix.
+- Feature — **Security → Overview** shows every Security page of a site in one list: what needs a look, what works and found nothing, and what cannot see anything yet because nothing arrives or it is not set up.
+- Feature — The counts beside the Security pages in the sidebar fill in by themselves after sign-in. Before, each one appeared only after its page was opened.
+- Feature — The Security menu starts with the pages that find threats, then CVEs, port security and firewall pages.
+- Fix — Suspicious clients no longer reports ARP spoofing or a cloned MAC address when two sites use the same address range, or when a laptop is carried from one site to another. It showed in reports, the AI review and the read API when all sites were read together.
+- Fix — An administrator of one site can watch a client on a threat list again after marking it as expected.
+- Fix — A quarantine that waits for approval no longer changes a switch port when the client has left that port before the approval. It says so and asks to start again where the client is now.
+- Fix — An ACL plan for a SONiC table that already exists no longer fails when the list has no port match or only remarks.
+- Fix — An ACL plan that moves an entry to another sequence number removes the old entry first, so the switch does not refuse the new one as a duplicate and end up with neither.
+- Fix — An ACL plan refuses to write extended entries into a list the switch holds as a standard ACL, with a message that says why.
+- How — `suspicious.gather` keyed its MAC and ARP tables by address alone; they are now per site, and the ids of those findings end in `@site`. What was marked as expected under the old id still counts (`_before`). `security_overview.js` asks the pages' own addresses; no new API beside the script route.
+- How (second pass) — `quarantine.refused` reads the client's place again for an approved start (`_place`, same device and port, seen within `LIVE`); `_port_problem` compares neighbour ports with `impact.same`. `acl.render_cisco` collects the changed entries, puts the removals of moved entries first (`_body`), and stops on `existing.kind == "standard"`; `render_sonic` used a loop variable (`ports`) where it meant the attached ports. The overview has an optional Exposure scan line that asks `GET /site-scans/summary` only when a page with id `exposure` exists (`claude/site-scanning`).
+- Read line by line with no fault found: `lan_threats.py`, `firewall_rules.py`, the guards of `auto_quarantine.py`, the ACL parsers, CVE matching in `threat_intel.py` (`cpe_version`, `covers`, `_scan`, `report`, `priority`), and escaping in `cves.js`, `quarantine.js`, `firewall_rules.js`.
+- API and data — `GET /security_overview.js`. Finding ids of `mac_two_ports`, `ip_two_macs` and `mac_many_ips` changed form.
+- Migrations: none (149 was reserved for this branch and is free again). No signed file changed.
+- Checks — The Security tests on SQLite (suspicious, DHCP and ARP, quarantine, automatic quarantine, threat lists, CVEs, intrusion, decrypted, firewall rules, ACLs), `test_app.py`, `test_deploy.py`. All Security pages opened in Chromium against a server with made-up findings. After merging main: the whole suite on SQLite, 3,364 passed and 40 skipped. On PostgreSQL `test_quarantine.py` and `test_acl.py` passed; the whole suite on PostgreSQL was still running when this was written. Each new test fails on the code before its fix.
+- Next — See the Security overhaul line in docs/agents/NEXT.md.
+- Watch — `index.html` (Security menu order) and `app.js` (`securityPages`, `titles`) are also changed by `claude/threat-intel-all`, `claude/dns-lookups` and `claude/intrusion-any-traffic`.
+
 ## 2026-12-26 · Claude · Intrusion detection without decrypted traffic
 
 - Branch `claude/intrusion-any-traffic` · base `880628e` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26.

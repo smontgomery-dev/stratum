@@ -3627,6 +3627,20 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
   .ip-map {padding-inline:12px}
 }
 
+/* Security › Overview (security_overview.js) */
+.sec-lines {margin:0;padding:0;list-style:none}
+.sec-line {display:grid;grid-template-columns:minmax(170px,230px) minmax(0,1fr) auto;gap:6px 18px;align-items:center;padding:13px 18px;border-top:1px solid var(--line)}
+.sec-line:first-child {border-top:0}
+.sec-name,.sec-name .link {display:flex;align-items:center;gap:9px;min-width:0;text-align:left}
+.sec-name .object-icon {flex:none;width:18px;height:18px}
+.sec-state {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 9px;min-width:0}
+.sec-state small {flex-basis:100%;color:var(--muted)}
+.sec-overview .wclient-meta svg {width:15px;height:15px;vertical-align:-3px}
+.sec-overview .wclient-meta svg:first-child {color:var(--muted)}
+@media (max-width:760px) {
+  .sec-line {grid-template-columns:minmax(0,1fr) auto}
+  .sec-state {grid-column:1/-1;grid-row:2}
+}
 /* Security › DHCP and ARP (lan_threats.py) */
 .lan-actions {display:flex;flex:none;flex-wrap:wrap;gap:8px}
 .lan-threats .wclient-meta svg {width:15px;height:15px;vertical-align:-3px;color:var(--yellow)}

@@ -81,6 +81,8 @@ it on the new port too.
 - With [change approvals](approvals.md) on, a second administrator approves the quarantine
   together with its timer. Releasing early, and making the timer shorter, needs another
   approval. The timer itself does not.
+  If the client has left the port before the approval, nothing is changed: the request
+  ends with that reason, and the quarantine is started again where the client is now.
 - Every request, start, release and timer change is in the audit log, with the end of the
   MAC address only.
 

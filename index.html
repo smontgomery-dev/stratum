@@ -77,6 +77,7 @@
   <script defer src="./ipam.js"></script>
   <script defer src="./lan_threats.js"></script>
   <script defer src="./threat_feeds.js"></script>
+  <script defer src="./security_overview.js"></script>
   <script defer src="./cables.js"></script>
   <script defer src="./timeline.js"></script>
   <script defer src="./wifi_health.js"></script>
@@ -245,6 +246,7 @@
         </details>
         <details class="nav-group nav-more" data-more="security">
           <summary title="Security"><i data-icon="shield"></i><span>Security</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
+          <button data-page="sec-overview" title="Security overview: what needs a look, and what each page can see"><i data-nav-icon="sec-overview"></i><span>Overview</span><small id="security-all-count" hidden></small></button>
           <button data-page="security" title="Port security"><i data-nav-icon="security"></i><span>Port security</span><small id="security-count" hidden></small></button>
           <button data-page="acls" title="Access control lists"><i data-nav-icon="acls"></i><span>ACLs</span></button>
           <button data-page="cves" title="CVEs and patching"><i data-nav-icon="cves"></i><span>CVEs</span><small id="cve-count" hidden></small></button>
