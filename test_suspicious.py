@@ -429,3 +429,48 @@ def test_a_site_administrator_watches_a_listed_client_again(client, switch):
     ) == {"ok": True}
     with db.engine.connect() as c:
         assert not db.run(c, "SELECT 1 FROM suspicious_expected").first()
+
+
+def test_an_old_mark_counts_only_at_its_own_site(client, switch, clock):
+    """Marks from before ids named the site have no site in their id. The switch stored
+    with the mark says where it belongs."""
+    import db
+
+    other = client.post(
+        "/devices",
+        json=dict(
+            device, name="branch", address="192.0.2.21", site="branch", platform="iosxe"
+        ),
+    ).json()["id"]
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET due=:t WHERE id<>:i", t=clock.t + 9999, i=other)
+    poll_with(
+        other,
+        sample(
+            _learned=[
+                entry("Gi1/0/1", "00:1b:21:00:00:02", "192.168.1.10", "pc-b"),
+                entry("Gi1/0/2", "00:1b:21:00:00:03", "192.168.1.10", "pc-c"),
+            ]
+        ),
+    )
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            """INSERT INTO suspicious_expected(tenant,finding,rule,device,note,actor,stamp)
+            VALUES('default','ip_two_macs:192.168.1.10','ip_two_macs',:d,'Their printer','pat',1)""",
+            d=switch,
+        )
+
+    def spoof():
+        _, data = found(client)
+        return next(f for f in data["findings"] if f["rule"] == "ip_two_macs")
+
+    finding = spoof()
+    assert finding["site"] == "branch" and not finding["expected"]
+    reset = {"finding": finding["id"]}
+    assert client.post("/suspicious/expected/reset", json=reset).status_code == 404
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE suspicious_expected SET device=:d", d=other)
+    assert spoof()["expected"]["note"] == "Their printer"
+    assert client.post("/suspicious/expected/reset", json=reset).is_success
+    assert not spoof()["expected"]

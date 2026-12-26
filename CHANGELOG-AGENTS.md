@@ -51,6 +51,14 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — The first refresh after the upgrade downloads everything again, about a minute, and the database grows by 200 to 300 MB. `BEACON` is still only botnet and malware infrastructure, so automatic quarantine acts on no more than before. Lists built from web addresses flag the site of a bad page, because logs only show names; the guard list, the provider list and the Public Suffix List keep that safe. Matches are not stored: they are found again from the logs. The connectors for abuse.ch exports, AbuseIPDB and OTX were written from documentation and never run with a real key. `claude/security-overhaul` reorders the same menu lines in `app.js` and `index.html`.
 - Next — Merge when Sam agrees. See the Threat intelligence paragraph in `docs/agents/NEXT.md`.
 
+## 2026-12-26 · Claude · An old "expected" mark counts only at its own site
+
+- Branch `claude/security-overhaul` · on top of `fa031b9` · tip is the commit adding this entry.
+- Fix — Marking a suspicious client as expected at one site no longer hides the same finding at another site of the organization, and its note is no longer shown there. This now also holds for marks made before this release.
+- How — Found by the thread that checks separation of sites. `suspicious._mark` takes a mark under the id from before ids named the site only when the switch stored with it (`suspicious_expected.device`) is at the finding's site; `evaluate`, `payload` and `reset_expected` use it, and a reset deletes only the marks of that site.
+- Migrations: none. No signed file changed.
+- Checks — `test_suspicious.py` on SQLite and PostgreSQL, `test_auto_quarantine.py` on SQLite. The new test fails on the code before. The whole suites ran on `b67e309`, before this change.
+
 ## 2026-12-26 · Claude · Security overview can show Decoys
 
 - Branch `claude/security-overhaul` · on top of `69cb1f4` · tip is the commit adding this entry.
