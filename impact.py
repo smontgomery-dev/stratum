@@ -178,7 +178,7 @@ class Node:
         self.offline = (
             not self.stamp
             or bool(row["due"] and t > row["due"] + 60)
-            or self.latest.get("status") == "error"
+            or self.latest.get("status") in ("error", "ignored")
         )
         known = platforms.REGISTRY.get(self.platform)
         self.role = known.role if known else "switch"

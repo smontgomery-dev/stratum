@@ -409,7 +409,7 @@ def payload(c, user, site, include_configs):
     devices = []
     for r in run(
         c,
-        "SELECT id,name,address,platform,parent,latest FROM devices WHERE tenant=:t AND site=:s ORDER BY name",
+        "SELECT id,name,address,platform,parent,latest FROM devices WHERE tenant=:t AND site=:s AND offline_at IS NULL ORDER BY name",
         t=user["tenant"],
         s=site,
     ).mappings():

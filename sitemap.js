@@ -367,9 +367,9 @@ const siteMap = (() => {
   }
   const plural = (n,one,many=one+'s') => `${formatCount(n)} ${n===1 ? one : many}`;
   function describe({row,health:h,place}) {
-    const facts = h.state==='unknown' ? '' : h.local.length
-      ? `<p><b>${formatCount(h.online)}</b> of ${plural(h.local.length,'device')} online${h.issues ? ` · <b class="sm-bad">${formatCount(h.issues)}</b> ${h.issues===1 ? 'needs' : 'need'} attention` : ''}</p>`
-      : '<p>No devices yet</p>';
+    const facts = h.state==='unknown' ? '' : h.used.length
+      ? `<p><b>${formatCount(h.online)}</b> of ${plural(h.used.length,'device')} online${h.issues ? ` · <b class="sm-bad">${formatCount(h.issues)}</b> ${h.issues===1 ? 'needs' : 'need'} attention` : ''}</p>`
+      : h.local.length ? '<p>All devices marked offline</p>' : '<p>No devices yet</p>';
     const connector = row.remote ? `<p>${row.connected ? plural(row.connected,'connector')+' connected' : '<b class="sm-bad">Site connector offline</b>'}</p>` : '';
     const wan = wanView.summary(row.name), where = row.location || place.source!=='pin' && place.label;
     return `<div class="sm-title"><strong>${esc(row.name)}</strong><span class="sm-state is-${h.state}">${words[h.state]}</span></div>

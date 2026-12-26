@@ -95,6 +95,7 @@ import mobile
 import netsearch
 import notes
 import offboard
+import offline
 import onboarding
 import outages
 import outer_version
@@ -1685,7 +1686,8 @@ def inventory(request: Request, user: ScopedUser):
         rows = (
             run(
                 c,
-                """SELECT id,name,address,site,platform,parent,latest,due,until_at FROM devices
+                """SELECT id,name,address,site,platform,parent,latest,due,until_at,
+             offline_at,offline_by,offline_note FROM devices
              WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY name""",
                 **scope(user),
             )
@@ -2791,6 +2793,8 @@ def trust_certificate(uid: str, data: CertificateTrust, user: ScopedUser):
 def refresh(uid: str, user: ScopedUser):
     access.require_admin(user)
     with engine.begin() as c:
+        if offline.is_offline(c, uid):
+            raise HTTPException(409, "This device is marked offline and is not polled")
         site = run(
             c,
             """UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t AND parent IS NULL
@@ -3989,7 +3993,11 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         # A schedule approved at the old site must not carry over to another connector.
         if address and previous_site != data.name:
             run(c, "DELETE FROM backup_jobs WHERE device=:id", id=uid)
-            run(c, "UPDATE devices SET latest=NULL,due=0 WHERE id=:id", id=uid)
+            run(
+                c,
+                "UPDATE devices SET latest=NULL,due=0 WHERE id=:id AND offline_at IS NULL",
+                id=uid,
+            )
             # Approved writes and console access belong to the old site and its
             # administrators: the new site's connector must not run them.
             reason = "moved to " + data.name
@@ -4213,6 +4221,11 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
             detail=access.changes(old, new),
         )
     return {"changed": changed}
+
+
+@app.post("/devices/{uid}/offline")
+def offline_device(uid: str, data: offline.Mark, user: ScopedUser):
+    return offline.mark(user, uid, data)
 
 
 @app.get("/devices/{uid}/offboard")

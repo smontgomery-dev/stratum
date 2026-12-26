@@ -331,7 +331,10 @@ def release(c, console, unifi, devices, key, row, stamp):
         for k in ("model", "hostname", "serial", "release", "unifi_member")
         if before.get(k) is not None
     }
+    marked = row.offline_at is not None  # offline.py: ignored, but still released
     if unifi.get("listed") is not True:
+        if marked:
+            return
         payload = {
             **kept,
             "status": "error",
@@ -361,6 +364,9 @@ def release(c, console, unifi, devices, key, row, stamp):
             "stamp": stamp,
             "gone": gone,
         }
+        if marked:
+            # Its state and last readings stay. Only the count is kept with them.
+            payload = {**before, "gone": gone}
     run(
         c,
         "UPDATE devices SET latest=:l WHERE id=:i",
@@ -386,7 +392,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
         r.member: r
         for r in run(
             c,
-            "SELECT id,member,name,address,site,latest FROM devices WHERE parent=:p",
+            "SELECT id,member,name,address,site,latest,offline_at FROM devices WHERE parent=:p",
             p=console_id,
         )
     }
@@ -416,6 +422,18 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
             continue
         site = m.get("site") if m.get("site") in sites else console["site"]
         row = existing.get(key)
+        if row is not None and row.offline_at is not None:
+            # Marked offline (offline.py), whatever the console says. It is listed, so an
+            # earlier count of lists without it (release) starts over.
+            marked = json.loads(row.latest or "{}")
+            if marked.pop("gone", None):
+                run(
+                    c,
+                    "UPDATE devices SET latest=:l WHERE id=:i AND offline_at IS NOT NULL",
+                    l=json.dumps(marked),
+                    i=row.id,
+                )
+            continue
         payload = sample(m, names, addresses, by_id.get(m.get("uplink")))
         payload["stamp"] = stamp
         # The MAC table of this switch, in the shape every switch stores it. The
@@ -502,7 +520,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
             )
             run(
                 c,
-                "UPDATE devices SET latest=:l,site=:s,address=:a WHERE id=:i",
+                "UPDATE devices SET latest=:l,site=:s,address=:a WHERE id=:i AND offline_at IS NULL",
                 l=json.dumps(payload),
                 s=site,
                 a=address if moved else row.address,

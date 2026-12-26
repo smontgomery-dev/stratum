@@ -1094,7 +1094,7 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
         r.member: r
         for r in run(
             c,
-            "SELECT id,member,name,address,site,platform,latest FROM devices WHERE parent=:p",
+            "SELECT id,member,name,address,site,platform,latest,offline_at FROM devices WHERE parent=:p",
             p=org_id,
         )
     }
@@ -1110,6 +1110,9 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
         if not isinstance(serial, str) or m.get("role") not in ("switch", "appliance"):
             continue
         seen.add(serial)
+        row = existing.get(serial)
+        if row is not None and row.offline_at is not None:
+            continue  # Marked offline (offline.py), whatever the dashboard says.
         platform = MS if m["role"] == "switch" else MX
         site = (
             m.get("network")
@@ -1123,7 +1126,6 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
             # Clients and VLANs list only devices that say they reported a table.
             payload["learned_count"] = len(wired.get(serial, []))
         address = m.get("address")
-        row = existing.get(serial)
         if matched:
             address = _address(c, org, m, row.id if row else None)
 
@@ -1172,7 +1174,7 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
             moved = address and address != row.address and not taken(address, uid)
             run(
                 c,
-                "UPDATE devices SET latest=:l,site=:s,address=:a WHERE id=:i",
+                "UPDATE devices SET latest=:l,site=:s,address=:a WHERE id=:i AND offline_at IS NULL",
                 l=json.dumps(payload),
                 s=site,
                 a=address if moved else row.address,
@@ -1213,7 +1215,7 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
         if serial not in seen:
             run(
                 c,
-                "UPDATE devices SET latest=:l WHERE id=:i",
+                "UPDATE devices SET latest=:l WHERE id=:i AND offline_at IS NULL",
                 l=json.dumps(gone),
                 i=row.id,
             )

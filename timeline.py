@@ -76,7 +76,7 @@ OTHER = re.compile(
     r"|^(vPC \w+|ChangeGuard) (pending|confirmed|rolled_back|uncertain)$"
     r"|^console opened configure$"
     r"|^(enroll|adopt|edit device|move device)$|^offboard device |^replace device hardware"
-    r"|^rotate site SNMP user$"
+    r"|^rotate site SNMP user$|^mark device (offline|in use)$"
     r"|^(pair|revoke|forget|prefer) connector$|^connector (uninstalled|ports: |failover )"
 )
 WORDS = {
@@ -84,6 +84,8 @@ WORDS = {
     "adopt": "Device added from discovery",
     "edit device": "Device settings in Stratum changed",
     "move device": "Device moved to this site",
+    "mark device offline": "Device marked offline",
+    "mark device in use": "Device in use again",
     "console opened configure": "Configure-mode console opened",
     "rotate site SNMP user": "SNMP user of the site changed",
     "pair connector": "Site connector paired",

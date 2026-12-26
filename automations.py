@@ -1526,7 +1526,7 @@ def _issue_subjects(c, row, kind, *, subject_prefix=None, closed=False, t):
     if closed:
         q = f"""SELECT i.id,i.device,i.subject,i.opened,i.closed,i.severity,i.detail,i.changes,
         d.name,d.site FROM issues i JOIN devices d ON d.id=i.device
-        WHERE {where} AND i.kind=:k AND i.closed IS NOT NULL AND i.closed>:cut{extra}"""
+        WHERE {where} AND d.offline_at IS NULL AND i.kind=:k AND i.closed IS NOT NULL AND i.closed>:cut{extra}"""
     else:
         q = f"""SELECT i.id,i.device,i.subject,i.opened,i.closed,i.severity,i.detail,i.changes,
         d.name,d.site FROM issues i JOIN devices d ON d.id=i.device
@@ -1560,7 +1560,7 @@ def _devices(c, row, extra=""):
     return (
         run(
             c,
-            f"SELECT d.id,d.name,d.site,d.platform,d.latest FROM devices d WHERE {where}{extra}",
+            f"SELECT d.id,d.name,d.site,d.platform,d.latest FROM devices d WHERE {where} AND d.offline_at IS NULL{extra}",
             **params,
         )
         .mappings()
@@ -1678,7 +1678,7 @@ def _site_down(c, tenant, site):
     ).all()
     total = run(
         c,
-        "SELECT COUNT(*) FROM devices WHERE tenant=:t AND site=:s AND parent IS NULL",
+        "SELECT COUNT(*) FROM devices WHERE tenant=:t AND site=:s AND parent IS NULL AND offline_at IS NULL",
         t=tenant,
         s=site,
     ).scalar()
@@ -2949,7 +2949,7 @@ def step_site(c, s):
     t = now()
     rows = run(
         c,
-        "SELECT id,name,latest FROM devices WHERE tenant=:t AND site=:s AND parent IS NULL ORDER BY name",
+        "SELECT id,name,latest FROM devices WHERE tenant=:t AND site=:s AND parent IS NULL AND offline_at IS NULL ORDER BY name",
         t=s.tenant,
         s=s.site,
     ).mappings()
@@ -3201,7 +3201,7 @@ def _scope_devices(c, s, extra=""):
     return (
         run(
             c,
-            f"SELECT d.id,d.name,d.site,d.platform,d.latest FROM devices d WHERE {where}{extra} ORDER BY d.site,d.name",
+            f"SELECT d.id,d.name,d.site,d.platform,d.latest FROM devices d WHERE {where} AND d.offline_at IS NULL{extra} ORDER BY d.site,d.name",
             **params,
         )
         .mappings()

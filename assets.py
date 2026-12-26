@@ -880,6 +880,15 @@ def alerts(c, tenant, site, old):
     What was told is remembered, so a poll without a model does not repeat it."""
     at = today()
     devices, contracts = _read(c, {"tenant": tenant, "scope": "", "site": site}, at)
+    # A device that was marked offline is ignored (offline.py). Its dates stay on the page.
+    away = set(
+        run(
+            c,
+            "SELECT id FROM devices WHERE tenant=:t AND offline_at IS NOT NULL",
+            t=tenant,
+        ).scalars()
+    )
+    devices = [d for d in devices if d["id"] not in away]
     state, messages = dict(old), []
     for x in milestones(devices, contracts, at):
         passed = [s for s in x["stages"] if x["days"] <= s]

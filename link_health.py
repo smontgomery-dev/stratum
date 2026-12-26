@@ -508,7 +508,7 @@ def overview(user, site="", limit=2000):
             """SELECT d.id,d.name,d.site,d.platform,s.stamp,s.ports FROM devices d
             JOIN link_state s ON s.device=d.id WHERE d.tenant=:tenant
             AND (:scope='' OR d.site=:scope) AND (:site='' OR d.site=:site)
-            ORDER BY d.name""",
+            AND d.offline_at IS NULL ORDER BY d.name""",
             site=site,
             **scope(user),
         ).all()

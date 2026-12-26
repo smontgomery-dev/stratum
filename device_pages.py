@@ -11,6 +11,7 @@ import json
 
 from fastapi import HTTPException
 
+import offline
 from db import now, run
 
 # Sort key -> ordered columns. Each ends in id so the order is total.
@@ -20,9 +21,9 @@ SORTS = {
     "platform": ("platform", "name", "id"),
     "address": ("address", "id"),
 }
-STATUSES = ("online", "partial", "error", "stale", "pending")
+STATUSES = ("online", "partial", "error", "stale", "pending", "ignored")
 # The same states the console shows (app.js labels and status()).
-LABELS = {"online", "partial", "stale", "error", "pending"}
+LABELS = {"online", "partial", "stale", "error", "pending", "ignored"}
 MAX_LIMIT = 500
 MAX_QUERY = 160
 # Far past any inventory; keeps the value inside a 64-bit database integer.
@@ -32,7 +33,9 @@ MAX_CURSOR = 2048
 
 
 def status_of(latest, due, t):
-    """Mirror app.js status(): pending, stale or the reported state."""
+    """Mirror app.js status(): marked offline, pending, stale or the reported state."""
+    if latest.get("status") == offline.STATUS:
+        return offline.STATUS
     if not latest.get("stamp"):
         return "pending"
     if due and t > due + 60:
@@ -67,6 +70,12 @@ def _status_clause(status):
     # j_status and j_stamp come from one parse of the snapshot (see _source).
     has_stamp = "(j_stamp IS NOT NULL AND j_stamp NOT IN ('0',''))"
     stale = "(due>0 AND due+60<:now)"
+    if status == offline.STATUS:
+        return "offline_at IS NOT NULL"
+    return "offline_at IS NULL AND " + _reported(status, has_stamp, stale)
+
+
+def _reported(status, has_stamp, stale):
     if status == "stale":
         return f"{has_stamp} AND {stale}"
     known = "('" + "','".join(sorted(LABELS - {"pending"})) + "')"

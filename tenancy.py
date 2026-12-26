@@ -1400,11 +1400,11 @@ def overview(c, user, offline_seconds):
     if c.dialect.name == "postgresql":
         fields = """SELECT d.tenant,d.platform,d.due,j.stamp,j.status,j.release
         FROM devices d, json_to_record(CAST(COALESCE(d.latest,'{}') AS json))
-        AS j(stamp text, status text, release text) WHERE d.parent IS NULL"""
+        AS j(stamp text, status text, release text) WHERE d.parent IS NULL AND d.offline_at IS NULL"""
     else:
         fields = """SELECT tenant,platform,due,json_extract(latest,'$.stamp'),
         json_extract(latest,'$.status'),json_extract(latest,'$.release')
-        FROM devices WHERE parent IS NULL"""
+        FROM devices WHERE parent IS NULL AND offline_at IS NULL"""
     for tenant, platform, due, reported, state, release in run(c, fields):
         if tenant not in rows:
             continue

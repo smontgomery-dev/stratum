@@ -839,7 +839,7 @@ def _on_battery(c, tenant, scope, t):
     for r in run(
         c,
         """SELECT name,site,latest FROM devices WHERE tenant=:t AND platform='ups'
-        AND (:scope='' OR site=:scope)""",
+        AND offline_at IS NULL AND (:scope='' OR site=:scope)""",
         t=tenant,
         scope=scope,
     ):

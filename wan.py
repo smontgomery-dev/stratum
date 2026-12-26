@@ -111,7 +111,11 @@ def record(c, device, result, t):
         return
     if isinstance(result.get("meraki"), dict):
         children = dict(
-            run(c, "SELECT member,id FROM devices WHERE parent=:p", p=device).all()
+            run(
+                c,
+                "SELECT member,id FROM devices WHERE parent=:p AND offline_at IS NULL",
+                p=device,
+            ).all()
         )
         for member in result["meraki"].get("devices") or []:
             child = children.get(member.get("serial"))
@@ -240,7 +244,7 @@ def report(user, site="", hours=24):
                 c,
                 """SELECT w.*,d.name AS firewall,d.platform,d.site FROM wan_links w
                 JOIN devices d ON d.id=w.device
-                WHERE d.tenant=:t AND (:scope='' OR d.site=:scope)
+                WHERE d.tenant=:t AND (:scope='' OR d.site=:scope) AND d.offline_at IS NULL
                 ORDER BY d.site,w.main DESC,d.name,w.position""",
                 **scope,
             ).mappings()

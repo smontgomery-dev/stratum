@@ -81,11 +81,11 @@ def claim():
             run(
                 c,
                 f"""UPDATE devices SET remote_owner=NULL,lease=:k,until_at=:u WHERE id=(
- SELECT id FROM devices WHERE collector=:pool AND due<=:t AND until_at<=:t
+ SELECT id FROM devices WHERE collector=:pool AND due<=:t AND until_at<=:t AND offline_at IS NULL
  AND (devices.platform='meraki' OR (devices.platform='unifi' AND devices.address LIKE '%/%') OR NOT EXISTS
    (SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site))
  ORDER BY due,id LIMIT 1{lock})
- AND collector=:pool AND due<=:t AND until_at<=:t RETURNING id,address,secret,lease,platform""",
+ AND collector=:pool AND due<=:t AND until_at<=:t AND offline_at IS NULL RETURNING id,address,secret,lease,platform""",
                 pool=os.getenv("COLLECTOR", "local"),
                 k=token,
                 u=t + 60,
@@ -374,7 +374,7 @@ def record(d, result, *, connection=None):
         payload = json.dumps(result)
         if run(
             c,
-            "UPDATE devices SET remote_owner=NULL,lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k",
+            "UPDATE devices SET remote_owner=NULL,lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k AND offline_at IS NULL",
             due=due,
             p=payload,
             i=d["id"],
@@ -955,7 +955,7 @@ def capacity():
             count(CASE WHEN until_at<=:t AND due<=:t THEN 1 END) AS queued,
             count(CASE WHEN until_at<=:t AND due=0 THEN 1 END) AS never_polled,
             min(CASE WHEN until_at<=:t AND due>0 AND due<=:t THEN due END) AS oldest
-            FROM devices WHERE parent IS NULL""",
+            FROM devices WHERE parent IS NULL AND offline_at IS NULL""",
                 t=t,
             )
             .mappings()

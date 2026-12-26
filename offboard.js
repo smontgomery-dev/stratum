@@ -266,6 +266,38 @@ const offboardView = (() => {
   }
 
   document.addEventListener('click', e => { if (e.target.closest('[data-close-offboard]')) dialog().close() });
-  return {offboard, replace, remove, page, open};
+  // ---------------------------------------------------------------- marked offline
+
+  // Ignored until someone turns it on again (offline.py). Nothing is removed.
+  function offline(d) {
+    const away = !inUse(d), members = devices.filter(x=>x.parent===d.id).length;
+    const with_ = members ? ` ${count(members,'device','devices')} read through it ${members===1?'goes':'go'} with it.` : '';
+    open((away ? 'Back in use: ' : 'Mark offline: ')+d.name, away ? `
+      <p>Stratum polls ${esc(d.name)} again and raises issues and alerts for it as before.</p>
+      <form id="offline-form" class="offboard-form"><div class="actions"><button type="button" data-close-offboard>Cancel</button><button class="primary" id="offline-go">Back in use</button></div></form>` : `
+      <p>Stratum ignores ${esc(d.name)} until you put it back in use: no polls, no issues, no alerts, and it is left out of health counts.${with_}</p>
+      <ul class="offboard-notes"><li>It stays in the device list with its history, backups and sign-in. Its open issues are closed.</li>
+        <li>Nothing is changed on the device. For planned work with an end time, use a maintenance window under Alerts instead.</li></ul>
+      <form id="offline-form" class="offboard-form"><label>Reason (optional) <input name="note" maxlength="200" autocomplete="off" placeholder="For example: in storage until spring"></label>
+        <div class="actions"><button type="button" data-close-offboard>Cancel</button><button class="primary" id="offline-go">Mark offline</button></div></form>`);
+    $('offline-form').onsubmit = async e => {
+      e.preventDefault();
+      $('offline-go').disabled = true;
+      try {
+        await api('devices/'+d.id+'/offline',{offline:!away,note:e.target.note?.value.trim() || ''});
+        dialog().close();
+        await sync();
+        if ($('detail').open) inspect(d.id);
+      } catch (err) { fail(err.message); if ($('offline-go')) $('offline-go').disabled = false }
+    };
+  }
+  // The line on the device's own page. parent: what it is read through, if anything.
+  function marked(d, parent) {
+    const why = d.offline_note ? ` Reason: ${esc(d.offline_note.replace(/\.$/,''))}.` : '';
+    const through = parent && !inUse(parent) ? ` It comes back together with ${esc(parent.name)}.` : '';
+    return `<p class="report-note">Marked offline by ${esc(d.offline_by||'an administrator')} on ${esc(date(d.offline_at))}. Stratum does not poll it and raises no issues or alerts for it.${why}${through}${d.latest.stamp ? ' Readings below are the last ones before that.' : ''}</p>`;
+  }
+
+  return {offboard, replace, remove, offline, marked, page, open};
 })();
 operationsPages.offboarded = offboardView.page;

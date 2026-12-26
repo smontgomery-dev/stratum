@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 
 import db
 import events
+import offline
 import platforms
 import security
 from db import now, run
@@ -196,7 +197,7 @@ def authenticate(raw: str):
 # Response models document the contract in /api/v1/openapi.json. Add fields
 # freely; renaming or removing one needs /api/v2.
 
-Status = Literal["online", "partial", "error", "pending"]
+Status = Literal["online", "partial", "error", "pending", "ignored"]
 
 
 class PortCounts(BaseModel):
@@ -218,7 +219,8 @@ class DeviceSummary(BaseModel):
     platform: str
     role: Literal["switch", "controller"]
     status: Status = Field(
-        description="Result of the last poll. pending: not polled yet."
+        description="Result of the last poll. pending: not polled yet. "
+        "ignored: marked offline in Stratum, not polled."
     )
     stale: bool = Field(
         description="True when the next poll is more than 60 seconds overdue; "
@@ -309,8 +311,10 @@ def describe_device(row, t):
     """One device as /api/v1 reports it. Mirrors status() in app.js."""
     latest = _latest(row["latest"])
     stamp = _number(latest.get("stamp"))
-    status = latest.get("status") if stamp else None
-    if status not in ("online", "partial", "error"):
+    status = latest.get("status")
+    if status != offline.STATUS and not (
+        stamp and status in ("online", "partial", "error")
+    ):
         status = "pending"
     stale = bool(stamp and row["due"] and t > row["due"] + STALE_GRACE)
     last_ok = _number(latest.get("last_ok"))
@@ -382,6 +386,7 @@ def totals(items):
         "partial": 0,
         "error": 0,
         "pending": 0,
+        "ignored": 0,
         "stale": 0,
     }
     for d in items:

@@ -52,10 +52,11 @@ function deviceIssue(d) {
 // collection path is down or none of its devices report. Any other problem degrades it.
 function siteHealth(site) {
   const local = devices.filter(d=>d.site===site.name);
+  const used = local.filter(inUse);
   const count = state => local.filter(d=>status(d)===state).length;
   const known = Object.hasOwn(site,'remote');
   const issues = [];
-  const silent = local.length && count('stale') + count('error') === local.length;
+  const silent = used.length && count('stale') + count('error') === used.length;
   if (known && site.remote && !site.connected) {
     issues.push({tone:'error',site,text:'No site connector is connected. Polling at this site is paused.'});
   } else if (silent) {
@@ -89,10 +90,10 @@ function siteHealth(site) {
     // A site-wide interruption already explains devices that stopped reporting.
     if (issue && !(interrupted && issue.tone==='stale')) issues.push({...issue,device:d,site});
   }
-  const tone = !local.length && !issues.length ? 'pending' : issues.some(i=>i.tone==='error' && !i.device) ? 'error' :
+  const tone = !used.length && !issues.length ? 'pending' : issues.some(i=>i.tone==='error' && !i.device) ? 'error' :
     issues.length ? 'partial' : 'online';
-  const stamps = local.map(d=>d.latest.stamp).filter(Boolean);
-  return {site,local,tone,issues,known,
+  const stamps = used.map(d=>d.latest.stamp).filter(Boolean);
+  return {site,local,used,tone,issues,known,
     reporting:local.filter(d=>['online','partial'].includes(status(d))).length,
     attention:local.filter(d=>['partial','stale','error'].includes(status(d))).length,
     latest:stamps.length ? Math.max(...stamps) : null};
@@ -158,7 +159,7 @@ function healthPage() {
     reports.some(r=>r.tone==='partial') || failing ? 'partial' : reports.some(r=>r.tone==='online') ? 'online' : 'pending';
   const summary = {online:'All monitored sites are reporting.',partial:'Monitoring continues with problems that need review.',
     error:'Monitoring is interrupted at one or more sites.',pending:'Add devices to start monitoring.'}[overall];
-  const fleet = reports.flatMap(r=>r.local);
+  const fleet = reports.flatMap(r=>r.local).filter(inUse);
   const remote = sites.filter(s=>s.remote);
   const known = sites.some(s=>Object.hasOwn(s,'remote'));
   const details = remote.map(siteConnectors);
@@ -183,7 +184,7 @@ function healthPage() {
     const path = collection(r.site);
     return [`<button data-diagram="${escapeText(r.site.name)}">${icon('pin')}<span>${escapeText(r.site.name)}</span></button>`,
       healthBadge(r.tone),`<span class="badge ${path.tone}">${escapeText(path.name)}</span> <small>${escapeText(path.detail)}</small>`,
-      formatCount(r.local.length),formatCount(r.reporting),formatCount(r.attention),
+      formatCount(r.used.length),formatCount(r.reporting),formatCount(r.attention),
       r.latest ? `<time title="${date(r.latest)}">${ago(r.latest)} ago</time>` : '—'];
   });
   let connectors;
@@ -210,7 +211,7 @@ function healthPage() {
       <div class="health-state"><span class="health-pulse" aria-hidden="true"></span>
         <div><small>Overall health${$('site').value ? ' · '+escapeText($('site').value) : ''}</small><strong>${healthLabels[overall]}</strong><p>${summary}</p></div></div>
       <div class="health-metrics">
-        ${tile('Sites healthy',reports.filter(r=>r.tone==='online').length,reports.filter(r=>r.local.length || r.tone!=='pending').length)}
+        ${tile('Sites healthy',reports.filter(r=>r.tone==='online').length,reports.filter(r=>r.used.length || r.tone!=='pending').length)}
         ${tile('Devices reporting',fleet.filter(d=>['online','partial'].includes(status(d))).length,fleet.length)}
         ${tile(connectorMetric[2],connectorMetric[0],connectorMetric[1],versions.paired && versions.current<versions.paired ? 'stale' : '',connectorMetric[3] || '')}
         ${tile('Console refresh',failing ? isOffline() ? 'Offline' : 'Failing' : 'Live','',failing ? 'stale' : 'online',

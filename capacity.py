@@ -544,7 +544,7 @@ def listing(c, tenant, scope="", site="", *, clients=True):
             c,
             f"""SELECT f.*,o.name,o.site,o.platform FROM capacity_forecasts f
             JOIN devices o ON o.id=f.source WHERE (:dhcp=1 OR f.kind<>'dhcp')
-            AND {where}""",
+            AND o.offline_at IS NULL AND {where}""",
             dhcp=int(clients),
             **params,
         ).mappings()
@@ -621,7 +621,7 @@ def _limited(c, user, site):
     """UniFi consoles that refuse the read with port traffic, PoE power and DHCP."""
     rows = run(
         c,
-        """SELECT name,latest FROM devices WHERE tenant=:t AND platform='unifi'
+        """SELECT name,latest FROM devices WHERE tenant=:t AND platform='unifi' AND offline_at IS NULL
         AND (:scope='' OR site=:scope) AND (:site='' OR site=:site) ORDER BY name""",
         t=user["tenant"],
         scope=user["scope"] or "",
