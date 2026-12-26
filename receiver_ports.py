@@ -344,7 +344,9 @@ def save(user, uid, data: Ports):
         }
         for port in chosen.values():
             if port in RESERVED:
-                raise HTTPException(422, f"The Stratum Sensor already uses port {port}.")
+                raise HTTPException(
+                    422, f"The Stratum Sensor already uses port {port}."
+                )
         if final["syslog"] == final["traps"]:
             raise HTTPException(
                 422,

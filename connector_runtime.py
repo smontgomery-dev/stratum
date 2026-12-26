@@ -82,6 +82,8 @@ EXTRA = (
     "log_spool",
     "box_health",
     "decoy",
+    "dns_watch",
+    "site_scan_probe",
     "outer_update",
 )
 # Never served from a release: the launcher itself and the pinned packages.
@@ -273,7 +275,9 @@ class Runtime:
         except (TypeError, ValueError):
             api = -1
         if api > API:
-            raise Rejected("Incompatible: this update needs a newer Stratum Sensor install.")
+            raise Rejected(
+                "Incompatible: this update needs a newer Stratum Sensor install."
+            )
         if (
             manifest.get("format") != FORMAT
             or api < 1

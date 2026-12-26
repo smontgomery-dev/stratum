@@ -289,7 +289,8 @@ def _runner(c, tenant, site, place, t):
     )
     if not row:
         raise HTTPException(
-            409, "This site's Stratum Sensor is not connected. See Overview, Stratum Sensors."
+            409,
+            "This site's Stratum Sensor is not connected. See Overview, Stratum Sensors.",
         )
     if row.runtime_api == 1:
         raise HTTPException(
@@ -353,7 +354,9 @@ def create(user, data):
                 runner, name = "", None
                 if data.vantage:
                     if user["scope"]:
-                        raise HTTPException(403, "That Stratum Sensor is outside your scope")
+                        raise HTTPException(
+                            403, "That Stratum Sensor is outside your scope"
+                        )
                     found = [
                         v
                         for v in vantages(c, tenant, data.site, target, t)

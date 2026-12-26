@@ -48,7 +48,8 @@ def script() -> bytes:
 def build() -> bytes:
     if not site_install.enabled():
         raise HTTPException(
-            409, "Finish the setup of the Stratum Sensor hub first (Sites, Stratum Sensors)."
+            409,
+            "Finish the setup of the Stratum Sensor hub first (Sites, Stratum Sensors).",
         )
 
     def text(name):

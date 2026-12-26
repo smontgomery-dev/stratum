@@ -88,6 +88,7 @@ UNIQUE = frozenset(
         "lan",
         "quarantine",
         "threat",
+        "incident",
     ]
 )
 

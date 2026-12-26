@@ -5836,6 +5836,8 @@ def dns_lookup_switch(uid: str, data: dns_lookups.Reading, user: ScopedUser):
 @app.post("/dns-lookups/servers/{uid}/clear")
 def dns_lookup_clear(uid: str, user: ScopedUser):
     return dns_lookups.clear(user, uid)
+
+
 # ------------------------------------------------------------ decoys (decoys.py)
 
 

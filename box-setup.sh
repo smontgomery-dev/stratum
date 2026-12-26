@@ -337,6 +337,9 @@ connector() {
     memory=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)
     [ "$memory" -lt 3500 ] || STRATUM_IDS=1
     export STRATUM_CAPTURE STRATUM_IDS
+    # Decoys are allowed, because nobody can sign in here to allow them later. No port
+    # opens until somebody turns them on in Stratum (docs/decoys.md).
+    if [ -f "$STATE/managed-disk" ]; then export STRATUM_DECOYS=1; fi
     if [ -f "$SITE_DIR/connector-secrets/site/cert.pem" ]; then
         STRATUM_SITE_MODE=docker sh "$SITE_DIR/install.sh"
     else

@@ -469,7 +469,7 @@ def test_connector_refuses_a_clash_with_its_own_port(loopback):
         box.request_ports({"udp": b})
         await settle(box)
         assert box.status()["listening"] == {"udp": a, "snmp": b}
-        assert "connector itself" in box.missed["udp"]["text"]
+        assert "Stratum Sensor itself" in box.missed["udp"]["text"]
         box.close()
 
     asyncio.run(check())

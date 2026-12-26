@@ -730,7 +730,9 @@ async def downloads(connection, request):
         hashlib.sha256(certificate).hexdigest() if certificate else code,
     )
     if not allowed:
-        return respond(403, b"Create a new install command in Sites, Stratum Sensors.\n")
+        return respond(
+            403, b"Create a new install command in Sites, Stratum Sensors.\n"
+        )
     body, kind = await asyncio.to_thread(site_install.file, name)
     return respond(200, body, kind)
 

@@ -996,7 +996,10 @@ def site_rules(f, by_id, user):
                     "connector_offline",
                     "critical",
                     site=site,
-                    evidence=[("Paired Stratum Sensors", len(paired)), ("Connected", 0)],
+                    evidence=[
+                        ("Paired Stratum Sensors", len(paired)),
+                        ("Connected", 0),
+                    ],
                     action="Check the Stratum Sensor host, its network path to the hub and its certificate.",
                     page="locations",
                 )
