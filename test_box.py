@@ -535,6 +535,8 @@ def test_the_ubuntu_answers_leave_no_way_in():
     # Filled in on the box, in memory (box-setup.sh check).
     assert answers["storage"]["layout"]["password"] == "@DISK_PASSPHRASE@"
     assert "@DISK_PASSPHRASE@" in Path("box-setup.sh").read_text()
+    # No quiet install without the package server: the disk could not unlock itself.
+    assert answers["apt"]["fallback"] == "abort"
 
 
 def test_a_box_takes_no_cloudflare_access_token():
