@@ -697,6 +697,7 @@ class Updater:
                 env=pg_env(self.s.database),
                 timeout=3600,
             )
+            portable_dump(dump)
             # pg_dump writes this line last. Without it the dump is incomplete.
             with dump.open("rb") as written:
                 written.seek(max(0, dump.stat().st_size - 4096))
@@ -1563,6 +1564,20 @@ def sqlite_contents(path):
 
 
 COPY_BLOCK = re.compile(r'^COPY public\."?(\w+)"? \(')
+
+
+def portable_dump(path):
+    """Let a server older than 17 read the dump of a newer pg_dump.
+
+    pg_dump 17 sets transaction_timeout, which PostgreSQL 13 to 16 do not know, so a
+    restore there stops at that line. Zero is the default. The line becomes a comment of
+    the same length, so a dump of any size is changed in place."""
+    line = b"\nSET transaction_timeout = 0;"
+    with path.open("r+b") as dump:
+        at = dump.read(4096).find(line)
+        if at >= 0:
+            dump.seek(at)
+            dump.write(b"\n-- " + line[4:])
 
 
 def dump_contents(path):

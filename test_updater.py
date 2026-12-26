@@ -1282,3 +1282,18 @@ def test_key_check_skips_devices_without_a_sign_in(client):
     with db.engine.begin() as c:
         db.run(c, "UPDATE devices SET secret='not-this-key' WHERE id='console'")
     assert answer() == (False, "InvalidToken")
+
+
+def test_a_dump_of_pg_dump_17_restores_on_an_older_server(tmp_path):
+    dump = tmp_path / "database.sql"
+    head = b"--\n-- PostgreSQL database dump\n--\n\nSET lock_timeout = 0;\n"
+    rest = b"SET client_encoding = 'UTF8';\n" + b"-- data\n" * 2000
+    dump.write_bytes(head + b"SET transaction_timeout = 0;\n" + rest)
+    updater.portable_dump(dump)
+    written = dump.read_bytes()
+    assert written.startswith(head + b"-- ") and written.endswith(b"\n" + rest)
+    assert b"\nSET transaction_timeout" not in written
+    # Nothing to change: a dump of an older pg_dump stays as it is.
+    dump.write_bytes(head + rest)
+    updater.portable_dump(dump)
+    assert dump.read_bytes() == head + rest
