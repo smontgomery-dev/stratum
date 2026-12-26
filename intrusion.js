@@ -67,13 +67,16 @@ const intrusionView = (() => {
     const l = s.logs, c = s.copy, n = c.counts, named = lastHour(s,2);
     const logFacts = !l.at ? [] : [['Last line',since(l.at)],['Lines in the last hour',formatCount(lastHour(s,1))],['Name a site',formatCount(named)]];
     const known = n.web+n.tls+n.names;
-    const copyFacts = !c.at || !c.used ? [] : [['Last packet',since(c.at)],['Connections in the last hour',formatCount(lastHour(s,3))],['Amount',scaled(lastHour(s,4))]];
+    const cards = c.cards.filter(k => k.copy).map(k => esc(k.name)+(k.speed ? ` <small>${k.speed >= 1000 ? k.speed/1000+' Gb/s' : k.speed+' Mb/s'}</small>` : ''));
+    const wrong = c.used ? c.notes.map(x => `<p class="ids-note">${esc(x)}</p>`).join('') : '';
+    const copyFacts = !c.at || !c.used ? [] : [...(cards.length ? [['Arrives on',cards.join(', ')]] : []),['Last packet',since(c.at)],['Connections in the last hour',formatCount(lastHour(s,3))],['Amount',scaled(lastHour(s,4))]];
     const kinds = copyFacts.length && known ? `<p><small>Since the engine started: ${plural(n.tls,'encrypted connection')}, ${plural(n.web,'readable one')}, ${plural(n.names,'DNS question')}.</small></p>` : '';
     const unknown = l.unknown?.length ? `<p class="ids-note">Logs arrive from ${esc(l.unknown.join(', '))}, which Stratum does not know. If that is your firewall, add it.</p>` : '';
     const strange = c.state==='running' && n.packets > 5000 && !known ? '<p class="ids-note">Packets arrive, but no website or DNS name is in them. Check that the mirror copies the port your clients use, in both directions.</p>' : '';
     const hidden = c.state==='running' && n.tls && !c.readable ? '<p><small>Encrypted pages and downloads are compared by site name, address and how the connection starts. To look inside them as well, set up Decrypted traffic. That is optional.</small></p>' : '';
     return `<div class="ids-sources">${source('Firewall logs',l,logFacts,strip(s,1,'lines'),unknown+(l.state==='running' ? '' : '<p><button type="button" data-firewalls>Open Firewall logs</button></p>'))}
-      ${source('Copy of the traffic',c,copyFacts,strip(s,3,'connections'),`${c.command ? `<div class="cap-command"><code>${esc(c.command)}</code><button type="button" data-copy>Copy</button></div>` : ''}${kinds}${strange}${hidden}
+      ${source('Copy of the traffic',c,copyFacts,strip(s,3,'connections'),`${c.command ? `<div class="cap-command"><code>${esc(c.command)}</code><button type="button" data-copy>Copy</button></div>` : ''}${wrong}${kinds}${strange}${hidden}
+        ${c.used ? `<p><button type="button" data-span="${esc(s.site)}">${c.state==='running' ? 'Change the switch port' : "Copy the firewall's port"}</button></p>` : ''}
         ${['none','off'].includes(c.state) && c.used ? '' : `<p><button type="button" class="link" data-mirror="${esc(s.site)}">${c.used ? 'Do not use a copy here' : 'Use a copy again'}</button></p>`}`)}</div>`;
   }
 
@@ -268,10 +271,10 @@ end`;
   const guide = list => `<details class="flow-site dec-guide" data-keep="guide" ${state.open.has('guide') || !state.shut.has('guide') && list.sites.length && !used(list).length ? 'open' : ''}><summary>What the firewall should send</summary>
       <p><b>1. Its logs.</b> Send them to the site's connector, as <button type="button" class="link" data-firewalls>Firewall logs</button> describes. Detection starts by itself. It finds computers that ask for or connect to sites and addresses that are known to be bad.</p>
       <p>It can only compare names that the firewall logs. On a FortiGate, use a web filter and a DNS filter profile in the policy of your clients and have them log everything, not only what they block:</p>${block(names)}
-      <p><b>2. A copy of the traffic</b>, if you want more. This also finds attacks and malware by what they send. Install the engine once with the line under Copy of the traffic, then mirror the port that your clients or the firewall use to the connector. Any network card works, and nothing has to be decrypted.</p>
-      <p>From a switch, set a normal port mirror (SPAN) to a spare card of the connector's computer. A FortiSwitch can send the copy over the network, without a cable of its own. On the switch:</p>${block(erspan)}
+      <p><b>2. A copy of the traffic</b>, if you want more. This also finds attacks and malware by what they send. It needs nothing from the firewall, so it also works with one that sends no logs. Install the engine once with the line under Copy of the traffic. Then choose Copy the firewall's port there: Stratum sets up the port mirror (SPAN) on the switch, or shows the steps for it. Any spare network card of the connector's computer works, and nothing has to be decrypted.</p>
+      <p>A FortiSwitch can send the copy over the network, without a cable of its own. On the switch:</p>${block(erspan)}
       <p>A FortiGate can mirror a port of its built-in switch. Both ports have to belong to that switch, and not every model can do this:</p>${block(span)}
-      <p><small>A mirror copies everything on that port. Give it a path that can carry as much. Stratum changes nothing on the firewall or switch.</small></p></details>`;
+      <p><small>A mirror copies everything on that port. Give it a path that can carry as much. Stratum changes nothing on the firewall, and on a switch only what you review and apply.</small></p></details>`;
 
   const ignored = list => !list.ignored.length ? '' : `<h2>Marked as normal</h2><article class="flow-site">${table(['Rule','For','Since',''],list.ignored.map(i => [`${esc(i.name)}${i.note ? `<small>${esc(i.note)}</small>` : ''}`,
     esc([i.client || 'Every client',i.site || 'every site'].join(' at ')),`${esc(date(i.created))}<small>${esc(i.actor)}</small>`,i.site || list.whole ? `<button type="button" data-unignore="${esc(i.id)}">No longer normal</button>` : '']))}</article>`;
@@ -290,6 +293,7 @@ end`;
     on('[data-hours]',e => show({hours:Number(e.dataset.hours)}));
     on('[data-turn]',e => turn(list.sites.find(s => s.site===e.dataset.turn)));
     on('[data-firewalls]',() => navigate('firewall'));
+    on('[data-span]',e => portMirror.open(e.dataset.span,() => again(true)));
     on('[data-mirror]',async e => { const s = list.sites.find(x => x.site===e.dataset.mirror); e.disabled = true; await api('intrusion/settings',{site:s.site,enabled:true,mirror:!s.copy.used}); again(true) });
     on('[data-copy]',async e => { await navigator.clipboard.writeText(e.previousElementSibling.textContent); e.textContent = 'Copied' });
     on('[data-view]',e => show({view:e.dataset.view,severity:''}));

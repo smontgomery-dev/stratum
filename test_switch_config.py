@@ -19,7 +19,11 @@ from test_port_config import ACCOUNT, ADDRESS, fast  # noqa: F401
 from test_workflows import enroll
 
 # The others are in test_switch_vendors.py.
-ALL = tuple(p for p in drivers.SWITCH_TOPICS if p not in drivers.SWITCH_GAPS)
+ALL = tuple(
+    p
+    for p, topics in drivers.SWITCH_TOPICS.items()
+    if p not in drivers.SWITCH_GAPS and "vlans" in topics
+)
 KEY = asyncssh.generate_private_key("ssh-ed25519")
 HOST_KEY = drivers.ssh_key_line(KEY.export_public_key("openssh").decode())
 PORTS = {
@@ -71,6 +75,7 @@ class Switch:
             "description Office",
             f"ip address {address}",
         ]
+        self.mirrors: dict[str, list[str]] = {}
         self.where = None
         self.undo: list[str] = []  # What the switch holds, by itself.
         self.saved = None
@@ -111,6 +116,12 @@ class Switch:
                 out += [f"  {n} {x}" for n, x in sorted(rules.items())]
         for name, lines in self.ifaces.items():
             out += [f"interface {name}", *("   " + x for x in lines), "!"]
+        for name, lines in self.mirrors.items():
+            head = f"{'mirror' if self.syntax == 'aoscx' else 'monitor'} session {name}"
+            if self.syntax in ("nxos", "aoscx"):
+                out += [head, *("  " + x for x in lines)]
+            else:
+                out += [f"{head} {x}" for x in lines]
         return "\n".join(out + self.text)
 
     def show(self, line):
@@ -205,6 +216,23 @@ class Switch:
             else:
                 self.acls.setdefault(words[-1], {})
                 self.where = ("acl", words[-1])
+        elif words[0] in ("monitor", "mirror"):
+            assert words[1] == "session"
+            self.where = None
+            if off:
+                return self.mirrors.pop(words[2], None) is not None
+            held = self.mirrors.setdefault(words[2], [])
+            if self.syntax in ("nxos", "aoscx"):
+                assert len(words) == 3, line
+                self.where = ("mirror", words[2])
+            else:
+                held.append(" ".join(words[3:]))
+        elif self.where and self.where[0] == "mirror":
+            to = re.fullmatch("destination interface (.+)", line)
+            if to and self.syntax == "nxos":
+                # The port has to be told first (Configuring SPAN).
+                assert "switchport monitor" in self.ifaces[to[1]]
+            self.mirrors[self.where[1]].append(line)
         elif self.where and self.where[0] == "vlan":
             assert words[0] == "name", line
             self.vlans[self.where[1]] = "" if off else words[1]
@@ -485,7 +513,17 @@ class Switch:
         return copy.deepcopy({k: v for k, v in vars(self).items() if k in KEPT})
 
 
-KEPT = ("vlans", "vrfs", "routes", "stp", "each", "acls", "routing", "ifaces")
+KEPT = (
+    "vlans",
+    "vrfs",
+    "routes",
+    "stp",
+    "each",
+    "acls",
+    "routing",
+    "ifaces",
+    "mirrors",
+)
 
 
 @pytest.fixture

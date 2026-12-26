@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.4 · 2026-12-26 · `3a308f40d8d3`
+
+### Features and improvements
+
+- Security › Intrusion detection sets up a port mirror (SPAN) on the switch, so that a spare network card of the connector's computer gets everything that goes to and from the firewall. It works with any firewall, also one that Stratum cannot read. Encrypted traffic stays encrypted.
+- Stratum sets the mirror on Cisco Catalyst, Nexus and Business, Arista, Aruba CX, ArubaOS-Switch, Juniper, FortiSwitch behind a FortiGate and UniFi switches, with a review, approval and read-back. For Dell OS10, SONiC, Meraki and others it shows the exact steps.
+- The review refuses a port that another device needs, and warns when the port is too slow for the firewall's or when a mirror that is in use would be replaced.
+- Intrusion detection names the network card that the copy arrives on, and says when a cable is in the wrong port or the card is nearly full.
+
 ## 2026.12.26.3 · 2026-12-26 · `75e8690b4838`
 
 ### Features and improvements

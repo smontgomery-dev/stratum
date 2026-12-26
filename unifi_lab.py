@@ -130,6 +130,7 @@ class Book:
             "stormctrl_type",
             "setting_preference",
             "op_mode",
+            "mirror_port_idx",
             "aggregate_members",
         ]
     )

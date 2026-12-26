@@ -50,6 +50,7 @@ import history
 import intrusion_logs
 import intrusion_words
 import packet_probe
+import port_mirror
 import threat_feeds
 from db import now, run
 from talkers import run_many
@@ -1138,6 +1139,13 @@ def listing(user, site=""):
             expected = expected or on and (on["worked"] or on["lines_at"] or reader["heard"])  # fmt: skip
             state, text = _state(on, rules, logs, copy, expected)
             engine = (status.get("engine") if on else None) or {}
+            activity = _activity(c, t, name) if on else []
+            box = next(
+                (k for k in reader["connectors"] if k["id"] == reader["connector"]), {}
+            )
+            cards, about = [], []
+            if on and copy[0] in ("running", "partial", "quiet"):
+                cards, about = port_mirror.arrives(box.get("cards", []), activity, STEP)
             for sid, why in engine.get("problems") or []:
                 refused.setdefault(sid, {"site": name, "why": why})
             sites.append(
@@ -1166,8 +1174,10 @@ def listing(user, site=""):
                         else "",
                         "counts": {k: engine.get(k, 0) for k in TAKEN},
                         "rules": engine.get("loaded", 0),
+                        "cards": cards,
+                        "notes": about,
                     },
-                    "activity": _activity(c, t, name) if on else [],
+                    "activity": activity,
                     "notes": _notes(status, rules) if on else [],
                     "worked": on["worked"] if on else None,
                     "memory": engine.get("memory", 0),

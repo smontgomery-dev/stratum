@@ -20,6 +20,7 @@ In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **C
 | IPv4 access lists | ✓ | ✓ | ✓ | ✓ | — |
 | IP routing on or off | ✓ | ✓ | — | ✓ | — |
 | VRFs ([vrfs.md](vrfs.md)) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Port mirrors ([intrusion-detection.md](intrusion-detection.md#from-a-switch-with-any-firewall)) | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 | | Junos | Dell OS10 | SONiC | ArubaOS-Switch | Cisco Business 250 / 350 |
 |---|---|---|---|---|---|
@@ -33,6 +34,7 @@ In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **C
 | Spanning tree | — | ✓, Rapid PVST+, RSTP or MST | — | — | — |
 | IPv4 access lists | — | ✓, without TCP replies and logging | — | — | — |
 | IP routing on or off | — | — | — | ✓ | ✓ |
+| Port mirrors | ✓ | — | — | ✓ | ✓ |
 | The switch can undo a change by itself | ✓ | — | — | — | — |
 
 Port-channels on these five: Junos and Dell OS10 have them, with LACP active, passive or always on; the VLANs of one are changed under **Ports** like those of a port. A port that leaves is shut down first. On Junos, port-channel 4 is `ae4`; Stratum raises the chassis `device-count` when a new one needs room and never lowers it, and a port that joins loses its own unit 0. OS10 cannot undo by itself, so when the switch refuses a line in the middle, Stratum takes back what it can and says what stayed. Cisco Business is left out because no Cisco page that could be read shows how a port leaves a port-channel. SONiC and ArubaOS-Switch are still open.
@@ -40,6 +42,8 @@ Port-channels on these five: Junos and Dell OS10 have them, with LACP active, pa
 Spanning tree and access lists on these five: Dell OS10 has both. An OS10 switch runs Rapid PVST+ unless its configuration says otherwise; RSTP and MST have one priority for the switch, and Stratum writes the priority of the mode it turns on. A switch with spanning tree turned off is shown and left alone. An access list on OS10 goes on a VLAN's IP interface, in or out; a list with a rule Stratum has no field for (a remark, a counter, TCP flags) is shown and left alone. Junos (firewall filters), SONiC, ArubaOS-Switch and Cisco Business are still open for both.
 
 The page leaves out what the platform does not take. Settings and interfaces it cannot change are shown and left alone. OSPF, BGP, HSRP, VRRP and DHCP servers are not covered.
+
+Port mirrors are set up from **Security › Intrusion detection** and not on this page.
 
 FortiSwitches behind a FortiGate, UniFi and Meraki do not have this page. Their controller holds these settings for the whole site. The ports of a FortiSwitch can be changed under **Change ports**.
 

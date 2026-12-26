@@ -14736,6 +14736,11 @@ def port_name(platform, name):
     return None
 
 
+def port_group(name):
+    """port_channel() for every platform: also ae0 (Junos) and Trk1 (ArubaOS-Switch)."""
+    return port_channel(name) or bool(re.match(r"(?i)(?:ae|trk)\d", str(name or "")))
+
+
 def port_channel(name):
     """True for an aggregate (port-channel or LAG) rather than a physical port."""
     return bool(re.match(r"(?i)po(?!rt ?\d)|lag", str(name or "")))
@@ -18341,16 +18346,19 @@ async def vrf_job(platform, address, account, job, transport=None):
 SWITCH = "(Switch)"  # port_jobs.port of these jobs. No port has this name.
 _LAYER3 = ("vlans", "interfaces", "routes")
 SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
-    "iosxe": (*_LAYER3, "lags", "stp", "acls", "routing"),
-    "ios": (*_LAYER3, "lags", "stp", "acls", "routing"),
-    "nxos": (*_LAYER3, "lags", "stp", "acls"),
-    "eos": (*_LAYER3, "lags", "stp", "acls", "routing"),
-    "aoscx": (*_LAYER3, "lags"),
-    "junos": (*_LAYER3, "lags"),
+    "iosxe": (*_LAYER3, "lags", "stp", "acls", "routing", "mirrors"),
+    "ios": (*_LAYER3, "lags", "stp", "acls", "routing", "mirrors"),
+    "nxos": (*_LAYER3, "lags", "stp", "acls", "mirrors"),
+    "eos": (*_LAYER3, "lags", "stp", "acls", "routing", "mirrors"),
+    "aoscx": (*_LAYER3, "lags", "mirrors"),
+    "junos": (*_LAYER3, "lags", "mirrors"),
     "os10": (*_LAYER3, "lags", "stp", "acls"),
-    "cbs": (*_LAYER3, "routing"),
-    "aoss": (*_LAYER3, "routing"),
+    "cbs": (*_LAYER3, "routing", "mirrors"),
+    "aoss": (*_LAYER3, "routing", "mirrors"),
     "sonic": _LAYER3,
+    # Through their FortiGate or UniFi console: nothing but port mirrors here.
+    "fortiswitch": ("mirrors",),
+    "unifi-device": ("mirrors",),
 }
 SWITCH_SHOWS = {
     "ios": ("show running-config", "show vlan brief", "show ip access-lists"),
@@ -18720,6 +18728,7 @@ def switch_state(platform, replies):
         "vrfs": [],
         "routing": None,
         "gateway": False,
+        "mirrors": mirror_state(platform, parts),
     }
     stp = {"mode": {"eos": "mstp", "nxos": "rapid-pvst"}.get(platform, "pvst")}
     whole, each = STP_DEFAULT, {}
@@ -19209,6 +19218,8 @@ _SWITCH_LINES = {
 
 def switch_lines(platform, topic, before, after):
     """The configuration lines that turn `before` into `after`. {} is no item."""
+    if topic == "mirrors":
+        return mirror_lines(_syntax(platform), before, after)
     if platform in SWITCH_GAPS:
         return _other_lines(platform, topic, before, after)
     return _SWITCH_LINES[topic](_syntax(platform), before, after)
@@ -19218,6 +19229,8 @@ def switch_undo(platform, topic, before, after, raw):
     """The lines that put `before` back, from the interface sections read before the
     change where the items do not say everything. None when Stratum has none."""
     platform = _syntax(platform)
+    if topic == "mirrors":
+        return mirror_lines(platform, after, before) or None
     if platform in SWITCH_GAPS:
         return _other_lines(platform, topic, after, before) or None
     lines: list[str] = []
@@ -19454,6 +19467,8 @@ def _item_ok(platform, topic, x):
             and all(map(_rule_ok, rules))
             and [r["seq"] for r in rules] == sorted({r["seq"] for r in rules})
         )
+    if topic == "mirrors":
+        return mirror_ok(platform, x)
     return set(x) == {"enabled"} and type(x["enabled"]) is bool
 
 
@@ -19507,6 +19522,7 @@ def switch_valid(platform, topic, before, after):
             "interfaces": ("name", "kind", "secondary", "other"),
             "lags": ("id", *LAG_VLANS),
             "acls": ("name",),
+            "mirrors": ("name",),
         }.get(topic, ())
         if any(before[k] != after[k] for k in same):
             return False
@@ -19637,6 +19653,7 @@ def _plain_state(vlans, interfaces, routes, vrfs, routing=None, gateway=False):
         "vrfs": sorted(set(vrfs)),
         "routing": routing,
         "gateway": gateway,
+        "mirrors": [],
     }
 
 
@@ -20370,8 +20387,13 @@ def _other_lines(platform, topic, before, after):
 
 def _other_state(platform, text):
     if platform == "junos":
-        return _state_junos(text)
-    return _state_sonic(text) if platform == "sonic" else _state_cli(platform, text)
+        return {**_state_junos(text), "mirrors": _mirrors_junos(text)}
+    if platform == "sonic":
+        return _state_sonic(text)
+    state = _state_cli(platform, text)
+    if "mirrors" in SWITCH_TOPICS[platform]:
+        state["mirrors"] = mirror_state(platform, _sections(text))
+    return state
 
 
 def _other_ok(platform, topic, x):
@@ -20603,6 +20625,374 @@ OTHER_SHOW = {
 }
 
 
+# ---- port mirrors
+# One port's traffic copied to another, for the box that inspects it (port_mirror.py).
+# A mirror Stratum cannot write back as it is (VLANs as the source, a remote or a
+# filtered session) is shown as locked and left alone.
+#
+# Vendor references (checked 2026-12-26):
+# - IOS and IOS XE: "Verify SPAN and ERSPAN on Catalyst 9000" (218111): monitor session
+#   <n> source interface <port> [both|rx|tx], monitor session <n> destination interface
+#   <port>. A destination port carries nothing but the copy (10570).
+# - NX-OS: "Configuring SPAN" (113038): switchport monitor on the destination, then
+#   monitor session <n> with source interface, destination interface and no shut.
+# - EOS: user manual, Data Transfer, Port Mirroring: monitor session <name> source
+#   <port> both, monitor session <name> destination <port>.
+# - AOS-CX: Monitoring Guide 10.13: mirror session <1-4>, source interface <port>
+#   both, destination interface <port>, enable.
+# - Junos (ELS): forwarding-options analyzer <name> input ingress|egress interface,
+#   output interface. The output belongs to the ethernet-switching family.
+# - ArubaOS-Switch: mirror <1-4> port <port>, and in each source "monitor all both
+#   mirror <n>".
+# - Cisco Business: 350 series CLI guide, SPAN and RSPAN Commands, sessions 1 to 7.
+# - FortiSwitch: FortiLink guide, "Configuring FortiSwitch port mirroring": mirror below
+#   managed-switch with status, dst, src-ingress and src-egress.
+# - UniFi: port_overrides op_mode "mirror" and mirror_port_idx on the destination, as in
+#   the device schema of ubiquiti-community/go-unifi.
+MIRROR_MAX = {"ios": 66, "nxos": 18, "aoscx": 4, "cbs": 7, "aoss": 4}
+MIRROR_SOURCES = 4
+MIRROR_WAYS = ("both", "rx", "tx")
+_MIRROR_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,30}")
+
+
+def mirror_name(platform, state, target):
+    """A name for one more mirror, or None when the switch has no number left."""
+    platform = _syntax(platform)
+    used = {m["name"] for m in state["mirrors"]}
+    if platform == "unifi-device":
+        return target
+    if platform in MIRROR_MAX:
+        free = (str(n) for n in range(1, MIRROR_MAX[platform] + 1))
+    else:
+        free = ("stratum", *(f"stratum-{n}" for n in range(2, 10)))
+    return next((x for x in free if x not in used), None)
+
+
+def _mirror(name):
+    return {"name": name, "sources": [], "way": "both", "target": "", "locked": False}
+
+
+def _mirror_ports(platform, text):
+    """The full names in "Gi1/0/1 - 3 , Gi1/0/7". ValueError for anything else."""
+    names = []
+    for part in text.split(","):
+        part = part.strip()
+        span = re.fullmatch(r"(.*?)(\d+) ?- ?(\d+)", part)
+        if span and platform != "aoscx":
+            first, last = int(span[2]), int(span[3])
+            if not first <= last < first + 64:
+                raise ValueError("ports")
+            parts = [f"{span[1]}{n}" for n in range(first, last + 1)]
+        else:
+            parts = [part]
+        for one in parts:
+            name = port_name(platform, one)
+            if not name:
+                raise ValueError("ports")
+            names.append(name)
+    return names
+
+
+def _mirror_line(platform, item, text):
+    """One statement of a session: what it copies, where to, or something else."""
+    text = " ".join(text.split())
+    # NX-OS and EOS name the port without the word before it.
+    word = "(?:interface )?" if platform == "eos" else "interface "
+    found = re.fullmatch(rf"source {word}(.+?)(?: (both|rx|tx))?", text)
+    if found:
+        way = found[2] or "both"
+        if item["sources"] and way != item["way"]:
+            raise ValueError("ways")
+        item["sources"] += _mirror_ports(platform, found[1])
+        item["way"] = way
+        return
+    found = re.fullmatch(rf"destination {word}(.+)", text)
+    if not found or item["target"]:
+        raise ValueError("line")
+    port, _, more = found[1].partition(" ")
+    (item["target"],) = _mirror_ports(platform, port)
+    if more:  # Keeps VLAN tags, or lets the port take traffic as well.
+        raise ValueError("line")
+
+
+def _mirrored(items):
+    """The mirrors that were found. One that says too little is locked as well."""
+    for item in items.values():
+        item["sources"] = sorted(set(item["sources"]), key=_natural)
+        if not item["sources"] or not item["target"]:
+            item["locked"] = True
+    return sorted(items.values(), key=lambda m: _natural(m["name"]))
+
+
+def mirror_state(platform, parts):
+    """The mirrors in a configuration that _sections() took apart."""
+    items: dict[str, dict] = {}
+    named = lambda name: items.setdefault(name[:64], _mirror(name[:64]))
+    for head, lines in parts:
+        if platform == "aoss":
+            _mirror_aoss(head, lines, named)
+            continue
+        word = "mirror" if platform == "aoscx" else "monitor"
+        found = re.fullmatch(rf"{word} session (\S+)(?: (.+))?", head)
+        if not found or found[1] in ("limit",):
+            continue
+        item = named(found[1])
+        if platform in ("aoscx", "nxos"):
+            on = "enable" if platform == "aoscx" else "no shut"
+            body = [x for x in lines if x != on]
+            item["locked"] |= bool(found[2]) or on not in lines
+        else:
+            body = [*([found[2]] if found[2] else []), *lines]
+        for line in body:
+            try:
+                _mirror_line(platform, item, line)
+            except ValueError:
+                item["locked"] = True
+    return _mirrored(items)
+
+
+def _mirror_aoss(head, lines, named):
+    if found := re.fullmatch(r"mirror (\d+) port (\S+)", head):
+        named(found[1])["target"] = found[2]
+    elif found := re.match(r"mirror(?:-port| (\d+)) ", head + " "):
+        named(found[1] or "mirror-port")["locked"] = True
+    elif re.match(r"(?:vlan|interface) ", head):
+        for line in lines:
+            if not line.startswith("monitor"):
+                continue
+            found = re.fullmatch(r"monitor all (both|in|out) mirror (\d+)", line)
+            item = named(found[2] if found else "mirror-port")
+            way = {"in": "rx", "out": "tx"}.get(found[1], "both") if found else ""
+            if (
+                not found
+                or not head.startswith("interface ")
+                or item["sources"]
+                and item["way"] != way
+            ):
+                item["locked"] = True
+                continue
+            item["sources"].append(head[10:])
+            item["way"] = way
+
+
+def _mirrors_junos(text):
+    items: dict[str, dict] = {}
+    ways: dict[str, dict[str, set]] = {}
+    for raw in text.replace("\r", "").splitlines():
+        found = re.fullmatch(
+            r"(set|deactivate) forwarding-options analyzer (\S+)(?: (.+))?", raw.strip()
+        )
+        if not found:
+            continue
+        name = found[2].strip('"')[:64]
+        item = items.setdefault(name, _mirror(name))
+        side = ways.setdefault(name, {"ingress": set(), "egress": set()})
+        line = re.fullmatch(
+            r"(?:input (ingress|egress)|output) interface (\S+?)\.0", found[3] or ""
+        )
+        port = line and port_name("junos", line[2])
+        if found[1] != "set" or not port:
+            item["locked"] = True
+        elif line[1]:
+            side[line[1]].add(port)
+        else:
+            item["target"] = port
+    for name, side in ways.items():
+        into, out = side["ingress"], side["egress"]
+        items[name]["sources"] = list(into | out)
+        items[name]["way"] = "both" if into and out else "rx" if into else "tx"
+        if into and out and into != out:
+            items[name]["locked"] = True
+    return _mirrored(items)
+
+
+def mirror_ok(platform, x):
+    """Whether these are the values of a mirror that Stratum writes."""
+    platform = _syntax(platform)
+    known = lambda p: isinstance(p, str) and port_name(platform, p) == p
+    name, top = x["name"], MIRROR_MAX.get(platform)
+    if platform == "unifi-device":
+        fits = name == x["target"] and len(x["sources"]) == 1 and x["way"] == "both"
+    elif top:
+        # A number somebody chose beyond what Stratum would choose is fine as well.
+        fits = bool(re.fullmatch(r"[1-9]\d{0,2}", name))
+    else:
+        fits = bool(_MIRROR_NAME.fullmatch(name))
+    return (
+        fits
+        and set(x) == {"name", "sources", "way", "target", "locked"}
+        and x["locked"] is False
+        and x["way"] in MIRROR_WAYS
+        and 0 < len(x["sources"]) <= MIRROR_SOURCES
+        and len(set(x["sources"])) == len(x["sources"])
+        and all(map(known, x["sources"]))
+        and known(x["target"])
+        and x["target"] not in x["sources"]
+        and not port_group(x["target"])
+    )
+
+
+def mirror_lines(platform, before, after):
+    """The lines that turn one mirror into another. A session is written anew: a switch
+    adds to one that exists. None of this touches the ports that are copied."""
+    out: list[str] = []
+    old, new = before or {}, after or {}
+    name = (after or before)["name"]
+    moved = old.get("target") != new.get("target")
+    if platform in ("ios", "cbs", "eos"):
+        word = "" if platform == "eos" else "interface "
+        base = f"monitor session {name}"
+        if old:
+            out.append(f"no {base}")
+        if new:
+            out += [f"{base} source {word}{p} {new['way']}" for p in new["sources"]]
+            out.append(f"{base} destination {word}{new['target']}")
+    elif platform == "nxos":
+        if old:
+            out.append(f"no monitor session {name}")
+            if moved:
+                out += [f"interface {old['target']}", " no switchport monitor"]
+        if new:
+            if moved:
+                out += [f"interface {new['target']}", " switchport monitor"]
+            out.append(f"monitor session {name}")
+            out += [f" source interface {p} {new['way']}" for p in new["sources"]]
+            out += [f" destination interface {new['target']}", " no shut"]
+    elif platform == "aoscx":
+        if old:
+            out.append(f"no mirror session {name}")
+        if new:
+            out.append(f"mirror session {name}")
+            out += [f" source interface {p} {new['way']}" for p in new["sources"]]
+            out += [f" destination interface {new['target']}", " enable"]
+    elif platform == "junos":
+        base = f"forwarding-options analyzer {name}"
+        if old:
+            out.append(f"delete {base}")
+        if new:
+            sides = {"rx": ("ingress",), "tx": ("egress",)}.get(
+                new["way"], ("ingress", "egress")
+            )
+            out += [
+                f"set {base} input {side} interface {p}.0"
+                for side in sides
+                for p in new["sources"]
+            ]
+            out.append(f"set {base} output interface {new['target']}.0")
+    elif platform == "aoss":
+        words = {"rx": "in", "tx": "out", "both": "both"}
+        line = lambda x: f"monitor all {words[x['way']]} mirror {name}"
+        for p in old.get("sources", ()):
+            out += [f"interface {p}", f" no {line(old)}", "exit"]
+        if old:
+            out.append(f"no mirror {name}")
+        if new:
+            out.append(f"mirror {name} port {new['target']}")
+        for p in new.get("sources", ()):
+            out += [f"interface {p}", f" {line(new)}", "exit"]
+    return out
+
+
+def mirror_back(platform, before, wanted, now):
+    """The lines that put `before` back after a change that the switch took in part."""
+    target = wanted.get("target")
+    lines = []
+    if now:
+        # A session without its port: the switch refused that line.
+        now = {**now, "target": now["target"] or target}
+    elif platform == "nxos" and target and target != before.get("target"):
+        lines = [f"interface {target}", " no switchport monitor"]
+    return lines + mirror_lines(platform, now, before)
+
+
+class _FortiMirrors(_Undo):
+    """The mirrors of one FortiSwitch, kept in its FortiGate's configuration."""
+
+    def __init__(self, api, job):
+        self.api, self.member = api, job.get("member")
+        self.before, self.wanted = job.get("before"), job.get("after")
+        self.topic = "mirrors"
+        self.state: dict = {}
+        self.path, self.vdom = "", None
+
+    async def load(self):
+        row, _, _ = await forti_find(self.api, self.member)
+        self.vdom = row.get("_vdom")
+        mkey = quote(str(row.get("switch-id")), safe="")
+        self.path = f"cmdb/switch-controller/managed-switch/{mkey}/mirror"
+        ports = [p for p in row.get("ports") or [] if isinstance(p, dict)]
+        found = {}
+        names = lambda rows: {
+            str(r["name"]) for r in rows or [] if isinstance(r, dict) and r.get("name")
+        }
+        for m in row.get("mirror") or []:
+            if not isinstance(m, dict) or not m.get("name"):
+                continue
+            item = found[str(m["name"])[:64]] = _mirror(str(m["name"])[:64])
+            into, out = names(m.get("src-ingress")), names(m.get("src-egress"))
+            item["sources"] = list(into | out)
+            item["way"] = "both" if into and out else "rx" if into else "tx"
+            item["target"] = str(m.get("dst") or "")[:64]
+            item["locked"] = (
+                bool(into and out and into != out)
+                or m.get("status") != "active"
+                # The port that gets the copy is a network port as well then.
+                or m.get("switching-packet") == "enable"
+            )
+        self.state = {
+            **_plain_state([], [], [], []),
+            "mirrors": _mirrored(found),
+            "ports": [
+                {
+                    "name": str(p["port-name"])[:64],
+                    "mode": "",
+                    "channel": None,
+                    "enabled": p.get("status") != "down",
+                }
+                for p in ports
+                if p.get("port-name")
+            ],
+        }
+
+    async def read(self):
+        await self.load()
+        return switch_now(self.state, self.topic, self.before, self.wanted)
+
+    async def apply(self, before, after):
+        if after:
+            ports = {p["name"] for p in self.state["ports"]}
+            if not {after["target"], *after["sources"]} <= ports:
+                raise PortProblem("changed")
+        name = quote((after or before)["name"], safe="")
+        if not after:
+            reply = await self.api.send(
+                "DELETE", f"{self.path}/{name}", self.vdom, None
+            )
+        else:
+            rows = [{"name": p} for p in after["sources"]]
+            body = {
+                "name": after["name"],
+                "status": "active",
+                "switching-packet": "disable",
+                "dst": after["target"],
+                "src-ingress": rows if after["way"] != "tx" else [],
+                "src-egress": rows if after["way"] != "rx" else [],
+            }
+            reply = await self.api.send(
+                "PUT" if before else "POST",
+                f"{self.path}/{name}" if before else self.path,
+                self.vdom,
+                body,
+            )
+        _http_port_problem(reply)
+
+    async def restore(self, before, after):
+        await self.apply(after, before)
+
+    async def confirm(self):
+        """FortiOS saved the change already."""
+
+
 # ---- the connection
 
 
@@ -20685,7 +21075,11 @@ class _SwitchAdapter(_Undo):
         self.raw = self.raw or self.now
 
     def untouched(self):
-        """The ports that join or leave a LAG are not part of it."""
+        """The ports that join or leave a LAG are not part of it, nor is the mode that a
+        Nexus port has while it gets a copy."""
+        if self.topic == "mirrors":
+            ports = [x.get("target") for x in (self.before, self.wanted)]
+            return all(self.raw.get(p, []) == self.now.get(p, []) for p in ports)
         if self.topic != "lags":
             return True
         plain = lambda raw, name: set(raw.get(name, [])) - {"no shutdown"}
@@ -20748,7 +21142,11 @@ class _SwitchAdapter(_Undo):
             return await self.shell.restore(before, after)
         if self.topic == "lags" or "twice" in after:
             after = self.wanted
-        lines = self.undo(before, after)
+        lines = (
+            mirror_back(_syntax(self.platform), before, self.wanted, after)
+            if self.topic == "mirrors"
+            else self.undo(before, after)
+        )
         if lines:
             await self.shell.send(lines)
 
@@ -20758,6 +21156,18 @@ class _SwitchAdapter(_Undo):
 
 @contextlib.asynccontextmanager
 async def _switch_adapter(platform, address, account, job, transport):
+    if platform == "fortiswitch":
+        async with forti_login(address, account, transport) as api:
+            yield _FortiMirrors(api, job)
+        return
+    if platform == "unifi-device":
+        import unifi_config
+
+        async with unifi_config.member_site(
+            address, account, job.get("member"), transport
+        ) as (site, mac):
+            yield unifi_config.Mirrors(site, mac, job)
+        return
     if platform == "cbs":
         async with business_shell(address, *account) as shell:
             yield _SwitchAdapter(platform, job, _BusinessLines(shell))
@@ -20852,7 +21262,9 @@ async def switch_job(platform, address, account, job, transport=None, alive=None
 
     if platform not in SWITCH_TOPICS:
         return await finish({"code": "unsupported"})
-    if not permitted(address):
+    # The hub reads hosted UniFi controllers itself. Their addresses are public names.
+    hosted = platform == "unifi-device" and UniFiHosted.applies(address)
+    if not hosted and not permitted(address):
         return await finish({"code": "outside"})
     if job.get("op") == "apply" and job.get("kind") != "check":
         if not switch_valid(platform, job.get("topic"), before, after):
@@ -20866,7 +21278,7 @@ async def switch_job(platform, address, account, job, transport=None, alive=None
                 after,
                 alive,
                 valid=switch_valid_item(job["topic"]),
-                whole=platform in ("eos", "junos"),
+                whole=platform in ("eos", "junos", "fortiswitch", "unifi-device"),
             )
         )
     try:
