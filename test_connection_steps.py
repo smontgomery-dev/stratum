@@ -247,7 +247,7 @@ def test_an_enrolled_firewall_through_a_real_connector(client, monkeypatch, tmp_
     # Nobody has connected yet: the first step already says so.
     monkeypatch.setattr(connection_checks, "WAIT_FOR_WORKER", 0)
     waiting = client.post(path, json={})
-    assert waiting.status_code == 504 and "no connector paired" in waiting.text
+    assert waiting.status_code == 504 and "no Stratum Sensor paired" in waiting.text
     monkeypatch.setattr(connection_checks, "WAIT_FOR_WORKER", 7)
 
     def related():

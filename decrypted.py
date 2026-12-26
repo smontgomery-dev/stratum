@@ -220,19 +220,19 @@ def save(user, data: Setup):
             (k for k in _connectors(c, where) if k["id"] == data.connector), None
         )
         if chosen is None:
-            raise HTTPException(422, "Choose a connector of this site.")
+            raise HTTPException(422, "Choose a Stratum Sensor of this site.")
         card = next(
             (i for i in chosen["sources"]["interfaces"] if i["name"] == data.interface),
             None,
         )
         if card is None:
             raise HTTPException(
-                422, "Choose a network card that the connector reported."
+                422, "Choose a network card that the Stratum Sensor reported."
             )
         if card["address"] and card["address"] == chosen["lan_address"]:
             raise HTTPException(
                 422,
-                "The connector uses this card for its own connection. "
+                "The Stratum Sensor uses this card for its own connection. "
                 "The decrypted copy needs a card of its own.",
             )
         run(
@@ -486,16 +486,16 @@ def _reader(row, chosen):
     from connectors import OFFLINE_SECONDS
 
     if chosen is None:
-        return "gone", "The connector that read the copy was removed. Choose another."
+        return "gone", "The Stratum Sensor that read the copy was removed. Choose another."
     if not chosen["session_id"] or (chosen["last_seen"] or 0) <= now() - OFFLINE_SECONDS:  # fmt: skip
-        return "offline", "The connector is offline."
+        return "offline", "The Stratum Sensor is offline."
     since = max(row["changed"], chosen["connected_at"] or 0)
     if not row["status"] or (row["updated"] or 0) < now() - FRESH:
         if now() - since < 120:
-            return "starting", "Waiting for the connector to open the card."
+            return "starting", "Waiting for the Stratum Sensor to open the card."
         return (
             "update",
-            "The connector has not reported on decrypted traffic. It needs the current version.",
+            "The Stratum Sensor has not reported on decrypted traffic. It needs the current version.",
         )
     status, card = json.loads(row["status"]), row["interface"]
     wide = not row["sites_too"]
@@ -503,18 +503,18 @@ def _reader(row, chosen):
         card = "the network cards"
     code = status["code"]
     words = {
-        "starting": ("starting", f"The connector is opening {card}."),
+        "starting": ("starting", f"The Stratum Sensor is opening {card}."),
         "permission": (
             "command",
-            "The connector may not read network traffic yet. Run the command below on its computer.",
+            "The Stratum Sensor may not read network traffic yet. Run the command below on its computer.",
         ),
         "old": (
             "command",
-            "The capture service on the connector's computer is from an older version. Run the command below there.",
+            "The capture service on the Stratum Sensor's computer is from an older version. Run the command below there.",
         ),
         "windows": (
             "failed",
-            "A connector on Windows cannot read network cards. Use one on Linux.",
+            "A Stratum Sensor on Windows cannot read network cards. Use one on Linux.",
         ),
         "interface": ("failed", f"{card} is not there or went down."),
         "running": ("failed", "Another reader already uses the capture service."),

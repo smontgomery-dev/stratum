@@ -28,7 +28,7 @@ ArubaOS-Switch, Cisco Business, UniFi, Meraki, FortiSwitches behind a FortiGate 
 3. When the switch did not take all of it, Stratum removes the VRF it just created and says so. EOS holds the change open with a commit timer and undoes it by itself when Stratum cannot confirm.
 4. With Save to startup turned on, it saves the configuration (the tick box is on by default).
 
-A new VRF has no interfaces, so adding it interrupts nothing. Requests are sent by whoever polls the switch, the server or the site connector, with the login stored for the switch, which needs write access.
+A new VRF has no interfaces, so adding it interrupts nothing. Requests are sent by whoever polls the switch, the server or the Stratum Sensor, with the login stored for the switch, which needs write access.
 
 VRFs follow **Settings › Device writes › Port changes** and [change approvals](approvals.md): when the organization requires approvals, the VRF waits for a second administrator. The audit log keeps who asked, the name and the outcome.
 

@@ -389,7 +389,7 @@ def issue(user, data):
             **params,
         ).first():
             raise HTTPException(
-                409, "Revoke the existing connector or choose another name."
+                409, "Revoke the existing Stratum Sensor or choose another name."
             )
         run(
             c,
@@ -418,7 +418,7 @@ def revoke(user, uid):
             tenant=user["tenant"],
         ).first()
         if not row:
-            raise HTTPException(404, "Connector unavailable.")
+            raise HTTPException(404, "Stratum Sensor unavailable.")
         # Keep a running device lease until timeout to avoid simultaneous reads.
         run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
         tenancy.audit(c, user, "revoke connector", row.name, row.site)
@@ -451,7 +451,7 @@ def uninstall(user, uid):
         if not row:
             raise HTTPException(
                 404,
-                "Connector unavailable. A connector that never paired can be forgotten.",
+                "Stratum Sensor unavailable. A Stratum Sensor that never paired can be forgotten.",
             )
         tenancy.audit(c, user, "uninstall connector", row.name, row.site)
     return True
@@ -470,7 +470,7 @@ def forget(user, uid):
             tenant=user["tenant"],
         ).first()
         if not row:
-            raise HTTPException(404, "Connector unavailable.")
+            raise HTTPException(404, "Stratum Sensor unavailable.")
         run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
         tenancy.audit(c, user, "forget connector", row.name, row.site)
     return True
@@ -504,7 +504,7 @@ def restore(user, site):
             **params,
         ).first():
             raise HTTPException(
-                409, "Revoke all connectors before restoring the polling worker."
+                409, "Revoke all Stratum Sensors before restoring the polling worker."
             )
         if run(
             c,
@@ -835,7 +835,7 @@ def request_rotation(user, uid):
             tenant=user["tenant"],
         ).first()
         if not row:
-            raise HTTPException(404, "Connector unavailable.")
+            raise HTTPException(404, "Stratum Sensor unavailable.")
         tenancy.audit(c, user, "rotate connector certificate", row.name, row.site)
     return True
 
@@ -975,7 +975,7 @@ def prefer(user, uid):
             t=user["tenant"],
         ).first()
         if not row:
-            raise HTTPException(404, "Connector unavailable.")
+            raise HTTPException(404, "Stratum Sensor unavailable.")
         lock_site(c, user["tenant"], row.site)
         first = run(
             c,

@@ -424,7 +424,7 @@ def test_an_older_connector_leaves_it(client, page, monkeypatch):
     allow(client, uid)
     monkeypatch.setattr(console_relay, "LIFETIME", 0.2)
     r = ask(client, uid)
-    assert r.status_code == 504 and "site connector" in r.json()["detail"]
+    assert r.status_code == 504 and "Stratum Sensor" in r.json()["detail"]
     assert not fw.SESSIONS and not fw.TICKETS
 
 

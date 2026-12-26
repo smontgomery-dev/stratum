@@ -124,7 +124,7 @@ def signing_key():
         os.replace(temporary, path)
     key = serialization.load_pem_private_key(path.read_bytes(), password=None)
     if not isinstance(key, Ed25519PrivateKey):
-        raise TypeError("The connector signing key must be Ed25519")
+        raise TypeError("The Stratum Sensor signing key must be Ed25519")
     raw = key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
     )

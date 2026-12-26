@@ -17,7 +17,7 @@ says which sources report. Without them an empty list does not mean a clean netw
 | Source | What it shows | What it needs |
 |---|---|---|
 | Switch logs | The port of a server whose answers the switch dropped. Read every minute | DHCP snooping on the switch, and [syslog](syslog.md) to Stratum |
-| Client DHCP requests | Which server each client accepted, also where no switch blocks it | [A copy of the requests](#client-requests) at the site connector |
+| Client DHCP requests | Which server each client accepted, also where no switch blocks it | [A copy of the requests](#client-requests) at the Stratum Sensor |
 | Firewall logs, flow records | Who sends from the DHCP server port | [Firewall syslog](firewall.md) or [NetFlow and sFlow](flow-analysis.md) |
 
 The MAC address and the switch port come from ARP and MAC tables. Of all switches that
@@ -41,19 +41,19 @@ server is not trusted for DHCP snooping.
 
 ### Client requests
 
-A connector that receives a copy of client DHCP requests sees the server each client
-chose (option 54). For a Docker connector installed or reinstalled from this release:
+A Stratum Sensor that receives a copy of client DHCP requests sees the server each client
+chose (option 54). For a Docker Stratum Sensor installed or reinstalled from this release:
 
-1. In the connector's `.env` set `CONNECTOR_INTAKE=udp,tls,snmp,dhcp` and
+1. In the Stratum Sensor's `.env` set `CONNECTOR_INTAKE=udp,tls,snmp,dhcp` and
    `INTAKE_DHCP_PUBLISH=0.0.0.0:67`, then run
    `docker compose -f compose.connector.yaml up -d`. The host must not
    run a DHCP server itself.
 2. Allow UDP 67 from the gateways in the host's firewall.
-3. On each client VLAN of the gateway add the connector as an extra helper, for example
+3. On each client VLAN of the gateway add the Stratum Sensor as an extra helper, for example
    `ip helper-address 192.0.2.20` on Cisco. Keep the existing one. The
    gateway's address must be in the site's management networks.
 
-The connector never answers. The Windows connector has no setting for this yet.
+The Stratum Sensor never answers. The Windows Stratum Sensor has no setting for this yet.
 
 ## ARP spoofing
 

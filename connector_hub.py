@@ -691,7 +691,7 @@ async def downloads(connection, request):
         hashlib.sha256(certificate).hexdigest() if certificate else code,
     )
     if not allowed:
-        return respond(403, b"Create a new install command in Sites, Connectors.\n")
+        return respond(403, b"Create a new install command in Sites, Stratum Sensors.\n")
     body, kind = await asyncio.to_thread(site_install.file, name)
     return respond(200, body, kind)
 
@@ -852,7 +852,7 @@ async def guarded(ws, work):
         # at STRATUM_LOG_LEVEL=debug.
         events.emit(
             "connector.exchange.failed",
-            "Connector exchange failed. Check the hub and database.",
+            "Stratum Sensor exchange failed. Check the hub and database.",
             error=type(exc).__name__,
         )
         logging.getLogger(__name__).debug("Exchange failure detail", exc_info=True)
@@ -954,7 +954,7 @@ def tunnel_download(path: str, headers):
     if not allowed:
         return (
             403,
-            b"Create a new install command in Sites, Connectors.\n",
+            b"Create a new install command in Sites, Stratum Sensors.\n",
             "text/plain; charset=utf-8",
         )
     body, kind = site_install.file(name)
@@ -1034,7 +1034,7 @@ async def main():
             connector_updates.remember(c)  # name this release by its Stratum version
     except Exception:  # noqa: BLE001 - a naming record never stops the hub
         logging.getLogger(__name__).warning(
-            "Could not record the connector release name"
+            "Could not record the Stratum Sensor release name"
         )
     context = server_context(folder, enrollment)
     async with listener(

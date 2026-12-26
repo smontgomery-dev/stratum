@@ -235,7 +235,7 @@ def _infrastructure(c, tenant, site, mac, ips):
         s=site,
     ).mappings():
         if r["lan_address"] in ips:
-            return f"the site connector {r['name']}"
+            return f"the Stratum Sensor {r['name']}"
     return ""
 
 
@@ -781,7 +781,7 @@ def _port_plan(c, user, data, place, item, latest, warnings):
             risky = True
             warnings.append(
                 "This is not an access port. Do not continue if Stratum or its site "
-                "connector is behind it."
+                "Stratum Sensor is behind it."
             )
     save = bool(
         data.save

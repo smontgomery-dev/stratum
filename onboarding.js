@@ -4,7 +4,7 @@
 // one so anyone with Global rights can continue later. Stratum never asks for
 // Cloudflare API credentials: step 2 shows what to set in Cloudflare and Entra.
 let onboard = null;
-const onboardSteps = ['Organization','Sign-in','Administrator','Sites','Connector','Review'];
+const onboardSteps = ['Organization','Sign-in','Administrator','Sites','Stratum Sensor','Review'];
 
 async function onboardingDrafts() {
   const box = $('onboarding-drafts');
@@ -63,8 +63,8 @@ function onboardDraw() {
       : field('Password (14+ characters, only while Cloudflare Access sign-in is off)','password','','type="password" minlength="14" autocomplete="new-password"'));
   if (step===4) body = `<label>Sites, one per line<textarea name="sites" rows="6" placeholder="Headquarters\nWarehouse">${escapeText((o.sites?.length ? o.sites : d.sites || []).join('\n'))}</textarea></label>
     <small>Up to 120. Afterwards, the map on Network-wide asks for each site&#39;s address or coordinates. Networks and tags can be set later too.</small>`;
-  if (step===5) body = `<p>Site connectors link the customer's networks to Stratum over an outbound connection. Install one per site from Connectors after the organization opens${g.connector_host ? `; they connect to <code>${escapeText(g.connector_host)}</code>` : ''}.</p>
-    <p class="muted">Connectors never use the sign-in address: they authenticate with their own certificate and are never sent to an interactive login.</p>`;
+  if (step===5) body = `<p>Stratum Sensors link the customer's networks to Stratum over an outbound connection. Install one per site from Stratum Sensors after the organization opens${g.connector_host ? `; they connect to <code>${escapeText(g.connector_host)}</code>` : ''}.</p>
+    <p class="muted">Stratum Sensors never use the sign-in address: they authenticate with their own certificate and are never sent to an interactive login.</p>`;
   if (step===6) body = `<dl class="access-facts"><dt>Organization</dt><dd>${escapeText(org.display_name || org.name || o.name)}${org.customer_id ? ' · '+escapeText(org.customer_id) : ''}</dd>
     <dt>Sign-in address</dt><dd>${o.address ? escapeText(o.address.hostname)+' · '+escapeText(o.address.status)+(o.address.audience ? '' : ' · AUD still missing') : 'skipped'}</dd>
     <dt>Administrators</dt><dd>${o.people?.length ? o.people.map(escapeText).join(', ') : 'none yet'}</dd>

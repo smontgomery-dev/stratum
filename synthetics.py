@@ -62,7 +62,7 @@ APPS = {
 }  # fmt: skip
 WORDS = {
     "bad-target": "The check is not valid",
-    "blocked": "This address is outside the management networks of the site's connector",
+    "blocked": "This address is outside the management networks of the site's Stratum Sensor",
     "resolve": "The name could not be looked up at the site",
     "refused": "The server refused the connection",
     "timeout": "No answer in time",
@@ -76,7 +76,7 @@ WORDS = {
     "text": "The page does not contain the expected text",
     "redirects": "Too many redirects",
     "answer": "The answer was not valid HTTP",
-    "no-resolver": "The connector's computer has no DNS server set",
+    "no-resolver": "The Stratum Sensor's computer has no DNS server set",
     "nxdomain": "The name does not exist",
     "servfail": "The DNS server could not resolve the name",
     "dns-refused": "The DNS server refused the question",

@@ -184,7 +184,7 @@
         <details class="nav-group nav-more" data-more="overview" open>
           <summary title="Overview"><span>Overview</span><i data-icon="down"></i></summary>
           <button data-page="setup" title="Getting started" hidden><i data-nav-icon="setup"></i><span>Getting started</span><small id="setup-count" hidden></small></button>
-          <button data-page="connectors" title="Connectors: the programs that watch this site" hidden><i data-nav-icon="connectors"></i><span>Connectors</span><small id="connectors-count" hidden></small></button>
+          <button data-page="connectors" title="Stratum Sensors: the programs that watch this site" hidden><i data-nav-icon="connectors"></i><span>Stratum Sensors</span><small id="connectors-count" hidden></small></button>
           <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
@@ -252,7 +252,7 @@
           <summary title="Troubleshooting"><span>Troubleshooting</span><i data-icon="down"></i></summary>
           <button data-page="cables" title="Cables and optics: ports with damaged frames, wrong speeds or weakening light"><i data-nav-icon="cables"></i><span>Cables and optics</span></button>
           <button data-page="speedtest" title="Internet speed test"><i data-nav-icon="speedtest"></i><span>Speed test</span></button>
-          <button class="admin" data-page="ping" title="Ping a device from a site connector"><i data-nav-icon="ping"></i><span>Ping test</span></button>
+          <button class="admin" data-page="ping" title="Ping a device from a Stratum Sensor"><i data-nav-icon="ping"></i><span>Ping test</span></button>
           <button class="admin" data-page="packet-captures" title="Packet capture"><i data-nav-icon="packet-captures"></i><span>Packet capture</span></button>
         </details>
         <details class="nav-group nav-more" data-more="tools" open>
@@ -277,7 +277,7 @@
         <details class="nav-group nav-more" data-more="org" open>
           <summary title="Administration"><span>Administration</span><i data-icon="down"></i></summary>
           <button data-page="health" title="Health"><i data-nav-icon="health"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
-          <button class="platform" hidden data-page="connector-traffic" title="Connector traffic"><i data-nav-icon="connector-traffic"></i><span>Connector traffic</span></button>
+          <button class="platform" hidden data-page="connector-traffic" title="Stratum Sensor traffic"><i data-nav-icon="connector-traffic"></i><span>Stratum Sensor traffic</span></button>
           <button data-page="inventory" title="Inventory"><i data-nav-icon="inventory"></i><span>Inventory</span></button>
           <button data-page="lifecycle" title="Lifecycle: end of support, warranties and contracts"><i data-nav-icon="lifecycle"></i><span>Lifecycle</span></button>
           <button data-page="firmware" title="Firmware"><i data-nav-icon="firmware"></i><span>Firmware</span></button>
@@ -591,7 +591,7 @@
   </dialog>
   <dialog id="downloads" aria-labelledby="downloads-title">
     <div class="dialog-head">
-      <h2 id="downloads-title">Download connector</h2>
+      <h2 id="downloads-title"><i data-sensor-logo></i>Download Stratum Sensor</h2>
       <button type="button" class="icon" data-close aria-label="Close downloads"><i data-icon="close"></i></button>
     </div>
     <p id="downloads-status" role="status"></p>
@@ -600,7 +600,7 @@
         <i data-icon="download"></i><span>Windows x64 · MSI<b id="msi-version"></b><small>Windows service with guided setup and tray icon</small></span>
       </a>
       <a href="./connectors/download/Stratum-DHCP-DNS-Agent-x64.msi" download id="download-agent-msi" hidden>
-        <i data-icon="download"></i><span>Windows DHCP/DNS Agent · MSI<small>For a Windows DHCP or DNS server: sends leases and names to the site connector. Add the agent under Site settings › DHCP/DNS agents for its setup code.</small></span>
+        <i data-icon="download"></i><span>Windows DHCP/DNS Agent · MSI<small>For a Windows DHCP or DNS server: sends leases and names to the Stratum Sensor. Add the agent under Site settings › DHCP/DNS agents for its setup code.</small></span>
       </a>
       <a href="./connectors/download/stratum-site-connector.zip" download id="download-zip">
         <i data-icon="download"></i><span>Docker · ZIP<small>Linux, Raspberry Pi and Windows · Build files and guides</small></span>
@@ -611,13 +611,13 @@
         <div id="agent-hash" hidden>DHCP/DNS Agent<code></code></div>
         <div>Docker<code id="docker-hash"></code></div>
       </details>
-      <small>On Ubuntu, Debian or Raspberry Pi OS you need no download: open Overview → Connectors, create a setup code and copy the Linux command. It installs everything. Packages contain no credentials.</small>
+      <small>On Ubuntu, Debian or Raspberry Pi OS you need no download: open Overview → Stratum Sensors, create a setup code and copy the Linux command. It installs everything. Packages contain no credentials.</small>
     </section>
   </dialog>
   <dialog id="connectors" aria-labelledby="connector-title">
     <div class="dialog-head">
-      <h2 id="connector-title">Remote connectors</h2>
-      <button type="button" class="icon" data-close aria-label="Close connectors"><i data-icon="close"></i></button>
+      <h2 id="connector-title"><i data-sensor-logo></i>Stratum Sensors</h2>
+      <button type="button" class="icon" data-close aria-label="Close Stratum Sensors"><i data-icon="close"></i></button>
     </div>
     <p id="connector-site"></p>
     <div class="connector-path">
@@ -625,37 +625,37 @@
       <span><i data-icon="lock"></i>TCP 443</span>
       <span><i data-icon="switch"></i>Stratum hub</span>
     </div>
-    <button type="button" id="site-downloads"><i data-icon="download"></i>Download connector</button>
+    <button type="button" id="site-downloads"><i data-icon="download"></i>Download Stratum Sensor</button>
     <p id="connector-help">Loading site assignment…</p>
     <section id="connector-setup" hidden aria-labelledby="connector-setup-title">
       <strong id="connector-setup-title">Before you can create a setup code</strong>
       <ol>
         <li data-step="site"><span class="badge"></span><div><b>This site's management network</b><small></small>
           <form id="site-network" hidden><input id="site-network-value" required maxlength="1024" spellcheck="false" autocomplete="off" placeholder="10.42.50.0/24" aria-label="Site management network"><button class="primary">Save network</button></form></div></li>
-        <li data-step="hub"><span class="badge"></span><div><b>Connector hub on this server</b><small></small></div></li>
+        <li data-step="hub"><span class="badge"></span><div><b>Stratum Sensor hub on this server</b><small></small></div></li>
       </ol>
       <div class="setup-command" hidden><code id="setup-command">cd /opt/stratum &amp;&amp; sudo ./stratumctl setup</code><button type="button" id="copy-setup">Copy</button></div>
     </section>
     <section id="connector-failover" hidden>
       <div><strong id="redundancy-state"></strong><span id="redundancy-detail"></span></div>
-      <label for="failover-mode">When two or more connectors are paired</label>
+      <label for="failover-mode">When two or more Stratum Sensors are paired</label>
       <select id="failover-mode">
-        <option value="shared">Shared · every connected connector polls, no device twice</option>
-        <option value="standby">Active / standby · the preferred connector polls, others wait</option>
+        <option value="shared">Shared · every connected Stratum Sensor polls, no device twice</option>
+        <option value="standby">Active / standby · the preferred Stratum Sensor polls, others wait</option>
       </select>
     </section>
     <section id="connector-updates" hidden>
-      <div><strong>Connector version</strong><span id="release-detail"></span></div>
-      <label for="update-mode">Keep connectors on the central version</label>
+      <div><strong>Stratum Sensor version</strong><span id="release-detail"></span></div>
+      <label for="update-mode">Keep Stratum Sensors on the central version</label>
       <select id="update-mode">
-        <option value="auto">Automatically · one connector at a time, standby first</option>
+        <option value="auto">Automatically · one Stratum Sensor at a time, standby first</option>
         <option value="manual">When I choose Update</option>
       </select>
       <details id="release-key" hidden><summary>Release signing key SHA-256</summary><code></code></details>
     </section>
     <div id="connector-list"></div>
     <section id="connector-trust" hidden>
-      <div><strong>Device sign-ins</strong><span>Passwords stay on this server. It signs in to the devices of this site itself, and the connector only passes the encrypted traffic on.</span></div>
+      <div><strong>Device sign-ins</strong><span>Passwords stay on this server. It signs in to the devices of this site itself, and the Stratum Sensor only passes the encrypted traffic on.</span></div>
       <details id="device-trust"><summary>Trusted certificates and SSH host keys</summary>
         <form id="device-trust-form">
           <p>You confirm the certificate or host key of most devices one by one, when you add them. Use these lists to trust many at once.</p>
@@ -668,7 +668,7 @@
       </details>
     </section>
     <section class="dhcp-agent-entry" aria-labelledby="dhcp-agent-entry-title">
-      <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>Windows DHCP and DNS servers at this site send client IP addresses, names and device types through this connector.</small></div>
+      <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>Windows DHCP and DNS servers at this site send client IP addresses, names and device types through this Stratum Sensor.</small></div>
       <button type="button" id="add-dhcp-agent" class="primary"><i data-icon="plus"></i>Add DHCP/DNS agent</button>
     </section>
     <section id="connector-install" hidden>
@@ -709,7 +709,7 @@
       <small id="pairing-help"></small>
     </section>
     <form id="pair-connector" hidden>
-      <label for="connector-name" id="connector-name-label">Connector name</label>
+      <label for="connector-name" id="connector-name-label">Stratum Sensor name</label>
       <small id="backup-help" hidden>Install it on a separate machine at the site with its own client certificate. It connects out to the same hub on TCP 443. Pairing it does not interrupt polling.</small>
       <div>
         <input id="connector-name" required maxlength="64" autocomplete="off" placeholder="branch-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens">
@@ -753,8 +753,8 @@
       <div class="dialog-head"><i data-icon="search"></i><h2 id="scan-title">Scan for switches</h2>
         <button type="button" class="icon" data-close aria-label="Close scan"><i data-icon="close"></i></button>
       </div>
-      <p>The site connector checks these ranges and tries the account on switches it already trusts. Use a dedicated read-only monitoring account.</p>
-      <label for="scan-site">Connector site</label><select id="scan-site" required></select>
+      <p>The Stratum Sensor checks these ranges and tries the account on switches it already trusts. Use a dedicated read-only monitoring account.</p>
+      <label for="scan-site">Stratum Sensor site</label><select id="scan-site" required></select>
       <label for="scan-networks">Ranges to scan</label>
       <input id="scan-networks" required maxlength="400" spellcheck="false" placeholder="192.0.2.0/24" title="Up to 1024 addresses inside the site's management networks">
       <label for="scan-username">Monitoring username</label><input id="scan-username" required maxlength="100" autocomplete="off">

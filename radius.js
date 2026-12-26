@@ -80,13 +80,13 @@ const radiusView = (() => {
 
   const intro = text => `<section class="op-box auth-intro"><h2>See who is on your network</h2>
     <p>${text} Stratum then shows who is signed in, on which device, port and address, every sign-in that failed with the reason in plain words, and the health of your RADIUS servers.</p>
-    <p>It reads RADIUS accounting and the sign-in log of Cisco ISE, Aruba ClearPass, Microsoft NPS, FreeRADIUS and others through the site connector.</p>
+    <p>It reads RADIUS accounting and the sign-in log of Cisco ISE, Aruba ClearPass, Microsoft NPS, FreeRADIUS and others through the Stratum Sensor.</p>
     <button type="button" class="primary" data-go="servers">Set up RADIUS servers</button></section>`;
 
   // One page: read, then draw, unless nothing changed or someone is typing in it.
   function paged(name,load,draw,wire) {
     return async (root,current) => {
-      if (preview()) { root.innerHTML = demoOnly('Authentication','Authentication needs a Stratum server and a site connector that receives RADIUS accounting.'); return }
+      if (preview()) { root.innerHTML = demoOnly('Authentication','Authentication needs a Stratum server and a Stratum Sensor that receives RADIUS accounting.'); return }
       const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
       if (typing && !forced && root.children.length) return;
       const data = await load();
@@ -380,7 +380,7 @@ const radiusView = (() => {
       `For the health check and the certificate check: under RADIUS Clients and Servers > RADIUS Clients, add ${to.address} with the shared secret.`],
       note:'Use the check “Test sign-in” for NPS.'})],
     freeradius:['FreeRADIUS',to => ({code:`# radiusd.conf\nlog {\n    destination = syslog\n    syslog_facility = local1\n    auth = yes\n    auth_badpass = no\n    auth_goodpass = no\n}\n\n# /etc/rsyslog.d/stratum.conf\nlocal1.*  @${to.address}:<syslog-port>\n\n# clients.conf, for the health check and the certificate check\nclient stratum-connector {\n    ipaddr = ${to.address}\n    secret = <this site's shared secret>\n}`,
-      note:`Restart FreeRADIUS and rsyslog afterwards. Passwords stay out of the log with auth_badpass and auth_goodpass set to no, and Stratum cuts them if they are logged anyway. For sessions, add the connector as a second accounting server on switches and controllers (see “Cisco switch”), or copy accounting from FreeRADIUS to ${to.address} UDP ${to.port}. FreeRADIUS answers the check “Status request”.`})],
+      note:`Restart FreeRADIUS and rsyslog afterwards. Passwords stay out of the log with auth_badpass and auth_goodpass set to no, and Stratum cuts them if they are logged anyway. For sessions, add the Stratum Sensor as a second accounting server on switches and controllers (see “Cisco switch”), or copy accounting from FreeRADIUS to ${to.address} UDP ${to.port}. FreeRADIUS answers the check “Status request”.`})],
     cisco:['Cisco switch (IOS XE)',to => ({code:`radius server STRATUM\n address ipv4 ${to.address} auth-port 1812 acct-port ${to.port}\n key <this site's shared secret>\n!\naaa group server radius STRATUM\n server name STRATUM\n!\naaa accounting dot1x default start-stop broadcast group <your-radius-group> group STRATUM\naaa accounting update newinfo periodic 60`,
       note:'With broadcast the switch sends every accounting record to both groups, so your RADIUS server keeps getting its own. Sign-ins still go to your servers only. This replaces an existing “aaa accounting dot1x default” line. The last line sends the IP address once the switch has learned it. What the switch logs about 802.1X and MAC sign-ins is read from its normal syslog with nothing more to set up.'})],
     other:['Another server or controller',to => ({steps:[
@@ -434,15 +434,15 @@ const radiusView = (() => {
     const buttons = admin ? `<span class="auth-actions"><button type="button" data-settings="${name}">${site.enabled ? 'Settings' : 'Turn on authentication'}</button>
       ${site.configured ? `<button type="button" data-secret="${name}">Show shared secret</button>` : ''}${site.enabled ? `<button type="button" class="primary" data-add="${name}">Add RADIUS server</button>` : ''}</span>` : '';
     if (!site.enabled) return `<article class="auth-site"><div class="op-row"><b>${name}</b>${badge('stale','Off')}${buttons}</div>
-      <p>${site.connectors.length ? `See who is signed in and why sign-ins fail. The site's connector then listens for RADIUS accounting on UDP ${site.port}, and Stratum reads the sign-in log of the RADIUS servers you add.`
-        : 'Authentication needs a site connector, and this site has none yet.'}${admin ? '' : ' An administrator can turn it on.'}</p></article>`;
+      <p>${site.connectors.length ? `See who is signed in and why sign-ins fail. The site's Stratum Sensor then listens for RADIUS accounting on UDP ${site.port}, and Stratum reads the sign-in log of the RADIUS servers you add.`
+        : 'Authentication needs a Stratum Sensor, and this site has none yet.'}${admin ? '' : ' An administrator can turn it on.'}</p></article>`;
     const lines = site.connectors.map(k => {
       const [tone,word] = listening[k.state] || listening.pending;
       const dropped = Object.entries(k.refused).filter(([,n]) => n).map(([why,n]) => `${count(n)} ${esc(why)}`).join(', ');
       const senders = k.senders.map(s => `${esc(s.address)} (${plural(s.packets,'record')}${s.bad ? `, ${count(s.bad)} refused` : ''})`).join(', ');
       return `<p>${badge(tone,word)} <b>${esc(k.name)}</b>${k.address ? ` <small>${esc(k.address)}</small>` : ''} ${esc(k.text)}
         ${senders ? `<br><small>Accounting from ${senders}.</small>` : k.state==='ready' ? '<br><small>No accounting has arrived yet.</small>' : ''}${dropped ? `<br><small>Packets not used: ${dropped}.</small>` : ''}</p>`;
-    }).join('') || '<p>This site has no connector to receive RADIUS accounting.</p>';
+    }).join('') || '<p>This site has no Stratum Sensor to receive RADIUS accounting.</p>';
     return `<article class="auth-site"><div class="op-row"><b>${name}</b>${badge('online','On')}${buttons}</div>${lines}
       ${site.servers.map(s => serverBlock(s,site,data,charts)).join('') || `<p>No RADIUS server is listed for this site yet.${admin ? ' Add each one so that Stratum reads its sign-in log, checks that it answers and watches its certificate.' : ''}</p>`}
       <details data-keep="guide-${name}" ${site.servers.length ? '' : 'open'}><summary>Send sign-ins and accounting here</summary>${guide(site)}</details></article>`;
@@ -456,7 +456,7 @@ const radiusView = (() => {
     const own = d.sites.flatMap(s => s.servers.filter(x => x.cert.expires).map(x => [`<b>${esc(x.name)}</b><small>${esc(x.address)}${many ? ' · '+esc(s.site) : ''}</small>`,esc(x.cert.subject || '—'),esc(x.cert.issuer || '—'),
       `${esc(day(x.cert.expires))} ${badge(...(certs[x.cert.state] || certs.off))}`,when(x.cert.checked)]));
     return `<p class="auth-lead">Where sign-ins are decided: whether each RADIUS server answers and how fast, when switches had to move to another server, and which certificates are about to expire.</p>
-      ${sites.map(s => siteBlock(s,d,charts)).join('') || '<p>Add a site with a connector first.</p>'}
+      ${sites.map(s => siteBlock(s,d,charts)).join('') || '<p>Add a site with a Stratum Sensor first.</p>'}
       <h2>Failover and outages</h2><p>When a RADIUS server stops answering, a switch marks it dead and moves to the next one in its list. Each time a switch reported that is listed here, with how long it lasted.</p>
       <section class="panel hist auth-panel">${outages}</section>
       <h2>Certificates</h2><p>A sign-in with a certificate fails the day the certificate expires. Stratum warns ${count(30)} days before a RADIUS server's certificate ends and 14 days before those of devices.</p>
@@ -473,7 +473,7 @@ const radiusView = (() => {
        <label>RADIUS accounting port (UDP)<input name="port" type="number" min="1" max="65535" required value="${site.port}"></label>
        <label>New shared secret<input name="secret" type="password" autocomplete="new-password" minlength="16" maxlength="128" placeholder="${site.configured ? 'Leave empty to keep the current one' : 'Leave empty and Stratum makes one'}"></label>
        <p>A secret you type needs at least 16 characters. The one Stratum makes is long and random, which is the safest choice: a short secret can be guessed by someone who captures a single sign-in.</p>
-       <p>The connector takes accounting only from addresses inside the site's management networks, and only when it is signed with the shared secret. A connector in Docker always uses the port its host publishes. Turning this off keeps what was stored.</p>
+       <p>The Stratum Sensor takes accounting only from addresses inside the site's management networks, and only when it is signed with the shared secret. A Stratum Sensor in Docker always uses the port its host publishes. Turning this off keeps what was stored.</p>
        <footer>${action('Save',true)}</footer>`,
       async values => {
         await api('authentication/settings',{site:site.site,enabled:values.enabled==='on',port:Number(values.port),...(values.secret ? {secret:values.secret} : {})});
@@ -484,7 +484,7 @@ const radiusView = (() => {
   function reveal(site) {
     const {panel,action} = opUI;
     const form = panel('Shared secret · '+site.site,
-      `<p>Enter this secret on each RADIUS server and switch that sends accounting to the connector or answers its checks. Showing it is written to the audit log.</p>
+      `<p>Enter this secret on each RADIUS server and switch that sends accounting to the Stratum Sensor or answers its checks. Showing it is written to the audit log.</p>
        <div data-shown></div><footer>${action('Show the secret',true)}</footer>`,
       async () => {
         const {secret} = await api('authentication/secret',{site:site.site});
@@ -503,7 +503,7 @@ const radiusView = (() => {
        <label>Sign-in port (UDP)<input name="port" type="number" min="1" max="65535" required value="${s.port}"></label>
        <label class="inline"><input type="checkbox" name="certificate" ${s.certificate ? 'checked' : ''}> Watch its certificate and warn before it expires</label>
        <p>The address is the one the server sends syslog from. Its sign-in log is then read here instead of being shown as switch syslog.</p>
-       <p>The connector asks the server once a minute. A test sign-in works with every server: it uses a made-up user that the server rejects, which Stratum leaves out of its own lists. A status request leaves no trace, but only some servers answer it, such as FreeRADIUS. Both need the connector as a RADIUS client on the server, with this site's shared secret.</p>
+       <p>The Stratum Sensor asks the server once a minute. A test sign-in works with every server: it uses a made-up user that the server rejects, which Stratum leaves out of its own lists. A status request leaves no trace, but only some servers answer it, such as FreeRADIUS. Both need the Stratum Sensor as a RADIUS client on the server, with this site's shared secret.</p>
        <footer>${action(server ? 'Save' : 'Add',true)}</footer>`,
       async values => {
         await api('authentication/servers',{...(server ? {id:server.id} : {}),site:site.site,name:values.name,address:values.address.trim(),kind:values.kind,port:Number(values.port),probe:values.probe,certificate:values.certificate==='on'});

@@ -50,7 +50,7 @@ CATEGORIES: tuple[tuple[str, str, re.Pattern], ...] = tuple(
         ("console", "Switch console", r"^console |^trust ssh"),
         (
             "connectors",
-            "Connectors",
+            "Stratum Sensors",
             r"connector|dhcp/dns agent|^restore polling worker",
         ),
         (

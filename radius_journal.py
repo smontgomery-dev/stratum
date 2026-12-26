@@ -262,7 +262,7 @@ def _health(c, user, site, since) -> list[dict]:
                             place,
                             f"RADIUS server {name} stopped passing the health check.",
                             bad=True,
-                            about="The connector's own checks got no answer, or an "
+                            about="The Stratum Sensor's own checks got no answer, or an "
                             "answer with another shared secret.",
                             fix="Authentication, RADIUS servers and certificates says "
                             "what the last check found.",

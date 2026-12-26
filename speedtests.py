@@ -164,8 +164,8 @@ def ready(c, tenant, site, t):
     if not live:
         raise HTTPException(
             409,
-            "This site's connector is not connected, so nothing at the site can run "
-            "the test. See Site settings, Connectors.",
+            "This site's Stratum Sensor is not connected, so nothing at the site can run "
+            "the test. See Site settings, Stratum Sensors.",
         )
     launchers = [
         run(c, "SELECT runtime_api FROM site_connectors WHERE id=:i", i=r.id).scalar()
@@ -174,8 +174,8 @@ def ready(c, tenant, site, t):
     if all(api == 1 for api in launchers):
         raise HTTPException(
             409,
-            "This site's connector was installed before it could take new features by "
-            "update. Install the current connector on the site host once.",
+            "This site's Stratum Sensor was installed before it could take new features by "
+            "update. Install the current Stratum Sensor on the site host once.",
         )
 
 

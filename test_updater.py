@@ -758,8 +758,8 @@ def test_rollback_without_schema_change_keeps_data_and_moves_connectors(history)
     assert marker(install["database"]) == "at C"
     names = [s["name"] for s in run["steps"]]
     assert "Restore the earlier database" not in names
-    assert names[-1] == "Bring site connectors to this version"
-    assert "Asked 2 connectors" in run["steps"][-1]["detail"]
+    assert names[-1] == "Bring Stratum Sensors to this version"
+    assert "Asked 2 Stratum Sensors" in run["steps"][-1]["detail"]
     # A safety backup of the newer version is kept, and going forward is offered.
     (backup,) = (install["state"] / "backups").iterdir()
     manifest = json.loads((backup / "manifest.json").read_text())

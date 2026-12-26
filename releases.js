@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "177bd2650d1c",
+    "features": [
+      "Site connectors are now called Stratum Sensors in the menu, pages, messages and guides. Installed ones keep working and need nothing.",
+      "Stratum Sensors have a logo of their own: a brain that is half circuit board. It takes the color of the theme."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",

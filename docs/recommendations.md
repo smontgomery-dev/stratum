@@ -8,7 +8,7 @@ Findings come from a deterministic rules engine (`recommendations.py`). The same
 
 - the latest poll of each device (ports, speeds, rates, neighbors, release, controller statistics), and up to 24 hours of poll samples for links that look busy;
 - issues from polls and syslog (`issues.py`), and classified syslog counts per device (`syslog_intake.py`). It never reads raw message text;
-- site connectors, configuration backup jobs, change plans, alert rules, firmware targets and compliance outcomes;
+- Stratum Sensors, configuration backup jobs, change plans, alert rules, firmware targets and compliance outcomes;
 - the vendor lifecycle table in `lifecycle.py`.
 
 Every finding has:
@@ -36,7 +36,7 @@ When a rule changes, bump `CRITERIA_VERSION` in `recommendations.py` and update 
 | Rule | Severity | Criterion |
 |---|---|---|
 | `device_unreachable` · Device not answering polls | Critical | Last poll failed, or no poll for 15 minutes. |
-| `connector_offline` · Site connector offline | Critical | A remote site has no connector connected now. |
+| `connector_offline` · Stratum Sensor offline | Critical | A remote site has no Stratum Sensor connected now. |
 | `link_down_open` · Infrastructure link down | Critical | An open link-down issue on a switch-to-switch, router or AP link. |
 | `neighbor_down_open` · Routing neighbor down | Critical | An open routing-neighbor-down issue. |
 
@@ -46,7 +46,7 @@ When a rule changes, bump `CRITERIA_VERSION` in `recommendations.py` and update 
 |---|---|---|
 | `single_uplink` · Single uplink | High | A switch with exactly one connected infrastructure link that is not an aggregate. |
 | `single_upstream` · All uplinks to one device | Low | Two or more infrastructure links, all to the same neighbor, none aggregated. |
-| `single_connector` · One connector for a remote site | Medium | A remote site with exactly one paired, unrevoked connector. |
+| `single_connector` · One Stratum Sensor for a remote site | Medium | A remote site with exactly one paired, unrevoked Stratum Sensor. |
 
 ### Stability
 
@@ -93,7 +93,7 @@ When a rule changes, bump `CRITERIA_VERSION` in `recommendations.py` and update 
 | `compliance_fail` · Configuration check failing | Medium, High when SSH, Telnet, HTTP or SNMP communities fail | The latest backup does not meet a compliance baseline. |
 | `auth_failures` · Repeated sign-in failures | High | 20 or more authentication-failure messages from a device in 7 days. |
 | `legacy_ssh` · Legacy SSH algorithms allowed | Medium | STRATUM_SSH_LEGACY=1 lets Stratum use SHA-1 key exchange and MACs. |
-| `certificate_expiry` · Certificate expiring | High, Critical under 7 days | A connector or hub certificate expires within 30 days (7 days raises the severity). |
+| `certificate_expiry` · Certificate expiring | High, Critical under 7 days | A Stratum Sensor or hub certificate expires within 30 days (7 days raises the severity). |
 
 ### Configuration and drift
 

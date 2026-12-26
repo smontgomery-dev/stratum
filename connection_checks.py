@@ -359,17 +359,17 @@ def untaken(c, tenant, site):
         name, seen = found[0]["name"], found[0]["last_seen"] or 0
         if seen > db.now() - connectors.OFFLINE_SECONDS:
             return (
-                f"The site connector {name} is connected but did not take the test. "
+                f"The Stratum Sensor {name} is connected but did not take the test. "
                 "It may be busy or updating itself. Try again in a minute."
             )
         return (
-            f"The site connector {name} is offline, so nothing at this site can be "
+            f"The Stratum Sensor {name} is offline, so nothing at this site can be "
             "reached. Check that its computer is on and can reach Stratum."
         )
     if db.run(
         c, "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s", t=tenant, s=site
     ).first():
-        return "This site has no connector paired with it yet. See Sites, Connectors."
+        return "This site has no Stratum Sensor paired with it yet. See Sites, Stratum Sensors."
     return "The polling worker of the Stratum server did not take the test. Check that it is running."
 
 

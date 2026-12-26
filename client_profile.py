@@ -931,7 +931,7 @@ def _sources(rows, site, dhcp, auth, flows, places, t) -> list[dict]:
             if dhcp
             else "The site's DHCP/DNS agent has not reported this client."
             if agents
-            else "Add a DHCP/DNS agent (Sites › Connectors) for leases, host names and device types.",
+            else "Add a DHCP/DNS agent (Sites › Stratum Sensors) for leases, host names and device types.",
         },
         {
             "key": "radius",

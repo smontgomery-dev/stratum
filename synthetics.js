@@ -12,7 +12,7 @@ const syntheticsView = (() => {
     voice:{name:'Call quality',icon:'voip',text:'Latency, jitter and loss of voice-sized packets to a phone system or provider.'}
   };
   const STATES = {ok:['online','Working'],slow:['partial','Slow'],failed:['error','Failing'],waiting:['pending','Waiting for the first result'],
-    silent:['stale','Not reporting'],none:['stale','No connector'],off:['stale','Off']};
+    silent:['stale','Not reporting'],none:['stale','No Stratum Sensor'],off:['stale','Off']};
   const EVERY = {60:'Every minute',300:'Every 5 minutes',900:'Every 15 minutes',1800:'Every 30 minutes',3600:'Every hour'};
   const PERIODS = [[24,'24 hours'],[72,'3 days'],[168,'7 days'],[720,'30 days'],[2160,'90 days'],[8760,'1 year']];
   const state = {open:null,hours:24};
@@ -55,8 +55,8 @@ const syntheticsView = (() => {
     const count = name => places.filter(p => p.state===name).length;
     const tile = (label,value,tone='') => `<div class="panel syn-tile"><small>${label}</small><b class="${tone}">${formatCount(value)}</b></div>`;
     const rank = c => Math.min(...c.places.map(p => ({failed:0,slow:1})[p.state] ?? 2),c.enabled ? 2 : 3);
-    const note = data.sites.some(s => !s.connector) ? '<p class="net-quiet">Checks run on site connectors. This site has none yet.</p>' : '';
-    if (!data.checks.length) return `<p>Find out that a service is down at a site before its users call. The site's connector tries it from inside the site, around the clock.</p>${note}
+    const note = data.sites.some(s => !s.connector) ? '<p class="net-quiet">Checks run on Stratum Sensors. This site has none yet.</p>' : '';
+    if (!data.checks.length) return `<p>Find out that a service is down at a site before its users call. The site's Stratum Sensor tries it from inside the site, around the clock.</p>${note}
       ${admin && !preview() ? `<h2>Add your first check</h2>${kinds()}` : '<p>No checks yet. An administrator can add them.</p>'}`;
     return `<div class="syn-tiles">${tile('Working',count('ok'))}${tile('Slow or poor',count('slow'),count('slow') ? 'partial' : '')}${tile('Failing',count('failed'),count('failed') ? 'error' : '')}${tile('Not reporting',count('silent')+count('waiting'))}</div>
       <div class="op-row syn-head"><h2>Checks</h2>${admin && !preview() ? '<button type="button" class="primary" data-new>Add check</button>' : ''}</div>${note}
@@ -119,7 +119,7 @@ const syntheticsView = (() => {
     return `<section class="panel hist syn-detail"><div class="hist-head"><div class="hist-title"><button type="button" data-back>${icon('left')}All checks</button>${mark(c)}<div><b>${esc(c.name)}</b><small>${esc(d.site)} · ${esc(c.target)}</small></div>
         <span class="badge ${STATES[name][0]}">${esc(word(c,name))}</span>${d.since && ['ok','slow','failed'].includes(name) ? `<small>since ${esc(when(d.since))}</small>` : ''}</div>
         <div class="segmented" role="group" aria-label="Period">${PERIODS.filter(([h]) => h <= Math.max(168,d.days*24)).map(([h,t]) => `<button type="button" data-hours="${h}" aria-pressed="${h===state.hours}">${t}</button>`).join('')}</div></div>
-      ${s.runs ? `${facts}${bar(d)}${chart(d)}` : `<p class="net-quiet">No results in this period. The first one arrives within a minute after the site's connector is online and up to date.</p>`}
+      ${s.runs ? `${facts}${bar(d)}${chart(d)}` : `<p class="net-quiet">No results in this period. The first one arrives within a minute after the site's Stratum Sensor is online and up to date.</p>`}
       <div class="syn-body">${d.last ? result(d) : ''}
       ${d.trouble.length ? `<h3>Failed and ${voice ? 'poor' : 'slow'} runs</h3><div class="table-scroll"><table class="hist-table"><thead><tr><th>Time</th><th>Result</th><th>Details</th></tr></thead><tbody>${d.trouble.map(r => `<tr><td>${esc(when(r.at))}</td><td><span class="badge ${STATES[r.state][0]}">${esc(told(r))}</span></td><td>${esc(more(r))}</td></tr>`).join('')}</tbody></table></div>` : ''}</div></section>`;
   }
@@ -133,7 +133,7 @@ const syntheticsView = (() => {
   function fields(kind,v) {
     if (kind==='dns') return line('q_name','Name to look up',v.name,{hint:'www.example.com',required:true,more:'maxlength="253"'})
       + `<label>Record type<select name="q_record">${options(['A','AAAA','CNAME','MX','TXT','NS','PTR'],v.record || 'A')}</select></label>`
-      + line('q_server','DNS server',v.server,{hint:'The site’s own',note:'Leave blank to ask the DNS server the connector’s computer uses. A private address must be in the site’s management networks.',more:'maxlength="45"'})
+      + line('q_server','DNS server',v.server,{hint:'The site’s own',note:'Leave blank to ask the DNS server the Stratum Sensor’s computer uses. A private address must be in the site’s management networks.',more:'maxlength="45"'})
       + line('q_expect','Expected answer (optional)',v.expect,{hint:'203.0.113.10',note:'The check fails when no answer matches, for example after a hijacked or wrong record.',more:'maxlength="253"'});
     if (kind==='http') return line('q_url','Web address',v.url,{hint:'https://www.example.com/health',type:'url',required:true,note:'A private address must be in the site’s management networks. Leave out passwords and keys.',more:'maxlength="1000"'})
       + line('q_status','Expected status (optional)',v.status || '',{hint:'Any success',type:'number',more:'min="100" max="599"'})
@@ -141,7 +141,7 @@ const syntheticsView = (() => {
       + `<label class="inline"><input type="checkbox" name="q_insecure" ${v.insecure ? 'checked' : ''}> Accept an untrusted certificate <small>For devices with a self-signed certificate.</small></label>`;
     if (kind==='saas') return `<label>Application<select name="q_app">${options([...Object.keys(held.list?.apps || {}),['','Another application']],v.app ?? Object.keys(held.list?.apps || {})[0])}</select></label>`
       + line('q_hosts','Hosts',(v.hosts || []).join(', '),{hint:'app.example.com, login.example.com',required:true,note:'One to five. Each must answer over HTTPS; a sign-in page is a good answer.',more:'maxlength="600"'});
-    return line('q_host','Phone system, provider or address',v.host,{hint:'sip.example.com',required:true,note:'It must answer ping. The connector sends 10 seconds of voice-sized packets, about 100 KB each way.',more:'maxlength="253"'})
+    return line('q_host','Phone system, provider or address',v.host,{hint:'sip.example.com',required:true,note:'It must answer ping. The Stratum Sensor sends 10 seconds of voice-sized packets, about 100 KB each way.',more:'maxlength="253"'})
       + line('q_sip','SIP port (optional)',v.sip || '',{hint:'5060',type:'number',note:'Also asks the phone system over SIP (UDP) whether it is ready for calls.',more:'min="1" max="65535"'});
   }
   function spec(kind,v) {
@@ -155,7 +155,7 @@ const syntheticsView = (() => {
     const picked = c ? c.everywhere ? null : c.sites : $('site').value ? [$('site').value] : null;
     const own = currentUser.scope;
     const where = own ? `<input type="hidden" name="where" value="some"><input type="hidden" name="site" value="${esc(own)}">`
-      : `<fieldset><legend>Run from</legend><label class="inline"><input type="radio" name="where" value="all" ${picked ? '' : 'checked'}> Every site with a connector, new ones too</label>
+      : `<fieldset><legend>Run from</legend><label class="inline"><input type="radio" name="where" value="all" ${picked ? '' : 'checked'}> Every site with a Stratum Sensor, new ones too</label>
         <label class="inline"><input type="radio" name="where" value="some" ${picked ? 'checked' : ''}> Only these sites</label>
         <div class="syn-pick" data-sites>${locations.map(s => `<label class="inline"><input type="checkbox" name="site" value="${esc(s.name)}" ${picked?.includes(s.name) ? 'checked' : ''}> ${esc(s.name)}</label>`).join('')}</div></fieldset>`;
     const f = panel(c ? 'Change '+c.name : 'Add check: '+KINDS[kind].name,`${fields(kind,v)}${line('name','Name',c?.name,{hint:'What people call it',required:true,more:'maxlength="80"'})}
@@ -207,7 +207,7 @@ const syntheticsView = (() => {
     return held = {key,at:Date.now(),list,data};
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Synthetic monitoring','Synthetic monitoring needs a Stratum server and a site connector that runs the checks.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Synthetic monitoring','Synthetic monitoring needs a Stratum server and a Stratum Sensor that runs the checks.'); return }
     let answer;
     try { answer = await load() }
     catch (error) {

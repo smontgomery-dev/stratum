@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.26.4 · 2026-12-26 · `177bd2650d1c`
+
+### Features and improvements
+
+- Site connectors are now called Stratum Sensors in the menu, pages, messages and guides. Installed ones keep working and need nothing.
+- Stratum Sensors have a logo of their own: a brain that is half circuit board. It takes the color of the theme.
+
 ## 2026.12.26.3 · 2026-12-26 · `75e8690b4838`
 
 ### Features and improvements
