@@ -1,25 +1,26 @@
 {
  "inputs": {
-  "connector_enroll.py": "477d94bfce5818c86348bd7546af3a677906077f165aba1eb334d517e0b24968",
-  "connector_runtime.py": "72ad20ee7af52800d82af4bc74a18cc42dcf12aa1b9403ccc041d3d0f6396cfc",
-  "events.py": "9d6fb4fb93985969037a4d2a8e3c36e9a8423da694900a458d0af8c94d08dbee",
-  "outer_linux.py": "e930568da1fac3dcc3f8c22fa39c1f7434e2128a008b25c478b0acb6a9d4092a",
+  "connector_enroll.py": "432ad7f68c423ec0ce2461f8d1c4b606b430feb221d26cfc99fa3292dfbf8674",
+  "connector_runtime.py": "4f9144fc73234328de2724218081c60d58c837fa03b114204b6a04a27bfde39b",
+  "decoy.py": "ee24d488bee749156646d2f1621c205c3255549e1db88985871d59dfb3872379",
+  "events.py": "1cdeaca290e3397d0b9f4ae01dd940c19bfd98fcdb681b7887b9a6fb45d66c2c",
+  "outer_linux.py": "15d93f0bf82da405d5b09c6495062701a01ffdc9c685c1d80f8901de65ce449a",
   "outer_update.py": "28ba8dc2db0e6dea4b9ebe2db2e5310c0729dec3ea521a5730349297cb624bd2",
-  "outer_version.py": "1e13eb18d34d96538475d5ef2f7bea469aad0c094661f7fb266a3d14560b61e3",
+  "outer_version.py": "ff304c961e93a05fe36a9fc6a8a4a921b6760dffc88e16c4bc2a0dda054f557b",
   "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
-  "site-firewall.sh": "c9940f8693da49fee030aac051f127c42c4d246ff58ca2e87b8732344f61f432",
-  "site-service.sh": "79f69af18f5ee826ed9d1a26b491139dca01786aaebfbb605ed9803e6cb60854"
+  "site-firewall.sh": "a2b07fce7cdeec5090d9f04db48dbb113155a81baba60381ef27d28bfa6cca51",
+  "site-service.sh": "33eaa3f15d25b1cacc4aa58b920e2f1e8c0591cb8450c05d6d79ac440cf931b9"
  },
  "manifest": {
   "files": {
    "linux.tar.gz": {
-    "sha256": "c078ad4a3177d68b87f4ac2e112a350c970ebee5e369c597e116a8887ef05124",
-    "size": 455914
+    "sha256": "d8e94a13e096276fbb83cfab11ac2a4c6d73d42dcb8047b2f47fb0860e21bc60",
+    "size": 537809
    }
   },
   "format": 1,
   "kind": "native",
-  "version": "2026.12.24.25"
+  "version": "2026.12.26.20"
  },
- "signature": "MEQCIB3zNBsDq57499+4uuwQf32me176e+gS72m8jV8tve+OAiB1jwNNIuZPWdmMvezcSfXnlG5auEBIYruCsqK0WiYNDg=="
+ "signature": ""
 }
