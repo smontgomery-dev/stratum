@@ -16,6 +16,8 @@ A box is a mini PC with Ubuntu Server that holds a [site connector](connectors.m
 4. Take the sticks out when it restarts. After about ten minutes the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`.
 5. Enter the code at the right site in Stratum. The box connects within half a minute.
 
+The installer needs Ubuntu's package server. When it cannot reach it, it stops before it touches the disk.
+
 Do this in your office. You can enter the code there, or note it and enter it later, for up to 90 days before the box is unpacked. At the client, plug in power and the network cable. It uses DHCP and connects out on TCP 443, so the client's firewall needs no opening.
 
 Set a firmware (BIOS) password and turn off starting from USB and network before you ship it. Software cannot do that.
