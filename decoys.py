@@ -1,0 +1,828 @@
+"""Security › Decoys: fake services at a site that nobody has a reason to touch.
+
+They run on the connector's computer (decoy.py), apart from everything else on it: a
+file share, a sign-in page and Telnet that lead nowhere. A connection to one is a strong
+sign that somebody looks around inside the network. This module keeps the settings per
+site, takes what the connector noticed, and tells people: on the page, as an alert
+(alerts.py) and as part of an incident (incident_events).
+
+What raises nothing: the connectors' own addresses, from which Stratum scans the network,
+and scanners that an administrator approved. The latter are matched when the hits are
+read, so approving one also settles what it did before.
+
+Passwords typed into a decoy are dropped at the site and never get here.
+"""
+
+import json
+import secrets
+import time
+from ipaddress import IPv4Address, IPv4Network
+from typing import Annotated, Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+import db
+import decoy
+import flow_analysis
+import history
+from connectors import OFFLINE_SECONDS
+from db import now, run
+
+Service = Literal["share", "web", "telnet"]
+LABELS = {"share": "File share", "web": "Sign-in page", "telnet": "Telnet"}
+DAY = 86400
+FRESH = 600  # a connector's report counts for this long; it repeats it each minute
+SILENT = 3600  # decoys that do not listen for this long raise an alert
+SKEW = 5  # seconds a site's clock may be off before its times are corrected
+NAME = "FILES01"
+KEPT = 5000  # rows per site at most
+SHOWN = 200
+WIDEST = 24  # an approved scanner is an address or a small network, not a whole site
+COMMAND = "sudo STRATUM_DECOYS=1 sh /opt/stratum-site/install.sh"
+
+
+# ------------------------------------------------------------------ from the site
+
+
+class Hit(BaseModel):
+    """What the door on the connector's computer noticed. It is untrusted."""
+
+    model_config = ConfigDict(extra="ignore")
+    source: IPv4Address
+    service: Service
+    port: int = Field(ge=1, le=65535)
+    listed: bool
+    count: int = Field(ge=0, le=10**9)
+    signins: int = Field(ge=0, le=10**9)
+    accounts: list[Annotated[str, Field(max_length=64)]] = Field(max_length=5)
+    first: int = Field(ge=0, le=2**40)
+    last: int = Field(ge=0, le=2**40)
+
+    @field_validator("accounts")
+    @classmethod
+    def _plain(cls, value):
+        if not all(decoy.ACCOUNT.fullmatch(a) for a in value):
+            raise ValueError("account")
+        return value
+
+
+class Batch(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(pattern=r"^[0-9a-f]{16}$")
+    hits: list[Hit] = Field(max_length=2 * decoy.HITS)
+
+
+class Outside(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    count: int = Field(0, ge=0, le=10**12)
+    last: int | None = Field(None, ge=0, le=2**40)
+
+
+class Report(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    now: int = Field(ge=0, le=2**40)
+    state: Literal["ready", "no-player", "old", "absent", "failed"]
+    listening: dict[Service, list[IPv4Address]] = Field(default_factory=dict)
+    failed: dict[Service, Literal["in-use", "not-allowed", "no-address", "failed"]] = (
+        Field(default_factory=dict)
+    )
+    outside: Outside = Outside(count=0, last=None)
+    lost: int = Field(0, ge=0, le=10**12)
+    batch: Batch | None = None
+
+
+def config(c, tenant, site, networks):
+    """What a connector of this site opens, or None. Every connector of the site has
+    decoys, each at its own address."""
+    row = run(
+        c,
+        """SELECT services,name,networks FROM decoy_sites
+        WHERE tenant=:t AND site=:s AND enabled=1""",
+        t=tenant,
+        s=site,
+    ).first()
+    if row is None:
+        return None
+    return {
+        "services": json.loads(row.services),
+        "networks": ",".join(n for n in (networks, row.networks) if n),
+        "name": row.name,
+    }
+
+
+def accept_from_site(c, remote, raw):
+    """Store a connector's report. One that is not valid is left out: the site would
+    send it again forever."""
+    if not isinstance(raw, dict):
+        return
+    where = {"t": remote["tenant"], "s": remote["site"]}
+    if not run(
+        c, "SELECT 1 FROM decoy_sites WHERE tenant=:t AND site=:s", **where
+    ).first():
+        return
+    try:
+        report = Report.model_validate(raw)
+    except ValidationError:
+        return
+    t = now()
+    before = run(
+        c, "SELECT batch FROM decoy_status WHERE connector=:i", i=remote["id"]
+    ).first()
+    status = report.model_dump(mode="json", exclude={"batch", "now"})
+    batch = report.batch.id if report.batch else None
+    run(
+        c,
+        """INSERT INTO decoy_status(connector,status,batch,worked,updated)
+        VALUES(:i,:j,:b,:w,:n) ON CONFLICT(connector) DO UPDATE SET
+        status=excluded.status,batch=COALESCE(excluded.batch,decoy_status.batch),
+        worked=COALESCE(excluded.worked,decoy_status.worked),updated=excluded.updated""",
+        i=remote["id"],
+        j=json.dumps(status),
+        b=batch,
+        w=t if report.state == "ready" and report.listening else None,
+        n=t,
+    )
+    if report.batch and not (before and before.batch == batch):
+        skew = t - report.now
+        store(
+            c, where, remote["id"], report.batch.hits, skew if abs(skew) > SKEW else 0
+        )
+
+
+def _connectors(c, where):
+    """Addresses of this site's connectors, from which Stratum scans the network."""
+    return {
+        r.lan_address
+        for r in run(
+            c,
+            """SELECT lan_address FROM site_connectors WHERE tenant=:t AND site=:s
+            AND revoked IS NULL AND lan_address IS NOT NULL""",
+            **where,
+        )
+    }
+
+
+def store(c, where, connector, hits, skew=0):
+    own, t = _connectors(c, where), now()
+    for hit in hits:
+        source = str(hit.source)
+        if source in own or not decoy.private(source):
+            continue
+        last = min(t, hit.last + skew)
+        first = min(last, hit.first + skew)
+        key = {**where, "d": last - last % DAY, "a": source, "v": hit.service}
+        known = run(
+            c,
+            """SELECT accounts FROM decoy_hits WHERE tenant=:t AND site=:s AND day=:d
+            AND source=:a AND service=:v""",
+            **key,
+        ).first()
+        accounts = json.loads(known.accounts) if known else []
+        accounts += [a for a in hit.accounts if a not in accounts]
+        run(
+            c,
+            """INSERT INTO decoy_hits(tenant,site,day,source,service,port,connector,hits,
+            signins,accounts,listed,first_seen,last_seen)
+            VALUES(:t,:s,:d,:a,:v,:p,:k,:h,:g,:j,:l,:f,:e)
+            ON CONFLICT(tenant,site,day,source,service) DO UPDATE SET
+            hits=decoy_hits.hits+excluded.hits,signins=decoy_hits.signins+excluded.signins,
+            accounts=excluded.accounts,listed=excluded.listed,port=excluded.port,
+            connector=excluded.connector,
+            first_seen=CASE WHEN excluded.first_seen<decoy_hits.first_seen
+              THEN excluded.first_seen ELSE decoy_hits.first_seen END,
+            last_seen=CASE WHEN excluded.last_seen>decoy_hits.last_seen
+              THEN excluded.last_seen ELSE decoy_hits.last_seen END""",
+            p=hit.port,
+            k=connector,
+            h=hit.count,
+            g=hit.signins,
+            j=json.dumps(accounts[: decoy.ACCOUNTS]),
+            l=int(hit.listed),
+            f=first,
+            e=last,
+            **key,
+        )
+
+
+def prune(c, t):
+    gone = run(
+        c,
+        "DELETE FROM decoy_hits WHERE last_seen<:cut",
+        cut=t - history.seconds("decoys"),
+    ).rowcount
+    for r in run(
+        c,
+        """SELECT tenant,site,COUNT(*) AS n FROM decoy_hits GROUP BY tenant,site
+        HAVING COUNT(*)>:n""",
+        n=KEPT,
+    ).all():
+        where = {"t": r.tenant, "s": r.site}
+        until = run(
+            c,
+            """SELECT last_seen FROM decoy_hits WHERE tenant=:t AND site=:s
+            ORDER BY last_seen LIMIT 1 OFFSET :n""",
+            n=r.n - KEPT - 1,
+            **where,
+        ).scalar()
+        gone += run(
+            c,
+            "DELETE FROM decoy_hits WHERE tenant=:t AND site=:s AND last_seen<=:u",
+            u=until,
+            **where,
+        ).rowcount
+    return gone
+
+
+# ------------------------------------------------------------------ reading
+
+
+def _scanners(c, tenant, site=""):
+    """{site: [network, ...]} of the approved scanners."""
+    out: dict[str, list] = {}
+    for r in run(
+        c,
+        "SELECT site,network FROM decoy_scanners WHERE tenant=:t AND (:s='' OR site=:s)",
+        t=tenant,
+        s=site,
+    ):
+        out.setdefault(r.site, []).append(IPv4Network(r.network))
+    return out
+
+
+def _sources(c, tenant, site="", since=0, until=2**40, by_day=False):
+    """One entry per address (and day) that touched a decoy, newest first."""
+    approved = _scanners(c, tenant, site)
+    found: dict[tuple, dict] = {}
+    for r in run(
+        c,
+        """SELECT * FROM decoy_hits WHERE tenant=:t AND (:s='' OR site=:s)
+        AND last_seen>=:a AND last_seen<=:b ORDER BY last_seen DESC,source,service""",
+        t=tenant,
+        s=site,
+        a=since,
+        b=until,
+    ).mappings():
+        key = (r["site"], r["source"], r["day"] if by_day else 0)
+        x = found.get(key)
+        if x is None:
+            ip = IPv4Address(r["source"])
+            x = found[key] = {
+                "site": r["site"],
+                "source": r["source"],
+                "day": r["day"],
+                "services": [],
+                "hits": 0,
+                "signins": 0,
+                "accounts": [],
+                "listed": bool(r["listed"]),
+                "first_seen": r["first_seen"],
+                "last_seen": r["last_seen"],
+                "approved": any(ip in n for n in approved.get(r["site"], ())),
+                "open": False,
+            }
+        if r["service"] not in x["services"]:
+            x["services"].append(r["service"])
+        x["accounts"] += [
+            a for a in json.loads(r["accounts"]) if a not in x["accounts"]
+        ]
+        x["hits"] += int(r["hits"])
+        x["signins"] += int(r["signins"])
+        x["first_seen"] = min(x["first_seen"], r["first_seen"])
+        x["open"] |= r["last_seen"] > r["handled"]
+    for x in found.values():
+        x["severity"] = "high" if x["signins"] else "medium"
+    return list(found.values())
+
+
+def _identities(c, rows, tenant):
+    """Adds the name and MAC address that Stratum knows for each address."""
+    for site in {x["site"] for x in rows}:
+        here = [x for x in rows if x["site"] == site]
+        wanted = sorted({x["source"] for x in here})[:SHOWN]
+        names = flow_analysis.host_names(c, tenant, site, wanted)
+        macs: dict[str, str] = {}
+        listed = ",".join(f":a{i}" for i in range(len(wanted)))
+        for r in run(
+            c,
+            f"""SELECT ip,mac FROM client_identities WHERE tenant=:t AND site=:s
+            AND ip IN ({listed}) ORDER BY last_seen DESC""",
+            t=tenant,
+            s=site,
+            **{f"a{i}": a for i, a in enumerate(wanted)},
+        ):
+            macs.setdefault(r.ip, r.mac)
+        for x in here:
+            x["name"], x["mac"] = names.get(x["source"], ""), macs.get(x["source"])
+    return rows
+
+
+def _what(x):
+    """Which decoys, in words."""
+    names = [LABELS[s].lower() if s != "telnet" else "Telnet" for s in x["services"]]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _title(x):
+    return "Tried to sign in to a decoy" if x["signins"] else "Connected to a decoy"
+
+
+def incident_events(c, tenant, since, until):
+    """What incidents.py groups with other alarms: one event per address and day."""
+    rows = [
+        x
+        for x in _sources(c, tenant, "", since, until, by_day=True)
+        if not x["approved"]
+    ]
+    for x in _identities(c, rows, tenant):
+        who = f"{x['name']} ({x['source']})" if x["name"] else x["source"]
+        account = f" Account: {', '.join(x['accounts'])}." if x["accounts"] else ""
+        yield {
+            "site": x["site"],
+            "key": f"{x['source']}|{x['day']}",
+            "at": x["first_seen"],
+            "last": x["last_seen"],
+            "severity": x["severity"],
+            "title": _title(x),
+            "text": f"{who} reached the decoy {_what(x)}.{account}",
+            "ip": x["source"],
+            "mac": x["mac"],
+            "page": "decoys",
+        }
+
+
+def _boxes(c, tenant, site=""):
+    """The connectors of sites with decoys, and what each last reported."""
+    t = now()
+    for r in run(
+        c,
+        """SELECT k.id,k.name,k.site,k.runtime_kind,k.session_id,k.last_seen,
+        k.certificate,d.status,d.worked,d.updated
+        FROM site_connectors k JOIN decoy_sites s ON s.tenant=k.tenant AND s.site=k.site
+        LEFT JOIN decoy_status d ON d.connector=k.id
+        WHERE k.tenant=:t AND (:s='' OR k.site=:s) AND k.revoked IS NULL
+        AND k.certificate IS NOT NULL ORDER BY k.site,k.priority,k.name""",
+        t=tenant,
+        s=site,
+    ):
+        fresh = bool(r.updated and r.updated > t - FRESH)
+        yield {
+            "id": r.id,
+            "name": r.name,
+            "site": r.site,
+            "windows": r.runtime_kind == "windows",
+            "online": bool(r.session_id and (r.last_seen or 0) > t - OFFLINE_SECONDS),
+            "status": json.loads(r.status) if fresh else {},
+            "worked": r.worked,
+        }
+
+
+def open_ports(c, tenant, site):
+    """{address: {TCP port, ...}} of the decoys that listen now, so that Stratum's own
+    scan of the site does not report them as open services."""
+    out: dict[str, set] = {}
+    for box in _boxes(c, tenant, site):
+        for service, addresses in box["status"].get("listening", {}).items():
+            for address in addresses:
+                out.setdefault(address, set()).add(decoy.SERVICES[service])
+    return out
+
+
+TROUBLE = {
+    "in-use": "another program on that computer uses TCP {port}",
+    "not-allowed": "the computer does not allow it to open TCP {port}",
+    "no-address": "the computer has no private address in this site's networks",
+    "failed": "TCP {port} could not be opened",
+}
+
+
+def _box(box):
+    """(state, sentence) for one connector."""
+    status = box["status"]
+    state = status.get("state")
+    if box["windows"]:
+        return "unsupported", "Decoys need a connector on Linux."
+    if not box["online"]:
+        return "offline", "The connector is not connected."
+    if state is None:
+        return (
+            "waiting",
+            "The connector has not said yet whether decoys run. One from before this feature updates itself first.",
+        )
+    if state in ("absent", "old"):
+        return (
+            "command",
+            "Decoys run apart from the connector, so its computer has to allow them once. Run the command below there."
+            if state == "absent"
+            else "The decoys on the connector's computer are from another version. Run the command below there.",
+        )
+    listening, failed = status.get("listening", {}), status.get("failed", {})
+    why = [
+        f"{LABELS[s]}: {TROUBLE[code].format(port=decoy.SERVICES[s])}."
+        for s, code in failed.items()
+    ]
+    if state == "ready" and listening:
+        where = sorted({a for held in listening.values() for a in held})
+        text = f"Listening at {', '.join(where)}."
+        return ("partial" if why else "running"), " ".join([text, *why])
+    if state == "no-player":
+        return (
+            "failed",
+            "A connection is noticed, but the program that answers it does not run. Run the command below again.",
+        )
+    if why:
+        return "failed", "No decoy listens. " + " ".join(why)
+    return "starting" if state == "ready" else "failed", (
+        "The decoys are starting."
+        if state == "ready"
+        else "The connector cannot reach the decoys on its computer. Run the command below again."
+    )
+
+
+ORDER = ("running", "partial", "starting", "command", "failed", "waiting", "offline", "unsupported")  # fmt: skip
+
+
+def _ways(c, tenant, site):
+    """Where this site's decoy alerts go ("on"), and where they could go because its
+    other alerts already do ("ready")."""
+    import alert_channels
+
+    on, used = [], set()
+    for r in run(
+        c, "SELECT kind,channels FROM alert_rules WHERE tenant=:t AND site=:s", t=tenant, s=site
+    ):  # fmt: skip
+        if r.kind == "decoy":
+            on = json.loads(r.channels)
+        else:
+            used.update(json.loads(r.channels))
+    ready = sorted(x for x in used if alert_channels.usable(c, tenant, site, x))
+    return {"on": sorted(on), "ready": ready}
+
+
+def _reader(user, site):
+    from tenancy import require_admin
+
+    require_admin(user)
+    if user["scope"] and site and site != user["scope"]:
+        raise HTTPException(403, "Site unavailable")
+    return user["scope"] or site
+
+
+def listing(user, site="", days=30):
+    """Sites with their decoys, who touched them, and the approved scanners."""
+    site, tenant, t = _reader(user, site), user["tenant"], now()
+    with db.engine.connect() as c:
+        boxes: dict[str, list] = {}
+        for box in _boxes(c, tenant, site):
+            state, text = _box(box)
+            boxes.setdefault(box["site"], []).append(
+                {
+                    "name": box["name"],
+                    "state": state,
+                    "text": text,
+                    "outside": box["status"].get("outside", {}),
+                }
+            )
+        sites = []
+        for r in run(
+            c,
+            """SELECT s.name AS site,s.networks AS base,d.enabled,d.services,d.name,
+            d.networks,d.changed,d.actor,EXISTS(SELECT 1 FROM site_connectors k
+              WHERE k.tenant=s.tenant AND k.site=s.name AND k.revoked IS NULL
+              AND k.certificate IS NOT NULL) AS remote
+            FROM sites s LEFT JOIN decoy_sites d ON d.tenant=s.tenant AND d.site=s.name
+            WHERE s.tenant=:t AND (:s='' OR s.name=:s) ORDER BY s.name""",
+            t=tenant,
+            s=site,
+        ).all():
+            here = boxes.get(r.site, [])
+            best = min((b["state"] for b in here), key=ORDER.index, default="waiting")
+            sites.append(
+                {
+                    "site": r.site,
+                    "enabled": bool(r.enabled),
+                    "connector": bool(r.remote),
+                    "services": json.loads(r.services) if r.services else list(LABELS),
+                    "name": r.name or NAME,
+                    "networks": r.networks or "",
+                    "base": r.base or "",
+                    "state": best if r.enabled else "off",
+                    "boxes": here if r.enabled else [],
+                    "command": COMMAND
+                    if r.enabled
+                    and any(b["state"] in ("command", "failed") for b in here)
+                    else "",
+                    "alerts": _ways(c, tenant, r.site),
+                }
+            )
+        sources = _sources(c, tenant, site, t - days * DAY)
+        # Sign-in attempts nobody looked at come first, then the other open ones.
+        sources.sort(
+            key=lambda x: (not x["open"] or x["approved"], x["severity"] != "high")
+        )
+        shown = _identities(c, sources[:SHOWN], tenant)
+        scanners = [
+            dict(r)
+            for r in run(
+                c,
+                """SELECT id,site,network,note,actor,created FROM decoy_scanners
+                WHERE tenant=:t AND (:s='' OR site=:s) ORDER BY site,network""",
+                t=tenant,
+                s=site,
+            ).mappings()
+        ]
+    waiting = [x for x in sources if x["open"] and not x["approved"]]
+    return {
+        "generated": t,
+        "sites": sites,
+        "sources": shown,
+        "total": len(sources),
+        "scanners": scanners,
+        "open": len(waiting),
+        "high": sum(x["severity"] == "high" for x in waiting),
+        "ports": decoy.SERVICES,
+        "days": days,
+    }
+
+
+def summary(user, site=""):
+    """A cheap line for the Security overview. Counts of the last 24 hours."""
+    site, tenant = _reader(user, site), user["tenant"]
+    with db.engine.connect() as c:
+        on = {
+            r.site
+            for r in run(
+                c,
+                """SELECT site FROM decoy_sites WHERE tenant=:t AND (:s='' OR site=:s)
+                AND enabled=1""",
+                t=tenant,
+                s=site,
+            )
+        }
+        listening = {
+            b["site"]
+            for b in _boxes(c, tenant, site)
+            if b["online"] and b["status"].get("listening")
+        }
+        rows = [
+            x
+            for x in _sources(c, tenant, site, now() - DAY)
+            if x["open"] and not x["approved"]
+        ]
+    return {
+        "sites": len(on),
+        "listening": len(on & listening),
+        "hits": len(rows),
+        "high": sum(x["severity"] == "high" for x in rows),
+        "last": max((x["last_seen"] for x in rows), default=None),
+    }
+
+
+def alerts(c, tenant, site, old=None):
+    """key, label, down, words: one alert per address that touched a decoy, over after a
+    quiet day or when somebody dealt with it, and one for decoys that do not work."""
+    t = now()
+    row = run(
+        c,
+        "SELECT changed FROM decoy_sites WHERE tenant=:t AND site=:s AND enabled=1",
+        t=tenant,
+        s=site,
+    ).first()
+    gone = {k for k, down in (old or {}).items() if down and k[0] != "~"}
+    if row is not None:
+        boxes = list(_boxes(c, tenant, site))
+        works = any(b["status"].get("listening") for b in boxes)
+        since = max([row.changed, *(b["worked"] or 0 for b in boxes)])
+        gone.discard("decoys")
+        yield (
+            "decoys",
+            "Decoys",
+            not works and since < t - SILENT,
+            (
+                " · none listens, so nobody is noticed. More in Security › Decoys.",
+                " · listening again",
+            ),
+        )
+    rows = [x for x in _sources(c, tenant, site, t - 7 * DAY) if not x["approved"]]
+    for x in _identities(c, rows[:SHOWN], tenant):
+        who = f"{x['name']} ({x['source']})" if x["name"] else x["source"]
+        did = "tried to sign in to" if x["signins"] else "connected to"
+        account = f" as {x['accounts'][0]}" if x["accounts"] else ""
+        gone.discard(x["source"])
+        yield (
+            x["source"],
+            f"{who} {did} a decoy{account}",
+            x["open"] and x["last_seen"] >= t - DAY,
+            (
+                f" · {_what(x)}. Nobody has a reason to go there: find out who uses this device. More in Security › Decoys.",
+                " · dealt with, or quiet for a day",
+            ),
+        )
+    # An approved scanner, or decoys that were turned off: over as well.
+    for key in gone:
+        yield key, key, False, ("", " · no longer watched")
+
+
+# ------------------------------------------------------------------ settings
+
+
+class Setup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    site: str = Field(min_length=1, max_length=80)
+    enabled: bool
+    services: list[Service] | None = Field(None, min_length=1, max_length=3)
+    name: str | None = Field(None, max_length=15)
+    networks: str | None = Field(None, max_length=1000)
+    # Also send alerts, the way this site sends its other ones.
+    alert: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value):
+        if value is not None and not decoy.NAME.fullmatch(value):
+            raise ValueError("Use up to 15 letters, digits and hyphens for the name")
+        return value
+
+    @field_validator("networks")
+    @classmethod
+    def _networks(cls, value):
+        if value is None:
+            return None
+        found = []
+        for item in filter(None, (n.strip() for n in value.split(","))):
+            try:
+                network = IPv4Network(item)
+            except ValueError:
+                raise ValueError(f"Write {item} like 10.20.0.0/16") from None
+            if not any(network.subnet_of(p) for p in decoy.PRIVATE):
+                raise ValueError("Decoys answer private networks only")
+            found.append(str(network))
+        if len(found) > 50:
+            raise ValueError("At most 50 networks")
+        return ",".join(dict.fromkeys(found))
+
+
+class Scanner(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    site: str = Field(min_length=1, max_length=80)
+    network: str = Field(min_length=7, max_length=18)
+    note: str = Field("", max_length=200)
+
+    @field_validator("network")
+    @classmethod
+    def _network(cls, value):
+        try:
+            network = IPv4Network(value.strip())
+        except ValueError:
+            raise ValueError("Write the scanner's address like 10.1.2.3") from None
+        if network.prefixlen < WIDEST:
+            raise ValueError("Approve single addresses, or a network up to /24")
+        return str(network)
+
+
+class Handled(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    site: str = Field(min_length=1, max_length=80)
+    source: IPv4Address
+    # False opens it again.
+    handled: bool = True
+
+
+def _site(c, user, site):
+    _reader(user, site)
+    if not run(
+        c, "SELECT 1 FROM sites WHERE tenant=:t AND name=:s", t=user["tenant"], s=site
+    ).first():
+        raise HTTPException(404, "Site unavailable")
+    return {"t": user["tenant"], "s": site}
+
+
+def save(user, data: Setup):
+    from tenancy import audit
+
+    with db.engine.begin() as c:
+        where = _site(c, user, data.site)
+        if (
+            data.enabled
+            and not run(
+                c,
+                """SELECT 1 FROM site_connectors WHERE tenant=:t AND site=:s
+            AND revoked IS NULL AND certificate IS NOT NULL""",
+                **where,
+            ).first()
+        ):
+            raise HTTPException(
+                409, "Decoys run beside a site connector. Add one to this site first."
+            )
+        old = run(
+            c,
+            "SELECT services,name,networks FROM decoy_sites WHERE tenant=:t AND site=:s",
+            **where,
+        ).first()
+        services = (
+            [s for s in LABELS if s in data.services]
+            if data.services
+            else json.loads(old.services)
+            if old
+            else list(LABELS)
+        )
+        run(
+            c,
+            """INSERT INTO decoy_sites(tenant,site,enabled,services,name,networks,changed,actor)
+            VALUES(:t,:s,:e,:v,:m,:w,:n,:a) ON CONFLICT(tenant,site) DO UPDATE SET
+            enabled=excluded.enabled,services=excluded.services,name=excluded.name,
+            networks=excluded.networks,changed=excluded.changed,actor=excluded.actor""",
+            e=int(data.enabled),
+            v=json.dumps(services),
+            m=data.name or (old.name if old else NAME),
+            w=data.networks
+            if data.networks is not None
+            else old.networks
+            if old
+            else "",
+            n=now(),
+            a=user["name"],
+            **where,
+        )
+        audit(
+            c,
+            user,
+            "turn on decoys" if data.enabled else "turn off decoys",
+            ", ".join(LABELS[s] for s in services) if data.enabled else data.site,
+            data.site,
+        )
+        ways = _ways(c, user["tenant"], data.site)
+    if data.alert and data.enabled and ways["ready"] and not ways["on"]:
+        import alerts
+
+        alerts.save(
+            user, alerts.Rule(site=data.site, kind="decoy", channels=set(ways["ready"]))
+        )
+    return {"ok": True}
+
+
+def approve(user, data: Scanner):
+    from tenancy import audit
+
+    with db.engine.begin() as c:
+        where = _site(c, user, data.site)
+        run(
+            c,
+            """INSERT INTO decoy_scanners(id,tenant,site,network,note,actor,created)
+            VALUES(:i,:t,:s,:w,:x,:a,:n) ON CONFLICT(tenant,site,network)
+            DO UPDATE SET note=excluded.note,actor=excluded.actor""",
+            i=secrets.token_hex(12),
+            w=data.network,
+            x=" ".join(data.note.split()),
+            a=user["name"],
+            n=int(time.time()),
+            **where,
+        )
+        audit(c, user, "approve scanner for decoys", data.network, data.site)
+    return {"ok": True}
+
+
+def withdraw(user, uid):
+    from tenancy import audit, require_admin
+
+    require_admin(user)
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """SELECT site,network FROM decoy_scanners WHERE id=:i AND tenant=:t
+            AND (:scope='' OR site=:scope)""",
+            i=uid,
+            t=user["tenant"],
+            scope=user["scope"] or "",
+        ).first()
+        if row is None:
+            raise HTTPException(404, "Entry unavailable")
+        run(c, "DELETE FROM decoy_scanners WHERE id=:i", i=uid)
+        audit(c, user, "stop approving scanner for decoys", row.network, row.site)
+    return {"ok": True}
+
+
+def handle(user, data: Handled):
+    """An administrator dealt with an address. It comes back when it does it again."""
+    from tenancy import audit
+
+    with db.engine.begin() as c:
+        where = _site(c, user, data.site)
+        done = run(
+            c,
+            """UPDATE decoy_hits SET handled=CASE WHEN :h=1 THEN last_seen ELSE 0 END
+            WHERE tenant=:t AND site=:s AND source=:a""",
+            h=int(data.handled),
+            a=str(data.source),
+            **where,
+        ).rowcount
+        if not done:
+            raise HTTPException(404, "Entry unavailable")
+        audit(
+            c,
+            user,
+            "mark decoy contact as handled" if data.handled else "open decoy contact again",
+            str(data.source),
+            data.site,
+        )  # fmt: skip
+    return {"ok": True}

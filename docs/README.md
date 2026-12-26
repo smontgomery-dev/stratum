@@ -74,6 +74,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [ping-test.md](ping-test.md) — ping a device from a site connector and read the result.
 - [packet-capture.md](packet-capture.md) — capture packets on a connector's network card or a Catalyst port and download the pcap.
 - [intrusion-detection.md](intrusion-detection.md) — detection rules on what a firewall sends, its logs or a copy of the traffic, encrypted or not: findings in plain words, alerts, and whether anything arrives.
+- [decoys.md](decoys.md) — Security › Decoys: a fake file share, sign-in page and Telnet beside a site's connector that nobody has a reason to touch, what a contact means and why it is no way in.
 - [decrypted-traffic.md](decrypted-traffic.md) — read the decrypted traffic mirror of a FortiGate or Palo Alto: sites, clients and findings, never contents.
 - [device-testing.md](device-testing.md) — test Stratum against a real device, what is kept, the lab checklist and replaying captures.
 - [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.

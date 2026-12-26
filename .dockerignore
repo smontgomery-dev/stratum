@@ -102,6 +102,7 @@
 !flows.js
 !decrypted.js
 !intrusion.js
+!decoys.js
 !mobile.html
 !mobile.js
 !mobile.css

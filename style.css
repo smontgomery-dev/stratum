@@ -3599,6 +3599,8 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .ip-conflict small {color:var(--muted);overflow-wrap:anywhere}
 .ip-conflict b.mono {font-size:13px;color:var(--text);margin-right:5px}
 .ip-conflict button {flex:none}
+.ops .ipam .decoy-site {padding:14px 18px;border-top:1px solid var(--line)}
+.decoy-site .op-row {flex-wrap:wrap}
 .ip-scope-now {padding:14px 20px 0}
 .ip-scope-now .ip-meter {grid-template-columns:52px minmax(100px,320px)}
 .ip-scope-now .ip-meter b {font-size:18px}
@@ -3623,6 +3625,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 @media(max-width:900px) {.ip-map {grid-template-columns:repeat(16,minmax(0,1fr))}}
 @media(max-width:600px) {
   .ip-conflict {flex-wrap:wrap}
+  .ip-conflict>.lan-actions {flex:0 1 auto}
   .ip-map {padding-inline:12px}
 }
 

@@ -19,6 +19,7 @@ import assets
 import auto_quarantine
 import capacity
 import db
+import decoys
 import events
 import intrusion
 import ipam
@@ -52,6 +53,7 @@ class Rule(BaseModel):
         "quarantine",
         "threat",
         "intrusion",
+        "decoy",
         "capacity",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
@@ -373,6 +375,7 @@ def evaluate():
                 "quarantine",
                 "threat",
                 "intrusion",
+                "decoy",
                 "capacity",
             ):
                 if k == "synthetic":
@@ -389,6 +392,8 @@ def evaluate():
                     found = auto_quarantine.alerts(c, t, s, old)
                 elif k == "intrusion":
                     found = intrusion.alerts(c, t, s, old)
+                elif k == "decoy":
+                    found = decoys.alerts(c, t, s, old)
                 elif k == "capacity":
                     found = capacity.alerts(c, t, s, old)
                 elif k == "agent":

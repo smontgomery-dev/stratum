@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.26.4",
+    "date": "2026-12-26",
+    "id": "9d64acb99918",
+    "features": [
+      "Security › Decoys: the site connector's computer can pretend to be a file share, an old sign-in page and Telnet. Nobody has a reason to use them, so any connection shows that somebody looks around in the network. The page names the device, what it did and what to do, and it can raise an alert.",
+      "A password typed into a decoy is never stored, logged or sent. Decoys run apart from the connector and its data, and answer private addresses only, never the internet.",
+      "Stratum's own network scans do not set decoys off, and an administrator can approve other scanners."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.26.3",
     "date": "2026-12-26",
     "id": "75e8690b4838",

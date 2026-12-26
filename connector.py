@@ -48,6 +48,10 @@ try:
 except ImportError:  # installs from before flow analysis
     flow_collector = None  # type: ignore[assignment]
 try:
+    import decoy
+except ImportError:  # installs from before decoys
+    decoy = None  # type: ignore[assignment]
+try:
     import packet_probe
 except ImportError:  # installs from before packet capture
     packet_probe = None  # type: ignore[assignment]
@@ -494,6 +498,8 @@ ACTIVITY = getattr(site_receiver, "ACTIVITY", None)
 SYNTHETICS = synthetic_probe.Runner(permitted) if synthetic_probe else None
 # Ping tests (pings.py on the server): one at a time, in a thread.
 PINGS = ping_probe.Runner(permitted) if ping_probe else None
+# Fake services beside this connector, in processes of their own (decoy.py).
+DECOYS = decoy.Link() if decoy else None
 # RADIUS accounting from this site's servers and switches, and checks of its RADIUS
 # servers. Its settings hold a shared secret: they are kept in memory only.
 RADIUS = radius_collector.Collector() if radius_collector else None
@@ -569,6 +575,13 @@ def apply_config(data, intake=None, save=True):
         except ValueError:
             copied = None
             DECRYPTED.configure(None)
+    baits = data.get("decoys")
+    if DECOYS is not None:
+        try:
+            DECOYS.configure(decoy.settings(baits))
+        except (ValueError, TypeError):
+            baits = None
+            DECOYS.configure(None)
     # Syslog and trap ports set in the console. None: this computer's own setting.
     ports = data.get("ports")
     if not isinstance(ports, dict):
@@ -593,6 +606,7 @@ def apply_config(data, intake=None, save=True):
                         "flows": flows,
                         "synthetics": checks,
                         "decrypted": copied,
+                        "decoys": baits,
                     }
                 ),
                 encoding="utf-8",
@@ -607,7 +621,13 @@ def load_config():
         return
     with suppress(OSError, ValueError):
         saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
-        kept = {"ports", "flows", "synthetics", "decrypted"} <= saved.keys()
+        kept = {
+            "ports",
+            "flows",
+            "synthetics",
+            "decrypted",
+            "decoys",
+        } <= saved.keys()
         if apply_config(saved, save=False) and not kept:
             # Saved by a version that dropped one of these: ask the hub again.
             CONFIG["digest"] = None
@@ -899,6 +919,9 @@ async def _channel(
             copied = DECRYPTED.message() if DECRYPTED and not leaving else None
             if copied:
                 message["decrypted"] = copied
+            touched = DECOYS.message() if DECOYS and not leaving else None
+            if touched:
+                message["decoys"] = touched
             accounted = RADIUS.message() if RADIUS and not leaving else None
             if accounted:
                 message["radius"] = accounted
@@ -954,6 +977,8 @@ async def _channel(
                 SYNTHETICS.delivered(checked)
             if copied:
                 DECRYPTED.delivered(copied)
+            if touched:
+                DECOYS.delivered(touched)
             if accounted:
                 RADIUS.delivered(accounted)
             if RADIUS is not None and "radius" in jobs:
@@ -1357,6 +1382,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             FLOWS.close()
         if DECRYPTED is not None:
             DECRYPTED.configure(None)
+        if DECOYS is not None:
+            DECOYS.close()
         if SYNTHETICS is not None:
             SYNTHETICS.close()
         if RADIUS is not None:
