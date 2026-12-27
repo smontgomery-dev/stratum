@@ -449,7 +449,12 @@ def _jobs(c, user, row, online, connection):
             "offline": "offline",
         }.get(state, "problem")
         name = "Decrypted traffic" if reader["sites_too"] else "Copy of the traffic"
+        import call_quality
+        import intrusion
+
         page = "decrypted" if reader["sites_too"] else "intrusion"
+        if page == "intrusion" and call_quality.wanted(c, where["t"], where["s"]):
+            page = page if intrusion.config(c, where["t"], where["s"]) else "calls"
         job(name, shown, text, reader["heard"], page)
         if engine := json.loads(reader["status"] or "{}").get("engine"):
             running = engine["code"] == "running"

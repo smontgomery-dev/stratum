@@ -18,6 +18,7 @@ import alert_channels
 import assets
 import auto_quarantine
 import box_security
+import call_quality
 import capacity
 import connector_health
 import db
@@ -65,6 +66,7 @@ class Rule(BaseModel):
         "dns",
         "incident",
         "box",
+        "calls",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
     # worker), or "ch:<id>" for a channel
@@ -394,6 +396,7 @@ def evaluate():
                 "dns",
                 "incident",
                 "box",
+                "calls",
             ):
                 if k == "synthetic":
                     found = synthetics.alerts(c, t, s, old)
@@ -417,6 +420,8 @@ def evaluate():
                     found = site_scans.device_alerts(c, t, s, old)
                 elif k == "box":
                     found = box_security.alerts(c, t, s, old)
+                elif k == "calls":
+                    found = call_quality.alerts(c, t, s, old)
                 elif k == "decoy":
                     found = decoys.alerts(c, t, s, old)
                 elif k == "capacity":

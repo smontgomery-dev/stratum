@@ -32,6 +32,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Not run: a real Cloudflare Tunnel, a real mini PC, Windows. `leave` ends the process with `os._exit(1)` and relies on the service manager; the Windows failure actions were read in `windows/installer.py`, not tried.
 - Next — The page of a sensor could list dropped parts (needs a column). The hub keeps the last `outer_*` values of a sensor that stops reporting them, and `site-service.sh` waits six hours after a passing failure (signed).
 
+## 2026-12-26 · Claude · Voice and video call quality
+
+- Branch `claude/call-quality` · base `7fdebd9`, brought up to `0a3286b` (main, 2026.12.26.7) · tip is the commit adding this entry. Asked for by Sam on 2026-12-26. Not merged.
+- Feature — Network › Call quality shows which voice and video calls were bad, minute by minute, and whether the Wi-Fi, a switch or the internet caused it. It works for Microsoft Teams, Zoom, Google Meet, Webex and phones. It is off until an administrator turns it on, reads packet headers only, and needs a Stratum Sensor on Linux that receives a copy of the firewall's traffic.
+- Feature — A new alert tells you when three or more people at a site have bad calls for the same reason.
+- How — `packet_probe.CallMeter` counts loss, jitter and cuts per minute, stream and direction on the reader that intrusion detection already uses (`ALL`). With calls alone, the kernel filter passes UDP and GRE only. `call_quality.py` puts streams into calls, judges them in the poll process, and names the cause from `wifi_health`, `client_places`, `link_state`, `site_pings`, `wan_links` and other calls at that time.
+- API and data: `GET /calls`, `GET /calls/{id}`, `POST /calls/settings`, `POST /calls/clear`, administrators only. Alert kind `calls`, history kind `calls`, incident hook. Connector config `decrypted.calls`, report `batch.calls` and `status.calls`; older connectors ignore the setting and the page says so.
+- Migrations: 160 (`call_sites`, `calls`, `call_minutes`). No signed file changed.
+- Checks — The whole suite on SQLite on top of 2026.12.26.7. Made-up Teams, Zoom, TURN and phone packets through the meter and real sockets, every cause on SQLite and PostgreSQL 16, the related suites on both, and the page in Chromium at desktop and phone size with made-up calls. The meter takes under 4 microseconds per voice packet.
+- Next — A real Teams, Zoom and phone call through a port mirror.
+- Watch — A Docker or box install whose capture service is older reports `old` until the capture line runs once. Calls over TCP, and calls that never pass the firewall, are not seen. The way from the firewall to the client is judged by Wi-Fi health only.
+
 ## 2026-12-26 · Claude · Combined release: safer sign-in, passkeys, and sensors that update again
 
 - Branch `claude/release-1226-7` · base `7fdebd9` (main, 2026.12.26.6) with `claude/sensor-update-button` and `claude/sign-in-hardening` · tip is the commit adding this entry. Merged on Sam's words of 2026-12-26. The entries below describe each part.

@@ -352,6 +352,20 @@ HISTORY: tuple[History, ...] = (
         key=("tenant", "site", "day", "source", "service"),
     ),
     History(
+        "calls",
+        ("last_at", "id"),
+        column="last_at",
+        counters=("last_at", "packets", "due"),
+        key=("id",),
+    ),
+    History(
+        "call_minutes",
+        ("call_id", "at", "way", "media"),
+        column="at",
+        counters=("packets", "lost"),
+        key=("call_id", "at", "way", "media"),
+    ),
+    History(
         "vpn_sessions",
         ("seen", "id"),
         column="seen",

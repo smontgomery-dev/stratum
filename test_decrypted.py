@@ -394,7 +394,7 @@ def test_the_connector_applies_and_keeps_the_setting(monkeypatch, tmp_path):
     import connector
 
     seen = []
-    monkeypatch.setattr(connector.DECRYPTED, "configure", lambda name, rules=None: seen.append(name))  # fmt: skip
+    monkeypatch.setattr(connector.DECRYPTED, "configure", lambda name, rules=None, calls=False: seen.append((name, calls)))  # fmt: skip
     monkeypatch.setitem(connector.STATE, "path", str(tmp_path))
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
     for name, value in connector.CONFIG.items():
@@ -403,7 +403,9 @@ def test_the_connector_applies_and_keeps_the_setting(monkeypatch, tmp_path):
     assert connector.apply_config({**config, "decrypted": {"interface": "ens224"}})
     connector.load_config()
     assert connector.apply_config({**config, "decrypted": {"interface": "/etc"}})
-    assert seen == ["ens224", "ens224", None]
+    calls = {"interface": "ens224", "calls": True}
+    assert connector.apply_config({**config, "decrypted": calls})
+    assert seen == [("ens224", False)] * 2 + [(None, False), ("ens224", True)]
 
 
 # ------------------------------------------------------------------ the hub
