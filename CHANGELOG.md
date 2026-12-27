@@ -2,6 +2,21 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.27.2 · 2026-12-27 · `d0ae66361965`
+
+### Features and improvements
+
+- Network › Call quality shows which voice and video calls were bad, minute by minute, and whether the Wi-Fi, a switch or the internet caused it. It works for Microsoft Teams, Zoom, Google Meet, Webex and phones. It is off until an administrator turns it on, reads packet headers only, and needs a Stratum Sensor on Linux that receives a copy of the firewall's traffic.
+- A new alert tells you when three or more people at a site have bad calls for the same reason.
+- When Firewall logs has no security event, the page says why: which security profiles of the FortiGate sent logs, or what to turn on.
+- Websites, applications and lookups that a FortiGate calls dangerous but lets through are now security events. So are names its DNS filter blocks.
+- Threat intelligence and DNS lookups say what they compare and what is missing.
+
+### Bug fixes
+
+- A lookup that a FortiGate answered with its block page counts as blocked. It was told as answered.
+- A FortiGate that logs every lookup writes two lines for each. They count as one lookup.
+
 ## 2026.12.27.1 · 2026-12-27 · `7b91dd1f656f`
 
 ### Bug fixes
