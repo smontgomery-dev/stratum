@@ -281,6 +281,16 @@ The next three points need the launcher of the next signed install:
 - **A confirmed update that starts to crash:** three crashes without reaching the hub in between bring the previous version back.
 - **A restart during the trial:** starts the trial again instead of rejecting the release.
 
+## When the link breaks
+
+A Stratum Sensor keeps one outbound connection to Stratum and exchanges with it every 1.5 seconds. Nothing at the site has to be touched when that connection is lost (`connector.run`, `connector_hub.exchange`, `test_connector_link_faults.py`).
+
+- **An outage:** the Stratum Sensor tries again after 1, 2, 4 and up to 30 seconds, for as long as it takes. A reset connection is back in a few seconds. A path that goes silent without closing is noticed within 25 seconds.
+- **One feature's fault is not the link's:** every feature's share of an exchange stands alone, at the site and on the server. When a report cannot be used, or a feature at the site fails or hangs, that share is left out and the Stratum Sensor stays connected, so the update that repairs the feature still arrives. The server writes **Stratum Sensor rejected** with the name of the part to the System log, at most once in ten minutes per part, and never the report itself. From a batch of logs only the lines that cannot be stored are dropped, and the rest is stored. A database that is away still fails the whole exchange: nothing is acknowledged that was not stored.
+- **A slow server:** the Stratum Sensor waits up to 30 seconds for an answer and the server up to 45 seconds for the next report. Before 2026-12-27 it was 10 and 12, so a busy server made every site hang up and connect again.
+- **A link that opens and fails at once** waits longer each time, like one that does not open.
+- **A hang:** when the link does nothing at all for 5 minutes, not even a try, it is stopped and started again. After three such stops in a row, or when the program stands still for 10 minutes, the process ends and systemd, Docker or the Windows service starts a fresh one.
+
 ## Logs during an outage
 
 A Stratum Sensor on this version keeps syslog, SNMP traps and firewall logs on its own disk when it cannot reach Stratum, and sends them after it reconnects (`log_spool.py`, `connector_health.py`, migration 153).

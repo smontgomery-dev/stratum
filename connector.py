@@ -17,6 +17,7 @@ import shutil
 import signal
 import socket
 import ssl
+import threading
 import time
 import weakref
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
@@ -390,9 +391,11 @@ async def _dial(host, address, port, context, folder):
         "close_timeout": 3,
         "max_size": MAX_REPLY,
         # Cloudflare closes idle WebSockets; the exchange runs every 1.5 s and the
-        # pings keep console and download streams alive between frames.
-        "ping_interval": 20,
-        "ping_timeout": 20,
+        # pings keep console and download streams alive between frames. They also
+        # find a path that went silent, within 25 seconds, while the hub may take
+        # longer than that over an answer (REPLY_SECONDS).
+        "ping_interval": 10,
+        "ping_timeout": 15,
         "user_agent_header": "StratumConnector",
         "additional_headers": access_headers() if tunnel_mode() else None,
     }
@@ -788,6 +791,54 @@ class Rotation:
                 key.destroy()
 
 
+# How long the hub may take over one answer. Longer than a busy hub ever needs, so
+# that a slow moment there is not taken for a lost link: reconnecting would only
+# add to its load, and send again what it was still storing. A path that is really
+# dead shows sooner, in the WebSocket pings (_dial).
+REPLY_SECONDS = 30
+# How long one feature may take over its share of an exchange, such as reading kept
+# logs from a disk. After that the exchange goes on without it.
+SHARE_SECONDS = 20
+# When each feature's share last failed and was said in the log.
+SPARED: dict = {}
+SPARED_EVERY = 600
+# When the link last did anything: an exchange, or an attempt to connect.
+PULSE: dict = {"at": 0.0, "loop": 0.0}
+
+
+def _spared(name, exc):
+    t = time.monotonic()
+    if t - SPARED.get(name, -SPARED_EVERY) >= SPARED_EVERY:
+        SPARED[name] = t
+        # A plain line: a new event would change events.py, and with it the
+        # installers. Only the kind of error: a report can hold device data.
+        logging.getLogger(__name__).warning(
+            "The part '%s' of this Stratum Sensor failed (%s) and was left out. "
+            "It stays connected.",
+            name,
+            type(exc).__name__,
+        )
+
+
+def spared(name, work, *args):
+    """One feature's share of an exchange. Its fault is said and costs that share
+    only: the link, and the update that can repair the feature, go on."""
+    try:
+        return work(*args)
+    except Exception as exc:  # noqa: BLE001 - whatever a feature does wrong
+        _spared(name, exc)
+        return None
+
+
+async def spared_wait(name, work):
+    """The same for a share that waits, on a disk or another program, with a limit."""
+    try:
+        return await asyncio.wait_for(work, SHARE_SECONDS)
+    except Exception as exc:  # noqa: BLE001 - whatever a feature does wrong
+        _spared(name, exc)
+        return None
+
+
 async def channel(
     host,
     port,
@@ -801,6 +852,7 @@ async def channel(
     ident=None,
     agents=None,
     edge=None,
+    steady=None,
 ):
     rotation = Rotation(folder, runtime)
     try:
@@ -818,6 +870,7 @@ async def channel(
             agents,
             rotation,
             edge,
+            steady,
         )
     finally:
         # A key made for a rotation the link did not live to finish.
@@ -838,6 +891,7 @@ async def _channel(
     agents,
     rotation,
     edge=None,
+    steady=None,
 ):
     ident = Path(ident or folder)
     await rotation.probe()
@@ -873,15 +927,24 @@ async def _channel(
         hold = False
         leaving = False
         while True:
+            PULSE["at"] = time.monotonic()
             # Everything that signs in to a device runs on the server (site_relay.py).
             # "busy": a hub from before that hands this connector no such work.
             message = {"poll": "busy", "check": "busy"}
+            # What keeps the connector itself alive goes first and plainly: its
+            # version, its certificate and its updates. Every feature's share of the
+            # exchange goes through spared(), so that a fault in one of them costs
+            # that share only. The link stays up, and with it the update that
+            # repairs the feature.
             task = pending.get("capture")
-            message["capture"] = (
-                None if task is None else task.result() if task.done() else "busy"
-            )
+            if task is None or task.cancelled():
+                message["capture"] = None
+            elif not task.done():
+                message["capture"] = "busy"
+            else:
+                message["capture"] = spared("capture", task.result)
             # The LAN address lets Switch setup aim syslog and SNMP here, never at the hub.
-            lan = lan_address(ws)
+            lan = spared("lan", lan_address, ws)
             if lan:
                 message["lan"] = lan
             if runtime is not None:
@@ -891,8 +954,10 @@ async def _channel(
                     message["hold"] = True
             own = OUTER["own"]
             if own is not None and not leaving:
-                message["outer"] = own.report()
-                if own.holding():
+                outer = spared("outer", own.report)
+                if outer is not None:
+                    message["outer"] = outer
+                if spared("outer", own.holding):
                     # An install is about to replace this program: take nothing new.
                     message["hold"] = True
             if leaving:
@@ -904,39 +969,51 @@ async def _channel(
             if leaving and drained and not pending:
                 message["uninstall"] = "done"
             if packet_probe is not None and exchanges % CAPTURE_STATUS_EVERY == 0:
-                message["capture_sources"] = await asyncio.to_thread(
-                    packet_probe.sources
+                sources = await spared_wait(
+                    "capture_sources", asyncio.to_thread(packet_probe.sources)
                 )
+                if sources is not None:
+                    message["capture_sources"] = sources
             batch = []
             if intake is not None and not leaving:
                 # Syslog and SNMP traps from this site's devices, inside the channel.
-                size = batch_size()
-                batch = intake.peek(size) if size else intake.peek()
+                size = spared("syslog", batch_size)
+                batch = spared("syslog", intake.peek, *([size] if size else [])) or []
                 if batch:
                     message["syslog"] = batch
                 if exchanges % INTAKE_STATUS_EVERY == 0 or getattr(
                     intake, "changed", False
                 ):
-                    tune_intake(intake)
-                    message["intake"] = intake.status()
+                    spared("intake", tune_intake, intake)
+                    status = spared("intake", intake.status)
+                    if status is not None:
+                        message["intake"] = status
             spool = KEPT["spool"]
             if spool is not None and not leaving:
                 # Logs from an outage, one chunk at a time and after the live ones.
-                kept = await asyncio.to_thread(spool.message, len(batch) > 500)
+                kept = await spared_wait(
+                    "spool", asyncio.to_thread(spool.message, len(batch) > 500)
+                )
                 if kept:
                     message["spool"] = kept
-            box = KEPT["box"].message() if KEPT["box"] is not None else None
+            box = (
+                spared("box", KEPT["box"].message) if KEPT["box"] is not None else None
+            )
             if box:
                 message["box"] = box
                 if spool is not None:
-                    box["spool"] = await asyncio.to_thread(spool.spool.status)
-            speed = SPEED.message() if SPEED is not None else None
+                    held = await spared_wait(
+                        "spool", asyncio.to_thread(spool.spool.status)
+                    )
+                    if held is not None:
+                        box["spool"] = held
+            speed = spared("speed", SPEED.message) if SPEED is not None else None
             if speed:
                 message["speed"] = speed
-            pinged = PINGS.message() if PINGS is not None else None
+            pinged = spared("ping", PINGS.message) if PINGS is not None else None
             if pinged:
                 message["ping"] = pinged
-            scanned = SCANS.message() if SCANS is not None else None
+            scanned = spared("site_scan", SCANS.message) if SCANS is not None else None
             if scanned:
                 message["site_scan"] = scanned
             # Certificate rotation and pushed settings (hubs from 2026-12-19 on).
@@ -947,48 +1024,74 @@ async def _channel(
                     message["renew"] = rotation.request
             message["config"] = CONFIG["digest"]
             # DHCP/DNS agents of this site: their reports and pairings (dhcp_role.py).
-            relayed = agents.outgoing() if agents is not None and not leaving else None
+            relayed = (
+                spared("dhcp", agents.outgoing)
+                if agents is not None and not leaving
+                else None
+            )
             if relayed:
                 message["dhcp"] = relayed
             # Latency, jitter and loss of this site's internet connection.
-            measured = PROBER.message() if PROBER and not leaving else None
+            measured = (
+                spared("probe", PROBER.message) if PROBER and not leaving else None
+            )
             if measured:
                 message["probe"] = measured
-            flows = FLOWS.message() if FLOWS and not leaving else None
+            flows = spared("flows", FLOWS.message) if FLOWS and not leaving else None
             if flows:
                 message["flows"] = flows
             # What each listener receives, for the console (listeners.py).
-            heard = ACTIVITY.message() if ACTIVITY and not leaving else None
+            heard = (
+                spared("listeners", ACTIVITY.message)
+                if ACTIVITY and not leaving
+                else None
+            )
             if heard:
                 message["listeners"] = heard
             # What guards this computer, and credentials found on it (site_box.py).
-            boxed = BOX.message(folder) if BOX is not None and not leaving else None
+            boxed = (
+                spared("box_security", BOX.message, folder)
+                if BOX is not None and not leaving
+                else None
+            )
             if boxed:
                 message["box"] = boxed
-            checked = SYNTHETICS.message() if SYNTHETICS and not leaving else None
+            checked = (
+                spared("synthetics", SYNTHETICS.message)
+                if SYNTHETICS and not leaving
+                else None
+            )
             if checked:
                 message["synthetics"] = checked
-            copied = DECRYPTED.message() if DECRYPTED and not leaving else None
+            copied = (
+                spared("decrypted", DECRYPTED.message)
+                if DECRYPTED and not leaving
+                else None
+            )
             if copied:
                 message["decrypted"] = copied
-            watched = WATCH.message() if WATCH and not leaving else None
+            watched = spared("watch", WATCH.message) if WATCH and not leaving else None
             if watched:
                 message["watch"] = watched
-            touched = DECOYS.message() if DECOYS and not leaving else None
+            touched = (
+                spared("decoys", DECOYS.message) if DECOYS and not leaving else None
+            )
             if touched:
                 message["decoys"] = touched
-            accounted = RADIUS.message() if RADIUS and not leaving else None
+            accounted = (
+                spared("radius", RADIUS.message) if RADIUS and not leaving else None
+            )
             if accounted:
                 message["radius"] = accounted
-            await ws.send(json.dumps(message))
-            jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            await asyncio.wait_for(ws.send(json.dumps(message)), REPLY_SECONDS)
+            jobs = json.loads(await asyncio.wait_for(ws.recv(), REPLY_SECONDS))
             if not isinstance(jobs, dict):
                 raise TypeError()
             if "config" in jobs:
-                apply_config(jobs.pop("config"), intake)
+                spared("config", apply_config, jobs.pop("config"), intake)
                 RULES["after"] = 0.0
             if not leaving:
-                await rules_start(host, port, context, folder)
+                await spared_wait("rules", rules_start(host, port, context, folder))
             if jobs.pop("rotate", None) is True and rotation.writable:
                 await rotation.start()
             if "renewed" in jobs and rotation.request is not None:
@@ -1004,14 +1107,14 @@ async def _channel(
             else:
                 rotated = False
             if speed:
-                SPEED.delivered(speed)
-                SPEED.start(jobs.pop("speed", None), proxy_address())
+                spared("speed", SPEED.delivered, speed)
+                spared("speed", SPEED.start, jobs.pop("speed", None), proxy_address())
             if pinged:
-                PINGS.delivered(pinged)
-                PINGS.start(jobs.pop("ping", None))
+                spared("ping", PINGS.delivered, pinged)
+                spared("ping", PINGS.start, jobs.pop("ping", None))
             if scanned:
-                SCANS.delivered(scanned)
-                SCANS.start(jobs.pop("site_scan", None))
+                spared("site_scan", SCANS.delivered, scanned)
+                spared("site_scan", SCANS.start, jobs.pop("site_scan", None))
             if jobs.get("uninstalled"):
                 raise Uninstalled()
             if jobs.pop("uninstall", None) and not leaving:
@@ -1023,43 +1126,60 @@ async def _channel(
                     level=logging.INFO,
                 )
             if intake is not None:
-                intake.delivered(len(batch))
+                spared("syslog", intake.delivered, len(batch))
             del batch
             if spool is not None:
-                spool.answered()
-                await asyncio.to_thread(spool.answer, jobs.pop("spooled", None))
+                spared("spool", spool.answered)
+                await spared_wait(
+                    "spool", asyncio.to_thread(spool.answer, jobs.pop("spooled", None))
+                )
             if box:
-                KEPT["box"].delivered()
+                spared("box", KEPT["box"].delivered)
             if measured:
-                PROBER.delivered(measured)
+                spared("probe", PROBER.delivered, measured)
             if flows:
-                FLOWS.delivered(flows)
+                spared("flows", FLOWS.delivered, flows)
             if heard:
-                ACTIVITY.delivered()
+                spared("listeners", ACTIVITY.delivered)
             if checked:
-                SYNTHETICS.delivered(checked)
+                spared("synthetics", SYNTHETICS.delivered, checked)
             if copied:
-                DECRYPTED.delivered(copied)
+                spared("decrypted", DECRYPTED.delivered, copied)
             if watched:
-                WATCH.delivered(watched)
+                spared("watch", WATCH.delivered, watched)
             if touched:
-                DECOYS.delivered(touched)
+                spared("decoys", DECOYS.delivered, touched)
             if accounted:
-                RADIUS.delivered(accounted)
+                spared("radius", RADIUS.delivered, accounted)
             if RADIUS is not None and "radius" in jobs:
-                RADIUS.apply(jobs.pop("radius"))
+                spared("radius", RADIUS.apply, jobs.pop("radius"))
             if relayed:
-                agents.delivered(relayed)
-                agents.apply(jobs.pop("dhcp", None))
+                spared("dhcp", agents.delivered, relayed)
+                spared("dhcp", agents.apply, jobs.pop("dhcp", None))
             if BOX is not None:
-                BOX.answered(boxed, jobs.pop("box", None))
+                spared("box_security", BOX.answered, boxed, jobs.pop("box", None))
             exchanges += 1
+            PULSE["good"] = time.monotonic()
+            if exchanges >= CONFIRM_AFTER and steady is not None:
+                # The link works: the next loss starts again from a short wait.
+                steady.set()
             if OUTER["own"] is not None:
-                OUTER["own"].answered()
-            outer_start(host, port, context, ident, "own", jobs.pop("outer", None))
+                spared("outer", OUTER["own"].answered)
+            spared(
+                "outer",
+                outer_start,
+                host,
+                port,
+                context,
+                ident,
+                "own",
+                jobs.pop("outer", None),
+            )
             chosen = agents.outer if agents is not None else None
             if chosen and chosen.pop("fresh", False):
-                outer_start(
+                spared(
+                    "outer",
+                    outer_start,
                     host,
                     port,
                     context,
@@ -1305,6 +1425,102 @@ async def agent_port(listener, port, every=60):
             )
 
 
+class Stalled(Exception):
+    """The link did nothing for STALL_SECONDS and was stopped to start again."""
+
+
+# Every wait of the link has a limit, and the longest are well under a minute. A
+# link that still did nothing for this long hangs somewhere nobody foresaw.
+STALL_SECONDS = 300
+# After this many such stops in a row without one exchange, or when the program
+# itself stands still for BLOCKED_SECONDS, only a new process helps. The service
+# manager of every install starts it again: systemd (Restart=on-failure), Docker
+# (restart: unless-stopped) and the Windows service (failure actions).
+STALLS = 3
+BLOCKED_SECONDS = 600
+WATCH_EVERY = 5
+
+
+def leave(reason):
+    """End the process so that its service manager starts a fresh one."""
+    logging.getLogger(__name__).critical(
+        "This Stratum Sensor %s. It ends here and is started again.", reason
+    )
+    logging.shutdown()
+    # Not sys.exit: a thread that hangs would keep the process from ending.
+    os._exit(1)
+
+
+class Watch:
+    """Notices a link that hangs, which no timeout in it caught, and restarts it.
+
+    Losing the hub is not hanging: the link then keeps trying, and every try
+    counts as movement. Hanging is when nothing is tried at all."""
+
+    def __init__(self):
+        self.link = None
+        self.stalled = False
+        self.stalls = 0
+        PULSE.update(at=time.monotonic(), loop=time.monotonic())
+        self.stop = threading.Event()
+        self.task = asyncio.create_task(self.run())
+        self.thread = threading.Thread(
+            target=self.outside, name="link-watch", daemon=True
+        )
+        self.thread.start()
+
+    async def over(self, work):
+        """Run the link so that it can be stopped alone, without stopping run()."""
+        self.link = asyncio.ensure_future(work)
+        try:
+            return await self.link
+        except asyncio.CancelledError:
+            if not self.stalled:
+                self.link.cancel()
+                raise
+            self.stalled = False
+            raise Stalled() from None
+        finally:
+            self.link = None
+
+    async def run(self):
+        good = PULSE.get("good")
+        while True:
+            await asyncio.sleep(WATCH_EVERY)
+            t = PULSE["loop"] = time.monotonic()
+            if PULSE.get("good") != good:
+                good, self.stalls = PULSE.get("good"), 0
+            if t - PULSE["at"] < STALL_SECONDS:
+                continue
+            self.stalls += 1
+            if self.stalls >= STALLS or self.link is None:
+                leave(f"stopped moving {self.stalls} times in a row")
+                return
+            PULSE["at"] = t
+            self.stalled = True
+            self.link.cancel()
+
+    def outside(self):
+        """From a thread: the event loop itself stands still, so run() cannot tell."""
+        last, strikes = time.monotonic(), 0
+        while not self.stop.wait(WATCH_EVERY * 6):
+            t = time.monotonic()
+            if t - last > WATCH_EVERY * 18:
+                strikes = 0  # this thread stood still too: the computer slept
+            elif t - PULSE["loop"] > BLOCKED_SECONDS:
+                strikes += 1
+            else:
+                strikes = 0
+            last = t
+            if strikes >= 2:
+                leave(f"stood still for {BLOCKED_SECONDS // 60} minutes")
+                return
+
+    def close(self):
+        self.stop.set()
+        self.task.cancel()
+
+
 async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=None):
     folder = Path(folder)
     if marker(folder, runtime).exists():
@@ -1343,10 +1559,14 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
         RADIUS.hear = edge.hear  # the server checks and answers accounting
     relayed = asyncio.create_task(relay_link(host, port, folder, state, edge))
     stopping = stop_quietly() if runtime is not None else []
+    watch = Watch()
     try:
         while True:
             connected = asyncio.Event()
+            # Set once the link has carried a few exchanges, not just opened.
+            steady = asyncio.Event()
             quick = False
+            PULSE["at"] = time.monotonic()
             # The certificate to present: a rotated one when there is one. A new
             # one whose TPM or key storage does not sign is dropped before use.
             with suppress(OSError):
@@ -1358,19 +1578,31 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             ident = connector_link.active_identity(folder, state)
             try:
                 context = context_for(ident)
-                await channel(
-                    host,
-                    port,
-                    context,
-                    folder,
-                    pending,
-                    connected,
-                    notify,
-                    runtime,
-                    intake,
-                    ident,
-                    agents,
-                    edge,
+                await watch.over(
+                    channel(
+                        host,
+                        port,
+                        context,
+                        folder,
+                        pending,
+                        connected,
+                        notify,
+                        runtime,
+                        intake,
+                        ident,
+                        agents,
+                        edge,
+                        steady,
+                    )
+                )
+            except Stalled:
+                notify("retrying")
+                note(
+                    "connector.link.down",
+                    "The link stopped moving and was started again.",
+                    level=logging.ERROR,
+                    error="Stalled",
+                    retry_seconds=delay,
                 )
             except Uninstalled:
                 if runtime is not None:
@@ -1387,7 +1619,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                 quick = True
             except ConnectionClosed as error:
                 code = error.rcvd.code if error.rcvd else None
-                if code == 1000 and connected.is_set():
+                if code == 1000 and steady.is_set():
                     # Session renewal: fresh keys, same certificate, no state change.
                     quick = True
                 elif code == 1008 and revert_identity(state, connected):
@@ -1461,11 +1693,15 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                 delay = 1
                 await asyncio.sleep(0.2 + random.random() * 0.5)
                 continue
-            if connected.is_set():
+            if steady.is_set():
                 delay = 1
+            # A link that opens and fails at once waits longer each time, like one
+            # that does not open: a hub in trouble is not helped by every site
+            # asking again each second.
             await asyncio.sleep(delay + random.random())
             delay = min(30, delay * 2)
     finally:
+        watch.close()
         relayed.cancel()
         await asyncio.gather(relayed, return_exceptions=True)
         if PROBER is not None:

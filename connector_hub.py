@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy.exc import DataError, IntegrityError
 from websockets.asyncio.server import serve
 from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
@@ -474,39 +475,80 @@ def exchange(identity, message):
                 c, remote, message
             ):
                 jobs["guard_lease"] = message["guard_ticket"]
+
         # Nothing that needs a device's password goes to a connector, whatever it asks
         # for or says it can do: work() below runs all of that on this server. What is
         # left is a capture on the connector's own network card. A standby takes its
         # own too: nobody else can.
-        slot = message.get("capture", "busy")
-        if slot != "busy":
+        #
+        # Everything above keeps the connector itself alive: who it is, its version,
+        # its certificate and its updates. Everything below is one feature's share
+        # of the report. Each share is its own savepoint, so a report that one
+        # feature cannot take costs that share only, and never the link or an update.
+        def share(name, work, *args):
+            return _share(c, remote, name, work, *args)
+
+        def capture_slot():
+            slot = message.get("capture", "busy")
+            if slot == "busy":
+                return None
             if slot is not None:
                 accept(c, remote, "capture", slot)
-            job = None if stopping else packet_captures.next_card(c, remote)
-            if job:
-                jobs["capture"] = job
-        speed = speedtests.exchange(
-            c, remote, message.get("speed"), not standby and not leaving
+            return None if stopping else packet_captures.next_card(c, remote)
+
+        job = share("capture", capture_slot)
+        if job:
+            jobs["capture"] = job
+        speed = share(
+            "speed",
+            speedtests.exchange,
+            c,
+            remote,
+            message.get("speed"),
+            not standby and not leaving,
         )
         if speed:
             jobs["speed"] = speed
         # A ping test names its connector, so a standby takes its own.
-        ping = pings.exchange(c, remote, message.get("ping"), not stopping)
+        ping = share(
+            "ping", pings.exchange, c, remote, message.get("ping"), not stopping
+        )
         if ping:
             jobs["ping"] = ping
         # A security scan names its connector too, or is told to stop.
-        sweep = site_scans.exchange(c, remote, message.get("site_scan"), not stopping)
+        sweep = share(
+            "site_scan",
+            site_scans.exchange,
+            c,
+            remote,
+            message.get("site_scan"),
+            not stopping,
+        )
         if sweep:
             jobs["site_scan"] = sweep
-        if packet_captures.report_sources(c, remote, message.get("capture_sources")):
-            # A copy of the traffic that a firewall sends there is compared with the
-            # detection rules without anybody setting it up.
-            intrusion.attach(c, {"t": remote["tenant"], "s": remote["site"]})
+
+        def capture_sources():
+            if packet_captures.report_sources(
+                c, remote, message.get("capture_sources")
+            ):
+                # A copy of the traffic that a firewall sends there is compared with
+                # the detection rules without anybody setting it up.
+                intrusion.attach(c, {"t": remote["tenant"], "s": remote["site"]})
+
+        share("capture_sources", capture_sources)
         # Switch setup aims syslog and SNMP at this address on the site network.
-        connector_address.record(c, remote, message)
+        share("lan", connector_address.record, c, remote, message)
         if remote["role"] != "standby":
-            wan_quality.accept_from_site(c, remote, message.get("probe"))
-            synthetics.accept_from_site(c, remote, message.get("synthetics"))
+            share(
+                "probe", wan_quality.accept_from_site, c, remote, message.get("probe")
+            )
+            share(
+                "synthetics",
+                synthetics.accept_from_site,
+                c,
+                remote,
+                message.get("synthetics"),
+            )
         if remote["role"] != "shared":
             # Older site services ignore this key and keep working.
             jobs["role"] = remote["role"]
@@ -524,37 +566,178 @@ def exchange(identity, message):
             # Older connectors ignore this key; the console then offers Forget.
             jobs["uninstall"] = True
         # Syslog and SNMP traps received at the site (site_receiver.py).
-        jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
+        jobs.update(_logs(c, remote, message))
         # The computer it runs on, and logs it kept on disk while this server was away.
-        connector_health.accept(c, remote, message.get("box"))
+        share("box", connector_health.accept, c, remote, message.get("box"))
         if "spool" in message:
-            jobs["spooled"] = connector_health.accept_spooled(
-                c, remote, message["spool"], intake_allowed
+            spooled = share(
+                "spool",
+                connector_health.accept_spooled,
+                c,
+                remote,
+                message["spool"],
+                intake_allowed,
             )
+            if spooled is not None:
+                jobs["spooled"] = spooled
         # NetFlow and sFlow, added up at the site (flow_collector.py).
-        flow_analysis.accept_from_site(c, remote, message.get("flows"), intake_allowed)
+        share(
+            "flows",
+            flow_analysis.accept_from_site,
+            c,
+            remote,
+            message.get("flows"),
+            intake_allowed,
+        )
         # A firewall's decrypted copy of traffic, added up at the site (packet_probe.py).
-        decrypted.accept_from_site(c, remote, message.get("decrypted"))
+        share(
+            "decrypted", decrypted.accept_from_site, c, remote, message.get("decrypted")
+        )
         # What guards the box, and credentials left at the site (site_box.py).
-        box = box_security.accept_from_site(c, remote, message.get("box"))
+        box = share(
+            "box_security", box_security.accept_from_site, c, remote, message.get("box")
+        )
         if box:
             jobs["box"] = box
         # What the connector's computer hears on its own network port (lan_watch.py).
-        lan_box.accept_from_site(c, remote, message.get("watch"))
+        share("watch", lan_box.accept_from_site, c, remote, message.get("watch"))
         # Who touched a fake service there (decoy.py).
-        decoys.accept_from_site(c, remote, message.get("decoys"))
+        share("decoys", decoys.accept_from_site, c, remote, message.get("decoys"))
         # What each listener at the site received and refused (site_receiver.Activity).
-        listeners.accept_from_site(c, remote, message.get("listeners"))
+        share(
+            "listeners", listeners.accept_from_site, c, remote, message.get("listeners")
+        )
         # RADIUS accounting and server checks (radius_collector.py). The reply holds
         # the port to open, never the shared secret, when the connector runs with others.
-        radius = radius_auth.accept_from_site(
-            c, remote, message.get("radius"), intake_allowed
+        radius = share(
+            "radius",
+            radius_auth.accept_from_site,
+            c,
+            remote,
+            message.get("radius"),
+            intake_allowed,
         )
         if radius is not None:
             jobs["radius"] = radius
         # How much this exchange carried, both ways (hub_traffic.py).
-        hub_traffic.record(c, remote, remote.pop("traffic"), jobs)
+        measured = remote.pop("traffic", None) or hub_traffic.counts(message)
+        share("traffic", hub_traffic.record, c, remote, measured, jobs)
         return jobs
+
+
+# A report that a feature cannot take: wrong in shape or content, or refused by the
+# database for what it holds. Sending it again would fail in the same way, so the
+# share is dropped and said once. A database that is away or busy is not in this
+# list: that fails the whole exchange, and the connector sends everything again.
+UNUSABLE = (
+    HTTPException,
+    PermissionError,
+    ValueError,  # pydantic's ValidationError and json errors are ValueErrors
+    TypeError,
+    LookupError,
+    AttributeError,
+    ArithmeticError,
+    IntegrityError,
+    DataError,
+)
+# When each share of each connector was last reported as dropped.
+DROPPED: dict = {}
+DROPPED_EVERY = 600
+
+
+# After this many lines of one batch that cannot be stored, the rest of it goes too.
+UNUSABLE_LINES = 20
+
+
+def _logs(c, remote, message) -> dict:
+    """The logs of one exchange. When the batch cannot be stored as a whole, it is
+    halved until the lines that cannot be stored stand alone, and only those go.
+    A site may send its lines in batches of any size, so storing a batch in parts
+    is the same as receiving it in parts."""
+
+    def take(part):
+        return _share(
+            c,
+            remote,
+            "syslog",
+            syslog_intake.accept_from_site,
+            c,
+            remote,
+            part,
+            intake_allowed,
+        )
+
+    replies = take(message)
+    records = message.get("syslog")
+    if replies is not None or not isinstance(records, list) or len(records) < 2:
+        return replies or {}
+    # Everything but the lines, once: listener status and the DHCP/DNS agents.
+    replies = take({k: v for k, v in message.items() if k != "syslog"}) or {}
+    total = remote.pop("traffic", None)
+    pieces, dropped = [records], 0
+    while pieces and dropped < UNUSABLE_LINES:
+        piece = pieces.pop()
+        if take({"syslog": piece}) is not None:
+            total = _add(total, remote.pop("traffic", None))
+        elif len(piece) == 1:
+            dropped += 1
+        else:
+            half = len(piece) // 2
+            pieces += [piece[half:], piece[:half]]  # the earlier half goes first
+    dropped += sum(len(piece) for piece in pieces)
+    if total is not None:
+        remote["traffic"] = total
+    key, t = (remote["id"], "syslog lines"), now()
+    if dropped and t - DROPPED.get(key, 0) >= DROPPED_EVERY:
+        DROPPED[key] = t
+        events.emit(
+            "connector.rejected",
+            "Log lines from a Stratum Sensor could not be stored and were set aside. "
+            "The rest of their batch was stored.",
+            connector=remote["id"],
+            part="syslog",
+            lines=dropped,
+            of=len(records),
+        )
+    return replies
+
+
+def _add(total, more):
+    """Two counts of hub_traffic.counts as one."""
+    if total is None or more is None:
+        return total or more
+    types = dict(total.get("types", {}))
+    for name, size in more.get("types", {}).items():
+        types[name] = types.get(name, 0) + size
+    summed = {
+        k: total.get(k, 0) + more.get(k, 0) for k in {*total, *more} if k != "types"
+    }
+    return {**summed, "types": types}
+
+
+def _share(c, remote, name, work, *args):
+    """One feature's share of an exchange, in a savepoint of its own."""
+    try:
+        with c.begin_nested():
+            return work(*args)
+    except UNUSABLE as exc:
+        key, t = (remote["id"], name), now()
+        if t - DROPPED.get(key, 0) >= DROPPED_EVERY:
+            if len(DROPPED) > 4096:
+                DROPPED.clear()
+            DROPPED[key] = t
+            # Never values: a report carries device data. See rejected().
+            events.emit(
+                "connector.rejected",
+                "Part of a Stratum Sensor's report was not usable and was set aside. "
+                "The Stratum Sensor stays connected.",
+                connector=remote["id"],
+                part=name,
+                reason=type(exc).__name__,
+                **rejected(exc),
+            )
+            logging.getLogger(__name__).debug("Share %s detail", name, exc_info=True)
+        return None
 
 
 def rotate(c, remote, identity, message):
@@ -807,6 +990,12 @@ async def relay_stream(ws, certificate: bytes, until: int):
 # connection has fresh keys (TLS or the tunnel's X25519), checks the certificate
 # and registration again, and picks up a rotated hub certificate.
 SESSION_SECONDS = 12 * 3600
+# How long a connected site may say nothing before its session ends here. A site
+# sends every 1.5 seconds, but it waits up to REPLY_SECONDS (connector.py) for an
+# answer and may write logs to disk in between, so a slow moment at either end is
+# not a lost link. A path that is really dead ends sooner: neither end answers the
+# other's WebSocket pings.
+SILENCE_SECONDS = 45
 
 
 async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
@@ -852,7 +1041,7 @@ async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
             connector=identity.get("uid"),
         )
         while now() < until:
-            data = await asyncio.wait_for(ws.recv(), 12)
+            data = await asyncio.wait_for(ws.recv(), SILENCE_SECONDS)
             jobs = await asyncio.to_thread(exchange, identity, json.loads(data))
             await ws.send(json.dumps(jobs))
             del jobs, data

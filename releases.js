@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.27.1",
+    "date": "2026-12-27",
+    "id": "7b91dd1f656f",
+    "features": [],
+    "fixes": [
+      "A Stratum Sensor stays connected when one feature fails. Before, one report that the server could not use, or one fault in a feature at the site, ended the connection each time it was tried, and the sensor could not be updated either.",
+      "A busy server no longer makes its Stratum Sensors disconnect and connect again. They wait up to 30 seconds for an answer instead of 10.",
+      "A Stratum Sensor whose connection hangs restarts it by itself, and restarts the whole program if that does not help."
+    ]
+  },
+  {
     "version": "2026.12.26.7",
     "date": "2026-12-26",
     "id": "5184696dc406",

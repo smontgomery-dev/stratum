@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.27.1 · 2026-12-27 · `7b91dd1f656f`
+
+### Bug fixes
+
+- A Stratum Sensor stays connected when one feature fails. Before, one report that the server could not use, or one fault in a feature at the site, ended the connection each time it was tried, and the sensor could not be updated either.
+- A busy server no longer makes its Stratum Sensors disconnect and connect again. They wait up to 30 seconds for an answer instead of 10.
+- A Stratum Sensor whose connection hangs restarts it by itself, and restarts the whole program if that does not help.
+
 ## 2026.12.26.7 · 2026-12-26 · `5184696dc406`
 
 ### Features and improvements
