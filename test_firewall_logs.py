@@ -785,3 +785,80 @@ def test_who_may_read_the_logs(client):
         fw.traffic(dict(viewer, scope="Elsewhere"), site=SITE)
     assert fw.traffic(dict(viewer, scope="Elsewhere"))["rows"] == []
     assert fw.traffic(dict(viewer, tenant="other"))["total"] == 0
+
+
+# ------------------------------------------------ a FortiGate's security profiles
+
+
+def forti_dns(name, action, xid, event="dns-response", **more):
+    fields = {
+        "type": "utm",
+        "subtype": "dns",
+        "eventtype": event,
+        "level": "notice",
+        "srcip": "192.0.2.44",
+        "dstip": "192.0.2.1",
+        "dstport": 53,
+        "xid": xid,
+        "qname": name,
+        "qtype": "A",
+        "action": action,
+    } | more
+    return FORTI + " ".join(f'{k}="{v}"' for k, v in fields.items() if v is not None)
+
+
+def test_dangerous_things_a_profile_let_through_are_events():
+    web = FORTI + (
+        'type="utm" subtype="webfilter" eventtype="ftgd_allow" level="notice" action="passthrough" '
+        'srcip=192.0.2.44 dstip=203.0.113.9 hostname="bad.example.com" catdesc="{}"'
+    )
+    for category in ("Malicious Websites", "Phishing", "Spam URLs"):
+        record = fw.parse(web.format(category))
+        assert (record["severity"], record["action"]) == ("high", "allow")
+        assert (record["type"], record["name"]) == ("webfilter", category)
+    assert fw.parse(web.format("Information Technology")) is None
+    # A name the DNS filter only watches, and one it answered with its block page.
+    watched = fw.parse(forti_dns("c.example", "pass", 1, catdesc="Phishing"))
+    assert (watched["type"], watched["action"]) == ("dns", "allow")
+    assert watched["lookup"]["blocked"] is False
+    stopped = fw.parse(forti_dns("ads.example", "redirect", 1, catdesc="Advertising"))
+    assert (stopped["severity"], stopped["action"]) == ("low", "block")
+    assert stopped["lookup"]["blocked"] is True
+
+
+def test_a_lookup_counts_once_and_a_redirect_is_blocked(client):
+    uid = site_with_firewall(client)
+    lines = [
+        forti_dns("good.example", None, 1, "dns-query"),
+        forti_dns("good.example", "pass", 1),
+        forti_dns("bad.example", None, 2, "dns-query"),
+        forti_dns("bad.example", "redirect", 2, catdesc="Malicious Websites"),
+        forti_dns("silent.example", None, 3, "dns-query"),
+    ]
+    with fw.db.engine.begin() as c:
+        fw.ingest(c, "default", SITE, uid, [{"raw": line} for line in lines])
+        rows = fw.run(c, "SELECT name,blocked,hits FROM firewall_dns ORDER BY name")
+        assert [tuple(r) for r in rows] == [
+            ("bad.example", 1, 1),
+            ("good.example", 0, 1),
+            ("silent.example", 0, 1),
+        ]
+    events = client.get("/firewalls/events/security?action=block").json()["rows"]
+    assert [(e["type"], e["name"]) for e in events] == [("dns", "Malicious Websites")]
+
+
+def test_the_page_can_say_which_profiles_report(client):
+    uid = site_with_firewall(client)
+
+    def profiles():
+        return client.get("/firewalls").json()["firewalls"][0]["profiles"]
+
+    assert profiles() is None
+    allowed = FORTI + 'type="utm" subtype="app-ctrl" action="pass" srcip=192.0.2.44'
+    lines = [allowed, allowed, forti_dns("good.example", "pass", 1), "<14>hello"]
+    for _ in range(2):
+        with fw.db.engine.begin() as c:
+            fw.ingest(c, "default", SITE, uid, [{"raw": line} for line in lines])
+    found = profiles()
+    assert {k: v[0] for k, v in found.items()} == {"app-ctrl": 4, "dns": 2, "unread": 2}
+    assert fw.now() - found["dns"][1] < 60

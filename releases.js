@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.27.1",
+    "date": "2026-12-27",
+    "id": "3f8b5b7f2c2a",
+    "features": [
+      "When Firewall logs has no security event, the page says why: which security profiles of the FortiGate sent logs, or what to turn on.",
+      "Websites, applications and lookups that a FortiGate calls dangerous but lets through are now security events. So are names its DNS filter blocks.",
+      "Threat intelligence and DNS lookups say what they compare and what is missing."
+    ],
+    "fixes": [
+      "A lookup that a FortiGate answered with its block page counts as blocked. It was told as answered.",
+      "A FortiGate that logs every lookup writes two lines for each. They count as one lookup."
+    ]
+  },
+  {
     "version": "2026.12.26.7",
     "date": "2026-12-26",
     "id": "5184696dc406",
