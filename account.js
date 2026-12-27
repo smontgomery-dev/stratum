@@ -229,11 +229,17 @@ function renderAccount(info) {
     forms.push(change);
   }
   const others = Math.max(0,info.sessions-1);
+  const canAdd = signin.supported && info.passkeys_offered;
+  const passkeys = canAdd || info.passkeys.length ? `<section class="account-section" id="passkeys"><h3>${icon('lock')}Passkeys</h3>
+    <p>Sign in with ${escapeText(signin.name)} instead of a password and code. A passkey works only at the address where you add it.</p>
+    ${info.passkeys.map(k=>`<div class="device-row"><div><b>${escapeText(k.label)}</b><small>${escapeText(k.rp)} · added ${date(k.created)}${k.used ? ' · last used '+date(k.used) : ''}</small></div><button type="button" data-passkey="${escapeText(k.id)}">Remove</button></div>`).join('')}
+    ${canAdd ? `<div class="actions"><button type="button" class="primary" id="passkey-add">Add a passkey</button></div>` : ''}</section>` : '';
   const sessions = accountForm('sessions-end', '', 'Log out other sessions', async () => {
     const done = await api('account/sessions/revoke', {});
     accountNote(`Logged out ${done.ended} other session${done.ended === 1 ? '' : 's'}.${done.phones ? ' Phones get no more alerts until you turn them on again in the phone app.' : ''}`);
     phoneSection($('phone-section'));
     $('session-count').textContent = 'Only this browser is signed in.';
+    for (const b of accountBody.querySelectorAll('[data-session]')) b.closest('.device-row').remove();
   });
   forms.push(sessions);
   const profile = profileSection(info);
@@ -242,13 +248,24 @@ function renderAccount(info) {
       <section class="account-section"><h3>${icon('palette')}Appearance</h3><p>Choose a color theme for this browser.</p>
         <div class="actions"><button type="button" id="account-theme" aria-haspopup="dialog">Change theme</button></div></section>
       <section class="account-section" id="phone-section" hidden></section></div>
-    <div>${security}<section class="account-section"><h3>${icon('logout')}Sessions</h3>
+    <div>${passkeys}${security}<section class="account-section"><h3>${icon('logout')}Sessions</h3>
       <p><span id="session-count">${others ? `You are also signed in on ${others} other browser${others===1 ? '' : 's'} or device${others===1 ? '' : 's'}.` : 'Only this browser is signed in.'}</span>
-        Sessions end after ${info.idle_minutes} minutes without activity, and after 8 hours.</p>${sessions.html}</section></div>`;
+        Sessions end after ${info.idle_minutes} minutes without activity, and after 8 hours.${info.keep_days ? ` A device you chose to stay signed in on lasts ${info.keep_days === 1 ? 'a day' : info.keep_days+' days'}, and asks for a passkey or password before a change after a break.` : ''}</p>
+      ${info.devices.map(d=>`<div class="device-row"><div><b>${escapeText(d.label)}</b><small>${d.current ? 'This browser' : 'Last used '+date(d.seen)}${d.kept ? ' · stays signed in until '+date(d.ends) : ''}</small></div>${d.current ? '' : `<button type="button" data-session="${escapeText(d.id)}">Sign out</button>`}</div>`).join('')}${sessions.html}</section></div>`;
   phoneSection($('phone-section'));
   $('account-theme').onclick = () => document.querySelector('header .appearance-button').click();
   bindAccount(forms);
   bindPicture(info);
+  const act = (b, work, note) => { b.onclick = async () => {
+    b.disabled = true;
+    message('account-error');
+    try { const done = await work(); renderAccount(await api('account')); accountNote(typeof note==='function' ? note(done) : note) }
+    catch (err) { message('account-error',err.message); b.disabled = false }
+  } };
+  if ($('passkey-add')) act($('passkey-add'),()=>signin.add(),'Passkey added. Use it the next time you sign in.');
+  for (const b of accountBody.querySelectorAll('[data-passkey]')) act(b,()=>api('account/passkeys/remove',{id:b.dataset.passkey}),'Passkey removed. You can also delete it on the device that holds it.');
+  for (const b of accountBody.querySelectorAll('[data-session]')) act(b,()=>api('account/sessions/end',{id:b.dataset.session}),
+    done=>'That device is signed out.'+(done.phones ? ' It gets no more alerts.' : ''));
 }
 // The phone app (mobile.js): where to open it, and the phones that get this person's alerts.
 async function phoneSection(root) {

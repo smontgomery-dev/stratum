@@ -793,6 +793,8 @@ def forget_phones(c, username):
 
 def end_all_sessions(c, username):
     forget_phones(c, username)
+    # A lost phone may hold one of the passkeys (signin.py).
+    run(c, "DELETE FROM passkeys WHERE owner=:n", n=username)
     run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
     run(c, "DELETE FROM setup_sessions WHERE owner=:n", n=username)
 
@@ -1217,6 +1219,12 @@ def assign(c, user, data, new_account=None):
             raise HTTPException(
                 422, "A new account requires a password of at least 14 characters"
             )
+        import security
+
+        if problem := security.password_problem(
+            data.password.get_secret_value(), data.username
+        ):
+            raise HTTPException(422, problem)
         run(
             c,
             "INSERT INTO users(name,digest,role) VALUES(:n,:d,'viewer')",

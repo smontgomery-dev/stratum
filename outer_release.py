@@ -25,6 +25,12 @@ from db import now, run
 ROOT = Path(__file__).resolve().parent
 OFFER_SECONDS = 2400  # download, install, ten minutes to confirm, and going back
 NAMES = {"windows": "Windows app", "docker": "Docker image", "native": "Linux service"}
+BY_HAND = {
+    "windows": "To install it now, run the new installer on that computer.",
+    "docker": "To install it now, run on that computer: sudo stratum-site update",
+    "native": "To install it now, run on that computer: sudo stratum-site update",
+}
+LOOKED = 180  # by then the updater at the site has looked at an offer and said so
 
 
 class Reported(BaseModel):
@@ -161,6 +167,15 @@ def underway(row, wanted, t):
     )
 
 
+def refused(row, wanted, t):
+    """The updater at the site looked at the offer under way and did not take it."""
+    return (
+        underway(row, wanted, t)
+        and row.outer_state == "refused"
+        and row.outer_offered_at < t - LOOKED
+    )
+
+
 # Deciding ------------------------------------------------------------------
 
 
@@ -220,7 +235,9 @@ def _site(c, tenant, site):
 def _may(c, row, kind, wanted, policy, t):
     """The rules every computer follows, connector or agent."""
     forced = row.outer_requested is not None
-    if not behind(row, wanted) or underway(row, wanted, t):
+    if not behind(row, wanted):
+        return False
+    if underway(row, wanted, t) and not (forced and refused(row, wanted, t)):
         return False
     if forced:
         return True
@@ -395,15 +412,18 @@ def describe(row, kind, policy, t, agent=False):
             if kind == "windows"
             else "Run install.sh once on this host. After that it updates itself.",
         )
-    if row.outer_requested is not None:
-        return "requested", f"The {what} updates at the next check-in, one computer at a time."  # fmt: skip
-    if wanted in rejected(row):
+    if wanted in rejected(row) and row.outer_requested is None:
         why = row.outer_problem or "It did not confirm in time."
         return "rolled_back", f"The {what} went back to {row.outer_version or 'the earlier version'}. {why}"  # fmt: skip
+    if refused(row, wanted, t):
+        return "queued", f"The {what} {wanted} was not installed. {row.outer_problem or ''} {BY_HAND[kind]}"  # fmt: skip
     if underway(row, wanted, t):
+        # Also when Update was pressed since: that one waits for this one to end.
         return "updating", f"Installing the {what} {wanted}."
+    if row.outer_requested is not None:
+        return "requested", f"The {what} updates at the next check-in, one computer at a time."  # fmt: skip
     if row.outer_problem:
         return "queued", f"{what}: {row.outer_problem}"
     if policy == "manual":
         return "available", f"A new {what} is ready. Choose Update to install it."
-    return "queued", f"The {what} updates after the first computer has confirmed {wanted}, one at a time."  # fmt: skip
+    return "queued", f"The {what} updates after the first computer has confirmed {wanted}, one at a time. Choose Update to install it here now."  # fmt: skip

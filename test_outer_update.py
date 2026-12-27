@@ -7,6 +7,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import sys
 import time
 
 import pytest
@@ -14,6 +15,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import connector_updates
+import db
 import outer_update
 from conftest import site_exchange
 from outer_update import Refused, canonical
@@ -598,3 +601,74 @@ def test_download_over_a_real_hub(client, server, monkeypatch, tmp_path):
     asyncio.run(connector.outer_fetch("h", 443, None, tmp_path, courier))
     assert courier.ready
     assert (courier.folder / courier.entry["sha256"]).read_bytes() == FIRST
+
+
+def test_update_pressed_while_one_is_under_way(client, server):
+    """Pressing Update just after the offer went out does not hide what happens."""
+    import connectors
+
+    a = connectors.authenticate("cert-a", prepare(client)["code"])
+
+    def native(**said):
+        return says(outer(kind="native", **said), kind="native")
+
+    assert site_exchange(a, native())["outer"]
+    uid = client.get(STATUS).json()["connectors"][0]["id"]
+    assert client.post(f"/connectors/{uid}/update").status_code == 200
+    assert "outer" not in site_exchange(a, native())
+    assert client.get(STATUS).json()["connectors"][0]["update"] == "updating"
+    # The site could not install it: the page says why, and Update tries again.
+    failed = native(state="refused", problem="Could not download uv from github.com.")
+    site_exchange(a, failed)
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_connectors SET outer_offered_at=outer_offered_at-300")
+        db.run(c, "UPDATE site_connectors SET outer_requested=NULL")
+    assert "outer" not in site_exchange(a, failed)
+    shown = client.get(STATUS).json()["connectors"][0]
+    assert shown["update"] == "queued"
+    assert "github.com" in shown["update_note"]
+    assert "sudo stratum-site update" in shown["update_note"]
+    assert client.post(f"/connectors/{uid}/update").status_code == 200
+    assert site_exchange(a, failed)["outer"]
+
+
+def test_matching_code_carries_the_version_of_the_server(client, server, monkeypatch):
+    """Two Stratum versions in a row can ship the same code for the sites."""
+    import connectors
+
+    a = connectors.authenticate("cert-a", prepare(client)["code"])
+    monkeypatch.setenv("STRATUM_VERSION", "2026.12.26.4")
+    site_exchange(a, says(outer(NEW)))
+    with db.engine.begin() as c:
+        connector_updates.remember(c)
+    monkeypatch.setenv("STRATUM_VERSION", "2026.12.26.6")
+    shown = client.get(STATUS).json()["connectors"][0]
+    assert (shown["version"], shown["update"]) == ("2026.12.26.6", "current")
+
+
+def test_the_linux_service_keeps_reporting_after_a_code_update(tmp_path, monkeypatch):
+    """The launcher swaps in the outer_update of a release and keeps the installed
+    outer_linux, in one process: the Linux service must still say what it runs."""
+    import importlib.util
+    from types import SimpleNamespace
+
+    import connector
+    import outer_linux
+
+    spec = importlib.util.spec_from_file_location("outer_update", outer_update.__file__)
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    assert "native" not in fresh.FILES
+    monkeypatch.setitem(sys.modules, "outer_update", fresh)
+    monkeypatch.setattr(connector, "outer_update", fresh)
+    monkeypatch.setenv("OUTER_STATUS", str(tmp_path / "status.json"))
+    try:
+        connector.outer_ready(
+            SimpleNamespace(kind="native", writable=True, state=tmp_path)
+        )
+        said = connector.OUTER["own"].report()
+        assert (said["kind"], said["version"]) == ("native", outer_linux.VERSION)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(outer_linux)
+        connector.OUTER.update(own=None, agents=None, tasks={})

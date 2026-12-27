@@ -587,16 +587,15 @@ def listing(user, site=""):
         import connector_updates
         import outer_release
 
-        # An agent is named like a connector: by the Stratum version its code
-        # shipped with. It is current when it runs the release Stratum offers.
+        # An agent is named like a connector (connectors.versions). It is current when it runs the release Stratum offers.
         target = connector_release.version(2)
         named = connector_updates.labels(
             c, [x["code_version"] for x in servers if x["code_version"] != "installed"]
         )
         for item in servers:
             code = item.pop("code_version")
-            item["version"] = named.get(code) or (
-                connector_release.label() if code == target else None
+            item["version"] = (
+                connector_release.label() if code == target else named.get(code)
             )
             item["update"] = (
                 None

@@ -627,7 +627,7 @@ asyncio.run(runtime.serve("127.0.0.1", {str(tmp_path)!r}, port=9))
     env = {**os.environ, "CONNECTOR_INTAKE": "udp", "CONNECTOR_AGENTS": "off",
            "CONNECTOR_INTAKE_PORTS": f"udp={port}", "MANAGEMENT_CIDRS": f"{own}/32",
            "CONNECTOR_STATE": str(state)}  # fmt: skip
-    proc = subprocess.Popen([sys.executable, "-c", code], env=env, cwd=Path(__file__).parent, stderr=subprocess.PIPE)  # fmt: skip
+    proc = subprocess.Popen([sys.executable, "-W", "ignore", "-c", code], env=env, cwd=Path(__file__).parent, stderr=subprocess.PIPE)  # fmt: skip
     try:
         # It says so once it listens.
         assert b"syslog accepted" in proc.stderr.readline()

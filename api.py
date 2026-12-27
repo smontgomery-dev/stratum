@@ -128,6 +128,7 @@ import reports
 import routing
 import security
 import setup_guide
+import signin
 import site_documentation
 import site_install
 import site_scans
@@ -546,6 +547,11 @@ def history_script():
 @app.get("/virtual.js", include_in_schema=False)
 def virtual_script():
     return FileResponse(ASSETS / "virtual.js", media_type="application/javascript")
+
+
+@app.get("/signin.js", include_in_schema=False)
+def signin_script():
+    return FileResponse(ASSETS / "signin.js", media_type="application/javascript")
 
 
 @app.get("/account.js", include_in_schema=False)
@@ -1076,12 +1082,13 @@ def token(s):
 
 def who(request: Request):
     t = now()
-    key = token(request.cookies.get("session", ""))
+    key = token(security.cookie(request, "session"))
     with engine.begin() as c:
         row = (
             run(
                 c,
-                """SELECT name,role,seen,access_ref,access_app FROM sessions
+                """SELECT name,role,seen,access_ref,access_app,kept,verified,
+                created,sso_provider,sso_checked FROM sessions
                 JOIN users ON owner=name
                 WHERE token=:k AND expires>:t AND disabled IS NULL""",
                 k=key,
@@ -1099,13 +1106,36 @@ def who(request: Request):
                 # Another identity, or Access sign-in switched off: end it.
                 run(c, "DELETE FROM sessions WHERE token=:k", k=key)
             row = None
-        if row and row["seen"] and row["seen"] < t - security.idle_seconds():
+        kept = bool(row and row["kept"])
+        locked = kept and signin.locked(row, t)
+        if row and (
+            signin.over(c, row, t)
+            if kept
+            else row["seen"] and row["seen"] < t - security.idle_seconds()
+        ):
             run(c, "DELETE FROM sessions WHERE token=:k", k=key)
             row = None
+        elif row and locked and row["verified"]:
+            # Locked from here on, however active it is, until the person confirms.
+            run(
+                c,
+                """UPDATE sessions SET seen=:t,verified=NULL
+                WHERE token=:k AND verified=:v AND seen=:s""",
+                t=t,
+                k=key,
+                v=row["verified"],
+                s=row["seen"],
+            )
         elif row and (not row["seen"] or row["seen"] < t - 60):
             run(c, "UPDATE sessions SET seen=:t WHERE token=:k", t=t, k=key)
     if not row:
         raise HTTPException(401, "Sign in required")
+    if (
+        locked
+        and request.method not in SAFE_METHODS
+        and not signin.OPEN.fullmatch(request.url.path)
+    ):
+        raise signin.Confirm()
     account = {
         "name": row["name"],
         "role": row["role"],
@@ -1147,6 +1177,8 @@ class Credentials(BaseModel):
 class Login(Credentials):
     # A 6-digit authenticator code or a recovery code.
     code: str | None = Field(default=None, max_length=32)
+    # Stay signed in on this device (signin.py).
+    keep: bool = False
 
 
 def device_address(platform, address, username):
@@ -1168,6 +1200,14 @@ class Device(Credentials):
     def managed_address(self):
         self.address = device_address(self.platform, self.address, self.username)
         return self
+
+
+@app.exception_handler(signin.Confirm)
+async def confirm_needed(request, exc):
+    """A session that was kept for days asks who is there before it changes anything."""
+    return JSONResponse(
+        status_code=403, content={"detail": signin.CONFIRM, "confirm": True}
+    )
 
 
 @app.exception_handler(OperationalError)
@@ -1210,9 +1250,9 @@ def password_matches(c, username, password):
     return secrets.compare_digest(stored, computed)
 
 
-def cookie(response, name, value, seconds):
+def cookie(request, response, name, value, seconds):
     response.set_cookie(
-        name,
+        security.cookie_name(request, name),
         value,
         httponly=True,
         samesite="strict",
@@ -1222,23 +1262,51 @@ def cookie(response, name, value, seconds):
     )
 
 
-def start_session(c, response, username, access_ref=None, access_app=None):
+def forget_cookie(request, response, name):
+    response.delete_cookie(
+        security.cookie_name(request, name),
+        path="/",
+        secure=security.secure_cookies(),
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def start_session(
+    c, response, username, request, access_ref=None, access_app=None, keep=False
+):
     key = secrets.token_urlsafe(32)
     t = now()
+    # Cloudflare Access decides how long a sign-in there lasts (cf_access.py).
+    seconds = signin.lifetime(c, username) if keep and not access_ref else 0
+    kept = seconds > 0
+    seconds = seconds or security.SESSION_SECONDS
     run(c, "DELETE FROM sessions WHERE expires<=:t", t=t)
+    # Signing in again on a device replaces its session. Its phone stays known.
+    old = token(security.cookie(request, "session"))
+    run(c, "DELETE FROM sessions WHERE token=:k AND owner=:n", k=old, n=username)
     run(
         c,
-        """INSERT INTO sessions(token,owner,expires,created,seen,access_ref,access_app)
-        VALUES(:k,:n,:e,:t,:t,:r,:a)""",
+        """INSERT INTO sessions(token,owner,expires,created,seen,access_ref,access_app,
+        kept,verified,label) VALUES(:k,:n,:e,:t,:t,:r,:a,:kept,:t,:l)""",
         k=token(key),
         n=username,
-        e=t + security.SESSION_SECONDS,
+        e=t + seconds,
         t=t,
         r=access_ref,
         a=access_app,
+        kept=int(kept),
+        l=signin.device(request.headers.get("user-agent", "")),
+    )
+    run(
+        c,
+        "UPDATE push_phones SET session=:k WHERE session=:o AND owner=:n",
+        k=token(key),
+        o=old,
+        n=username,
     )
     run(c, "UPDATE users SET last_login=:t WHERE name=:n", t=t, n=username)
-    cookie(response, "session", key, security.SESSION_SECONDS)
+    cookie(request, response, "session", key, seconds)
 
 
 def mfa_required(c, username):
@@ -1299,6 +1367,20 @@ def second_factor(c, username, code):
     return True
 
 
+# Marks a browser that signed in before (security.new_device). Not a sign-in.
+DEVICE = "stratum_device"
+
+
+def remember_device(request, response, username):
+    cookie(
+        request,
+        response,
+        DEVICE,
+        security.new_device(username),
+        security.DEVICE_DAYS * 86400,
+    )
+
+
 MFA_PROMPT = "Enter the 6-digit code from your authenticator app, or a recovery code."
 
 
@@ -1310,10 +1392,11 @@ def login(data: Login, request: Request, response: Response):
             403,
             "Sign in with your organization's Microsoft 365 account on this address.",
         )
-    if security.throttle(ip):
+    device = security.known_device(data.username, security.cookie(request, DEVICE))
+    if security.throttle(ip, device):
         raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
     with engine.begin() as c:
-        if security.blocked(c, ip, data.username):
+        if security.blocked(c, ip, data.username, device):
             log(c, data.username, "login blocked", ip)
             refused = True
         else:
@@ -1350,7 +1433,7 @@ def login(data: Login, request: Request, response: Response):
         if outcome == "code needed":
             pass
         elif ok:
-            security.succeeded(c, ip, data.username)
+            security.succeeded(c, ip, data.username, device)
             if not enrolled and mfa_required(c, data.username):
                 # Password checked. The account may only set up a second factor.
                 key = secrets.token_urlsafe(32)
@@ -1362,14 +1445,16 @@ def login(data: Login, request: Request, response: Response):
                     n=data.username,
                     e=now() + security.SETUP_SECONDS,
                 )
-                cookie(response, "stratum_setup", key, security.SETUP_SECONDS)
+                cookie(request, response, "stratum_setup", key, security.SETUP_SECONDS)
                 log(c, data.username, "login (setup required)", ip)
                 outcome = "setup"
             else:
                 log(c, data.username, "login", ip, detail={"method": "Password"})
-                start_session(c, response, data.username)
+                start_session(c, response, data.username, request, keep=data.keep)
+                if not device:
+                    remember_device(request, response, data.username)
         else:
-            security.failed(c, ip, data.username)
+            security.failed(c, ip, data.username, device)
             log(
                 c,
                 data.username,
@@ -1398,21 +1483,94 @@ def login(data: Login, request: Request, response: Response):
     return True
 
 
+@app.post("/auth/passkey/options")
+def passkey_options(request: Request):
+    if not cf_access.password_allowed(request):
+        raise HTTPException(403, "This address signs in through Cloudflare Access.")
+    if security.throttle(security.client_ip(request)):
+        raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
+    with engine.begin() as c:
+        return signin.ask(c, request)
+
+
+@app.post("/auth/passkey")
+def passkey_login(data: signin.Passkey, request: Request, response: Response):
+    """Sign in with a passkey. The device checked the person, so there is no second
+    step. The account must still be allowed to sign in."""
+    ip = security.client_ip(request)
+    if not cf_access.password_allowed(request):
+        raise HTTPException(403, "This address signs in through Cloudflare Access.")
+    if security.throttle(ip):
+        raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
+    problem = None
+    with engine.begin() as c:
+        username = signin.check(c, request, data.credential)
+        if not username:
+            problem = "This passkey is not known here. Sign in another way."
+            log(
+                c,
+                "unknown",
+                "login failed",
+                ip,
+                detail={"method": "Passkey", "reason": "The passkey is not known"},
+            )
+        else:
+            problem = passkey_refused(c, username)
+            if problem:
+                log(
+                    c,
+                    username,
+                    "login failed",
+                    ip,
+                    detail={"method": "Passkey", "reason": problem},
+                )
+            else:
+                log(c, username, "login", ip, detail={"method": "Passkey"})
+                start_session(c, response, username, request, keep=data.keep)
+    if problem:
+        raise HTTPException(401, problem)
+    return True
+
+
+def passkey_refused(c, username) -> str | None:
+    """Why this account may not sign in with its passkey now, or None."""
+    row = run(
+        c,
+        """SELECT role,disabled,sso_provider,EXISTS
+        (SELECT 1 FROM memberships m WHERE m.username=u.name) AS member
+        FROM users u WHERE name=:n""",
+        n=username,
+    ).first()
+    if row.disabled or not (row.role == "admin" or row.member):
+        return "This account cannot sign in. Ask your administrator."
+    if row.sso_provider:
+        if row.sso_provider not in {p["id"] for p in sso.enabled(c)}:
+            return "This account's sign-in method is turned off."
+        if not signin.confirmed(c, username):
+            return (
+                "It is time to sign in with your organization's account once. "
+                "Your passkey works again after that."
+            )
+    elif row.role != "admin" and sso.local_policy(c) != "everyone":
+        return "Sign in with your organization's account."
+    return None
+
+
 @app.post("/logout")
 def logout(request: Request, response: Response, user: CurrentUser):
     with engine.begin() as c:
         run(
             c,
             "DELETE FROM sessions WHERE token=:k",
-            k=token(request.cookies["session"]),
+            k=token(security.cookie(request, "session")),
         )
         log(c, user["name"], "logout")
-    response.delete_cookie("session", path="/", secure=security.secure_cookies())
+    forget_cookie(request, response, "session")
     app, _ = request.state.access
     if user.get("access_app") and app:
         # Stay signed out here until the person chooses to sign in again, and
         # end the Cloudflare Access session too.
-        cookie(response, cf_access.SIGNED_OUT, "1", 86400)
+        cookie(request, response, cf_access.SIGNED_OUT, "1", 86400)
         return {"access_logout": f"https://{app['hostname']}/cdn-cgi/access/logout"}
     return True
 
@@ -1425,7 +1583,7 @@ def holder(request: Request):
     try:
         return {"name": who(request)["name"], "setup": False}
     except HTTPException:
-        setup = request.cookies.get("stratum_setup")
+        setup = security.cookie(request, "stratum_setup")
         if not setup:
             raise
     with engine.connect() as c:
@@ -1444,7 +1602,7 @@ AccountHolder = Annotated[dict, Depends(holder)]
 
 
 @app.get("/account")
-def account(holder: AccountHolder):
+def account(holder: AccountHolder, request: Request):
     with engine.connect() as c:
         row = (
             run(
@@ -1463,18 +1621,22 @@ def account(holder: AccountHolder):
             else None
         )
         picture = profile_pictures.revision(c, holder["name"])
-        open_sessions = run(
-            c,
-            "SELECT COUNT(*) FROM sessions WHERE owner=:n AND expires>:t",
-            n=holder["name"],
-            t=now(),
-        ).scalar()
+        devices = signin.sessions(
+            c, holder["name"], token(security.cookie(request, "session"))
+        )
+        keys = signin.passkeys(c, holder["name"])
+        keep_days = signin.days(c)
     return {
         "name": holder["name"],
         "picture": picture,
         "display_name": row["display_name"],
         "email": row["email"],
-        "sessions": open_sessions,
+        "sessions": len(devices),
+        "devices": [] if holder["setup"] else devices,
+        "passkeys": [] if holder["setup"] else keys,
+        # Cloudflare Access signs people in by itself.
+        "passkeys_offered": cf_access.password_allowed(request),
+        "keep_days": keep_days,
         "mfa": bool(row["mfa_secret"]),
         "mfa_required": required,
         "setup": holder["setup"],
@@ -1495,15 +1657,16 @@ class Reauth(BaseModel):
 def reauthenticate(request, name, password):
     """Recent proof of the password for sensitive account changes."""
     ip = security.client_ip(request)
-    if security.throttle(ip):
+    device = security.known_device(name, security.cookie(request, DEVICE))
+    if security.throttle(ip, device):
         raise HTTPException(429, "Too many attempts. Try again in a minute.")
     with engine.connect() as c:
-        if security.blocked(c, ip, name):
+        if security.blocked(c, ip, name, device):
             raise HTTPException(429, "Too many failed attempts. Wait 15 minutes.")
         ok = bool(password) and password_matches(c, name, password)
     if not ok:
         with engine.begin() as c:
-            security.failed(c, ip, name)
+            security.failed(c, ip, name, device)
             log(c, name, "password check failed", ip)
         raise HTTPException(403, "The current password is not correct.")
 
@@ -1562,7 +1725,7 @@ def mfa_confirm(
                 n=holder["name"],
             )
             # Every other session predates the second factor. End them.
-            current = token(request.cookies.get("session", ""))
+            current = token(security.cookie(request, "session"))
             run(
                 c,
                 "DELETE FROM sessions WHERE owner=:n AND token<>:k",
@@ -1573,8 +1736,9 @@ def mfa_confirm(
             access.forget_phones(c, holder["name"])
             log(c, holder["name"], "two-step sign-in on", security.client_ip(request))
             if holder["setup"]:
-                start_session(c, response, holder["name"])
-                response.delete_cookie("stratum_setup", path="/")
+                start_session(c, response, holder["name"], request)
+                remember_device(request, response, holder["name"])
+                forget_cookie(request, response, "stratum_setup")
             outcome = codes
     if outcome is None:
         raise HTTPException(
@@ -1632,7 +1796,7 @@ def change_password(data: PasswordChange, user: CurrentUser, request: Request):
             c,
             "DELETE FROM sessions WHERE owner=:n AND token<>:k",
             n=user["name"],
-            k=token(request.cookies["session"]),
+            k=token(security.cookie(request, "session")),
         )
         access.forget_phones(c, user["name"])
         log(c, user["name"], "change password", security.client_ip(request))
@@ -1646,11 +1810,124 @@ def end_other_sessions(user: CurrentUser, request: Request):
             c,
             "DELETE FROM sessions WHERE owner=:n AND token<>:k",
             n=user["name"],
-            k=token(request.cookies["session"]),
+            k=token(security.cookie(request, "session")),
         ).rowcount
         phones = access.forget_phones(c, user["name"])
         log(c, user["name"], "sign out other sessions", str(ended))
     return {"ended": ended, "phones": phones}
+
+
+@app.post("/account/sessions/end")
+def end_one_session(data: signin.SessionId, user: CurrentUser, request: Request):
+    with engine.begin() as c:
+        return signin.end_session(
+            c, user["name"], data, token(security.cookie(request, "session"))
+        )
+
+
+@app.post("/account/confirm/options")
+def confirm_options(user: CurrentUser, request: Request):
+    with engine.begin() as c:
+        return signin.ask(c, request, user["name"])
+
+
+@app.get("/account/confirm")
+def confirm_ways(user: CurrentUser, request: Request):
+    """How this person can prove who they are at this address."""
+    with engine.connect() as c:
+        provider = run(
+            c, "SELECT sso_provider FROM users WHERE name=:n", n=user["name"]
+        ).scalar()
+        item = sso.connection(sso.read(c)[0], provider) if provider else None
+        host = cf_access.request_host(request)
+        return {
+            "passkey": any(k["rp"] == host for k in signin.passkeys(c, user["name"])),
+            "password": not provider,
+            "sso": {"id": provider, "label": item["label"]} if item else None,
+        }
+
+
+@app.post("/account/confirm")
+def confirm_person(data: signin.Proof, user: CurrentUser, request: Request):
+    """Unlock a kept session, or prove who you are before adding a passkey."""
+    name, ip = user["name"], security.client_ip(request)
+    if data.credential:
+        if security.throttle(ip):
+            raise HTTPException(429, "Too many attempts. Try again in a minute.")
+        with engine.begin() as c:
+            ok = signin.check(c, request, data.credential, name) == name
+        if not ok:
+            raise HTTPException(403, "This passkey does not belong to your account.")
+    else:
+        with engine.connect() as c:
+            if run(c, "SELECT sso_provider FROM users WHERE name=:n", n=name).scalar():
+                raise HTTPException(
+                    403, "Sign in again with your organization's account."
+                )
+        reauthenticate(
+            request, name, data.password.get_secret_value() if data.password else ""
+        )
+    with engine.begin() as c:
+        run(
+            c,
+            "UPDATE sessions SET verified=:t,seen=:t WHERE token=:k",
+            t=now(),
+            k=token(security.cookie(request, "session")),
+        )
+        log(
+            c,
+            name,
+            "identity confirmed",
+            ip,
+            detail={"method": "Passkey" if data.credential else "Password"},
+        )
+    return True
+
+
+def just_proved(user, request):
+    """Adding a passkey opens a lasting way in: only right after a sign-in or check."""
+    if not cf_access.password_allowed(request):
+        raise HTTPException(409, "This address signs in through Cloudflare Access.")
+    with engine.connect() as c:
+        verified = run(
+            c,
+            "SELECT verified FROM sessions WHERE token=:k",
+            k=token(security.cookie(request, "session")),
+        ).scalar()
+    if not verified or verified < now() - signin.RECENT:
+        raise signin.Confirm()
+
+
+@app.post("/account/passkeys/options")
+def new_passkey_options(user: CurrentUser, request: Request):
+    just_proved(user, request)
+    with engine.begin() as c:
+        return signin.begin(c, request, user["name"])
+
+
+@app.post("/account/passkeys")
+def add_passkey(data: signin.NewPasskey, user: CurrentUser, request: Request):
+    just_proved(user, request)
+    with engine.begin() as c:
+        return {"passkeys": signin.add(c, request, user["name"], data)}
+
+
+@app.post("/account/passkeys/remove")
+def remove_passkey(data: signin.PasskeyId, user: CurrentUser):
+    with engine.begin() as c:
+        return {"passkeys": signin.remove(c, user["name"], data)}
+
+
+@app.get("/settings/stay-signed-in")
+def stay_signed_in(user: ScopedUser):
+    with engine.connect() as c:
+        return signin.setting(user, c)
+
+
+@app.post("/settings/stay-signed-in")
+def save_stay_signed_in(data: signin.Keep, user: ScopedUser):
+    with engine.begin() as c:
+        return signin.save_setting(user, c, data)
 
 
 @app.post("/account/profile")
@@ -2229,7 +2506,7 @@ class ConsoleAccess(BaseModel):
 
 @app.post("/devices/{uid}/console")
 def console_ticket(uid: str, data: ConsoleAccess, user: ScopedUser, request: Request):
-    return gateway.issue(user, uid, request.cookies["session"], data.purpose)
+    return gateway.issue(user, uid, security.cookie(request, "session"), data.purpose)
 
 
 @app.websocket("/devices/{uid}/console")
@@ -2262,7 +2539,7 @@ def access_websocket(ws) -> str | None:
         row = run(
             c,
             "SELECT access_ref,access_app FROM sessions WHERE token=:k AND expires>:t",
-            k=token(ws.cookies.get("session", "")),
+            k=token(security.cookie(ws, "session")),
             t=now(),
         ).first()
     if row is None:
@@ -2475,7 +2752,7 @@ async def check_switch(data: SwitchCheck, user: ScopedUser, request: Request):
             data.address, data.username, data.password.get_secret_value()
         )
     return await connection_checks.run_check(
-        user, token(request.cookies["session"]), data, request
+        user, token(security.cookie(request, "session")), data, request
     )
 
 
@@ -2484,7 +2761,7 @@ async def check_enrolled(uid: str, user: ScopedUser, request: Request):
     """Test the connection to an enrolled device with its stored sign-in."""
     data = await asyncio.to_thread(connection_checks.enrolled, user, uid)
     return await connection_checks.run_check(
-        user, token(request.cookies["session"]), data, request, uid
+        user, token(security.cookie(request, "session")), data, request, uid
     )
 
 
@@ -4474,7 +4751,7 @@ def cluster_status(user: ScopedUser):
 
 
 @app.get("/system/posture")
-def system_posture(user: ScopedUser):
+def system_posture(user: ScopedUser, request: Request):
     """Server settings that weaken the deployment, for the Health page.
 
     Platform administrators only. Fixed text: no addresses, paths or URLs."""
@@ -4490,6 +4767,30 @@ def system_posture(user: ScopedUser):
                 "on this server, so no proxy is trusted and visitors share the "
                 "proxy's address in sign-in limits and logs. Set it to the address "
                 "of the host that runs cloudflared or your reverse proxy.",
+            }
+        )
+    if security.plain_http(request):
+        found.append(
+            {
+                "id": "plain-http",
+                "tone": "stale",
+                "text": "You opened Stratum without encryption (http), so passwords can "
+                "be read on the way. Use its https address, or publish it with "
+                "./stratumctl set-tunnel or a TLS reverse proxy.",
+            }
+        )
+    if (
+        security.mfa_policy() == "off"
+        and cf_access.state()["mode"] == "off"
+        and not security.access_settings()
+    ):
+        found.append(
+            {
+                "id": "two-step-off",
+                "tone": "info",
+                "text": "Accounts with a Stratum password may sign in without a "
+                "second step. Require it with ./stratumctl set-mfa all. Each person "
+                "sets it up at the next sign-in.",
             }
         )
     if updates.read_status().get("enabled"):
@@ -4852,7 +5153,9 @@ def unifi_config_change(uid: str, data: unifi_settings.Change, user: ScopedUser)
 async def firewall_web_open(
     uid: str, data: firewall_web.Open, user: ScopedUser, request: Request
 ):
-    return await firewall_web.open_page(user, uid, request.cookies["session"], data)
+    return await firewall_web.open_page(
+        user, uid, security.cookie(request, "session"), data
+    )
 
 
 @app.get("/devices/{uid}/wireless-config")
@@ -4963,13 +5266,26 @@ def mobile_link(user: CurrentUser):
 
 
 @app.get("/mobile/phones")
-def mobile_phones(user: ScopedUser, account: CurrentUser):
+def mobile_phones(
+    user: ScopedUser, account: CurrentUser, request: Request, phone: str = ""
+):
+    with engine.begin() as c:
+        signin.seen_with(
+            c, account["name"], phone[:64], token(security.cookie(request, "session"))
+        )
     return mobile.phones(user, account)
 
 
 @app.post("/mobile/phones")
-def mobile_add_phone(data: mobile.Phone, user: ScopedUser, account: CurrentUser):
-    return mobile.add_phone(user, account, data)
+def mobile_add_phone(
+    data: mobile.Phone, user: ScopedUser, account: CurrentUser, request: Request
+):
+    saved = mobile.add_phone(user, account, data)
+    with engine.begin() as c:
+        signin.seen_with(
+            c, account["name"], saved["id"], token(security.cookie(request, "session"))
+        )
+    return saved
 
 
 @app.post("/mobile/phones/test")
@@ -6588,13 +6904,17 @@ def sign_in_options(request: Request):
     Cloudflare Access address the email Cloudflare verified for this visitor."""
     with engine.begin() as c:
         access_state = cf_access.sign_in_state(
-            c, request, bool(request.cookies.get(cf_access.SIGNED_OUT))
+            c, request, bool(security.cookie(request, cf_access.SIGNED_OUT))
         )
         providers = sso.enabled(c) if access_state["password"] else []
         return {
             "providers": providers,
             "local": sso.local_policy(c),
             "access": access_state,
+            "passkeys": access_state["password"] and signin.offered(c),
+            "keep_days": signin.days(c),
+            # Where to go when this page was opened without encryption.
+            "secure_url": security.public_url() if security.public_https() else "",
         }
 
 
@@ -6618,14 +6938,12 @@ def access_session(request: Request, response: Response):
             problem = exc
         else:
             cf_access.signed_in(c, app, ident, username, ip)
-            start_session(c, response, username, ident.ref, app["id"])
+            start_session(c, response, username, request, ident.ref, app["id"])
     if problem:
         return JSONResponse(
             status_code=403, content={"detail": str(problem), "access": problem.reason}
         )
-    response.delete_cookie(
-        cf_access.SIGNED_OUT, path="/", secure=security.secure_cookies()
-    )
+    forget_cookie(request, response, cf_access.SIGNED_OUT)
     return True
 
 
@@ -6657,8 +6975,12 @@ def _continue(request, handle):
     )
 
 
+# Carries "stay signed in" across the visit to the identity provider.
+KEEP = "stratum_keep"
+
+
 @app.get("/auth/sso/{provider}/start", include_in_schema=False)
-def sso_start(provider: str, request: Request):
+def sso_start(provider: str, request: Request, keep: bool = False):
     if not cf_access.password_allowed(request):
         return _sso_page(
             request,
@@ -6678,7 +7000,8 @@ def sso_start(provider: str, request: Request):
     except (sso.SignInError, *HTTPX_ERRORS) as exc:
         return _sso_failed(request, provider[:32], _reason(exc))
     response = Response(status_code=302, headers={"Location": target})
-    cookie(response, sso.COOKIE, browser, sso.FLOW_SECONDS)
+    cookie(request, response, sso.COOKIE, browser, sso.FLOW_SECONDS)
+    cookie(request, response, KEEP, str(int(keep)), sso.FLOW_SECONDS)
     return response
 
 
@@ -6734,7 +7057,7 @@ def sso_finish(request: Request, flow: str = ""):
         # Spent in its own transaction, so a refused sign-in cannot be replayed.
         with engine.begin() as c:
             provider, identity = sso.finish_flow(
-                c, flow, request.cookies.get(sso.COOKIE, "")
+                c, flow, security.cookie(request, sso.COOKIE)
             )
         with engine.begin() as c:
             username = sso.provision(c, provider, identity, ip)
@@ -6751,8 +7074,11 @@ def sso_finish(request: Request, flow: str = ""):
     )
     with engine.begin() as c:
         log(c, username, "login", ip, detail={"method": method})
-        start_session(c, response, username)
-    response.delete_cookie(sso.COOKIE, path="/", secure=security.secure_cookies())
+        run(c, "UPDATE users SET sso_checked=:t WHERE name=:n", t=now(), n=username)
+        keep = security.cookie(request, KEEP) == "1"
+        start_session(c, response, username, request, keep=keep)
+    forget_cookie(request, response, KEEP)
+    forget_cookie(request, response, sso.COOKIE)
     return response
 
 

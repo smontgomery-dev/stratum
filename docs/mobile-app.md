@@ -71,7 +71,9 @@ delivers it. The hub therefore needs outbound port 443 to the ones you use:
 - Signing out in the app turns off alerts on that phone. A session that ends by itself
   does not, so alerts keep coming overnight. When somebody else signs in on that phone,
   alerts for the first account stop there.
-- For a lost phone, use **Account › Log out other sessions**. It also stops the alerts on
+- To stay signed in, or to open the app with Face ID or a fingerprint, see
+  [Staying signed in, and passkeys](signing-in.md). It also says what to do about a lost phone.
+- **Account › Log out other sessions** also stops the alerts on
   all your phones, and so do a new password, turning on two-step sign-in, and an
   administrator who signs the account out everywhere or disables it. Turn alerts on again
   in the app on the phones you still have.

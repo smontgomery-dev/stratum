@@ -315,6 +315,9 @@ def test_settings_validate_and_hide_secrets(client, duo_keys):
     assert client.get("/settings/authentication").status_code == 403
     assert client.post("/settings/authentication", json=settings()).status_code == 403
     assert client.get("/auth/providers").json() == {
+        "passkeys": False,
+        "keep_days": 14,
+        "secure_url": "",
         "providers": [],
         "local": "everyone",
         "access": {"mode": "off", "password": True, "state": "none"},
@@ -432,7 +435,7 @@ def test_duo_rejects_forged_or_misdirected_responses(client, duo_keys):
     page = post_acs(client, good, query["RelayState"][0])
     # Finishing from another browser (no binding cookie) is refused.
     url = finish_url(page)
-    client.cookies.delete("stratum_sso")
+    client.cookies.delete("__Host-stratum_sso")
     assert "did not start in this browser" in client.get(url).text
     # A local account of the same name is never taken over.
     page, _, _ = duo_sign_in(client, duo_keys, name_id="viewer")
@@ -809,6 +812,9 @@ def test_break_glass_local_sign_in(client, duo_keys, monkeypatch, tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert client.get("/auth/providers").json() == {
+        "passkeys": False,
+        "keep_days": 14,
+        "secure_url": "",
         "providers": [],
         "local": "everyone",
         "access": {"mode": "off", "password": True, "state": "none"},

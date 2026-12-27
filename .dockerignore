@@ -1,7 +1,7 @@
 **
 !*.py
 !*.sql
-!requirements.txt
+!requirements.lock
 !requirements-connector.txt
 !requirements-connector.lock
 !index.html
@@ -79,6 +79,7 @@
 !reports.js
 !setup_guide.js
 !account.js
+!signin.js
 !troubleshooting.js
 !sitemap.js
 !wan.js

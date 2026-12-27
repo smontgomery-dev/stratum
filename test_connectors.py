@@ -338,7 +338,7 @@ def test_organization_administrators_manage_their_own(client):
     assert listed["setup"] == seen["setup"]
     (row,) = listed["connectors"]
     assert (row["site"], row["name"]) == (SITE, seen["connectors"][0]["name"])
-    for key in ("id", "state", "version", "update", "last_seen"):
+    for key in ("id", "state", "version", "update", "update_note", "last_seen"):
         assert row[key] == seen["connectors"][0][key], key
     assert "cert1" not in str(row) and first["code"] not in str(row)
     # What belongs to the whole server stays with platform administrators.

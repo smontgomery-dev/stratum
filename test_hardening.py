@@ -43,12 +43,19 @@ def test_client_address_behind_trusted_proxy(monkeypatch):
 
     request = SimpleNamespace(
         client=SimpleNamespace(host="172.18.0.5"),
-        headers={"cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "198.51.100.1"},
+        headers={"cf-connecting-ip": "8.8.4.4", "x-forwarded-for": "8.8.4.4"},
     )
     monkeypatch.delenv("STRATUM_TRUSTED_PROXIES", raising=False)
     assert security.client_ip(request) == "172.18.0.5"
     monkeypatch.setenv("STRATUM_TRUSTED_PROXIES", "172.18.0.0/16")
-    assert security.client_ip(request) == "203.0.113.9"
+    assert security.client_ip(request) == "8.8.4.4"
+    # Cloudflare, then another proxy here: it names Cloudflare, or the tunnel's host.
+    for hop in ("172.67.1.2", "10.0.0.7"):
+        request.headers["x-forwarded-for"] = "8.8.4.4, " + hop
+        assert security.client_ip(request) == "8.8.4.4"
+    # A visitor's own CF-Connecting-IP, passed on by a proxy that is not Cloudflare's.
+    request.headers["x-forwarded-for"] = "8.8.4.4, 9.9.9.9"
+    assert security.client_ip(request) == "9.9.9.9"
     request.headers = {"x-forwarded-for": "198.51.100.1, 172.18.0.9"}
     assert security.client_ip(request) == "198.51.100.1"
     monkeypatch.setenv("STRATUM_TRUSTED_PROXIES", "localhost")
@@ -213,7 +220,7 @@ def test_sessions_end_when_idle_and_after_password_change(client, monkeypatch):
     import db
 
     assert sign_in(client).is_success
-    other = client.cookies.get("session")
+    other = client.cookies.get("__Host-session")
     client.cookies.clear()
     assert sign_in(client).is_success
     # Weak or reused passwords are refused.
@@ -341,7 +348,7 @@ def test_server_posture_for_platform_administrators(client, monkeypatch):
     security._resolved.clear()
     login(client)
     found = {f["id"]: f for f in client.get("/system/posture").json()["findings"]}
-    assert set(found) == {"proxy-trust", "logs-local"}
+    assert set(found) == {"proxy-trust", "logs-local", "two-step-off"}
     # Fixed text: the unresolved name is not echoed back.
     assert "no-such-proxy" not in json.dumps(found)
 
@@ -351,8 +358,130 @@ def test_server_posture_for_platform_administrators(client, monkeypatch):
     monkeypatch.setenv("STRATUM_TRUSTED_PROXIES", "10.0.0.5/32")
     monkeypatch.setenv("STRATUM_LOG_FORWARD", "tls://siem.example.net:6514")
     found = {f["id"] for f in client.get("/system/posture").json()["findings"]}
-    assert found == {"updater"}
+    assert found == {"updater", "two-step-off"}
+    monkeypatch.setenv("STRATUM_REQUIRE_MFA", "all")
+    plain = client.get("/system/posture", headers={"Origin": "http://10.0.0.5:8000"})
+    assert {f["id"] for f in plain.json()["findings"]} == {"updater", "plain-http"}
+    monkeypatch.setenv("STRATUM_REQUIRE_MFA", "off")
 
     client.post("/logout")
     login(client, "viewer")
     assert client.get("/system/posture").status_code == 403
+
+
+def test_strangers_cannot_lock_the_owner_out(client):
+    """A browser that signed in before has its own count of failed sign-ins."""
+    import security
+
+    owner = "203.0.113.50"
+
+    def attempt(password=PASSWORD, name="admin"):
+        security.reset_throttle()
+        return sign_in(client, name, password).status_code
+
+    assert attempt() == 200
+    client.post("/logout")
+    device = client.cookies["__Host-stratum_device"]
+    # The account has 50 failures from many addresses.
+    import db
+
+    with db.engine.begin() as c:
+        for n in range(50):
+            security.failed(c, f"198.51.100.{n}", "admin")
+        assert security.blocked(c, owner, "admin")
+    client.cookies.clear()
+    assert attempt() == 429
+    client.cookies.set("__Host-stratum_device", device)
+    assert attempt() == 200
+    # It opens nothing, belongs to one account, and is still limited.
+    client.post("/logout")
+    assert client.get("/inventory").status_code == 401
+    assert security.known_device("admin", device)
+    for name, value in (
+        ("viewer", device),
+        ("admin", device[:-1] + ("0" if device[-1] != "0" else "1")),
+        ("admin", "x"),
+        ("admin", "1.2.é"),
+        ("admin", ""),
+    ):
+        assert not security.known_device(name, value)
+    assert [attempt("wrong") for _ in range(11)] == [401] * 10 + [429]
+    assert attempt() == 429
+
+
+def test_one_ipv6_network_counts_as_one_visitor(client):
+    import db
+    import security
+
+    with db.engine.begin() as c:
+        for n in range(5):
+            security.failed(c, f"2001:db8:1:2::{n + 1:x}", "admin")
+        assert security.blocked(c, "2001:db8:1:2:ffff::9", "admin")
+        assert not security.blocked(c, "2001:db8:1:3::9", "admin")
+    for n in range(10):
+        assert not security.throttle(f"2001:db8:9:9::{n + 1:x}")
+    assert security.throttle("2001:db8:9:9:1::")
+
+
+def test_cookies_are_bound_to_this_address(client, monkeypatch):
+    first = sign_in(client).headers["set-cookie"]
+    assert first.startswith("__Host-session=")
+    for part in ("Secure", "HttpOnly", "Path=/", "SameSite=strict"):
+        assert part in first
+    assert "domain" not in first.lower()
+    session = client.cookies["__Host-session"]
+    client.cookies.clear()
+    # What a neighbouring name of the same domain could plant is not looked at.
+    client.cookies.set("session", session)
+    assert client.get("/inventory").status_code == 401
+    # The way in on the server itself keeps the plain name.
+    monkeypatch.setenv("STRATUM_PUBLIC_URL", "https://stratum.example.net")
+    local = {"Host": "localhost:8000"}
+    assert client.get("/inventory", headers=local).status_code == 200
+    assert client.get("/inventory").status_code == 401
+    # Plain http without a public address: a browser takes no __Host- cookie there.
+    monkeypatch.delenv("STRATUM_PUBLIC_URL")
+    monkeypatch.setenv("LOCAL_HTTP", "1")
+    assert client.get("/inventory").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "password",
+    [
+        "Password123456!",
+        "StratumAdmin2026!",
+        "Welcome-2026-Welcome",
+        "qwertyuiop12345",
+        "P@ssw0rd!P@ssw0rd!",
+        "sam.montgomery-2026",
+    ],
+)
+def test_guessable_passwords_are_refused(password):
+    import security
+
+    assert "easy to guess" in security.password_problem(password, "sam.montgomery")
+
+
+@pytest.mark.parametrize(
+    "password",
+    [
+        "a-much-better-passphrase",
+        "correct horse battery",
+        "k3vX9-qLp2z-Rm7tW",
+        "829301847562910",
+        "winter tractor violin",
+    ],
+)
+def test_good_passwords_are_accepted(password):
+    import security
+
+    assert security.password_problem(password, "sam.montgomery") is None
+
+
+def test_new_accounts_need_a_good_password(client):
+    sign_in(client)
+    body = {"username": "new-person", "access": "read", "password": "Welcome-2026-Welcome"}  # fmt: skip
+    refused = client.post("/members", json=body)
+    assert refused.status_code == 422 and "easy to guess" in refused.text
+    body["password"] = "violet tractor canyon"
+    assert client.post("/members", json=body).is_success

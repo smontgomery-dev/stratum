@@ -7,6 +7,7 @@ device password is never on this computer.
 """
 
 import asyncio
+import importlib
 import json
 import logging
 import os
@@ -1239,6 +1240,10 @@ def outer_ready(runtime):
         or not getattr(runtime, "writable", False)
     ):
         return
+    if outer_linux is not None and outer_linux.outer_update is not outer_update:
+        # A code update in this process brought another outer_update, and the launcher
+        # kept the installed outer_linux: it added the Linux service to the one before.
+        importlib.reload(outer_linux)
     if runtime.kind in outer_update.FILES:
         # The Linux service says where its updater writes; the others are known.
         place = os.getenv("OUTER_STATUS") if outer_linux else None
