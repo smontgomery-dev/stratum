@@ -15,7 +15,7 @@ Point a firewall's syslog at the Stratum Sensor and Stratum shows who talks to w
 
 FortiGate fills every tab. Palo Alto fills all but DNS and DHCP. For ASA, Sophos and Meraki the security and sign-in lines are read in detail where the table below names them. For other makes an event keeps its text, with the severity of the syslog line and the source address when the line has one. Viewers see no user names and cannot search for them; monitor-only access sees the totals but no log.
 
-Allowed websites and applications are not security events: they are in the traffic log. FortiGate statistics lines (`perf-stats`, `tunnel-stats`) are left out.
+Allowed websites, applications and lookups are not security events, unless the FortiGate calls them dangerous (the categories Malicious Websites, Phishing and Spam URLs, or a botnet application). The others are in the traffic log and under DNS. When there is no security event, the page says which security profiles of the FortiGate sent logs in that time, and the firewall's card counts their lines. A lookup that the DNS filter answers with its block page counts as blocked. FortiGate statistics lines (`perf-stats`, `tunnel-stats`) are left out.
 
 ## How it flows
 

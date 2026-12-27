@@ -1541,6 +1541,21 @@ def _strongest(lists):
     return lists[0]["severity"] if lists else "low"
 
 
+def _compared(c, params):
+    """When each source last gave addresses or names to compare, None for never."""
+    where = "tenant=:tenant AND (:scope='' OR site=:scope) AND (:site='' OR site=:site) AND bucket>=:since"
+    out = {}
+    for key, table in (
+        ("traffic", "firewall_flows"),
+        ("dns", "firewall_dns"),
+        ("agent", "dns_lookups"),
+    ):
+        out[key] = run(
+            c, f"SELECT MAX(bucket) FROM {table} WHERE {where}", **params
+        ).scalar()
+    return out
+
+
 def seen(user, site="", window=WINDOW):
     """Everything in scope that touched a list, for the Threat intelligence page."""
     since = db.now() - window
@@ -1553,6 +1568,7 @@ def seen(user, site="", window=WINDOW):
         where = (
             "tenant=:tenant AND (:scope='' OR site=:scope) AND (:site='' OR site=:site)"
         )
+        compared = _compared(c, params)
         groups: dict[tuple, dict] = {}
 
         def add(kind, site_, who, what, hits, count, last, blocked=0, port="", via=""):
@@ -1668,6 +1684,7 @@ def seen(user, site="", window=WINDOW):
         "window": window,
         "total": len(matches),
         "strong": sum(1 for m in matches if m["severity"] != "low"),
+        "compared": compared,
         "matches": matches[:500],
     }
 

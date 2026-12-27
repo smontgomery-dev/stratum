@@ -44,7 +44,7 @@ const firewallView = (() => {
       pfsense: `Status &gt; System Logs &gt; Settings &gt; Remote Logging Options: tick <b>Send log messages to remote syslog server</b>, enter <code>${ip}:${port}</code> and choose <b>Firewall Events</b>, <b>DHCP service events</b> and <b>General System Events</b> (DNS Resolver). Turn on logging for the rules you want to see.`,
       opnsense: `System &gt; Settings &gt; Logging &gt; Remote: add a destination, transport UDP(4), host <code>${ip}</code>, port ${port}, applications <b>filter (filterlog)</b>, <b>dhcpd</b> and <b>unbound</b>.`,
       unifi: `In UniFi Network, turn on remote syslog (Activity Logging / SIEM server, or Remote Syslog Server on older releases) with <code>${ip}</code> port ${port}, and enable logging on the firewall rules you care about.`,
-      fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port ${port}\nend</code></pre>Set <b>Log Allowed Traffic</b> to <b>All Sessions</b> on the policies you want to see. Security events come from the security profiles on those policies (IPS, antivirus, web filter, application control, DNS filter). VPN, sign-ins and configuration changes are sent as they are.`,
+      fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port ${port}\nend</code></pre>Set <b>Log Allowed Traffic</b> to <b>All Sessions</b> on the policies you want to see. Security events come from the security profiles on those policies (IPS, antivirus, web filter, application control, DNS filter). In the DNS filter profile, turn on <b>Log all DNS queries and responses</b>: without it Stratum sees only a few of the names your clients look up. VPN, sign-ins and configuration changes are sent as they are.`,
       paloalto: `Device &gt; Server Profiles &gt; Syslog: add <code>${ip}</code>, UDP ${port}, BSD format. Then Objects &gt; Log Forwarding: send Traffic, Threat and GlobalProtect logs to that profile and attach it to your security rules.`,
       asa: `<pre><code>logging enable\nlogging timestamp\nlogging trap informational\nlogging host &lt;interface&gt; ${ip}${port === 514 ? '' : ` udp/${port}`}</code></pre>On Firepower Threat Defense, add the same host with UDP ${port} under Devices &gt; Platform Settings &gt; Syslog in the management center.`,
       watchguard: `Fireware Web UI: System &gt; Logging &gt; Syslog Server: tick <b>Send log messages to these syslog servers</b>, add <code>${ip}</code> port ${port}, format <b>Syslog</b>, with the Traffic and Event types. Turn on <b>Send a log message</b> (Logging) in the policies you want to see.`,
@@ -129,10 +129,43 @@ const firewallView = (() => {
         : f.last_seen ? `<span class="badge stale">Last message ${esc(date(f.last_seen))}</span>` : '<span class="badge partial">Waiting for first message</span>';
       return `<article><div class="op-row"><span class="fw-firewalls-logo">${firewallVendors.badge(f.vendor)}</span><b>${esc(f.name)}</b><span>${esc(f.address)} · ${esc(vendorNames[f.vendor] || f.vendor)} · ${esc(f.site)}</span>${badge}
         ${admin && f.connector ? `<button data-logs-for="${esc(f.id)}">Syslog setup</button>` : ''}${admin ? `<button data-remove="${esc(f.id)}">Remove</button>` : ''}</div>
-        <p><small>${number(f.messages)} messages · traffic ${number(f.traffic)} · DNS ${number(f.dns)} · DHCP ${number(f.dhcp)} · events ${number(f.events)}</small></p>
+        <p><small>${number(f.messages)} messages · traffic ${number(f.traffic)} · DNS ${number(f.dns)} · DHCP ${number(f.dhcp)} · events ${number(f.events)}</small>${reports(f)}</p>
         ${!f.last_seen ? `<details><summary>How to point it here</summary><p>${setupHint(f.vendor, receiver(f.site))}</p></details>` : ''}</article>`;
     }).join('');
     return rows || `<p>No firewall added yet. ${admin ? 'Add one, then point its remote syslog at the Stratum Sensor of its site.' : 'An administrator can add one.'}</p>`;
+  }
+
+  // What a FortiGate's security profiles sent (firewall_logs._note_profiles): {name: [lines, last seen]}.
+  const profileName = {'app-ctrl':'application control', webfilter:'web filter', dns:'DNS filter', ips:'IPS', virus:'antivirus', ssl:'SSL inspection', anomaly:'DoS policy',
+    'file-filter':'file filter', dlp:'data loss prevention', emailfilter:'email filter', waf:'web application firewall', ssh:'SSH inspection', voip:'VoIP'};
+  const profiles = f => Object.entries(f.profiles || {}).filter(([k]) => k !== 'unread').sort((a, b) => b[1][0] - a[1][0]);
+  function reports(f) {
+    const list = profiles(f).map(([k, [n]]) => `${esc(profileName[k] || k)} ${number(n)}`), unread = f.profiles?.unread?.[0];
+    return (list.length ? `<br><small>Lines from security profiles: ${list.join(' · ')}</small>` : '') + (unread ? `<br><small>${number(unread)} lines that Stratum does not use</small>` : '');
+  }
+  const words = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list.at(-1);
+  const profileSteps = `<details data-keep="profile-steps"><summary>What to turn on in the FortiGate</summary><ol>
+      <li><b>Policy &amp; Objects › Firewall Policy</b>: open the policy that lets your clients out to the internet.</li>
+      <li>Under <b>Security Profiles</b>, turn on AntiVirus, Web Filter, DNS Filter, Application Control and IPS.</li>
+      <li>Set <b>Log Allowed Traffic</b> to <b>All Sessions</b>.</li></ol></details>`;
+  // Why no security event is listed, one line per firewall in view.
+  function whyQuiet(list) {
+    const since = now() - Number(state.hours) * 3600;
+    const seen = list.firewalls.filter(f => !state.firewall || f.id === state.firewall);
+    let steps = false;
+    const lines = seen.map(f => {
+      const name = `<b>${esc(f.name)}</b>`;
+      if (!f.last_seen) return `${name} has not sent any log yet.`;
+      if (f.last_seen < since) return `${name} has sent nothing in this window. Its last message came ${esc(date(f.last_seen))}.`;
+      const forti = f.vendor === 'fortigate' || profiles(f).length;
+      if (!forti) return `${name} reported no threat. Its security events come from intrusion prevention, antivirus, web filter and application control, when they are on and logged.`;
+      if (!f.profiles) return `${name} sends logs. Stratum has not read a new one since it was updated, so it cannot say yet which security profiles report.`;
+      const active = profiles(f).filter(([, [, last]]) => last >= since).map(([k]) => profileName[k] || k);
+      if (active.length) return `${name} is working: its ${esc(words(active))} sent logs in this window, and none of them blocked anything or found a threat.`;
+      steps = true;
+      return `${name} sends logs, but none from a security profile in this window. Either no profile is on in its policies, or nothing they log has happened.`;
+    });
+    return `<div class="net-note">${lines.map(l => `<p>${l}</p>`).join('')}${steps ? profileSteps : ''}</div>`;
   }
 
   const count = (n, one, many=one+'s') => `${number(n)} ${n === 1 ? one : many}`;
@@ -150,7 +183,7 @@ const firewallView = (() => {
   const find = (ip, names, port, tab='') => !ip ? '—' : `<button type="button" class="link${names[ip] ? '' : ' mono'}" data-find="${esc(ip)}" ${tab ? `data-in="${tab}"` : ''} title="Show only ${esc(ip)}">${esc(names[ip] || ip)}</button>${names[ip] || port ? `<small class="mono">${names[ip] ? esc(ip) : ''}${port ? (names[ip] ? ' ' : '')+'port '+esc(port) : ''}</small>` : ''}`;
   const severityTone = {critical:'error', high:'error', medium:'partial', low:'muted', info:'muted'};
   const severityName = {critical:'Critical', high:'High', medium:'Medium', low:'Low', info:'Information'};
-  const typeName = {ips:'Intrusion', virus:'Malware', webfilter:'Blocked website', app:'Blocked application', botnet:'Botnet and command servers', anomaly:'Scans and floods',
+  const typeName = {ips:'Intrusion', virus:'Malware', webfilter:'Website', app:'Application', dns:'DNS lookup', botnet:'Botnet and command servers', anomaly:'Scans and floods',
     file:'File and data', email:'Email', waf:'Web server protection', ssl:'Encrypted traffic', threat:'Threat', other:'Other',
     'ssl-vpn':'SSL VPN', ipsec:'IPsec', vpn:'VPN', signin:'Sign-in', config:'Configuration', ha:'High availability', routing:'Routing', wireless:'Wireless', system:'System', admin:'Admin', dhcp:'DHCP'};
   const named = t => typeName[t] || t;
@@ -221,7 +254,7 @@ const firewallView = (() => {
 
   const about = {
     security:{title:'Security events', hint:'Threat, website, IP address, host name or rule', kinds:'Which kind',
-      empty:'No security events in this window. They come from the firewall\'s security profiles: intrusion prevention, antivirus, web filter and application control.'},
+      empty:'No security events in this window. They come from the firewall\'s security profiles.', note:'Websites, applications and lookups that the firewall let through are listed only when it calls them dangerous. The others are under Traffic log and DNS.'},
     vpn:{title:'VPN', hint:'User, IP address, tunnel or message', kinds:'Which VPN',
       empty:'No VPN messages in this window.', note:'Who is connected now is on Network › Client VPN, and the state of each tunnel on Network › VPN tunnels.'},
     admin:{title:'Admin and system', hint:'User, IP address, setting or message', kinds:'Which kind',
@@ -240,7 +273,7 @@ const firewallView = (() => {
       <div><dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
       ${r.src ? `<p class="op-row"><button type="button" data-find="${esc(r.src)}">Only this address</button><button type="button" data-find="${esc(r.src)}" data-in="traffic">Its traffic</button></p>` : ''}</div></details></li>`;
   }
-  function eventsTab(d, view, group) {
+  function eventsTab(d, view, group, firewalls) {
     const a = about[group], sum = list => list.reduce((n, r) => n + Number(r.hits), 0);
     const levels = ['critical','high','medium','low','info'].map(k => d.severities.find(r => r.name === k)).filter(Boolean);
     const list = (title, rows, label) => { const most = Math.max(1, ...rows.map(r => r.hits)); return `<div><h3>${title}</h3><ol class="top-list auth-top">${rows.map(r => `<li><span class="top-name"><button type="button" class="link" data-find="${esc(r.name)}">${esc(label(r))}</button></span><small>${Number(r.blocked) >= Number(r.hits) ? 'All blocked' : Number(r.blocked) ? `${number(r.blocked)} blocked` : 'Not blocked'}</small><b>${number(r.hits)}</b><i style="width:${Math.max(1, Math.round(100 * r.hits / most))}%"></i></li>`).join('')}</ol></div>` };
@@ -250,6 +283,7 @@ const firewallView = (() => {
       ${group === 'security' ? pills([['', 'Any result'], ['block', 'Blocked'], ['allow', 'Not blocked']], view.action, 'action', 'Which result') : group === 'admin' ? pills([['', 'Any result'], ['failed', 'Failed']], view.action, 'action', 'Which result') : ''}</div>
       ${group === 'security' && d.top?.length ? `<div class="top-grid fwlog-top">${list('Most seen', d.top.slice(0, 5), r => r.name)}${d.sources?.length ? list('Where from', d.sources.slice(0, 5), r => d.names[r.name] || r.name) : ''}</div>` : ''}
       ${d.rows.length ? byDay(d.rows, r => r.stamp, rows => `<ol class="auth-log-list">${rows.map(r => eventLine(r, d, group)).join('')}</ol>`)
+        : group === 'security' && !sum(d.types) ? whyQuiet(firewalls)
         : quiet(view.q || view.type || view.severity || view.action ? 'No event in this window fits.' : a.empty)}
       ${more(d)}${a.note ? `<p class="net-note">${esc(a.note)}</p>` : ''}`);
   }
@@ -258,7 +292,8 @@ const firewallView = (() => {
     const names = s.clients_named || {};
     return `<h2>Most looked-up names</h2>${table(['Name','Lookups','Clients',''],
         s.domains.map(d => `<tr><td><code>${esc(d.name)}</code></td><td>${number(d.hits)}</td><td>${number(d.clients)}</td><td>${d.blocked ? '<span class="badge partial">Blocked</span>' : ''}</td></tr>`),
-        'No DNS lines in this window. Send the firewall\'s DNS resolver logs (Unbound, dnsmasq, FortiGate DNS) to see names here.')}
+        'No DNS lines in this window. Send the firewall\'s DNS resolver logs (Unbound, dnsmasq) to see names here. On a FortiGate, use a DNS filter profile that logs all queries.')}
+      ${quiet('A FortiGate logs every lookup only when its DNS filter profile has “Log all DNS queries and responses” on. Clients that ask a DNS server inside your network do not pass the firewall: add a DHCP/DNS agent on that server.')}
       <h2>Blocked names</h2>${table(['Name','Lookups','Clients'],
         s.blocked_domains.map(d => `<tr><td><code>${esc(d.name)}</code></td><td>${number(d.hits)}</td><td>${number(d.clients)}</td></tr>`), 'Nothing blocked in this window.')}
       <h2>Busiest DNS clients</h2>${table(['Client','Lookups','Names'],
@@ -314,7 +349,7 @@ const firewallView = (() => {
     const maxHours = 24 * (list.days || 7);
     const windows = [['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days'],['2160','90 days'],['8760','1 year']].filter(([h]) => Number(h) <= maxHours);
     const body = data.error ? `<p class="error" role="alert">${esc(data.error)}</p>` : tab === 'traffic' ? trafficTab(data, views.traffic)
-      : isLog(tab) ? eventsTab(data, views[tab], tab) : {overview:overviewTab, dns:dnsTab, dhcp:dhcpTab}[tab](data);
+      : isLog(tab) ? eventsTab(data, views[tab], tab, list) : {overview:overviewTab, dns:dnsTab, dhcp:dhcpTab}[tab](data);
     const sites = locations.map(s => s.name).filter(n => !$('site').value || n === $('site').value);
     // First run: one explanation and one button, not empty tabs.
     if (!list.firewalls.length) {

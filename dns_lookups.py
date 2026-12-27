@@ -743,6 +743,13 @@ def overview(user, site="", hours=24) -> dict:
             WHERE {where} AND x.last_seen>=:since ORDER BY x.last_seen DESC LIMIT 500"""
         )
         servers = _servers(c, user, site)
+        # A firewall that logs DNS is on other pages. Said here, so nobody thinks
+        # that its lookups are lost.
+        fw, _ = _where(user, site, "q")
+        firewall = rows(
+            f"""SELECT SUM(q.hits) AS hits,MAX(q.bucket) AS last FROM firewall_dns q
+            WHERE {fw} AND q.bucket>=:since"""
+        )[0]
     for item in clients + threats:
         item["called"] = names.get((item["site"], item["client"]))
         item["relay"] = (item["site"], item["client"]) in relays
@@ -757,6 +764,7 @@ def overview(user, site="", hours=24) -> dict:
         "days": history.days("dns"),
         "feeds": threat_feeds.enabled(),
         "servers": servers,
+        "firewall": {"hits": int(firewall["hits"] or 0), "last": firewall["last"]},
         "total": {k: int(v or 0) for k, v in total.items()},
         "timeline": timeline,
         "names": top,

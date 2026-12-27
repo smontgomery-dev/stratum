@@ -54,9 +54,11 @@ const threatIntelView = (() => {
       `<span class="badge ${tones[m.severity]}">${esc(m.category)}</span>`, lists(m.lists),
       `${formatCount(m.hits)}${m.blocked ? `<small class="port-sub">${m.blocked >= m.hits ? 'all blocked' : formatCount(m.blocked) + ' blocked'}</small>` : ''}`, when(m.last)]))}</div>`
       : `<p class="wclient-meta">${all.length ? 'Only matches on low-weight lists (scanners, Tor exits, brute force sources). They are context, not findings.' : 'Nothing on this network touched a listed address or domain in the last 7 days.'}</p>`;
+    const c = seen.compared;
+    const from = !c ? '' : `<p class="wclient-meta">Compared: addresses in firewall logs (${c.traffic ? 'newest ' + ago(c.traffic) + ' ago' : 'none arrived'}), names in firewall logs (${c.dns ? 'newest ' + ago(c.dns) + ' ago' : 'none arrived'}), and names from a DHCP/DNS agent (${c.agent ? 'newest ' + ago(c.agent) + ' ago' : 'none arrived'}).${c.dns || c.agent ? '' : ' Without names, a lookup of a bad domain cannot be found.'}</p>`;
     return `<section class="panel"><div class="panel-title"><h2>Seen on your network</h2><span class="muted">last 7 days</span></div>
       <p class="wclient-meta">Firewall logs, flow records, DNS lookups, VPN sign-ins and each site's own Internet address are compared with the lists. Strong matches also appear under Suspicious clients, where you can act on them.</p>
-      ${body}
+      ${from}${body}
       ${rows.length > shown.length ? `<p class="wclient-meta"><button type="button" class="link" data-more>Show more</button> ${formatCount(shown.length)} of ${formatCount(rows.length)} are shown.</p>` : ''}
       ${weak ? `<p class="wclient-meta"><label class="inline"><input type="checkbox" data-weak ${state.weak ? 'checked' : ''}> Also show ${plural(weak, 'match', 'matches')} on low-weight lists</label></p>` : ''}</section>`;
   }

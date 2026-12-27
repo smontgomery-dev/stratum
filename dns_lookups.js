@@ -69,7 +69,7 @@ const dnsLookups = (() => {
     const reading = d.servers.some(s => s.state==='reading');
     return `<section class="panel"><div class="panel-title"><h2>Malicious names</h2></div>
       ${state.note ? `<p class="wclient-meta" role="status">${esc(state.note)}</p>` : ''}
-      ${open.length ? table(head,open.map(finding)) : `<p class="wclient-meta">${!d.feeds ? 'Threat lists are turned off on this server, so names are not compared with them.' : d.total.hits ? 'No client asked for a name on a threat list in this period.' : reading ? 'Nothing was looked up in this period.' : 'No lookups have arrived, so nothing was compared yet.'}</p>`}
+      ${open.length ? table(head,open.map(finding)) : `<p class="wclient-meta">${!d.feeds ? 'Threat lists are turned off on this server, so names are not compared with them.' : d.total.hits ? 'No client asked for a name on a threat list in this period.' : reading ? 'Nothing was looked up in this period.' : noAgent(d) ? 'This page is filled by the DHCP/DNS agent, and there is none here yet.' : 'No lookups have arrived, so nothing was compared yet.'}</p>`}
       ${fine.length ? `<details class="ip-group" data-keep="expected" ${state.expected ? 'open' : ''}><summary>Marked as expected <b>${formatCount(fine.length)}</b></summary>${table(head,fine.map(finding))}</details>` : ''}</section>`;
   }
 
@@ -81,6 +81,9 @@ const dnsLookups = (() => {
     failed:s.text || 'The agent could not start reading.',
     quiet:'The agent has not reported lately. Check it under Sites › DHCP/DNS agents.',
     off:'Lookups at this server are not read.'}[s.state]);
+  // Lookups in a firewall's log are on other pages, so an empty page here does not mean they are lost.
+  const fromFirewall = d => noAgent(d) && d.firewall?.hits ? `<p class="wclient-meta"><b>The firewall's log has ${plural(d.firewall.hits,'lookup')} in this period.</b> Those are compared with the threat lists too, but they are under Firewall logs › DNS, not here. Matches show under Threat intelligence.</p>` : '';
+  const noAgent = d => !d.servers.some(s => s.state!=='none');
   function servers(d) {
     const list = d.servers.filter(s => s.state!=='none');
     const setup = '<button type="button" data-agents>DHCP/DNS agents</button>';
@@ -88,7 +91,8 @@ const dnsLookups = (() => {
       ${list.length ? table(['Server','Status','',''],list.map(s => [`<b>${esc(s.name)}</b><small>${esc([s.address,every() ? s.site : ''].filter(Boolean).join(' · '))}</small>`,
         `<span class="badge ${badges[s.state][0]}">${badges[s.state][1]}</span>`,esc(says(s)),
         `<div class="drill-row-actions"><button type="button" data-switch="${esc(s.id)}">${s.state==='off' ? 'Turn on' : 'Turn off'}</button><button type="button" data-clear="${esc(s.id)}">Delete stored data</button></div>`]))
-        : `<p class="wclient-meta">Lookups are read on Windows DNS servers that have a DHCP/DNS agent, and ${every() ? 'no site' : 'this site'} has one yet. Add an agent on each DNS server your clients use.</p>`}
+        : `<p class="wclient-meta">Lookups are read on Windows DNS servers that have a DHCP/DNS agent, and ${every() ? 'no site has one' : 'this site has none'} yet. Add an agent on each DNS server your clients use.</p>`}
+      ${fromFirewall(d)}
       <p class="wclient-meta">A client that uses another DNS server, or encrypted DNS in its browser, does not show here. Lookups are kept for ${plural(d.days,'day')} and only administrators see them.</p></section>`;
   }
 
@@ -117,7 +121,7 @@ const dnsLookups = (() => {
         <label class="inline"><input type="checkbox" name="own" ${state.own ? 'checked' : ''}> Also your own domains</label></form>
       ${state.client ? `<div class="op-row flow-filters"><span>Showing only</span><button type="button" data-drop>${esc(state.client.name || state.client.ip || state.client.mac)} ${icon('close')}</button></div>` : ''}
       ${rows.length ? `${table(['Last seen','Client','Name','Type','Lookups','Server'],rows)}<p class="wclient-meta">${formatCount(log.rows.length)} of ${formatCount(log.total)}${log.capped ? ' or more' : ''}. One line per client, name and hour.${log.next!==null ? ' <button type="button" class="link" data-more>Show more</button>' : ''}</p>`
-        : `<p class="wclient-meta">${some ? 'Nothing matches in this period.' : 'No lookups in this period.'}</p>`}</section>`;
+        : `<p class="wclient-meta">${some ? 'Nothing matches in this period.' : noAgent(held.data) ? 'No DHCP/DNS agent reports lookups here.' : 'No lookups in this period.'}</p>`}</section>`;
   }
 
   // ------------------------------------------------------------ page

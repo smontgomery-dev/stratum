@@ -20,6 +20,8 @@ Nothing on a DNS server that already has the agent. It updates itself with Strat
 
 **Turn off** stops the reading on one server and keeps what is stored. **Delete stored data** removes its lookups and findings. Both are in the audit log.
 
+Lookups in a firewall's log do not come here. They are under **Firewall logs › DNS** and are compared with the same lists, and matches show under **Threat intelligence** and **Suspicious clients**. To try the whole chain, see [Test the detection](detection-test.md).
+
 ## Malicious names
 
 Every name from outside your own zones is compared with the threat lists of Stratum when it arrives. When a list changes, the last 7 days are compared again, so a name that is listed later is still found.

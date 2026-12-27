@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import csv
 import ipaddress
+import json
 import logging
 import re
 import secrets
@@ -646,18 +647,29 @@ def _fortigate(kv: dict):
             host=kv.get("hostname") or kv.get("dstinetsvc"),
         )
     if kind == "dns" or sub in ("dns", "dns-query", "dns-response"):
-        if kv.get("botnetdomain") or kv.get("botnetip"):
-            return _forti_threat(kv, "botnet")
         name = _qname(kv.get("qname"))
         client = _ip(kv.get("srcip"))
+        botnet = bool(kv.get("botnetdomain") or kv.get("botnetip"))
+        # "redirect" answers with the address of the block page.
+        action = kv.get("action", "pass").lower()
+        blocked = action == "redirect" or _action(action) == "block"
+        lookup = None
         if name and client:
-            return {
+            lookup = {
                 "kind": "dns",
                 "client": client,
                 "name": name,
                 "qtype": (kv.get("qtype") or "")[:10] or None,
-                "blocked": _action(kv.get("action", "pass")) == "block",
+                "blocked": blocked,
+                # A question has no verdict yet. Its answer has the same number.
+                "question": kv.get("eventtype") == "dns-query",
+                "number": kv.get("xid"),
             }
+        if botnet or blocked or _dangerous(kv):
+            event = _forti_threat(kv, "botnet" if botnet else "dns")
+            return dict(event, lookup=lookup) if lookup else event
+        if lookup:
+            return lookup
     if (
         kind == "event"
         and not kv.get("cfgpath")
@@ -665,12 +677,28 @@ def _fortigate(kv: dict):
     ):
         return _lease(kv.get("ip"), kv.get("mac"), kv.get("hostname"), "ack")
     if kind == "utm" or sub in ("ips", "virus", "webfilter", "anomaly", "app-ctrl"):
-        if _outcome(kv.get("action")) == "block" or sub in ("ips", "virus", "anomaly"):
+        if (
+            _outcome(kv.get("action")) == "block"
+            or sub in ("ips", "virus", "anomaly")
+            or _dangerous(kv)
+        ):
             return _forti_threat(kv, _FORTI_TYPES.get(sub, "other"))
         return None
     if kind == "event":
         return _forti_event(kv, sub)
     return None
+
+
+# FortiGuard categories 26, 61 and 86, and the application category of botnets: worth
+# an event even when the profile only watches and lets the client through.
+_DANGEROUS = ("malicious websites", "phishing", "spam urls")
+
+
+def _dangerous(kv: dict) -> bool:
+    return (
+        kv.get("catdesc", "").strip().lower() in _DANGEROUS
+        or kv.get("appcat", "").strip().lower() == "botnet"
+    )
 
 
 _FORTI_TYPES = {
@@ -694,6 +722,7 @@ def _forti_threat(kv: dict, kind: str):
     name = {
         "virus": kv.get("virus") or kv.get("filename"),
         "webfilter": kv.get("catdesc") or "Blocked website",
+        "dns": kv.get("catdesc") or "Blocked lookup",
         "app": kv.get("app"),
         "botnet": kv.get("botnetdomain") or kv.get("botnetip"),
         "file": kv.get("filename") or kv.get("filtername"),
@@ -705,8 +734,10 @@ def _forti_threat(kv: dict, kind: str):
         risk = risk or "high"
     elif kind == "app":
         risk = _severity(kv.get("apprisk")) or risk or "low"
-    elif kind == "webfilter":
+    elif kind in ("webfilter", "dns"):
         risk = risk or "low"
+    if _dangerous(kv) and risk not in ("critical", "high"):
+        risk = "high"
     words = [name or kv.get("subtype") or "Threat"]
     if host and host != name:
         words.append(f"({host})")
@@ -725,7 +756,9 @@ def _forti_threat(kv: dict, kind: str):
         kv.get("srcip"),
         kv.get("dstip"),
         kv.get("dstport"),
-        _outcome(kv.get("action")),
+        "block"
+        if kv.get("action", "").lower() == "redirect"
+        else _outcome(kv.get("action")),
         kv.get("policyname")
         or (f"Policy {kv['policyid']}" if kv.get("policyid", "0") != "0" else None),
         kv.get("user"),
@@ -1067,6 +1100,10 @@ _SERVICE = re.compile(r'(?<![\w-])(?:dstport|dst_port)="?(\d+)')
 _PANOS_URL = re.compile(r",THREAT,url,")
 
 
+# The security profile that wrote a FortiGate line.
+_PROFILE = re.compile(r'\btype="?utm"? .{0,40}?\bsubtype="?([a-z][a-z-]{1,20})')
+
+
 def _visited(raw, parsed):
     """(client, site name, port) of a line about a visit to a website, or None. Also
     for lines that parse() leaves out, such as a web filter that let the visit pass."""
@@ -1341,15 +1378,27 @@ def ingest(c, tenant, site, firewall, records):
     kept: Counter = Counter()
     sessions: list[dict] = []
     counts: Counter = Counter()
+    reports: Counter = Counter()  # lines per security profile, and those not read
+    reported: dict[str, int] = {}
+    asked: list[tuple] = []  # FortiGate's questions, until their answer is seen
+    answered: set[tuple] = set()
     seen = intrusion_logs.Seen()
     for record in records:
         parsed = parse(record.get("raw"))
         stamp = log_spool.arrived(record, t)
-        seen.line(parsed, _visited(record.get("raw"), parsed or {}), stamp)
+        lookup = parsed.get("lookup") if parsed else None
+        seen.line(lookup or parsed, _visited(record.get("raw"), parsed or {}), stamp)
         counts["messages"] += 1
+        profile = _PROFILE.search(record["raw"][:2048])
+        if profile or parsed is None:
+            name = profile[1] if profile else "unread"
+            reports[name] += 1
+            reported[name] = max(stamp, reported.get(name, 0))
         if parsed is None:
             continue
         bucket = stamp - stamp % BUCKET
+        if lookup:
+            _count_lookup(lookup, bucket, queries, asked, answered)
         kind = parsed["kind"]
         counts[kind] += 1
         if parsed.get("session"):
@@ -1378,14 +1427,7 @@ def ingest(c, tenant, site, firewall, records):
         elif kind == "dns":
             if parsed.get("reply"):
                 continue  # Unbound logs the query and the reply: count one
-            key = (
-                bucket,
-                parsed.get("client") or "",
-                parsed["name"],
-                parsed.get("qtype") or "",
-                int(parsed["blocked"]),
-            )
-            queries[key] += 1
+            _count_lookup(parsed, bucket, queries, asked, answered)
         elif kind == "dhcp":
             leases[parsed["mac"]] = dict(parsed, stamp=stamp)
         elif kind == "event" and not parsed.get("quiet"):
@@ -1406,6 +1448,9 @@ def ingest(c, tenant, site, firewall, records):
                     stamp=stamp,
                     hits=1,
                 )
+    for turn, key in asked:
+        if turn not in answered:
+            queries[key] += 1
     for key, hits in flows.items():
         bucket, src, dst, dport, proto, action = key
         _upsert(
@@ -1551,9 +1596,46 @@ def ingest(c, tenant, site, firewall, records):
         e=counts["event"],
         i=firewall,
     )
+    _note_profiles(c, firewall, reports, reported)
     if secrets.randbelow(300) == 0:
         prune(c)
     return dict(counts)
+
+
+def _count_lookup(lookup, bucket, queries, asked, answered):
+    """Count one DNS lookup. A FortiGate that logs every lookup writes the question and
+    the answer: the answer counts, because it says whether the name was blocked."""
+    client, name = lookup.get("client") or "", lookup["name"]
+    qtype = lookup.get("qtype") or ""
+    key = (bucket, client, name, qtype, int(lookup["blocked"]))
+    turn = (client, name, qtype, lookup.get("number"))
+    if lookup.get("question"):
+        asked.append((turn, key))
+        return
+    answered.add(turn)
+    queries[key] += 1
+
+
+def _profiles(text) -> dict | None:
+    try:
+        found = json.loads(text) if text else None
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _note_profiles(c, firewall, reports, reported):
+    """Add to what the firewall's security profiles sent. After the counts above, so
+    that this row is held and two sensors do not overwrite each other."""
+    held = run(c, "SELECT profiles FROM firewalls WHERE id=:i", i=firewall).scalar()
+    kept = _profiles(held) or {}
+    for name, lines in reports.items():
+        if name in kept or len(kept) < 30:
+            before = kept.get(name, [0, 0])
+            kept[name] = [before[0] + lines, max(before[1], reported[name])]
+    text = json.dumps(kept, sort_keys=True)
+    if text != held:
+        run(c, "UPDATE firewalls SET profiles=:p WHERE id=:i", p=text, i=firewall)
 
 
 def _upsert(c, table, key, add, tenant, site, label=None):
@@ -1612,7 +1694,7 @@ def listing(user, site=""):
         rows = run(
             c,
             f"""SELECT f.id,f.site,f.name,f.address,f.vendor,f.created,f.last_seen,f.messages,
-            f.traffic,f.dns,f.dhcp,f.events FROM firewalls f WHERE {where} ORDER BY f.site,f.name""",
+            f.traffic,f.dns,f.dhcp,f.events,f.profiles FROM firewalls f WHERE {where} ORDER BY f.site,f.name""",
             **params,
         ).mappings()
         out = [dict(r) for r in rows]
@@ -1627,6 +1709,7 @@ def listing(user, site=""):
         }
     for item in out:
         item["connector"] = item["site"] in connected
+        item["profiles"] = _profiles(item["profiles"])
     return {"firewalls": out, "vendors": VENDORS, "days": days()}
 
 
