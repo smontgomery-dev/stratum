@@ -123,6 +123,7 @@
 !device_tests.js
 !packet_captures.js
 !pings.js
+!call_quality.js
 !exposure.js
 !synthetics.js
 !radius.js

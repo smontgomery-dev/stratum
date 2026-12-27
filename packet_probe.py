@@ -434,8 +434,9 @@ def _wide():
     return tuple(number.values()), tuple(number[c["name"]] for c in used if not c["address"])  # fmt: skip
 
 
-def _only_mirrored(used, spare):
+def _only_mirrored(used, spare, calls=False):
     """A filter that the system runs before a packet costs this program anything.
+    calls: only what may be a call goes through, and only the start of each packet.
 
     A card without an address carries nothing but the mirror. On the others it leaves
     out this computer's own traffic. What stays there: packets for somebody else, TCP
@@ -467,7 +468,25 @@ def _only_mirrored(used, spare):
         (0x60, 0, None, None),
         (IS, 1, "take", "drop"),  # to everybody
         "take",
-        (TAKE, 0x40000, None, None),
+    ]
+    if calls:
+        program += [
+            (HALF, 12, None, None),
+            (IS, 0x0800, "four", None),
+            (IS, 0x86DD, None, "tagged"),
+            (BYTE, 20, None, None),
+            (IS, 17, "start", "drop"),
+            "four",
+            (BYTE, 23, None, None),
+            (IS, 17, "start", None),
+            (IS, 47, "start", "drop"),
+            "tagged",
+            (IS, 0x8100, "start", None),
+            (IS, 0x88A8, "start", "drop"),
+            "start",
+        ]
+    program += [
+        (TAKE, CALL_BYTES if calls else 0x40000, None, None),
         "drop",
         (TAKE, 0, None, None),
     ]
@@ -495,8 +514,8 @@ class Wide:
 
     ATTACH_FILTER = 26
 
-    def __init__(self, s):
-        self.s, self.known = s, None
+    def __init__(self, s, calls=False):
+        self.s, self.calls, self.known = s, calls, None
         self.look()
 
     def look(self):
@@ -507,7 +526,7 @@ class Wide:
             return
         if found == self.known:
             return
-        code = _only_mirrored(*found)
+        code = _only_mirrored(*found, self.calls)
         held = ctypes.create_string_buffer(code, len(code))
         self.s.setsockopt(
             socket.SOL_SOCKET,
@@ -524,13 +543,13 @@ class Wide:
         self.known = found
 
 
-def _listen_wide():
+def _listen_wide(calls=False):
     s = _open()
     with contextlib.suppress(OSError):
         s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 * 1024 * 1024)
     try:
         s.setsockopt(SOL_PACKET, AUXDATA, 1)
-        wide = Wide(s)  # before the socket takes anything
+        wide = Wide(s, calls)  # before the socket takes anything
         # Every card. socket.bind() needs the name of one.
         place = struct.pack("=H2siHBB8s", socket.AF_PACKET, b"\0\3", 0, 0, 0, 0, b"")
         if ctypes.CDLL(None).bind(s.fileno(), place, len(place)):
@@ -1797,6 +1816,286 @@ class Observer:
         }
 
 
+# ------------------------------------------------------------------ voice and video calls
+#
+# Calls and meetings send RTP over UDP. Its header is readable even when the voice inside
+# is encrypted (SRTP), and it numbers and times every packet. CallMeter reads those
+# numbers in the copy of the firewall's traffic. What is missing or late there was lost or
+# held up before the firewall: in packets from a client that is the site's own network, in
+# packets to a client it is the internet. call_quality.py on the server draws that
+# conclusion. The meter reads headers only, and keeps two addresses, two ports, and sums.
+#
+# Recognized: plain RTP and SRTP (RFC 3550: Teams, Meet, Webex, phones), the same inside
+# TURN channel data (RFC 8656), and Zoom's own wrapping, as described in "Enabling Passive
+# Measurement of Zoom Performance in Production Networks" (IMC 2022). Calls that fell
+# back to TCP look like any other HTTPS and are not seen.
+
+CALL_STEP = 60  # seconds one row covers, aligned
+CALL_STREAMS = (
+    4000  # streams at once, and as many that still have to prove they are RTP
+)
+CALL_ROWS = 600  # rows of one report; the ones with the most packets
+CALL_PROOF = 12  # packets in sequence before a stream counts as a call
+CALL_IDLE = 30
+CALL_JUMP = 3000  # a larger step in the numbering is a new start, not loss
+CALL_CUT = 0.2  # seconds without voice that a listener notices
+CALL_DOUBT = 500  # one packet in this many missed by the reader spoils a minute
+CALL_BYTES = 256  # of a packet: every header fits, also inside a tunnel
+RATES = (8000, 16000, 24000, 32000, 44100, 48000, 90000)
+# RFC 3551: payload types whose clock is fixed. Others are measured.
+FIXED = {0: 8000, 3: 8000, 4: 8000, 5: 8000, 6: 16000, 7: 8000, 8: 8000, 9: 8000, 12: 8000, 15: 8000, 18: 8000, 26: 90000, 31: 90000, 32: 90000, 34: 90000}  # fmt: skip
+# Zoom's kinds: where RTP starts, and what it carries.
+ZOOM = {15: (19, "audio"), 16: (24, "video"), 13: (27, "video")}
+ZOOM_TYPES = (98, 99, 112, 113)  # 110 is repair data with a numbering of its own
+
+
+def _udp(data):
+    """(sender, its port, receiver, its port, payload) of a UDP packet, also inside
+    ERSPAN, GRE or VXLAN. None for anything else."""
+    for _ in range(3):  # a mirror packed once, and something packed inside it
+        at = 14
+        kind = data[12] << 8 | data[13]
+        while kind in (0x8100, 0x88A8):
+            kind = data[at + 2] << 8 | data[at + 3]
+            at += 4
+        if kind == 0x0800:
+            if (data[at + 6] << 8 | data[at + 7]) & 0x3FFF:
+                return None  # a fragment. Calls do not send those.
+            number, ends = data[at + 9], (data[at + 12 : at + 16], data[at + 16 : at + 20])  # fmt: skip
+            at += (data[at] & 15) * 4
+        elif kind == 0x86DD:
+            number, ends = data[at + 6], (data[at + 8 : at + 24], data[at + 24 : at + 40])  # fmt: skip
+            at += 40
+        else:
+            return None
+        if number == 17:
+            source, target = struct.unpack_from("!HH", data, at)
+            if target != 4789:
+                return ends[0], source, ends[1], target, data[at + 8 :]
+            data = data[at + 16 :]
+        elif number == 47:
+            flags, inner = struct.unpack_from("!HH", data, at)
+            at += 4 + sum(4 for bit in (0x8000, 0x2000, 0x1000) if flags & bit)
+            if inner == 0x88BE:  # ERSPAN type II has a header, type I none
+                at += 8 if flags & 0x1000 else 0
+            elif inner == 0x22EB:
+                at += 20 if data[at + 11] & 1 else 12
+            elif inner != 0x6558:
+                return None
+            data = data[at:]
+        else:
+            return None
+    return None
+
+
+def _rtp(load):
+    """(media or None, app, where RTP starts) in a UDP payload, or None."""
+    first = load[0]
+    if first >> 6 == 2:
+        at, media, app = 0, None, ""
+    elif 0x40 <= first < 0x80 and load[4] >> 6 == 2:
+        # Channel data says its own length, which tells it from QUIC.
+        if not 12 <= (load[2] << 8 | load[3]) < 1500:
+            return None
+        at, media, app = 4, None, "turn"
+    else:
+        at = 8 if first == 5 else 0
+        found = ZOOM.get(load[at])
+        if found is None:
+            return None
+        at, media, app = at + found[0], found[1], "zoom"
+        if load[at] >> 6 != 2 or load[at + 1] & 127 not in ZOOM_TYPES:
+            return None
+    if 192 <= load[at + 1] <= 223 or len(load) < at + 12:
+        return None  # RTCP, or too short
+    return media, app, at
+
+
+class Voice:
+    """One RTP stream: a microphone, a camera or a shared screen, in one direction."""
+
+    __slots__ = ("clock", "cuts", "gap", "got", "high", "jitter", "last", "media", "minute", "missing", "proof", "sent", "span", "start", "steps")  # fmt: skip
+
+    def __init__(self, media, kind, seq, sent, moment):
+        self.media, self.clock = media, FIXED.get(kind, 0)
+        self.high, self.sent, self.last, self.proof = seq, sent, moment, 1
+        self.start = (moment, sent)
+        self.missing: set[int] = set()
+        self.fresh(moment)
+
+    def fresh(self, moment):
+        self.minute = int(moment // CALL_STEP * CALL_STEP)
+        self.span = [moment, moment]
+        self.got = self.steps = self.cuts = 0
+        self.jitter = self.gap = 0.0
+        self.missing.clear()
+
+    def packet(self, seq, sent, marker, moment):
+        """Count one packet. False when it does not follow the ones before it."""
+        step = (seq - self.high) & 0xFFFF
+        if not self.got:
+            self.span = [moment, moment]
+        if step == 0 or step > 0xFFFF - 512:  # again, or late
+            if seq in self.missing:
+                self.missing.discard(seq)
+                self.got += 1
+            return True
+        self.span[1] = moment
+        if step > CALL_JUMP:
+            if self.proof < CALL_PROOF:
+                return False
+            self.high, self.sent, self.last = seq, sent, moment
+            self.start = (moment, sent)
+            self.got += 1
+            return True
+        self.proof += 1
+        self.got += 1
+        passed = moment - self.last
+        if step > 1:
+            self.missing.update((self.high + n) & 0xFFFF for n in range(1, step))
+            # A packet holds 60 ms at most, so one lost after silence is no long gap.
+            self._quiet(min(passed, step * 0.06))
+        ticks = (sent - self.sent + 0x80000000 & 0xFFFFFFFF) - 0x80000000
+        if ticks:  # packets of one picture carry the same time
+            if not self.clock:
+                self._measure(sent, moment)
+            elif step == 1 and not (marker and self.media != "video"):
+                # Not after silence, where a voice stream starts again (marker).
+                late = passed - ticks / self.clock
+                if abs(late) < 10:
+                    self.jitter += abs(late)
+                    self.steps += 1
+                    self._quiet(late)
+            self.sent, self.last = sent, moment
+        self.high = seq
+        return True
+
+    def _quiet(self, seconds):
+        if seconds >= CALL_CUT:
+            self.cuts += 1
+            self.gap = max(self.gap, seconds)
+
+    def _measure(self, sent, moment):
+        """The clock of the sender, from two seconds of its own times."""
+        passed = moment - self.start[0]
+        if passed < 2:
+            return
+        ticks = sent - self.start[1] & 0xFFFFFFFF
+        for rate in RATES:
+            if abs(ticks / passed - rate) < 0.04 * rate:
+                self.clock = rate
+                if self.media is None:
+                    self.media = "video" if rate == 90000 else "audio"
+                return
+        self.start = (moment, sent)
+
+
+class CallMeter:
+    """Finds the calls in a copy of traffic and adds up how well their packets came."""
+
+    def __init__(self):
+        self.streams: dict[tuple, Voice] = {}
+        self.unsure: dict[tuple, Voice] = {}
+        self.rows: dict[tuple, list] = {}
+        self.missed: dict[int, list[int]] = {}
+        self.total = 0
+
+    def frame(self, data, moment):
+        # Nearly everything on a mirror is TCP or QUIC, so what is no call leaves early.
+        kind = data[12:14]
+        if kind == b"\x08\0" and data[23] not in (17, 47):
+            return
+        with contextlib.suppress(IndexError, struct.error):
+            packet = _udp(data)
+            if packet and (found := _rtp(packet[4])):
+                self._count(packet, *found, moment)
+
+    def _count(self, packet, media, app, at, moment):
+        load = packet[4]
+        kind, seq, sent, ssrc = struct.unpack_from("!BHII", load, at + 1)
+        marker, kind = kind >> 7, kind & 127
+        key = (*packet[:4], ssrc, kind if app == "zoom" else -1)
+        held = self.streams.get(key)
+        if held is None:
+            held = self.unsure.pop(key, None)
+            if held is None or not held.packet(seq, sent, marker, moment):
+                held = Voice(media, kind, seq, sent, moment)
+                held.got = 1
+            if held.proof < CALL_PROOF:
+                self.unsure[key] = held
+                if len(self.unsure) > CALL_STREAMS:
+                    del self.unsure[next(iter(self.unsure))]
+                return
+            if len(self.streams) >= CALL_STREAMS:
+                return
+            self.streams[key] = held
+            self.total += 1
+            return
+        if not 0 <= moment - held.minute < CALL_STEP:
+            self._row(key, held)
+            held.fresh(moment)
+        held.packet(seq, sent, marker, moment)
+
+    def _row(self, key, voice):
+        """Add a stream's minute to its row: one per direction and kind of media."""
+        if not voice.got:
+            return
+        media = voice.media or "audio"
+        name = (voice.minute, *key[:4], media, "zoom" if key[5] >= 0 else "")
+        row = self.rows.get(name)
+        if row is None:
+            if len(self.rows) >= CALL_STREAMS:
+                return
+            row = self.rows[name] = [*voice.span, 0, 0, 0.0, 0, 0, 0.0]
+        row[0], row[1] = min(row[0], voice.span[0]), max(row[1], voice.span[1])
+        row[2] += voice.got
+        row[3] += len(voice.missing)
+        row[4] += voice.jitter
+        row[5] += voice.steps
+        row[6] += voice.cuts
+        row[7] = max(row[7], voice.gap)
+
+    def reader(self, frames, dropped, moment):
+        """What the reader got and missed since the last time. Packets that it missed
+        itself look like loss, so the server does not judge such a minute."""
+        for at in {int(m // CALL_STEP * CALL_STEP) for m in (moment, moment - STATUS)}:
+            held = self.missed.setdefault(at, [0, 0])
+            held[0] += frames
+            held[1] += dropped
+
+    def harvest(self, moment):
+        """The rows of the minutes that are over."""
+        until = int(moment // CALL_STEP * CALL_STEP)
+        for key, voice in list(self.streams.items()):
+            if voice.minute < until:
+                self._row(key, voice)
+                voice.fresh(moment)
+            if moment - voice.last > CALL_IDLE:
+                del self.streams[key]
+        for key, voice in list(self.unsure.items()):
+            if not 0 <= moment - voice.last <= CALL_IDLE:
+                del self.unsure[key]
+        done = {k: v for k, v in self.rows.items() if k[0] < until}
+        self.rows = {k: v for k, v in self.rows.items() if k[0] >= until}
+        text = lambda raw: str(ipaddress.ip_address(raw))
+        out = []
+        for name in sorted(done, key=lambda k: -done[k][2])[:CALL_ROWS]:
+            at, source, port, target, to, media, app = name
+            first, last, got, lost, jitter, steps, cuts, gap = done[name]
+            frames, dropped = self.missed.get(at, (0, 0))
+            out.append([
+                at, text(source), port, text(target), to, media, app,
+                int(first - at), min(CALL_STEP, int(last - at) + 1), got, lost,
+                round(jitter / steps * 100_000) if steps else None,
+                cuts, round(gap * 1000), int(dropped * CALL_DOUBT > frames),
+            ])  # fmt: skip
+        self.missed = {k: v for k, v in self.missed.items() if k >= until - CALL_STEP}
+        return out
+
+    def status(self):
+        return {"code": "reading", "streams": len(self.streams), "heard": self.total}
+
+
 # ------------------------------------------------------------------ intrusion detection
 #
 # Suricata compares the same decrypted copy with detection rules. It runs in a container
@@ -2485,8 +2784,12 @@ class Ring:
 class Calls:
     """The same with one system call for each packet, for a small computer."""
 
+    STAMP = 35  # SO_TIMESTAMPNS: when the system got the packet, not when it was read
+
     def __init__(self, s):
         self.s = s
+        with contextlib.suppress(OSError):
+            s.setsockopt(socket.SOL_SOCKET, self.STAMP, 1)
         s.setblocking(False)
         self.poll = select.poll()
         self.poll.register(s, select.POLLIN)
@@ -2494,7 +2797,7 @@ class Calls:
     def read(self, wait):
         for i in range(256):
             try:
-                frame, _, _, place = self.s.recvmsg(WHOLE + 1)
+                frame, extra, _, place = self.s.recvmsg(WHOLE + 1, 64)
             except BlockingIOError:
                 if i or not self.poll.poll(wait * 1000):
                     return
@@ -2504,7 +2807,14 @@ class Calls:
                     COPIED[socket.if_nametoindex(place[0])] = time.monotonic()
             # 4: sent by this host itself (PACKET_OUTGOING).
             if place[2] != 4:
-                yield frame, time.time()
+                yield frame, self._time(extra)
+
+    def _time(self, extra):
+        for level, kind, data in extra:
+            if level == socket.SOL_SOCKET and kind == self.STAMP and len(data) == 16:
+                seconds, ns = struct.unpack("=qq", data)
+                return seconds + ns / 1e9
+        return time.time()
 
     def close(self):
         pass
@@ -2583,14 +2893,16 @@ class Nobody:
         return None
 
 
-def observe(interface, emit, stop, engine=None):
+def observe(interface, emit, stop, engine=None, calls=False):
     """Read the copy on one card until told to stop. emit() takes each report."""
+    meter = CallMeter() if calls else None
+    before_told = (0, 0)
     dropped, recent, wide = 0, collections.deque(), None
     apart = None
     if interface == ALL:
-        # For the engine alone. Who uses which site is only read from a card that an
-        # administrator named for it.
-        opened, wide = _listen_wide()
+        # For the engine and the calls. Who uses which site is only read from a card that
+        # an administrator named for it.
+        opened, wide = _listen_wide(calls and engine is None)
         watch = Nobody()
     else:
         opened = _listen(interface)
@@ -2601,7 +2913,8 @@ def observe(interface, emit, stop, engine=None):
     try:
         with opened as s, contextlib.closing(_source(s)) as source:
             told = sent = time.monotonic()
-            emit({"status": _status(watch, 0, engine, recent, frames)})
+            status = _status(watch, 0, engine, recent, frames)
+            emit({"status": status | ({"calls": meter.status()} if meter else {})})
             wait = 1 if engine is None else 0.2
             while not stop.is_set():
                 before = frames
@@ -2614,6 +2927,8 @@ def observe(interface, emit, stop, engine=None):
                             watch.frame(frame, moment)
                         if engine is not None:
                             engine.frame(frame, moment)
+                        if meter is not None:
+                            meter.frame(frame, moment)
                 except OSError:
                     raise Problem("interface") from None
                 if frames == before:
@@ -2634,7 +2949,13 @@ def observe(interface, emit, stop, engine=None):
                     engine.pump()
                 with contextlib.suppress(OSError):
                     dropped += struct.unpack("II", s.getsockopt(SOL_PACKET, STATISTICS, 8))[1]  # fmt: skip
-                emit({"status": _status(watch, dropped, engine, recent, frames)})
+                status = _status(watch, dropped, engine, recent, frames)
+                if meter is not None:
+                    status["calls"] = meter.status()
+                    got, gone = (a - b for a, b in zip((frames, dropped), before_told, strict=True))  # fmt: skip
+                    meter.reader(got, gone, time.time())
+                    before_told = (frames, dropped)
+                emit({"status": status})
                 full = engine is not None and engine.crowded()
                 if tick - sent >= WINDOW or full or (apart and apart.batches):
                     batch = watch.harvest(time.time())
@@ -2643,6 +2964,9 @@ def observe(interface, emit, stop, engine=None):
                         if engine is not None and (matches := engine.harvest()):
                             batch = batch or {"id": os.urandom(8).hex(), "at": int(time.time()), "rows": [], "found": []}  # fmt: skip
                             batch["matches"] = matches
+                        if meter is not None and (heard := meter.harvest(time.time())):
+                            batch = batch or {"id": os.urandom(8).hex(), "at": int(time.time()), "rows": [], "found": []}  # fmt: skip
+                            batch["calls"] = heard
                     if batch:
                         emit({"batch": batch})
     finally:
@@ -2676,12 +3000,12 @@ def _framed(write):
     return emit
 
 
-def child(interface):
-    """`python packet_probe.py observe CARD`: reports on standard output. A process of
+def child(interface, calls=False):
+    """`python packet_probe.py observe CARD [calls]`: reports on standard output. A process of
     its own, so a busy mirror never holds up the connector's other work."""
     emit = _framed(lambda data: (sys.stdout.buffer.write(data), sys.stdout.flush()))
     try:
-        observe(interface, emit, threading.Event())
+        observe(interface, emit, threading.Event(), calls=calls)
     except Problem as problem:
         emit({"code": problem.code})
     except (BrokenPipeError, KeyboardInterrupt):
@@ -2704,6 +3028,7 @@ class Mirror:
         self.stop = threading.Event()
         # Detection rules: {"sha256", "size", "custom"}, and the folder they are kept in.
         self.rules: dict | None = None
+        self.calls = False  # whether calls are measured in the copy (CallMeter)
         self.folder: str | None = None
         self.using = ""  # the checksum of the rules the engine got
         self.refused = ""  # rules it could not start with
@@ -2761,7 +3086,7 @@ class Mirror:
         with self.lock:
             interface, same = self.wanted, self.rules == rules
         if same and interface is not None:
-            self.configure(interface, rules, again=True)
+            self.configure(interface, rules, again=True, calls=self.calls)
 
     def _good(self):
         """The checksum of the last rules that passed a self-check, or an empty text."""
@@ -2806,11 +3131,12 @@ class Mirror:
             self.refused = self.using
             raise Problem("rules")
 
-    def configure(self, interface, rules=None, again=False):
+    def configure(self, interface, rules=None, again=False, calls=False):
         with self.lock:
-            if interface == self.wanted and rules == self.rules and not again:
+            same = (interface, rules, calls) == (self.wanted, self.rules, self.calls)
+            if same and not again:
                 return
-            self.rules = rules
+            self.rules, self.calls = rules, calls
             self.stop.set()
             self.wanted, self.told = interface, 0.0
             self.state = {"code": "starting"}
@@ -2848,7 +3174,7 @@ class Mirror:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
                 s.settimeout(STATUS * 6)
                 s.connect(os.getenv("CONNECTOR_CAPTURE_SOCKET", SOCKET))
-                ask = {"op": "observe", "interface": interface}
+                ask = {"op": "observe", "interface": interface, "calls": self.calls}
                 rules = self.rules
                 packed = self._choose(rules) if rules else None
                 memory = self._engine_memory()
@@ -2888,7 +3214,7 @@ class Mirror:
     def _child(self, interface, stop):
         import subprocess
 
-        command = [sys.executable, "-I", os.path.abspath(__file__), "observe", interface]  # fmt: skip
+        command = [sys.executable, "-I", os.path.abspath(__file__), "observe", interface, *(["calls"] if self.calls else [])]  # fmt: skip
         with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as p:  # fmt: skip
 
             def read(count):
@@ -2919,6 +3245,9 @@ class Mirror:
                     if self.state.get("code") != "reading":
                         self.told = 0.0
                     self.state = {"code": "reading", **report["status"]}
+                    if self.calls and "calls" not in self.state:
+                        # A helper from before calls were measured.
+                        self.state["calls"] = {"code": "old"}
                     if self.rules and "engine" in self.state:
                         self.state["engine"]["rules"] = self.using
                         self._judge(self.state["engine"])
@@ -3031,7 +3360,7 @@ def _observed(s, request, reading):
             rules, custom = _receive(s, sizes[0]), _receive(s, sizes[1])
             engine = Engine(rules, custom.decode("utf-8", "replace"), memory=_memory(request.get("memory")))  # fmt: skip
         try:
-            observe(interface, _framed(s.sendall), threading.Event(), engine)
+            observe(interface, _framed(s.sendall), threading.Event(), engine, request.get("calls") is True)  # fmt: skip
         except Problem as problem:
             _framed(s.sendall)({"code": problem.code})
     finally:
@@ -3354,7 +3683,7 @@ def unpack(text):
 if __name__ == "__main__":
     if sys.argv[1:] == ["helper"]:
         helper()
-    elif sys.argv[1:2] == ["observe"] and len(sys.argv) == 3:
-        child(sys.argv[2])
+    elif sys.argv[1:2] == ["observe"] and sys.argv[3:] in ([], ["calls"]):
+        child(sys.argv[2], sys.argv[3:] == ["calls"])
     else:
-        sys.exit("Usage: python packet_probe.py helper | observe CARD")
+        sys.exit("Usage: python packet_probe.py helper | observe CARD [calls]")

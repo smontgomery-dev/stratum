@@ -65,7 +65,7 @@ RANK = {"high": 3, "medium": 2, "low": 1}
 STATUSES = ("open", "acknowledged", "resolved")
 
 # Modules that bring their own findings, once they have the function.
-HOOKS = ("dns_lookups", "threat_feeds", "site_scans", "decoys")
+HOOKS = ("dns_lookups", "threat_feeds", "site_scans", "decoys", "call_quality")
 # What is over by itself. An incident with anything else waits for a person.
 RECOVERS = ("internet", "wan", "issue", "connector", "synthetic")
 # Everyone at the site notices these.

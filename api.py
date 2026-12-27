@@ -47,6 +47,7 @@ import automations
 import backups
 import box_kit
 import box_security
+import call_quality
 import capacity
 import cf_access
 import changeguard
@@ -835,6 +836,11 @@ def dns_lookups_js():
 @app.get("/port_mirror.js", include_in_schema=False)
 def port_mirror_js():
     return FileResponse(ASSETS / "port_mirror.js", media_type="application/javascript")
+
+
+@app.get("/call_quality.js", include_in_schema=False)
+def call_quality_js():
+    return FileResponse(ASSETS / "call_quality.js", media_type="application/javascript")
 
 
 @app.get("/decoys.js", include_in_schema=False)
@@ -6152,6 +6158,37 @@ def dns_lookup_switch(uid: str, data: dns_lookups.Reading, user: ScopedUser):
 @app.post("/dns-lookups/servers/{uid}/clear")
 def dns_lookup_clear(uid: str, user: ScopedUser):
     return dns_lookups.clear(user, uid)
+
+
+# ------------------------------------------------ call quality (call_quality.py)
+
+
+@app.get("/calls")
+def call_list(
+    user: ScopedUser,
+    site: str = "",
+    hours: int = 24,
+    show: str = "",
+    client: str = "",
+    part: str = "",
+):
+    """Voice and video calls, how good they were, and what caused the bad ones."""
+    return call_quality.listing(user, site, hours, show, client, part)
+
+
+@app.get("/calls/{uid}")
+def call_detail(uid: str, user: ScopedUser):
+    return call_quality.detail(user, uid)
+
+
+@app.post("/calls/settings")
+def call_settings(data: call_quality.Setup, user: ScopedUser):
+    return call_quality.save(user, data)
+
+
+@app.post("/calls/clear")
+def call_clear(data: call_quality.Clear, user: ScopedUser):
+    return call_quality.clear(user, data)
 
 
 # ------------------------------------------------------------ decoys (decoys.py)

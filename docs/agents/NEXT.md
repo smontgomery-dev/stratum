@@ -122,6 +122,8 @@ Firewall rule cleanup — `claude/firewall-rule-cleanup` (migration **132**): Se
 
 Client VPN — `claude/client-vpn` (migration **122**): Network › Client VPN, `vpn_clients.py`, `drivers.PanosClients`, `drivers.FortiClients`, see [client-vpn.md](../client-vpn.md). Merged to main 2026-12-23. Open: compare with a real GlobalProtect, FortiGate, ASA, Check Point and Firebox; client profiles read it through `vpn_clients.lookup`.
 
+Call quality — `claude/call-quality` (migration **160**): Network › Call quality, `call_quality.py`, `packet_probe.CallMeter`, see [call-quality.md](../call-quality.md). Waits for sam's word to merge. No signed file changed; a site whose capture service is older runs one line. Open: a real Teams, Zoom and phone call through a port mirror; the limits of a fair and a poor minute against what people say. Possible second source: Teams call records through Microsoft Graph.
+
 Rogue detection from the connector — `claude/box-rogue-detection` (migration **157**): `lan_watch.py` at the site, `lan_box.py` and `lan_switches.py` on the server. Waits for sam's word to merge. The combined signed install must bring `lan_watch.py` and the capture service with the `lan` question. Open: a real network.
 
 Rogue DHCP and ARP spoofing — `claude/rogue-dhcp-arp` (migration **114**): Security › DHCP and ARP, `lan_threats.py`, see [dhcp-arp.md](../dhcp-arp.md). Waits for sam's approval to merge. Open: a real snooping message of each switch vendor (AOS-CX and EOS wording is not verified); a home router on a lab port; the DHCP request copy on a Docker connector and an installer option for it.

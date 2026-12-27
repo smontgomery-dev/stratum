@@ -209,6 +209,15 @@ KINDS = {
         low=3,
         high=400,
     ),
+    "calls": Kind(
+        title="Call quality",
+        text="Network › Call quality: who was on a voice or video call, when, and how well each minute went. Never what was said.",
+        tables=(("calls", "last_at", 0),),
+        compact=30,
+        roomy=90,
+        low=1,
+        high=400,
+    ),
     "decoys": Kind(
         title="Decoys",
         text="Security › Decoys: which address touched a fake service, per day. Never what was typed there.",
@@ -834,6 +843,7 @@ def _prune(table, column, cut, *, where="", batch=6 * HOUR, batches=400):
 def prune(t=None):
     """What is past its time. Poll results, issues, syslog, firewall logs and the
     system log are pruned by the modules that write them."""
+    import call_quality
     import decoys
     import incidents
     import reports
@@ -878,6 +888,7 @@ def prune(t=None):
         removed += reports.prune(c, t - seconds("reports"))
         removed += vpn_clients.prune(c, t)
         removed += decoys.prune(c, t)
+        removed += call_quality.prune(c, t)
         removed += timeline.prune(c, t - seconds("issues"))
         removed += incidents.prune(c, t - seconds("incidents"))
     removed += _prune("audit", "stamp", t - seconds("audit"), batch=30 * DAY)

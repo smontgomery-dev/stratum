@@ -3525,6 +3525,55 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #guide-form fieldset label.inline {display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;margin:8px 0 0}
 #guide-form fieldset label.inline input {width:auto;margin:0;flex:none}
 #guide-form .syn-pick {display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 14px;margin:8px 0 0 24px;max-height:180px;overflow:auto}
+/* Network › Call quality (call_quality.js) */
+.ops .call-panel {margin-bottom:14px}
+.ops .call-intro {display:grid;gap:8px;max-width:90ch;margin-bottom:18px}
+.call-chart {position:relative;margin:4px 20px 18px;padding-top:4px}
+.call-columns {display:flex;align-items:flex-end;height:120px;border-bottom:1px solid var(--line)}
+.ops .call-column {flex:1 1 0;min-width:0;height:100%;padding:0 1px;border:0;border-radius:0;background:none;display:flex;align-items:flex-end;justify-content:center}
+.ops .call-column:hover {background:var(--hover)}
+.call-column>span {display:flex;flex-direction:column;gap:2px;width:100%;max-width:24px;border-radius:4px 4px 0 0;overflow:hidden}
+.call-column i {min-height:3px}
+:is(.call-column,.call-bar) .poor {background:var(--red)}
+:is(.call-column,.call-bar) .fair {background:var(--yellow)}
+:is(.call-column,.call-bar) .good {background:var(--green)}
+:is(.call-column,.call-bar) .unknown {background:var(--muted)}
+.call-chart .wan-key {margin-top:10px;font-size:12px}
+.call-parts {display:grid;gap:2px;padding:8px 10px 14px}
+.ops .call-parts button {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;width:100%;height:auto;padding:7px 10px;border:0;background:none;text-align:left;font-size:13px;justify-content:stretch}
+.ops .call-parts button:hover {background:var(--hover)}
+.ops .call-parts button[aria-pressed=true] {background:var(--tint)}
+.ops .call-parts button>span:first-child {color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.call-parts b {font-weight:600;font-variant-numeric:tabular-nums}
+.call-bar {grid-column:1/-1;display:block;height:6px}
+.call-bar>span {display:flex;gap:2px;height:100%;border-radius:0 3px 3px 0;overflow:hidden}
+.ops .call-filters {padding:0}
+.call-table td:last-child {min-width:220px;white-space:normal}
+.ops .call-site {margin:0 0 12px}
+.ops .call-how p {max-width:90ch}
+.call-cause {padding:2px 0 14px;border-bottom:1px solid var(--line)}
+.ops .syn-body .call-cause h3 {font-size:16px;color:var(--text);margin:14px 0 6px}
+.ops .call-cause p,.call-cause li {max-width:90ch;color:var(--secondary)}
+.call-cause ul {margin:6px 0;padding-left:20px}
+.ops .call-fix b {color:var(--text);font-weight:600}
+.call-strip {display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;align-items:center;margin-top:6px;font-size:12px}
+.syn-detail .call-strip :is(.wan-bar,.wan-axis) {margin:0}
+.call-detail .net-charts {padding:0}
+@media (max-width:640px) {
+  .call-strip {grid-template-columns:1fr;gap:4px}
+  .call-strip>span:empty {display:none}
+  .ops .call-table {min-width:0;display:block}
+  .call-table thead {display:none}
+  .call-table tbody {display:block}
+  .call-table tr {display:grid;grid-template-columns:minmax(0,1fr) auto;padding:10px 20px;border-bottom:1px solid var(--line)}
+  .ops .call-table td {display:block;padding:3px 0;border:0;min-width:0}
+  .call-table td:nth-child(1) {order:3}
+  .call-table td:nth-child(2) {order:1;padding-right:12px}
+  .call-table td:nth-child(3) {order:4;text-align:right}
+  .call-table td:nth-child(4) {order:2}
+  .call-table td:nth-child(5) {order:5;grid-column:1/-1}
+  .call-table td:empty {display:none}
+}
 .hist-settings {max-width:none}
 .hist-settings .net-note {padding-top:14px}
 .hist-settings input {width:110px}
