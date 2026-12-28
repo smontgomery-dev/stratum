@@ -26,6 +26,7 @@ import db
 import decoy
 import flow_analysis
 import history
+import plugins
 from connectors import OFFLINE_SECONDS
 from db import now, run
 
@@ -35,6 +36,7 @@ DAY = 86400
 FRESH = 600  # a connector's report counts for this long; it repeats it each minute
 SILENT = 3600  # decoys that do not listen for this long raise an alert
 SKEW = 5  # seconds a site's clock may be off before its times are corrected
+PLUGIN = "deception"  # in plugins.py
 NAME = "FILES01"
 KEPT = 5000  # rows per site at most
 SHOWN = 200
@@ -92,22 +94,58 @@ class Report(BaseModel):
     batch: Batch | None = None
 
 
+def _setups(c, tenant, site=""):
+    """{site: its settings} where the plugin is on. A site without settings of its own
+    runs all decoys under the usual name, so adding the plugin is enough."""
+    found = plugins.sites(c, tenant, PLUGIN)
+    if site:
+        found &= {site}
+    if not found:
+        return {}
+    where = {"t": tenant, "s": site}
+    own = {
+        r.site: r
+        for r in run(
+            c,
+            """SELECT site,enabled,services,name,networks,changed FROM decoy_sites
+            WHERE tenant=:t AND (:s='' OR site=:s)""",
+            **where,
+        )
+    }
+    added = {
+        r.site: r.changed
+        for r in run(
+            c,
+            """SELECT s.name AS site,COALESCE((SELECT x.changed FROM plugin_sites x
+            WHERE x.tenant=s.tenant AND x.site=s.name AND x.plugin=:p),
+            (SELECT p.changed FROM plugins p WHERE p.tenant=s.tenant AND p.plugin=:p),0)
+            AS changed FROM sites s WHERE s.tenant=:t AND (:s='' OR s.name=:s)""",
+            p=PLUGIN,
+            **where,
+        )
+    }
+    return {
+        name: {
+            "enabled": bool(own[name].enabled) if name in own else True,
+            "services": json.loads(own[name].services) if name in own else list(LABELS),
+            "name": own[name].name if name in own else NAME,
+            "networks": own[name].networks if name in own else "",
+            "changed": max(own[name].changed if name in own else 0, added[name]),
+        }
+        for name in found
+    }
+
+
 def config(c, tenant, site, networks):
     """What a connector of this site opens, or None. Every connector of the site has
     decoys, each at its own address."""
-    row = run(
-        c,
-        """SELECT services,name,networks FROM decoy_sites
-        WHERE tenant=:t AND site=:s AND enabled=1""",
-        t=tenant,
-        s=site,
-    ).first()
-    if row is None:
+    setup = _setups(c, tenant, site).get(site)
+    if setup is None or not setup["enabled"]:
         return None
     return {
-        "services": json.loads(row.services),
-        "networks": ",".join(n for n in (networks, row.networks) if n),
-        "name": row.name,
+        "services": setup["services"],
+        "networks": ",".join(n for n in (networks, setup["networks"]) if n),
+        "name": setup["name"],
     }
 
 
@@ -117,18 +155,17 @@ def accept_from_site(c, remote, raw):
     if not isinstance(raw, dict):
         return
     where = {"t": remote["tenant"], "s": remote["site"]}
-    if not run(
-        c, "SELECT 1 FROM decoy_sites WHERE tenant=:t AND site=:s", **where
-    ).first():
+    before = run(
+        c, "SELECT batch FROM decoy_status WHERE connector=:i", i=remote["id"]
+    ).first()
+    # What it noticed until the plugin was removed still counts.
+    if before is None and not plugins.on(c, remote["tenant"], PLUGIN, remote["site"]):
         return
     try:
         report = Report.model_validate(raw)
     except ValidationError:
         return
     t = now()
-    before = run(
-        c, "SELECT batch FROM decoy_status WHERE connector=:i", i=remote["id"]
-    ).first()
     status = report.model_dump(mode="json", exclude={"batch", "now"})
     batch = report.batch.id if report.batch else None
     run(
@@ -353,18 +390,19 @@ def incident_events(c, tenant, since, until):
 
 def _boxes(c, tenant, site=""):
     """The connectors of sites with decoys, and what each last reported."""
-    t = now()
+    t, have = now(), plugins.sites(c, tenant, PLUGIN)
     for r in run(
         c,
         """SELECT k.id,k.name,k.site,k.runtime_kind,k.session_id,k.last_seen,
         k.certificate,d.status,d.worked,d.updated
-        FROM site_connectors k JOIN decoy_sites s ON s.tenant=k.tenant AND s.site=k.site
-        LEFT JOIN decoy_status d ON d.connector=k.id
+        FROM site_connectors k LEFT JOIN decoy_status d ON d.connector=k.id
         WHERE k.tenant=:t AND (:s='' OR k.site=:s) AND k.revoked IS NULL
         AND k.certificate IS NOT NULL ORDER BY k.site,k.priority,k.name""",
         t=tenant,
         s=site,
     ):
+        if r.site not in have:
+            continue
         fresh = bool(r.updated and r.updated > t - FRESH)
         yield {
             "id": r.id,
@@ -439,6 +477,18 @@ def _box(box):
     )
 
 
+def plugin_state(c, tenant, site=""):
+    """For Administration › Plugins (plugins.py)."""
+    setups = _setups(c, tenant, site)
+    out = []
+    for box in _boxes(c, tenant, site):
+        state, text = _box(box)
+        if not setups[box["site"]]["enabled"]:
+            state, text = "off", "Turned off for this site on the Deception page."
+        out.append({k: box[k] for k in ("id", "name", "site")} | {"state": state, "text": text})  # fmt: skip
+    return out
+
+
 ORDER = ("running", "partial", "starting", "command", "failed", "waiting", "offline", "unsupported")  # fmt: skip
 
 
@@ -484,32 +534,34 @@ def listing(user, site="", days=30):
                 }
             )
         sites = []
+        setups = _setups(c, tenant, site)
         for r in run(
             c,
-            """SELECT s.name AS site,s.networks AS base,d.enabled,d.services,d.name,
-            d.networks,d.changed,d.actor,EXISTS(SELECT 1 FROM site_connectors k
-              WHERE k.tenant=s.tenant AND k.site=s.name AND k.revoked IS NULL
-              AND k.certificate IS NOT NULL) AS remote
-            FROM sites s LEFT JOIN decoy_sites d ON d.tenant=s.tenant AND d.site=s.name
-            WHERE s.tenant=:t AND (:s='' OR s.name=:s) ORDER BY s.name""",
+            """SELECT s.name AS site,s.networks AS base,EXISTS(SELECT 1
+              FROM site_connectors k WHERE k.tenant=s.tenant AND k.site=s.name
+              AND k.revoked IS NULL AND k.certificate IS NOT NULL) AS remote
+            FROM sites s WHERE s.tenant=:t AND (:s='' OR s.name=:s) ORDER BY s.name""",
             t=tenant,
             s=site,
         ).all():
+            setup = setups.get(r.site)
+            if setup is None:
+                continue
             here = boxes.get(r.site, [])
             best = min((b["state"] for b in here), key=ORDER.index, default="waiting")
             sites.append(
                 {
                     "site": r.site,
-                    "enabled": bool(r.enabled),
+                    "enabled": setup["enabled"],
                     "connector": bool(r.remote),
-                    "services": json.loads(r.services) if r.services else list(LABELS),
-                    "name": r.name or NAME,
-                    "networks": r.networks or "",
+                    "services": setup["services"],
+                    "name": setup["name"],
+                    "networks": setup["networks"],
                     "base": r.base or "",
-                    "state": best if r.enabled else "off",
-                    "boxes": here if r.enabled else [],
+                    "state": best if setup["enabled"] else "off",
+                    "boxes": here if setup["enabled"] else [],
                     "command": COMMAND
-                    if r.enabled
+                    if setup["enabled"]
                     and any(b["state"] in ("command", "failed") for b in here)
                     else "",
                     "alerts": _ways(c, tenant, r.site),
@@ -549,20 +601,11 @@ def summary(user, site=""):
     """A cheap line for the Security overview. Counts of the last 24 hours."""
     site, tenant = _reader(user, site), user["tenant"]
     with db.engine.connect() as c:
-        on = {
-            r.site
-            for r in run(
-                c,
-                """SELECT site FROM decoy_sites WHERE tenant=:t AND (:s='' OR site=:s)
-                AND enabled=1""",
-                t=tenant,
-                s=site,
-            )
-        }
+        boxes = list(_boxes(c, tenant, site))
+        on = {k for k, v in _setups(c, tenant, site).items() if v["enabled"]}
+        on &= {b["site"] for b in boxes}
         listening = {
-            b["site"]
-            for b in _boxes(c, tenant, site)
-            if b["online"] and b["status"].get("listening")
+            b["site"] for b in boxes if b["online"] and b["status"].get("listening")
         }
         rows = [
             x
@@ -582,17 +625,13 @@ def alerts(c, tenant, site, old=None):
     """key, label, down, words: one alert per address that touched a decoy, over after a
     quiet day or when somebody dealt with it, and one for decoys that do not work."""
     t = now()
-    row = run(
-        c,
-        "SELECT changed FROM decoy_sites WHERE tenant=:t AND site=:s AND enabled=1",
-        t=tenant,
-        s=site,
-    ).first()
+    setup = _setups(c, tenant, site).get(site)
     gone = {k for k, down in (old or {}).items() if down and k[0] != "~"}
-    if row is not None:
-        boxes = list(_boxes(c, tenant, site))
+    # A site without a connector that can run decoys has nothing to go wrong.
+    boxes = [b for b in _boxes(c, tenant, site) if not b["windows"]]
+    if setup and setup["enabled"] and boxes:
         works = any(b["status"].get("listening") for b in boxes)
-        since = max([row.changed, *(b["worked"] or 0 for b in boxes)])
+        since = max([setup["changed"], *(b["worked"] or 0 for b in boxes)])
         gone.discard("decoys")
         yield (
             "decoys",
@@ -702,6 +741,7 @@ def save(user, data: Setup):
 
     with db.engine.begin() as c:
         where = _site(c, user, data.site)
+        plugins.require(c, user, PLUGIN, data.site)
         if (
             data.enabled
             and not run(

@@ -96,6 +96,7 @@
   <script defer src="./port_mirror.js"></script>
   <script defer src="./intrusion.js"></script>
   <script defer src="./dns_lookups.js"></script>
+  <script defer src="./plugins.js"></script>
   <script defer src="./decoys.js"></script>
   <script defer src="./radius.js"></script>
   <script defer src="./synthetics.js"></script>
@@ -274,7 +275,7 @@
           <button class="admin" data-page="intrusion" title="Intrusion detection: what the firewall sends, compared with detection rules"><i data-nav-icon="intrusion"></i><span>Intrusion detection</span></button>
           <button class="admin" data-page="dnslookups" title="DNS lookups: which client asked for which name, and names on a threat list"><i data-nav-icon="dnslookups"></i><span>DNS lookups</span><small id="dns-count" hidden></small></button>
           <button data-page="threatintel" title="Threat intelligence: lists of known bad addresses, domains and files"><i data-nav-icon="threatintel"></i><span>Threat intelligence</span><small id="threat-count" hidden></small></button>
-          <button class="admin" data-page="decoys" title="Decoys: fake services that show who looks around in the network"><i data-nav-icon="decoys"></i><span>Decoys</span><small id="decoy-count" hidden></small></button>
+          <button class="admin" data-page="decoys" title="Stratum Deception: fake services that show who looks around in the network"><i data-nav-icon="decoys"></i><span>Deception</span><small id="decoy-count" hidden></small></button>
         </details>
         <details class="nav-group nav-more" data-more="authentication">
           <summary title="Authentication"><i data-icon="user"></i><span>Authentication</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
@@ -315,6 +316,7 @@
           <summary title="Administration"><i data-icon="gear"></i><span>Administration</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
           <button data-page="health" title="Health"><i data-nav-icon="health"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
           <button data-page="site" title="Site settings"><i data-nav-icon="site"></i><span>Site settings</span></button>
+          <button class="admin" data-page="plugins" title="Plugins: features you add to your Stratum Sensors"><i data-nav-icon="plugins"></i><span>Plugins</span></button>
           <button data-page="members" title="Administrators"><i data-nav-icon="members"></i><span>Administrators</span></button>
           <button id="settings-nav" hidden data-page="settings" title="Settings"><i data-nav-icon="settings"></i><span>Settings</span></button>
           <details class="nav-sub" data-more="equipment">

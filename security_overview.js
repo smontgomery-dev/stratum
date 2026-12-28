@@ -31,7 +31,7 @@ const securityOverview = (() => {
     dns: {path:site => 'dns-lookups/summary?site=' + site, optional:true, need:() => has('dnslookups') && !currentUser.monitor_only},
     scans: {path:site => 'site-scans/summary?site=' + site, optional:true, need:() => has('exposure') && !currentUser.monitor_only},
     incidents: {path:site => 'incidents/summary?site=' + site, optional:true, need:() => has('incidents') && admin},
-    decoys: {path:site => 'decoys/summary?site=' + site, optional:true, need:() => has('decoys') && admin},
+    decoys: {path:site => 'decoys/summary?site=' + site, optional:true, need:() => has('decoys') && accessible('decoys')},
   };
 
   async function read(names) {
@@ -177,7 +177,7 @@ const securityOverview = (() => {
     ['threatintel', 'Threat intelligence', ['intel', 'feeds']],
     ['dnslookups', 'DNS lookups', ['dns']],
     ['exposure', 'Exposure scan', ['scans']],
-    ['decoys', 'Decoys', ['decoys']],
+    ['decoys', 'Deception', ['decoys']],
     ['incidents', 'Incidents', ['incidents']],
   ];
 

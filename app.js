@@ -125,6 +125,7 @@ const navigationIcons = {
   speedtest: '<path class="steel" d="M0 12.500a8 8 0 0 1 16 0v.5H0z"/><path class="cut" d="M2.500 12.500a5.500 5.500 0 0 1 11 0z"/><path class="leaf" d="M11.900 8.600a5.500 5.500 0 0 1 1.600 3.900H8z"/><path class="wire" d="M8 12.500l3.200-4.300"/><circle class="gold" cx="8" cy="12.500" r="1.500"/>',
   ping:'<path class="steel" d="M1 5h5v6H1zM11 6.500h4v3h-4z"/><path class="cut" d="M2 6h3v4H2z"/><path class="wire" d="M6.500 6.500h3.500M8.700 5.200L10 6.500 8.700 7.800M10.500 10.500H7M8.300 9.200L7 10.500l1.300 1.300"/><circle class="gold" cx="3.500" cy="8" r="1"/>',
   exposure:'<circle class="steel" cx="6.800" cy="6.800" r="6.300"/><circle class="cut" cx="6.800" cy="6.800" r="4.300"/><circle class="gold" cx="6.800" cy="6.800" r="1.700"/><path class="gold" d="m11.200 12.600 1.400-1.400 3 3-1.400 1.400z"/>',
+  plugins:'<path class="steel" d="M2 6h9v8H2z"/><path class="cut" d="M3.500 7.500h6v5h-6z"/><path class="steel" d="M4.500 6a2 2 0 0 1 4 0zM11 8a2 2 0 0 1 0 4z"/><path class="gold" d="M12 1h1.500v2H15.500v1.500H13.500v2H12v-2h-2V3h2z"/>',
   decoys:'<path class="steel" d="M1 2h14v9H1z"/><path class="cut" d="M2 3h12v7H2z"/><path class="steel" d="M5 12.500h6V14H5z"/><circle class="gold" cx="8" cy="6.500" r="2.600"/><circle class="cut" cx="8" cy="6.500" r="1.100"/>',
   intrusion:'<path class="steel" d="M8 0.500 14.500 3v5c0 3.800-2.700 6.300-6.500 7.500C4.200 14.300 1.500 11.800 1.500 8V3z"/><path class="gold" d="M8 4.200 11.800 11H4.200z"/><path class="cut" d="M7.500 6.500h1v2.300h-1zm0 2.900h1v1h-1z"/>',
   dnslookups:'<path class="steel" d="M1.500 2h13v4.500h-13zm0 6h7v4.500h-7z"/><path class="cut" d="M3.500 4.250h1M3.500 10.250h1"/><circle class="gold" cx="11.500" cy="11" r="2.800"/><path class="wire" d="m13.500 13 1.700 1.700"/>',
@@ -167,7 +168,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started','sec-overview':'Security overview',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',exposure:'Exposure scan',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Stratum Sensor traffic',connectors:'Stratum Sensors',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',intrusion:'Intrusion detection',dnslookups:'DNS lookups',decoys:'Decoys',threatintel:'Threat intelligence',flows:'Flow analysis',synthetics:'Synthetic monitoring',calls:'Call quality',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping and traceroute','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',incidents:'Incidents',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
+const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started','sec-overview':'Security overview',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',exposure:'Exposure scan',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Stratum Sensor traffic',connectors:'Stratum Sensors',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',intrusion:'Intrusion detection',dnslookups:'DNS lookups',decoys:'Stratum Deception',plugins:'Plugins',threatintel:'Threat intelligence',flows:'Flow analysis',synthetics:'Synthetic monitoring',calls:'Call quality',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping and traceroute','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',incidents:'Incidents',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -175,7 +176,7 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
+const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events','plugins'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Manages the whole organization: a platform administrator, or Full organization access.
@@ -483,14 +484,7 @@ function showConsole(result) {
   paintAvatar($('avatar'), currentUser.name, currentUser.picture);
   $('role').textContent = roleName();
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
-  // Each menu item shows only when the account may open it. A group with nothing left is hidden.
-  document.querySelectorAll('nav button[data-page]').forEach(b=>b.hidden=!accessible(b.dataset.page));
-  // A submenu with one page left shows that page without the submenu around it.
-  document.querySelectorAll('nav :is(.nav-group,.nav-sub)').forEach(g=>{
-    const left=[...g.querySelectorAll('button[data-page]')].filter(b=>!b.hidden).length;
-    g.hidden=!left;
-    if(g.matches('.nav-sub'))g.classList.toggle('nav-single',left===1);
-  });
+  setPlugins(result);
   layoutNavigation();
   setDevices(result.devices);
   window.reloadVpc?.(); window.refreshChanges?.(); window.refreshApprovals?.();
@@ -1220,6 +1214,8 @@ async function sync() {
     locations = result.sites;
     if (grants) members = grants;
     enrollmentEnabled = result.enrollment_enabled;
+    // Another administrator may have added or removed a plugin.
+    if (JSON.stringify(result.plugins || {})!==JSON.stringify(pluginSites)) setPlugins(result);
     clearConnectionWarning();
     // The worker serves from the onboard copy while the external database is down (dbfailover.py).
     if (result.database_mode==='fallback') message('warning','The main database is unreachable. Stratum is running on its onboard copy: monitoring continues and changes are paused until the database is back.');
@@ -2121,7 +2117,24 @@ setInterval(() => {
 function activeOrganization() {
   return currentUser.organizations.find(o=>o.id===currentUser.tenant);
 }
+// Plugins (plugins.py): {plugin: the sites that have it}, and the pages that need one.
+let pluginSites={}, pluginPages={};
+function setPlugins(result) {
+  pluginSites=result.plugins || {};
+  pluginPages=result.plugin_pages || {};
+  // Each menu item shows only when the account may open it. A group with nothing left is hidden.
+  document.querySelectorAll('nav button[data-page]').forEach(b=>b.hidden=!accessible(b.dataset.page));
+  // A submenu with one page left shows that page without the submenu around it.
+  document.querySelectorAll('nav :is(.nav-group,.nav-sub)').forEach(g=>{
+    const left=[...g.querySelectorAll('button[data-page]')].filter(b=>!b.hidden).length;
+    g.hidden=!left;
+    if(g.matches('.nav-sub'))g.classList.toggle('nav-single',left===1);
+  });
+}
+const hasPlugin=(key,site='')=>!!pluginSites[key] && (!site || pluginSites[key].includes(site));
 function accessible(next) {
+  if (pluginPages[next] && !hasPlugin(pluginPages[next])) return false;
+  if (next==='plugins') return admin && !preview();
   const wholeOrg = platformAdmin || currentUser.access !== 'none';
   // The list of organizations shows when there is more than one to choose from.
   if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;

@@ -371,6 +371,7 @@ def test_only_the_connectors_user_may_ask(tmp_path, monkeypatch):
 
 
 def turn_on(client, **more):
+    client.post("/plugins", json={"plugin": "deception", "everywhere": True})
     return client.post("/decoys/settings", json={"site": SITE, "enabled": True} | more)
 
 
@@ -408,6 +409,7 @@ def test_settings_reach_the_connector(client):
     _, identity = paired(client, kind="docker")
     assert client.post("/sites", json={"name": "bare"}).is_success
     assert turn_on(client, site="bare").status_code == 409  # no connector to run them
+    client.post("/plugins", json={"plugin": "deception", "everywhere": False})
     bare = site_exchange(identity, EMPTY | {"config": None})["config"]
     assert "decoys" not in bare
     assert turn_on(
@@ -452,7 +454,7 @@ def test_hits_alert_until_handled_and_approved_scanners_do_not(client):
 
     def state():
         with db.engine.connect() as c:
-            tenant = db.run(c, "SELECT tenant FROM decoy_sites").scalar()
+            tenant = db.run(c, "SELECT id FROM organizations").scalar()
             told_ = {k: (label, down) for k, label, down, _ in decoys.alerts(c, tenant, SITE)}  # fmt: skip
             t = int(time.time())
             events = list(decoys.incident_events(c, tenant, t - 60, t))
@@ -502,7 +504,7 @@ def test_stratums_own_scan_and_bad_reports_leave_nothing(client):
     import decoys
 
     with db.engine.begin() as c:
-        tenant = db.run(c, "SELECT tenant FROM decoy_sites").scalar()
+        tenant = db.run(c, "SELECT id FROM organizations").scalar()
         where = {"t": tenant, "s": SITE}
         decoys.store(c, where, "x", [decoys.Hit(**contact("10.0.0.5"))])
         decoys.store(c, where, "x", [decoys.Hit(**contact("203.0.113.5"))])

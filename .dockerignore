@@ -119,6 +119,7 @@
 !intrusion.js
 !dns_lookups.js
 !port_mirror.js
+!plugins.js
 !decoys.js
 !mobile.html
 !mobile.js
