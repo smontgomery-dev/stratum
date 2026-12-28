@@ -1,6 +1,6 @@
 # UPS power monitoring
 
-**Infrastructure › UPS power** shows every UPS at the chosen site (or every site): whether it runs on mains, battery or bypass, its charge, runtime left, load, input and output power, battery temperature, last self-test and active alarms. A UPS is added like any other device and polled on the normal schedule through the Stratum Sensor or the central worker.
+**Network › UPS power** shows every UPS at the chosen site (or every site): whether it runs on mains, battery or bypass, its charge, runtime left, load, input and output power, battery temperature, last self-test and active alarms. A UPS is added like any other device and polled on the normal schedule through the Stratum Sensor or the central worker.
 
 Stratum only reads. The driver (`drivers.SnmpUps`) sends SNMP GET and GETBULK and never names the UPS-MIB control group, so it cannot switch the UPS, its outlets or start a self-test.
 

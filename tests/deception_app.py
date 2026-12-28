@@ -1,4 +1,4 @@
-"""Stratum Deception and Administration › Plugins in Chromium against a real server: add the
+"""Stratum Deception and Relays › Plugins in Chromium against a real server: add the
 plugin, choose sites, who touched a decoy, one visitor with every visit, remove it again.
 
     python -m pytest -q tests/deception_app.py

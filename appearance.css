@@ -192,13 +192,6 @@ h2 .sensor-logo {width:26px;height:26px;margin:-4px 9px -2px 0}
 #sidebar nav .nav-group:not([open]):has(.active)>summary {background:var(--tint)}
 #sidebar nav [data-more=security]>summary>.nav-sum:not(.nav-health) {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
 #sidebar nav details[open]>summary>.nav-sum {display:none}
-/* A submenu has its arrow where the pages around it have their icon. Its own pages sit one step in. */
-#sidebar nav .nav-sub>summary {height:28px;font-size:12px;font-weight:500;color:var(--secondary)}
-#sidebar nav .nav-sub>summary {gap:8px}
-#sidebar nav .nav-sub>summary>svg:last-child {order:-1;width:18px}
-#sidebar nav .nav-sub>button {padding-left:24px}
-#sidebar nav .nav-single>summary {display:none}
-#sidebar nav .nav-single>button {padding-left:10px}
 #sidebar nav button {
   width:100%;height:28px;min-height:28px;margin:0;gap:8px;padding:0 10px;
   background:transparent;border:0;justify-content:flex-start;border-radius:5px;
@@ -212,8 +205,6 @@ h2 .sensor-logo {width:26px;height:26px;margin:-4px 9px -2px 0}
   font-variant-numeric:tabular-nums;padding:1px 5px;min-width:18px;line-height:1.3
 }
 #sidebar nav .active small:not(.nav-health) {color:inherit;background:var(--tint)}
-#sidebar .mode {color:var(--muted);font-weight:500;font-size:11.5px;margin:8px 10px 10px}
-#sidebar .mode svg {color:var(--muted)}
 #sidebar .account {display:block;margin-top:12px}
 #sidebar #account-open {width:100%;justify-content:flex-start;gap:10px;padding:5px 6px;border:0;border-radius:9px;background:none;text-align:left}
 #sidebar #account-open:is(:hover,.active) {background:var(--subtle)}
@@ -339,7 +330,7 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   #shell.compact .brand {padding:0}
   .compact #sidebar nav summary {display:none}
   .compact .nav-group+.nav-group {border-top:1px solid var(--line);padding-top:8px}
-  .compact #sidebar nav button,.compact #sidebar nav .nav-sub>button {justify-content:center;padding:0;height:34px;min-height:34px}
+  .compact #sidebar nav button {justify-content:center;padding:0;height:34px;min-height:34px}
   .compact #sidebar .account button {margin:0}
   .compact #sidebar #account-open {justify-content:center;padding:4px 0}
   .compact #sidebar #avatar {display:grid}
@@ -359,7 +350,7 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 @media(max-width:900px) {
   #sidebar {width:min(280px,88vw)}
   #sidebar #scope-bar {background:var(--raised)}
-  #sidebar nav button,#sidebar nav summary,#sidebar nav .nav-sub>summary {height:40px}
+  #sidebar nav button,#sidebar nav summary {height:40px}
   #sidebar .brand {padding-left:18px}
   #shell header {gap:6px}
 }
@@ -368,7 +359,6 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   #shell header:has(#simulation[hidden]) {grid-template-columns:auto minmax(0,1fr) auto auto}
   #shell header #find {border:0;background:none}
   #shell header #menu {margin:0}
-  #sidebar .mode {margin:8px 10px}
 }
 
 /* Installed version and account-scoped release notes */
@@ -449,12 +439,11 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   display:inline-block;flex:none;width:19px;height:19px;vertical-align:middle;
   background:url("./navigation.png") no-repeat;background-size:600% 600%;
 }
-#sidebar nav button .illustrated,#sidebar .mode .illustrated,#release-open .illustrated {width:18px;height:18px}
+#sidebar nav button .illustrated,#release-open .illustrated {width:18px;height:18px}
 #sidebar nav button svg.object-icon {margin-inline:1px}
 @media(min-width:901px) {
   .compact #sidebar nav button .illustrated {width:22px;height:22px}
 }
-#sidebar .mode {gap:8px}
 #sidebar #release-open {gap:8px;padding-inline:10px}
 :root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="contrast"]) .object-icon.illustrated {
   filter:drop-shadow(0 0 .65px #e3efff9c)

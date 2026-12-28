@@ -133,7 +133,7 @@ def require(c, user, key, site=""):
         where = "at this site" if site else "yet"
         raise HTTPException(
             404,
-            f"{_plugin(key).name} is not installed {where}. Add it under Administration › Plugins.",
+            f"{_plugin(key).name} is not installed {where}. Add it under Relays › Plugins.",
         )
 
 

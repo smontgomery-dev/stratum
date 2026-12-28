@@ -1,6 +1,6 @@
 'use strict';
 
-// Troubleshooting › Ping and traceroute: ping a device from the site's connector, or see
+// Operations › Ping and traceroute: ping a device from the site's connector, or see
 // the way to it, and watch the answers come in. The server side is pings.py. See docs/ping-test.md.
 const pingTests = (() => {
   const {esc, options} = opUI;

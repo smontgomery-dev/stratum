@@ -1,6 +1,6 @@
 # Plugins
 
-**Administration → Plugins** adds features to your Stratum Sensors that not every site needs. Choose every site, including those you add later, or only some.
+**Relays → Plugins** adds features to your Stratum Sensors that not every site needs. Choose every site, including those you add later, or only some.
 
 | Plugin | What it does |
 |---|---|

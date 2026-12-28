@@ -1,6 +1,6 @@
 'use strict';
 
-// Troubleshooting › Cables and optics (link_health.py): ports that take damaged frames,
+// Operations › Cables and optics (link_health.py): ports that take damaged frames,
 // run slower than before or get less light, with the history of each. Nothing here
 // changes a device.
 const cablesView = (() => {

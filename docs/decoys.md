@@ -14,7 +14,7 @@
 
 It needs a Stratum Sensor on Linux, as a service or in Docker. Windows Stratum Sensors cannot run decoys yet.
 
-1. **Administration → Plugins**, **Stratum Deception**: choose every site or some. **Security → Deception** appears in the menu. A site that had decoys before this was a plugin has it already, with its settings and history.
+1. **Relays → Plugins**, **Stratum Deception**: choose every site or some. **Security → Deception** appears in the menu. A site that had decoys before this was a plugin has it already, with its settings and history.
 2. All three decoys start with default settings. **Change** at the site picks the decoys and a name that fits your other servers.
 3. Decoys answer the site's management networks. If your clients are in other networks, add those too.
 4. Run the line that the page shows on the Stratum Sensor's computer, once: `sudo STRATUM_DECOYS=1 sh /opt/stratum-site/install.sh`. Later changes on the page need nothing more. `STRATUM_DECOYS=0` removes the decoys from that computer. A [Stratum box](connector-box.md) set up from the box kit needs no line: decoys are allowed there from the start and stay closed until the site has the plugin.
@@ -82,7 +82,7 @@ Without a word from the Stratum Sensor for 10 minutes, the door closes the ports
 
 ## Turn them off
 
-**Turn off** on the page stops the decoys of a site. Removing the plugin under **Administration → Plugins** stops them too and hides the page. Either way the settings and the history stay.
+**Turn off** on the page stops the decoys of a site. Removing the plugin under **Relays → Plugins** stops them too and hides the page. Either way the settings and the history stay.
 
 ## What was tested
 

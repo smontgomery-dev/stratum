@@ -6,6 +6,7 @@ details of the devices at its site, so site administrators cannot pair one.
 """
 
 import hashlib
+import json
 import re
 import secrets
 
@@ -44,6 +45,8 @@ class Pair(BaseModel):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
     # The code on the screen of a box that is waiting to be taken in (docs/connector-box.md).
     claim: str = Field(default="", max_length=40)
+    # Or the serial number of a box in stock (connector_stock.py).
+    serial: str = Field(default="", max_length=20)
 
 
 # A box may be entered here long before it is unpacked at the site.
@@ -117,6 +120,7 @@ def status(user, site):
         t = now()
         leader = active(c, user["tenant"], site, t) if mode == "standby" else None
         entries = []
+        stages = connector_rollout.notes(c, user["tenant"], t)
         named = connector_updates.labels(
             c,
             [
@@ -137,7 +141,7 @@ def status(user, site):
             uninstall_requested,lan_address,certificate_issued,next_issued,rotate_requested,
             can_rotate,rotation_problem,key_store,key_best,retired_used,outer_version,
             outer_updater,outer_state,outer_problem,outer_rejected,outer_offered,
-            outer_offered_at,outer_requested,relay_seen,claim_code,serial FROM site_connectors
+            outer_offered_at,outer_requested,relay_seen,claim_code,serial,replaces,copied FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -157,6 +161,12 @@ def status(user, site):
                     "id": item.id,
                     "name": item.name,
                     "serial": item.serial,
+                    # The connector it takes over from when it first connects.
+                    "replaces": item.replaces,
+                    # A second computer had this box's first key (connector_stock.copied).
+                    "copied": item.copied
+                    if item.copied and t - item.copied < RETIRED_SHOWN
+                    else None,
                     "state": state,
                     "role": role,
                     "preferred": False,
@@ -177,7 +187,9 @@ def status(user, site):
                     "certificate": certificate_state(item.certificate_expires, t)
                     if item.certificate
                     else None,
-                    **versions(item, release, found.updates or "auto", t, named),
+                    **versions(
+                        item, release, found.updates or "auto", t, named, stages
+                    ),
                     "rotation": rotation_state(item, t),
                     "key": key_state(item, t),
                     "address": item.lan_address,
@@ -249,6 +261,17 @@ def listing(user):
         ).all()
         named = connector_updates.labels(c, [r.code_version for r in rows])
         health = connector_health.brief(c, user)
+        stages = connector_rollout.notes(c, user["tenant"], t)
+        machines = {
+            b.connector: json.loads(b.facts).get("machine")
+            for b in run(
+                c,
+                """SELECT b.connector,b.facts FROM box_status b JOIN site_connectors k
+                ON k.id=b.connector WHERE k.tenant=:t AND k.revoked IS NULL""",
+                t=user["tenant"],
+            )
+        }
+        busy = connector_log.busy(c, user["tenant"])
     return [
         {
             "id": r.id,
@@ -259,12 +282,18 @@ def listing(user):
             "last_seen": r.last_seen,
             "expires": None if r.certificate else r.expires,
             "address": r.lan_address,
+            # physical (Stratum Connector), virtual (Stratum VConnector) or not a box.
+            "machine": machines.get(r.id),
+            "policy": r.updates or "auto",
             **{
                 k: v
-                for k, v in versions(r, release, r.updates or "auto", t, named).items()
+                for k, v in versions(
+                    r, release, r.updates or "auto", t, named, stages
+                ).items()
                 if k in ("version", "update", "update_note", "runtime")
             },
             "health": health.get(r.id),
+            "hour": busy.get(r.id),
         }
         for r in rows
     ]
@@ -288,7 +317,7 @@ def uninstall_state(item, state, t):
     return "waiting"
 
 
-def versions(item, release, policy, t, named=None):
+def versions(item, release, policy, t, named=None, stages=None):
     if not item.certificate:
         return {"version": None, "update": None, "update_note": None, "runtime": None}
     target = (
@@ -297,11 +326,18 @@ def versions(item, release, policy, t, named=None):
         else release["version"]
     )
     state, note = connector_updates.describe(item, target, policy, t)
+    part = "code"
     if state in ("current", "incompatible") and item.runtime_kind:
         # The code matches: say what the install around it still needs. Code that
         # needs a newer install gets one the same way.
         around = outer_release.describe(item, item.runtime_kind, policy, t)
-        state, note = around or (state, note)
+        if around:
+            part = item.runtime_kind
+            state, note = around
+    # Its updater said why, which says more.
+    told = part != "code" and item.outer_problem
+    if state == "queued" and policy == "auto" and not told and (stages or {}).get(part):
+        note = stages[part] + " Choose Update to install it here now."
     code = item.code_version
     # Code that matches carries this server's version, also when an earlier Stratum
     # already shipped the same code. Other code is named by the release it came with.
@@ -383,80 +419,99 @@ def lock_site(c, tenant, site):
 
 def issue(user, data):
     tenancy.require_admin(user, organization=True)
+    with db.engine.begin() as c:
+        return register(c, user, data)
+
+
+def register(c, user, data, replaces=None):
+    """A new connector of a site that waits for its computer: a setup code to type
+    there, or a box that is known by its key and joins by itself. replaces: the
+    connector it takes over from (connector_stock.swap)."""
     tenant, site = user["tenant"], data.site
-    claimed = claim_code(data.claim) if data.claim else None
+    if not lock_site(c, tenant, site):
+        raise HTTPException(422, "Assign management networks to this site first.")
+    uid, t = secrets.token_hex(16), now()
+    unit = connector_stock.wanted(c, user, data)
+    claimed = unit["claim_code"] if unit else None
     # A box brings its own key, so there is no code to hand out.
     code = None if claimed else secrets.token_urlsafe(32)
     lasts = CLAIM_SECONDS if claimed else PAIR_SECONDS
-    uid = secrets.token_hex(16)
-    with db.engine.begin() as c:
-        if not lock_site(c, tenant, site):
-            raise HTTPException(422, "Assign management networks to this site first.")
-        params = {"t": tenant, "s": site}
-        t = now()
-        if not run(
-            c, "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s", **params
-        ).first():
-            if run(
-                c,
-                """SELECT 1 FROM devices WHERE tenant=:t AND site=:s AND (
-                    until_at>:now OR id IN (SELECT device FROM reserved_devices)
-                    OR id IN (SELECT device FROM console_sessions WHERE expires>:now))
-                    UNION ALL SELECT 1 FROM connection_checks WHERE tenant=:t AND site=:s AND expires>:now""",
-                now=t,
-                **params,
-            ).first():
-                raise HTTPException(
-                    409,
-                    "Wait for active polls, tests, console sessions or vPC changes to finish.",
-                )
-            run(c, "INSERT INTO remote_sites(tenant,site) VALUES(:t,:s)", **params)
-            run(c, "UPDATE devices SET due=0 WHERE tenant=:t AND site=:s", **params)
+    params = {"t": tenant, "s": site}
+    if not run(
+        c, "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s", **params
+    ).first():
         if run(
             c,
-            """SELECT 1 FROM site_connectors WHERE tenant=:t AND site=:s
-            AND name=:n AND revoked IS NULL""",
-            n=data.name,
+            """SELECT 1 FROM devices WHERE tenant=:t AND site=:s AND (
+                until_at>:now OR id IN (SELECT device FROM reserved_devices)
+                OR id IN (SELECT device FROM console_sessions WHERE expires>:now))
+                UNION ALL SELECT 1 FROM connection_checks WHERE tenant=:t AND site=:s AND expires>:now""",
+            now=t,
             **params,
         ).first():
             raise HTTPException(
-                409, "Revoke the existing Stratum Sensor or choose another name."
+                409,
+                "Wait for active polls, tests, console sessions or vPC changes to finish.",
             )
-        if (
-            claimed
-            and run(
-                c,
-                """SELECT 1 FROM site_connectors WHERE claim_code=:k AND revoked IS NULL
-                AND (certificate IS NOT NULL OR expires>:now)""",
-                k=claimed,
-                now=t,
-            ).first()
-        ):
-            raise HTTPException(409, "That claim code was entered already.")
-        serial = connector_serial.new(c, run, uid)
-        run(
+        run(c, "INSERT INTO remote_sites(tenant,site) VALUES(:t,:s)", **params)
+        run(c, "UPDATE devices SET due=0 WHERE tenant=:t AND site=:s", **params)
+    if named(c, tenant, site, data.name):
+        raise HTTPException(
+            409, "Revoke the existing Stratum Sensor or choose another name."
+        )
+    if (
+        claimed
+        and run(
             c,
-            """INSERT INTO site_connectors(id,tenant,site,name,expires,code_hash,claim_code,serial,priority)
-            VALUES(:i,:t,:s,:n,:e,:h,:k,:serial,(SELECT 100+COUNT(*) FROM site_connectors
-                WHERE tenant=:t AND site=:s))""",
-            i=uid,
-            n=data.name,
-            e=t + lasts,
-            h=digest(code) if code else None,
+            """SELECT 1 FROM site_connectors WHERE claim_code=:k AND revoked IS NULL
+            AND (certificate IS NOT NULL OR expires>:now)""",
             k=claimed,
-            serial=serial,
-            **params,
-        )
-        tenancy.audit(
-            c,
-            user,
-            "enter connector claim code" if claimed else "issue connector code",
-            data.name,
-            site,
-        )
-    if claimed:
-        return {"id": uid, "serial": serial, "claim": claimed, "expires": t + lasts}
-    return {"id": uid, "serial": serial, "code": code, "expires": t + lasts}
+            now=t,
+        ).first()
+    ):
+        raise HTTPException(409, "That claim code was entered already.")
+    # A box that had a number keeps it: assigned() moves it from the entry before.
+    before = unit and unit["serial"]
+    serial = None if before else connector_stock.fresh(c, uid)
+    run(
+        c,
+        """INSERT INTO site_connectors(id,tenant,site,name,expires,code_hash,claim_code,
+        serial,replaces,priority)
+        VALUES(:i,:t,:s,:n,:e,:h,:k,:serial,:old,(SELECT 100+COUNT(*) FROM site_connectors
+            WHERE tenant=:t AND site=:s))""",
+        i=uid,
+        n=data.name,
+        e=t + lasts,
+        h=digest(code) if code else None,
+        k=claimed,
+        serial=serial,
+        old=replaces,
+        **params,
+    )
+    if before:
+        serial = before
+        connector_stock.assigned(c, tenant, serial, uid)
+    tenancy.audit(
+        c,
+        user,
+        "enter connector claim code" if claimed else "issue connector code",
+        data.name,
+        site,
+        {"serial": serial},
+    )
+    made = {"id": uid, "serial": serial, "expires": t + lasts}
+    return {**made, "claim": claimed} if claimed else {**made, "code": code}
+
+
+def named(c, tenant, site, name):
+    return run(
+        c,
+        """SELECT id FROM site_connectors WHERE tenant=:t AND site=:s
+        AND name=:n AND revoked IS NULL""",
+        t=tenant,
+        s=site,
+        n=name,
+    ).scalar()
 
 
 def revoke(user, uid):
@@ -472,6 +527,7 @@ def revoke(user, uid):
         ).first()
         if not row:
             raise HTTPException(404, "Stratum Sensor unavailable.")
+        connector_stock.returned(c, uid)
         # Keep a running device lease until timeout to avoid simultaneous reads.
         run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
         tenancy.audit(c, user, "revoke connector", row.name, row.site)
@@ -524,6 +580,7 @@ def forget(user, uid):
         ).first()
         if not row:
             raise HTTPException(404, "Stratum Sensor unavailable.")
+        connector_stock.returned(c, uid)
         run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
         tenancy.audit(c, user, "forget connector", row.name, row.site)
     return True
@@ -582,6 +639,13 @@ def authenticate(certificate, code, expires=None):
     """Bind a session to a client certificate. expires is its notAfter in epoch seconds."""
     session = secrets.token_hex(24)
     with db.engine.begin() as c:
+        before = run(
+            c,
+            """SELECT last_seen FROM site_connectors WHERE revoked IS NULL AND
+            (certificate=:cert OR (previous_certificate=:cert AND previous_until>:t))""",
+            cert=certificate,
+            t=now(),
+        ).scalar()
         # A session on the certificate from before the last rotation (the overlap
         # window) is asked to rotate at once: it lost the key it rotated to.
         row = run(
@@ -591,7 +655,7 @@ def authenticate(certificate, code, expires=None):
             rotate_requested=CASE WHEN certificate=:cert THEN rotate_requested ELSE :t END,
             next_issued=CASE WHEN certificate=:cert THEN next_issued ELSE NULL END
             WHERE (certificate=:cert OR (previous_certificate=:cert AND previous_until>:t))
-            AND revoked IS NULL RETURNING id""",
+            AND revoked IS NULL RETURNING id,replaces""",
             t=now(),
             k=session,
             cert=certificate,
@@ -603,7 +667,7 @@ def authenticate(certificate, code, expires=None):
                 """UPDATE site_connectors SET guard_targets=NULL,last_seen=:t,session_id=:k,connected_at=:t,
                 code_hash=NULL,certificate=:cert,certificate_expires=:x,certificate_issued=:t
                 WHERE code_hash=:h AND expires>:t AND revoked IS NULL
-                RETURNING id,name,tenant,site""",
+                RETURNING id,name,tenant,site,replaces""",
                 h=digest(code),
                 cert=certificate,
                 x=expires,
@@ -615,8 +679,12 @@ def authenticate(certificate, code, expires=None):
                     c, "connector", "pair connector", row.name, row.tenant, row.site
                 )
         if row:
+            if row.replaces:
+                connector_stock.take_over(c, row.id)
+            connector_log.connected(c, row.id, before)
             return {"uid": row.id, "session": session}
-    retired_presented(certificate)
+    if not retired_presented(certificate):
+        connector_stock.refused(certificate)
     raise PermissionError()
 
 
@@ -1096,6 +1164,8 @@ def disconnect(identity):
 
 
 import connector_health  # these import connectors themselves, so they come last
-import connector_serial
+import connector_log
+import connector_rollout
+import connector_stock
 import connector_updates
 import outer_release

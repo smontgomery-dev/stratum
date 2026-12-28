@@ -1333,7 +1333,7 @@ def change(user, uid, data):
             # Removing one always works, also after the plugin was turned off.
             raise HTTPException(
                 409,
-                "Port mirrors are part of Stratum Intake. Add it under Administration › Plugins first.",
+                "Port mirrors are part of Stratum Intake. Add it under Relays › Plugins first.",
             )
         data.save = bool(data.save and shown["can_save"])
         plan = _plan(c, row, shown["state"], data)

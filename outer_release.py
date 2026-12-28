@@ -5,7 +5,8 @@ server adds its own, and decides the order: the agents' code first, then the out
 install, one computer at a time per site, connectors before DHCP/DNS agents and a
 standby before the active one. One computer in the whole installation goes first
 and the others wait until it runs the new version. A site set to manual updates
-is offered nothing until an administrator chooses Update.
+is offered nothing until an administrator chooses Update. Sites of the test group go
+before the automatic ones (connector_rollout.py).
 """
 
 import base64
@@ -16,7 +17,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+import connector_log
 import connector_release
+import connector_rollout
 import connectors
 import outer_linux  # noqa: F401 (adds the kind "native")
 import outer_update
@@ -142,10 +145,20 @@ def record(c, table, uid, raw):
         run(
             c,
             f"""UPDATE {table} SET outer_version=:v,outer_updater=:u,outer_state=:s,
-            outer_problem=:p,outer_rejected=:r WHERE id=:i""",
+            outer_problem=:p,outer_rejected=:r,
+            outer_since=CASE WHEN :moved=1 THEN :now ELSE outer_since END WHERE id=:i""",
             i=uid,
+            moved=int(row.outer_version != version),
+            now=now(),
             **new,
         )
+        if table == "site_connectors":
+            if version and row.outer_version and version != row.outer_version:
+                words = f"The {NAMES[info.kind]} was updated to {version}"
+                connector_log.note(c, uid, "update", words, tone="good")
+            if info.problem and info.problem != row.outer_problem:
+                words = f"{NAMES[info.kind]}: {info.problem}"
+                connector_log.note(c, uid, "update", words, tone="warn")
     return info
 
 
@@ -232,7 +245,7 @@ def _site(c, tenant, site):
     return policy, boxes, agents
 
 
-def _may(c, row, kind, wanted, policy, t):
+def _may(c, tenant, row, kind, wanted, policy, t):
     """The rules every computer follows, connector or agent."""
     forced = row.outer_requested is not None
     if not behind(row, wanted):
@@ -244,6 +257,7 @@ def _may(c, row, kind, wanted, policy, t):
     return (
         policy != "manual"
         and wanted not in rejected(row)
+        and (policy == "test" or connector_rollout.allowed(c, tenant, kind, wanted))
         and _first(c, kind, wanted, row.id)
     )
 
@@ -288,7 +302,7 @@ def for_connector(c, remote, raw):
     t = now()
     policy, boxes, agents = _site(c, remote["tenant"], remote["site"])
     me = next((b for b in boxes if b.id == remote["id"]), None)
-    if me is None or not _may(c, me, info.kind, wanted, policy, t):
+    if me is None or not _may(c, remote["tenant"], me, info.kind, wanted, policy, t):
         return None
     # The agents' own code goes first: it is the smaller step and undone faster.
     if policy != "manual" and connector_updates.eligible(
@@ -347,7 +361,7 @@ def for_agents(c, remote, seen):
         if (
             info is None
             or (agent.last_seen or 0) < t - connectors.OFFLINE_SECONDS * 20
-            or not _may(c, agent, "windows", wanted, policy, t)
+            or not _may(c, remote["tenant"], agent, "windows", wanted, policy, t)
         ):
             continue
         name = info.wants if info.wants in outer_update.FILES["windows"] else None

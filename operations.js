@@ -79,6 +79,8 @@ function siteHealth(site) {
     }
     if (c.key?.retired_used)
       issues.push({tone:'error',site,text:`A certificate Stratum Sensor ${c.name} had already replaced was presented on ${day(c.key.retired_used)} and refused. If its host was not restored from a backup, forget the Stratum Sensor and pair it again.`});
+    if (c.copied)
+      issues.push({tone:'error',site,text:`Another computer asked to join with a copy of the key of Stratum Sensor ${c.name} on ${day(c.copied)} and was refused. Open the site’s Stratum Sensors to see what to do.`});
     if (c.rotation?.state === 'problem')
       issues.push({tone:'stale',site,text:`Stratum Sensor ${c.name} could not rotate its certificate: ${c.rotation.problem || 'unknown problem'}. It keeps working with its current certificate.`});
     if (c.state === 'offline' && site.connected)
@@ -247,7 +249,7 @@ function versionPanel(remote) {
       const [tone,label] = updateLabels[c.update] || ['unknown',c.update || 'Unknown'];
       const site = i ? '' : `<button data-diagram="${escapeText(s.name)}">${icon('pin')}<span>${escapeText(s.name)}</span></button>
         ${organizationAdmin && fixable > 1 ? `<button class="link" data-patch-site="${escapeText(s.name)}">Patch site</button>` : ''}
-        <small>${d.updates==='manual' ? 'Manual updates' : 'Automatic updates'}</small>`;
+        <small>${{manual:'Manual updates',test:'Test group, updates first'}[d.updates] || 'Automatic updates'}</small>`;
       const action = organizationAdmin && patchable[c.update]
         ? `<button class="link" data-patch="${escapeText(c.id)}" data-site="${escapeText(s.name)}">${patchable[c.update]}</button>` : '';
       rows.push([site,

@@ -26,6 +26,7 @@ import connector_address
 import connector_health
 import connector_pki
 import connector_release
+import connector_stock
 import connector_updates
 import connectors
 import console_relay
@@ -870,7 +871,9 @@ async def grant(ws):
             claimed,
             lambda name: connector_pki.sign(request["csr"], name),
         )
-        await ws.send(json.dumps(granted or {"waiting": True}))
+        # A box in stock learns its serial number. It has just proved whose it is.
+        granted = granted or await asyncio.to_thread(connector_stock.waiting, claimed)
+        await ws.send(json.dumps(granted))
         return
     if not isinstance(request.get("code"), str):
         raise PermissionError()

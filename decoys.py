@@ -552,7 +552,7 @@ def _box(box):
 
 
 def plugin_state(c, tenant, site=""):
-    """For Administration › Plugins (plugins.py)."""
+    """For Relays › Plugins (plugins.py)."""
     setups = _setups(c, tenant, site)
     out = []
     for box in _boxes(c, tenant, site):

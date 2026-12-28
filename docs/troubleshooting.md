@@ -1,6 +1,6 @@
 # Troubleshooting: internet speed test
 
-**Troubleshooting → Speed test** measures the internet connection of the site chosen in the site selector: download, upload, latency, jitter, and latency while the line is busy. Administrators start a test; everyone who can see the site sees the results.
+**Operations → Speed test** measures the internet connection of the site chosen in the site selector: download, upload, latency, jitter, and latency while the line is busy. Administrators start a test; everyone who can see the site sees the results.
 
 ## Where a test runs
 

@@ -17,9 +17,11 @@ import json
 import re
 import secrets
 import zlib
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 
+import connector_log
 import db
 import intake
 import listeners
@@ -32,6 +34,7 @@ FRESH = 180  # a report older than this says nothing about now
 STEP = 300
 DAYS = 7
 SPOOLED_DAYS = 30
+LOG_DAYS = 30  # shown on the page of one connector
 MAX_CHUNK = 32 * 1024 * 1024  # unpacked; log_spool.py writes about 1 MB
 CLOCK = 120  # seconds a connector's clock may be off
 LOSS = 1  # percent of the copied traffic that detection may miss
@@ -146,9 +149,21 @@ def accept(c, remote, raw):
     t = now()
     report = clean(raw, t)
     held = run(
-        c, "SELECT problems FROM connector_health WHERE connector=:i", i=remote["id"]
-    ).scalar()
-    problems = judge(report, {p[0] for p in json.loads(held or "[]")})
+        c,
+        "SELECT report,problems,updated FROM connector_health WHERE connector=:i",
+        i=remote["id"],
+    ).first()
+    before = json.loads(held.problems) if held else []
+    problems = judge(report, {p[0] for p in before})
+    connector_log.health(
+        c,
+        remote["id"],
+        json.loads(held.report) if held else None,
+        held.updated if held else 0,
+        report,
+        before,
+        problems,
+    )
     run(
         c,
         """INSERT INTO connector_health(connector,report,problems,updated)
@@ -194,6 +209,7 @@ def prune(c):
         "DELETE FROM connector_spooled WHERE stored<:cut",
         cut=t - SPOOLED_DAYS * 86400,
     )
+    connector_log.prune(c)
 
 
 def _unpack(remote, ident, data):
@@ -387,7 +403,7 @@ JOB = {
 }
 
 
-def _jobs(c, user, row, online, connection):
+def _jobs(c, row, online, connection, heard):
     """[{name, state, text, at, page}]. States: running, quiet (nothing lately), waiting
     (nothing yet), problem, offline, standby."""
     t, where = now(), {"t": row["tenant"], "s": row["site"]}
@@ -416,8 +432,7 @@ def _jobs(c, user, row, online, connection):
         )
         job("Device monitoring", "running" if recent else "waiting", text, row["last_result"], "devices")  # fmt: skip
     pages = {"radius-acct": "auth-log", "netflow": "flows", "sflow": "flows"}
-    heard = listeners.view(user, row["site"], row["id"])["connectors"]
-    for item in heard[0]["listeners"] if heard else []:
+    for item in heard:
         state = JOB[item["verdict"]]
         if state == "problem" and item["verdict"] == "refused":
             why = item["reasons"][0]["reason"] if item["reasons"] else "not accepted"
@@ -493,6 +508,8 @@ def view(user, uid):
         listed = connectors.status(user, row["site"])["connectors"]
         connection = next(k for k in listed if k["id"] == uid)
         online, t = connection["state"] == "connected", now()
+        listened = listeners.view(user, row["site"], uid)["connectors"]
+        heard = listened[0]["listeners"] if listened else []
         report = json.loads(row["report"] or "null")
         fresh = online and bool(report) and row["reported"] > t - FRESH
         start = t - 86400
@@ -535,5 +552,16 @@ def view(user, uid):
             }
             if stored.messages
             else None,
-            "jobs": _jobs(c, user, row, online, connection),
+            "jobs": _jobs(c, row, online, connection, heard),
+            "heard": connector_log.heard(heard),
+            "traffic": {
+                "start": start,
+                "end": t,
+                "step": 600,
+                "points": connector_log.traffic(c, uid, start),
+            },
+            "reachable": connector_log.reachable(c, uid, online, row["last_seen"]),
+            "log": connector_log.entries(
+                c, [SimpleNamespace(**row)], t - LOG_DAYS * 86400
+            ),
         }

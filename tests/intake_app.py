@@ -28,7 +28,7 @@ side = ThreadPoolExecutor(1)
 
 
 def test_add_use_and_remove(client, few):  # noqa: F811
-    _, identity = paired(client, kind="native")
+    uid, identity = paired(client, kind="native")
     exchange(identity, capture_sources=WIDE)
     assert on(client).is_success
     assert "decrypted" not in exchange(identity)["config"]
@@ -105,6 +105,23 @@ def test_add_use_and_remove(client, few):  # noqa: F811
         expect(view).to_contain_text(SITE)
         shot("7-decrypted")
 
+        # The Features tab of its connector has it too, and can remove and add it.
+        to("connectors")
+        g.evaluate(f"sensorView.open('{uid}','features')")
+        row = view.locator("[data-feature=intake]")
+        expect(row).to_contain_text("Stratum Intake")
+        expect(row.locator("[data-act]")).to_have_count(2)
+        shot("8-features")
+        row.get_by_role("button", name="Remove").click()
+        g.locator("#guide").get_by_role("button", name="Remove", exact=True).click()
+        expect(row.locator("[data-act]")).to_have_count(1)
+        assert not g.evaluate(f"hasPlugin('intake','{SITE}')")
+        expect(view.locator("[data-feature=intrusion]")).to_have_count(1)
+        row.get_by_role("button", name="Add").click()
+        g.locator("#guide").get_by_role("button", name="Add", exact=True).click()
+        expect(row.locator("[data-act]")).to_have_count(2)
+        assert g.evaluate(f"hasPlugin('intake','{SITE}')")
+
         # And take it away again.
         to("plugins")
         card.locator("[data-remove]").click()
@@ -113,7 +130,7 @@ def test_add_use_and_remove(client, few):  # noqa: F811
         there(False)
         assert "decrypted" not in side.submit(exchange, identity).result()["config"]
         g.set_viewport_size({"width": 390, "height": 844})
-        shot("8-phone")
+        shot("9-phone")
         assert not errors, errors
         browser.close()
     server.should_exit = True

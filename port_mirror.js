@@ -240,5 +240,8 @@ const portMirror = (() => {
     back(shut);
   }
 
+  // Stratum Intake on the Features tab of a connector. Its own switches are on their pages.
+  connectorFeatures.add({key:'intake', page:'decrypted', name:'Stratum Intake', line:'Reads a copy of the site\'s traffic that a switch or firewall sends, to see what logs cannot show.',
+    state:site => pluginsView.feature('intake',site,[["Copy the firewall's port",() => open(site,() => showOperation())]])});
   return {open};
 })();

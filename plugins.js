@@ -1,6 +1,6 @@
 'use strict';
 
-// Administration › Plugins (plugins.py): features an organization adds to its connectors.
+// Relays › Plugins (plugins.py): features an organization adds to its connectors.
 // Shows what each one gives, at which sites it is on, and how it does on every connector.
 const pluginsView = (() => {
   const {esc, panel, action} = opUI;
@@ -64,8 +64,7 @@ const pluginsView = (() => {
     const added = p.sites.some(s => s.on);
     if (!d.organization) {
       // An administrator of one site decides for that site.
-      return panel(`Add ${p.name}`, `<p>${esc(p.line)}</p><p>${esc(p.needs)}</p><footer>${action('Add', true)}</footer>`,
-        async () => { await send({plugin:p.key, sites:{[p.sites[0].site]:true}}); $('guide').close(); again() });
+      return add(p, p.sites[0].site);
     }
     const every = !added || p.everywhere;
     const count = s => d.connectors[s] ? plural(d.connectors[s], 'Stratum Sensor') : 'no Stratum Sensor yet';
@@ -80,6 +79,21 @@ const pluginsView = (() => {
       $('guide').close(); again();
     });
     form.querySelectorAll('[name=where]').forEach(x => x.onchange = () => form.querySelector('.plugin-sites').hidden = x.value === 'every');
+  }
+
+  function add(p, site) {
+    panel(`Add ${p.name}`, `<p>${esc(p.line)}</p><p>${esc(p.needs)}</p><footer>${action('Add', true)}</footer>`,
+      async () => { await send({plugin:p.key, sites:{[site]:true}}); $('guide').close(); again() });
+  }
+
+  // A plugin on the Features tab of a connector (connector_features.js), for its site: Add
+  // where it is off, and the plugin's own actions and Remove where it is on.
+  async function feature(key, site, actions = []) {
+    const p = (await api('plugins')).plugins.find(p => p.key === key), s = p?.sites.find(x => x.site === site);
+    if (!s) return null;
+    if (!s.on) return {badge:['pending','Off'], text:p.needs, actions:[['Add', () => add(p, site), true]]};
+    const box = s.boxes.find(b => b.state === 'running') || s.boxes.find(b => b.state !== 'off') || s.boxes[0];
+    return {badge:box ? BADGES[box.state] || BADGES.failed : BADGES.waiting, text:box?.text || '', actions:[...actions, ['Remove', () => remove(p, site)]]};
   }
 
   function remove(p, site) {
@@ -101,6 +115,6 @@ const pluginsView = (() => {
     root.pluginKey = key;
     draw(root, data);
   }
-  return {page};
+  return {page, feature};
 })();
 operationsPages.plugins = pluginsView.page;

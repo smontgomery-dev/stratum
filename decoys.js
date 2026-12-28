@@ -252,6 +252,14 @@ const decoysView = (() => {
     root.decoyKey = key;
     if (who) visitor(root, who); else draw(root, data);
   }
+  // One line on the Features tab of a connector (connector_features.js).
+  connectorFeatures.add({key:'decoys', page:'decoys', name:'Stratum Deception', line:'Fake services that nobody has a reason to touch, so whoever does stands out.',
+    async state(name) {
+      const d = await api('decoys?site=' + encodeURIComponent(name)), s = d.sites.find(x => x.site === name);
+      if (!s || !hasPlugin('deception',name)) return pluginsView.feature('deception',name);
+      return {badge:BADGES[s.state] || BADGES.failed, text:!s.enabled ? '' : d.open ? `${plural(d.open, 'address', 'addresses')} to look into.` : 'Nothing to look into.',
+        actions:!s.connector ? [] : !s.enabled ? [['Turn on', () => setup(s, d.ports), true]] : [['Change', () => setup(s, d.ports)], ['Turn off', () => off(s)]]};
+    }});
   return {page:show};
 })();
 operationsPages.decoys = decoysView.page;

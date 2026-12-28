@@ -85,7 +85,7 @@ const callsView = (() => {
     <p>Not measured: calls between two phones that never pass the firewall, calls that had to fall back to TCP, and the delay. Calls are kept for ${formatCount(d.days)} days.</p></details>`;
   function intro(d) {
     return `<div class="call-intro"><p>See which voice and video calls were bad, and whether the Wi-Fi, a switch or the internet caused it. This works for Microsoft Teams, Zoom, Google Meet, Webex and phones.</p>
-      <p>It is off until you turn it on, because it stores who was on a call and when. Tell the people at the site first.</p></div>${d.sites.map(site).join('') || '<p>Stratum Intake is not on here. Add it for this site under Administration › Plugins.</p>'}${how(d)}`;
+      <p>It is off until you turn it on, because it stores who was on a call and when. Tell the people at the site first.</p></div>${d.sites.map(site).join('') || '<p>Stratum Intake is not on here. Add it for this site under Relays › Plugins.</p>'}${how(d)}`;
   }
 
   // ------------------------------------------------------------ the list
