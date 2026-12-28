@@ -763,7 +763,8 @@
           <div class="install-row"><button type="button" id="box-image" class="primary"><i data-icon="download"></i>Download the installer (ISO)</button></div>
           <small id="box-image-help">About 3 GB. Write it to a USB stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. The same stick works for every client and holds nothing secret.</small></li>
         <li><strong>Start the mini PC from it</strong>
-          <small>Plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Sensor”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts. When it is ready, its screen shows a claim code. UEFI, Secure Boot and TPM 2.0 have to be on.</small></li>
+          <small>Plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Sensor”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts. When it is ready, its screen shows a claim code.</small>
+          <small>It checks first that UEFI, Secure Boot and TPM 2.0 are on and that it reaches the internet and this server. If not, it says what is missing and changes nothing.</small></li>
         <li><strong>Enter the claim code for this site</strong>
           <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box"><button class="primary">Add box</button></form>
           <small>You can do this in your office and ship the box after that. The code stays valid for 90 days and works for that one box only.</small></li>

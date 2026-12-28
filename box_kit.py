@@ -61,6 +61,9 @@ def ready():
 def programs() -> dict[str, bytes]:
     return {
         "box-setup.sh": script(),
+        "box-check.sh": text("box-check.sh").replace(
+            b"@HUB@", connector_pki.host().encode()
+        ),
         "box_guard.py": text("box_guard.py"),
         "install.sh": site_install.script("install.sh"),
         "bundle.tar.gz": site_install.bundle(),

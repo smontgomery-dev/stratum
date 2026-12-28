@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.3 · 2026-12-28 · `275fec55e7f2`
+
+### Features and improvements
+
+- The guide for the mini PC has a table "If it stops": each message on the screen, and what to do.
+
+### Bug fixes
+
+- The mini PC installer checks first that it has a network, reaches Ubuntu's package server and reaches your Stratum server. If one is missing, it names it on the screen and changes nothing. Before, it stopped with "An error occurred".
+
 ## 2026.12.28.2 · 2026-12-28 · `9f90320a04f8`
 
 ### Features and improvements

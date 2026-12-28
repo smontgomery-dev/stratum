@@ -97,6 +97,7 @@
 !install-site.sh
 !box-setup.sh
 !box-user-data.yaml
+!box-check.sh
 !box-grub.cfg
 !box-image.json.gz
 !site-firewall.sh

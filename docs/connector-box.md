@@ -16,9 +16,24 @@ A box is a mini PC with Ubuntu Server that holds a [Stratum Sensor](connectors.m
 4. When it restarts, take the stick out. About ten minutes later the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`. If the stick was left in, the menu says so.
 5. Enter the code at the right site in Stratum. The box connects within half a minute.
 
-When UEFI, the security chip or Secure Boot is off, the installer says which one and changes nothing.
+While it installs, the screen scrolls lines of text. That is normal. Leave it alone until it restarts.
 
-The installer needs Ubuntu's package server. When it cannot reach it, it stops before it touches the disk.
+### If it stops
+
+Before the installer touches the disk, it checks the mini PC and the network. When something is missing, it says so in one sentence and changes nothing. Fix it, then start from the stick again.
+
+| The screen says | What to do |
+|---|---|
+| started in legacy BIOS mode | In the firmware settings turn on UEFI, or turn off "Legacy" or "CSM". |
+| shows no TPM 2.0 security chip | Turn on the chip in the firmware settings. It is called Intel PTT, AMD fTPM or Security Device Support. |
+| Secure Boot is off | Turn on Secure Boot in the firmware settings, with the standard (factory) keys. |
+| No network | Plug in a network cable from a network with DHCP. The installer does not use Wi-Fi. |
+| does not reach Ubuntu's package server | The network blocks `archive.ubuntu.com` on TCP 80. Use a network with open internet access. |
+| does not reach your Stratum server | From this network, the name of your Stratum Sensor hub has to resolve and TCP 443 has to be open. |
+
+The firmware settings open with Del or F2 right after switching on, or from **Firmware settings** in the stick's menu.
+
+After the restart the screen says **Setting up** and then shows the claim code. If a problem keeps it from getting there, the reason is on that screen, and the box tries again every minute.
 
 Do this in your office. You can enter the code there, or note it and enter it later, for up to 90 days before the box is unpacked. At the client, plug in power and the network cable. It uses DHCP and connects out on TCP 443, so the client's firewall needs no opening.
 
