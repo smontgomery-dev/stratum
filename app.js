@@ -263,6 +263,8 @@ async function api(path, data, signal) {
     error.body = body;
     throw error;
   }
+  // Something was changed, so the marks of the page on the screen may be out of date.
+  if (data && typeof securityOverview !== 'undefined') securityOverview.stale();
   return body;
 }
 async function connect() {
@@ -975,10 +977,7 @@ function render() {
   $('outages-view').hidden=page!=='outages';
   $('tasks-view').hidden=page!=='tasks';
   healthIndicator();
-  const lockCount=ports(scoped()).filter(({d,p})=>p.security_locked&&['online','partial'].includes(status(d))).length;
-  $('security-count').hidden=!lockCount;
-  $('security-count').textContent=String(lockCount);
-  // The other counts of the Security pages, without opening each page first.
+  // The alerts of the Security pages: in the menu, and above the page that has them.
   if(typeof securityOverview!=='undefined')securityOverview.refresh();
   if(typeof incidentsView!=='undefined')incidentsView.count();
   // UPS units running on battery right now, in the sidebar next to UPS power.
@@ -1935,15 +1934,17 @@ function revealPage(){
   }
 }
 // A closed section or submenu shows what the pages inside it count, so a problem is not hidden with them.
-// The number of devices, the setup steps and the overview's own total are not open problems of their own.
+// The number of devices, the setup steps, clients in quarantine and the overview's own total are not open problems of their own.
 const uncounted=['count','setup-count','security-all-count'];
 function sumCounts(){
   for(const group of groups){
     const marks=[...group.querySelectorAll('button[data-page]:not([hidden]) small:not([hidden])')];
-    const total=marks.filter(m=>!uncounted.includes(m.id)).reduce((n,m)=>n+(Number(m.textContent)||0),0);
+    const total=marks.filter(m=>!uncounted.includes(m.id)&&!m.matches('.calm')).reduce((n,m)=>n+(Number(m.textContent)||0),0);
+    // Red only when something inside is serious.
+    const mild=total&&!marks.some(m=>!uncounted.includes(m.id)&&!m.matches('.calm,.medium')&&Number(m.textContent));
     const dot=marks.find(m=>m.matches('.nav-health'));
     const sum=group.querySelector(':scope>summary .nav-sum');
-    const text=total?String(total):'', style='nav-sum'+(!total&&dot?' '+dot.className:'');
+    const text=total?String(total):'', style='nav-sum'+(!total&&dot?' '+dot.className:'')+(mild?' medium':'');
     const title=total?total+' open in '+group.querySelector(':scope>summary span').textContent:dot?.title||'';
     if(sum.textContent!==text)sum.textContent=text;
     if(sum.className!==style)sum.className=style;

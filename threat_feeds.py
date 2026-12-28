@@ -1799,13 +1799,12 @@ def summary(user):
             if fid in rows and rows[fid]["items"] and not rows[fid]["error"]
         )
         failing = sum(1 for fid in use if fid in rows and rows[fid]["error"])
-        matches = 0
+        met: dict[tuple, str] = {}
         if enabled():
             found = scan(c, user, "", 86400)
-            matches = len(
-                {(f["site"], f["internal"], f["external"]) for f in found["flows"]}
-                | {(q["site"], q["internal"], q["name"]) for q in found["dns"]}
-            )
+            for row in found["flows"] + found["dns"]:
+                key = (row["site"], row["internal"], row.get("name") or row["external"])
+                met.setdefault(key, _strongest(describe(row["hits_list"])))
     return {
         "enabled": enabled(),
         "sources_ready": ready,
@@ -1815,7 +1814,14 @@ def summary(user):
             rows[fid]["items"] for fid in use if fid in rows and not _guard(fid)
         ),
         "finished": s.get("finished"),
-        "matches_24h": matches,
+        "matches_24h": len(met),
+        # Which client met what. Monitor-only access sees no clients.
+        "alerts": []
+        if user.get("monitor_only")
+        else [
+            {"site": s, "client": who, "indicator": what, "severity": level}
+            for (s, who, what), level in met.items()
+        ][:500],
     }
 
 

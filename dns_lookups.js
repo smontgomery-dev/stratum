@@ -130,10 +130,6 @@ const dnsLookups = (() => {
     if (preview()) { root.innerHTML = demoOnly('DNS lookups','This needs a Stratum server and a DHCP/DNS agent on a Windows DNS server.'); return }
     const d = await load();
     if (!current()) return;
-    const count = $('dns-count'), bad = new Set(d.threats.filter(x => !x.expected).map(x => x.name)).size;
-    count.hidden = !bad;
-    count.textContent = String(bad);
-    count.title = plural(bad,'malicious name');
     const key = JSON.stringify([{...d,until:0},log,state,$('site').value]);
     if (root.key===key && root.children.length) return;
     // A search being typed is not thrown away by the page's own refresh.
@@ -202,6 +198,8 @@ const dnsLookups = (() => {
     log.key = '';
     navigate('dnslookups');
   }
-  return {page,of};
+  // The marks in the menu are about the last 24 hours.
+  const focus = () => { state.hours = 24; held.at = 0; $('operations-view').key = null };
+  return {page,of,focus};
 })();
 operationsPages.dnslookups = dnsLookups.page;

@@ -449,6 +449,7 @@ def test_hits_alert_until_handled_and_approved_scanners_do_not(client):
     assert found["10.0.0.9"]["severity"] == "high" and page["open"] == 2
     small = client.get("/decoys/summary").json()
     assert (small["sites"], small["listening"], small["hits"], small["high"]) == (1, 1, 2, 1)  # fmt: skip
+    assert {(a["source"], a["severity"]) for a in small["alerts"]} == {("10.0.0.77", "medium"), ("10.0.0.9", "high")}  # fmt: skip
 
     def state():
         with db.engine.connect() as c:

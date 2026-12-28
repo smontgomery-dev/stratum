@@ -314,6 +314,8 @@ end`;
       async () => { await api(`intrusion/rules/${r.sid}/delete`,{}); $('guide').close(); again(true) }) });
     on('[data-unignore]',async e => { e.disabled = true; await api(`intrusion/ignored/${encodeURIComponent(e.dataset.unignore)}/delete`,{}); again(true) });
   }
-  return {page};
+  // What is open in the last 24 hours, which is what the marks in the menu are about.
+  const focus = () => { Object.assign(state,{hours:24,severity:'',view:''}); held.at = 0; $('operations-view').key = null };
+  return {page,focus};
 })();
 operationsPages.intrusion = intrusionView.page;

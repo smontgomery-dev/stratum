@@ -227,8 +227,6 @@ const lanThreatsView = (() => {
       return;
     }
     if (!current()) return;
-    const count = $('lan-count'), n = data.counts.servers + data.counts.arp + data.counts.switches;
-    count.hidden = !n; count.textContent = String(n); count.title = plural(n, 'finding');
     const key = JSON.stringify([admin, state.note, $('site').value, {...data, generated:0}]);
     if (key === root.lanKey && root.children.length) return;
     root.lanKey = key;

@@ -138,8 +138,6 @@ const decoysView = (() => {
       return;
     }
     if (!current()) return;
-    const count = $('decoy-count');
-    count.hidden = !data.open; count.textContent = String(data.open); count.title = plural(data.open, 'address', 'addresses') + ' to look into';
     const key = JSON.stringify([state.note, $('site').value, {...data, generated:0}]);
     if (key === root.decoyKey && root.children.length) return;
     root.decoyKey = key;

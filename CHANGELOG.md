@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.1 · 2026-12-28 · `29158aab0646`
+
+### Features and improvements
+
+- The red number on Security now leads to its cause. Each entry in the Security menu has its own number, they add up, and the page starts with a list of its alerts. Show takes you to the finding.
+- Security alerts can be dismissed, one by one, per page or all at once, and brought back. The finding stays on its page. An alert returns when it gets worse, and otherwise after 7 or 30 days.
+
+### Bug fixes
+
+- Exposure scan, Firewall logs, Decrypted traffic and Intrusion detection had no mark in the menu, and those of Threat intelligence, DNS lookups and Decoys waited until their page was opened. A client held in quarantine counted as a red alert.
+
 ## 2026.12.27.2 · 2026-12-27 · `d0ae66361965`
 
 ### Features and improvements

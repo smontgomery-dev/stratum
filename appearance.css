@@ -190,7 +190,8 @@ h2 .sensor-logo {width:26px;height:26px;margin:-4px 9px -2px 0}
 #sidebar nav details:not([open]):has(.active)>summary,
 #sidebar nav details:not([open]):has(.active)>summary>svg {color:var(--accent)}
 #sidebar nav .nav-group:not([open]):has(.active)>summary {background:var(--tint)}
-#sidebar nav [data-more=security]>summary>.nav-sum:not(.nav-health) {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
+#sidebar nav [data-more=security]>summary>.nav-sum:not(.nav-health) {--tone:var(--red);color:var(--tone);background:color-mix(in srgb,var(--tone) 12%,transparent)}
+#sidebar nav [data-more=security]>summary>.nav-sum.medium {--tone:var(--yellow)}
 #sidebar nav details[open]>summary>.nav-sum {display:none}
 /* A submenu has its arrow where the pages around it have their icon. Its own pages sit one step in. */
 #sidebar nav .nav-sub>summary {height:28px;font-size:12px;font-weight:500;color:var(--secondary)}
@@ -504,8 +505,6 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 
 /* Each Security page shows its own sidebar icon beside its title (app.js navigate). */
 #title svg.object-icon {width:30px;height:30px;vertical-align:middle;margin:-5px 11px 0 0}
-#sidebar #cve-count {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
-#sidebar #security-count {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
 #security-view {padding:0;overflow:hidden}
 .security-tools,#security-pages {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px}
 .security-tools :is(select,input) {width:auto;min-width:0;max-width:100%;font-size:13px;min-height:36px;margin:0}
@@ -620,3 +619,16 @@ header .site .illustrated {width:22px;height:22px}
 /* Disclosures that already carry their own icon keep it. */
 .ops details:is(.net-settings,.auto-menu):not(.audit-row)>summary::before {content:none}
 .ops details.auto-menu:not(.audit-row)>summary {padding-left:6px}
+/* Security alerts (security_overview.js): the same mark on a menu entry and on the tab inside its page. */
+#sidebar nav small.alert-count:not(.nav-health),.cve-tabs small.alert-count {
+  --tone:var(--red);color:var(--tone);background:color-mix(in srgb,var(--tone) 12%,transparent)
+}
+#sidebar nav small.alert-count.medium:not(.nav-health),.cve-tabs small.alert-count.medium {--tone:var(--yellow)}
+.cve-tabs small.alert-count {padding:1px 6px;border-radius:9px;font-weight:600}
+@media (min-width:901px) {
+  /* The narrow menu has no room for a number. */
+  .compact #sidebar nav button:has(.alert-count) {position:relative}
+  .compact #sidebar nav small.alert-count:not([hidden]):not(.nav-health) {
+    display:block;position:absolute;top:5px;right:5px;width:8px;min-width:0;height:8px;padding:0;border-radius:50%;font-size:0;background:var(--tone)
+  }
+}

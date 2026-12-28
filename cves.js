@@ -208,7 +208,7 @@ const cveView = (() => {
         ${tile('High', p2, 'CVSS 7+ or EPSS 10%+ · 30 days', p2?'partial':'')}
         ${tile('Affected switches', hit, `${formatCount(scanned)} of ${formatCount(d.devices.length)} matched`, hit?'partial':'')}
       </div>` + nextSteps(d) +
-      `<div class="settings-tabs cve-tabs" role="tablist">${tabs.map(([k,v,n])=>`<button role="tab" data-cve-tab="${k}" aria-selected="${state.tab===k}">${v} <small>${formatCount(n)}</small></button>`).join('')}</div>
+      `<div class="settings-tabs cve-tabs" role="tablist">${tabs.map(([k,v,n])=>`<button role="tab" data-cve-tab="${k}" aria-selected="${state.tab===k}">${v} <small>${formatCount(n)}</small>${k==='findings' ? ' <small data-tab-alert="cves" hidden></small>' : ''}</button>`).join('')}</div>
       <div id="cve-tab">${state.tab==='findings' ? findingsTab(d) : state.tab==='devices' ? devicesTab(d) : plansTab(d)}</div>
       <p class="view-note">${icon('shield')}<span>Matched by release from ${esc(sources(d.state))}. NVD cannot see configuration, so confirm each affected feature before treating a switch as exposed.
         Priority policy: ${d.policy.map(p=>`${esc(p.label)} ${esc(p.name)} within ${p.days} days`).join(' · ')}. Only vendor, product and release are sent to NVD.</span></p>` +
@@ -230,6 +230,7 @@ const cveView = (() => {
         <p><small>Not needed: Cisco's public CSAF advisories are already checked. A Cisco openVuln API client only adds the first fixed release for each advisory. Only the OS type and release are sent. ${link('https://developer.cisco.com/docs/psirt/getting-started/','Register a client')}</small></p>
       </details>` : '');
     bind(root, d);
+    securityOverview.marks();
   }
 
   function bind(root, d) {
@@ -317,13 +318,12 @@ const cveView = (() => {
     if (!current()) return;
     state.data = d;
     render(root, d);
-    const count = $('cve-count');
-    const kev = d.findings.filter(f=>f.kev).length;
-    count.hidden = !kev; count.textContent = String(kev); count.title = kev+' known-exploited CVEs';
     clearTimeout(timer);
     const s = d.state;
     if (s.running || s.pending) timer = setTimeout(()=>{ if (current()) showOperation() },10000);
   }
-  return {page};
+  // Opens one vulnerability in its tab.
+  const focus = id => Object.assign(state,{tab:'findings',priority:'',release:'',kev:false,q:id,open:id});
+  return {page,focus};
 })();
 operationsPages.cves = cveView.page;
