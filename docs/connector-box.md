@@ -13,7 +13,7 @@ A box is a mini PC with Ubuntu Server that holds a [Stratum Sensor](connectors.m
 1. In Stratum open the site's Stratum Sensors, choose **Set up a mini PC** and **Download the installer (ISO)**. It is about 3 GB and works for every client.
 2. Write it to the USB stick with [balenaEtcher](https://etcher.balena.io/). This erases the stick.
 3. Plug a network cable with internet access into the mini PC, start it from the stick (usually F7, F11 or F12 right after switching it on) and press Enter at **Install Stratum Sensor**. That is the only question. **The largest disk is erased.**
-4. When it restarts, take the stick out. A few minutes later the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`. If the stick was left in, the menu says so.
+4. When it restarts, take the stick out. About ten minutes later the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`. If the stick was left in, the menu says so.
 5. Enter the code at the right site in Stratum. The box connects within half a minute.
 
 When UEFI, the security chip or Secure Boot is off, the installer says which one and changes nothing.
