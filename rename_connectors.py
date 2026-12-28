@@ -53,7 +53,10 @@ KEEP = re.compile(
     r"Stratum(?:-| )Site(?:-| )Connector|(?:fib(?:er|re)|optical|cable) connectors?"
     r"|connector type|connector caps?|clean the connectors"
     # Ubiquiti's own, and the name of a service in a table of log events.
-    r"|Ubiquiti's connector|port's connector|\(state, connector,|(?-i:\| connector \|)",
+    r"|Ubiquiti's connector|port's connector|\(state, connector,|(?-i:\| connector \|)"
+    # The two installers of the on-site box, as Sam named them on 2026-12-28: the
+    # physical "Stratum Connector" (with a capital C) and the virtual "Stratum VConnector".
+    r"|(?-i:Stratum Connector\b)",
     re.IGNORECASE,
 )
 ATTRIBUTES = "title|aria-label|placeholder|alt|data-tip|data-help|content"

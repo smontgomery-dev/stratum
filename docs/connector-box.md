@@ -1,18 +1,20 @@
-# The Stratum box: a mini PC at a client's site
+# The Stratum box: a mini PC or a virtual machine at a client's site
+
+There are two forms. The **Stratum Connector** is the physical one, a mini PC. The **Stratum VConnector** is the virtual appliance, a virtual machine on a host at the site. Both are installed from an image that Stratum makes, run the same software and update in the same way. Each has a serial number, like `ST-7K3F-9Q2M`, in the Stratum Sensors dialog.
 
 A box is a mini PC with Ubuntu Server that holds a [Stratum Sensor](connectors.md) and nothing else. It takes in logs, reads a copy of the firewall's traffic and scans the network. This guide covers setting one up without configuring it on site, what is kept on it, and what protects it.
 
 ## What you need
 
-- A mini PC (x86-64) with **UEFI, Secure Boot and a TPM 2.0** security chip, all turned on. Most mini PCs since 2016 have them; the chip is called Intel PTT or AMD fTPM in the firmware settings. 8 GB of memory or more for intrusion detection.
+- A mini PC (x86-64) with **UEFI, Secure Boot and a TPM 2.0** security chip, all turned on. Most mini PCs since 2016 have them; the chip is called Intel PTT or AMD fTPM in the firmware settings. 8 GB of memory or more for intrusion detection. A mini PC that really has no chip can be installed too, with less protection: see [Without a security chip](#without-a-security-chip).
 - Two network ports if it will read a mirror port: one for the network, one for the copy.
 - One USB stick of 4 GB or more.
 
 ## Set one up
 
-1. In Stratum open the site's Stratum Sensors, choose **Set up a mini PC** and **Download the installer (ISO)**. It is about 3 GB and works for every client.
+1. In Stratum open the site's Stratum Sensors, choose **Set up a Stratum Connector or VConnector** and, under Stratum Connector, **Download for a mini PC (ISO)**. It is about 3 GB and works for every client.
 2. Write it to the USB stick with [balenaEtcher](https://etcher.balena.io/). This erases the stick.
-3. Plug a network cable with internet access into the mini PC, start it from the stick (usually F7, F11 or F12 right after switching it on) and press Enter at **Install Stratum Sensor**. That is the only question. **The largest disk is erased.**
+3. Plug a network cable with internet access into the mini PC, start it from the stick (usually F7, F11 or F12 right after switching it on) and press Enter at **Install Stratum Connector**. That is the only question. **The largest disk is erased.**
 4. When it restarts, take the stick out. About ten minutes later the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`. If the stick was left in, the menu says so.
 5. Enter the code at the right site in Stratum. The box connects within half a minute.
 
@@ -25,7 +27,8 @@ Before the installer touches the disk, it checks the mini PC and the network. Wh
 | The screen says | What to do |
 |---|---|
 | started in legacy BIOS mode | In the firmware settings turn on UEFI, or turn off "Legacy" or "CSM". |
-| shows no TPM 2.0 security chip | Turn on the chip in the firmware settings. It is called Intel PTT, AMD fTPM or Security Device Support. |
+| shows no TPM 2.0 security chip | Turn on the chip in the firmware settings. It is called Intel PTT, AMD fTPM or Security Device Support. Only if the mini PC has none: start again and choose **Install on a computer without a security chip**. |
+| has a security chip | You chose the entry for a computer without a chip, and this one has it. Start again and choose the first entry, so that the disk is encrypted. |
 | Secure Boot is off | Turn on Secure Boot in the firmware settings, with the standard (factory) keys. |
 | No network | Plug in a network cable from a network with DHCP. The installer does not use Wi-Fi. |
 | does not reach Ubuntu's package server | The network blocks `archive.ubuntu.com` on TCP 80. Use a network with open internet access. |
@@ -38,6 +41,33 @@ After the restart the screen says **Setting up** and then shows the claim code. 
 Do this in your office. You can enter the code there, or note it and enter it later, for up to 90 days before the box is unpacked. At the client, plug in power and the network cable. It uses DHCP and connects out on TCP 443, so the client's firewall needs no opening.
 
 Set a firmware (BIOS) password and turn off starting from USB and network before you ship it. Software cannot do that.
+
+### Stratum VConnector: a virtual machine
+
+The Stratum VConnector is the same install in a virtual machine, for a site that has a host and no room for a mini PC. It has its own download: **Download for a virtual machine (ISO)**.
+
+1. Make a new virtual machine for Ubuntu Linux (64-bit): 2 processors, 4 GB of memory (8 GB for intrusion detection), a 40 GB disk, one network card on the site's network, and **UEFI** firmware.
+2. Turn on **Secure Boot** and a **virtual TPM** where the host has them. On Hyper-V that is a Generation 2 machine with the template "Microsoft UEFI Certificate Authority" and "Enable Trusted Platform Module". On VMware it is EFI firmware with Secure Boot and "Add Trusted Platform Module", which needs a key provider in vCenter.
+3. Attach the ISO as the DVD drive, start the machine and press Enter at **Install Stratum VConnector**. **The machine's disk is erased.**
+4. When it restarts, disconnect the ISO. The console then shows the claim code. Enter it in Stratum as for a mini PC.
+
+With a virtual TPM the disk is encrypted and tied to that virtual machine, exactly as on a mini PC, and Secure Boot must be on. Without one the install goes on by itself, the disk is not encrypted, and Stratum shows **Disk not encrypted** for it. Whoever can copy the virtual disk at the host can then read it, so protect it there: the host's own disk encryption, and few people with access to the datastore.
+
+To read a copy of the traffic (a mirror port), give the machine a second network card on a port group or virtual switch that allows promiscuous mode or is the target of a port mirror. Snapshots and clones of a VConnector are copies of its key: do not keep them, and never start a clone next to the original.
+
+### Without a security chip
+
+Some cheap mini PCs have no TPM at all. For those the start menu of the stick has a second entry: **Install on a computer without a security chip**. It refuses a computer that does have a chip, so that nobody picks it by mistake.
+
+What is the same: Ubuntu is hardened in the same way, nobody can sign in, the firewall is closed, updates install by themselves, the guard watches the box, and no password of a device is ever on it.
+
+What is different, and cannot be helped without a chip:
+
+- **The disk is not encrypted.** Nothing on the box could keep the key away from a thief, and a passphrase typed at every start would leave the box off after each power cut. Whoever takes the box or its disk can read it.
+- **The box's own key is a file on that disk.** A thief can copy it. It proves only that this box is itself: choose **Forget** in Stratum as soon as a box is missing, and the key is worth nothing.
+- What a sensor keeps for the server while the internet is down stays sealed. Only your Stratum server can open it.
+
+Stratum shows **Disk not encrypted** on such a box and says why. Prefer a mini PC with a chip where you can: it costs about the same.
 
 ### Why the claim code is not a secret
 
@@ -89,7 +119,26 @@ When a box is stolen, choose **Forget** at once: it can no longer connect.
 
 **Recovery key.** The box makes one after its first connection and seals it to the server. **Show disk recovery key** in the Stratum Sensors dialog shows it, and the audit log records each look. You need it at the box, with a keyboard, after a firmware update that changes Secure Boot, a reset of the chip or a new main board. To avoid that by accident, a box does not update its firmware or its first boot loader (`shim-signed`) by itself.
 
+## How Ubuntu is hardened
+
+The installer does this on every box, with or without a chip, physical or virtual:
+
+- **No way in.** No user account, a locked root account, no SSH, no login prompt on the screen or a serial port, and no rescue shell when a start goes wrong. The start menu cannot be edited. Ubuntu's first-start setup (cloud-init) is turned off after the install, so a disk named CIDATA cannot bring an account.
+- **Closed firewall.** Nothing comes in except what the Stratum Sensor opens for the site's own networks (logs, flow records). The box connects out on TCP 443.
+- **Less that runs.** Snap, the modem and disk managers, iSCSI, multipath, crash reporting and Bluetooth are off. Drivers for USB sticks, FireWire, Thunderbolt, Bluetooth and rarely used network protocols and file systems cannot be loaded.
+- **A stricter kernel.** It is locked down against changes from the running system (`lockdown=integrity`), hides its addresses and its log, lets no program watch another, refuses redirects and source routing from the network, and ignores the SysRq keys. Crash dumps are off, so nothing that passed through memory lands on the disk.
+- **Updates by themselves**, for Ubuntu and for Docker (next section).
+- **The sensor in containers** that are read-only and hold only the rights they need, started from a signed install.
+
+What software cannot do: a firmware (BIOS) password and the start order. Set those by hand.
+
 ## Updates
+
+Nobody has to visit or sign in to a box to update it. There are three kinds:
+
+- **The Stratum Sensor** takes its updates from your Stratum server, as every Stratum Sensor does: when the server is updated, it offers the signed release over the sensor's own connection, the sensor checks the signature and switches over, and goes back by itself if the new version does not start. Stratum Sensors shows the version of each one and lets you choose automatic or manual per site.
+- **The install around it** (the containers' definition, the firewall rules, the guard) is updated in the same way, from an archive that is signed with your release key.
+- **Ubuntu and Docker** install their security updates by themselves every day, from Ubuntu's and Docker's signed package sources.
 
 Ubuntu's security updates install by themselves. When one needs a restart, the box restarts at 09:00 UTC, which is night in the Americas, and is back in a minute or two. To choose another time, change `Automatic-Reboot-Time` in `box-setup.sh` before the install is signed. The Stratum Sensor's own updates come from your Stratum server, as on every Stratum Sensor.
 
