@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.14 · 2026-12-28 · `be691c5626c8`
+
+### Features and improvements
+
+- Maintenance update · Documentation
+
 ## 2026.12.28.13 · 2026-12-28 · `9e68d40c4581`
 
 ### Features and improvements
