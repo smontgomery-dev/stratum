@@ -69,6 +69,34 @@ What is different, and cannot be helped without a chip:
 
 Stratum shows **Disk not encrypted** on such a box and says why. Prefer a mini PC with a chip where you can: it costs about the same.
 
+### Repair it on site
+
+When a box has lost its connection, someone at the box can fix it with a screen and a USB keyboard. Press Enter for the **repair menu**:
+
+- **Network address:** automatic (DHCP), or a fixed address with subnet mask, router and DNS server, and which socket it is for. The box tries the settings first. If it does not reach Stratum with them, the old ones come back after two minutes, unless someone chooses **Keep them anyway**. They also come back when the power goes before that.
+- **Test the connection to Stratum:** says what is wrong and shows an error code to read out on the phone.
+- **Restart this box.**
+
+| Code | What is wrong | What to do |
+|---|---|---|
+| N1 | No network cable | Plug in the cable, or try another socket and cable. |
+| N2 | The box has no network address | Try the other socket. If this network has no DHCP, set a fixed address here. |
+| N3 | The router does not answer | Check the router's address and the subnet mask, and which socket is used. |
+| N4 | The name of the Stratum server was not found | Check the DNS server. The firewall may block DNS (port 53). |
+| N5 | The Stratum server does not answer | Allow outgoing TCP 443 from this box in the firewall. |
+| N6 | The connection was refused | Check that the Stratum server runs, and that the firewall lets the box out. |
+| N7 | Something else answers in place of the Stratum server | Turn off web filtering (HTTPS inspection) for this box in the firewall. |
+| N8 | The clock of the box is wrong | Allow outgoing NTP (UDP 123). The battery on the board may be empty. |
+| S1 | The Stratum Sensor is still being set up | Wait ten minutes. The network is fine. |
+| S2 | The Stratum Sensor is not running | Restart the box from this menu. |
+| S3 | Stratum does not accept this box | It was removed in Stratum. It has to be set up again. |
+| S4 | The claim code was not entered yet | Enter the code from the first screen in Stratum. |
+| S5 | The network is fine, but the box is not connected | It keeps trying. Wait two minutes and test again. |
+
+The menu asks for no password, because the box has none and someone on site needs it when nothing else works. So it offers nothing that would help a stranger: no command line, no secrets, and no way to choose another Stratum server. Who changes the address can at most take the box offline, as with pulling its cable. Plugging in the keyboard and changing the network each raise a [tamper alert](#tamper-alerts) once the box is connected.
+
+With a fixed address the box no longer looks for its network cable in another socket by itself. Choose the socket in the menu, or go back to automatic. The menu is only on boxes that the installer set up, not on a computer that already ran Ubuntu Server.
+
 ### Why the claim code is not a secret
 
 The box makes its own key inside its security chip and shows a short fingerprint of that key. Stratum gives a certificate only to the computer that proves it holds the key. Whoever reads or photographs the code can do nothing with it. A box nobody has entered may ask, gets "waiting", and Stratum stores nothing about it.
@@ -146,7 +174,7 @@ Ubuntu's security updates install by themselves. When one needs a restart, the b
 
 A guard on the box looks once a minute, and the Stratum Sensor passes on what it finds. The Stratum Sensors dialog shows it until someone chooses **Acknowledge**. For an email or a message, turn on **Possible tampering with an on-site box** under **Alerts**.
 
-It reports: a USB device plugged in, a sign-in, a new account or SSH key, Stratum's files changed outside an update, Secure Boot or the firewall turned off, a key added to the disk, a new program that accepts connections, a power loss, another router (the box was moved), a clock that jumped, and the case being opened when the hardware has a switch for that.
+It reports: a USB device plugged in, a sign-in, a new account or SSH key, Stratum's files changed outside an update, Secure Boot or the firewall turned off, a key added to the disk, a new program that accepts connections, a power loss, network settings changed at its screen, another router (the box was moved), a clock that jumped, and the case being opened when the hardware has a switch for that.
 
 An alert about a new USB device or a power cut does not prove an attack. Whoever becomes root on the box can also silence the guard. A box that goes quiet is a sign as well: turn on **Stratum Sensor down** too.
 
@@ -155,16 +183,16 @@ An alert about a new USB device or a power cut does not prove an attack. Whoever
 - **Stop someone from taking the box**, or notice its case being opened without a switch in it. Put it in a locked cabinet. Few mini PCs have a case switch.
 - **Protect the start partition from a specialist with the box in hand.** Secure Boot checks the boot loader and the kernel, but Ubuntu Server does not check the small start system (initramfs) between them.
 - **Set the firmware password**, turn on Secure Boot or the TPM, or make the PC switch on when power returns. The last is a firmware setting, often called "Restore on AC power loss". **Turn it on**, or the box stays off after a power cut.
-- **Repair a client's network.** The box needs DHCP and outgoing TCP 443.
+- **Repair a client's network.** The box needs an address, from DHCP or set at its screen, and outgoing TCP 443.
 
 ## Network cards
 
-The card that has the network at the first start is the box's own. Every other wired card is brought up without an address, so it can only listen to a mirror port. Packet capture is on, and intrusion detection too from 4 GB of memory. When the network cable is in another socket later, the box notices within ten minutes and sorts its cards again.
+The card that has the network at the first start is the box's own. Every other wired card is brought up without an address, so it can only listen to a mirror port. Packet capture is on, and intrusion detection too from 4 GB of memory. When the network cable is in another socket later, the box notices within ten minutes and sorts its cards again, unless it has a fixed address ([repair menu](#repair-it-on-site)).
 
 ## For developers
 
 `box_image.py` makes the ISO while it is downloaded. `box-image.json.gz` is the recipe: which parts are copied from Ubuntu's own image, each with its SHA-256, and where the start menu (`box-grub.cfg`), the answers and the kit go. Nothing is stored on the server, and a download that broke off can be resumed. For a new Ubuntu release run `box_image_build.py` with `xorriso` installed, then install a virtual machine with Secure Boot and a TPM from the result before you commit the recipe.
 
-`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Sensor's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). `box-setup.sh` and `box_guard.py` belong to the signed Docker install ([outer updates](connectors.md)).
+`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Sensor's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). Screen and repair menu: `box_screen.py`. `box-setup.sh`, `box_guard.py` and `box_screen.py` belong to the signed Docker install ([outer updates](connectors.md)).
 
 Background: Ubuntu's [disk unlocking with TPM and Clevis](https://ubuntu.com/server/docs/how-to/security/tpm-backed-luks-decryption-with-clevis/) and [autoinstall reference](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html).

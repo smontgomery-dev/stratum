@@ -65,6 +65,7 @@ def programs() -> dict[str, bytes]:
             b"@HUB@", connector_pki.host().encode()
         ),
         "box_guard.py": text("box_guard.py"),
+        "box_screen.py": text("box_screen.py"),
         "install.sh": site_install.script("install.sh"),
         "bundle.tar.gz": site_install.bundle(),
     }

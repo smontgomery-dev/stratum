@@ -41,6 +41,7 @@ OWN_CODE = (
 )
 DOCKER = (
     "box_guard.py",
+    "box_screen.py",
     "box-setup.sh",
     "Dockerfile.connector",
     "compose.connector.yaml",

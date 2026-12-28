@@ -5,7 +5,7 @@
 #   check     in the Ubuntu installer, before the disk is touched
 #   install   in the Ubuntu installer, on the new system
 #   first     at every start until the box is set up (stratum-box.service)
-#   screen    shows the claim code and the state on the box's own screen
+#   capture   makes every other card than the named one listen only (box_screen.py)
 #
 # On a computer that already runs Ubuntu Server, from the unpacked kit:
 #   sudo sh stratum/box-setup.sh adopt
@@ -33,7 +33,7 @@ HOME_DIR=/opt/stratum-box
 SITE_DIR=/opt/stratum-site
 STATE=/var/lib/stratum-box
 LOG=/var/log/stratum-box.log
-FILES="box-setup.sh box_guard.py install.sh bundle.tar.gz"
+FILES="box-setup.sh box_guard.py box_screen.py install.sh bundle.tar.gz"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf '\nStratum box: %s\n\n' "$*" >&2; exit 1; }
@@ -310,15 +310,24 @@ WantedBy=multi-user.target
 FILE
     write /etc/systemd/system/stratum-box-screen.service <<FILE
 [Unit]
-Description=State of this Stratum box on its screen
+Description=State and repair menu of this Stratum box on its screen
 After=multi-user.target
+StartLimitIntervalSec=0
 
 [Service]
-ExecStart=/bin/sh $HOME_DIR/box-setup.sh screen
+ExecStart=/bin/sh -c 'f=$SITE_DIR/box_screen.py; [ -f "\$f" ] || f=$HOME_DIR/box_screen.py; exec python3 -I "\$f"'
+StandardInput=tty-force
 StandardOutput=tty
+StandardError=journal
 TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+LockPersonality=yes
 Restart=always
-RestartSec=10
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
@@ -390,7 +399,7 @@ bind_disk() {
 # before intrusion detection sees them.
 spare_cards() {
     have netplan || return 0
-    main=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
+    main=${1:-$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)}
     [ -n "$main" ] || return 1
     plan=/etc/netplan/60-stratum-capture.yaml
     {
@@ -418,14 +427,25 @@ spare_cards() {
 cards() {
     plan=/etc/netplan/60-stratum-capture.yaml
     [ -f "$plan" ] || return 0
+    # Somebody at the box chose the socket and a fixed address (box_screen.py).
+    [ ! -f /etc/netplan/70-stratum-address.yaml ] || return 0
     [ -z "$(ip -4 route show default)" ] || return 0
     [ "$(cut -d. -f1 /proc/uptime)" -gt 180 ] || return 0
     [ -z "$(find "$STATE/cards-tried" -mmin -10 2>/dev/null)" ] || return 0
+    # Not while somebody changes the network at the screen.
+    exec 9> "$STATE/network.lock"
+    flock -n 9 || return 0
     touch "$STATE/cards-tried"
     mv "$plan" "$STATE/capture.yaml.before"
     netplan apply
     sleep 30
     spare_cards || { mv "$STATE/capture.yaml.before" "$plan"; netplan apply; }
+}
+
+# For box_screen.py: the box's own card is the one somebody chose there.
+capture() {
+    [ -e "/sys/class/net/${1:?}/device" ] || fail "There is no network card $1."
+    spare_cards "$1"
 }
 
 connector() {
@@ -462,7 +482,10 @@ first() {
     [ ! -f "$STATE/managed-disk" ] || rm -rf /var/log/installer
     # On a computer that somebody else set up, the network and the firewall are theirs.
     if [ -f "$STATE/managed-disk" ]; then
+        exec 9> "$STATE/network.lock"
+        flock -w 300 9 || fail "Somebody is changing the network at the screen."
         spare_cards || fail "This box has no network connection yet."
+        exec 9>&-
         # Ubuntu's first-start setup (cloud-init) has done its work. From now on it
         # would still read settings from any disk named CIDATA, and could make an
         # account from them.
@@ -505,39 +528,8 @@ adopt() {
     say "Done. This computer is connected to Stratum."
 }
 
-# ------------------------------------------------------------- on the box's screen
-screen_text() {
-    address=$(ip -4 -br address show scope global 2>/dev/null | awk '$1 !~ /^(docker|br-|veth)/ {print $3; exit}')
-    secrets=$SITE_DIR/connector-secrets/site
-    printf '\n\n    Stratum\n    -------\n\n'
-    if [ -f "$STATE/ready" ]; then
-        state=$(stratum-site status 2>/dev/null | sed -n 's/^  State  *//p')
-        printf '    %s\n' "${state:-Starting}"
-    elif [ -f "$secrets/claim" ]; then
-        printf '    Claim code:   %s\n\n' "$(cat "$secrets/claim")"
-        printf '    Enter it in Stratum: Stratum Sensors, Set up a mini PC.\n'
-        printf '    It is not a secret. It works for this box only.\n\n'
-        [ ! -f "$secrets/claim-status" ] || printf '    %s\n' "$(cat "$secrets/claim-status")"
-    else
-        printf '    Setting up. This takes about ten minutes.\n'
-        trouble=$(tail -n 20 "$LOG" 2>/dev/null | sed -n 's/^\(Error\|Stratum box\): //p' | tail -n 1)
-        [ -z "$trouble" ] || printf '\n    %s\n' "$trouble"
-    fi
-    printf '\n    Address:      %s\n' "${address:-no network. Check the cable.}"
-}
-screen() {
-    before=
-    while :; do
-        text=$(screen_text)
-        if [ "$text" != "$before" ]; then
-            before=$text
-            printf '\033[2J\033[H%s\n' "$text"
-        fi
-        sleep 10
-    done
-}
-
 case ${1:-} in
-    check|install|first|adopt|screen|cards) "$1" ;;
+    check|install|first|adopt|cards) "$1" ;;
+    capture) capture "${2:-}" ;;
     *) sed -n '2,/^set -eu/p' "$0" | sed 's/^# \{0,1\}//; /^set -eu/d'; exit 1 ;;
 esac

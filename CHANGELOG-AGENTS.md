@@ -16,6 +16,17 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — A sensor that is installed again is a new entry with a new number. The sensor gets the number in the answer to its pairing (`serial`) but does not keep it yet: `connector_enroll.py` is signed.
 - Next — The number on the box's screen (`box-setup.sh` is signed), on both installers and in the fleet list.
 
+## 2026-12-28 · Claude · A repair menu on the box's own screen
+
+- Branch `claude/box-repair-screen` · base `30a747c` (`claude/sensor-iso-tests`) · tip is the commit adding this entry. Asked for by Sam on 2026-12-28.
+- Feature — A Stratum Sensor on a mini PC can be repaired on site. With a screen and a keyboard, press Enter for a small menu: set the network address, test the connection to Stratum and restart. A failed test shows an error code to read out on the phone; the guide explains each one.
+- Feature — New network settings that do not reach Stratum are taken back by themselves unless someone at the box keeps them. Stratum raises an alert when the network settings of a box were changed at its screen.
+- How — `box_screen.py` (new, signed, Ubuntu's Python) replaces `screen` in `box-setup.sh` and runs on tty1. Raw terminal without signal keys, console switching locked, no shell, typed text only as IPv4 addresses. A fixed address is `/etc/netplan/70-stratum-address.yaml`; the files before the change wait in `/var/lib/stratum-box/network.before` until it is kept. `box-setup.sh capture CARD` sorts the other cards; `cards()` leaves a fixed address alone. `box_guard.py` reports kept changes as event `network`.
+- API and data — none, a new kind in `box_security.KINDS`. Migrations: none.
+- Checks — `test_box_screen.py` (new: 10,000 random keys, a power cut before keeping, every error code), `test_box.py`, `test_box_image.py`, `test_site_install.py`, `test_connectors.py`, `test_deploy.py`, `test_hardening.py`, `test_product_name.py` pass; ruff and shellcheck are clean. A virtual machine with Ubuntu 26.04 from its cloud image, with `harden` and `units` of `box-setup.sh`, real keys and a made-up hub: fixed address, wrong router, pulled cable, restart before keeping. `stratum-site` was a stand-in there. Not run: an install from the ISO with this change, a real mini PC, the whole suite.
+- Watch — Signed files changed (`box-setup.sh`, `box_guard.py`, `box_screen.py` new in `outer_build.DOCKER`), so `test_the_shipped_install_is_signed_and_current[docker]` fails until Sam signs. Combine with `claude/connector-installers` first, which also moves the box's sysctl file behind Ubuntu's own (Alt+SysRq+B restarts a box without that). A box installed before this keeps its old screen without a menu: its systemd unit is written at install.
+- Next — Merge with `claude/connector-installers`, raise the version, Sam signs once. Then an install from the ISO, and the menu on it.
+
 ## 2026-12-28 · Claude · The installer checks the network before it erases the disk
 
 - Branch `claude/sensor-iso-tests` · base `74bcba3` (main) · tip is the commit adding this entry. Sam asked on 2026-12-28 for another round of tests of the installer image.
