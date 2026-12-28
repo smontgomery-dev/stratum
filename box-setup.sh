@@ -104,6 +104,8 @@ install() {
         harden
         units
         inside systemctl enable stratum-box.service stratum-box-screen.service stratum-box-guard.timer stratum-box-clean.service
+        # Last: the settings above go into the files the computer starts with.
+        if inside sh -c 'command -v dracut >/dev/null'; then inside dracut -f --regenerate-all; else inside update-initramfs -u -k all; fi
         inside update-grub
         return 0
     fi
