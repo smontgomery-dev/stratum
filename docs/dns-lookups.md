@@ -22,6 +22,8 @@ Nothing on a DNS server that already has the agent. It updates itself with Strat
 
 Lookups in a firewall's log do not come here. They are under **Firewall logs › DNS** and are compared with the same lists, and matches show under **Threat intelligence** and **Suspicious clients**. To try the whole chain, see [Test the detection](detection-test.md).
 
+To stop bad names and not only see them, turn on [DNS blocking](dns-blocking.md) on the same page.
+
 ## Malicious names
 
 Every name from outside your own zones is compared with the threat lists of Stratum when it arrives. When a list changes, the last 7 days are compared again, so a name that is listed later is still found.

@@ -60,6 +60,7 @@ BUNDLE = (
     "device_capture.py",
     "packet_probe.py",
     "decoy.py",
+    "dns_block.py",
     "synthetic_probe.py",
     "ping_probe.py",
     "radius_collector.py",

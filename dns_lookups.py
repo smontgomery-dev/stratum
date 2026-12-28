@@ -920,6 +920,9 @@ def prune(t=None) -> int:
     with db.engine.begin() as c:
         gone = run(c, "DELETE FROM dns_lookups WHERE bucket<:cut", cut=cut).rowcount
         gone += run(c, "DELETE FROM dns_threats WHERE last_seen<:cut", cut=cut).rowcount
+        import dns_blocking  # it reads this module
+
+        gone += dns_blocking.prune(c, cut)
     return gone
 
 
