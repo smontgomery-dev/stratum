@@ -13,6 +13,7 @@ read, so approving one also settles what it did before.
 Passwords typed into a decoy are dropped at the site and never get here.
 """
 
+import itertools
 import json
 import secrets
 import time
@@ -39,12 +40,32 @@ SKEW = 5  # seconds a site's clock may be off before its times are corrected
 PLUGIN = "deception"  # in plugins.py
 NAME = "FILES01"
 KEPT = 5000  # rows per site at most
+KEPT_VISITS = 20000  # the same for single visits
+A_DAY = 500  # visits described per address, decoy and day. The others are counted
 SHOWN = 200
 WIDEST = 24  # an approved scanner is an address or a small network, not a whole site
 COMMAND = "sudo STRATUM_DECOYS=1 sh /opt/stratum-site/install.sh"
 
 
 # ------------------------------------------------------------------ from the site
+
+
+class Visit(BaseModel):
+    """One visit, in words from fixed lists. What was typed or asked for is not in it."""
+
+    model_config = ConfigDict(extra="ignore")
+    at: int = Field(ge=0, le=2**40)
+    seconds: int = Field(ge=0, le=3600)
+    answered: bool
+    silent: bool
+    signins: int = Field(ge=0, le=1000)
+    account: str | None = Field(
+        None, max_length=64, pattern=f"^{decoy.ACCOUNT.pattern}$"
+    )
+    did: list[Literal[decoy.DID]] = Field(default_factory=list, max_length=8)  # type: ignore[valid-type]
+    tool: Literal[tuple(set(decoy.TOOLS.values()))] | None = None  # type: ignore[valid-type]
+    computer: str | None = Field(None, pattern=f"^{decoy.COMPUTER.pattern}$")
+    system: str | None = Field(None, pattern=f"^{decoy.SYSTEM.pattern}$")
 
 
 class Hit(BaseModel):
@@ -60,6 +81,8 @@ class Hit(BaseModel):
     accounts: list[Annotated[str, Field(max_length=64)]] = Field(max_length=5)
     first: int = Field(ge=0, le=2**40)
     last: int = Field(ge=0, le=2**40)
+    # Not from a door of before 2026-12-28, which only counts.
+    visits: list[Visit] = Field(default_factory=list, max_length=decoy.VISITS)
 
     @field_validator("accounts")
     @classmethod
@@ -91,6 +114,7 @@ class Report(BaseModel):
     )
     outside: Outside = Outside(count=0, last=None)
     lost: int = Field(0, ge=0, le=10**12)
+    visits: bool = False
     batch: Batch | None = None
 
 
@@ -240,31 +264,80 @@ def store(c, where, connector, hits, skew=0):
             e=last,
             **key,
         )
+        _describe(c, where, connector, hit, skew)
+
+
+def _describe(c, where, connector, hit, skew):
+    """Keep the single visits of a hit."""
+    t = now()
+    if not hit.visits:
+        return
+    known = run(
+        c,
+        """SELECT COUNT(*) FROM decoy_visits WHERE tenant=:t AND site=:s AND source=:a
+        AND service=:v AND at>=:d""",
+        a=str(hit.source),
+        v=hit.service,
+        d=t - DAY,
+        **where,
+    ).scalar()
+    for visit in hit.visits[: max(0, A_DAY - known)]:
+        run(
+            c,
+            """INSERT INTO decoy_visits(id,tenant,site,source,service,connector,at,
+            seconds,answered,silent,signins,account,did,tool,computer,system)
+            VALUES(:i,:t,:s,:a,:v,:k,:n,:d,:w,:q,:g,:u,:j,:o,:m,:y)""",
+            i=secrets.token_hex(12),
+            a=str(hit.source),
+            v=hit.service,
+            k=connector,
+            n=min(t, visit.at + skew),
+            d=visit.seconds,
+            w=int(visit.answered),
+            q=int(visit.silent),
+            g=visit.signins,
+            u=visit.account,
+            j=json.dumps(visit.did),
+            o=visit.tool,
+            m=visit.computer,
+            y=visit.system,
+            **where,
+        )
 
 
 def prune(c, t):
+    return sum(
+        _prune(c, t, *kind)
+        for kind in (
+            ("decoy_hits", "last_seen", KEPT),
+            ("decoy_visits", "at", KEPT_VISITS),
+        )
+    )
+
+
+def _prune(c, t, table, column, most):
     gone = run(
         c,
-        "DELETE FROM decoy_hits WHERE last_seen<:cut",
+        f"DELETE FROM {table} WHERE {column}<:cut",
         cut=t - history.seconds("decoys"),
     ).rowcount
     for r in run(
         c,
-        """SELECT tenant,site,COUNT(*) AS n FROM decoy_hits GROUP BY tenant,site
+        f"""SELECT tenant,site,COUNT(*) AS n FROM {table} GROUP BY tenant,site
         HAVING COUNT(*)>:n""",
-        n=KEPT,
+        n=most,
     ).all():
         where = {"t": r.tenant, "s": r.site}
         until = run(
             c,
-            """SELECT last_seen FROM decoy_hits WHERE tenant=:t AND site=:s
-            ORDER BY last_seen LIMIT 1 OFFSET :n""",
-            n=r.n - KEPT - 1,
+            f"""SELECT {column} FROM {table} WHERE tenant=:t AND site=:s
+            ORDER BY {column} LIMIT 1 OFFSET :n""",
+            n=r.n - most - 1,
             **where,
         ).scalar()
         gone += run(
             c,
-            "DELETE FROM decoy_hits WHERE tenant=:t AND site=:s AND last_seen<=:u",
+            f"DELETE FROM {table} WHERE tenant=:t AND site=:s AND {column}<=:u",
             u=until,
             **where,
         ).rowcount
@@ -412,6 +485,7 @@ def _boxes(c, tenant, site=""):
             "online": bool(r.session_id and (r.last_seen or 0) > t - OFFLINE_SECONDS),
             "status": json.loads(r.status) if fresh else {},
             "worked": r.worked,
+            "updated": r.updated,
         }
 
 
@@ -492,6 +566,287 @@ def plugin_state(c, tenant, site=""):
 ORDER = ("running", "partial", "starting", "command", "failed", "waiting", "offline", "unsupported")  # fmt: skip
 
 
+def _decoys(c, tenant, box, services):
+    """Each decoy of one connector: whether it listens, where, and its last visitor."""
+    status = box["status"] if box["online"] else {}
+    seen = {
+        r.service: r.at
+        for r in run(
+            c,
+            """SELECT service,MAX(last_seen) AS at FROM decoy_hits WHERE tenant=:t
+            AND site=:s AND connector=:k GROUP BY service""",
+            t=tenant,
+            s=box["site"],
+            k=box["id"],
+        )
+    }
+    out = []
+    for service in LABELS:
+        port = decoy.SERVICES[service]
+        where = status.get("listening", {}).get(service, [])
+        code = status.get("failed", {}).get(service)
+        out.append(
+            {
+                "service": service,
+                "port": port,
+                "chosen": service in services,
+                "addresses": where,
+                "trouble": TROUBLE[code].format(port=port) if code else "",
+                "last": seen.get(service),
+            }
+        )
+    return out
+
+
+# ------------------------------------------------------------------ what it means
+
+SCANNERS = {
+    "nmap": "Nmap", "masscan": "masscan", "zgrab": "ZGrab", "nikto": "Nikto",
+    "sqlmap": "sqlmap", "nuclei": "Nuclei", "gobuster": "Gobuster",
+    "feroxbuster": "feroxbuster", "ffuf": "ffuf", "hydra": "Hydra",
+    "nessus": "Nessus", "openvas": "OpenVAS", "qualys": "Qualys",
+}  # fmt: skip
+TOOLS = SCANNERS | {
+    "powershell": "PowerShell", "python": "a Python program", "go": "a Go program",
+    "curl": "curl", "wget": "Wget", "browser": "a web browser",
+}  # fmt: skip
+DID = {
+    "page": "opened the page",
+    "secrets": "asked for files that hold passwords or backups",
+    "apps": "asked for the pages of well-known programs",
+    "devices": "asked for pages of routers and cameras with known holes",
+    "other": "asked for a page that does not exist",
+    "old-share": "speaks only the old file sharing, SMB 1",
+    "anonymous": "asked for the shares without an account",
+    "fast": "typed faster than a person can",
+}
+# Names that exist everywhere say nothing about two visitors being the same.
+COMMON = {"administrator", "admin", "guest", "user", "root", "test", "workstation", "localhost"}  # fmt: skip
+
+
+def _system(text):
+    """The Windows version that a build number belongs to."""
+    if not text:
+        return ""
+    major, minor, build = map(int, text.split("."))
+    if build == 0:
+        return "Not Windows, most likely Linux or a tool"
+    if major == 10:
+        for least, name in (
+            (26100, "Windows 11 24H2 or Server 2025"),
+            (22000, "Windows 11"),
+            (20348, "Windows Server 2022"),
+            (18362, "Windows 10"),
+            (17763, "Windows 10 or Server 2019"),
+            (14393, "Windows 10 or Server 2016"),
+        ):
+            if build >= least:
+                return name
+        return "Windows 10"
+    old = {(6, 1): "Windows 7 or Server 2008 R2", (6, 2): "Windows 8 or Server 2012", (6, 3): "Windows 8.1 or Server 2012 R2"}  # fmt: skip
+    return old.get((major, minor), "An old Windows version")
+
+
+def _signs(x, visits):
+    """What the visits of one address look like, the most telling first."""
+    did = {d for v in visits for d in v["did"]}
+    tools = [t for t in dict.fromkeys(v["tool"] for v in visits) if t]
+    out = []
+    if x["signins"] >= 10 or len(x["accounts"]) >= 4:
+        out.append("It tries one sign-in after another: somebody is guessing passwords.")  # fmt: skip
+    elif "fast" in did:
+        out.append("A program signs in, not a person at a keyboard.")
+    if found := [SCANNERS[t] for t in tools if t in SCANNERS]:
+        out.append(f"It says it is {' and '.join(found[:3])}, a program that looks for ways in.")  # fmt: skip
+    if "secrets" in did or "devices" in did:
+        out.append("It looks for known weak spots: " + " and ".join(DID[d].removeprefix("asked for ") for d in ("secrets", "devices") if d in did) + ".")  # fmt: skip
+    if "old-share" in did:
+        out.append("It speaks only the old file sharing (SMB 1). That is a very old device, or malware that spreads this way.")  # fmt: skip
+    times = sorted((v["at"], v["service"]) for v in visits)
+    swept = any(
+        b[1] != a[1] and b[0] - a[0] <= 60 for a, b in itertools.pairwise(times)
+    )  # fmt: skip
+    if swept or (visits and all(v["silent"] for v in visits)):
+        out.append("It checks which ports are open, as a network scan does.")
+    return out
+
+
+def _visits(c, tenant, site="", source="", since=0, limit=KEPT_VISITS):
+    """Single visits, newest first."""
+    return [
+        dict(r)
+        | {k: bool(r[k]) for k in ("answered", "silent")}
+        | {"did": json.loads(r["did"])}
+        for r in run(
+            c,
+            """SELECT site,source,service,connector,at,seconds,answered,silent,signins,
+            account,did,tool,computer,system FROM decoy_visits WHERE tenant=:t
+            AND (:s='' OR site=:s) AND (:a='' OR source=:a) AND at>=:n
+            ORDER BY at DESC,id LIMIT :l""",
+            t=tenant,
+            s=site,
+            a=source,
+            n=since,
+            l=limit,
+        ).mappings()
+    ]
+
+
+def _marks(c, tenant, since):
+    """{("account" or "computer", name): {(site, source), ...}} of the whole
+    organization, to see the same visitor at another site."""
+    out: dict[tuple, set] = {}
+    for r in run(
+        c,
+        "SELECT site,source,accounts FROM decoy_hits WHERE tenant=:t AND last_seen>=:n AND accounts<>'[]'",
+        t=tenant,
+        n=since,
+    ):
+        for account in json.loads(r.accounts):
+            if account.rpartition("\\")[2].lower() not in COMMON:
+                out.setdefault(("account", account.lower()), set()).add((r.site, r.source))  # fmt: skip
+    for r in run(
+        c,
+        """SELECT DISTINCT site,source,computer FROM decoy_visits WHERE tenant=:t
+        AND at>=:n AND computer IS NOT NULL""",
+        t=tenant,
+        n=since,
+    ):
+        if r.computer.lower() not in COMMON:
+            out.setdefault(("computer", r.computer.lower()), set()).add((r.site, r.source))  # fmt: skip
+    return out
+
+
+def _elsewhere(x, marks, computers):
+    """Where else the accounts and the computer's name of this visitor showed up."""
+    me, out = (x["site"], x["source"]), []
+    for kind, names in (("account", x["accounts"]), ("computer", computers)):
+        for name in names:
+            for site, source in sorted(marks.get((kind, name.lower()), set()) - {me}):
+                out.append({"kind": kind, "name": name, "site": site, "source": source})
+    return out[:20]
+
+
+def _timeline(c, tenant, site, since):
+    """Connections and sign-ins per day, without approved scanners."""
+    approved = _scanners(c, tenant, site)
+    days: dict[int, dict] = {}
+    for r in run(
+        c,
+        """SELECT day,site,source,SUM(hits) AS hits,SUM(signins) AS signins
+        FROM decoy_hits WHERE tenant=:t AND (:s='' OR site=:s) AND day>=:d
+        GROUP BY day,site,source""",
+        t=tenant,
+        s=site,
+        d=since - since % DAY,
+    ):
+        ip = IPv4Address(r.source)
+        if any(ip in n for n in approved.get(r.site, ())):
+            continue
+        x = days.setdefault(r.day, {"at": r.day, "hits": 0, "signins": 0, "sources": 0})
+        x["hits"] += int(r.hits)
+        x["signins"] += int(r.signins)
+        x["sources"] += 1
+    return [days[d] for d in sorted(days)]
+
+
+def _accounts(sources):
+    """The Windows accounts that were tried, and by whom."""
+    out: dict[str, dict] = {}
+    for x in sources:
+        for account in x["accounts"]:
+            a = out.setdefault(account.lower(), {"account": account, "last": 0, "by": []})  # fmt: skip
+            a["last"] = max(a["last"], x["last_seen"])
+            a["by"].append({"site": x["site"], "source": x["source"]})
+    return sorted(out.values(), key=lambda a: (-len(a["by"]), -a["last"]))[:SHOWN]
+
+
+def _place(c, tenant, site, mac):
+    """Where the device is plugged in or connected, as last seen."""
+    if not mac:
+        return None
+    r = run(
+        c,
+        """SELECT p.port,p.kind,p.vlan,p.last_seen,d.name AS device FROM client_places p
+        JOIN devices d ON d.id=p.device WHERE p.tenant=:t AND p.site=:s AND p.mac=:m
+        ORDER BY p.last_seen DESC LIMIT 1""",
+        t=tenant,
+        s=site,
+        m=mac,
+    ).first()
+    return dict(r._mapping) if r else None
+
+
+def visitor(user, site, source, days=90):
+    """One address: every visit that is kept, what it means, and where else it was."""
+    site, tenant, t = _reader(user, site), user["tenant"], now()
+    since = t - days * DAY
+    with db.engine.connect() as c:
+        found = [x for x in _sources(c, tenant, site, since) if x["source"] == source]
+        if not site or not found:
+            raise HTTPException(404, "Entry unavailable")
+        x = _identities(c, found[:1], tenant)[0]
+        visits = _visits(c, tenant, site, source, since, 1000)
+        computers = list(dict.fromkeys(v["computer"] for v in visits if v["computer"]))
+        x["elsewhere"] = []
+        if not user["scope"]:
+            x["elsewhere"] = _elsewhere(x, _marks(c, tenant, since), computers)
+            # The same network card with an address at another site.
+            seen = {(e["site"], e["source"]) for e in x["elsewhere"]}
+            for r in run(
+                c,
+                """SELECT DISTINCT i.site,h.source FROM client_identities i
+                JOIN decoy_hits h ON h.tenant=i.tenant AND h.site=i.site AND h.source=i.ip
+                WHERE i.tenant=:t AND i.mac=:m AND i.site<>:s AND h.last_seen>=:n""",
+                t=tenant,
+                m=x["mac"] or "",
+                s=site,
+                n=since,
+            ):
+                if (r.site, r.source) not in seen:
+                    x["elsewhere"].append(
+                        {"kind": "device", "name": x["mac"], "site": r.site, "source": r.source}
+                    )  # fmt: skip
+        incident = run(
+            c,
+            """SELECT i.id,i.title,i.status FROM incident_events e JOIN incidents i
+            ON i.id=e.incident WHERE e.tenant=:t AND e.site=:s AND e.source='decoys'
+            AND e.ip=:a ORDER BY e.last DESC LIMIT 1""",
+            t=tenant,
+            s=site,
+            a=source,
+        ).first()
+        names = {
+            r.id: r.name
+            for r in run(
+                c,
+                "SELECT id,name FROM site_connectors WHERE tenant=:t AND site=:s",
+                t=tenant,
+                s=site,
+            )
+        }
+        place = _place(c, tenant, site, x["mac"])
+    signs = _signs(x, visits)
+    for v in visits:
+        v["connector"] = names.get(v["connector"], "")
+        v["did"] = [DID[d] for d in v["did"]]
+        v["tool"] = TOOLS.get(v["tool"] or "", "")
+    return {
+        **x,
+        "signs": signs,
+        "visits": visits[:200],
+        "described": len(visits),
+        "tools": [v for v in dict.fromkeys(v["tool"] for v in visits) if v],
+        "computers": computers,
+        "systems": [
+            s for s in dict.fromkeys(_system(v["system"]) for v in visits) if s
+        ],
+        "place": place,
+        "incident": dict(incident._mapping) if incident else None,
+        "days": days,
+    }
+
+
 def _ways(c, tenant, site):
     """Where this site's decoy alerts go ("on"), and where they could go because its
     other alerts already do ("ready")."""
@@ -523,6 +878,7 @@ def listing(user, site="", days=30):
     site, tenant, t = _reader(user, site), user["tenant"], now()
     with db.engine.connect() as c:
         boxes: dict[str, list] = {}
+        setups = _setups(c, tenant, site)
         for box in _boxes(c, tenant, site):
             state, text = _box(box)
             boxes.setdefault(box["site"], []).append(
@@ -531,10 +887,13 @@ def listing(user, site="", days=30):
                     "state": state,
                     "text": text,
                     "outside": box["status"].get("outside", {}),
+                    "decoys": _decoys(c, tenant, box, setups[box["site"]]["services"]),
+                    # An install from before single visits were described.
+                    "counts": bool(box["status"].get("listening"))
+                    and not box["status"].get("visits"),
                 }
             )
         sites = []
-        setups = _setups(c, tenant, site)
         for r in run(
             c,
             """SELECT s.name AS site,s.networks AS base,EXISTS(SELECT 1
@@ -573,6 +932,18 @@ def listing(user, site="", days=30):
             key=lambda x: (not x["open"] or x["approved"], x["severity"] != "high")
         )
         shown = _identities(c, sources[:SHOWN], tenant)
+        single: dict[tuple, list] = {}
+        for v in _visits(c, tenant, site, since=t - days * DAY):
+            single.setdefault((v["site"], v["source"]), []).append(v)
+        marks = {} if user["scope"] else _marks(c, tenant, t - days * DAY)
+        for x in shown:
+            mine = single.get((x["site"], x["source"]), [])
+            computers = list(dict.fromkeys(v["computer"] for v in mine if v["computer"]))  # fmt: skip
+            x["signs"] = _signs(x, mine)
+            x["computer"] = computers[0] if computers else ""
+            other = {e["site"] for e in _elsewhere(x, marks, computers)} - {x["site"]}
+            x["elsewhere"] = sorted(other)
+        timeline = _timeline(c, tenant, site, t - days * DAY)
         scanners = [
             dict(r)
             for r in run(
@@ -589,6 +960,8 @@ def listing(user, site="", days=30):
         "sites": sites,
         "sources": shown,
         "total": len(sources),
+        "timeline": timeline,
+        "accounts": _accounts([x for x in sources if not x["approved"]]),
         "scanners": scanners,
         "open": len(waiting),
         "high": sum(x["severity"] == "high" for x in waiting),
