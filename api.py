@@ -59,6 +59,7 @@ import config_save
 import connection_checks
 import connector_address
 import connector_health
+import connector_rollout
 import connector_updates
 import connectors
 import console_relay
@@ -4091,7 +4092,10 @@ def list_connectors(site: str, user: ScopedUser):
 @app.get("/connectors/overview")
 def connector_list(user: ScopedUser):
     """The Connectors page: every connector of the caller's organization."""
-    return {"connectors": connectors.listing(user), "setup": connector_setup(user)}
+    listed = connectors.listing(user)
+    with engine.connect() as c:
+        rollout = connector_rollout.view(c, user)
+    return {"connectors": listed, "setup": connector_setup(user), "rollout": rollout}
 
 
 @app.get("/connectors/{uid}/health")
@@ -4325,6 +4329,17 @@ def discard_scan(uid: str, user: ScopedUser):
 @app.post("/connectors/updates")
 def connector_update_policy(data: connector_updates.Policy, user: ScopedUser):
     return connector_updates.set_policy(user, data)
+
+
+@app.post("/connectors/rollout")
+def decide_connector_rollout(data: connector_rollout.Decision, user: ScopedUser):
+    """Release to every site now, hold back, or let the test group decide again."""
+    return connector_rollout.decision(user, data)
+
+
+@app.post("/connectors/rollout/wait")
+def set_connector_rollout_wait(data: connector_rollout.Wait, user: ScopedUser):
+    return connector_rollout.set_wait(user, data)
 
 
 @app.post("/connectors/patch")

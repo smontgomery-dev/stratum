@@ -117,6 +117,7 @@ def status(user, site):
         t = now()
         leader = active(c, user["tenant"], site, t) if mode == "standby" else None
         entries = []
+        stages = connector_rollout.notes(c, user["tenant"], t)
         named = connector_updates.labels(
             c,
             [
@@ -176,7 +177,9 @@ def status(user, site):
                     "certificate": certificate_state(item.certificate_expires, t)
                     if item.certificate
                     else None,
-                    **versions(item, release, found.updates or "auto", t, named),
+                    **versions(
+                        item, release, found.updates or "auto", t, named, stages
+                    ),
                     "rotation": rotation_state(item, t),
                     "key": key_state(item, t),
                     "address": item.lan_address,
@@ -248,6 +251,7 @@ def listing(user):
         ).all()
         named = connector_updates.labels(c, [r.code_version for r in rows])
         health = connector_health.brief(c, user)
+        stages = connector_rollout.notes(c, user["tenant"], t)
     return [
         {
             "id": r.id,
@@ -257,9 +261,14 @@ def listing(user):
             "last_seen": r.last_seen,
             "expires": None if r.certificate else r.expires,
             "address": r.lan_address,
+            # Given to every one by a later migration. The list shows it when it is there.
+            "serial": getattr(r, "serial", None),
+            "policy": r.updates or "auto",
             **{
                 k: v
-                for k, v in versions(r, release, r.updates or "auto", t, named).items()
+                for k, v in versions(
+                    r, release, r.updates or "auto", t, named, stages
+                ).items()
                 if k in ("version", "update", "update_note", "runtime")
             },
             "health": health.get(r.id),
@@ -286,7 +295,7 @@ def uninstall_state(item, state, t):
     return "waiting"
 
 
-def versions(item, release, policy, t, named=None):
+def versions(item, release, policy, t, named=None, stages=None):
     if not item.certificate:
         return {"version": None, "update": None, "update_note": None, "runtime": None}
     target = (
@@ -295,11 +304,18 @@ def versions(item, release, policy, t, named=None):
         else release["version"]
     )
     state, note = connector_updates.describe(item, target, policy, t)
+    part = "code"
     if state in ("current", "incompatible") and item.runtime_kind:
         # The code matches: say what the install around it still needs. Code that
         # needs a newer install gets one the same way.
         around = outer_release.describe(item, item.runtime_kind, policy, t)
-        state, note = around or (state, note)
+        if around:
+            part = item.runtime_kind
+            state, note = around
+    # Its updater said why, which says more.
+    told = part != "code" and item.outer_problem
+    if state == "queued" and policy == "auto" and not told and (stages or {}).get(part):
+        note = stages[part] + " Choose Update to install it here now."
     code = item.code_version
     # Code that matches carries this server's version, also when an earlier Stratum
     # already shipped the same code. Other code is named by the release it came with.
@@ -1086,5 +1102,6 @@ def disconnect(identity):
 
 
 import connector_health  # these import connectors themselves, so they come last
+import connector_rollout
 import connector_updates
 import outer_release

@@ -3016,7 +3016,8 @@ function manageConnectors(site) {
     else refresh();
   };
   $('update-mode').onchange=e=>{
-    if (confirm(e.target.value==='auto' ? 'Stratum Sensors at this site will install the central version automatically, one at a time. Continue?'
+    if (confirm(e.target.value==='test' ? 'This site takes every new version first. The other automatic sites follow when it has run well here. Continue?'
+      : e.target.value==='auto' ? 'Stratum Sensors at this site will install the central version automatically, one at a time. Continue?'
       : 'Stratum Sensors will only update when you choose Update. Continue?')) change('connectors/updates',{site:site.name,mode:e.target.value});
     else refresh();
   };

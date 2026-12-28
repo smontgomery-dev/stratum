@@ -247,7 +247,7 @@ function versionPanel(remote) {
       const [tone,label] = updateLabels[c.update] || ['unknown',c.update || 'Unknown'];
       const site = i ? '' : `<button data-diagram="${escapeText(s.name)}">${icon('pin')}<span>${escapeText(s.name)}</span></button>
         ${organizationAdmin && fixable > 1 ? `<button class="link" data-patch-site="${escapeText(s.name)}">Patch site</button>` : ''}
-        <small>${d.updates==='manual' ? 'Manual updates' : 'Automatic updates'}</small>`;
+        <small>${{manual:'Manual updates',test:'Test group, updates first'}[d.updates] || 'Automatic updates'}</small>`;
       const action = organizationAdmin && patchable[c.update]
         ? `<button class="link" data-patch="${escapeText(c.id)}" data-site="${escapeText(s.name)}">${patchable[c.update]}</button>` : '';
       rows.push([site,

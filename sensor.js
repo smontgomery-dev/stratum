@@ -11,7 +11,8 @@ const sensorView = (() => {
   const jobStates = {running:['online','Running'], quiet:['stale','Nothing lately'], waiting:['pending','Waiting'], problem:['error','Problem'], offline:['stale','Offline'], standby:['pending','Standby']};
   const runtimes = {docker:'Docker', windows:'Windows', native:'Linux service'};
   const figures = [['cpu','Processor'],['memory','Memory'],['disk','Disk']];
-  let opened = '';
+  let opened = ''; // a sensor's id, or 'all' for the list of every site (connectors.js)
+  let from = '';
 
   const ago = at => { const s = Math.max(0,now()-at); return s < 120 ? 'just now' : s < 5400 ? Math.round(s/60)+' min ago' : s < 172800 ? Math.round(s/3600)+' h ago' : date(at) };
   const percent = n => n == null ? '—' : Math.round(n)+'%';
@@ -75,7 +76,7 @@ const sensorView = (() => {
     const problems = data.problems.length ? `<section class="panel sensor-problems"><div class="panel-title"><h2>Needs attention</h2></div><ul>${data.problems.map(p =>
       `<li><span class="badge ${p.severity==='high' ? 'error' : 'partial'}">${p.severity==='high' ? 'High' : 'Medium'}</span><span>${esc(p.text)}.</span></li>`).join('')}</ul></section>` : '';
     const updated = data.update && !['current','unknown'].includes(data.update) ? esc(data.update_note || 'Update pending') : data.update==='current' ? 'Up to date' : '';
-    return `<div class="sensor-head"><button type="button" class="cell-link" data-back>${icon('left')}All at this site</button>
+    return `<div class="sensor-head"><button type="button" class="cell-link" data-back>${icon('left')}${from ? 'All sites' : 'All at this site'}</button>
         <div class="sensor-name">${sensorLogo()}<h2>${esc(data.name)}</h2><span class="badge ${badge}">${label}</span>${preview() ? '' : '<button type="button" data-manage>Manage</button>'}</div>
         <p>${esc(data.site)}${data.address ? ' · <span class="mono">'+esc(data.address)+'</span>' : ''} · ${data.state==='connected' ? data.connected_since ? 'connected since '+esc(date(data.connected_since)) : 'connected' : data.last_seen ? 'last seen '+esc(ago(data.last_seen)) : 'never connected'}</p></div>
       ${problems}
@@ -89,7 +90,7 @@ const sensorView = (() => {
 
   // Draws the open sensor, or answers false so that connectors.js draws the list.
   async function page(root,current) {
-    if (!opened) return false;
+    if (!opened || opened==='all') return false;
     let data;
     try { data = await api('connectors/'+encodeURIComponent(opened)+'/health') }
     catch (error) {
@@ -113,7 +114,7 @@ const sensorView = (() => {
       if (focus) root.querySelector(focus)?.focus();
     }
     root.onclick = e => {
-      if (e.target.closest('[data-back]')) return open('');
+      if (e.target.closest('[data-back]')) return open(from);
       const go = e.target.closest('[data-go]');
       if (go) return navigate(go.dataset.go);
       if (e.target.closest('[data-manage]')) manageConnectors(locations.find(s => s.name===data.site));
@@ -121,6 +122,7 @@ const sensorView = (() => {
     return true;
   }
   function open(id) {
+    from = opened==='all' ? 'all' : '';
     opened = id;
     writeRoute(true);
     window.render();

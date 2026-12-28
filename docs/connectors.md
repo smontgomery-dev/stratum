@@ -281,6 +281,18 @@ The next three points need the launcher of the next signed install:
 - **A confirmed update that starts to crash:** three crashes without reaching the hub in between bring the previous version back.
 - **A restart during the trial:** starts the trial again instead of rejecting the release.
 
+## A test group gets updates first
+
+**Overview › Stratum Sensors › All sites** lists every Stratum Sensor of the organization with its serial number, site, health and version, and decides how updates go out (`connector_rollout.py`, migration 165).
+
+- **Test group:** tick one or two sites, for example your own office. Their Stratum Sensors take a new version at once. The other automatic sites wait. Sites set to **When I choose Update** still wait for you. Without a test group every automatic site updates at once, as before.
+- **When the others follow:** after every Stratum Sensor in the test group that could take the version has run it for the time you choose (1 hour to 1 week, 1 day at first), has been connected for at least 10 minutes without a break and has no serious problem, such as a full disk. A new Stratum version starts again from the test group.
+- **What stops it:** one in the test group went back to its earlier version, was not seen again after it got the update, or has a serious problem. If nothing in the group can take the version, nothing goes out either. The page says which and why.
+- **What you can decide:** **Hold back** keeps a version where it is. **Continue** lets the test group decide again. **Release to all sites now** does not wait. All three are for this version only and are in the audit log. **Update** on one Stratum Sensor always installs it there.
+- **The install around the code** (Windows app, Docker image, Linux service) is judged by itself. When the test group has none of that kind, one computer goes first, as before.
+- **Several organizations:** an organization follows its own test group, and also the one of the default organization when there is one, so your own office can protect every client. Its administrators can still release to their own sites.
+- **After a rollback of Stratum itself** every Stratum Sensor is asked to follow at once, without the test group, because it must match the server.
+
 ## When the link breaks
 
 A Stratum Sensor keeps one outbound connection to Stratum and exchanges with it every 1.5 seconds. Nothing at the site has to be touched when that connection is lost (`connector.run`, `connector_hub.exchange`, `test_connector_link_faults.py`).
