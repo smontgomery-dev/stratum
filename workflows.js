@@ -9,6 +9,7 @@ async function showOperation(){
   if(root.dataset.scope!==scope){ root.dataset.scope=scope; root.replaceChildren() }
   try {await operationsPages[key](root,current)}
   catch(error){if(current()) root.textContent=error.message}
+  if(current()&&typeof securityOverview!=='undefined')securityOverview.visit(key);
 }
 const opUI=(()=>{
   const esc=escapeText;

@@ -693,6 +693,17 @@ def summary(user, site="") -> dict:
             since=since,
             **params,
         ).first()
+        alerts = [
+            dict(r)
+            for r in run(
+                c,
+                f"""SELECT x.id,x.site,x.client,x.name,x.severity FROM dns_threats x
+                WHERE {where} AND x.last_seen>=:since AND x.expected IS NULL
+                ORDER BY x.last_seen DESC,x.id LIMIT 500""",
+                since=since,
+                **params,
+            ).mappings()
+        ]
     return {
         "servers": len(servers),
         "reporting": sum(s["state"] == "reading" for s in servers),
@@ -700,6 +711,7 @@ def summary(user, site="") -> dict:
         "lookups": int(total.hits or 0),
         "malicious": bad.names or 0,
         "malicious_clients": bad.clients or 0,
+        "alerts": alerts,
         "since": since,
     }
 

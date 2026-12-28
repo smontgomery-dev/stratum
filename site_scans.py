@@ -1228,6 +1228,7 @@ def summary(user, site=""):
     site = site or user["scope"] or ""
     out = {"scanned": 0, "last_finished": None, "open_public": 0, "devices": 0}
     out |= counts([])
+    out["alerts"] = alerts = []
     with db.engine.connect() as c:
         for r in run(
             c,
@@ -1240,6 +1241,18 @@ def summary(user, site=""):
             out["scanned"] += 1
             out["last_finished"] = max(out["last_finished"] or 0, r.at)
             for h in hosts:
+                if h["trust"] != "same":
+                    serious = [
+                        f for f in h["findings"]
+                        if f["severity"] == "high" and not f["accepted"]
+                    ]  # fmt: skip
+                    alerts += [
+                        {
+                            "site": r.site, "item": f["id"], "severity": "high",
+                            "title": f["title"], "address": h["address"], "port": f["port"],
+                        }
+                        for f in serious
+                    ]  # fmt: skip
                 if h["kind"] == "network":
                     out["devices"] += 1
                     continue
@@ -1247,9 +1260,24 @@ def summary(user, site=""):
                     continue
                 # An open port somebody accepted needs no second look.
                 fine = {f["port"] for f in h["findings"] if f["accepted"]}
-                out["open_public"] += sum(
-                    s["proto"] == "tcp" and s["port"] not in fine for s in h["services"]
-                )
+                waiting = [
+                    s for s in h["services"] if s["proto"] == "tcp" and s["port"] not in fine
+                ]  # fmt: skip
+                out["open_public"] += len(waiting)
+                # A port with a serious finding is one alert, not two.
+                told = {f["port"] for f in serious}
+                alerts += [
+                    {
+                        "site": r.site,
+                        "item": f"public/{h['address']}/tcp{s['port']}",
+                        "severity": "medium",
+                        "title": f"{s['name']} is open to the internet",
+                        "address": h["address"],
+                        "port": s["port"],
+                    }
+                    for s in waiting
+                    if s["port"] not in told
+                ]
             for k, v in counts(hosts).items():
                 out[k] += v
     return out

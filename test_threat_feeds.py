@@ -813,6 +813,7 @@ def test_feeds_flag_firewall_traffic_as_suspicious_clients(client, monkeypatch):
         and brief["sources_failing"] >= 5
     )
     assert brief["indicators"] == 20 and brief["matches_24h"] == 6 and brief["finished"]
+    assert len(brief["alerts"]) == 6 and all(a["severity"] in ("high", "medium") for a in brief["alerts"])  # fmt: skip
 
     # Looking one thing up.
     def find(q):

@@ -992,6 +992,15 @@ def summary(user, site=""):
         "hits": len(rows),
         "high": sum(x["severity"] == "high" for x in rows),
         "last": max((x["last_seen"] for x in rows), default=None),
+        "alerts": [
+            {
+                "site": x["site"],
+                "source": x["source"],
+                "severity": x["severity"],
+                "title": _title(x),
+            }
+            for x in rows
+        ],
     }
 
 

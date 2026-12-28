@@ -200,8 +200,6 @@ const threatIntelView = (() => {
       return;
     }
     if (!current()) return;
-    const count = $('threat-count');
-    if (count) { const n = seen?.strong || 0; count.hidden = !n; count.textContent = String(n); count.title = plural(n, 'strong match', 'strong matches') + ' in 7 days' }
     const key = JSON.stringify([platformAdmin, state.note, $('site').value, d, seen, feeds, state.dir?.counts]);
     if (key === root.threatKey && root.children.length) return;
     // Do not redraw under somebody who is typing a key or the allowlist.
@@ -209,6 +207,7 @@ const threatIntelView = (() => {
     root.threatKey = key;
     draw(root, d, seen, feeds);
   }
-  return {page:show};
+  const focus = () => { state.limit = 1000; $('operations-view').threatKey = null };
+  return {page:show, focus};
 })();
 operationsPages.threatintel = threatIntelView.page;

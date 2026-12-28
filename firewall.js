@@ -580,6 +580,7 @@ const firewallView = (() => {
     $('detail').close();
     navigate('firewall');
   });
-  return {page, top, strip, health, logSetup};
+  const focus = () => { state.tab = 'overview'; state.firewall = ''; forced = true; held = null };
+  return {page, top, strip, health, logSetup, focus};
 })();
 operationsPages.firewall = firewallView.page;

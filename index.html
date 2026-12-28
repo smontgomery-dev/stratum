@@ -255,14 +255,14 @@
           <button data-page="security" title="Port security"><i data-nav-icon="security"></i><span>Port security</span><small id="security-count" hidden></small></button>
           <button data-page="acls" title="Access control lists"><i data-nav-icon="acls"></i><span>ACLs</span></button>
           <button data-page="cves" title="CVEs and patching"><i data-nav-icon="cves"></i><span>CVEs</span><small id="cve-count" hidden></small></button>
-          <button class="admin" data-page="exposure" title="Exposure scan: what is open to the internet, and weak spots on the network"><i data-nav-icon="exposure"></i><span>Exposure scan</span></button>
+          <button class="admin" data-page="exposure" title="Exposure scan: what is open to the internet, and weak spots on the network"><i data-nav-icon="exposure"></i><span>Exposure scan</span><small hidden></small></button>
           <button data-page="suspicious" title="Suspicious clients"><i data-nav-icon="suspicious"></i><span>Suspicious clients</span><small id="suspect-count" hidden></small></button>
           <button data-page="lan-threats" title="Rogue DHCP servers and ARP spoofing"><i data-nav-icon="lan-threats"></i><span>DHCP and ARP</span><small id="lan-count" hidden></small></button>
           <button data-page="quarantine" title="Clients in quarantine"><i data-nav-icon="quarantine"></i><span>Quarantine</span><small id="quarantine-count" hidden></small></button>
           <button data-page="firewall-rules" title="Firewall rules to clean up"><i data-nav-icon="firewall-rules"></i><span>Firewall rules</span><small id="rule-count" hidden></small></button>
-          <button data-page="firewall" title="Firewall logs"><i data-nav-icon="firewall"></i><span>Firewall logs</span></button>
-          <button class="admin" data-page="decrypted" title="Decrypted traffic: what the firewall sees inside HTTPS"><i data-nav-icon="decrypted"></i><span>Decrypted traffic</span></button>
-          <button class="admin" data-page="intrusion" title="Intrusion detection: what the firewall sends, compared with detection rules"><i data-nav-icon="intrusion"></i><span>Intrusion detection</span></button>
+          <button data-page="firewall" title="Firewall logs"><i data-nav-icon="firewall"></i><span>Firewall logs</span><small hidden></small></button>
+          <button class="admin" data-page="decrypted" title="Decrypted traffic: what the firewall sees inside HTTPS"><i data-nav-icon="decrypted"></i><span>Decrypted traffic</span><small hidden></small></button>
+          <button class="admin" data-page="intrusion" title="Intrusion detection: what the firewall sends, compared with detection rules"><i data-nav-icon="intrusion"></i><span>Intrusion detection</span><small hidden></small></button>
           <button class="admin" data-page="dnslookups" title="DNS lookups: which client asked for which name, and names on a threat list"><i data-nav-icon="dnslookups"></i><span>DNS lookups</span><small id="dns-count" hidden></small></button>
           <button data-page="threatintel" title="Threat intelligence: lists of known bad addresses, domains and files"><i data-nav-icon="threatintel"></i><span>Threat intelligence</span><small id="threat-count" hidden></small></button>
           <button class="admin" data-page="decoys" title="Stratum Deception: fake services that show who looks around in the network"><i data-nav-icon="decoys"></i><span>Deception</span><small id="decoy-count" hidden></small></button>
@@ -390,6 +390,7 @@
             <button id="vpc-open" hidden><i class="wizard-art" style="background-position:0% 0%" aria-hidden="true"></i><b>vPC setup</b><span>Pair two Nexus switches with a 60-second rollback timer.</span><small id="vpc-active" hidden></small></button>
           </div><div id="plan-history"></div>
         </section>
+        <section id="security-alerts" class="ops" aria-label="Alerts on this page" hidden></section>
         <section id="operations-view" class="ops" hidden></section>
         <section id="noc-view" hidden></section>
         <section id="settings-view" hidden></section>

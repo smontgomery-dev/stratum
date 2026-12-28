@@ -399,6 +399,7 @@ def test_a_listed_name_is_a_finding(client, lab, lists):
     behind = threats[("192.0.2.51", "hosted.example.org")]
     assert behind["address"] == "203.0.113.9" and behind["severity"] == "medium"
     assert client.get("/dns-lookups/summary").json()["malicious_clients"] == 3
+    assert {a["severity"] for a in client.get("/dns-lookups/summary").json()["alerts"]} <= {"high", "medium", "low"}  # fmt: skip
     assert lab.log(words="cdn.evil")["rows"][0]["listed"]
     # Suspicious clients and quarantine: not the DNS server, which asks for others.
     user = {"tenant": "default", "scope": None, "role": "admin"}

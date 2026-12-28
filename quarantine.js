@@ -312,7 +312,6 @@ const quarantineView = (() => {
     if (preview()) { root.innerHTML = `<section class="panel">${empty('lock','Quarantine needs the Stratum server','The demo changes no device.')}</section>`; return }
     const site = $('site').value, [data,advice] = await Promise.all([api('quarantine?site='+encodeURIComponent(site)),api('quarantine/advice?site='+encodeURIComponent(site))]);
     if (!data || !current()) return;
-    count(data);
     if (data.open.some(moving)) timer = setTimeout(()=>{ if (readRoute().page==='quarantine' && !$('guide').open) showOperation() },2000);
     const key = JSON.stringify([site,past,{...data,now:Math.floor(data.now/60)},advice.sites]);
     if (root.quarantineKey===key && root.children.length) { adviceView.mount(); return }
@@ -345,10 +344,6 @@ const quarantineView = (() => {
         $('guide').close(); again();
       });
     });
-  }
-  function count(data) {
-    const el = $('quarantine-count'), n = data.open.length;
-    el.hidden = !n; el.textContent = String(n); el.title = plural(n,'client')+' in quarantine';
   }
 
   // ------------------------------------------------------------ in a client's profile

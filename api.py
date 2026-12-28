@@ -134,6 +134,7 @@ import replacement
 import reports
 import routing
 import security
+import security_alerts
 import setup_guide
 import signin
 import site_documentation
@@ -6340,6 +6341,25 @@ def plugin_list(user: ScopedUser):
 @app.post("/plugins")
 def plugin_choice(data: plugins.Choice, user: ScopedUser):
     return plugins.save(user, data)
+
+
+# --------------------------- alerts of the Security section (security_alerts.py)
+
+
+@app.get("/security-alerts/dismissed")
+def security_alerts_dismissed(user: ScopedUser, site: str = ""):
+    """Alerts an administrator dismissed, so that their marks stay away."""
+    return security_alerts.dismissed(user, site)
+
+
+@app.post("/security-alerts/dismiss")
+def security_alerts_dismiss(data: security_alerts.Alerts, user: ScopedUser):
+    return security_alerts.dismiss(user, data)
+
+
+@app.post("/security-alerts/restore")
+def security_alerts_restore(data: security_alerts.Alerts, user: ScopedUser):
+    return security_alerts.restore(user, data)
 
 
 # ------------------------------------------------------------ decoys (decoys.py)
