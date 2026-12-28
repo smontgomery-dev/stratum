@@ -302,7 +302,7 @@ def copies(source, target, name="1"):
 def test_a_spare_port_as_fast_as_the_firewalls():
     said, serious = judged(copies(FIREWALL, BOX))
     assert not serious
-    assert "Make sure that the cable leads to the box" in said[0]
+    assert "Make sure that the cable leads to the relay" in said[0]
     assert "stops being a normal port" in said[1]
     assert "holds both directions" in said[2] and "1 Gb/s" in said[2]
 

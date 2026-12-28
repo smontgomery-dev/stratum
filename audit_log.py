@@ -50,7 +50,7 @@ CATEGORIES: tuple[tuple[str, str, re.Pattern], ...] = tuple(
         ("console", "Switch console", r"^console |^trust ssh"),
         (
             "connectors",
-            "Stratum Sensors",
+            "Stratum Relays",
             r"connector|dhcp/dns agent|^restore polling worker",
         ),
         (
@@ -352,9 +352,7 @@ def export(user, **filters) -> str:
                 [f"Stopped at {EXPORT_ROWS} rows. Choose a shorter time for the rest."]
             )
         used = {
-            k: datetime.fromtimestamp(v, UTC).isoformat()
-            if isinstance(v, int)
-            else v
+            k: datetime.fromtimestamp(v, UTC).isoformat() if isinstance(v, int) else v
             for k, v in filters.items()
             if v
         }

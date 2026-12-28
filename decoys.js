@@ -8,7 +8,7 @@ const decoysView = (() => {
   const {esc, panel, action} = opUI;
   const LABELS = {share:'File share', web:'Sign-in page', telnet:'Telnet'};
   const ABOUT = {share:'Looks like a Windows file server', web:'A plain page that asks for a user name and password', telnet:'An old text sign-in, as on forgotten equipment'};
-  const BADGES = {running:['online','Listening'], partial:['partial','Partly listening'], starting:['stale','Starting'], command:['partial','One step left'], failed:['error','Not working'], waiting:['pending','Waiting'], offline:['error','Stratum Sensor offline'], unsupported:['pending','Not possible here'], off:['stale','Off']};
+  const BADGES = {running:['online','Listening'], partial:['partial','Partly listening'], starting:['stale','Starting'], command:['partial','One step left'], failed:['error','Not working'], waiting:['pending','Waiting'], offline:['error','Stratum Relay offline'], unsupported:['pending','Not possible here'], off:['stale','Off']};
   const channels = {email:'email', push:'the phone app', webhook:'the webhook', teams:'Microsoft Teams'};
   const ways = list => list.map(x => channels[x] || x).join(', ');
   const plural = (n, one, many = one + 's') => `${formatCount(n)} ${n === 1 ? one : many}`;
@@ -78,10 +78,10 @@ const decoysView = (() => {
         ${x.incident ? `<p class="wclient-meta">Part of the incident <button type="button" class="link" data-incident>${esc(x.incident.title)}</button>.</p>` : ''}</section>
       ${x.elsewhere.length ? `<section class="panel"><div class="panel-title"><h2>Also seen elsewhere</h2></div><div class="ip-table">${table(['Site','Address','Recognized by',''], x.elsewhere.map((e, i) => [esc(e.site), mono(e.source), `${reason[e.kind]}, ${mono(e.name)}`, `<button type="button" data-other="${i}">See visits</button>`]))}</div></section>` : ''}
       <section class="panel"><div class="panel-title"><h2>Every visit</h2></div>
-        ${x.visits.length ? `<div class="ip-table">${table(['When','Decoy','What it did','How long','Stratum Sensor'], x.visits.map(v => [`<span title="${ago(v.at)} ago">${esc(date(v.at))}</span>`, `${LABELS[v.service]}`, `${did(v)}${v.tool || v.computer ? `<small class="port-sub">${[v.tool, v.computer].filter(Boolean).map(esc).join(' · ')}</small>` : ''}`, v.seconds < 1 ? 'Under 1 s' : `${v.seconds} s`, esc(v.connector || '–')]))}</div>
+        ${x.visits.length ? `<div class="ip-table">${table(['When','Decoy','What it did','How long','Stratum Relay'], x.visits.map(v => [`<span title="${ago(v.at)} ago">${esc(date(v.at))}</span>`, `${LABELS[v.service]}`, `${did(v)}${v.tool || v.computer ? `<small class="port-sub">${[v.tool, v.computer].filter(Boolean).map(esc).join(' · ')}</small>` : ''}`, v.seconds < 1 ? 'Under 1 s' : `${v.seconds} s`, esc(v.connector || '–')]))}</div>
           ${x.described > x.visits.length ? `<p class="wclient-meta">The newest ${x.visits.length} of ${formatCount(x.described)} described visits.</p>` : ''}
           ${x.hits > x.described ? `<p class="wclient-meta">${plural(x.hits - x.described, 'more connection was', 'more connections were')} counted without details: only the first ones of a burst are described.</p>` : ''}`
-          : '<p class="wclient-meta">Only the number of connections is known. The Stratum Sensor describes single visits once its install is updated.</p>'}</section></div>`;
+          : '<p class="wclient-meta">Only the number of connections is known. The Stratum Relay describes single visits once its install is updated.</p>'}</section></div>`;
     const bind = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     const back = () => { state.who = null; state.note = ''; again() };
     bind('[data-back]', back);
@@ -127,7 +127,7 @@ const decoysView = (() => {
     }).join('');
     const fine = ['running','partial'].includes(b.state);
     return `<div class="decoy-box"><p><b>${esc(b.name)}</b>${fine ? '' : ' ' + esc(b.text)}</p>${fine ? `<div class="decoy-tiles">${tiles}</div>` : ''}
-      ${b.counts ? '<p class="wclient-meta">These decoys count connections only. What single visits did shows once this Stratum Sensor\'s install is updated.</p>' : ''}</div>`;
+      ${b.counts ? '<p class="wclient-meta">These decoys count connections only. What single visits did shows once this Stratum Relay\'s install is updated.</p>' : ''}</div>`;
   }
 
   function siteBlock(s) {
@@ -135,10 +135,10 @@ const decoysView = (() => {
     const outside = s.boxes.reduce((n, b) => n + (b.outside?.count || 0), 0);
     const button = !s.connector ? '' : `<button type="button" data-setup="${esc(s.site)}" class="${s.enabled ? '' : 'primary'}">${s.enabled ? 'Change' : 'Turn on'}</button>${s.enabled ? `<button type="button" data-off="${esc(s.site)}">Turn off</button>` : ''}`;
     return `<article class="flow-site decoy-site"><div class="op-row"><b>${esc(s.site)}</b><span class="badge ${tone}">${word}</span>${button}</div>
-      ${!s.connector ? '<p>Decoys run beside a Stratum Sensor. This site has none.</p>' : !s.enabled ? '' : `<p>Visitors see a computer named ${mono(s.name)}.</p>
-      ${s.boxes.map(box).join('') || '<p>No Stratum Sensor of this site is paired.</p>'}
+      ${!s.connector ? '<p>Decoys run beside a Stratum Relay. This site has none.</p>' : !s.enabled ? '' : `<p>Visitors see a computer named ${mono(s.name)}.</p>
+      ${s.boxes.map(box).join('') || '<p>No Stratum Relay of this site is paired.</p>'}
       ${s.command ? `<div class="cap-command"><code>${esc(s.command)}</code><button type="button" data-copy>Copy</button></div>` : ''}
-      ${outside ? `<p class="ids-note">${plural(outside, 'connection')} came from the internet and got no answer. Something forwards a decoy's port to the Stratum Sensor: check the port forwards of this site's firewall.</p>` : ''}
+      ${outside ? `<p class="ids-note">${plural(outside, 'connection')} came from the internet and got no answer. Something forwards a decoy's port to the Stratum Relay: check the port forwards of this site's firewall.</p>` : ''}
       <p>${s.alerts.on.length ? `Contacts are sent by ${esc(ways(s.alerts.on))}. <button type="button" class="link" data-alerts>Change</button>`
         : s.alerts.ready.length ? `<span class="ids-note">Nobody is told when a decoy is touched.</span> <button type="button" data-tell="${esc(s.site)}">Send it by ${esc(ways(s.alerts.ready))}</button>`
         : '<span class="ids-note">Nobody is told when a decoy is touched.</span> <button type="button" data-alerts>Set up alerts</button>'}</p>`}</article>`;
@@ -167,7 +167,7 @@ const decoysView = (() => {
     const graph = d.timeline.length ? bars(d) : null;
     const tile = (label, value, bad) => `<div class="metric ${bad ? 'weak' : ''}"><span>${label}</span><strong>${typeof value === 'number' ? formatCount(value) : value}</strong></div>`;
     root.innerHTML = `<div class="ipam lan-threats">
-      <section class="panel"><div class="wclient-stats">${tile('To look into', d.open, d.open)}${tile('Tried to sign in', d.high, d.high)}${tile(`Visitors in ${d.days} days`, d.total)}${tile('Stratum Sensors listening', `${formatCount(listening)} <small>of ${formatCount(all)}</small>`, all && listening < all)}</div>
+      <section class="panel"><div class="wclient-stats">${tile('To look into', d.open, d.open)}${tile('Tried to sign in', d.high, d.high)}${tile(`Visitors in ${d.days} days`, d.total)}${tile('Stratum Relays listening', `${formatCount(listening)} <small>of ${formatCount(all)}</small>`, all && listening < all)}</div>
         ${state.note ? `<p class="wclient-meta" role="status">${esc(state.note)}</p>` : ''}${verdict(d)}
         ${waiting.map(([x, i]) => card(x, i)).join('')}
         ${d.total > d.sources.length ? `<p class="wclient-meta">The newest ${d.sources.length} of ${formatCount(d.total)} addresses.</p>` : ''}
@@ -175,7 +175,7 @@ const decoysView = (() => {
       ${graph ? `<section class="panel"><div class="panel-title"><h2>Visits per day</h2></div>${graph.html}</section>` : ''}
       ${accounts(d)}
       <section class="panel"><div class="panel-title"><h2>Decoys</h2><button type="button" data-plugins>Choose sites</button></div>
-        <p class="wclient-meta">A decoy is a fake service on the Stratum Sensor's computer. It leads nowhere, and runs apart from the Stratum Sensor and its data. It answers this site's own networks only, never the internet.</p>
+        <p class="wclient-meta">A decoy is a fake service on the Stratum Relay's computer. It leads nowhere, and runs apart from the Stratum Relay and its data. It answers this site's own networks only, never the internet.</p>
         ${d.sites.map(siteBlock).join('') || '<p class="wclient-meta">No site yet.</p>'}</section>
       <section class="panel"><div class="panel-title"><h2>Approved scanners</h2><button type="button" data-add>${icon('plus')}Approve a scanner</button></div>
         <p class="wclient-meta">Stratum's own network scans never count. Add other programs that look at every address, such as a vulnerability scanner, an inventory tool or a monitoring server.</p>

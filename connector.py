@@ -421,7 +421,7 @@ async def outbound(host, port, context, folder=None):
     )
     addresses = list(dict.fromkeys(record[4][0] for record in records))
     if not addresses:
-        raise OSError("No Stratum Sensor endpoint")
+        raise OSError("No Stratum Relay endpoint")
     async with AsyncExitStack() as stack:
         for i, address in enumerate(addresses):
             try:
@@ -505,7 +505,7 @@ def refusal(error):
         return (
             "cloudflare-blocked",
             (
-                "Cloudflare blocked the Stratum Sensor (Bot Fight Mode, a WAF rule or an "
+                "Cloudflare blocked the Stratum Relay (Bot Fight Mode, a WAF rule or an "
                 "Access policy). Skip them for the path /stratum/ on the tunnel hostname."
             ),
         )
@@ -521,7 +521,7 @@ def refusal(error):
         return (
             "no-connector-path",
             (
-                "The hub address answered without the Stratum Sensor path. Turn on tunnel "
+                "The hub address answered without the Stratum Relay path. Turn on tunnel "
                 "mode on the server (./stratumctl set-tunnel) or check the address."
             ),
         )
@@ -529,7 +529,7 @@ def refusal(error):
         return (
             "refused",
             (
-                "A proxy in front of the hub refused the Stratum Sensor. If Cloudflare "
+                "A proxy in front of the hub refused the Stratum Relay. If Cloudflare "
                 "Access protects the hostname, bypass it for /stratum/."
             ),
         )
@@ -900,7 +900,7 @@ def _spared(name, exc):
         # A plain line: a new event would change events.py, and with it the
         # installers. Only the kind of error: a report can hold device data.
         logging.getLogger(__name__).warning(
-            "The part '%s' of this Stratum Sensor failed (%s) and was left out. "
+            "The part '%s' of this Stratum Relay failed (%s) and was left out. "
             "It stays connected.",
             name,
             type(exc).__name__,
@@ -995,7 +995,7 @@ async def _channel(
                 connector_link.confirm_identity(runtime.state)
         note(
             "connector.connected",
-            "Connected to the Stratum hub.",
+            "Connected to Stratum Core.",
             level=logging.INFO,
             transport="tunnel"
             if tunnel_mode()
@@ -1192,7 +1192,7 @@ async def _channel(
                 if rotation.finish(jobs.pop("renewed")):
                     note(
                         "connector.certificate.rotated",
-                        "Stored a new Stratum Sensor certificate. Reconnecting with it.",
+                        "Stored a new Stratum Relay certificate. Reconnecting with it.",
                         level=logging.INFO,
                     )
                     rotated = True
@@ -1216,7 +1216,7 @@ async def _channel(
                 notify("uninstalling")
                 note(
                     "connector.uninstall",
-                    "Stratum asked this Stratum Sensor to uninstall. Finishing current work.",
+                    "Stratum asked this Stratum Relay to uninstall. Finishing current work.",
                     level=logging.INFO,
                 )
             if intake is not None:
@@ -1378,7 +1378,7 @@ def decommission(folder, runtime):
     with suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            "Uninstalled from Stratum. Remove this Stratum Sensor from the host.\n",
+            "Uninstalled from Stratum. Remove this Stratum Relay from the host.\n",
             encoding="ascii",
         )
     for name in SECRETS:
@@ -1497,7 +1497,7 @@ async def agent_listener(intake, runtime):
     except (OSError, ssl.SSLError, ValueError) as exc:
         note(
             "connector.agents.unavailable",
-            "DHCP/DNS agents cannot reach this Stratum Sensor: its certificate could not be read.",
+            "DHCP/DNS agents cannot reach this Stratum Relay: its certificate could not be read.",
             reason=type(exc).__name__,
         )
         return None
@@ -1509,7 +1509,7 @@ async def agent_listener(intake, runtime):
     except OSError as exc:
         note(
             "connector.agents.unavailable",
-            f"DHCP/DNS agents cannot reach this Stratum Sensor: TCP {port} could not be "
+            f"DHCP/DNS agents cannot reach this Stratum Relay: TCP {port} could not be "
             "opened. Another program may hold it. Trying again every minute.",
             reason=type(exc).__name__,
         )
@@ -1528,7 +1528,7 @@ async def agent_port(listener, port, every=60):
                 FEEDS.listening, FEEDS.fresh = port, True
             note(
                 "connector.agents.listening",
-                f"TCP {port} is free again. DHCP/DNS agents can reach this Stratum Sensor.",
+                f"TCP {port} is free again. DHCP/DNS agents can reach this Stratum Relay.",
                 level=logging.INFO,
             )
 
@@ -1552,7 +1552,7 @@ WATCH_EVERY = 5
 def leave(reason):
     """End the process so that its service manager starts a fresh one."""
     logging.getLogger(__name__).critical(
-        "This Stratum Sensor %s. It ends here and is started again.", reason
+        "This Stratum Relay %s. It ends here and is started again.", reason
     )
     logging.shutdown()
     # Not sys.exit: a thread that hangs would keep the process from ending.
@@ -1635,7 +1635,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
         notify("uninstalled")
         note(
             "connector.uninstalled",
-            "This Stratum Sensor was uninstalled from Stratum. Remove it from this host.",
+            "This Stratum Relay was uninstalled from Stratum. Remove it from this host.",
         )
         return await stay_down(runtime)
     state = runtime.state if runtime is not None else None
@@ -1720,7 +1720,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                 notify("uninstalled")
                 note(
                     "connector.uninstalled",
-                    "Uninstalled from Stratum. The pairing is revoked. Remove this Stratum Sensor from the host.",
+                    "Uninstalled from Stratum. The pairing is revoked. Remove this Stratum Relay from the host.",
                 )
                 break
             except Rotated:
@@ -1763,7 +1763,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                     notify("rejected")
                     note(
                         "connector.link.down",
-                        "The hub refused this Stratum Sensor. Check the pairing in Sites, Stratum Sensors.",
+                        "The hub refused this Stratum Relay. Check the pairing in Sites, Stratum Relays.",
                     )
             except (
                 OSError,

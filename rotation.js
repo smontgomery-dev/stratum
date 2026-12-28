@@ -195,7 +195,7 @@ const rotationView = (() => {
 
   async function page(root, current) {
     clearTimeout(timer);
-    if (preview()) { root.innerHTML = '<p>Switch passwords need the Stratum server.</p>'; return }
+    if (preview()) { root.innerHTML = '<p>Switch passwords need Stratum Core.</p>'; return }
     const data = await api('credentials');
     if (!data || !current()) return;
     const site = $('site').value, here = s => !site || !s || s === site;

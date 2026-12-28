@@ -128,7 +128,11 @@ def _request(conn):
 def probe(user, data: Server, *, discover=False):
     conn = _candidate(user, data, discover=discover)
     start = time.monotonic()
-    action = "Local AI model discovery" if discover else "Local AI synthetic test"
+    action = (
+        "Stratum Intelligence model discovery"
+        if discover
+        else "Stratum Intelligence synthetic test"
+    )
     ok = False
     result: dict[str, object] = {}
     try:

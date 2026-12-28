@@ -1,6 +1,6 @@
 # Multi-tenant administration
 
-Stratum runs many independent companies in one installation and one database. Each company is an **organization**; each organization has **sites**; devices, wireless, Stratum Sensors, logs and history belong to exactly one organization and site. Cloudflare Access (with each company's own Microsoft 365) says who a person is. Stratum alone decides what that person may see and change.
+Stratum runs many independent companies in one installation and one database. Each company is an **organization**; each organization has **sites**; devices, wireless, Stratum Relays, logs and history belong to exactly one organization and site. Cloudflare Access (with each company's own Microsoft 365) says who a person is. Stratum alone decides what that person may see and change.
 
 ## Roles
 
@@ -25,10 +25,10 @@ Organizations and sites are identified internally by immutable ids (`organizatio
 | See devices, interfaces, topology, routing | all | org | assigned sites | assigned sites | assigned sites, health only |
 | Client, MAC and DHCP details | all | org | assigned sites | assigned sites | no |
 | Add, edit, delete devices | all | org | assigned sites | no | no |
-| Remote console, wizards, ChangeGuard plans | all (device-write settings still apply) | org | assigned sites | no | no |
+| Remote console, wizards, Stratum ChangeGuard plans | all (device-write settings still apply) | org | assigned sites | no | no |
 | Credentials and configuration backups | all | org | assigned sites | no | no |
 | Create and edit sites | all | org | no | no | no |
-| Stratum Sensors (create, manage, remove) | all | org | no | no | no |
+| Stratum Relays (create, manage, remove) | all | org | no | no | no |
 | Add and remove organization administrators | all | own org | no | no | no |
 | Grant site administrator | all | own org | no | no | no |
 | Grant read-only / monitor-only | all | own org | own sites | no | no |
@@ -36,7 +36,7 @@ Organizations and sites are identified internally by immutable ids (`organizatio
 | Create, suspend, archive organizations | yes | no | no | no | no |
 | Authentication (Cloudflare Access, SSO) | yes | no | no | no | no |
 | Platform settings, updates, cluster, logging | yes | no | no | no | no |
-| Stratum Sensor traffic (what each Stratum Sensor sends the server) | yes | no | no | no | no |
+| Stratum Relay traffic (what each Stratum Relay sends the server) | yes | no | no | no | no |
 | Assign Global administrator | yes | no | no | no | no |
 | Audit log | all | own org | own sites | no | no |
 
@@ -44,7 +44,7 @@ The last active Global administrator can never be removed or disabled.
 
 ## Phase 1 review (December 20, 2026): what exists and what is missing
 
-Already in place and kept: organizations with their own collector pools and networks, sites, per-request scope (`tenancy.context`, `scope()`), Full/Read-only organization access, per-site and per-tag Full/Read-only/Monitor-only grants, site administrators delegating read-only, Add organization with its first administrator, platform administrators adding administrators to any organization, the cross-organization sweep in `test_tenant_isolation.py` (every route called with another organization's identifiers), console grants rechecked while a session is open, Stratum Sensors bound to one organization and site, SAML/OIDC single sign-on with group mappings, and a header-only Cloudflare Access gate (`STRATUM_ACCESS_TEAM`/`AUD`).
+Already in place and kept: organizations with their own collector pools and networks, sites, per-request scope (`tenancy.context`, `scope()`), Full/Read-only organization access, per-site and per-tag Full/Read-only/Monitor-only grants, site administrators delegating read-only, Add organization with its first administrator, platform administrators adding administrators to any organization, the cross-organization sweep in `test_tenant_isolation.py` (every route called with another organization's identifiers), console grants rechecked while a session is open, Stratum Relays bound to one organization and site, SAML/OIDC single sign-on with group mappings, and a header-only Cloudflare Access gate (`STRATUM_ACCESS_TEAM`/`AUD`).
 
 Gaps, in the order they are being closed:
 
@@ -55,7 +55,7 @@ Gaps, in the order they are being closed:
 5. **Direct origin access**: the API listens on the server's port and accepts password sign-in there, bypassing Cloudflare.
 6. **Administrators page** is per organization only: no platform-wide table, side panel, effective permissions, last sign-in, copy permissions, disable or end sessions.
 7. **Organization and site switcher** has no search, favorites or recent organizations, and does not auto-select a single site for site-only accounts in every view.
-8. **Onboarding** is one dialog (name, collector, first administrator); no authentication, first site, Stratum Sensor or readiness steps, and no drafts.
+8. **Onboarding** is one dialog (name, collector, first administrator); no authentication, first site, Stratum Relay or readiness steps, and no drafts.
 9. **Audit** records actor, action and subject but not before/after permissions; failed authorization is not recorded.
 10. **Scale**: the All organizations overview reads every device row; the inventory endpoint loads a whole organization. Pagination is needed past a few thousand devices.
 
@@ -79,7 +79,7 @@ Cloudflare's `sub` is the same for the same email across every application in a 
 
 Organizations › Add organization is one form, and the organization is open at once. For a customer that signs in at its own address, **Use the guided setup** in that form opens the six-step wizard (`onboarding.py`, migration 073). There the organization exists from step 1 as a `draft`, which is closed to its own people. The wizard saves after every step, and any Global administrator can open it as it is, continue or discard a draft from Organizations › Onboarding drafts. It never asks for Cloudflare API credentials: the sign-in step shows the Entra and Cloudflare values that someone sets by hand.
 
-## Stratum Sensor and data isolation review (phase 8)
+## Stratum Relay and data isolation review (phase 8)
 
 Each way into Stratum, and what keeps it inside one organization:
 
@@ -90,11 +90,11 @@ Each way into Stratum, and what keeps it inside one organization:
 | Connection checks | Session hash plus actor | Fixed in phase 8: the check now carries `app_tenant` and refuses disabled accounts. |
 | Change guard worker | Plan actor | Fixed in phase 8: refuses disabled accounts. |
 | `/api/v1` (Bearer API tokens) | Hashed token tied to one organization or site | Fixed in phase 8: a token of a suspended, archived or draft organization reads nothing. |
-| `/stratum/connector/v1`, `/stratum/console-relay`, `/stratum/site/*` | Stratum Sensor certificate or channel proof, relay token, tunnel proof | Never sent to an interactive login (exempt from Access). Each Stratum Sensor belongs to one organization's site. |
+| `/stratum/connector/v1`, `/stratum/console-relay`, `/stratum/site/*` | Stratum Relay certificate or channel proof, relay token, tunnel proof | Never sent to an interactive login (exempt from Access). Each Stratum Relay belongs to one organization's site. |
 | `/health` | none | Reports no organization data. |
 
 The route sweep in `test_tenant_isolation.py` (every GET and every write, as another organization's administrator) still passes, and the new onboarding routes are Global-only.
 
 Residual risks:
 - Port 8000 is published on the dev server. Restrict it to cloudflared before enforcing, or anyone who reaches the origin skips Access. Stratum still checks the token on every request once the mode is `access`, but in `off` it does not.
-- The `/stratum/` paths should be a Cloudflare Access bypass, or sit on a separate Stratum Sensor hostname.
+- The `/stratum/` paths should be a Cloudflare Access bypass, or sit on a separate Stratum Relay hostname.

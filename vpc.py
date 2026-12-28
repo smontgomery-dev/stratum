@@ -264,7 +264,7 @@ async def guard():
                 await asyncio.to_thread(sweep)
             except SQLAlchemyError:
                 logging.getLogger(__name__).error(
-                    "ChangeGuard database unavailable. Retrying expiry."
+                    "Stratum ChangeGuard database unavailable. Retrying expiry."
                 )
             await asyncio.sleep(1)
 
@@ -321,7 +321,7 @@ def stage(user, request, approval=None):
                 t=db.now(),
             ).first():
                 raise HTTPException(
-                    409, "A console or ChangeGuard deployment is active."
+                    409, "A console or Stratum ChangeGuard deployment is active."
                 )
             plan = validate(c, user, request.setup)
             if plan["digest"] != request.digest:

@@ -476,7 +476,7 @@ def _box(r, names, ready, t):
         text = "Not connected to Stratum. Firewalls can still read the last lists from it if it is running."
     elif status is None:
         state = "waiting"
-        text = "It has not said yet that it serves the lists. A Stratum Sensor from before this feature updates itself first."
+        text = "It has not said yet that it serves the lists. A Stratum Relay from before this feature updates itself first."
     elif status["port"] is None:
         state = "failed"
         text = "It could not open TCP 6516, which this and the DHCP/DNS agents use. Another program on its computer may hold it."
@@ -622,7 +622,7 @@ def save(user, data: Setup):
         ):
             raise HTTPException(
                 409,
-                "Firewalls read the lists from a Stratum Sensor. Add one to this site first.",
+                "Firewalls read the lists from a Stratum Relay. Add one to this site first.",
             )
         old = run(
             c,

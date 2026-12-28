@@ -200,7 +200,7 @@ def prepare_tunnel():
     except Exception as exc:  # noqa: BLE001 - the console still runs; sites wait
         events.emit(
             "connector.tunnel.unavailable",
-            "Stratum Sensor tunnel unavailable. Set CONNECTOR_HOST to the public name.",
+            "Stratum Relay tunnel unavailable. Set CONNECTOR_HOST to the public name.",
             error=type(exc).__name__,
         )
 
@@ -2332,7 +2332,7 @@ async def console_host_key(user, uid):
         if not answer:
             raise HTTPException(
                 504,
-                "The Stratum Sensor did not answer. Check that it is connected and up to date.",
+                "The Stratum Relay did not answer. Check that it is connected and up to date.",
             )
         try:
             host, kind, blob = answer["key"].split()
@@ -4272,7 +4272,7 @@ def download_connector(filename: str, user: ScopedUser):
                 "Content-Disposition": f'attachment; filename="{DOCKER_CONNECTOR}"'
             },
         )
-    raise HTTPException(404, "Stratum Sensor package unavailable.")
+    raise HTTPException(404, "Stratum Relay package unavailable.")
 
 
 @app.post("/connectors")
@@ -4331,8 +4331,8 @@ async def check_box_image(user: ScopedUser, kind: BoxKind = "physical"):
 async def connector_box_image(
     request: Request, user: ScopedUser, kind: BoxKind = "physical"
 ):
-    """Ubuntu Server with the box kit in it: for a USB stick (the Stratum Connector,
-    a mini PC) or for a virtual machine (the Stratum VConnector). Public values only."""
+    """Ubuntu Server with the box kit in it: for a USB stick (the Stratum Relay,
+    a mini PC) or for a virtual machine (the Stratum VRelay). Public values only."""
     access.require_admin(user, organization=True)
     return await box_image.download(request, kind=kind)
 
@@ -5044,7 +5044,7 @@ def snmp_credential(site: str, user: ScopedUser):
             t=user["tenant"],
             s=site,
         ).first():
-            raise HTTPException(404, "Site has no Stratum Sensor")
+            raise HTTPException(404, "Site has no Stratum Relay")
         cred = connector_address.snmp(c, user["tenant"], site)
         if not cred:
             raise HTTPException(404, "SNMP delivery needs the syslog intake release")

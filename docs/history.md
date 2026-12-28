@@ -9,7 +9,7 @@
 - **Clients**: traffic of all clients over time and the clients with the most. Viewers see shortened MAC addresses. Not shown to monitor-only accounts.
 - **CSV** saves what is on the screen. Times in the file are UTC.
 
-A selected port on a device page has the same traffic chart. The other pages offer longer periods too: polling activity and WAN links up to a year, Internet up to 2 years, virtual machine traffic, issues, top talkers, Stratum Sensor traffic, firewall logs and syslog up to a year. A page can only show what was kept.
+A selected port on a device page has the same traffic chart. The other pages offer longer periods too: polling activity and WAN links up to a year, Internet up to 2 years, virtual machine traffic, issues, top talkers, Stratum Relay traffic, firewall logs and syslog up to a year. A page can only show what was kept.
 
 Only devices that report port rates have port traffic: IOS XE over RESTCONF, FortiSwitch, firewalls read over SNMP, and the uplinks of virtual hosts that report them. Others still have availability and their own figures. Traffic totals are worked out from the rate at each poll, so they are estimates and not counters for billing.
 
@@ -43,8 +43,8 @@ A platform administrator sets this in **Settings › History**, for the whole in
 | Client VPN: ended sessions ([client VPN](client-vpn.md)) | 90 days | 400 days | 7 to 1830 |
 | Synthetic monitoring | 180 days | 400 days | 7 to 1,830 |
 | Call quality | 30 days | 90 days | 1 to 400 |
-| Stratum Sensor traffic | 35 days | 400 days | 8 to 1,830 |
-| Stratum Sensor traffic, daily ([projection](connector-traffic.md#projected)) | 400 days | 1,830 days | 35 to 3,660 |
+| Stratum Relay traffic | 35 days | 400 days | 8 to 1,830 |
+| Stratum Relay traffic, daily ([projection](connector-traffic.md#projected)) | 400 days | 1,830 days | 35 to 3,660 |
 | Weekly reports | 400 days | 1,830 days | 30 to 3,660 |
 | System log | 30 days | 30 days | 1 to 400 |
 

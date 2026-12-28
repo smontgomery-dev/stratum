@@ -1,5 +1,5 @@
 """Firewall logs, Threat intelligence and DNS lookups in Chromium, against a real server
-that got FortiGate lines the way a Stratum Sensor sends them.
+that got FortiGate lines the way a Stratum Relay sends them.
 
     python -m pytest -q tests/detection_app.py
 

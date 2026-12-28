@@ -123,15 +123,15 @@ const internetView = (() => {
     return l.down ? ['error','Down'] : l.loss_pct >= 5 ? ['partial','Losing packets'] : ['online','Up'];
   }
   function measured() {
-    const by = {connector:'Measured inside the site by its Stratum Sensor',server:'Measured by the Stratum server at this site',
-      outside:'Measured from the Stratum server to the site\'s public address'}[data.live?.source || data.source];
+    const by = {connector:'Measured inside the site by its Stratum Relay',server:'Measured by Stratum Core at this site',
+      outside:'Measured from Stratum Core to the site\'s public address'}[data.live?.source || data.source];
     return by ? `${by}, ${every[data.settings.every].toLowerCase()}` : '';
   }
   function reason() {
     if (!data.enabled) return admin ? 'Measuring is turned off for this site. Turn it on under Measurement below.' : 'Measuring is turned off for this site.';
-    if (data.source==='none') return 'Nothing can be measured yet: this site has no Stratum Sensor, and no firewall has reported a public address. Add either one, or tell Stratum under Measurement that its server stands at this site.';
-    if (data.source==='outside') return 'The site\'s public address has not answered a ping from the Stratum server. Many firewalls ignore pings on their internet port. Allow ping from the server there, or add a Stratum Sensor.';
-    if (data.source==='connector') return 'The Stratum Sensor has not reported any measurements yet. It starts by itself about a minute after it has updated to this version.';
+    if (data.source==='none') return 'Nothing can be measured yet: this site has no Stratum Relay, and no firewall has reported a public address. Add either one, or tell Stratum under Measurement that its server stands at this site.';
+    if (data.source==='outside') return 'The site\'s public address has not answered a ping from Stratum Core. Many firewalls ignore pings on their internet port. Allow ping from the server there, or add a Stratum Relay.';
+    if (data.source==='connector') return 'The Stratum Relay has not reported any measurements yet. It starts by itself about a minute after it has updated to this version.';
     return 'The first figures appear within half a minute.';
   }
   function now_() {
@@ -197,7 +197,7 @@ const internetView = (() => {
       ].filter(([,v]) => v);
       const links = [n.status_page && site_(n.status_page,'Status page'),n.website && site_(n.website,'Website'),n.looking_glass && site_(n.looking_glass,'Looking glass')].filter(Boolean);
       return `<article class="net-isp"><div class="net-isp-head">${logo(p,title)}<strong>${esc(title || (p.private ? 'Behind another router' : 'Provider not known yet'))}</strong>
-        <span class="tag">${p.link ? `${esc(p.link)} · ${p.main ? 'Primary' : 'Backup'}` : 'Seen by the Stratum Sensor'}</span><span class="net-links">${links.join('')}</span></div>
+        <span class="tag">${p.link ? `${esc(p.link)} · ${p.main ? 'Primary' : 'Backup'}` : 'Seen by the Stratum Relay'}</span><span class="net-links">${links.join('')}</span></div>
         ${facts.length ? `<dl class="net-facts slim">${facts.map(([k,v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
         ${title ? '' : `<p class="net-note">${p.private ? 'The firewall has a private address on this link, so it cannot tell the public one.' : isp.lookup ? 'The provider is looked up from the public address within about 15 minutes.' : 'Provider lookup is turned off on this server.'}</p>`}</article>`;
     };
@@ -207,7 +207,7 @@ const internetView = (() => {
       `<tr><td>${s.site===data.site ? `<b>${esc(s.site)}</b>` : `<button type="button" class="link" data-site="${esc(s.site)}">${esc(s.site)}</button>`}</td>${several ? `<td>${provider(s.asn)}</td>` : ''}<td>${percent(s.availability)}</td><td>${ms(s.latency_ms)}</td><td>${ms(s.jitter_ms)}</td><td>${loss(s.loss_pct)}</td></tr>`).join('')}</tbody></table></div>` : '';
     const before = isp.earlier.length ? `<p class="net-note">Earlier: ${isp.earlier.map(e => `${esc(e.address || e.name || 'another address')} until ${esc(new Date(e.last_seen*1000).toLocaleDateString())}`).join(', ')}.</p>` : '';
     return `<section class="panel"><div class="panel-title"><h2>Internet provider</h2><button type="button" data-page="outages">${icon('warning')}Outages in the area</button></div>
-      ${rows.length ? rows.map(card).join('') : '<p class="net-none">The provider appears once the Stratum Sensor or a firewall has reported the site\'s public address.</p>'}${peers}${before}</section>`;
+      ${rows.length ? rows.map(card).join('') : '<p class="net-none">The provider appears once the Stratum Relay or a firewall has reported the site\'s public address.</p>'}${peers}${before}</section>`;
   }
   function settings() {
     if (!admin || preview()) return '';
@@ -217,7 +217,7 @@ const internetView = (() => {
       <label>How often<select name="every">${Object.entries(every).map(([n,t]) => `<option value="${n}" ${Number(n)===s.every ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <small>Every second uses about 0.5 GB a month with two targets. Choose a longer interval on a metered or cellular line.</small></label>
       <label>Ping these addresses<input name="targets" value="${esc(s.targets.join(', '))}" maxlength="60" autocomplete="off" spellcheck="false"><small>One to three IPv4 addresses that always answer. The site counts as down only when all of them are silent.</small></label>
-      ${data.source==='connector' ? '' : `<label class="inline"><input type="checkbox" name="here" ${s.here ? 'checked' : ''}> The Stratum server is at this site <small>Measures the server's own internet connection. Otherwise the server pings the site's public address from outside.</small></label>`}
+      ${data.source==='connector' ? '' : `<label class="inline"><input type="checkbox" name="here" ${s.here ? 'checked' : ''}> Stratum Core is at this site <small>Measures the server's own internet connection. Otherwise the server pings the site's public address from outside.</small></label>`}
       <p id="net-error" class="error" role="alert" hidden></p><button class="primary">Save</button></form></details>`;
   }
 

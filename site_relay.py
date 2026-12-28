@@ -321,7 +321,7 @@ class Site:
             except TimeoutError:
                 pass
         if self.wire is None:
-            raise OSError(errno.ENETUNREACH, "The Stratum Sensor is not connected")
+            raise OSError(errno.ENETUNREACH, "The Stratum Relay is not connected")
         return self.wire
 
     async def ask(self, wire, number, kind, address, port):
@@ -421,7 +421,7 @@ class Site:
                 for future in [*self.opening.values(), *self.pings.values()]:
                     if not future.done():
                         future.set_exception(
-                            ConnectionResetError("The Stratum Sensor disconnected")
+                            ConnectionResetError("The Stratum Relay disconnected")
                         )
                         future.exception()  # retrieved, if nobody waits any more
             wire.close()
@@ -588,7 +588,7 @@ class Site:
                 except Exception as exc:  # results stay until they are stored
                     events.emit(
                         "connector.exchange.failed",
-                        "Stratum Sensor exchange failed. Check the hub and database.",
+                        "Stratum Relay exchange failed. Check the hub and database.",
                         error=type(exc).__name__,
                     )
                     LOG.debug("Relay work failure detail", exc_info=True)

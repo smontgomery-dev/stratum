@@ -406,7 +406,7 @@ class Dashboard:
             raise MerakiProblem(explain(exc.response.status_code)) from exc
         except httpx.ConnectError as exc:
             raise MerakiProblem(
-                "The Meraki Dashboard API could not be reached. Allow outbound HTTPS from the Stratum server to the API host."
+                "The Meraki Dashboard API could not be reached. Allow outbound HTTPS from Stratum Core to the API host."
             ) from exc
 
     async def identify(self, address, username, password):
@@ -862,7 +862,7 @@ async def test_connection(address, username, password, transport=None):
     except httpx.HTTPError:
         return {
             "status": "error",
-            "reason": "The Meraki Dashboard API could not be reached. Allow outbound HTTPS from the Stratum server to the API host.",
+            "reason": "The Meraki Dashboard API could not be reached. Allow outbound HTTPS from Stratum Core to the API host.",
         }
     return dict(identity, status="online")
 

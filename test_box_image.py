@@ -278,7 +278,7 @@ def test_the_network_is_checked_before_the_disk(tmp_path):
         ({"fails": ["pypi.org"]}, "does not reach pypi.org (TCP 443)"),
         (
             {"fails": ["hub.example.net"]},
-            "Stratum server at hub.example.net on TCP 443",
+            "Stratum Core at hub.example.net on TCP 443",
         ),
     ):
         code, said = checked(tmp_path, **problem)
@@ -299,9 +299,9 @@ def test_the_answers_are_commands_the_installer_can_read(hub):
 
 
 def test_two_installers_one_for_a_virtual_machine(hub, small, server):
-    """Stratum Connector for a mini PC, Stratum VConnector for a virtual machine."""
-    assert box_image.name() == "stratum-connector-ubuntu-99.04.iso"
-    assert box_image.name("virtual") == "stratum-vconnector-ubuntu-99.04.iso"
+    """Stratum Relay for a mini PC, Stratum VRelay for a virtual machine."""
+    assert box_image.name() == "stratum-relay-ubuntu-99.04.iso"
+    assert box_image.name("virtual") == "stratum-vrelay-ubuntu-99.04.iso"
     physical = yaml.safe_load(box_image.answers())["autoinstall"]
     virtual = yaml.safe_load(box_image.answers("virtual"))["autoinstall"]
     # The same install: only what a host needs to shut the machine down is added.

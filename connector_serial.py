@@ -1,4 +1,4 @@
-"""The serial number of a Stratum Sensor.
+"""The serial number of a Stratum Relay.
 
 Every entry in site_connectors gets one when it is made, whatever it runs on: a
 mini PC, a virtual machine, Windows or Docker. It stays with that entry for good,

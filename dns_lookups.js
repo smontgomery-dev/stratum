@@ -127,7 +127,7 @@ const dnsLookups = (() => {
   // ------------------------------------------------------------ page
 
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('DNS lookups','This needs a Stratum server and a DHCP/DNS agent on a Windows DNS server.'); return }
+    if (preview()) { root.innerHTML = demoOnly('DNS lookups','This needs Stratum Core and a DHCP/DNS agent on a Windows DNS server.'); return }
     const [d,blocking] = await Promise.all([load(),dnsBlocking.load()]);
     if (!current()) return;
     const key = JSON.stringify([{...d,until:0},{...blocking,generated:0},log,state,$('site').value]);

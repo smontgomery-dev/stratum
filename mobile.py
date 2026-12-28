@@ -62,7 +62,7 @@ WATCHED = (
 TITLES = {
     "device": ("Device down", "Device recovered"),
     "port": ("Port down", "Port recovered"),
-    "connector": ("Stratum Sensor problem", "Stratum Sensor recovered"),
+    "connector": ("Stratum Relay problem", "Stratum Relay recovered"),
     "config": ("Configuration changed", "Configuration changed"),
     "backup": ("Backup failing", "Backup working again"),
     "compliance": ("Configuration drift", "Configuration back to baseline"),
@@ -81,7 +81,7 @@ TITLES = {
     "exposure": ("Exposure scan", "Exposure scan: solved"),
     "newcomer": ("New device on the network", "New device confirmed"),
     "incident": ("Incident", "Incident over"),
-    "box": ("Possible tampering with a box", "Box alert acknowledged"),
+    "box": ("Possible tampering with a relay", "Relay alert acknowledged"),
     "decoy": ("Somebody touched a decoy", "Decoy: over"),
     "calls": ("Bad calls", "Bad calls: over"),
 }

@@ -311,7 +311,7 @@ const cveView = (() => {
         <div id="cve-body"><p role="status">Loading threat intelligence…</p></div></section>`;
     }
     if (preview()) {
-      root.querySelector('#cve-body').innerHTML = `<article>${empty('shield','Not in the offline demo','CVE matching needs a Stratum server that can reach NVD, CISA and FIRST, or internal mirrors of them.')}</article>`;
+      root.querySelector('#cve-body').innerHTML = `<article>${empty('shield','Not in the offline demo','CVE matching needs Stratum Core, with access to NVD, CISA and FIRST or internal mirrors of them.')}</article>`;
       return;
     }
     const d = await api('cves'+query());

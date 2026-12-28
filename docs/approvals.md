@@ -25,7 +25,7 @@ sudo ./stratumctl approvals-off "Organization name"
 | A change to the [Wi-Fi of a Catalyst 9800](wireless-config.md), and restarting one of its access points | Sent at once. The request never shows a Wi-Fi password. |
 | A [client quarantine](client-quarantine.md), and releasing it before its timer | Sent at once. The timer is approved with the quarantine. |
 | A [password rotation](credential-rotation.md) | Started at once. The request names the switches, never the passwords. |
-| **Apply with ChangeGuard**, and a vPC deployment | The requester selects **Start change** within 24 hours, because somebody has to confirm it before the 60 second rollback timer ends. |
+| **Apply with Stratum ChangeGuard**, and a vPC deployment | The requester selects **Start change** within 24 hours, because somebody has to confirm it before the 60 second rollback timer ends. |
 | A **firmware rollout** of a site, and a software update of one switch | Scheduled at once, as the requester. Every pre-check runs again; when the start time has passed by then, or a switch no longer qualifies, nothing is scheduled and the request shows why. Until the approval, no image is copied to a switch. |
 | A console in configure mode, including **Apply to switch** in Wizards | The requester can open it on that switch for 1, 2, 4 or 8 hours, counted from the approval. |
 
@@ -34,7 +34,7 @@ These do not wait: reading a port, a console in Observe mode, **Save to startup*
 ## Rules
 
 - Nobody can approve their own request. An organization administrator, a Global administrator, or a Full administrator of that site can.
-- What was approved is what is sent. A port is read again first, and nothing is sent when it changed on the switch in the meantime. A ChangeGuard plan is built again and refused when its lines, switches or serial numbers differ.
+- What was approved is what is sent. A port is read again first, and nothing is sent when it changed on the switch in the meantime. A Stratum ChangeGuard plan is built again and refused when its lines, switches or serial numbers differ.
 - An approval of a bulk change covers the ports that were on the approver's screen, all or none. Each port is still checked, sent and read back on its own, so one that changed in the meantime is not sent and the others are. The request shows the result of each port.
 - The requester must still be an administrator when the change is approved and sent.
 - A request expires after 7 days. An approval that was not used expires after 24 hours.

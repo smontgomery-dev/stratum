@@ -130,7 +130,7 @@ def test_connection_problems_are_plain_sentences():
     }
     assert "could not find" in said["dns"] and "DNS" in said["dns"]
     assert "date and time" in said["clock"]
-    assert "not the Stratum server" in said["other-hub"]
+    assert "not Stratum Core" in said["other-hub"]
     assert "refused the connection" in said["refused"]
     assert "did not answer" in said["silent"] and "outbound" in said["silent"]
     assert "new setup code" in said["removed"]

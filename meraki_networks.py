@@ -301,7 +301,7 @@ class Networks(meraki.Dashboard):
             held = {"problem": "The Meraki Dashboard API did not answer in time."}
         except httpx.HTTPError:
             held = {
-                "problem": "The Meraki Dashboard API could not be reached. Allow outbound HTTPS from the Stratum server to the API host."
+                "problem": "The Meraki Dashboard API could not be reached. Allow outbound HTTPS from Stratum Core to the API host."
             }
         done = time.monotonic()
         life = min(45, interval() / 2)
@@ -937,7 +937,7 @@ async def discover(host, key, transport=None):
     except httpx.HTTPError:
         return {
             "status": "error",
-            "reason": f"The Meraki Dashboard API could not be reached. Allow outbound HTTPS from the Stratum server to {host}.",
+            "reason": f"The Meraki Dashboard API could not be reached. Allow outbound HTTPS from Stratum Core to {host}.",
         }
     return {"status": "online"} | found
 

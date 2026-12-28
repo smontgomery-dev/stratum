@@ -1,6 +1,6 @@
 # Stratum Intake
 
-**Stratum Intake** is a plugin. It reads a copy of a site's traffic: a switch or firewall copies a port (port mirror, SPAN) to a network card of the site's Stratum Sensor. It is off until an administrator adds it under **Relays → Plugins**, for the whole organization or for single sites.
+**Stratum Intake** is a plugin. It reads a copy of a site's traffic: a switch or firewall copies a port (port mirror, SPAN) to a network card of the site's Stratum Relay. It is off until an administrator adds it under **Relays → Plugins**, for the whole organization or for single sites.
 
 | Part | Without Stratum Intake |
 |---|---|
@@ -14,13 +14,13 @@
 ## Turn it on
 
 1. Under **Relays → Plugins**, add **Stratum Intake** for every site or for the sites that need it.
-2. The Stratum Sensor of the site needs Linux and a second network card. The Plugins page says for each one whether it can read a copy, and what is missing.
+2. The Stratum Relay of the site needs Linux and a second network card. The Plugins page says for each one whether it can read a copy, and what is missing.
 3. Open **Security → Intrusion detection** and choose **Copy the firewall's port**. Stratum finds the port, sets up the mirror after your review, or shows the steps for your switch.
 4. Turn on **Decrypted traffic** and **Call quality** on their own pages if you want them. Both store personal data, so each is off until you turn it on for a site.
 
 ## Turn it off
 
-The Stratum Sensors of those sites stop reading the copy within a few seconds. What one still sends after that is dropped. Settings and history stay, so turning it on again goes on where it stopped. History is still deleted when it reaches its age (Settings › History).
+The Stratum Relays of those sites stop reading the copy within a few seconds. What one still sends after that is dropped. Settings and history stay, so turning it on again goes on where it stopped. History is still deleted when it reaches its age (Settings › History).
 
 The mirror on the switch is a setting of the switch, and turning the plugin off does not change it. To remove it, choose **Remove it** under **Copy the firewall's port** before you turn the plugin off.
 

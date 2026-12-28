@@ -838,7 +838,7 @@ def test_install_turns_on_the_hub(sandbox):
     values = settings(target)
     assert values["COMPOSE_PROFILES"] == "postgres,connectors"
     assert values["CONNECTOR_HOST"] == "hub.example.net"
-    assert "Sites > Stratum Sensors" in done.stdout
+    assert "Sites > Stratum Relays" in done.stdout
     done, _ = run_install(sandbox, "--hub", "https://hub.example.net:443")
     assert done.returncode != 0 and "DNS name" in done.stderr
 
@@ -1711,7 +1711,7 @@ def test_setup_leaves_an_own_tunnel_alone(ctl):
     before = env.read_text()
     done = ctl["run"]("setup")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "Stratum Sensor hub" not in done.stdout and env.read_text() == before
+    assert "Stratum Relay hub" not in done.stdout and env.read_text() == before
     env.write_text(before.replace("CONNECTOR_TUNNEL=1", "CONNECTOR_TUNNEL=0"))
     assert "The connector hub for connect.example.net" in ctl["run"]("setup").stdout
 

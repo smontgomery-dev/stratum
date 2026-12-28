@@ -49,7 +49,7 @@ CAPABILITIES = {
     BACKUP: "Configuration backups",
     ACL_READ: "ACLs read from backups",
     ACL_PLAN: "ACL wizard (create and edit)",
-    CHANGEGUARD: "ChangeGuard apply with rollback",
+    CHANGEGUARD: "Stratum ChangeGuard apply with rollback",
     REFERENCE: "Reference wizards (VXLAN, static, NTP/syslog, setup)",
     OFFBOARD: "Offboarding undo lines",
     SCAN: "Discovery scans",

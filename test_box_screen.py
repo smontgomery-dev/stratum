@@ -367,7 +367,7 @@ DOWN, ENTER, ESC, BACK = "\x1b[B", "\r", "\x1b", "\x7f"
 def opened(terminal):
     worker = threading.Thread(target=box_screen.Menu(terminal.screen).open, daemon=True)
     worker.start()
-    terminal.wait("Restart this box")
+    terminal.wait("Restart this relay")
     return worker
 
 
@@ -378,9 +378,9 @@ def test_a_fixed_address_from_the_keyboard(box, terminal):
     terminal.type(DOWN + ENTER, "Use these settings")
     # What is in use is filled in. Letters and shell signs are not taken.
     terminal.type(BACK * 12 + "10.0.0.5; rm -rf $(x)", "10.0.0.5")
-    terminal.type(DOWN * 5 + ENTER, "Router: 192.0.2.1 is not in the box's network")
+    terminal.type(DOWN * 5 + ENTER, "Router: 192.0.2.1 is not in the relay's network")
     terminal.type(BACK * 12 + "10.0.0.1", "10.0.0.1_")
-    terminal.type(DOWN * 3 + ENTER, "Saved. The box reaches Stratum.")
+    terminal.type(DOWN * 3 + ENTER, "Saved. The relay reaches Stratum.")
     assert "addresses: [10.0.0.5/24]" in saved(tmp)[box_screen.FIXED]
     terminal.type(ENTER, "Repair menu")
     terminal.type(ESC, "")
@@ -558,9 +558,9 @@ def test_the_first_screen(box, monkeypatch):
     tmp, _ran = box
     assert "Setting up. This takes about ten minutes." in box_screen.overview()
     (tmp / "log").write_text(
-        "x\nStratum box: This box has no network connection yet.\n"
+        "x\nStratum Relay: This relay has no network connection yet.\n"
     )
-    assert "This box has no network connection yet." in box_screen.overview()
+    assert "This relay has no network connection yet." in box_screen.overview()
     secrets = tmp / "site/connector-secrets/site"
     secrets.mkdir(parents=True)
     (secrets / "claim").write_text("ABCD-EFGH-2345-MNOP\n")

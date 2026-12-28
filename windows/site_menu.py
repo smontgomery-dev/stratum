@@ -190,7 +190,7 @@ def show():
     title = tk.Frame(head, bg=BG)
     title.pack(side="left")
     label(title, "S T R A T U M", 9, ORANGE, True).pack(anchor="w")
-    label(title, "Stratum Sensor", 16, bold=True).pack(anchor="w")
+    label(title, "Stratum Relay", 16, bold=True).pack(anchor="w")
     label(title, "Version " + site_status.version(), 9, DIM).pack(anchor="w")
     label(head, "Outbound  ·  TCP 443", 9, DIM, True).pack(side="right")
     status = label(body, "Checking Windows service…", 10, DIM, True, wraplength=505)
@@ -199,7 +199,7 @@ def show():
         body, bg=PANEL, padx=18, pady=6, highlightbackground=LINE, highlightthickness=1
     )
     card.pack(fill="both")
-    row, host = entry(card, "Stratum hub", profile.get("host", ""))
+    row, host = entry(card, "Stratum Core", profile.get("host", ""))
     label(
         card,
         "Enter the hostname only, for example stratum.mydomain.com",
@@ -256,14 +256,14 @@ def show():
     button(row, "Browse…", browse).pack(side="right", padx=(8, 0))
     label(
         card,
-        "Include ca.pem, cert.pem and key.pem. For ChangeGuard, also include\nguard-grants.json, known_hosts and release.pub.",
+        "Include ca.pem, cert.pem and key.pem. For Stratum ChangeGuard, also include\nguard-grants.json, known_hosts and release.pub.",
         9,
         DIM,
     ).pack(fill="x", pady=(5, 0))
     _, code = entry(card, "One-time pairing code", hide=True)
     label(
         card,
-        "Use Sites → Stratum Sensors for first pairing. Leave blank to reconnect.",
+        "Use Sites → Stratum Relays for first pairing. Leave blank to reconnect.",
         9,
         DIM,
     ).pack(fill="x", pady=(5, 0))

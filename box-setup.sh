@@ -1,7 +1,7 @@
 #!/bin/sh
 # Sets up a mini PC with Ubuntu Server as a Stratum box (docs/connector-box.md).
 #
-# The box kit from Stratum (Connectors, Set up a Stratum Connector or VConnector) runs this by itself:
+# The box kit from Stratum (Connectors, Set up a Stratum Relay or VRelay) runs this by itself:
 #   check     in the Ubuntu installer, before the disk is touched
 #   install   in the Ubuntu installer, on the new system
 #   first     at every start until the box is set up (stratum-box.service)
@@ -36,7 +36,7 @@ LOG=/var/log/stratum-box.log
 FILES="box-setup.sh box_guard.py box_screen.py install.sh bundle.tar.gz"
 
 say() { printf '%s\n' "$*"; }
-fail() { printf '\nStratum box: %s\n\n' "$*" >&2; exit 1; }
+fail() { printf '\nStratum Relay: %s\n\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # ------------------------------------------------------------ in the installer
@@ -230,7 +230,7 @@ Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "09:00";
 Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
 Unattended-Upgrade::Remove-Unused-Dependencies "true";
-// Docker, which runs the Stratum Sensor, comes from Docker's own signed repository.
+// Docker, which runs the Stratum Relay, comes from Docker's own signed repository.
 Unattended-Upgrade::Origins-Pattern:: "origin=Docker";
 FILE
     # USB sticks and other disks are of no use to a box, so their drivers stay out.
@@ -296,7 +296,7 @@ FILE
 units() {
     write /etc/systemd/system/stratum-box.service <<FILE
 [Unit]
-Description=Set up this Stratum box
+Description=Set up this Stratum Relay
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=!$STATE/ready
@@ -312,7 +312,7 @@ WantedBy=multi-user.target
 FILE
     write /etc/systemd/system/stratum-box-screen.service <<FILE
 [Unit]
-Description=State and repair menu of this Stratum box on its screen
+Description=State and repair menu of this Stratum Relay on its screen
 After=multi-user.target
 StartLimitIntervalSec=0
 
@@ -337,7 +337,7 @@ FILE
     # The guard of the signed connector install, once it is there: it is updated.
     write /etc/systemd/system/stratum-box-guard.service <<FILE
 [Unit]
-Description=Look for tampering with this Stratum box
+Description=Look for tampering with this Stratum Relay
 
 [Service]
 Type=oneshot
@@ -347,7 +347,7 @@ TimeoutStartSec=300
 FILE
     write /etc/systemd/system/stratum-box-guard.timer <<'FILE'
 [Unit]
-Description=Look for tampering with this Stratum box every minute
+Description=Look for tampering with this Stratum Relay every minute
 
 [Timer]
 OnBootSec=30
@@ -361,7 +361,7 @@ FILE
     # knows that the power went.
     write /etc/systemd/system/stratum-box-clean.service <<FILE
 [Unit]
-Description=Note that this Stratum box is switched off properly
+Description=Note that this Stratum Relay is switched off properly
 RequiresMountsFor=$STATE
 
 [Service]
@@ -487,19 +487,19 @@ first() {
     if [ -f "$STATE/managed-disk" ]; then
         exec 9> "$STATE/network.lock"
         flock -w 300 9 || fail "Somebody is changing the network at the screen."
-        spare_cards || fail "This box has no network connection yet."
+        spare_cards || fail "This relay has no network connection yet."
         exec 9>&-
         # Ubuntu's first-start setup (cloud-init) has done its work. From now on it
         # would still read settings from any disk named CIDATA, and could make an
         # account from them.
-        [ ! -d /etc/cloud ] || say "Turned off by Stratum: a box takes no settings from a disk." > /etc/cloud/cloud-init.disabled
+        [ ! -d /etc/cloud ] || say "Turned off by Stratum: a relay takes no settings from a disk." > /etc/cloud/cloud-init.disabled
         ufw default deny incoming >/dev/null
         ufw default allow outgoing >/dev/null
         ufw --force enable >/dev/null
     fi
-    connector || fail "The Stratum Sensor could not be installed. It is tried again in a minute."
+    connector || fail "The Stratum Relay could not be installed. It is tried again in a minute."
     touch "$STATE/ready"
-    say "This box is set up."
+    say "This relay is set up."
 }
 
 adopt() {
@@ -513,8 +513,8 @@ adopt() {
     systemctl enable --now stratum-box-clean.service stratum-box-guard.timer
     systemctl enable stratum-box.service
     systemctl restart --no-block stratum-box.service
-    say "The Stratum Sensor is being installed. This takes a few minutes."
-    say "The claim code then shows here. Enter it in Stratum under Stratum Sensors."
+    say "The Stratum Relay is being installed. This takes a few minutes."
+    say "The claim code then shows here. Enter it in Stratum under Stratum Relays."
     shown=
     while [ ! -f "$STATE/ready" ]; do
         code=$(cat "$SITE_DIR/connector-secrets/site/claim" 2>/dev/null || true)

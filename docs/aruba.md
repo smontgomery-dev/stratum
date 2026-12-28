@@ -1,6 +1,6 @@
 # HPE Aruba Networking switches
 
-Stratum monitors two HPE Aruba switch families, read-only, with the same features as the other switch platforms: enrollment and connection tests, polling, interfaces and the switch face, LLDP neighbors, MAC and ARP observations for discovery, Wired clients and the network diagram, firmware targets, configuration history and compliance, Wizards through ChangeGuard, and the grant-gated SSH console. Nothing here writes to a switch.
+Stratum monitors two HPE Aruba switch families, read-only, with the same features as the other switch platforms: enrollment and connection tests, polling, interfaces and the switch face, LLDP neighbors, MAC and ARP observations for discovery, Wired clients and the network diagram, firmware targets, configuration history and compliance, Wizards through Stratum ChangeGuard, and the grant-gated SSH console. Nothing here writes to a switch.
 
 | Profile | Families | API |
 |---|---|---|

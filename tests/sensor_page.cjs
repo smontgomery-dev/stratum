@@ -1,4 +1,4 @@
-// Run in the repository root. The page of one Stratum Sensor: what happened to it, how long
+// Run in the repository root. The page of one Stratum Relay: what happened to it, how long
 // it was online, what it carries and which devices it hears.
 const {chromium} = require('playwright');
 const {spawn} = require('node:child_process');
@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory() as tmp:
     const log = page.locator('.sensor-log li');
     await log.first().waitFor();
     assert.match(await log.first().innerText(), /Not connected for 10 min/);
-    await log.filter({hasText:'A USB device was plugged into the box'}).filter({hasText:'Ultra Fit'}).waitFor();
+    await log.filter({hasText:'A USB device was plugged into the relay'}).filter({hasText:'Ultra Fit'}).waitFor();
     await shot('activity');
 
     // The tab is in the address, so a reload keeps it.
@@ -144,7 +144,7 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.locator('.decoy-site', {hasText:'Harbor Dental'}).waitFor();
     assert.equal(await page.locator('#site').inputValue(), 'Harbor Dental');
     assert.deepEqual(errors, []);
-    console.log('Stratum Sensor page: passed');
+    console.log('Stratum Relay page: passed');
   } finally {
     await browser?.close();
     if (origin) await fetch(origin+'/quit', {method:'POST'}).catch(() => {});

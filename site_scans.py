@@ -290,13 +290,13 @@ def _runner(c, tenant, site, place, t):
     if not row:
         raise HTTPException(
             409,
-            "This site's Stratum Sensor is not connected. See Overview, Stratum Sensors.",
+            "This site's Stratum Relay is not connected. See Overview, Stratum Relays.",
         )
     if row.runtime_api == 1:
         raise HTTPException(
             409,
-            "This site's Stratum Sensor was installed before it could take new features by "
-            "update. Install the current Stratum Sensor on the site host once.",
+            "This site's Stratum Relay was installed before it could take new features by "
+            "update. Install the current Stratum Relay on the site host once.",
         )
     return uid, row.name
 
@@ -355,7 +355,7 @@ def create(user, data):
                 if data.vantage:
                     if user["scope"]:
                         raise HTTPException(
-                            403, "That Stratum Sensor is outside your scope"
+                            403, "That Stratum Relay is outside your scope"
                         )
                     found = [
                         v
@@ -365,7 +365,7 @@ def create(user, data):
                     if not found:
                         raise HTTPException(
                             409,
-                            "That Stratum Sensor is not connected, or it is behind the same public address.",
+                            "That Stratum Relay is not connected, or it is behind the same public address.",
                         )
                     runner, name = found[0]["id"], f"{found[0]['name']} ({found[0]['site']})"  # fmt: skip
             uid = _insert(

@@ -1,7 +1,7 @@
 """Updates go to a test group first, then to every other site.
 
 A site's update setting is automatic, manual or test. Sites set to test take a new
-release at once. Automatic sites wait until every Stratum Sensor of the test group that
+release at once. Automatic sites wait until every Stratum Relay of the test group that
 could take it has run it for the hours the organization chose, connected and without a
 serious problem. A test site that went back, or was not seen again, stops the release
 until an administrator decides. Without a test group nothing waits.
@@ -25,7 +25,7 @@ import tenancy
 from db import now, run
 
 HOME = "default"  # the organization of whoever runs this server
-STEADY = 600  # a Stratum Sensor that keeps reconnecting does not pass
+STEADY = 600  # a Stratum Relay that keeps reconnecting does not pass
 WORST = ("problem", "held", "waiting", "testing", "open", "off")
 
 
@@ -121,7 +121,7 @@ def _judge(c, group, part, version, hours, t):
     if behind:
         return "waiting", f"{behind} has not finished updating yet.", None
     if until is None:
-        return "waiting", "No Stratum Sensor in the test group can take it right now.", None  # fmt: skip
+        return "waiting", "No Stratum Relay in the test group can take it right now.", None  # fmt: skip
     return ("testing" if until > t else "passed"), None, until
 
 
@@ -217,7 +217,7 @@ def notes(c, tenant, t):
 
 
 def view(c, user):
-    """The test group and the current release, for Overview, Stratum Sensors."""
+    """The test group and the current release, for Overview, Stratum Relays."""
     tenant, t = user["tenant"], now()
     sites = run(
         c,

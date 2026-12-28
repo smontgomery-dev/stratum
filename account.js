@@ -121,7 +121,7 @@ $('account-open').onclick = $('account-settings').onclick = () => navigate('acco
 
 async function accountPage(root, current) {
   if (preview()) {
-    root.innerHTML = '<article><h2>No account in the demo</h2><p>Sign in to a Stratum server to set your picture, name and password.</p></article>';
+    root.innerHTML = '<article><h2>No account in the demo</h2><p>Sign in to Stratum Core to set your picture, name and password.</p></article>';
     return;
   }
   // The console refreshes every few seconds. Keep what is being typed or cropped.

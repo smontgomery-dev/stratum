@@ -28,55 +28,55 @@ from db import now, run
 # kind: (title, what to do). Every kind is raised until someone acknowledges it.
 KINDS = {
     "login": (
-        "Someone signed in on the box",
-        "The box has no accounts to sign in with, so this needed physical access or a changed system.",
+        "Someone signed in on the relay",
+        "The relay has no accounts to sign in with, so this needed physical access or a changed system.",
     ),
     "accounts": (
-        "Accounts or sign-in keys changed on the box",
-        "Nothing in Stratum adds accounts there. Set the box up again if you did not do this.",
+        "Accounts or sign-in keys changed on the relay",
+        "Nothing in Stratum adds accounts there. Set the relay up again if you did not do this.",
     ),
     "usb": (
-        "A USB device was plugged into the box",
-        "Ask who was at the box. A keyboard is needed only when someone works on it.",
+        "A USB device was plugged into the relay",
+        "Ask who was at the relay. A keyboard is needed only when someone works on it.",
     ),
     "files": (
-        "Stratum's files on the box changed outside an update",
-        "Set the box up again, and check who could reach it.",
+        "Stratum's files on the relay changed outside an update",
+        "Set the relay up again, and check who could reach it.",
     ),
     "boot": (
-        "The box lost power or was reset",
+        "The relay lost power or was reset",
         "Expected after a power cut. Otherwise someone switched it off at the plug.",
     ),
     "secure_boot": (
         "Secure Boot was turned off",
-        "Someone changed the firmware settings. Go to the box, turn it on and set a firmware password.",
+        "Someone changed the firmware settings. Go to the relay, turn it on and set a firmware password.",
     ),
     "disk": (
         "The disk encryption changed",
-        "A key was added to or removed from the encrypted disk. Set the box up again if you did not do this.",
+        "A key was added to or removed from the encrypted disk. Set the relay up again if you did not do this.",
     ),
     "firewall": (
-        "The box's firewall was turned off",
-        "Restart the box. If it stays off, set the box up again.",
+        "The relay's firewall was turned off",
+        "Restart the relay. If it stays off, set the relay up again.",
     ),
     "port": (
-        "A new program on the box accepts connections",
-        "Stratum did not open this port. Check what was installed on the box.",
+        "A new program on the relay accepts connections",
+        "Stratum did not open this port. Check what was installed on the relay.",
     ),
     "case": (
-        "The box's case was opened",
-        "Reported by the switch in the case. Check the box and who was there.",
+        "The relay's case was opened",
+        "Reported by the switch in the case. Check the relay and who was there.",
     ),
     "moved": (
-        "The box is on another network",
+        "The relay is on another network",
         "Its router changed. Expected when it was moved or the router was replaced.",
     ),
     "network": (
-        "The network settings were changed at the box",
+        "The network settings were changed at the relay",
         "Someone used the repair menu on its screen. Ask who was there if you did not expect it.",
     ),
     "clock": (
-        "The box's clock jumped",
+        "The relay's clock jumped",
         "Log times around this moment can be wrong. It happens when the battery on the board is empty.",
     ),
 }
@@ -339,7 +339,7 @@ def _connector(c, user, uid):
         t=user["tenant"],
     ).first()
     if not row:
-        raise HTTPException(404, "Stratum Sensor unavailable.")
+        raise HTTPException(404, "Stratum Relay unavailable.")
     return row
 
 
@@ -377,7 +377,7 @@ def recovery(user, uid):
             c, "SELECT recovery FROM box_status WHERE connector=:i", i=uid
         ).scalar()
         if not kept:
-            raise HTTPException(404, "This box has not sent a recovery key.")
+            raise HTTPException(404, "This relay has not sent a recovery key.")
         tenancy.audit(c, user, "show disk recovery key", row.name, row.site)
     return {"key": db.vault().decrypt(kept.encode()).decode()}
 

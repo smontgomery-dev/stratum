@@ -1,4 +1,4 @@
-"""The Stratum Sensor's installer as one image for one USB stick.
+"""The Stratum Relay's installer as one image for one USB stick.
 
 Ubuntu Server's own image, which stays signed by Ubuntu, with three files of ours in it:
 the start menu (box-grub.cfg), the installer's answers and the box kit (box_kit.py). The
@@ -60,8 +60,8 @@ def recipe():
 # The two installers. Both are the same Ubuntu with the same kit. They differ in
 # the start menu, which tells box-setup.sh what it is installing on.
 KINDS = {
-    "physical": ("stratum-connector", "box-grub.cfg"),
-    "virtual": ("stratum-vconnector", "box-grub-virtual.cfg"),
+    "physical": ("stratum-relay", "box-grub.cfg"),
+    "virtual": ("stratum-vrelay", "box-grub-virtual.cfg"),
 }
 # What a virtual machine needs to be shut down and kept on time by its host. Each
 # starts only on its own kind of host.

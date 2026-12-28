@@ -12,7 +12,7 @@ For a device that is switched off on purpose: in storage, out of season, waiting
 
 ## What it does
 
-- No polls, from the server or a Stratum Sensor. A poll that is running is dropped.
+- No polls, from the server or a Stratum Relay. A poll that is running is dropped.
 - Its open issues are closed. Polls, syslog and traps raise no new ones.
 - No alerts. Whoever was already told that it is down gets one last message, "marked offline in Stratum, not watched", which also ends a PagerDuty incident.
 - It is left out of health counts ("Devices up"), site and organization status, recommendations, capacity forecasts, cable findings, internet links and automations.
@@ -23,7 +23,7 @@ For a device that is switched off on purpose: in storage, out of season, waiting
 
 A UniFi console, FortiGate or Meraki organization takes the devices read through it along, and brings them back. One of those devices can also be marked alone, whatever its console says about it.
 
-It is refused while a ChangeGuard or vPC change or a software update runs on the device. A restart scheduled for a marked device is not sent.
+It is refused while a Stratum ChangeGuard or vPC change or a software update runs on the device. A restart scheduled for a marked device is not sent.
 
 ## For developers
 

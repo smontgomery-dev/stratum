@@ -20,7 +20,7 @@ Stratum also recommends clients to quarantine, and can act by itself if you allo
 | Block it at the firewall | The firewall bans the client's IP address: what the client sends through it is dropped, and its open connections end. | Any client with a known IPv4 address at a site with a FortiGate, on any make of switch or Wi-Fi |
 
 The switches are those of **Configure port**: Cisco IOS, IOS XE and NX-OS, Arista EOS, HPE
-Aruba CX, Cisco Business and FortiSwitch. Sites with a Stratum Sensor work the same way.
+Aruba CX, Cisco Business and FortiSwitch. Sites with a Stratum Relay work the same way.
 
 **You make the quarantine VLAN.** Stratum moves the port into it and nothing else. Create it
 on the switches and give it no route to the rest of the network. Each site has one, set in
@@ -75,7 +75,7 @@ What to know:
 
 Stratum refuses when more than the client is behind the port: an uplink, a port-channel, a
 neighbor that is a switch, router or access point, or a client seen only through an uplink.
-It also refuses its own managed devices and Stratum Sensors. It asks for a confirmation when
+It also refuses its own managed devices and Stratum Relays. It asks for a confirmation when
 other devices share the port, when the port is not an access port, when other clients use
 the quarantine VLAN, and when the client signed in through RADIUS, because a VLAN from
 RADIUS can win over the one on the port.
