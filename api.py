@@ -819,6 +819,13 @@ def connector_stock_script():
     )
 
 
+@app.get("/connector_features.js", include_in_schema=False)
+def connector_features_js():
+    return FileResponse(
+        ASSETS / "connector_features.js", media_type="application/javascript"
+    )
+
+
 @app.get("/sensor.js", include_in_schema=False)
 def sensor_script():
     return FileResponse(ASSETS / "sensor.js", media_type="application/javascript")

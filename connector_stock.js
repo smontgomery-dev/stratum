@@ -1,6 +1,6 @@
 'use strict';
 
-// Overview › Connectors: boxes in stock (connector_stock.py). A box is set up in the office
+// Relays › Stock: boxes in stock (connector_stock.py). A box is set up in the office
 // and its claim code entered once. After that its serial number is enough to give it to a
 // site, and it joins by itself when it is plugged in there. Swap, in a site's connector
 // dialog, takes the replacement from the same stock.
@@ -120,5 +120,16 @@ const connectorStock = (() => {
     pick.onchange = fit;
     fit();
   }
-  return {show, options, swap};
+  async function page(root, current) {
+    $('create').hidden = true;
+    if (!root.querySelector('#connector-stock')) {
+      root.key = null;
+      root.onclick = root.onchange = root.oninput = null;
+      root.innerHTML = '<div class="connectors-page"><div id="connector-stock"></div></div>';
+    }
+    if (!held) { await load(); if (!current()) return; }
+    await show();
+  }
+  return {show, page, options, swap};
 })();
+operationsPages['connector-stock'] = connectorStock.page;

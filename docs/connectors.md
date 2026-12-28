@@ -283,7 +283,7 @@ The next three points need the launcher of the next signed install:
 
 ## A test group gets updates first
 
-**Overview › Stratum Sensors › All sites** lists every Stratum Sensor of the organization with its serial number, site, health and version, and decides how updates go out (`connector_rollout.py`, migration 168).
+**Relays › Updates** shows which version runs on which Stratum Sensor, those that are behind first, and decides how updates go out (`connector_rollout.py`, migration 168).
 
 - **Test group:** tick one or two sites, for example your own office. Their Stratum Sensors take a new version at once. The other automatic sites wait. Sites set to **When I choose Update** still wait for you. Without a test group every automatic site updates at once, as before.
 - **When the others follow:** after every Stratum Sensor in the test group that could take the version has run it for the time you choose (1 hour to 1 week, 1 day at first), has been connected for at least 10 minutes without a break and has no serious problem, such as a full disk. A new Stratum version starts again from the test group.
@@ -316,15 +316,19 @@ A Stratum Sensor on this version keeps syslog, SNMP traps and firewall logs on i
 
 ## System status of a Stratum Sensor
 
-Click a Stratum Sensor's name in **Overview › Stratum Sensors** to open its page. It shows the processor, memory, disk and how long the computer has been running, the last 24 hours as charts, the logs that wait on its disk, its version, and each of its jobs: device monitoring, everything it listens for, the copy of the traffic and intrusion detection. Each job says whether it runs and when it last heard something. The Stratum Sensor reports every 15 seconds and the page refreshes with the console. Only administrators of the whole organization can open it.
+**Relays › All relays** lists every Stratum Sensor of the organization. What needs attention stands above the list. Click a name to open its page, which has four tabs: **Status**, **Activity**, **Devices** and **Features**.
+
+**Status** shows the processor, memory, disk and how long the computer has been running, the last 24 hours as charts, the logs that wait on its disk, its version, and each of its jobs: device monitoring, everything it listens for, the copy of the traffic and intrusion detection. Each job says whether it runs and when it last heard something. The Stratum Sensor reports every 15 seconds and the page refreshes with the console. Only administrators of the whole organization can open it.
 
 The page also answers three questions about a Stratum Sensor that is on site:
 
 - **How reliable is it?** The share of the last seven days that it was connected, with every outage on a line.
-- **What happened?** The last 30 days, newest first: outages, restarts of its computer, updates, a new address, problems that began or ended, tamper alerts, logs delivered after an outage, and what an administrator did. Gaps of a minute or less are not outages; three or more of them within an hour get one line. A restart of Stratum itself is not counted against the Stratum Sensor.
-- **What does it receive?** Messages and device readings per 10 minutes, which devices at the site do not answer, and every device that sends something: what it sends, when it was last heard, and why Stratum refuses its messages if it does. Senders with a problem come first. An unknown address is a device that is not in Stratum yet.
+- **What happened?** The **Activity** tab. The last 30 days, newest first: outages, restarts of its computer, updates, a new address, problems that began or ended, tamper alerts, logs delivered after an outage, and what an administrator did. Gaps of a minute or less are not outages; three or more of them within an hour get one line. A restart of Stratum itself is not counted against the Stratum Sensor.
+- **What does it receive?** The **Devices** tab. Messages and device readings per 10 minutes, which devices at the site do not answer, and every device that sends something: what it sends, when it was last heard, and why Stratum refuses its messages if it does. Senders with a problem come first. An unknown address is a device that is not in Stratum yet.
 
-**All sites** shows the last seven days of all of them under **Lately**, and what each one received in the last hour. The history is kept for 90 days and starts with the update that brought it. It never holds the contents of a message.
+The **Features** tab has everything that can be switched on for its site: DNS blocking, threat lists for the firewall, decoys and intrusion detection. A feature runs on every Stratum Sensor of the site. What it found is on its own page, under **See results**.
+
+**All relays** shows the last seven days of all of them under **Lately**, and what each one received in the last hour. The history is kept for 90 days and starts with the update that brought it. It never holds the contents of a message.
 
 These show under **Needs attention**, in the list, and send an alert through the site's **Stratum Sensor** rule, once when they start and once when they end:
 

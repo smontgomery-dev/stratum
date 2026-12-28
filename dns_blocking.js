@@ -141,6 +141,15 @@ const dnsBlocking = (() => {
     const box = root.querySelector('#dns-blocking');
     if (box) copies(box);
   }
+  // One line on the Features tab of a connector (connector_features.js).
+  connectorFeatures.add({key:'dns', page:'dnslookups', name:'DNS blocking', line:'Answers DNS for the site and leaves out malware and phishing names.',
+    async state(name) {
+      const d = await api('dns-blocking?site=' + encodeURIComponent(name)), s = d.enabled && d.sites.find(x => x.site === name);
+      if (!s) return null;
+      return {badge:BADGES[s.state], text:!s.enabled ? '' : s.queries ? `${plural(s.queries, 'question')} in the last 24 hours, ${formatCount(s.blocked)} blocked.` : 'No device asks it yet.',
+        actions:!s.connector ? [] : !s.enabled ? [['Turn on', () => setup(s, d), true]]
+          : [...(addresses(s).length ? [['Send clients here', () => steps(s, d), !s.queries]] : []), ['Change', () => setup(s, d)], ['Turn off', () => stop(s)]]};
+    }});
   const load = () => currentUser?.role === 'admin' ? api('dns-blocking?site=' + encodeURIComponent($('site').value)).catch(() => null) : null;
   return {load, html, bind};
 })();

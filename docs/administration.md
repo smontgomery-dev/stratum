@@ -22,7 +22,7 @@ Choose an **organization** and then a **site** in the desktop header. Use the bu
 
 - **Overview → Organizations** lists every organization you can open with its status, sites, devices online / needing attention / offline, Stratum Sensors, firmware off target, administrators and site tags. It is the landing page when you have more than one organization.
 - **All sites**, at the bottom of the site list in the switcher, lists every site in the organization with its health, tags and collection path, and has **Add site**, which is in the switcher as well. The **⋯** button on a row has the rest: clients, VLANs, Stratum Sensors, DHCP/DNS agents, the PDF, edit and remove.
-- **Overview → Stratum Sensors** lists the Stratum Sensors of the selected site with their state, version and last contact. **Add Stratum Sensor** starts here. For every site at once, the **Stratum Sensor** column of **All sites** shows which sites have a Stratum Sensor and whether it is connected.
+- **Relays → All relays** lists the Stratum Sensors of every site with their state, version and last contact, and what needs attention first. **Add Stratum Sensor** starts here. **Stock** has the boxes that are not at a site yet, and **Updates** which version runs where. For every site at once, the **Stratum Sensor** column of **All sites** shows which sites have a Stratum Sensor and whether it is connected.
 - **Administration** contains **Health**, **Inventory** (every device in the organization), **Firmware**, **Administrators**, **Audit log** and, for platform administrators, **Settings**.
 
 **Administration → Site settings** shows the chosen site's name, location, tags, networks, collection path and your access. Changing views does not grant additional permissions.

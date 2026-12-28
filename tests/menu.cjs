@@ -26,7 +26,7 @@ const assert = require('node:assert/strict');
 
     // Eight sections, all closed, no page showing, nothing to scroll.
     assert.deepEqual(await page.locator('.nav-group>summary>span').allTextContents(),
-      ['Overview','Network','Wireless','Security','Authentication','Operations','Configuration','Administration']);
+      ['Overview','Relays','Network','Wireless','Security','Authentication','Operations','Configuration','Administration']);
     assert.deepEqual(await opened(),[]);
     assert.equal(await page.locator('#sidebar nav button:visible').count(),0);
     assert(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollHeight<=nav.clientHeight));

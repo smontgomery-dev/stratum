@@ -82,8 +82,8 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.fill('#password', password);
     await page.click('#enter');
     await page.click('#release-notes[open] footer button');
-    await page.evaluate(() => { location.hash = 'connectors' });
-    await page.evaluate(() => document.querySelector('[data-page="connectors"]').click());
+    const go = name => page.evaluate(n => document.querySelector(`nav [data-page="${n}"]`).click(), name);
+    await go('connector-stock');
     const stock = page.locator('#connector-stock');
     await stock.getByText('No boxes in stock').waitFor();
 
@@ -109,8 +109,9 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.click('#apply');
     await stock.getByText('On its way').waitFor();
     assert.equal(await box('one','join'), 'connected');
-    await page.evaluate(() => sync());
+    await go('connectors');
     await page.locator('.connectors-page .badge.online',{hasText:'Connected'}).waitFor();
+    await go('connector-stock');
     await stock.getByText('No boxes in stock').waitFor();
 
     // A copy of its first key asks again: refused, and the site's window says so.
@@ -119,6 +120,7 @@ with tempfile.TemporaryDirectory() as tmp:
     // A second one is offered in the site's own window too.
     const second = await take('two','Shelf 2');
     await stock.getByText('Shelf 2').waitFor();
+    await go('connectors');
     await page.locator('.connectors-page [data-manage]').first().click();
     await page.locator('#box-setup summary').click();
     await page.locator('#stock-serial option',{hasText:second}).waitFor({state:'attached'});
@@ -151,7 +153,9 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.locator('#connector-install, #connector-code').first().waitFor();
     assert.equal(await box('two','call'), 'refused');
     await page.locator('#connectors [data-close]').first().click();
+    await go('connector-stock');
     await stock.locator('summary').click();
+    await shot('menu');
     await stock.getByText(first).first().waitFor();
     await stock.getByText('Refused').nth(1).waitFor();
     await shot('blocked');

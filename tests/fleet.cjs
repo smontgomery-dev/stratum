@@ -72,28 +72,33 @@ with tempfile.TemporaryDirectory() as tmp:
     page.on('dialog', d => d.accept());
     await page.evaluate(() => document.querySelector('button[data-page=connectors]').click());
     const shot = name => process.env.SENSOR_SCREENSHOTS && page.screenshot({path:process.env.SENSOR_SCREENSHOTS+'/'+name+'.png', animations:'disabled', fullPage:true});
-    const row = name => page.locator('.fleet-list tbody tr', {hasText:name});
+    const go = name => page.evaluate(n => document.querySelector(`nav [data-page="${n}"]`).click(), name);
+    const row = name => page.locator('.fleet-list tbody tr, .fleet-versions tbody tr', {hasText:name});
     const status = text => page.locator('.fleet-rollout .badge', {hasText:text}).waitFor();
 
-    // The page opens on one site. All sites shows every sensor, and stays after a reload.
-    await page.locator('.connectors-page tbody tr').first().waitFor();
-    await page.click('[data-show=all]');
+    // The page shows the sensors of every site, and stays after a reload.
     await row('ST-7K3F-9Q2M').waitFor();
     assert.equal(await page.locator('.fleet-list tbody tr').count(), 6);
-    await status('No test group');
     await row('clinic-box').getByText('Virtual machine').waitFor();
-    await page.locator('#connector-stock').getByText('Boxes in stock').first().waitFor();
     await page.reload();
     await row('ST-7K3F-9Q2M').waitFor();
 
     // One search for serial number, site, name and version.
     await page.fill('#fleet-find', 'oak 96%');
-    assert.deepEqual(await page.locator('.fleet-list tbody tr:visible td:nth-child(3) button').allInnerTexts(), ['clinic-box']);
+    assert.deepEqual(await page.locator('.fleet-list tbody tr:visible td:nth-child(2) button').allInnerTexts(), ['clinic-box']);
     await page.fill('#fleet-find', 'nothing like it');
     await page.locator('#fleet-none').waitFor();
     await page.fill('#fleet-find', '');
 
-    // The office becomes the test group. Its sensors run the release for six hours already.
+    await shot('relays');
+
+    // What is wrong stands above the list, and leads to the sensor.
+    assert.ok(await page.evaluate(() => document.querySelector('.fleet-problems').compareDocumentPosition(document.querySelector('.fleet-list')) & 4));
+    await page.locator('.fleet-problems li').first().waitFor();
+
+    // Updates has a page of its own. The office becomes the test group. Its sensors run the release for six hours already.
+    await go('connector-updates');
+    await status('No test group');
     await page.click('#fleet-group');
     await page.check('[data-test-site="Main office"]');
     await status('On trial');
@@ -113,12 +118,14 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.locator('#sensor-update-error', {hasText:'Not now.'}).waitFor();
     assert.equal(await page.locator('[data-test-site="Harbor Dental"]').isChecked(), false);
 
-    // One sensor is updated past the test group. Its page leads back to all sites.
+    // One sensor is updated past the test group. Its page leads back to the list.
     await row('dental-box').locator('[data-update]').click();
     await row('dental-box').getByText('Patch requested').waitFor();
     await row('clinic-box').locator('[data-box]').click();
+    await page.locator('.sensor-name h2', {hasText:'clinic-box'}).waitFor();
     await page.click('[data-back]');
     await row('clinic-box').waitFor();
+    assert.match(page.url(), /#\/connectors(\?org=[^&]*)?$/);
     await row('dental-box').locator('[data-manage]').click();
     await page.locator('#connectors[open]', {hasText:'Harbor Dental'}).waitFor();
     await page.keyboard.press('Escape');
@@ -126,8 +133,11 @@ with tempfile.TemporaryDirectory() as tmp:
     await shot('fleet-phone');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'wider than the phone');
     await page.setViewportSize({width:1376, height:850});
-    await page.click('[data-show=""]');
-    await page.locator('#org-downloads').waitFor();
+    // A new one asks for its site first.
+    await page.click('#create');
+    await page.selectOption('#guide [name=site]', 'Harbor Dental');
+    await page.click('#guide footer button');
+    await page.locator('#connectors[open]', {hasText:'Harbor Dental'}).waitFor();
     assert.deepEqual(errors, []);
     console.log('Stratum Sensor fleet: passed');
   } finally {

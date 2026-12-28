@@ -62,6 +62,8 @@ const navigationIcons = {
   setup:'<path class="steel" d="M2 1h12v14H2z"/><path class="cut" d="M3 2h10v12H3z"/><path class="wire" d="M8.500 5h3.500M8.500 9h3.500M8.500 12.500h3.500"/><path class="wire" style="--ink:#41965f" d="M4 5l1 1 2-2.200M4 9l1 1 2-2.200"/><circle class="gold" cx="5.300" cy="12.500" r="1"/>',
   automations:'<path class="steel" d="M1 2h6v5H1zm8 7h6v5H9z"/><path class="wire" d="M4 7v4.5h5"/><path class="gold" d="M12 1 9.5 5h2l-1 3.5L14 4h-2z"/>',
   'connector-traffic':'<path class="steel" d="M1 10h3v5H1zm5-4h3v9H6zm5-5h3v14h-3z"/><path class="gold" d="M11 1h3v4h-3z"/>',
+  'connector-stock':'<path class="steel" d="M1 5 8 1.500 15 5v7L8 15.500 1 12z"/><path class="cut" d="M2.500 6 8 8.800V14L2.500 11.200z"/><path class="gold" d="M5 3.200 12 6.700v2.500l-1.500.8V7.500L3.500 4z"/>',
+  'connector-updates':'<path class="steel" d="M2 2h12v9H2zm3 11h6v2H5z"/><path class="wire cut" d="M8 9.500v-5M5.800 6.500 8 4.300l2.200 2.200"/>',
   connectors:'<path class="lobe" d="M7.500 2.600C7 1 5 .9 4.200 2 2.700 1.900 1.800 3.200 2.200 4.500.8 5.200.4 6.900 1.200 8.100.4 9.500.9 11.300 2.400 11.800c.1 1.600 1.600 2.500 2.900 2C6 15.200 7.300 14.800 7.500 13.500Z"/><path class="lobe" transform="matrix(-1 0 0 1 16 0)" d="M7.500 2.600C7 1 5 .9 4.200 2 2.700 1.900 1.800 3.200 2.200 4.500.8 5.200.4 6.900 1.200 8.100.4 9.500.9 11.300 2.400 11.800c.1 1.600 1.600 2.500 2.900 2C6 15.200 7.300 14.800 7.500 13.500Z"/><path class="fold" d="M7.500 5.300C6 5 5 5.800 5.100 7M1.400 8.100c1.300.4 2.300 0 2.700-.9M7.500 10.300c-1.300 0-2.200.6-2.100 1.700M8.500 5.500h1.300l1.400-1.200M8.500 8.700h3.800M8.500 11.300h1.200"/><g class="node"><circle cx="11.300" cy="4.300" r=".9"/><circle cx="12.600" cy="8.700" r=".9"/><circle cx="10.300" cy="11.300" r=".9"/></g>',
   synthetics:'<circle class="steel" cx="8" cy="8" r="7"/><circle class="cut" cx="8" cy="8" r="5"/><path class="wire" d="M3.500 8.500h2l1.500-3.500 2 6 1.500-2.500h2"/><circle class="gold" cx="12.500" cy="3.500" r="2"/>',
   // Authentication: a shield, a list, a person, a key, an identity card and a server with a seal.
@@ -167,7 +169,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started','sec-overview':'Security overview',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',exposure:'Exposure scan',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Stratum Sensor traffic',connectors:'Stratum Sensors',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',intrusion:'Intrusion detection',dnslookups:'DNS lookups',decoys:'Decoys',threatintel:'Threat intelligence',flows:'Flow analysis',synthetics:'Synthetic monitoring',calls:'Call quality',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping and traceroute','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',incidents:'Incidents',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
+const titles = {'auth-overview':'Authentication','auth-log':'RADIUS log','auth-sessions':'Sessions','auth-signins':'Sign-ins and failures','auth-identities':'Users and devices','auth-servers':'RADIUS servers and certificates',account:'Your account',reports:'Weekly reports','switch-passwords':'Switch passwords',setup:'Getting started','sec-overview':'Security overview',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',exposure:'Exposure scan',suspicious:'Suspicious clients','lan-threats':'Rogue DHCP and ARP spoofing',quarantine:'Quarantine',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Stratum Sensor traffic',connectors:'Stratum Sensors','connector-stock':'Boxes in stock','connector-updates':'Stratum Sensor updates',firewall:'Firewall logs','firewall-rules':'Firewall rules',decrypted:'Decrypted traffic',intrusion:'Intrusion detection',dnslookups:'DNS lookups',decoys:'Decoys',threatintel:'Threat intelligence',flows:'Flow analysis',synthetics:'Synthetic monitoring',calls:'Call quality',vpn:'VPN tunnels','vpn-clients':'Client VPN',esxi:'Virtual hosts',ups:'UPS power',cables:'Cables and optics',speedtest:'Speed test',ping:'Ping and traceroute','packet-captures':'Packet capture',events:'System log',commands:'Command helper',notes:'Notes',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',search:'Search',lifecycle:'Lifecycle',internet:'Internet connection',timeline:'Timeline',incidents:'Incidents',outages:'Outages in the area',history:'History',capacity:'Capacity',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-health':'Wi-Fi health', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -175,14 +177,14 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
+const orgPages = ['account','search','notes','setup','reports','capacity','organizations','locations','health','connectors','connector-stock','connector-updates','connector-traffic','inventory','switch-passwords','lifecycle','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Manages the whole organization: a platform administrator, or Full organization access.
 let organizationAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
 // return to the same view. The hash leaves relative asset and API paths intact behind a proxy prefix.
-const routeKeys = ['org','site','q','state','sort','dir','device','port','wall','platform','box'];
+const routeKeys = ['org','site','q','state','sort','dir','device','port','wall','platform','box','tab'];
 function readRoute() {
   const [path,query=''] = location.hash.replace(/^#\/?/,'').split('?');
   const params = new URLSearchParams(query);
@@ -1055,7 +1057,7 @@ function navigate(next,filter='',view={}) {
   if (next!=='noc') monitor.wall(false);
   if(next!==page)$('port-switch').value='';
   page = next;
-  sensorView.choose(page==='connectors' && view.box || '');
+  sensorView.choose(page==='connectors' && view.box || '',view.tab);
   rememberPage(page);
   offset = 0;
   sort = Number.isInteger(view.sort) ? view.sort : -1;
@@ -1107,7 +1109,7 @@ function routeHash() {
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
     platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : '',
-    box:page==='connectors' ? sensorView.current() : ''};
+    box:page==='connectors' ? sensorView.current() : '',tab:page==='connectors' ? sensorView.tab() : ''};
   if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients','vlans','internet','outages','tasks',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   if (page==='ssids') values.q='';
   const params = new URLSearchParams();
@@ -1147,7 +1149,7 @@ function applyRoute(route=readRoute()) {
     $('count').textContent = scoped().length;
     const column = /^\d{1,2}$/.test(route.sort) ? Number(route.sort) : -1;
     monitor.wall(target==='noc' && route.wall==='1');
-    navigate(target,route.state,{query:route.q,sort:column,ascending:route.dir!=='desc',box:route.box});
+    navigate(target,route.state,{query:route.q,sort:column,ascending:route.dir!=='desc',box:route.box,tab:route.tab});
     if (route.device && devices.some(d=>d.id===route.device)) inspect(route.device,route.port || undefined);
     else if ($('detail').open) $('detail').close();
   } finally {
@@ -2130,6 +2132,7 @@ function accessible(next) {
   // A report covers every site.
   if (next==='reports') return admin && !currentUser.scope;
   if (next==='connectors') return organizationAdmin;
+  if (['connector-stock','connector-updates'].includes(next)) return organizationAdmin && !preview();
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
   if (next==='approvals') return admin;

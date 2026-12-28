@@ -4824,6 +4824,16 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .sensor-name .sensor-logo {width:44px;height:44px;flex:none}
 .sensor-name button {margin-left:auto}
 .sensor-page td[data-column="What it says"] {white-space:normal;overflow:visible;line-height:1.5}
+.sensor-tabs {margin:16px 0 0}
+.sensor-tabs button {min-height:36px;padding:0 16px;font-size:13px}
+.sensor-tabs small {min-width:18px;margin-left:7px;padding:1px 5px;border-radius:9px;font-size:11px;color:var(--red);background:color-mix(in srgb,var(--red) 13%,transparent)}
+.sensor-features .sensor-note {padding-top:2px}
+.sensor-feature {display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:16px 20px;border-top:1px solid var(--line)}
+.sensor-features .object-icon {width:30px;height:30px}
+.sensor-page .sensor-feature h3 {text-transform:none;letter-spacing:0;color:var(--text);font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0;font-size:14px}
+.sensor-features p {margin:3px 0 0;font-size:13px}
+.sensor-features .row-actions {width:auto;flex-wrap:wrap;justify-content:flex-end}
+.connectors-page :is(.fleet-problems,.fleet-list) .cell-link {display:inline;min-height:0;padding:0}
 .sensor-log {list-style:none;margin:0;padding:0;max-height:372px;overflow:auto}
 .sensor-log li {display:grid;grid-template-columns:172px minmax(0,1fr);gap:4px 14px;padding:9px 20px;border-top:1px solid var(--line);font-size:13px;line-height:1.5}
 .sensor-log time {color:var(--muted);white-space:nowrap}
@@ -4866,6 +4876,10 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 }
 @media (max-width:600px) {
   .sensor-gauge {padding:14px 16px}
+  .sensor-tabs {display:flex}
+  .sensor-tabs button {flex:1;padding:0 6px}
+  .sensor-feature {grid-template-columns:30px minmax(0,1fr);padding:14px 16px}
+  .sensor-features .row-actions {grid-column:1/-1;justify-content:flex-start}
   .sensor-log li {grid-template-columns:minmax(0,1fr);padding:9px 16px}
   .sensor-gauge strong {font-size:21px}
   .sensor-page thead {display:none}

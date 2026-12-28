@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.8",
+    "date": "2026-12-28",
+    "id": "8a9dadc233b7",
+    "features": [
+      "Relays is a section of the main menu, with All relays, Stock and Updates. What needs attention at any site stands above the list.",
+      "The page of a Stratum Sensor has four tabs: Status, Activity, Devices and Features.",
+      "The Features tab switches DNS blocking, threat lists for the firewall, decoys and intrusion detection on and off for its site.",
+      "The main menu has no submenus any more. Opening a section shows all its pages.",
+      "The \"Read-only polling\" label in the menu is gone, because Stratum also makes changes."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.7",
     "date": "2026-12-28",
     "id": "0e33bb17149c",

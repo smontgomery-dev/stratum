@@ -86,21 +86,30 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.evaluate(() => document.querySelector('button[data-page=connectors]').click());
     const shot = name => process.env.SENSOR_SCREENSHOTS && page.screenshot({path:process.env.SENSOR_SCREENSHOTS+'/'+name+'.png', animations:'disabled', fullPage:true});
 
-    // All sites: what happened lately at any of them leads to the sensor.
-    await page.click('[data-show=all]');
+    // The list: what happened lately at any of them leads to the sensor.
     await page.locator('.sensor-log li', {hasText:'Not connected for 10 min'}).waitFor();
     await shot('lately');
     await page.locator('.sensor-log [data-box]').first().click();
     await page.locator('.sensor-name h2', {hasText:'dental-box'}).waitFor();
 
+    assert.match(await page.locator('.sensor-online p').innerText(), /^99\.01% online, away 2 times/);
+    assert.equal(await page.locator('.sensor-span i').count(), 2);
+    await shot('status');
+    const tab = name => page.locator('.sensor-tabs button', {hasText:name}).click();
+    await tab('Activity');
     const log = page.locator('.sensor-log li');
+    await log.first().waitFor();
     assert.match(await log.first().innerText(), /Not connected for 10 min/);
     await log.filter({hasText:'A USB device was plugged into the box'}).filter({hasText:'Ultra Fit'}).waitFor();
-    assert.equal(await page.locator('.sensor-span i').count(), 2);
-    assert.match(await page.locator('.sensor-online p').innerText(), /^99\.01% online, away 2 times/);
+    await shot('activity');
 
+    // The tab is in the address, so a reload keeps it.
+    await tab('Devices');
+    await page.locator('.sensor-heard').waitFor();
+    await page.reload();
     // A refused sender comes first, with what to do about it.
     const heard = page.locator('.sensor-heard tbody tr');
+    await heard.first().waitFor();
     assert.match(await heard.first().innerText(), /dental-sw-02[\s\S]*SNMP traps refused[\s\S]*another name/);
     assert.equal(await heard.count(), 10);
     await page.click('[data-every]');
@@ -115,6 +124,25 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.setViewportSize({width:1376, height:850});
     await page.locator('.sensor-heard tbody [data-device=fw]').click();
     await page.locator('#detail[open]', {hasText:'dental-fw'}).waitFor();
+    await page.keyboard.press('Escape');
+
+    // Everything that can be switched on for this site, with the dialogs of its own pages.
+    await tab('Features');
+    const feature = name => page.locator('.sensor-feature', {hasText:name});
+    for (const name of ['DNS blocking','Threat lists for the firewall','Decoys','Intrusion detection']) await feature(name).waitFor();
+    await shot('features');
+    await feature('Decoys').getByRole('button', {name:'Turn on'}).click();
+    await page.locator('#guide[open]', {hasText:'Turn on decoys · Harbor Dental'}).waitFor();
+    await page.click('#guide footer button');
+    await feature('Decoys').getByRole('button', {name:'Turn off'}).waitFor();
+    await page.setViewportSize({width:390, height:844});
+    await shot('features-phone');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'wider than the phone');
+    await page.setViewportSize({width:1376, height:850});
+    // What it found is on its own page, for this site.
+    await feature('Decoys').getByRole('button', {name:'See results'}).click();
+    await page.locator('.decoy-site', {hasText:'Harbor Dental'}).waitFor();
+    assert.equal(await page.locator('#site').inputValue(), 'Harbor Dental');
     assert.deepEqual(errors, []);
     console.log('Stratum Sensor page: passed');
   } finally {

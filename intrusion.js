@@ -314,6 +314,12 @@ end`;
       async () => { await api(`intrusion/rules/${r.sid}/delete`,{}); $('guide').close(); again(true) }) });
     on('[data-unignore]',async e => { e.disabled = true; await api(`intrusion/ignored/${encodeURIComponent(e.dataset.unignore)}/delete`,{}); again(true) });
   }
+  // One line on the Features tab of a connector (connector_features.js).
+  connectorFeatures.add({key:'intrusion', page:'intrusion', name:'Intrusion detection', line:'Compares the firewall\'s logs, and a copy of its traffic, with known attacks.',
+    async state(name) {
+      const s = (await api('intrusion?site='+encodeURIComponent(name))).sites.find(x => x.site===name);
+      return s ? {badge:badges[s.state] || badges.failed, text:s.enabled ? s.text : '', actions:[[s.enabled ? 'Turn off' : 'Turn on',() => turn(s),!s.enabled]]} : null;
+    }});
   return {page};
 })();
 operationsPages.intrusion = intrusionView.page;

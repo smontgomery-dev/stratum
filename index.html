@@ -56,6 +56,7 @@
   <script defer src="./syslog.js"></script>
   <script defer src="./firewall.js"></script>
   <script defer src="./traffic.js"></script>
+  <script defer src="./connector_features.js"></script>
   <script defer src="./sensor.js"></script>
   <script defer src="./connectors.js"></script>
   <script defer src="./connector_stock.js"></script>
@@ -200,7 +201,6 @@
         <details class="nav-group nav-more" data-more="overview">
           <summary title="Overview"><i data-icon="dashboard"></i><span>Overview</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
           <button data-page="setup" title="Getting started" hidden><i data-nav-icon="setup"></i><span>Getting started</span><small id="setup-count" hidden></small></button>
-          <button data-page="connectors" title="Stratum Sensors: the programs that watch this site" hidden><i data-nav-icon="connectors"></i><span>Stratum Sensors</span><small id="connectors-count" hidden></small></button>
           <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
@@ -212,6 +212,13 @@
           <button data-page="capacity" title="Capacity: when uplinks, PoE power and DHCP ranges run out"><i data-nav-icon="capacity"></i><span>Capacity</span></button>
           <button data-page="flows" title="Flow analysis: talkers, applications and conversations per interface"><i data-nav-icon="flows"></i><span>Flow analysis</span></button>
           <button class="admin" data-page="reports" title="Weekly reports"><i data-nav-icon="reports"></i><span>Reports</span></button>
+        </details>
+        <details class="nav-group nav-more" data-more="relays">
+          <summary title="Relays"><i data-icon="desktop"></i><span>Relays</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
+          <button data-page="connectors" title="Every Stratum Sensor: what it does and what is wrong" hidden><i data-nav-icon="connectors"></i><span>All relays</span><small id="connectors-count" hidden></small></button>
+          <button data-page="connector-stock" title="Stock: boxes in your office, and on their way to a site" hidden><i data-nav-icon="connector-stock"></i><span>Stock</span></button>
+          <button data-page="connector-updates" title="Updates: which version runs where, and which sites get a new one first" hidden><i data-nav-icon="connector-updates"></i><span>Updates</span></button>
+          <!-- The Plugins page (claude/connector-plugins) goes here. -->
         </details>
         <details class="nav-group nav-more" data-more="network">
           <summary title="Network"><i data-icon="topology"></i><span>Network</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>

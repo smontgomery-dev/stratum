@@ -101,7 +101,7 @@ With a fixed address the box no longer looks for its network cable in another so
 
 A box can be prepared before you know which client gets it.
 
-1. **Once, in your office:** while the box shows its claim code, open **Overview › Stratum Sensors**, choose **Take in a box** and enter the code. Stratum gives the box a **serial number**, like `ST-7K3F-9Q2M`. Write it on the box and switch the box off.
+1. **Once, in your office:** while the box shows its claim code, open **Relays › Stock**, choose **Take in a box** and enter the code. Stratum gives the box a **serial number**, like `ST-7K3F-9Q2M`. Write it on the box and switch the box off.
 2. **When it ships:** choose **Assign to a site** next to that serial number and pick the client's site.
 3. **At the client:** plug in power and network. The box joins by itself, usually within a few minutes. Nobody types a code.
 

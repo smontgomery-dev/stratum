@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.click('#enter');
     await page.click('#release-notes[open] footer button');
     await page.evaluate(() => { const s = document.querySelector('#site'); s.value = 'Lab'; s.dispatchEvent(new Event('change',{bubbles:true})) });
-    await page.evaluate(() => document.querySelector('button[data-page=connectors]').click());
+    await page.evaluate(() => document.querySelector('button[data-page=connector-updates]').click());
     const shot = name => process.env.SENSOR_SCREENSHOTS && page.screenshot({path:process.env.SENSOR_SCREENSHOTS+'/'+name+'.png', animations:'disabled'});
     const row = name => page.locator('.connectors-page tr', {hasText:name});
     const button = name => row(name).locator('[data-update]');

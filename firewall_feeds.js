@@ -36,9 +36,9 @@ const firewallFeeds = (() => {
       when(l.changed)]))}</div>`;
   }
 
+  const shown = s => ['ready', 'updating', 'waiting', 'failed', 'offline'].find(x => s.boxes.some(b => b.state === x)) || 'waiting';
   function block(s) {
-    const best = s.boxes.map(b => b.state), tone = ['ready', 'updating', 'waiting', 'failed', 'offline'].find(x => best.includes(x)) || 'waiting';
-    const [css, word] = s.enabled ? BADGES[tone] : ['stale', 'Off'];
+    const [css, word] = s.enabled ? BADGES[shown(s)] : ['stale', 'Off'];
     const buttons = !s.connector ? '' : s.enabled
       ? `<button type="button" class="primary" data-steps="${esc(s.site)}">Set up the firewall</button><button type="button" data-lists="${esc(s.site)}">Change</button><button type="button" data-stop="${esc(s.site)}">Turn off</button>`
       : `<button type="button" class="primary" data-lists="${esc(s.site)}">Turn on</button>`;
@@ -145,6 +145,17 @@ const firewallFeeds = (() => {
     root.querySelectorAll('[data-stop]').forEach(b => b.onclick = () => stop(site(b.dataset.stop)));
     root.querySelectorAll('[data-steps]').forEach(b => b.onclick = () => steps(site(b.dataset.steps)));
   }
+  // One line on the Features tab of a connector (connector_features.js).
+  connectorFeatures.add({key:'feeds', page:'threatintel', name:'Threat lists for the firewall', line:'Offers lists of bad addresses and names that the site\'s firewall reads and blocks.',
+    async state(name) {
+      const d = await api('firewall-feeds?site=' + encodeURIComponent(name)), s = d.enabled && d.sites.find(x => x.site === name);
+      if (!s) return null;
+      Object.assign(state, {labels:d.labels, sizes:d.sizes});
+      const reads = new Set(s.boxes.flatMap(b => b.readers.map(r => r.address))).size;
+      return {badge:s.enabled ? BADGES[shown(s)] : ['stale', 'Off'], text:!s.enabled ? '' : reads ? `${plural(reads, 'firewall')} read it.` : 'No firewall has read a list yet.',
+        actions:!s.connector ? [] : !s.enabled ? [['Turn on', () => setup(s), true]]
+          : [['Set up the firewall', () => steps(s), !reads], ['Change', () => setup(s)], ['Turn off', () => stop(s)]]};
+    }});
   const load = () => currentUser?.role === 'admin' ? api('firewall-feeds?site=' + encodeURIComponent($('site').value)).catch(() => null) : null;
   return {load, html, bind};
 })();
