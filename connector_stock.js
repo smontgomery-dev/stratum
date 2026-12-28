@@ -66,7 +66,7 @@ const connectorStock = (() => {
 
   const nameFor = site => {
     const used = new Set((held?.assigned || []).filter(b => b.site === site).map(b => b.name));
-    for (let i = 1; ; i++) { const name = 'box-' + String(i).padStart(2, '0'); if (!used.has(name)) return name; }
+    for (let i = 1; ; i++) { const name = 'relay-' + String(i).padStart(2, '0'); if (!used.has(name)) return name; }
   };
   function assign(serial) {
     const sites = locations.filter(s => s.networks);

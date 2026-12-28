@@ -2052,11 +2052,11 @@ function matches() {
     const id = button.dataset.page;
     if (listed.has(id) || !titles[id] || !accessible(id)) continue;
     listed.add(id);
-    commands.push({id,title:titles[id],words:button.textContent,glyph:button.querySelector('.object-icon')?.outerHTML,
+    commands.push({id,title:titles[id],words:button.textContent+' '+button.title,glyph:button.querySelector('.object-icon')?.outerHTML,
       hint:button.closest('.nav-group')?.querySelector('summary span').textContent || 'Page',run:()=>navigate(id)});
   }
   for (const [id,title] of Object.entries(titles)) {
-    if (!listed.has(id) && accessible(id)) commands.push({id,title,hint:'Page',run:()=>navigate(id)});
+    if (!listed.has(id) && accessible(id)) commands.push({id,title,words:id,hint:'Page',run:()=>navigate(id)});
   }
   // With nothing typed, the pages opened last come first.
   if (!query) {
