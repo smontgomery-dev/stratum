@@ -14,10 +14,11 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Feature — Customize can hide the switch traffic on the NOC dashboard.
 - Fix — A site with only a wireless controller now gets a NOC dashboard.
 - Fix — The NOC dashboard says when issues could not be read.
+- Feature — Security alerts nobody dismissed are in the NOC dashboard's list too. Dismissing one clears it there as well.
 - API and data — None. `GET /wan` is now also read by the board, once a minute.
 - How — `monitor.js`: `problems` joins the sources and drops repeats, `fit` cuts lists on a wall display and counts the rest, `tick` runs the clock. Saved boards keep their switch, name and pins; a board that hid both former lists hides the new one. Ports get a card only when pinned.
 - Checks — New `tests/noc.cjs`, `tests/menu.cjs`, `tests/switch_face.cjs`; the board against a local server with one synthetic switch; pytest `test_app.py test_deploy.py test_product_name.py test_release_notes.py`. Whole suite not run, no Python changed. `tests/browser.cjs` still stops at `#console-key`, on main too; its NOC steps were updated but could not be run there.
-- Next — Put Security alerts in the list from the same source as the red Security mark, once dismissing is settled.
+- Next — Merge together with `claude/security-alert-marks`, which provides `securityOverview.alerts()`. Without it the list has no Security alerts and nothing else changes.
 - Watch — Not run: a real site, a real wall screen.
 
 ## 2026-12-27 · Claude · Combined release: call quality, and detection that says why it is empty

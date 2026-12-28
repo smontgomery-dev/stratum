@@ -1,5 +1,21 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.2",
+    "date": "2026-12-28",
+    "id": "05556290b3c5",
+    "features": [
+      "The NOC dashboard starts with what needs attention: open issues, failed polls, internet links and an offline connector in one list, worst first, with how long each has lasted.",
+      "The NOC dashboard shows every device of the site with its state, and the internet link with its latency. Each figure at the top opens the page behind it.",
+      "The wall display fits one screen without scrolling, and its clock says when its figures are no longer current.",
+      "Customize can hide the switch traffic on the NOC dashboard.",
+      "Security alerts nobody dismissed are in the NOC dashboard's list too. Dismissing one clears it there as well."
+    ],
+    "fixes": [
+      "A site with only a wireless controller now gets a NOC dashboard.",
+      "The NOC dashboard says when issues could not be read."
+    ]
+  },
+  {
     "version": "2026.12.28.1",
     "date": "2026-12-28",
     "id": "d434794bbf89",

@@ -654,15 +654,30 @@ const monitor = (() => {
       list.push({tone:i.severity==='critical'?'error':'partial',rank:2,what:issueNames[i.kind]||i.title||i.kind,subject:i.subject,at:i.opened,detail:i.detail,
         device:i.device,port:portIssues.includes(i.kind)?i.subject:'',place:i.device_name,site:i.site});
     }
+    // The alerts behind the red Security mark, so a dismissed one leaves both. A page with
+    // several is one row, or a list of findings would push an outage off the board.
+    const pages=new Map();
+    for (const a of typeof securityOverview!=='undefined' && securityOverview.alerts?.() || []) {
+      if ($('site').value && !a.sites.includes($('site').value)) continue;
+      if (!pages.has(a.page)) pages.set(a.page,[]);
+      pages.get(a.page).push(a);
+    }
+    for (const [page,found] of pages) {
+      const first=found.find(a=>a.severity==='high')||found[0], single=found.length===1;
+      list.push({tone:first.severity==='high'?'error':'partial',rank:3,what:single?first.title:plural(found.length,'security alert'),
+        detail:single?first.where:first.title+(first.where?' · '+first.where:'')+' and '+formatCount(found.length-1)+' more',
+        page,place:first.name,site:first.sites.length===1?first.sites[0]:''});
+    }
     for (const a of attention(rows)) {
       if (down.has(a.d.id) || (cut.has(a.d.site) && status(a.d)==='stale')) continue;
-      list.push({tone:a.tone,rank:3,what:a.what,detail:a.when,device:a.d.id,place:a.d.name,site:a.d.site});
+      list.push({tone:a.tone,rank:4,what:a.what,detail:a.when,device:a.d.id,place:a.d.name,site:a.d.site});
     }
     const weight={error:0,partial:1,info:2};
     return list.sort((a,b)=>weight[a.tone]-weight[b.tone] || a.rank-b.rank || (b.at||0)-(a.at||0));
   }
   const isNew=p=>p.at && now()-p.at<600;
-  function problemsPanel(list,x) {
+  function problemsPanel(list,rows,x) {
+    const waiting=rows.filter(d=>status(d)==='pending').length;
     const all=`<button class="link" data-page="monitoring">All issues</button>`;
     const missing=failed(x.issues)?(x.issues?.error?'Issues could not be read. '+x.issues.error:'Loading issues…'):
       extras.old.issues?'The last refresh of issues failed. This list may be out of date.':'';
@@ -671,7 +686,7 @@ const monitor = (() => {
       <div><b>${esc(p.what)}${p.subject?` <code>${esc(p.subject)}</code>`:''}${isNew(p)?' <em class="noc-new">New</em>':''}</b>${p.detail?`<small title="${esc(p.detail)}">${esc(p.detail)}</small>`:''}</div>
       <button class="talker-where" ${p.device?`data-device="${esc(p.device)}"${p.port?` data-interface="${esc(p.port)}"`:''}`:accessible(p.page)?`data-page="${p.page}"`:'disabled'}><span>${esc(p.place)}</span>${several && p.site?`<small>${esc(p.site)}</small>`:''}</button>
       <time>${p.at?esc(ago(p.at)):''}</time></li>`).join('');
-    const clear=missing?'':`<div class="noc-clear">${icon('check')}<div><b>Nothing needs attention</b><small>Every device answered its last poll and no issue is open.</small></div></div>`;
+    const clear=missing?'':`<div class="noc-clear">${icon('check')}<div><b>Nothing needs attention</b><small>No issue is open. ${waiting?plural(waiting,'device')+' still waiting for a first poll.':'Every device answered its last poll.'}</small></div></div>`;
     return section('problems','Needs attention',(missing?`<p class="noc-sub noc-missing">${esc(missing)}</p>`:'')+
       (items?`<ul class="noc-list">${items}</ul>${more(list.length,Math.min(list.length,isWall()?20:8))}`:clear),all);
   }
@@ -836,7 +851,7 @@ const monitor = (() => {
     // A wall display is one screen: nobody can scroll it. Maintenance and CVEs are in its summary.
     const html=`${temporary.has(scope) && preference.get(storage)!==temporary.get(scope)?'<p class="alert">Storage unavailable. This layout lasts until reload.</p>':''}
       ${show('summary',()=>summaryStrip(rows,list,fleet))}
-      ${row(show('problems',()=>problemsPanel(list,fleet)),show('devices',()=>devicesPanel(rows)))}
+      ${row(show('problems',()=>problemsPanel(list,rows,fleet)),show('devices',()=>devicesPanel(rows)))}
       ${isWall()?row(flow,ranked,top)+pinned:row(flow,ranked)+pinned+row(top,later && `<div class="noc-stack">${later}</div>`)}
       ${board && !isWall()?`<p class="board-note">${history.length} polls · Local time · ${uplink?'Traffic of the uplink, as the UniFi controller reports it.':'Each direction sums physical ports separately. Forwarded traffic can appear in both.'}</p>`:''}`;
     // Leave an unchanged board alone, so a refresh does not take the focus or a chart's cursor away.

@@ -68,6 +68,29 @@ const assert = require('node:assert/strict');
       return seen;
     });
     assert.deepEqual(alone,{devices:1,problems:1,traffic:0});
+    // Security alerts come from the source of the red Security mark. Several on one page are one row.
+    const secured=await page.evaluate(async()=>{
+      const was=securityOverview.alerts, site=$('site').value;
+      const make=(page,name,item,severity,at=site)=>({page,name,item,severity,sites:[at],title:'Finding '+item,where:'10.0.0.'+item});
+      const look=async rows=>{securityOverview.alerts=()=>rows;await monitor.noc();return [...document.querySelectorAll('.noc-problems .noc-list button')].filter(b=>b.dataset.page).map(b=>b.dataset.page+' | '+b.closest('li').className+' | '+b.closest('li').querySelector('div').innerText.replace(/\s+/g,' '))};
+      const all=await look([make('cves','CVEs',1,'high'),make('suspicious','Suspicious clients',2,'medium'),make('suspicious','Suspicious clients',3,'medium'),make('cves','CVEs',4,'high','Elsewhere')]);
+      const dismissed=await look([]);
+      securityOverview.alerts=was;await monitor.noc();
+      return {all,dismissed};
+    });
+    assert.deepEqual(secured.all,['cves | error | Finding 1 10.0.0.1','suspicious | partial | 2 security alerts Finding 2 · 10.0.0.2 and 1 more']);
+    assert.deepEqual(secured.dismissed,[]);
+    // All clear never claims an answer from a device that was not polled yet.
+    const calm=await page.evaluate(async()=>{
+      const all=devices, read=window.previewData, fine=all.filter(d=>d.site===$('site').value && status(d)==='online').slice(0,2);
+      window.previewData=(path,t)=>{const r=read(path,t);if (path.startsWith('issues')) r.issues=[];return r};
+      const say=async list=>{devices=list;monitor.forget();await monitor.noc();return document.querySelector('.noc-clear')?.innerText};
+      const seen=[await say(fine),await say([fine[0],{...fine[1],latest:{}}])];
+      window.previewData=read;devices=all;monitor.forget();await monitor.noc();
+      return seen;
+    });
+    assert.match(calm[0],/Nothing needs attention[\s\S]*Every device answered its last poll/);
+    assert.match(calm[1],/1 device still waiting for a first poll/);
     // The figures above lead to the page behind them.
     await page.click('.noc-summary button:has-text("Internet")');
     assert.equal(await page.evaluate(()=>page),'internet');
