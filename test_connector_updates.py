@@ -73,6 +73,10 @@ def modules():
             sys.modules.pop(name, None)
         else:
             sys.modules[name] = module
+    # The update loaded outer_linux again, with an outer_update that is gone now.
+    linux = sys.modules.get("outer_linux")
+    if linux and linux.outer_update is not sys.modules.get("outer_update"):
+        importlib.reload(linux)
 
 
 def test_hub_offers_one_connector_at_a_time(client, monkeypatch):

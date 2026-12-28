@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.2 · 2026-12-28 · `9f90320a04f8`
+
+### Features and improvements
+
+- Setting up a mini PC takes one download and one USB stick now. Stratum gives you an installer (ISO) with Ubuntu Server and the Stratum Sensor on it, already set to your server.
+- The installer says on the screen when Secure Boot, UEFI or the security chip is off, and changes nothing then. A stick that was left in does not install again by itself.
+
+## 2026.12.28.1 · 2026-12-28 · `9250730fbdac`
+
+### Features and improvements
+
+- Setting up a mini PC takes one download and one USB stick now. Stratum gives you an installer (ISO) with Ubuntu Server and the Stratum Sensor on it, already set to your server.
+- The installer says on the screen when Secure Boot, UEFI or the security chip is off, and changes nothing then. A stick that was left in does not install again by itself.
+
 ## 2026.12.27.2 · 2026-12-27 · `d0ae66361965`
 
 ### Features and improvements

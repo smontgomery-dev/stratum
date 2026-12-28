@@ -1,5 +1,25 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.2",
+    "date": "2026-12-28",
+    "id": "9f90320a04f8",
+    "features": [
+      "Setting up a mini PC takes one download and one USB stick now. Stratum gives you an installer (ISO) with Ubuntu Server and the Stratum Sensor on it, already set to your server.",
+      "The installer says on the screen when Secure Boot, UEFI or the security chip is off, and changes nothing then. A stick that was left in does not install again by itself."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.28.1",
+    "date": "2026-12-28",
+    "id": "9250730fbdac",
+    "features": [
+      "Setting up a mini PC takes one download and one USB stick now. Stratum gives you an installer (ISO) with Ubuntu Server and the Stratum Sensor on it, already set to your server.",
+      "The installer says on the screen when Secure Boot, UEFI or the security chip is off, and changes nothing then. A stick that was left in does not install again by itself."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.27.2",
     "date": "2026-12-27",
     "id": "d0ae66361965",
