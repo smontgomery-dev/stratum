@@ -251,8 +251,8 @@ const scenes = (() => {
           clock -= 1/24;
           for (let x=0;x<cols;x++) { const mid = 1-Math.abs(x-cols/2)/(cols*.36); heat[(rows-1)*cols+x] = mid>0 ? Math.min(1,.62+mid*.6)*rnd(.72,1) : 0 }
           for (let y=0;y<rows-1;y++) for (let x=0;x<cols;x++) {
-            const from = Math.min(cols-1,Math.max(0,Math.round(x+rnd(-1.2,1.2)-gust*Math.random())));
-            heat[y*cols+x] = Math.max(0,heat[(y+1)*cols+from]-rnd(0,.036));
+            const from = Math.min(cols-1,Math.max(0,Math.round(x+(x-cols/2)*.035+rnd(-1.1,1.1)-gust*Math.random())));
+            heat[y*cols+x] = Math.max(0,heat[(y+1)*cols+from]-rnd(0,.038));
           }
           if (Math.random()<.3) spark(1);
         }

@@ -2,6 +2,19 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.4 · 2026-12-28 · `ea415fe71961`
+
+### Features and improvements
+
+- The sign-in page moves. Choose one of nine scenes under Appearance, such as a network that follows the mouse, a solar system, digital rain or a campfire, or keep the artwork still.
+- The network diagram has a 3D view that you can turn with the mouse. It shows devices, access points, links, faults and traffic.
+- History › Interfaces has a Replay: the busiest ports as bars that overtake each other over time, with play, pause and a time slider.
+- A new loading animation, and a menu button that turns into a cross on phones.
+
+### Bug fixes
+
+- The network diagram stays smooth on very large sites. Only the busiest links show moving traffic there.
+
 ## 2026.12.28.3 · 2026-12-28 · `8ade7cc282d8`
 
 ### Features and improvements
