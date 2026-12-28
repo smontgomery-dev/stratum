@@ -15,7 +15,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — Whole suite on SQLite after both merges: 3,958 passed, 43 skipped, 2 failed: `test_the_shipped_install_is_signed_and_current` for docker and native waits for the signature of the connector release and is not from here. On PostgreSQL `test_intake.py`, `test_decrypted.py`, `test_port_mirror.py` and `test_plugins.py` pass. `tests/intake_app.py` clicks through adding, using and removing it in Chromium.
 - Watch — No real mirror has been tried. A mirror that was set up on a switch but never brought a packet does not count as in use, so such a site starts without the plugin.
 - Merged — `claude/relay-pages` (8659e3c). Plugins is the fourth page of the Relays section. The Features tab shows Stratum Intake and Stratum Deception through `pluginsView.feature` (`plugins.js`): Add where the site is without the plugin, its own actions and Remove where it has it. `plugin_state` of `intake.py` answers for every site ("") too; before, the Plugins page showed Waiting for each connector.
-- Next — Merge after `claude/connector-plugins` and `claude/relay-pages`.
+- Next — Merge after `claude/connector-plugins` and `claude/relay-pages`. The branch contains both.
 
 ## 2026-12-28 · Claude · Plugins for Stratum Sensors, and Stratum Deception
 
