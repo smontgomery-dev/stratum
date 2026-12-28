@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.3 · 2026-12-28 · `5b0dd944b68c`
+
+### Features and improvements
+
+- Every Stratum Sensor has a serial number now, like ST-7K3F-9Q2M. Stratum gives it when the sensor is added, shows it in the Stratum Sensors dialog, and never uses it twice. Sensors you already have get theirs at the update.
+
 ## 2026.12.28.2 · 2026-12-28 · `9f90320a04f8`
 
 ### Features and improvements

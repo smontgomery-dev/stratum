@@ -137,7 +137,7 @@ def status(user, site):
             uninstall_requested,lan_address,certificate_issued,next_issued,rotate_requested,
             can_rotate,rotation_problem,key_store,key_best,retired_used,outer_version,
             outer_updater,outer_state,outer_problem,outer_rejected,outer_offered,
-            outer_offered_at,outer_requested,relay_seen,claim_code FROM site_connectors
+            outer_offered_at,outer_requested,relay_seen,claim_code,serial FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -156,6 +156,7 @@ def status(user, site):
                 {
                     "id": item.id,
                     "name": item.name,
+                    "serial": item.serial,
                     "state": state,
                     "role": role,
                     "preferred": False,
@@ -253,6 +254,7 @@ def listing(user):
             "id": r.id,
             "site": r.site,
             "name": r.name,
+            "serial": r.serial,
             "state": connection_state(r, t),
             "last_seen": r.last_seen,
             "expires": None if r.certificate else r.expires,
@@ -431,16 +433,18 @@ def issue(user, data):
             ).first()
         ):
             raise HTTPException(409, "That claim code was entered already.")
+        serial = connector_serial.new(c, run, uid)
         run(
             c,
-            """INSERT INTO site_connectors(id,tenant,site,name,expires,code_hash,claim_code,priority)
-            VALUES(:i,:t,:s,:n,:e,:h,:k,(SELECT 100+COUNT(*) FROM site_connectors
+            """INSERT INTO site_connectors(id,tenant,site,name,expires,code_hash,claim_code,serial,priority)
+            VALUES(:i,:t,:s,:n,:e,:h,:k,:serial,(SELECT 100+COUNT(*) FROM site_connectors
                 WHERE tenant=:t AND site=:s))""",
             i=uid,
             n=data.name,
             e=t + lasts,
             h=digest(code) if code else None,
             k=claimed,
+            serial=serial,
             **params,
         )
         tenancy.audit(
@@ -451,8 +455,8 @@ def issue(user, data):
             site,
         )
     if claimed:
-        return {"id": uid, "claim": claimed, "expires": t + lasts}
-    return {"id": uid, "code": code, "expires": t + lasts}
+        return {"id": uid, "serial": serial, "claim": claimed, "expires": t + lasts}
+    return {"id": uid, "serial": serial, "code": code, "expires": t + lasts}
 
 
 def revoke(user, uid):
@@ -967,7 +971,13 @@ def _grant(c, row, sign, replaces=None):
     ).scalar()
     if not replaces:
         tenancy.log(c, "connector", "pair connector", row.name, row.tenant, row.site)
-    return {"cert": pem, "networks": networks or "", "name": row.name}
+    serial = run(c, "SELECT serial FROM site_connectors WHERE id=:i", i=row.id).scalar()
+    return {
+        "cert": pem,
+        "networks": networks or "",
+        "name": row.name,
+        "serial": serial or "",
+    }
 
 
 def heartbeat(c, identity):
@@ -1086,5 +1096,6 @@ def disconnect(identity):
 
 
 import connector_health  # these import connectors themselves, so they come last
+import connector_serial
 import connector_updates
 import outer_release
