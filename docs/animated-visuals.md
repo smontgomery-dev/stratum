@@ -15,8 +15,10 @@ What moves in the console, where it is chosen, and how it stays smooth.
 - `prefers-reduced-motion` stops all of it: scenes show one still picture, the 3D diagram stands still until it is turned, and the replay starts paused.
 - Nothing runs in a hidden tab or a part of the page that is not visible.
 - State is never shown by motion or color alone. A link that is down is dashed and named, and a device with a problem carries the word.
-- A scene and the 3D view measure their own frames. When these take too long they draw fewer points, not fewer frames.
-- The flat diagram moves traffic on the 160 busiest directions at most (`TOPO_MOVING`), because the browser repaints every moving line. The legend says so.
+- Everything measures its own frames and gets simpler when they come too slowly. The goal is 60 frames per second and never less than 30.
+  - A scene draws fewer points.
+  - The 3D diagram lowers its sharpness, the number of moving points and the number of names, in the steps of `EASE`. A failed device and a link that is down always keep their names. If the last step stays under 30 for about 3.5 seconds, the flat diagram comes back with a message. Without a graphics card a large site starts at a simpler step.
+  - The flat diagram moves traffic on the 160 busiest directions at most, and on fewer in the steps of `TOPO_MOVING`, because the browser repaints every moving line. The legend says so.
 
 ## Three.js
 

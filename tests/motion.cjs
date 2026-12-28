@@ -51,8 +51,16 @@ const moves = (page,selector) => page.evaluate(async s => {
     await page.evaluate(() => document.querySelector('button.t3-label').click());
     assert.equal(await page.evaluate(() => $('detail').open),true);
     await page.evaluate(() => $('detail').close());
-    await page.click('[data-topo=three]');
-    assert.equal(await page.locator('.topo-3d').count(),0);
+    // A computer that cannot keep up gets the flat diagram back, and there fewer links move.
+    await page.evaluate(() => { window.hog = setInterval(() => { const from = performance.now(); while (performance.now()-from<70); },1) });
+    await page.waitForFunction(() => !topoView.three && !document.querySelector('.topo-3d'),null,{timeout:30000});
+    await page.waitForFunction(() => topoPace.level===TOPO_MOVING.length-1,null,{timeout:30000});
+    await page.evaluate(() => clearInterval(window.hog));
+    const flows = () => page.evaluate(() => [[...document.querySelectorAll('[data-flow]')].filter(e => e.style.display!=='none').length,document.querySelector('.tleg.flow').textContent]);
+    assert.deepEqual(await flows(),[0,'Traffic stands still, to keep this page smooth']);
+    await page.evaluate(() => { topoPace.level = 4; topoTraffic() });
+    const some = (await flows())[0];
+    assert.ok(some>0 && some<=10,'only the busiest links move');
 
     await page.setViewportSize({width:390,height:844});
     await page.click('#menu');

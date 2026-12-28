@@ -667,13 +667,43 @@ function topoRate(n,short) {
 }
 const topoStill = matchMedia('(prefers-reduced-motion:reduce)');
 // Busier links run faster and denser, on a log scale: 1 Kbps to 100 Gbps spans the range.
-const TOPO_MOVING = 160;
+// The browser repaints every moving line, so on a very large site only the busiest ones move,
+// and fewer still while frames come more slowly than 48 a second.
+const TOPO_MOVING = [160,80,40,20,10,0], topoPace = {site:null,level:0,frame:0,at:0};
+function topoWatch() {
+  if (topoPace.frame) return;
+  let last = 0, frames = 0, time = 0, good = 0;
+  const look = now => {
+    topoPace.frame = 0;
+    if (page!=='diagram' || topoView.three || !topoView.traffic || topoStill.matches || TOPO_MOVING[topoPace.level]===0) return;
+    const spent = now-last;
+    if (last && spent<500) { frames++; time += spent } else frames = time = 0;
+    last = now;
+    if (time>=700) {
+      const each = time/frames;
+      frames = time = last = 0;
+      if (each>21 && (topoPace.level<TOPO_MOVING.length-2 || each>33.4)) {
+        topoPace.level = Math.min(TOPO_MOVING.length-1,topoPace.level+(each>33.4 && topoPace.level<TOPO_MOVING.length-3 ? 2 : 1));
+        topoPace.at = now;
+        good = 0;
+        topoTraffic();
+      } else if (++good>2) return; // Smooth: look again after the next refresh.
+    }
+    topoPace.frame = requestAnimationFrame(look);
+  };
+  topoPace.frame = requestAnimationFrame(look);
+}
 function topoTraffic() {
   const stage = $('diagram-view').querySelector('.topo-stage');
   if (!stage || !topo) return;
   const lines = [...topo.links,...[...(topo.clients?.groups || []),...(topo.virtual?.groups || [])].map(g=>({key:g.id,ab:g.down,ba:g.up,capacity:g.capacity}))];
-  // The browser repaints every moving line, so on a very large site only the busiest ones move.
-  const least = lines.flatMap(l=>[l.ab,l.ba]).filter(n=>n>0).sort((a,b)=>b-a)[TOPO_MOVING] || 0;
+  if (topoPace.site!==topoView.site) Object.assign(topoPace,{site:topoView.site,level:0});
+  // A computer that was busy for a moment gets its traffic back, one step every five minutes.
+  else if (topoPace.level && performance.now()-topoPace.at>300000) { topoPace.level--; topoPace.at = performance.now() }
+  const rates = lines.flatMap(l=>[l.ab,l.ba]).filter(n=>n>0).sort((a,b)=>b-a), most = TOPO_MOVING[topoPace.level];
+  // Counted one by one, because many links can have the same rate.
+  const least = rates[most] || 0;
+  let room = Math.min(most,rates.length)-rates.filter(n=>n>least).length;
   for (const l of lines) {
     const id = CSS.escape(l.key);
     for (const way of ['ab','ba']) {
@@ -682,7 +712,7 @@ function topoTraffic() {
       const load = l.capacity && Number.isFinite(bps) ? bps/l.capacity : 0;
       el.classList.toggle('busy',load>=.6 && load<.85);
       el.classList.toggle('full',load>=.85);
-      const on = topoView.traffic && bps>least && !topoStill.matches && !topoView.three;
+      const on = topoView.traffic && bps>0 && (bps>least || bps===least && room-->0) && !topoStill.matches && !topoView.three;
       const level = on ? Math.round(Math.min(1,Math.max(0,(Math.log10(bps)-3)/8))*20) : -1;
       el.style.display = on ? '' : 'none';
       if (el.dataset.level===String(level)) continue;
@@ -698,6 +728,9 @@ function topoTraffic() {
     const text = stage.querySelector(`[data-rate="${id}"]`), known = [l.ab,l.ba].filter(Number.isFinite);
     if (text) text.textContent = topoView.traffic && l.state!=='down' && known.length ? topoRate(known.reduce((a,b)=>a+b,0),true) : '';
   }
+  const key = $('diagram-view').querySelector('.tleg.flow');
+  if (key) key.textContent = topoView.three || rates.length<=most ? 'Traffic, faster when busier' : most ? 'Traffic on the busiest links, faster when busier' : 'Traffic stands still, to keep this page smooth';
+  if (rates.length && !topoView.three) topoWatch();
   const age = $('diagram-view').querySelector('[data-topo-age]');
   if (age) {
     const stamps = topo.local.filter(d=>!noReport(d) && topoPorts(d)).map(d=>d.latest.stamp).filter(Boolean);
@@ -923,7 +956,7 @@ function diagramPage() {
     preview() ? 'Links and rates are simulated.' : 'Links come from LLDP and CDP reports'+(saved.layout?.added.length || saved.layout?.hidden.length ? ', corrected by hand.' : '.');
   const legend = [links.some(l=>l.state==='up') && ['up','Up'],links.some(l=>l.state==='degraded') && ['degraded','Degraded'],links.some(l=>l.state==='down') && ['down','Down'],
     links.some(l=>!l.confirmed) && ['oneway','One end only'],links.some(l=>l.manual) && ['manual','Added by hand'],
-    moving && topoView.traffic && ['flow',links.flatMap(l=>[l.ab,l.ba]).filter(n=>n>0).length>TOPO_MOVING && !topoView.three ? 'Traffic on the busiest links, faster when busier' : 'Traffic, faster when busier'],topo?.groups.some(g=>!g.wired) && ['air','AP association'],showPath && ['poll','Collection path'],topoView.found && foundCount && ['found','Not managed']]
+    moving && topoView.traffic && ['flow','Traffic, faster when busier'],topo?.groups.some(g=>!g.wired) && ['air','AP association'],showPath && ['poll','Collection path'],topoView.found && foundCount && ['found','Not managed']]
     .filter(Boolean).map(([kind,text])=>`<span class="tleg ${kind}">${text}</span>`).join('');
   const virtualNote = !topo || !topoView.virtual || !virtualView.available() ? '' : virtualView.failed() ? ' The virtual hosts could not be read. Retrying on refresh.' : !topo.virtual ? ' Reading the virtual hosts…' : '';
   const people = topo?.clients, clientNote = !topoView.clients || !topo ? '' : !people ? 'Reading clients…' : [

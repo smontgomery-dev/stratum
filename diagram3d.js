@@ -4,11 +4,15 @@
 // diagram.js already worked out: the same devices, links, states and rates. Three.js is
 // read from this server when the view is first opened, never from the internet.
 const diagram3d = (() => {
-  const FLOOR = 62, SPREAD = 66, MOST = 1200, still = matchMedia('(prefers-reduced-motion:reduce)');
+  const FLOOR = 62, SPREAD = 66, still = matchMedia('(prefers-reduced-motion:reduce)');
   const tones = {online:'--green',up:'--green',partial:'--yellow',degraded:'--yellow',unjoined:'--yellow',error:'--red',down:'--red',joined:'--green'};
   let T = null, loading = null, host = null, gl = null, scene, camera, controls, world, ray;
   let nodes = [], cables = [], packets = null, moving = [], signature = '', frame = 0, last = 0, seen = false, turn = !still.matches, dirty = false;
-  let ratio = 1, slow = 0, count = 0, radius = 100;
+  let ratio = 1, count = 0, radius = 100;
+  // What gives way when frames come too slowly: sharpness, the number of moving points, and
+  // the number of names. The motion itself stays smooth. Problems are always named.
+  const EASE = [[1,1200,400],[.8,700,45],[.64,400,32],[.5,240,24],[.42,140,16],[.36,80,10]];
+  let level = 0, frames = 0, time = 0, late = 0;
 
   function load() {
     return loading ||= new Promise((done,failed) => {
@@ -155,7 +159,7 @@ const diagram3d = (() => {
     }
     many(rod,rods,solid({transparent:true,opacity:.5,depthWrite:false}),o => ({link:o.link}));
     many(rod,faint,solid({transparent:true,opacity:.06,depthWrite:false}),o => ({link:o.link}));
-    packets = new T.InstancedMesh(own(new T.SphereGeometry(1.15,8,6)),own(new T.MeshBasicMaterial({color:0xffffff})),MOST);
+    packets = new T.InstancedMesh(own(new T.SphereGeometry(1.15,6,4)),own(new T.MeshBasicMaterial({color:0xffffff})),EASE[0][1]);
     packets.frustumCulled = false;
     packets.count = 0;
     world.add(packets);
@@ -169,7 +173,7 @@ const diagram3d = (() => {
   // Busier links run faster and denser, by the same scale as the flat diagram.
   function traffic(from) {
     moving = [];
-    const calm = colour('--blue'), busy = colour('--yellow'), full = colour('--red');
+    const MOST = EASE[level][1], calm = colour('--blue'), busy = colour('--yellow'), full = colour('--red');
     const streams = [];
     if (topoView.traffic && !still.matches) for (const l of from.links) {
       const cable = cables.find(c => c.key===l.key);
@@ -212,9 +216,10 @@ const diagram3d = (() => {
     }
     // Names in front win. A problem is never hidden behind a healthy device.
     if (count%8) return;
-    const taken = [];
+    const taken = [], most = EASE[level][2];
     for (const n of list.sort((a,b) => (b.urgent ? 1 : 0)-(a.urgent ? 1 : 0) || a.z-b.z)) {
-      const hit = !n.urgent && taken.some(o => Math.abs(o.x-n.x)<(o.w+n.w)/2 && Math.abs(o.y-n.y)<(o.h+n.h)/2);
+      const out = n.x<0 || n.x>w || n.y<0 || n.y>h;
+      const hit = !n.urgent && (out || taken.length>=most || taken.some(o => Math.abs(o.x-n.x)<(o.w+n.w)/2 && Math.abs(o.y-n.y)<(o.h+n.h)/2));
       if (n.hit!==hit) { n.hit = hit; n.button.classList.toggle('behind',hit); if (!hit) place(n) }
       if (!hit) taken.push(n);
     }
@@ -231,12 +236,23 @@ const diagram3d = (() => {
     flow(now/1000);
     gl.render(scene,camera);
     names();
-    // A slow graphics card draws fewer pixels instead of fewer frames.
-    if (busy()) {
-      slow = spent<200 ? slow*.95+spent*.05 : slow;
-      if (count>40 && slow>21 && ratio>.5) { ratio = Math.max(.5,ratio*.8); slow = 16; count = 1; resize() }
-    }
-    if (busy() || dirty) ask();
+    if (busy()) pace(spent);
+    if (host && (busy() || dirty)) ask();
+  }
+  // Looks at the frame rate about every 0.7 seconds. Below 48 frames a second the drawing gets
+  // simpler. If the simplest one stays under 30, the flat diagram takes over.
+  function pace(spent) {
+    if (count<4) { frames = time = 0; return }
+    frames++; time += Math.min(spent,200);
+    if (time<700) return;
+    const each = time/frames;
+    frames = time = 0;
+    if (each<=21) { late = 0; return }
+    if (level<EASE.length-1) {
+      level = Math.min(EASE.length-1,level+(each>33 ? 2 : 1));
+      count = 0; late = 0;
+      traffic(topo); resize();
+    } else if (each>33.4 && ++late>4) leave('This computer cannot draw a site of this size smoothly in 3D, so the flat diagram is back.');
   }
   function ask() {
     dirty = true;
@@ -246,7 +262,7 @@ const diagram3d = (() => {
     const w = host?.clientWidth, h = host?.clientHeight;
     if (!gl || !w || !h) return;
     Object.assign(gl.domElement,{clientWidth3:w,clientHeight3:h});
-    gl.setPixelRatio(ratio);
+    gl.setPixelRatio(ratio*EASE[level][0]);
     gl.setSize(w,h,false);
     camera.aspect = w/h;
     camera.updateProjectionMatrix();
@@ -283,8 +299,12 @@ const diagram3d = (() => {
     canvas.setAttribute('aria-label','The network in three dimensions. Arrow keys turn it, plus and minus zoom. Every device follows as a button.');
     host.prepend(canvas);
     // Without a graphics card the processor draws every point, so there are fewer of them from the start.
-    const probe = document.createElement('canvas').getContext('webgl2',{failIfMajorPerformanceCaveat:true}), card = !!probe;
+    const probe = document.createElement('canvas').getContext('webgl2',{failIfMajorPerformanceCaveat:true});
+    const named = probe?.getExtension('WEBGL_debug_renderer_info'), by = probe?.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : probe.RENDERER) || '';
+    // Some browsers do not count drawing on the processor as slow, so its name is read as well.
+    const card = !!probe && !/swiftshader|llvmpipe|softpipe|basic render|software/i.test(by);
     probe?.getExtension('WEBGL_lose_context')?.loseContext();
+    host.card = card;
     gl = new T.WebGLRenderer({canvas,antialias:card,alpha:true,powerPreference:'high-performance'});
     ratio = Math.min(1.5,devicePixelRatio || 1)*(card ? 1 : .8);
     scene = new T.Scene();
@@ -359,6 +379,8 @@ const diagram3d = (() => {
     if (key!==signature) {
       const [site] = host.shown || [], other = site!==topoView.site;
       signature = key;
+      // Without a graphics card a large site starts simple, instead of stuttering first.
+      if (other) { late = 0; level = host.card ? 0 : Math.min(3,Math.floor([...topo.place.values()].filter(p => p.d).length/40)) }
       build(topo);
       resize();
       if (other) fit();
