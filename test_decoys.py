@@ -637,7 +637,7 @@ def test_a_visitor_and_the_same_one_at_another_site(client):
         decoys.store(c, where, "x", [decoys.Hit(**there)])
     told(identity, [
         contact("10.0.0.9", service="share", count=2, signins=12, accounts=["ACME\\bob", "Y\\administrator"],
-                visits=[visit(20, signins=12, account="ACME\\bob", computer="EVE-PC", system="10.0.22631")]),
+                visits=[visit(14, signins=12, account="ACME\\bob", computer="EVE-PC", system="10.0.22631")]),
         contact("10.0.0.9", visits=[visit(10, did=["secrets"], tool="nmap")]),
     ])  # fmt: skip
     x = client.get(f"/decoys/visitor?site={SITE}&source=10.0.0.9").json()

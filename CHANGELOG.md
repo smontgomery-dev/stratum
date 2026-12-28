@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.15 · 2026-12-28 · `2efd1f8d8ee4`
+
+### Features and improvements
+
+- Administration has a Plugins page. Add a feature to the Stratum Sensors of every site or of some, see how it does at each one, and remove it. Removing keeps its settings and history.
+- Decoys are now the plugin Stratum Deception. Sites that had decoys on keep them.
+- Stratum Deception describes each visit: when, how long, what the visitor did, with which program, and which Windows account and computer name it used. It says in plain words what a visitor looks like, recognizes it at your other sites, and shows visits per day and every account somebody tried. Passwords are still never kept.
+
 ## 2026.12.28.14 · 2026-12-28 · `9b64e2ce7f33`
 
 ### Features and improvements

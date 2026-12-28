@@ -286,7 +286,7 @@ def _describe(c, where, connector, hit, skew):
             c,
             """INSERT INTO decoy_visits(id,tenant,site,source,service,connector,at,
             seconds,answered,silent,signins,account,did,tool,computer,system)
-            VALUES(:i,:t,:s,:a,:v,:k,:n,:d,:w,:q,:g,:u,:j,:o,:m,:y)""",
+            VALUES(:i,:t,:s,:a,:v,:k,:n,:d,:w,:z,:g,:u,:j,:o,:m,:y)""",
             i=secrets.token_hex(12),
             a=str(hit.source),
             v=hit.service,
@@ -294,7 +294,7 @@ def _describe(c, where, connector, hit, skew):
             n=min(t, visit.at + skew),
             d=visit.seconds,
             w=int(visit.answered),
-            q=int(visit.silent),
+            z=int(visit.silent),
             g=visit.signins,
             u=visit.account,
             j=json.dumps(visit.did),
@@ -660,12 +660,13 @@ def _signs(x, visits):
         out.append(f"It says it is {' and '.join(found[:3])}, a program that looks for ways in.")  # fmt: skip
     if "secrets" in did or "devices" in did:
         out.append("It looks for known weak spots: " + " and ".join(DID[d].removeprefix("asked for ") for d in ("secrets", "devices") if d in did) + ".")  # fmt: skip
-    if "old-share" in did:
-        out.append("It speaks only the old file sharing (SMB 1). That is a very old device, or malware that spreads this way.")  # fmt: skip
     times = sorted((v["at"], v["service"]) for v in visits)
     swept = any(
-        b[1] != a[1] and b[0] - a[0] <= 60 for a, b in itertools.pairwise(times)
+        b[1] != a[1] and b[0] - a[0] <= 10 for a, b in itertools.pairwise(times)
     )  # fmt: skip
+    # A scanner tries the old protocol too: then it says nothing about the device.
+    if "old-share" in did and not found and not swept:
+        out.append("It speaks only the old file sharing (SMB 1). That is a very old device, or malware that spreads this way.")  # fmt: skip
     if swept or (visits and all(v["silent"] for v in visits)):
         out.append("It checks which ports are open, as a network scan does.")
     return out
