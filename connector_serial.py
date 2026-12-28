@@ -7,8 +7,8 @@ sensor that is installed again is a new entry with a new number.
 
 It looks like ST-7K3F-9Q2M: eight characters after "ST-". The first seven come from
 the entry's id, the eighth is a check character, so a number that was typed or read
-wrongly is noticed before anything is looked up. The alphabet has no 0, 1, I, L, O
-or U. The number is not a secret and opens nothing.
+wrongly is noticed before anything is looked up. The alphabet has no 0, 1, I, O or
+U. The number is not a secret and opens nothing.
 
 Kept in site_connectors.serial (166.sql), unique. Standard library only.
 """
@@ -16,13 +16,14 @@ Kept in site_connectors.serial (166.sql), unique. Standard library only.
 import hashlib
 import re
 
-ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
+ALPHABET = "23456789ABCDEFGHJKLMNPQRSTVWXYZ"  # 31, a prime: see _check
 SERIAL = re.compile(f"^ST-[{ALPHABET}]{{4}}-[{ALPHABET}]{{4}}$")
 
 
 def _check(body):
-    """The check character: every position weighs differently, so two characters
-    that changed places are noticed as well."""
+    """The check character. The alphabet has a prime number of characters and every
+    position weighs differently, so one wrong character is always noticed, and so
+    are two characters that changed places."""
     total = sum((i + 1) * ALPHABET.index(ch) for i, ch in enumerate(body))
     return ALPHABET[total % len(ALPHABET)]
 

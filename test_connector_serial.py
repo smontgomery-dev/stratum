@@ -24,6 +24,14 @@ def test_a_serial_number_is_checked_before_it_is_looked_up():
         if body[i] != body[i + 1]
     )
     assert connector_serial.read(swapped) is None
+    # Every single wrong character and every swap of two neighbours, not only those.
+    for i in range(8):
+        for ch in connector_serial.ALPHABET:
+            if ch != body[i]:
+                assert connector_serial.read(body[:i] + ch + body[i + 1 :]) is None
+        if i < 7 and body[i] != body[i + 1]:
+            swap = body[:i] + body[i + 1] + body[i] + body[i + 2 :]
+            assert connector_serial.read(swap) is None
     for text in ("", "ST-0000-0000", "ST-ABCD", None, "ABCD-EFGH-2345-MNOP"):
         assert connector_serial.read(text) is None
 

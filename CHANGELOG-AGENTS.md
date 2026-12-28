@@ -9,7 +9,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 - Branch `claude/connector-serials` · base `74bcba3` (main) · tip is the commit adding this entry. Sam asked on 2026-12-28 that each one has a serial number.
 - Feature — Every Stratum Sensor has a serial number now, like ST-7K3F-9Q2M. Stratum gives it when the sensor is added, shows it in the Stratum Sensors dialog, and never uses it twice. Sensors you already have get theirs at the update.
-- How — `connector_serial.py`: `make` (from the entry's id, so the fill gives the same number every time), `read` (what someone typed, with a check character), `new`, `fill` (called in `db._init` after the migrations). The number is a label: it is no secret and proves nothing. The claim code and the certificate stay the identity. `connectors._grant` sends it to the sensor.
+- How — `connector_serial.py`: `make` (from the entry's id, so the fill gives the same number every time), `read` (what someone typed; the check character over an alphabet of 31 notices every single wrong character and every swap of two neighbours), `new`, `fill` (called in `db._init` after the migrations). The number is a label: it is no secret and proves nothing. The claim code and the certificate stay the identity. `connectors._grant` sends it to the sensor.
 - API and data — `serial` in the answers of `POST /connectors`, `GET /connectors` (each entry) and `GET /connectors/overview`. Column `site_connectors.serial`, unique.
 - Migrations: 166. No signed file changed (`outer_build.py check`).
 - Checks — `test_connector_serial.py`, `test_box.py`, `test_connectors.py` pass; ruff is clean.
