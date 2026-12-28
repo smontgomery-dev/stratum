@@ -1,0 +1,103 @@
+/* Moving parts: sign-in scenes (scenes.js), the loading mark, the menu icon, the 3D
+   diagram (diagram3d.js) and the replay of the busiest ports (race.js). */
+
+/* Sign-in scenes */
+.art>:not(canvas) {position:relative;z-index:1;pointer-events:none}
+.art-scene {position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y}
+.art::before {transition:opacity .4s}
+.art.plain::before {opacity:0}
+.art.plain :is(.brand,.product) {text-shadow:0 0 12px #0a0c10,0 0 4px #0a0c10}
+#access .art>.art-bar {position:absolute;right:14px;bottom:12px;display:flex;align-items:center;gap:8px;max-width:min(60%,300px);color:#aab5c4;font-size:12px;text-align:right}
+.art-bar span {text-shadow:0 0 6px #0a0c10,0 0 3px #0a0c10}
+.art-bar button.icon {pointer-events:auto;color:#dbe3ee;background:#0a0c1099;border:1px solid #ffffff2e;border-radius:9px}
+.art-bar button.icon:hover:not(:disabled) {color:#fff;background:#0a0c10e6;border-color:#ffffff66}
+.art-bar svg {width:15px;height:15px}
+@media(max-width:740px) { #access .art>.art-bar {display:none} }
+
+#appearance>h3 {margin:18px 2px 7px;font-size:10px;font-weight:650;letter-spacing:.9px}
+#appearance>h3+p {margin:0 2px 9px;font-size:12px}
+#scene-list {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#scene-list button {
+  display:grid;grid-template-columns:minmax(0,1fr) 16px;align-items:center;gap:7px;padding:7px 8px 9px;
+  background:transparent;border:1px solid var(--line);text-align:left;font-weight:550;font-size:12.5px;border-radius:10px;white-space:normal
+}
+#scene-list button:hover {border-color:var(--stroke);background:var(--hover)}
+#scene-list canvas {grid-column:1/-1;width:100%;aspect-ratio:288/150;border-radius:6px;background:radial-gradient(ellipse at 51% 47%,#252a33 0,#11151b 40%,#0a0c10 78%)}
+#scene-list [data-scene=off] canvas {background:url("./fabric.svg") center/80% auto no-repeat,#0d1015}
+#scene-list svg {width:15px;height:15px;stroke-width:2.5}
+@media(min-width:620px) { #scene-list {grid-template-columns:repeat(3,1fr)} }
+@media(min-width:820px) { #scene-list {grid-template-columns:repeat(4,1fr)} }
+
+/* Loading: the layers of Stratum draw themselves, one after another. */
+.strata {width:44px;height:44px;color:var(--accent);overflow:visible}
+.empty>.strata {width:46px;height:46px;color:var(--accent)}
+.strata path {fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-dasharray:1}
+.strata path:nth-child(2) {opacity:.72}
+.strata path:nth-child(3) {opacity:.44}
+@media(prefers-reduced-motion:no-preference) {
+  .strata path {animation:strata-draw 2.1s cubic-bezier(.6,0,.3,1) infinite}
+  .strata path:nth-child(2) {animation-delay:.16s}
+  .strata path:nth-child(3) {animation-delay:.32s}
+}
+@keyframes strata-draw {0% {stroke-dashoffset:1} 45%,60% {stroke-dashoffset:0} 100% {stroke-dashoffset:-1}}
+.topo-loading {align-content:center;gap:10px}
+
+/* The menu button: three bars. They become a cross when the menu lies over the page on a
+   phone, and point to the menu beside the page on a wide screen. */
+.menu-mark path {transform-box:view-box;transform-origin:12px 12px;transition:transform .26s cubic-bezier(.4,0,.2,1),opacity .16s}
+#menu[aria-expanded=false] .menu-mark .b {transform:scaleX(.66) translateX(-4px)}
+@media(max-width:900px) {
+  #menu[aria-expanded=false] .menu-mark .b {transform:none}
+  #menu[aria-expanded=true] .menu-mark .a {transform:translateY(6px) rotate(45deg)}
+  #menu[aria-expanded=true] .menu-mark .b {transform:scaleX(0);opacity:0}
+  #menu[aria-expanded=true] .menu-mark .c {transform:translateY(-6px) rotate(-45deg)}
+  #shell.open #menu {position:fixed;z-index:22;left:calc(min(280px,88vw) + 6px);top:10px;color:#fff;background:#0008}
+}
+@media(prefers-reduced-motion:reduce) { .menu-mark path,.art::before {transition:none} }
+
+/* The diagram in three dimensions */
+.topo-3d {position:absolute;inset:0;overflow:hidden;background:var(--input)}
+.topo-3d>canvas {display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+.topo-3d>canvas:active {cursor:grabbing}
+.topo-3d>canvas:focus-visible {outline-offset:-3px}
+.topo-wrap:has(.topo-3d) {position:relative}
+.topo-wrap:has(.topo-3d) .topo-stage {visibility:hidden}
+.t3-labels {position:absolute;inset:0;pointer-events:none}
+.t3-label {--tone:var(--muted);position:absolute;left:0;top:0;display:flex;align-items:center;gap:6px;min-height:0;padding:3px 8px 3px 7px;border-radius:7px;font-size:12px;line-height:1.35;
+  color:var(--text);background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--border);will-change:transform;pointer-events:auto;white-space:nowrap}
+.t3-label b {font-weight:600}
+.t3-label small {font-size:11px;color:var(--tone)}
+.t3-label.online {--tone:var(--green)} .t3-label.partial {--tone:var(--yellow)}
+.t3-label.error {--tone:var(--red);border-color:var(--red)}
+span.t3-label {color:var(--red);font-weight:600;font-size:11px;pointer-events:none}
+.t3-label.behind:not(:focus-visible) {opacity:0;pointer-events:none;will-change:auto}
+.t3-bar {position:absolute;left:12px;right:12px;bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);pointer-events:none}
+.t3-bar button {pointer-events:auto;min-height:30px;padding:0 11px;font-size:12.5px;gap:6px}
+.t3-bar svg {width:14px;height:14px}
+.topo-bar button[data-topo=three][aria-pressed=true] {color:var(--accent);background:var(--tint);border-color:var(--accent-line)}
+.is-3d .topo-layers :is([data-topo=ports],[data-topo=clients],[data-topo=virtual],[data-topo=path],[data-topo=found],#map-clients) {display:none}
+
+/* The replay of the busiest ports */
+.race {padding:16px 20px}
+.race-head {display:flex;align-items:center;justify-content:space-between;gap:10px 20px;flex-wrap:wrap;margin-bottom:14px}
+.race-when {font-size:20px;font-weight:620;letter-spacing:-.4px;font-variant-numeric:tabular-nums;color:var(--text)}
+.race-rows {position:relative;overflow:hidden;list-style:none;margin:0;padding:0}
+.race-rows li {position:absolute;inset:0 0 auto;height:46px;display:grid;grid-template-columns:minmax(110px,230px) minmax(0,1fr) 92px;align-items:center;gap:14px;will-change:transform}
+.race-name {display:grid;min-width:0;line-height:1.3}
+.race-name b {font-size:13px;font-weight:600;color:var(--text)}
+.race-name :is(b,small) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.race-name small {font-size:11.5px}
+.race-bar {height:18px;overflow:hidden}
+.race-bar i {display:block;height:100%;width:100%;background:var(--blue);border-radius:0 4px 4px 0;will-change:transform}
+.race-value {font-size:13px;font-weight:600;text-align:right;color:var(--text);font-variant-numeric:tabular-nums}
+.race .net-note {padding:0;margin:0}
+.race-tools {display:flex;align-items:center;gap:14px;margin:14px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+.race-tools input[type=range] {flex:1;min-width:80px;padding:0;accent-color:var(--orange);background:none;border:0;box-shadow:none}
+.race-tools button {min-width:112px;gap:7px}
+.race-tools button svg {width:15px;height:15px}
+.race-tools label {display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--muted)}
+@media(max-width:600px) {
+  .race {padding:14px}
+  .race-rows li {grid-template-columns:104px minmax(0,1fr) 70px;gap:9px}
+  .race-tools {flex-wrap:wrap} .race-tools input[type=range] {order:3;flex:1 1 100%}
+}

@@ -41,6 +41,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [history.md](history.md) — Overview › History: ports, devices and clients over months and years, and how long every kind of history is kept.
 - [capacity.md](capacity.md) — Overview › Capacity: when uplinks, PoE budgets and DHCP ranges run out.
 - [reports.md](reports.md) — Overview › Reports: a weekly PDF per organization about uptime, capacity and risks, by email.
+- [animated-visuals.md](animated-visuals.md) — Sign-in scenes, loading mark, 3D network diagram, replay of the busiest ports, and how they stay smooth.
 - [site-documentation.md](site-documentation.md) — Site settings › Site documentation: one PDF of a site with its diagram, devices, cables, VLANs, IP ranges and ports, without secrets.
 - [site-map.md](site-map.md) — Network-wide: site map with health, where sites are placed, and each site's WAN address and connection stability.
 - [internet.md](internet.md) — Network › Internet and Overview › Outages: pings every second, uptime, jitter, loss, the provider, and power, internet and weather outages around each site.

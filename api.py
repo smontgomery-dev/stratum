@@ -738,6 +738,21 @@ def operations_script():
     return FileResponse(ASSETS / "operations.js", media_type="application/javascript")
 
 
+@app.get("/scenes.js", include_in_schema=False)
+def scenes_script():
+    return FileResponse(ASSETS / "scenes.js", media_type="application/javascript")
+
+
+@app.get("/diagram3d.js", include_in_schema=False)
+def diagram_3d_script():
+    return FileResponse(ASSETS / "diagram3d.js", media_type="application/javascript")
+
+
+@app.get("/race.js", include_in_schema=False)
+def race_script():
+    return FileResponse(ASSETS / "race.js", media_type="application/javascript")
+
+
 @app.get("/diagram.js", include_in_schema=False)
 def diagram_script():
     return FileResponse(ASSETS / "diagram.js", media_type="application/javascript")
@@ -926,6 +941,11 @@ def local_ai_style():
     return FileResponse(ASSETS / "local_ai.css", media_type="text/css")
 
 
+@app.get("/motion.css", include_in_schema=False)
+def motion_style():
+    return FileResponse(ASSETS / "motion.css", media_type="text/css")
+
+
 @app.get("/settings.js", include_in_schema=False)
 def settings_script():
     return FileResponse(ASSETS / "settings.js", media_type="application/javascript")
@@ -998,6 +1018,8 @@ def terminal_asset(
         "xterm.js",
         "addon-fit.js",
         "xterm.css",
+        "three.js",
+        "three-LICENSE.txt",
         "xterm-LICENSE.txt",
         "addon-fit-LICENSE.txt",
     ],

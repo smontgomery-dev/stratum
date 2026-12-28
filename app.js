@@ -2,6 +2,8 @@
 
 const $ = id => document.getElementById(id);
 const icons = {
+  cube:'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
+  play:'M7 4.5v15l12-7.5z', pause:'M8 5v14M16 5v14',
   palette:'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.4A2.2 2.2 0 0 1 16 14h2a3 3 0 0 0 3-3c0-4-4-8-9-8z M7 12h.15M10 8h.15M15 8h.15',
   desktop:'M3 4h18v13H3zM12 17v3m-4 0h8',
   spark:'M10 3l2.6 6.4L19 12l-6.4 2.6L10 21l-2.6-6.4L1 12l6.4-2.6ZM19 3v5m-2.5-2.5h5',
@@ -660,8 +662,10 @@ function overview() {
     <div id="breakdown">${states.filter(([key])=>key!=='ignored').concat(all.length>rows.length ? [['ignored',all.length-rows.length]] : [])
     .map(([key,n]) => `<button data-filter="${key}">${badge(key)}<b>${n}</b></button>`).join('')}</div>`;
 }
+// Shown while something is read: the layers of the logo, drawing themselves (motion.css).
+const strata = () => '<svg class="strata" viewBox="0 0 48 48" aria-hidden="true"><path pathLength="1" d="M24 5 43 15 24 25 5 15Z"/><path pathLength="1" d="M5 24 24 34 43 24"/><path pathLength="1" d="M5 33 24 43 43 33"/></svg>';
 function empty(glyph,heading,text,action='') {
-  return `<div class="empty">${icon(glyph)}<b>${heading}</b><p>${escapeText(text)}</p>${action}</div>`;
+  return `<div class="empty">${/^(?:Loading|Reading) /.test(heading) ? strata() : icon(glyph)}<b>${heading}</b><p>${escapeText(text)}</p>${action}</div>`;
 }
 // One look for every page the offline demo cannot show.
 function demoOnly(heading,text) {

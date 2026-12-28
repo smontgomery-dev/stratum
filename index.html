@@ -28,7 +28,9 @@
   <script defer src="./wirelesssetup.js"></script>
   <script defer src="./unifisetup.js"></script>
   <script defer src="./operations.js"></script>
+  <script defer src="./scenes.js"></script>
   <script defer src="./diagram.js"></script>
+  <script defer src="./diagram3d.js"></script>
   <script defer src="./issues.js"></script>
   <script defer src="./monitor.js"></script>
   <script defer src="./discovery.js"></script>
@@ -72,6 +74,7 @@
   <script defer src="./firewall_rules.js"></script>
   <script defer src="./ups.js"></script>
   <script defer src="./virtual.js"></script>
+  <script defer src="./race.js"></script>
   <script defer src="./history.js"></script>
   <script defer src="./capacity.js"></script>
   <script defer src="./reports.js"></script>
@@ -114,6 +117,7 @@
   <script defer src="./meraki_networks.js"></script>
   <link rel="stylesheet" href="./appearance.css">
   <link rel="stylesheet" href="./local_ai.css">
+  <link rel="stylesheet" href="./motion.css">
 </head>
 <body>
   <div id="access">
@@ -337,7 +341,7 @@
     </aside>
     <main>
       <header>
-        <button id="menu" class="icon" aria-label="Toggle navigation" aria-controls="sidebar"><i data-icon="menu"></i></button>
+        <button id="menu" class="icon" aria-label="Toggle navigation" aria-controls="sidebar"><svg class="menu-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path class="a" d="M4 6h16"/><path class="b" d="M4 12h16"/><path class="c" d="M4 18h16"/></svg></button>
         <label class="site tenant-select"><i data-nav-icon="organizations"></i><select id="tenant" aria-label="Organization"></select><i data-icon="down"></i></label>
         <label class="site"><i data-nav-icon="locations"></i><select id="site" aria-label="Filter by site"></select><i data-icon="down"></i></label>
         <button id="find" title="Search the network and console (Ctrl+K)" aria-label="Search the network and console"><i data-icon="search"></i><span>Search</span><kbd>Ctrl K</kbd></button>
@@ -1087,6 +1091,9 @@
     <div id="theme-list" role="group" aria-label="Color themes">
       <button type="button" id="theme-system" data-theme-choice="system" title="Switch between light and dark automatically"></button>
     </div>
+    <h3 id="scene-label">Sign-in scene</h3>
+    <p>What moves beside the sign-in form. Saved in this browser.</p>
+    <div id="scene-list" role="group" aria-labelledby="scene-label"></div>
   </dialog>
 </body>
 </html>
