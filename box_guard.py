@@ -320,6 +320,15 @@ class Guard:
             self.event(kind)
         self.state[name] = value
 
+    def screen(self, lines):
+        """What somebody changed in the menu on the box's screen (box_screen.py)."""
+        for line in lines[-20:]:
+            try:
+                detail = json.loads(line)["detail"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            self.event("network", str(detail))
+
     def boot(self, boot_id, clean):
         if self.state.get("boot") not in (None, boot_id) and not clean:
             self.event("boot")
@@ -488,6 +497,12 @@ def look(state):
     lines = journal(state)
     guard.usb(usb_devices(lines))
     guard.logins(lines)
+    changes = STATE / "screen-events"
+    if changes.exists():
+        # Moved first, so that a line written meanwhile waits for the next look.
+        taken = changes.replace(STATE / "screen-events.taken")
+        guard.screen((read(taken) or "").splitlines())
+        taken.unlink()
     people = accounts()
     guard.changed("accounts", people, "accounts", ("new", "removed", "changed"))
     guard.files(program_files(), release(), updating())

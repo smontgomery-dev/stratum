@@ -71,6 +71,10 @@ KINDS = {
         "The box is on another network",
         "Its router changed. Expected when it was moved or the router was replaced.",
     ),
+    "network": (
+        "The network settings were changed at the box",
+        "Someone used the repair menu on its screen. Ask who was there if you did not expect it.",
+    ),
     "clock": (
         "The box's clock jumped",
         "Log times around this moment can be wrong. It happens when the battery on the board is empty.",

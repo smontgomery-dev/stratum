@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.4 · 2026-12-28 · `ed1cb13af8e1`
+
+### Features and improvements
+
+- A Stratum Sensor on a mini PC can be repaired on site. With a screen and a keyboard, press Enter for a small menu: set the network address, test the connection to Stratum and restart. A failed test shows an error code to read out on the phone; the guide explains each one.
+- New network settings that do not reach Stratum are taken back by themselves unless someone at the box keeps them. Stratum raises an alert when the network settings of a box were changed at its screen.
+
 ## 2026.12.28.3 · 2026-12-28 · `275fec55e7f2`
 
 ### Features and improvements
