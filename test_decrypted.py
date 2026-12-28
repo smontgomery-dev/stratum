@@ -14,6 +14,7 @@ import time
 
 import pytest
 
+import db
 import decrypted
 import packet_probe as probe
 from test_app import login
@@ -423,9 +424,29 @@ def turn_on(client, uid, **more):
     return client.post("/decrypted/settings", json=body | more)
 
 
+def intake(enabled=True, site=SITE):
+    """Turn the plugin on for a site, the way the Plugins page does."""
+    import intake as plugin
+
+    with db.engine.begin() as c:
+        before = plugin.sites(c, "default")
+        db.run(
+            c,
+            """INSERT INTO plugin_sites(tenant,plugin,site,enabled,changed,actor)
+            VALUES('default','intake',:s,:e,1,'sam') ON CONFLICT(tenant,plugin,site)
+            DO UPDATE SET enabled=excluded.enabled""",
+            s=site,
+            e=int(enabled),
+        )
+        after = plugin.sites(c, "default")
+        user = {"tenant": "default", "name": "sam", "scope": ""}
+        plugin.plugin_changed(c, user, "default", "intake", before, after)
+
+
 @pytest.fixture
 def site(client):
     uid, identity = paired(client, kind="native")
+    intake()
     exchange(identity, capture_sources=CARDS)
     return client, uid, identity
 

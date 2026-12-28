@@ -284,6 +284,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./intrusion.js",
         "./dns_lookups.js",
         "./decoys.js",
+        "./plugins.js",
         "./radius.js",
         "./synthetics.js",
         "./call_quality.js",

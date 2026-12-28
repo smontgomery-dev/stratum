@@ -66,6 +66,21 @@ PLUGINS = {
             module="decoys",
             guide="decoys.md",
         ),
+        Plugin(
+            key="intake",
+            name="Stratum Intake",
+            line="Reads a copy of a site's traffic that a switch or firewall sends, to see what logs cannot show.",
+            about=(
+                "Sets up the port mirror on your switch, or shows the steps for it",
+                "Intrusion detection also finds attacks and malware by what they send",
+                "Call quality: which voice and video calls were bad, and why",
+                "Decrypted traffic, if your firewall decrypts HTTPS and sends a copy",
+            ),
+            needs="A Stratum Sensor on Linux with a second network card for the copy. Intrusion detection on firewall logs works without this plugin.",
+            pages=("decrypted", "calls"),
+            module="intake",
+            guide="intake.md",
+        ),
     )
 }
 

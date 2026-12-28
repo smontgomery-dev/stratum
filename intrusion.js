@@ -38,7 +38,7 @@ const intrusionView = (() => {
     showOperation();
   }
   async function load() {
-    const site = $('site').value, key = JSON.stringify([tenant,site,state.hours,state.view]);
+    const site = $('site').value, key = JSON.stringify([tenant,site,state.hours,state.view,hasPlugin('intake',site)]);
     const soon = held.list?.sites.some(s => s.state==='starting');
     if (held.key===key && Date.now()-held.at < (soon ? 5000 : 10000)) return held;
     const q = site ? 'site='+encodeURIComponent(site) : '';
@@ -75,7 +75,7 @@ const intrusionView = (() => {
     const strange = c.state==='running' && n.packets > 5000 && !known ? '<p class="ids-note">Packets arrive, but no website or DNS name is in them. Check that the mirror copies the port your clients use, in both directions.</p>' : '';
     const hidden = c.state==='running' && n.tls && !c.readable ? '<p><small>Encrypted pages and downloads are compared by site name, address and how the connection starts. To look inside them as well, set up Decrypted traffic. That is optional.</small></p>' : '';
     return `<div class="ids-sources">${source('Firewall logs',l,logFacts,strip(s,1,'lines'),unknown+(l.state==='running' ? '' : '<p><button type="button" data-firewalls>Open Firewall logs</button></p>'))}
-      ${source('Copy of the traffic',c,copyFacts,strip(s,3,'connections'),`${c.command ? `<div class="cap-command"><code>${esc(c.command)}</code><button type="button" data-copy>Copy</button></div>` : ''}${wrong}${kinds}${strange}${hidden}
+      ${!s.intake ? '' : source('Copy of the traffic',c,copyFacts,strip(s,3,'connections'),`${c.command ? `<div class="cap-command"><code>${esc(c.command)}</code><button type="button" data-copy>Copy</button></div>` : ''}${wrong}${kinds}${strange}${hidden}
         ${c.used ? `<p><button type="button" data-span="${esc(s.site)}">${c.state==='running' ? 'Change the switch port' : "Copy the firewall's port"}</button></p>` : ''}
         ${['none','off'].includes(c.state) && c.used ? '' : `<p><button type="button" class="link" data-mirror="${esc(s.site)}">${c.used ? 'Do not use a copy here' : 'Use a copy again'}</button></p>`}`)}</div>`;
   }
@@ -267,14 +267,15 @@ end`;
         set status active
     next
 end`;
+  const intakeOffer = '<p><b>A copy of the traffic</b> also finds attacks and malware by what they send. That is part of the plugin <b>Stratum Intake</b>. <button type="button" class="link" data-plugins>Open Plugins</button></p>';
   const block = text => `<pre><code>${esc(text)}</code></pre>`;
   const guide = list => `<details class="flow-site dec-guide" data-keep="guide" ${state.open.has('guide') || !state.shut.has('guide') && list.sites.length && !used(list).length ? 'open' : ''}><summary>What the firewall should send</summary>
       <p><b>1. Its logs.</b> Send them to the site's Stratum Sensor, as <button type="button" class="link" data-firewalls>Firewall logs</button> describes. Detection starts by itself. It finds computers that ask for or connect to sites and addresses that are known to be bad.</p>
       <p>It can only compare names that the firewall logs. On a FortiGate, use a web filter and a DNS filter profile in the policy of your clients and have them log everything, not only what they block:</p>${block(names)}
-      <p><b>2. A copy of the traffic</b>, if you want more. This also finds attacks and malware by what they send. It needs nothing from the firewall, so it also works with one that sends no logs. Install the engine once with the line under Copy of the traffic. Then choose Copy the firewall's port there: Stratum sets up the port mirror (SPAN) on the switch, or shows the steps for it. Any spare network card of the Stratum Sensor's computer works, and nothing has to be decrypted.</p>
+      ${!list.sites.some(s => s.intake) ? intakeOffer : `<p><b>2. A copy of the traffic</b>, if you want more. This also finds attacks and malware by what they send. It needs nothing from the firewall, so it also works with one that sends no logs. Install the engine once with the line under Copy of the traffic. Then choose Copy the firewall's port there: Stratum sets up the port mirror (SPAN) on the switch, or shows the steps for it. Any spare network card of the Stratum Sensor's computer works, and nothing has to be decrypted.</p>
       <p>A FortiSwitch can send the copy over the network, without a cable of its own. On the switch:</p>${block(erspan)}
       <p>A FortiGate can mirror a port of its built-in switch. Both ports have to belong to that switch, and not every model can do this:</p>${block(span)}
-      <p><small>A mirror copies everything on that port. Give it a path that can carry as much. Stratum changes nothing on the firewall, and on a switch only what you review and apply.</small></p></details>`;
+      <p><small>A mirror copies everything on that port. Give it a path that can carry as much. Stratum changes nothing on the firewall, and on a switch only what you review and apply.</small></p>`}</details>`;
 
   const ignored = list => !list.ignored.length ? '' : `<h2>Marked as normal</h2><article class="flow-site">${table(['Rule','For','Since',''],list.ignored.map(i => [`${esc(i.name)}${i.note ? `<small>${esc(i.note)}</small>` : ''}`,
     esc([i.client || 'Every client',i.site || 'every site'].join(' at ')),`${esc(date(i.created))}<small>${esc(i.actor)}</small>`,i.site || list.whole ? `<button type="button" data-unignore="${esc(i.id)}">No longer normal</button>` : '']))}</article>`;
@@ -293,6 +294,7 @@ end`;
     on('[data-hours]',e => show({hours:Number(e.dataset.hours)}));
     on('[data-turn]',e => turn(list.sites.find(s => s.site===e.dataset.turn)));
     on('[data-firewalls]',() => navigate('firewall'));
+    on('[data-plugins]',() => navigate('plugins'));
     on('[data-span]',e => portMirror.open(e.dataset.span,() => again(true)));
     on('[data-mirror]',async e => { const s = list.sites.find(x => x.site===e.dataset.mirror); e.disabled = true; await api('intrusion/settings',{site:s.site,enabled:true,mirror:!s.copy.used}); again(true) });
     on('[data-copy]',async e => { await navigator.clipboard.writeText(e.previousElementSibling.textContent); e.textContent = 'Copied' });

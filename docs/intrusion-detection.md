@@ -7,7 +7,7 @@ It starts by itself at a site as soon as a firewall sends something there:
 | What arrives | What is found | What you do |
 |---|---|---|
 | **The firewall's logs** | Clients that ask for or connect to about 41,000 known bad sites and addresses: malware, fake sign-in pages, control servers | Send the logs to the site's Stratum Sensor, see [Firewall logs](firewall.md). Nothing to install |
-| **A copy of the traffic**, encrypted as it is | The same, and attacks and malware by what they send and how their encrypted connections look. All 48,000 rules | One line on the Stratum Sensor's computer, and a port mirror |
+| **A copy of the traffic**, encrypted as it is | The same, and attacks and malware by what they send and how their encrypted connections look. All 48,000 rules | The plugin [Stratum Intake](intake.md), one line on the Stratum Sensor's computer, and a port mirror |
 | **A decrypted copy** | Also what is inside encrypted pages and downloads | Optional: [Decrypted traffic](decrypted-traffic.md) |
 
 Each row includes the one before. Turn it off per site with **Turn off**. It then stays off.
@@ -55,6 +55,8 @@ Without them only the addresses in the traffic logs are compared, and the page s
 **What logs cannot show:** what was sent inside a connection. An attack on a server, a password on a fake site that no list knows yet, or malware with a new address is only visible in a copy of the traffic. When clients ask an internal DNS server, the firewall sees that server as the one who asks. The finding says so.
 
 ## A copy of the traffic
+
+This part needs the plugin [Stratum Intake](intake.md). Without it the page compares the firewall's logs and does not offer a copy.
 
 1. On the Stratum Sensor's computer, run once. It needs the Stratum Sensor **in Docker** on Linux (x86-64 or arm64) and about 1 GB of free memory:
 
