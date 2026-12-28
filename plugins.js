@@ -39,14 +39,14 @@ const pluginsView = (() => {
     const key = p.key;
     return `<section class="panel" data-card="${key}"><div class="plugin-head">${objectIcon(p.pages[0])}<div><h2>${esc(p.name)}</h2><p>${esc(p.line)}</p></div><div class="op-row">${buttons}</div></div>
       <ul class="plugin-points">${p.about.map(x => `<li>${icon('check')}${esc(x)}</li>`).join('')}</ul>
-      <p class="wclient-meta plugin-needs">${esc(p.needs)}</p>
-      ${on.length ? `<details data-keep="${key}" ${state.open.has(key) || wrong && !state.open.has('-' + key) ? 'open' : ''}><summary>${esc(summary)}${wrong ? `<small>${plural(wrong, 'needs', 'need')} a look</small>` : ''}</summary>
+      <p class="wclient-meta plugin-needs"><b>Needs:</b> ${esc(p.needs)}</p>
+      ${on.length ? `<details class="ip-group" data-keep="${key}" ${state.open.has(key) || wrong && !state.open.has('-' + key) ? 'open' : ''}><summary>${esc(summary)}${wrong ? `<small>${plural(wrong, 'needs', 'need')} a look</small>` : ''}</summary>
         <div class="ip-table">${table(['Site','Stratum Sensor','State','Version',''], rows(p, d))}</div></details>` : ''}</section>`;
   }
 
   function draw(root, d) {
-    root.innerHTML = `<div class="plugins">${state.note ? `<p class="alert" role="alert">${esc(state.note)}</p>` : ''}
-      <p class="wclient-meta">A plugin adds a feature to your Stratum Sensors. Nothing has to be downloaded: it arrives and stays up to date with the Stratum Sensor's own signed updates, and runs only at the sites you choose.</p>
+    root.innerHTML = `<div class="ipam plugins">${state.note ? `<p class="alert" role="alert">${esc(state.note)}</p>` : ''}
+      <p class="plugins-about">A plugin adds a feature to your Stratum Sensors. Nothing has to be downloaded: it arrives and stays up to date with the Stratum Sensor's own signed updates, and runs only at the sites you choose.</p>
       ${d.plugins.map(p => card(p, d)).join('')}</div>`;
     const bind = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     const plugin = key => d.plugins.find(p => p.key === key);
@@ -69,9 +69,9 @@ const pluginsView = (() => {
     }
     const every = !added || p.everywhere;
     const count = s => d.connectors[s] ? plural(d.connectors[s], 'Stratum Sensor') : 'no Stratum Sensor yet';
-    const form = panel(`${added ? 'Choose sites for' : 'Add'} ${p.name}`, `<p>${esc(p.needs)}</p>
-      <label class="inline"><input type="radio" name="where" value="every" ${every ? 'checked' : ''}><span>Every site <small>Sites you add later get it too</small></span></label>
-      <label class="inline"><input type="radio" name="where" value="some" ${every ? '' : 'checked'}><span>Only the sites I choose</span></label>
+    const form = panel(`${added ? 'Choose sites for' : 'Add'} ${p.name}`, `<p><b>Needs:</b> ${esc(p.needs)}</p>
+      <label class="inline plugin-where"><input type="radio" name="where" value="every" ${every ? 'checked' : ''}><span>Every site <small>Sites you add later get it too</small></span></label>
+      <label class="inline plugin-where"><input type="radio" name="where" value="some" ${every ? '' : 'checked'}><span>Only the sites I choose</span></label>
       <div class="plugin-sites" ${every ? 'hidden' : ''}>${p.sites.map((s, i) => `<label class="inline"><input type="checkbox" name="s${i}" ${s.on ? 'checked' : ''}><span>${esc(s.site)} <small>${count(s.site)}</small></span></label>`).join('')}</div>
       <footer>${action(added ? 'Save' : 'Add', true)}</footer>`, async v => {
       const some = v.where === 'some', picked = p.sites.filter((s, i) => v['s' + i] === 'on');

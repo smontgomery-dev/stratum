@@ -358,6 +358,7 @@ HISTORY: tuple[History, ...] = (
         counters=("sent", "answered", "ms_sum", "ms_max"),
         key=("server", "bucket"),
     ),
+    History("decoy_visits", ("at", "id"), column="at"),
     History(
         "decoy_hits",
         ("last_seen", "tenant", "site", "source", "service"),

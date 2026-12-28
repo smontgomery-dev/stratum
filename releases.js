@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.15",
+    "date": "2026-12-28",
+    "id": "a1fcf20e6673",
+    "features": [
+      "Reading a copy of a site's traffic is the plugin Stratum Intake now, under Administration, Plugins. It holds the port mirror setup, the copy of the traffic in Intrusion detection, Decrypted traffic and Call quality. Sites that use a copy keep it with this update. Intrusion detection on firewall logs works without it."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.14",
     "date": "2026-12-28",
     "id": "da1ee69d7f66",

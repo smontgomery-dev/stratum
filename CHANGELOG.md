@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.15 · 2026-12-28 · `a1fcf20e6673`
+
+### Features and improvements
+
+- Reading a copy of a site's traffic is the plugin Stratum Intake now, under Administration, Plugins. It holds the port mirror setup, the copy of the traffic in Intrusion detection, Decrypted traffic and Call quality. Sites that use a copy keep it with this update. Intrusion detection on firewall logs works without it.
+
 ## 2026.12.28.14 · 2026-12-28 · `da1ee69d7f66`
 
 ### Features and improvements

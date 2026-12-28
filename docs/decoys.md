@@ -1,8 +1,8 @@
-# Security: decoys
+# Stratum Deception
 
-**Security → Decoys** puts fake services beside a site's Stratum Sensor: a file share, an old sign-in page and Telnet. Nobody has a reason to use them, so a single connection is a strong sign that somebody, or some malware, is looking around inside the network.
+**Stratum Deception** is a [plugin](plugins.md) for your Stratum Sensors. It puts fake services beside a site's Stratum Sensor: a file share, an old sign-in page and Telnet. Nobody has a reason to use them, so a single connection is a strong sign that somebody, or some malware, is looking around inside the network.
 
-![Decoys](decoys.png)
+![Stratum Deception](decoys.png)
 
 | Decoy | Port | What a visitor sees |
 |---|---|---|
@@ -14,10 +14,11 @@
 
 It needs a Stratum Sensor on Linux, as a service or in Docker. Windows Stratum Sensors cannot run decoys yet.
 
-1. **Security → Decoys**, **Turn on** at the site. Choose the decoys and a name that fits your other servers. Only administrators see this page.
-2. Decoys answer the site's management networks. If your clients are in other networks, add those too.
-3. Run the line that the page shows on the Stratum Sensor's computer, once: `sudo STRATUM_DECOYS=1 sh /opt/stratum-site/install.sh`. Later changes on the page need nothing more. `STRATUM_DECOYS=0` removes the decoys from that computer. A [Stratum box](connector-box.md) set up from the box kit needs no line: decoys are allowed there from the start and stay closed until you turn them on.
-4. The page says **Listening**, and where. To try it, open `http://<that address>` on another computer of the site. It shows up on the page within a minute.
+1. **Administration → Plugins**, **Stratum Deception**: choose every site or some. **Security → Deception** appears in the menu. A site that had decoys before this was a plugin has it already, with its settings and history.
+2. All three decoys start with default settings. **Change** at the site picks the decoys and a name that fits your other servers.
+3. Decoys answer the site's management networks. If your clients are in other networks, add those too.
+4. Run the line that the page shows on the Stratum Sensor's computer, once: `sudo STRATUM_DECOYS=1 sh /opt/stratum-site/install.sh`. Later changes on the page need nothing more. `STRATUM_DECOYS=0` removes the decoys from that computer. A [Stratum box](connector-box.md) set up from the box kit needs no line: decoys are allowed there from the start and stay closed until the site has the plugin.
+5. The page says **Listening**, and where. To try it, open `http://<that address>` on another computer of the site. It shows up on the page within a minute.
 
 If a port is already in use on that computer, the page says which. The other decoys work without it.
 
@@ -28,6 +29,19 @@ The page names the device, says which decoys it reached, whether a sign-in was t
 A sign-in attempt is more serious than a connection and is listed first. If an account of yours was used, change its password: somebody has it, or is guessing it.
 
 **Alerts** use the way the site already sends its other ones: choose it when you turn decoys on, or later on the page. There is one alert per device, not one per connection. Stratum also warns when decoys that were on stop listening for an hour.
+
+**See every visit** opens one visitor:
+
+- **What it looks like**, in plain words: guessing passwords, a program instead of a person, a known scanner, a search for files with passwords, or a check for open ports.
+- **Who it is**: address, MAC address, where it is connected, what it calls itself, its Windows version, its program and the accounts it tried. The last ones are what the visitor says about itself, and it can lie.
+- **Every visit**: when, which decoy, what it did, how long and at which Stratum Sensor.
+- **Also seen elsewhere**: other sites where the same MAC address, computer name or account turned up. Names that exist everywhere, such as `administrator`, do not count. An administrator of one site does not see other sites.
+
+The page also has the visits per day, every Windows account that somebody tried, and each decoy with its address and its last visit.
+
+A decoy describes the first visits of a burst and only counts the rest, so that a flood cannot fill anything. Stratum keeps at most 20,000 visits per site, for as long as **Overview → History** says.
+
+**An older Stratum Sensor installation** keeps its decoys and counts connections, sign-ins and accounts as before. Single visits are described once its installation is updated.
 
 ## What does not count
 
@@ -40,9 +54,10 @@ Somebody may type a real password into a decoy. **It is never stored, logged or 
 
 - The sign-in page does not submit the password field. If a program sends one anyway, the content of the request is dropped unread.
 - On Telnet, the decoy only watches for the Enter key.
-- Of a Windows sign-in, only the account's name is read. The proof of the password is not.
+- Of a Windows sign-in, only the names of the account and the computer and the Windows version are read. The proof of the password is not.
+- What a visitor asked for is not kept either, only its kind, such as "files that hold passwords".
 
-Stratum keeps the address, the time, the decoy, how often a sign-in was tried, and the names of Windows accounts.
+Stratum keeps the address, the time and length of a visit, the decoy, how often a sign-in was tried, the names of Windows accounts and computers, the Windows version, and words from a fixed list for what the visitor did and which program it says it is.
 
 ## Why it is no way into the Stratum Sensor
 
@@ -65,12 +80,18 @@ Without a word from the Stratum Sensor for 10 minutes, the door closes the ports
 - When a router or firewall between a client and the decoy hides addresses (NAT), the page names that device and not the client.
 - An empty list says something only while the page says **Listening**.
 
+## Turn them off
+
+**Turn off** on the page stops the decoys of a site. Removing the plugin under **Administration → Plugins** stops them too and hides the page. Either way the settings and the history stay.
+
 ## What was tested
+
+Single visits, in December 2026: Nmap, smbclient, impacket, curl and Telnet from another network on one Linux computer. A test password was in no output. An old installation with a new Stratum Sensor, and the other way around, kept listening and counting.
 
 Real programs against the running decoys: two Windows file-sharing clients (impacket and smbprotocol), curl and Telnet. Both ways to run it, Docker and a Linux service on Ubuntu 24.04, in containers: a visitor is reported, the password is not in any log or file, and the player cannot reach a network, a key or the Stratum Sensor's files. Not yet run at a real site or with Windows' own file browser.
 
 ## For developers
 
-- `decoy.py`: `door`, `play` and `Link` (used by `connector.py`). `decoys.py`: settings, what arrives, alerts, API. `decoys.js`: the page. Migration 156.
+- `decoy.py`: `door`, `play` and `Link` (used by `connector.py`). `decoys.py`: settings, what arrives, alerts, API. `decoys.js`: the page. `decoys.visitor` is `GET /decoys/visitor`. Migrations 156, 169 (plugins) and 171 (visits). `decoy.py` belongs to the signed installation: its changes reach a site with the next signed one, not with the normal update.
 - `decoys.incident_events(c, tenant, since, until)` for incidents, `decoys.open_ports(c, tenant, site)` for the subnet scan, so that a decoy is not reported as an open port, and `GET /decoys/summary` for the Security overview.
-- Tests: `test_decoys.py`.
+- Tests: `test_decoys.py`, and `tests/deception_app.py` for the page in Chromium.

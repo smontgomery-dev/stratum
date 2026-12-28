@@ -224,8 +224,8 @@ KINDS = {
     ),
     "decoys": Kind(
         title="Decoys",
-        text="Security › Decoys: which address touched a fake service, per day. Never what was typed there.",
-        tables=(("decoy_hits", "last_seen", 0),),
+        text="Stratum Deception: which address touched a fake service, when, and what it tried. Never what was typed there.",
+        tables=(("decoy_hits", "last_seen", 0), ("decoy_visits", "at", 0)),
         compact=90,
         roomy=400,
         low=7,

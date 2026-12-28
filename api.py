@@ -6287,6 +6287,12 @@ def decoy_list(user: ScopedUser, site: str = ""):
     return decoys.listing(user, site)
 
 
+@app.get("/decoys/visitor")
+def decoy_visitor(user: ScopedUser, site: str, source: IPv4Address):
+    """Everything known about one address that touched a decoy."""
+    return decoys.visitor(user, site, str(source))
+
+
 @app.get("/decoys/summary")
 def decoy_summary(user: ScopedUser, site: str = ""):
     return decoys.summary(user, site)
