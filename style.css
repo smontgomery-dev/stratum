@@ -756,7 +756,7 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #connector-list button[data-update] {color:inherit}
 #connector-list .role {font-size:11px;color:var(--muted);margin-left:6px}
 #connector-list .actions-row {display:flex;gap:6px}
-#connector-list button[data-prefer] {color:inherit}
+#connector-list button[data-prefer],#connector-list button[data-swap] {color:inherit}
 #pair-connector div,#connector-code div {display:flex;gap:9px;margin-top:7px}
 #connectors input {margin:0;min-width:0;flex:1}
 #connectors button {white-space:nowrap}
@@ -3866,7 +3866,13 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #box-setup .box-kinds {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:8px 0}
 #box-setup .box-kinds section {display:grid;gap:7px;align-content:start;padding:12px;border:1px solid var(--line);border-radius:8px}
 #box-setup .box-kinds button {justify-self:start}
-#claim-box {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#claim-box,#stock-box {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#stock-box small {flex:1 0 100%}
+#connector-stock .panel {margin-top:18px}
+#connector-stock .stock-blocked {border:0;border-top:1px solid var(--line);border-radius:0;margin:0;background:none;padding:0 20px 14px}
+#connector-stock .stock-blocked summary {display:list-item;cursor:pointer;color:var(--muted);font-size:13px;padding:14px 0 10px}
+#connector-stock .stock-blocked summary::before {display:none}
+.stock-number {font-size:26px;letter-spacing:.06em;user-select:all}
 #connectors #claim-code {flex:1 1 100%;font-family:var(--mono)}
 #connectors #claim-name {flex:1 1 110px}
 #box-recovery {margin:14px 0;padding:12px 14px;border:1px solid var(--accent-line);border-radius:10px;background:var(--tint)}

@@ -59,6 +59,7 @@ import config_save
 import connection_checks
 import connector_address
 import connector_health
+import connector_stock
 import connector_updates
 import connectors
 import console_relay
@@ -807,6 +808,13 @@ def traffic_script():
 @app.get("/connectors.js", include_in_schema=False)
 def connectors_script():
     return FileResponse(ASSETS / "connectors.js", media_type="application/javascript")
+
+
+@app.get("/connector_stock.js", include_in_schema=False)
+def connector_stock_script():
+    return FileResponse(
+        ASSETS / "connector_stock.js", media_type="application/javascript"
+    )
 
 
 @app.get("/sensor.js", include_in_schema=False)
@@ -4243,9 +4251,36 @@ def new_connector(data: connectors.Pair, user: ScopedUser):
     issued = connectors.issue(user, data)
     if "claim" in issued:
         return issued  # the box is already installed and asks by itself
+    return with_install(issued)
+
+
+def with_install(issued):
     # With the hub's own CA, offer one-line installs that carry the code.
     install = site_install.commands(issued["code"])
     return {**issued, "install": install} if install else issued
+
+
+@app.get("/connectors/stock")
+def connector_stock_list(user: ScopedUser):
+    """Boxes that belong to no site yet, those on their way, and blocked ones."""
+    return connector_stock.view(user)
+
+
+@app.post("/connectors/stock")
+def add_connector_stock(data: connector_stock.Box, user: ScopedUser):
+    return connector_stock.add(user, data)
+
+
+@app.post("/connectors/stock/remove")
+def remove_connector_stock(data: connector_stock.Serial, user: ScopedUser):
+    return connector_stock.remove(user, data)
+
+
+@app.post("/connectors/{uid}/swap")
+def swap_connector(uid: str, data: connector_stock.Swap, user: ScopedUser):
+    """Another computer takes over from this connector, which is then blocked."""
+    made = connector_stock.swap(user, uid, data)
+    return with_install(made) if "code" in made else made
 
 
 @app.get("/connectors/box")
