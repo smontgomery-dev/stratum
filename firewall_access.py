@@ -3,6 +3,7 @@
 A firewall is only read until an administrator turns on one of these, for that firewall:
 
 - config: change its rules, addresses and services (firewall_config.py),
+- quarantine: ban the IP addresses of a client in quarantine (firewall_ban.py),
 - web: open its own web page through Stratum (firewall_web.py), for named people.
 
 It is a second lock: a change also needs an API token that may write, and the page needs
@@ -14,6 +15,7 @@ import json
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+import config_save
 import db
 import drivers
 import platforms
@@ -21,8 +23,11 @@ import port_config
 from db import now, run
 from tenancy import log, require_admin
 
+# Makes that can ban a client's address (firewall_ban.py).
+HOLDS = ("fortigate",)
 NONE = {
     "config": False,
+    "quarantine": False,
     "web": False,
     "web_users": [],
     "web_port": None,  # Not chosen yet: the port of the API, or 443.
@@ -41,6 +46,7 @@ def of(c, uid):
         return dict(NONE)
     return {
         "config": bool(row["config"]),
+        "quarantine": bool(row["quarantine"]),
         "web": bool(row["web"]),
         "web_users": json.loads(row["web_users"]),
         "web_port": row["web_port"],
@@ -86,6 +92,7 @@ def administrators(c, tenant, site):
 class Access(BaseModel):
     model_config = ConfigDict(extra="forbid")
     config: bool | None = None
+    quarantine: bool | None = None
     web: bool | None = None
     web_users: list[str] | None = Field(None, max_length=200)
 
@@ -101,8 +108,23 @@ def change(user, uid, data: Access):
         old = of(c, uid)
         new = {
             k: old[k] if getattr(data, k) is None else getattr(data, k)
-            for k in ("config", "web", "web_users")
+            for k in ("config", "quarantine", "web", "web_users")
         }
+        if new["quarantine"] and not old["quarantine"] and row["platform"] not in HOLDS:
+            raise HTTPException(409, "Stratum cannot hold clients at this make of firewall yet.")  # fmt: skip
+        if old["quarantine"] and not new["quarantine"]:
+            held = run(
+                c,
+                """SELECT COUNT(*) FROM quarantines WHERE device=:i AND method='firewall'
+                AND state IN ('waiting','applying','active','releasing')""",
+                i=uid,
+            ).scalar()
+            if held:
+                raise HTTPException(
+                    409,
+                    f"This firewall holds {held} client{'s' * (held > 1)} in quarantine. "
+                    "Release them first under Security › Quarantine.",
+                )
         if new["config"] and not old["config"] and row["platform"] not in firewall_device.TOPICS:  # fmt: skip
             raise HTTPException(409, "Stratum cannot change this make of firewall yet.")
         if new["web"] and not old["web"]:
@@ -121,12 +143,13 @@ def change(user, uid, data: Access):
             # The page's port and its confirmed certificate stay as they are.
             run(
                 c,
-                """INSERT INTO firewall_access(device,config,web,web_users,web_port,actor,stamp)
-                VALUES(:i,:config,:web,:u,:p,:a,:t) ON CONFLICT(device) DO UPDATE SET
-                config=excluded.config,web=excluded.web,web_users=excluded.web_users,
+                """INSERT INTO firewall_access(device,config,quarantine,web,web_users,web_port,actor,stamp)
+                VALUES(:i,:config,:hold,:web,:u,:p,:a,:t) ON CONFLICT(device) DO UPDATE SET
+                config=excluded.config,quarantine=excluded.quarantine,web=excluded.web,web_users=excluded.web_users,
                 actor=excluded.actor,stamp=excluded.stamp""",
                 i=uid,
                 config=int(new["config"]),
+                hold=int(new["quarantine"]),
                 web=int(new["web"]),
                 u=json.dumps(new["web_users"]),
                 p=port(c, uid),
@@ -159,6 +182,8 @@ def view(user, uid):
             **found,
             "web_port": found["web_port"] or port(c, uid),
             "can_config": row["platform"] in firewall_device.TOPICS,
+            "can_quarantine": row["platform"] in HOLDS,
+            "quarantine_ready": config_save.enabled(c, "quarantine"),
             "can_change": user["role"] == "admin" and not user["scope"],
             "web_problem": firewall_web.unready(row),
             "web_open": bool(found["web"] and user["name"] in found["web_users"]),

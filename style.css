@@ -3721,6 +3721,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #quarantine label {display:block;font-size:13px;font-weight:550;margin-top:14px}
 #quarantine label>input:not([type]),#quarantine select {display:block;width:100%;margin-top:7px;padding:10px 13px;font-size:14px}
 #quarantine .q-hint {margin-top:8px;color:var(--muted);font-size:12.5px;line-height:1.5}
+#quarantine .q-wake {margin-top:10px}
 #quarantine .q-check {display:flex;gap:11px;align-items:flex-start;font-weight:400;line-height:1.5;cursor:pointer}
 #quarantine .q-check[hidden] {display:none}
 .q-check input,.q-methods input {width:16px;height:16px;margin:3px 0 0;padding:0;flex:none;accent-color:var(--accent)}
