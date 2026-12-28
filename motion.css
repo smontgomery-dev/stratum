@@ -55,6 +55,29 @@
 }
 @media(prefers-reduced-motion:reduce) { .menu-mark path,.art::before {transition:none} }
 
+/* Buttons. They answer the pointer, show that they are working, and show a check when the
+   server confirmed a save (press in app.js). A button that deletes or stops something keeps
+   still: no lift, no shrinking, no check. */
+.primary svg {flex:none}
+button:is(.working,.saved)>svg {display:none}
+button:is(.working,.saved)::after {content:"";width:15px;height:15px;flex:none;box-sizing:border-box}
+button.lead:is(.working,.saved)::after {order:-1}
+button.working:disabled,:disabled button.working {opacity:.85}
+button.working::after {border:2px solid color-mix(in srgb,currentColor 28%,transparent);border-top-color:currentColor;border-radius:50%}
+button.saved::after {background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12.500l5.500 5.500L20 6.500'/%3E%3C/svg%3E") center/contain no-repeat}
+@media(prefers-reduced-motion:no-preference) {
+  button {transition:background-color .15s,border-color .15s,color .15s,opacity .15s,box-shadow .18s,scale .12s ease-out,translate .18s ease-out}
+  button>svg {transition:translate .18s ease-out}
+  button:is(.primary,.sso-button):not(:disabled,.danger,[data-plain]):hover {translate:0 -1px;box-shadow:0 5px 14px -6px color-mix(in srgb,var(--orange) 55%,transparent)}
+  button.sso-button:not(:disabled):hover {box-shadow:0 5px 14px -8px #000a}
+  #enter:not(:disabled):hover>svg {translate:4px 0}
+  button:not(:disabled,.danger,.link,[data-plain],[role],nav *,td *,.topo-stage *,.topo-3d *):active {scale:.975;translate:0 0;box-shadow:none}
+  button.working::after {animation:turn .7s linear infinite}
+  button.saved::after {animation:check .32s ease-out}
+  @keyframes turn {to {rotate:360deg}}
+  @keyframes check {from {clip-path:inset(0 100% 0 0);scale:.7} to {clip-path:inset(0);scale:1}}
+}
+
 /* The diagram in three dimensions */
 .topo-3d {position:absolute;inset:0;overflow:hidden;background:var(--input)}
 .topo-3d>canvas {display:block;width:100%;height:100%;cursor:grab;touch-action:none}

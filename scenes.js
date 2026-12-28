@@ -9,6 +9,34 @@ const scenes = (() => {
   const ORANGE = '255,122,26', BLUE = '120,170,255';
   const near = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 
+  // The first choice: calm layers of thin lines, with a few points of traffic on them.
+  function layers(w,h) {
+    const rows = 24, top = h*.24, step = h*.5/rows, main = 9;
+    const lights = Array.from({length:5},(_,i) => ({row:[main,3,14,19,main][i],at:i*.21,speed:[.034,.022,.027,.019,.034][i]}));
+    let t = 0;
+    const y = (row,x) => {
+      const u = x/w, d = row/rows;
+      return top+row*step+Math.sin(u*4.2+t*.16+d*2.3)*h*.05*(.5+d)+Math.sin(u*8.6-t*.11+d*4.1)*h*.018;
+    };
+    return {
+      step(dt) { t += dt; for (const l of lights) l.at = (l.at+l.speed*dt)%1 },
+      draw(c) {
+        for (let row=0;row<rows;row++) {
+          const g = c.createLinearGradient(0,0,w,0), tone = row===main ? ORANGE : '150,170,200', most = row===main ? .75 : .1+.16*Math.sin(row/rows*Math.PI);
+          g.addColorStop(0,`rgba(${tone},0)`); g.addColorStop(.3,`rgba(${tone},${(most*.6).toFixed(3)})`); g.addColorStop(.7,`rgba(${tone},${most.toFixed(3)})`); g.addColorStop(1,`rgba(${tone},0)`);
+          c.strokeStyle = g; c.lineWidth = row===main ? 1.5 : 1;
+          c.beginPath();
+          for (let x=0;x<=w+12;x+=12) c.lineTo(x,y(row,x));
+          c.stroke();
+        }
+        for (const l of lights) {
+          const x = l.at*w, shown = Math.sin(l.at*Math.PI), tone = l.row===main ? ORANGE : '190,206,230';
+          disc(c,x,y(l.row,x),6,`rgba(${tone},${(.14*shown).toFixed(3)})`);
+          disc(c,x,y(l.row,x),2,`rgba(${tone},${(.95*shown).toFixed(3)})`);
+        }
+      }
+    };
+  }
   // Points that drift and join when they are close. The pointer joins too, and a click sends a ripple.
   function network(w,h) {
     const dots = Array.from({length:Math.min(130,Math.round(w*h/6200))},() => ({x:rnd(0,w),y:rnd(0,h),vx:rnd(-14,14),vy:rnd(-14,14),r:rnd(1.2,2.4),hot:Math.random()<.22}));
@@ -368,6 +396,7 @@ const scenes = (() => {
   }
 
   const list = {
+    layers:{name:'Layers',make:layers},
     network:{name:'Network',make:network,art:true,hint:'Move the mouse to join the network. Click to send a ripple.'},
     stars:{name:'Night sky',make:stars,hint:'Move the mouse to draw constellations.'},
     orbits:{name:'Solar system',make:orbits,hint:'Click to add a planet. Gravity does the rest.'},
@@ -385,7 +414,7 @@ const scenes = (() => {
   const art = document.querySelector('#access .art'), canvas = document.createElement('canvas'), bar = document.createElement('div');
   const read = key => { try { return localStorage.getItem(key) } catch { return null } };
   const write = (key,value) => { try { localStorage.setItem(key,value) } catch { /* Private browsing. */ } };
-  let choice = 'network', scene = null, size = [0,0], frame = 0, last = 0, paused = read('stratum.scene.paused')==='1', seen = false, down = false;
+  let choice = 'layers', scene = null, size = [0,0], frame = 0, last = 0, paused = read('stratum.scene.paused')==='1', seen = false, down = false;
 
   // More than 1.5 points per pixel is not visible in motion. A slow computer draws fewer
   // points instead of fewer frames: tick() lowers ease until the motion is smooth.
@@ -436,7 +465,7 @@ const scenes = (() => {
     run();
   }
   function choose(id) {
-    choice = Object.hasOwn(list,id) ? id : 'network';
+    choice = Object.hasOwn(list,id) ? id : 'layers';
     for (const b of document.querySelectorAll('[data-scene]')) b.setAttribute('aria-pressed',String(b.dataset.scene===choice));
     build();
   }
