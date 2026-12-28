@@ -171,7 +171,7 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('signin');
     const theme = async id => {
       await page.click('[data-theme-choice="'+id+'"]');
-      assert.equal(await page.locator('#appearance [aria-pressed=true]').getAttribute('data-theme-choice'),id);
+      assert.equal(await page.locator('#appearance [data-theme-choice][aria-pressed=true]').getAttribute('data-theme-choice'),id);
     };
     const currentTheme = () => page.locator('html').getAttribute('data-theme');
     assert.equal(await currentTheme(),'stratum');
