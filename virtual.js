@@ -1,6 +1,6 @@
 'use strict';
 
-// Infrastructure › Virtual hosts: the virtual switches of every host, with their port
+// Network › Virtual hosts: the virtual switches of every host, with their port
 // groups, the virtual machines on them and the physical uplinks, and the traffic of every
 // virtual adapter (virtual.py on the hub, drivers.EsxiHost and others on the poller).
 // What differs between vendors is in words. Nothing here contacts

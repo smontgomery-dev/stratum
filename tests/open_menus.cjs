@@ -1,4 +1,4 @@
-// The menu's sections and submenus start closed. A test that clicks a page in the menu opens them first,
+// The menu's sections start closed. A test that clicks a page in the menu opens them first,
 // as a person does. Use: openMenus(page), once per page.
 module.exports = page => {
   const click = page.click.bind(page);

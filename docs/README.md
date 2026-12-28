@@ -44,7 +44,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [site-documentation.md](site-documentation.md) — Site settings › Site documentation: one PDF of a site with its diagram, devices, cables, VLANs, IP ranges and ports, without secrets.
 - [site-map.md](site-map.md) — Network-wide: site map with health, where sites are placed, and each site's WAN address and connection stability.
 - [internet.md](internet.md) — Network › Internet and Overview › Outages: pings every second, uptime, jitter, loss, the provider, and power, internet and weather outages around each site.
-- [troubleshooting.md](troubleshooting.md) — Troubleshooting › Speed test: download, upload and latency of a site's internet connection, run by its Stratum Sensor.
+- [troubleshooting.md](troubleshooting.md) — Operations › Speed test: download, upload and latency of a site's internet connection, run by its Stratum Sensor.
 - [syslog.md](syslog.md) — syslog and SNMPv3 traps.
 - [authentication.md](authentication.md) — Authentication: who is signed in where (802.1X, MAC sign-ins, RADIUS accounting), why sign-ins fail, the RADIUS log, user timelines, RADIUS server health and certificate expiry, with setup per RADIUS server.
 - [firewall-config.md](firewall-config.md) — change a firewall from Stratum, and open its own web page through it.
@@ -72,7 +72,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [system-backups.md](system-backups.md) — backups of Stratum itself: encrypted copies off the server, the restore check, bringing Stratum back on a new server.
 - [config-backups.md](config-backups.md) — configuration backups: schedules by site, versions, comparison, restore plans.
 - [compliance.md](compliance.md) — baselines for configurations, drift, exceptions and alerts.
-- [cable-health.md](cable-health.md) — Troubleshooting › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
+- [cable-health.md](cable-health.md) — Operations › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
 - [ping-test.md](ping-test.md) — ping a device from a Stratum Sensor, or trace the way to it, and read the result.
 - [site-scanning.md](site-scanning.md) — exposure scan: what a site has open to the internet, devices and weak spots on its network, new devices, schedule and alerts.
 - [packet-capture.md](packet-capture.md) — capture packets on a Stratum Sensor's network card or a Catalyst port and download the pcap.
@@ -92,10 +92,10 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [suspicious-clients.md](suspicious-clients.md) — access ports and wired clients that behave oddly (replugs, many MACs, spoofing, security violations), with an optional AI review.
 - [dhcp-arp.md](dhcp-arp.md) — Security → DHCP and ARP: rogue DHCP servers, devices that answer for a gateway or another client, what is needed to see them, and alerts.
 - [cves.md](cves.md) — CVEs matched to switch and firewall releases (NVD, CISA KEV, EPSS, optional Cisco PSIRT) with patching plans.
-- [hyper-v.md](hyper-v.md) — Microsoft Hyper-V under Infrastructure › Virtual hosts: preparing the host for WinRM, virtual switches, VLANs, virtual machines and the traffic of every adapter.
-- [proxmox.md](proxmox.md) — Proxmox VE under Infrastructure › Virtual hosts: bridges, VLANs, SDN, virtual machines, containers and the traffic of every adapter.
-- [esxi.md](esxi.md) — VMware ESXi under Infrastructure › Virtual hosts: virtual switches, virtual machines and the traffic of every vNIC, read from each host.
-- [ups.md](ups.md) — Infrastructure › UPS power: UPS units read over SNMP (UPS-MIB, APC PowerNet-MIB), with issues and automation triggers.
+- [hyper-v.md](hyper-v.md) — Microsoft Hyper-V under Network › Virtual hosts: preparing the host for WinRM, virtual switches, VLANs, virtual machines and the traffic of every adapter.
+- [proxmox.md](proxmox.md) — Proxmox VE under Network › Virtual hosts: bridges, VLANs, SDN, virtual machines, containers and the traffic of every adapter.
+- [esxi.md](esxi.md) — VMware ESXi under Network › Virtual hosts: virtual switches, virtual machines and the traffic of every vNIC, read from each host.
+- [ups.md](ups.md) — Network › UPS power: UPS units read over SNMP (UPS-MIB, APC PowerNet-MIB), with issues and automation triggers.
 - [signing-in.md](signing-in.md) — Stay signed in on a device, passkeys, and what to do about a lost phone.
 - [mobile-app.md](mobile-app.md) — Phone app at `/app`: push alerts, acknowledge, mute a device and bounce a port.
 - [offline.md](offline.md) — Mark offline on a device page: ignore a device without removing it.

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.1 · 2026-12-28 · `59cf20ef66d3`
+
+### Features and improvements
+
+- The main menu has no submenus any more. Its eight sections start closed, and opening one shows all its pages.
+
 ## 2026.12.27.2 · 2026-12-27 · `d0ae66361965`
 
 ### Features and improvements

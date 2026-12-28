@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.1",
+    "date": "2026-12-28",
+    "id": "59cf20ef66d3",
+    "features": [
+      "The main menu has no submenus any more. Its eight sections start closed, and opening one shows all its pages."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.27.2",
     "date": "2026-12-27",
     "id": "d0ae66361965",
