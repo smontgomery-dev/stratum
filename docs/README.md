@@ -102,6 +102,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [alert-channels.md](alert-channels.md) — Alerts: Teams, Slack, PagerDuty and signed webhooks, and maintenance windows that mute alerts.
 - [email-alerts.md](email-alerts.md) — Alerts › Email delivery: alert and automation email from each organization's Google Workspace or Microsoft 365 mailbox over OAuth, with per-site mailboxes and recipients.
 - [threat-intel.md](threat-intel.md) — Security › Threat intelligence: 36 public lists of bad addresses, domains, web addresses, files and TLS fingerprints, their terms, how they are kept and matched, and the directory of every source that was reviewed.
+- [firewall-feeds.md](firewall-feeds.md) — Lists for your firewalls: a Stratum Sensor offers the threat lists to FortiGate, Palo Alto and other firewalls on the site's own network.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
 - [replace-switch.md](replace-switch.md) — replace a failed switch: VLANs and ports back from the last backup, and a check of every link.
 - [approvals.md](approvals.md) — Configuration › Approvals: a second administrator signs off port and configuration changes.

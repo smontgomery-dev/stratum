@@ -393,6 +393,8 @@ NOT_MIRRORED = HISTORY_TABLES | {
     "threat_intel",
     "threat_indicators",
     "threat_sources",
+    # Made again from the threat lists.
+    "feed_files",
     # Downloaded again.
     "intrusion_rules",
     "fallback_replays",

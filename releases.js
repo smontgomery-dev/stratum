@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.3",
+    "date": "2026-12-28",
+    "id": "b8712778b73a",
+    "features": [
+      "A Stratum Sensor can offer the threat lists on the site's own network, and your firewall reads them from there and blocks what is on them. FortiGate calls this an external threat feed, Palo Alto an external dynamic list. Turn it on under Security › Threat intelligence, which also shows what to enter on the firewall and which firewall reads the lists.",
+      "The lists for a firewall leave out your allowlist, big providers, well-known sites and your sites' own internet addresses, and hold the strongest entries first when a firewall takes no more. When Stratum or the internet is away, the Stratum Sensor serves its last complete copy."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.2",
     "date": "2026-12-28",
     "id": "9f90320a04f8",

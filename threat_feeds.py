@@ -715,6 +715,12 @@ async def worker():
             await asyncio.to_thread(run_due)
         except Exception:
             log.exception("Threat feed refresh failed.")
+        try:
+            import firewall_feeds  # it reads this module
+
+            await asyncio.to_thread(firewall_feeds.run_due)
+        except Exception:
+            log.exception("The threat lists for firewalls could not be made.")
         await asyncio.sleep(60)
 
 

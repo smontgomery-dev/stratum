@@ -75,6 +75,7 @@ import drivers
 import events
 import firewall_access
 import firewall_config
+import firewall_feeds
 import firewall_logs
 import firewall_rules
 import firewall_web
@@ -684,6 +685,13 @@ def security_overview_script():
 @app.get("/lan_threats.js", include_in_schema=False)
 def lan_threats_script():
     return FileResponse(ASSETS / "lan_threats.js", media_type="application/javascript")
+
+
+@app.get("/firewall_feeds.js", include_in_schema=False)
+def firewall_feeds_js():
+    return FileResponse(
+        ASSETS / "firewall_feeds.js", media_type="application/javascript"
+    )
 
 
 @app.get("/threat_feeds.js", include_in_schema=False)
@@ -3558,6 +3566,18 @@ def threat_intel_refresh(user: ScopedUser):
 @app.post("/threat-intel/settings")
 def threat_intel_settings(data: threat_feeds.Settings, user: ScopedUser):
     return threat_feeds.save_settings(user, data)
+
+
+# Lists for a site's firewalls (firewall_feeds.py, served by feed_serve.py)
+@app.get("/firewall-feeds")
+def firewall_feed_list(user: ScopedUser, site: str = ""):
+    """Which sites offer threat lists to their firewalls, and who reads them."""
+    return firewall_feeds.listing(user, site)
+
+
+@app.post("/firewall-feeds/settings")
+def firewall_feed_settings(data: firewall_feeds.Setup, user: ScopedUser):
+    return firewall_feeds.save(user, data)
 
 
 @app.post("/suspicious/expected")

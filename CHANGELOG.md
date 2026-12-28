@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.3 · 2026-12-28 · `b8712778b73a`
+
+### Features and improvements
+
+- A Stratum Sensor can offer the threat lists on the site's own network, and your firewall reads them from there and blocks what is on them. FortiGate calls this an external threat feed, Palo Alto an external dynamic list. Turn it on under Security › Threat intelligence, which also shows what to enter on the firewall and which firewall reads the lists.
+- The lists for a firewall leave out your allowlist, big providers, well-known sites and your sites' own internet addresses, and hold the strongest entries first when a firewall takes no more. When Stratum or the internet is away, the Stratum Sensor serves its last complete copy.
+
 ## 2026.12.28.2 · 2026-12-28 · `9f90320a04f8`
 
 ### Features and improvements

@@ -56,6 +56,10 @@ try:
 except ImportError:  # installs from before decoys
     decoy = None  # type: ignore[assignment]
 try:
+    import feed_serve
+except ImportError:  # installed code: its first update brings it
+    feed_serve = None  # type: ignore[assignment]
+try:
     import packet_probe
 except ImportError:  # installs from before packet capture
     packet_probe = None  # type: ignore[assignment]
@@ -250,6 +254,56 @@ async def rules_start(host, port, context, folder):
         RULES["task"] = asyncio.create_task(
             rules_fetch(host, port, context, folder, rules)
         )
+
+
+# The download of threat lists for this site's firewalls, one at a time (feed_serve.py).
+LISTS: dict = {"task": None, "after": 0.0}
+
+
+async def lists_fetch(host, port, context, folder):
+    """Download every list that the site settings name and this connector lacks."""
+    assert FEEDS is not None
+    try:
+        while wanted := FEEDS.missing():
+            name, item = wanted
+            data = bytearray()
+            async with outbound(host, port, context, folder) as ws:
+                await ws.send("feeds:" + item["sha256"])
+                header = json.loads(await asyncio.wait_for(ws.recv(), 30))
+                if header.get("size") != item["size"]:
+                    raise ValueError()
+                while isinstance(
+                    frame := await asyncio.wait_for(ws.recv(), 120), bytes
+                ):
+                    data += frame
+                    if len(data) > item["size"]:
+                        raise ValueError()
+            stored = await asyncio.to_thread(FEEDS.store, name, item, bytes(data))
+            FEEDS.use(name, item, stored)
+    except (
+        OSError,
+        ValueError,
+        TimeoutError,
+        PermissionError,
+        WebSocketException,
+    ) as problem:
+        FEEDS.failed(type(problem).__name__)
+        logging.getLogger(__name__).warning(
+            "A threat list for the firewalls could not be downloaded (%s). The copy "
+            "from before stays in use. Trying again.",
+            type(problem).__name__,
+        )
+
+
+def lists_start(host, port, context, folder):
+    task = LISTS["task"]
+    if FEEDS is None or time.monotonic() < LISTS["after"]:
+        return
+    if task is not None and not task.done():
+        return
+    if FEEDS.missing():
+        LISTS["after"] = time.monotonic() + 60
+        LISTS["task"] = asyncio.create_task(lists_fetch(host, port, context, folder))
 
 
 # Internet speed tests (speedtests.py on the server): one at a time, in threads.
@@ -532,6 +586,8 @@ PINGS = ping_probe.Runner(permitted) if ping_probe else None
 SCANS = site_scan_probe.Runner(permitted) if site_scan_probe else None
 # Fake services beside this connector, in processes of their own (decoy.py).
 DECOYS = decoy.Link() if decoy else None
+# Threat lists that this site's firewalls read from this connector (feed_serve.py).
+FEEDS = feed_serve.Server() if feed_serve else None
 # RADIUS accounting from this site's servers and switches, and checks of its RADIUS
 # servers. Its settings hold a shared secret: they are kept in memory only.
 RADIUS = radius_collector.Collector() if radius_collector else None
@@ -624,6 +680,13 @@ def apply_config(data, intake=None, save=True):
         except (ValueError, TypeError):
             baits = None
             DECOYS.configure(None)
+    feeds = data.get("feeds")
+    if FEEDS is not None:
+        FEEDS.place(STATE["path"])
+        try:
+            FEEDS.configure(feed_serve.settings(feeds))
+        except (ValueError, TypeError):
+            feeds = None  # what is served stays as it was
     # Syslog and trap ports set in the console. None: this computer's own setting.
     ports = data.get("ports")
     if not isinstance(ports, dict):
@@ -658,6 +721,7 @@ def apply_config(data, intake=None, save=True):
                         "seal": seal,
                         "watch": watched,
                         "decoys": baits,
+                        "feeds": feeds,
                     }
                 ),
                 encoding="utf-8",
@@ -680,6 +744,7 @@ def load_config():
             "watch",
             "seal",
             "decoys",
+            "feeds",
         } <= saved.keys()
         if apply_config(saved, save=False) and not kept:
             # Saved by a version that dropped one of these: ask the hub again.
@@ -1079,6 +1144,9 @@ async def _channel(
             )
             if touched:
                 message["decoys"] = touched
+            served = spared("feeds", FEEDS.message) if FEEDS and not leaving else None
+            if served:
+                message["feeds"] = served
             accounted = (
                 spared("radius", RADIUS.message) if RADIUS and not leaving else None
             )
@@ -1090,8 +1158,9 @@ async def _channel(
                 raise TypeError()
             if "config" in jobs:
                 spared("config", apply_config, jobs.pop("config"), intake)
-                RULES["after"] = 0.0
+                RULES["after"] = LISTS["after"] = 0.0
             if not leaving:
+                spared("feeds", lists_start, host, port, context, folder)
                 await spared_wait("rules", rules_start(host, port, context, folder))
             if jobs.pop("rotate", None) is True and rotation.writable:
                 await rotation.start()
@@ -1275,6 +1344,8 @@ def decommission(folder, runtime):
         CONFIG["seal"] = None  # nothing more goes to disk
         if log_spool is not None:
             shutil.rmtree(Path(runtime.state) / log_spool.FOLDER, ignore_errors=True)
+        if feed_serve is not None:
+            shutil.rmtree(Path(runtime.state) / feed_serve.FOLDER, ignore_errors=True)
     path = marker(folder, runtime)
     with suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1391,6 +1462,9 @@ async def agent_listener(intake, runtime):
             state=STATE.get("path"),
         )
         listener.courier = OUTER["agents"]
+        listener.web = FEEDS
+        if FEEDS is not None:
+            FEEDS.mutual = context.verify_mode == ssl.CERT_REQUIRED
         port = int(os.getenv("CONNECTOR_AGENT_PORT", "") or dhcp_role.PORT)
     except (OSError, ssl.SSLError, ValueError) as exc:
         note(
@@ -1400,7 +1474,10 @@ async def agent_listener(intake, runtime):
         )
         return None
     try:
-        return await listener.start("0.0.0.0", port)
+        await listener.start("0.0.0.0", port)
+        if FEEDS is not None:
+            FEEDS.listening = port
+        return listener
     except OSError as exc:
         note(
             "connector.agents.unavailable",
@@ -1419,6 +1496,8 @@ async def agent_port(listener, port, every=60):
         await asyncio.sleep(every)
         with suppress(OSError):
             await listener.start("0.0.0.0", port)
+            if FEEDS is not None:
+                FEEDS.listening, FEEDS.fresh = port, True
             note(
                 "connector.agents.listening",
                 f"TCP {port} is free again. DHCP/DNS agents can reach this Stratum Sensor.",

@@ -36,6 +36,7 @@ import device_tests
 import discovery_scans
 import drivers
 import events
+import firewall_feeds
 import firewall_logs
 import flow_analysis
 import guard_remote
@@ -603,6 +604,8 @@ def exchange(identity, message):
         share("watch", lan_box.accept_from_site, c, remote, message.get("watch"))
         # Who touched a fake service there (decoy.py).
         share("decoys", decoys.accept_from_site, c, remote, message.get("decoys"))
+        # Which threat lists its firewalls read there (feed_serve.py).
+        share("feeds", firewall_feeds.accept_from_site, c, remote, message.get("feeds"))
         # What each listener at the site received and refused (site_receiver.Activity).
         share(
             "listeners", listeners.accept_from_site, c, remote, message.get("listeners")
@@ -790,6 +793,9 @@ def site_config(c, remote):
     # Fake services beside the connector (decoy.py), where they are turned on.
     if baits := decoys.config(c, remote["tenant"], remote["site"], remote["networks"]):
         config["decoys"] = baits
+    # Threat lists the site's firewalls read from the connector, by checksum.
+    if feeds := firewall_feeds.config(c, remote["tenant"], remote["site"]):
+        config["feeds"] = feeds
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -960,10 +966,15 @@ async def outer_stream(ws, certificate: bytes, hello: str):
 
 async def rules_stream(ws, certificate: bytes, hello: str):
     """Send the detection rules (intrusion.py). The site settings name their checksum."""
+    await packed_stream(ws, certificate, hello, intrusion.file)
+
+
+async def packed_stream(ws, certificate: bytes, hello: str, find):
+    """Send the one packed file whose checksum the connector asks for."""
     sha = hello.partition(":")[2]
     fingerprint = hashlib.sha256(certificate).hexdigest()
     allowed = await asyncio.to_thread(connectors.known, fingerprint)
-    data = await asyncio.to_thread(intrusion.file, sha) if allowed else None
+    data = await asyncio.to_thread(find, sha) if allowed else None
     if data is None:
         raise PermissionError()
     await ws.send(json.dumps({"size": len(data), "sha256": sha}))
@@ -1027,6 +1038,10 @@ async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
         if hello.startswith("rules:"):
             # Detection rules for the engine beside the connector.
             await rules_stream(ws, certificate, hello)
+            return
+        if hello.startswith("feeds:"):
+            # A threat list for the firewalls of the site (firewall_feeds.py).
+            await packed_stream(ws, certificate, hello, firewall_feeds.file)
             return
         identity = await asyncio.to_thread(
             connectors.authenticate,

@@ -52,6 +52,8 @@ SKIP = {
 KEEP = re.compile(
     r"Stratum(?:-| )Site(?:-| )Connector|(?:fib(?:er|re)|optical|cable) connectors?"
     r"|connector type|connector caps?|clean the connectors"
+    # A menu of FortiGate.
+    r"|Security Fabric › External Connectors"
     # Ubiquiti's own, and the name of a service in a table of log events.
     r"|Ubiquiti's connector|port's connector|\(state, connector,|(?-i:\| connector \|)",
     re.IGNORECASE,

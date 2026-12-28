@@ -1,0 +1,150 @@
+'use strict';
+
+// "Lists for your firewalls" on Security › Threat intelligence (firewall_feeds.py): which
+// sites serve the threat lists from their connector, which firewalls read them, and what
+// to enter on a firewall. threat_feeds.js shows this panel to administrators.
+const firewallFeeds = (() => {
+  const {esc, panel, action, options} = opUI;
+  const BADGES = {ready:['online', 'Serving'], updating:['stale', 'Updating'], waiting:['pending', 'Waiting'], offline:['error', 'Offline'], failed:['error', 'Not working']};
+  const BRANDS = {fortigate:'FortiGate', 'fortigate-large':'FortiGate with FortiOS 7.4.4 or later (longer lists)', paloalto:'Palo Alto Networks', other:'Another firewall'};
+  const ABOUT = {
+    ips:'Botnet servers, malware hosts and criminal networks. Block traffic to and from them.',
+    domains:'Names used for malware and phishing. Block them in DNS.',
+    urls:'Single pages on sites that are otherwise fine. Useful where the firewall decrypts HTTPS.',
+    hashes:'Checksums of known malware files. FortiGate checks downloads against them.',
+    scanners:'Addresses that scan the internet or guess passwords, and Tor exits. Block them only for traffic from the internet.',
+  };
+  const TYPES = {ips:'address', scanners:'address', domains:'domain', urls:'category', hashes:'malware'};
+  const NAMES = {ips:'stratum-ips', domains:'stratum-domains', urls:'stratum-urls', hashes:'stratum-hashes', scanners:'stratum-scanners'};
+  const mono = value => `<span class="mono">${esc(value)}</span>`;
+  const plural = (n, one, many = one + 's') => `${formatCount(n)} ${n === 1 ? one : many}`;
+  const when = at => at ? `<span title="${esc(date(at))}">${ago(at)} ago</span>` : 'Never';
+  const again = () => { $('operations-view').threatKey = null; return showOperation() };
+
+  function readers(s) {
+    const all = s.boxes.flatMap(b => b.readers.map(r => ({...r, box:b.name})));
+    if (!all.length) return s.boxes.some(b => ['ready', 'updating'].includes(b.state)) ? '<p class="ids-note">No firewall has read a list yet. Choose <b>Set up the firewall</b> for the steps.</p>' : '';
+    const said = r => r.code === 403 ? `<span class="badge error">Refused</span><small class="port-sub">Its address is not in this site's networks. Add it under Sites.</small>`
+      : r.code === 503 ? '<span class="badge pending">Told to wait</span>' : r.code === 404 ? '<span class="badge partial">Asked for a list that is not offered</span>'
+      : [200, 304].includes(r.code) ? '<span class="badge online">Reads the lists</span>' : '<span class="badge partial">Broke off</span>';
+    return `<div class="ip-table">${table(['Read by', 'Lists', 'State', 'Last'], all.map(r => [mono(r.address), esc(Object.keys(state.labels).filter(n => n in r.lists).map(n => state.labels[n]).join(', ') || '–'), said(r), when(r.at)]))}</div>`;
+  }
+
+  function lists(s) {
+    return `<div class="ip-table">${table(['List', 'Entries', 'Last change'], s.lists.map(l => [esc(state.labels[l.name]),
+      l.items === null ? `<span class="muted">${esc(l.hold || 'Being made, ready within a few minutes.')}</span>` : `${formatCount(l.items)}${l.total > l.items ? `<small class="port-sub">the strongest of ${formatCount(l.total)}: this firewall takes no more</small>` : ''}${l.hold ? `<small class="port-sub">${esc(l.hold)} The copy from before stays in use.</small>` : ''}`,
+      when(l.changed)]))}</div>`;
+  }
+
+  function block(s) {
+    const best = s.boxes.map(b => b.state), tone = ['ready', 'updating', 'waiting', 'failed', 'offline'].find(x => best.includes(x)) || 'waiting';
+    const [css, word] = s.enabled ? BADGES[tone] : ['stale', 'Off'];
+    const buttons = !s.connector ? '' : s.enabled
+      ? `<button type="button" class="primary" data-steps="${esc(s.site)}">Set up the firewall</button><button type="button" data-lists="${esc(s.site)}">Change</button><button type="button" data-stop="${esc(s.site)}">Turn off</button>`
+      : `<button type="button" class="primary" data-lists="${esc(s.site)}">Turn on</button>`;
+    return `<article class="flow-site"><div class="op-row"><b>${esc(s.site)}</b><span class="badge ${css}">${word}</span>${buttons}</div>
+      ${!s.connector ? '<p>Firewalls read the lists from a Stratum Sensor. This site has none.</p>' : !s.enabled ? '' : `
+      ${s.boxes.map(b => `<p><b>${esc(b.name)}</b> ${b.address ? mono(b.address) + ' ' : ''}${esc(b.text)}</p>`).join('')}${lists(s)}${readers(s)}`}</article>`;
+  }
+
+  const state = {labels:{}, sizes:{}, note:''};
+  function html(d) {
+    if (!d || !d.enabled) return '';
+    Object.assign(state, {labels:d.labels, sizes:d.sizes});
+    return `<section class="panel" id="firewall-feeds"><div class="panel-title"><h2>Lists for your firewalls</h2></div>
+      <p class="wclient-meta">A Stratum Sensor can offer these lists on the site's own network, and your firewall reads them from there and blocks what is on them. FortiGate calls this an external threat feed, Palo Alto an external dynamic list. Stratum keeps every Stratum Sensor's copy current.</p>
+      ${state.note ? `<p class="wclient-meta" role="alert">${esc(state.note)}</p>` : ''}
+      ${d.sites.map(block).join('') || '<p class="wclient-meta">No site yet.</p>'}</section>`;
+  }
+
+  function setup(s) {
+    const chosen = new Set(s.chosen);
+    panel(`${s.enabled ? 'Lists for the firewall' : 'Offer lists to the firewall'} · ${s.site}`, `<label>Firewall at this site<select name="firewall">${options(Object.entries(BRANDS), s.firewall)}</select><small data-size></small></label>
+      ${Object.keys(ABOUT).map(n => `<label class="inline" data-list="${n}"><input type="checkbox" name="${n}" ${chosen.has(n) ? 'checked' : ''}><span>${esc(state.labels[n])} <small>${ABOUT[n]}</small></span></label>`).join('')}
+      <p><small>Turning this on blocks nothing yet. The firewall blocks once you add the lists there and use them in a rule. The names and addresses on Stratum's allowlist, big providers and your sites' own addresses are left out.</small></p>
+      <footer>${action(s.enabled ? 'Save' : 'Turn on', true)}</footer>`,
+      async v => {
+        const sizes = state.sizes[v.firewall], picked = Object.keys(ABOUT).filter(n => v[n] === 'on' && sizes[n]);
+        if (!picked.length) throw new Error('Choose at least one list, or turn this off.');
+        await api('firewall-feeds/settings', {site:s.site, enabled:true, firewall:v.firewall, lists:picked});
+        $('guide').close(); state.note = ''; again();
+      });
+    const form = $('guide'), select = form.querySelector('[name=firewall]');
+    const fit = () => {
+      const sizes = state.sizes[select.value];
+      form.querySelectorAll('[data-list]').forEach(x => { x.hidden = !sizes[x.dataset.list] });
+      form.querySelector('[data-size]').textContent = `Up to ${formatCount(sizes.ips)} addresses and ${formatCount(sizes.domains)} domains, the strongest first. A firewall skips what it has no room for.`;
+    };
+    select.onchange = fit; fit();
+  }
+
+  function stop(s) {
+    panel(`Turn off the lists · ${s.site}`, `<p>The Stratum Sensor stops offering the lists. <b>A firewall that already read them keeps blocking with its last copy</b> until you remove the lists from its rules.</p><footer>${action('Turn off', true)}</footer>`,
+      async () => { await api('firewall-feeds/settings', {site:s.site, enabled:false}); $('guide').close(); again() });
+  }
+
+  // ------------------------------------------------------------ what to enter on the firewall
+
+  function fortigate(names, base) {
+    let category = 192;
+    const cli = ['config system external-resource', ...names.flatMap(n => [`    edit "${NAMES[n]}"`, `        set type ${TYPES[n]}`,
+      ...(['domain', 'category'].includes(TYPES[n]) ? [`        set category ${category++}`] : []), `        set resource "${base}${n}.txt"`, '        set refresh-rate 60', '    next']), 'end'].join('\n');
+    const use = {
+      ips:`<b>${esc(state.labels.ips)}:</b> in <b>Policy & Objects › Firewall Policy</b>, add a policy from the inside to the internet with destination ${mono(NAMES.ips)} and action <b>Deny</b>, above the policies that allow. Turn on logging.`,
+      scanners:`<b>${esc(state.labels.scanners)}:</b> add a policy from the internet to your published servers with source ${mono(NAMES.scanners)} and action <b>Deny</b>, and turn on <b>match-vip</b> in it.`,
+      domains:`<b>${esc(state.labels.domains)}:</b> in <b>Security Profiles › DNS Filter</b>, find ${mono(NAMES.domains)} under <b>Remote Categories</b>, choose <b>Redirect to Block Portal</b>, and use the profile in your internet policy.`,
+      urls:`<b>${esc(state.labels.urls)}:</b> in <b>Security Profiles › Web Filter</b>, set ${mono(NAMES.urls)} under <b>Remote Categories</b> to <b>Block</b>, and use the profile in your internet policy.`,
+      hashes:`<b>${esc(state.labels.hashes)}:</b> in <b>Security Profiles › AntiVirus</b>, turn on <b>Use external malware block list</b>.`,
+    };
+    return `<ol class="feed-steps"><li><p>Open the FortiGate's CLI and paste this. It adds the lists and changes no rule.${names.some(n => ['domain', 'category'].includes(TYPES[n])) ? ' If you already use remote categories, change the numbers after <code>set category</code> to free ones from 192 to 221.' : ''}</p>${code(cli)}</li>
+      <li><p>Wait a minute and open <b>Security Fabric › External Connectors</b>. Each list shows a green arrow, and <b>View Entries</b> shows what is on it.</p></li>
+      <li><p>Use the lists:</p><ul>${names.map(n => `<li>${use[n]}</li>`).join('')}</ul></li></ol>`;
+  }
+  function paloalto(names, base) {
+    const kind = {ips:'IP List', scanners:'IP List', domains:'Domain List', urls:'URL List'};
+    const use = {
+      ips:`<b>${esc(state.labels.ips)}:</b> in <b>Policies › Security</b>, add a rule from the inside to the internet with destination ${mono(NAMES.ips)} and action <b>Deny</b>, above the rules that allow.`,
+      scanners:`<b>${esc(state.labels.scanners)}:</b> add a rule from the internet with source ${mono(NAMES.scanners)} and action <b>Deny</b>.`,
+      domains:`<b>${esc(state.labels.domains)}:</b> in <b>Objects › Security Profiles › Anti-Spyware › DNS Policies</b>, set ${mono(NAMES.domains)} to <b>sinkhole</b>, and use the profile in your internet rule.`,
+      urls:`<b>${esc(state.labels.urls)}:</b> in <b>Objects › Security Profiles › URL Filtering</b>, set ${mono(NAMES.urls)} to <b>block</b>, and use the profile in your internet rule.`,
+    };
+    return `<ol class="feed-steps"><li><p>In <b>Objects › External Dynamic Lists</b>, add each of these. Leave <b>Certificate Profile</b> at None and check for updates <b>Hourly</b>.${names.includes('domains') ? ' For the domain list, also turn on <b>Automatically expand to include subdomains</b> if the firewall has room: it doubles the entries.' : ''}</p>
+      <div class="ip-table">${table(['Name', 'Type', 'Source'], names.map(n => [mono(NAMES[n]), kind[n], mono(base + n + '.txt')]))}</div></li>
+      <li><p>Choose <b>Test Source URL</b>. The firewall asks from its management port. If that port cannot reach the Stratum Sensor, set another one in <b>Device › Setup › Services › Service Route Configuration</b> for External Dynamic Lists.</p></li>
+      <li><p>Use the lists, then commit:</p><ul>${names.map(n => `<li>${use[n]}</li>`).join('')}</ul></li></ol>`;
+  }
+  function other(names, base) {
+    return `<p>Add these addresses where your firewall reads a block list from a web address. They are plain text with one entry per line. Read them once an hour.</p>
+      <div class="ip-table">${table(['List', 'Address'], names.map(n => [esc(state.labels[n]), mono(base + n + '.txt')]))}</div>
+      <p>The Stratum Sensor uses a certificate of its own. If the firewall checks certificates, turn that check off for these addresses, or give the Stratum Sensor a certificate your firewall trusts.</p>`;
+  }
+  const code = text => `<div class="cap-command"><pre>${esc(text)}</pre><button type="button" data-copy>Copy</button></div>`;
+
+  function steps(s) {
+    const boxes = s.boxes.filter(b => b.url), names = s.lists.map(l => l.name);
+    if (!boxes.length) return panel(`Set up the firewall · ${s.site}`, '<p>The Stratum Sensor\'s address on this network is not known yet. It reports it when it connects.</p>', null);
+    const write = s.firewall.startsWith('fortigate') ? fortigate : s.firewall === 'paloalto' ? paloalto : other;
+    const empty = s.boxes.every(b => !Object.keys(b.held).length);
+    panel(`Set up the firewall · ${s.site}`, `${empty ? '<p class="ids-note">The lists have not reached the Stratum Sensor yet. You can prepare the firewall now: it gets them as soon as they are there.</p>' : ''}
+      ${boxes.length > 1 ? `<label>Read from<select data-box>${boxes.map((b, i) => `<option value="${i}">${esc(b.name)} (${esc(b.address)})</option>`).join('')}</select><small>Every Stratum Sensor here offers the same lists. One is enough: while it is away, the firewall keeps its last copy.</small></label>` : ''}
+      <div data-text></div>
+      <p><small>The firewall must reach TCP 6516 on the Stratum Sensor from an address in this site's networks${s.networks ? ` (${esc(s.networks)})` : ''}. If something harmless is blocked, a platform administrator adds it to the allowlist under Keys and allowlist, and the firewall lets it through after its next update.</small></p>`, null);
+    const form = $('guide'), text = form.querySelector('[data-text]'), select = form.querySelector('[data-box]');
+    const fill = () => {
+      text.innerHTML = write(names, boxes[select ? Number(select.value) : 0].url);
+      text.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copied' });
+    };
+    if (select) select.onchange = fill;
+    fill();
+  }
+
+  function bind(root, d) {
+    if (!d) return;
+    const site = name => d.sites.find(s => s.site === name);
+    root.querySelectorAll('[data-lists]').forEach(b => b.onclick = () => setup(site(b.dataset.lists)));
+    root.querySelectorAll('[data-stop]').forEach(b => b.onclick = () => stop(site(b.dataset.stop)));
+    root.querySelectorAll('[data-steps]').forEach(b => b.onclick = () => steps(site(b.dataset.steps)));
+  }
+  const load = () => currentUser?.role === 'admin' ? api('firewall-feeds?site=' + encodeURIComponent($('site').value)).catch(() => null) : null;
+  return {load, html, bind};
+})();
