@@ -227,7 +227,71 @@ function connection(state, text) {
   $('connection').className = state;
   $('connection').textContent = text;
 }
-async function api(path, data, signal) {
+// ---------------------------------------------------------------- buttons that show their work
+// A pressed button belongs to the requests its click starts, also one after another. While
+// they run it shows a spinner. It shows a check only when the server confirmed that a change
+// was saved: never after a failure, for work that was only queued, or for a button that
+// removes or stops something. Those stay as they are.
+const press = (() => {
+  const REMOVES = /^(delete|remove|revoke|cancel|stop|disable|turn off|shut|restart|reboot|reset|reload|offboard|quarantine|block|erase|wipe|clear|archive|disconnect|end |replace|hold|forget|mark offline|log out|sign out|save to startup)/i;
+  const SAVED = /^(save( (key|schedule|address|pin|picture|allowlist|dashboard|trust|time zone|site settings|platform settings))?|acknowledge|mark as (known|handled|fixed|expected|ended))$/i;
+  const plain = b => b.matches('.danger') || REMOVES.test(b.textContent.trim());
+  // Work that was accepted but is not done.
+  const waits = r => !r || ['job','jobs','task','run','approval','queued'].some(k => r[k]) || /^(queued|pending|waiting|running|scheduled|staging|started)$/i.test(r.state || r.status || '');
+  let now = null, clear = 0;
+  // Everything a click starts happens before the next timer.
+  const hold = work => { now = work; clearTimeout(clear); clear = setTimeout(() => { now = null }) };
+  function show(b,state) {
+    b.classList.toggle('working',state==='working'); b.classList.toggle('saved',state==='saved');
+    if (state==='working') { b.setAttribute('aria-busy','true'); b.classList.toggle('lead',b.firstChild?.nodeName==='svg') } else b.removeAttribute('aria-busy');
+  }
+  function end(work) {
+    const {button:b,label,above} = work, saved = work.wrote && !work.waits && !work.failed && SAVED.test(label);
+    clearTimeout(work.soon); work.soon = 0;
+    show(b);
+    if (!saved) return;
+    // Saving often draws the page again. The check then goes to the same button there.
+    let to = b;
+    if (!b.isConnected) {
+      const same = [...above.find(e => e.isConnected && e!==document.body)?.querySelectorAll('button') || []].filter(e => e.textContent.trim()===label && e.offsetWidth);
+      if (same.length!==1) return;
+      to = same[0];
+    }
+    to.classList.toggle('lead',to.firstChild?.nodeName==='svg');
+    show(to,'saved');
+    setTimeout(() => { if (to.classList.contains('saved')) show(to) },1800);
+  }
+  for (const kind of ['pointerover','pointerdown']) document.addEventListener(kind,e => { const b = e.target.closest?.('button'); if (b) b.toggleAttribute('data-plain',plain(b)) },true);
+  document.addEventListener('click',e => {
+    const b = e.target.closest?.('button');
+    if (!b || plain(b) || b.matches('.icon,.link,[role],[aria-pressed],[aria-expanded],[data-page],nav *,#scope-bar *')) { now = null; return }
+    const above = [];
+    for (let up=b.parentElement;up;up=up.parentElement) above.push(up);
+    hold({button:b,label:b.textContent.trim(),above,open:0});
+  },true);
+  return {
+    // Hands the request back unchanged, and follows it for the button that started it.
+    follow(request,writes) {
+      const work = now;
+      if (!work) return request;
+      work.open++;
+      // A quick answer needs no spinner.
+      work.soon ||= setTimeout(() => show(work.button,'working'),150);
+      const settle = (ok,r) => {
+        work.open--;
+        if (!ok) work.failed = true;
+        if (writes) { work.wrote = true; work.waits ||= waits(r) }
+        hold(work);
+        // The next request of the same click starts before this timer.
+        setTimeout(() => { if (!work.open) end(work) });
+      };
+      request.then(r => settle(r!==null,r),() => settle(false));
+      return request;
+    }
+  };
+})();
+function api(path, data, signal) { return press.follow(callApi(path,data,signal),!!data) }
+async function callApi(path, data, signal) {
   if (location.protocol === 'file:') {
     if (data || !window.previewData) throw Error('This action needs Stratum Core.');
     return window.previewData(path,tenant);
@@ -335,6 +399,7 @@ async function signInOptions() {
     + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
 }
 // Without https a password can be read on its way, unless it never leaves this computer.
+$('encrypted').hidden = location.protocol !== 'https:';
 function plainHttp(secure) {
   const open = location.protocol === 'http:' && !['localhost','127.0.0.1','[::1]'].includes(location.hostname);
   $('plain-http').hidden = !open;

@@ -259,8 +259,7 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 .signin .appearance-button {position:absolute;right:18px;top:16px;color:var(--secondary);background:var(--panel);border:1px solid var(--line)}
 #access {background:var(--base)}
 #login .field {background:var(--panel)}
-.art {color:#f3f6fb;background:radial-gradient(ellipse at 51% 47%,#252a33 0,#11151b 40%,#0a0c10 78%)}
-.art .product {color:#cad2dc}
+.art {color:#f3f6fb;background:linear-gradient(160deg,#151a22 0,#0e1217 55%,#0a0c10 100%)}
 #appearance {
   position:fixed;inset:auto;margin:0;padding:16px;width:min(364px,100vw - 16px);
   max-height:calc(100dvh - 16px);border-radius:16px;overflow:auto;

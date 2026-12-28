@@ -24,7 +24,8 @@ const moves = (page,selector) => page.evaluate(async s => {
   try {
     const page = await open();
     const ids = await page.evaluate(() => Object.keys(scenes.list));
-    assert.equal(ids.length,10);
+    assert.equal(ids.length,11);
+    assert.equal(await page.getAttribute('[data-scene=layers]','aria-pressed'),'true','the calm background comes first');
     await page.click('#access .appearance-button');
     for (const id of ids) {
       await page.click(`[data-scene=${id}]`);
@@ -51,6 +52,29 @@ const moves = (page,selector) => page.evaluate(async s => {
     await page.evaluate(() => document.querySelector('button.t3-label').click());
     assert.equal(await page.evaluate(() => $('detail').open),true);
     await page.evaluate(() => $('detail').close());
+    // Buttons: working while the server answers, a check only for a save that it confirmed.
+    const pressed = await page.evaluate(async () => {
+      const real = callApi, wait = ms => new Promise(done => setTimeout(done,ms)), seen = {};
+      for (const [name,label,kind,answer,redraw] of [['saved','Save','primary',{ok:true}],['redrawn','Save','primary',{ok:true},true],['failed','Save','primary',null],
+        ['queued','Save','primary',{id:1,state:'queued'}],['job','Save','primary',{job:{id:1}}],['other','Apply','primary',{ok:true}],['removes','Delete site','',{ok:true}],['danger','Save','danger',{ok:true}]]) {
+        const box = document.createElement('div');
+        const draw = () => {
+          box.innerHTML = `<button class="${kind}">${label}</button>`;
+          box.firstChild.onclick = async () => { try { await api('x',{a:1}); if (redraw) draw() } catch { /* Shown by the page. */ } };
+        };
+        document.querySelector('.workspace').prepend(box);
+        draw();
+        callApi = async () => { await wait(400); if (!answer) throw Error('no'); return answer };
+        box.firstChild.click();
+        seen[name] = [];
+        for (const ms of [260,300,2000]) { await wait(ms); seen[name].push(['working','saved'].find(c => box.firstChild.classList.contains(c)) || '') }
+        box.remove();
+      }
+      callApi = real;
+      return seen;
+    });
+    const none = ['','',''], busy = ['working','',''], good = ['working','saved',''];
+    assert.deepEqual(pressed,{saved:good,redrawn:good,failed:busy,queued:busy,job:busy,other:busy,removes:none,danger:none});
     // A computer that cannot keep up gets the flat diagram back, and there fewer links move.
     await page.evaluate(() => { window.hog = setInterval(() => { const from = performance.now(); while (performance.now()-from<70); },1) });
     await page.waitForFunction(() => !topoView.three && !document.querySelector('.topo-3d'),null,{timeout:30000});

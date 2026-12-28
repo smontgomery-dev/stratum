@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.9 · 2026-12-28 · `610c91f0dbdd`
+
+### Features and improvements
+
+- The sign-in page has a cleaner layout and a calm background. The other scenes are still there under Appearance.
+- Buttons respond when you point at them and press them. They show when they are working, and show a check when your change is saved.
+
 ## 2026.12.28.8 · 2026-12-28 · `8a9dadc233b7`
 
 ### Features and improvements

@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.9",
+    "date": "2026-12-28",
+    "id": "610c91f0dbdd",
+    "features": [
+      "The sign-in page has a cleaner layout and a calm background. The other scenes are still there under Appearance.",
+      "Buttons respond when you point at them and press them. They show when they are working, and show a check when your change is saved."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.8",
     "date": "2026-12-28",
     "id": "8a9dadc233b7",
