@@ -148,7 +148,7 @@
 @media (max-width:820px){
   .auto-dialog{overflow:auto}
   .auto-builder{grid-template-columns:1fr;height:auto;grid-template-rows:none}
-  .auto-summary{border-left:0;border-top:1px solid var(--line)}
+  .auto-summary{position:static;width:auto;border-left:0;border-top:1px solid var(--line)}
   .auto-rule{grid-template-columns:1fr 1fr}
   .automations .auto-activity li{grid-template-columns:1fr auto}
 }

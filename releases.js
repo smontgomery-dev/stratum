@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.4",
+    "date": "2026-12-28",
+    "id": "4f4cb13ba419",
+    "features": [
+      "Automations can block a client at the FortiGate. The new trigger Client recommended for quarantine names the client, the action Block the client at the firewall bans it for the hours you choose, and a template has both. Nothing is enabled until you do it."
+    ],
+    "fixes": [
+      "An automation run that worked on Retry failed steps is shown as succeeded. It was shown as failed.",
+      "On a phone, the summary of a new automation no longer covers the form."
+    ]
+  },
+  {
     "version": "2026.12.28.3",
     "date": "2026-12-28",
     "id": "6babc1f074bc",

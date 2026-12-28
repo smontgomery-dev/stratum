@@ -102,8 +102,11 @@ def test_catalog_is_consistent():
     assert available == set(automations.STEPS)
     for key, meta in catalog.ACTIONS.items():
         assert meta["risk"] in catalog.RISKS
-        # No configuration change is available before ChangeGuard integration.
-        assert meta["read_only"] or not meta["available"], key
+        # No configuration change is available before ChangeGuard integration. Holding a
+        # client at a firewall has its own permissions (test_automation_quarantine.py).
+        changes = meta["available"] and not meta["read_only"]
+        assert changes == (key == "quarantine.firewall"), key
+        assert set(meta["triggers"]) <= set(catalog.TRIGGERS)
     for t in catalog.TEMPLATES:
         for section in catalog.SECTIONS:
             for s in t["definition"].get(section) or []:

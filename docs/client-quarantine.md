@@ -59,6 +59,8 @@ What to know:
   it. A FortiGate forgets its bans when it restarts, unless `banned-ip-persistency` is set under
   `config firewall global`. Between two checks the client can have a gap.
 - When the check fails three times in a row, the alert rule for clients that got out says so.
+- An [automation](automations.md#block-a-client-at-the-firewall) can do it for clear cases, for a
+  limited time. There is none until you make one.
 - Bans that the firewall or a person made are left alone, and never lifted by Stratum.
 - The switch of a firewall cannot be turned off while it holds clients. Release them first.
 

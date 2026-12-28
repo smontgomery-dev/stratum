@@ -1,4 +1,4 @@
-"""Quarantine at a firewall in Chromium, against a real server and a simulated FortiGate.
+"""Quarantine at a firewall, by hand and by an automation, in Chromium, against a real server and a simulated FortiGate.
 
     python -m pytest -q tests/firewall_quarantine_app.py
 
@@ -10,12 +10,18 @@ import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 import api
-from test_firewall_ban import IP, LAPTOP, net, quick, site_of  # noqa: F401
+import automations
+import db
+from test_auto_quarantine import reachable  # noqa: F401
+from test_automation_quarantine import threat
+from test_automations import drain, email
+from test_firewall_ban import IP, LAPTOP, allow, net, quick, site_of, sql  # noqa: F401
 from test_port_config import run_poll
 
 SHOTS = os.getenv("SHOTS")
@@ -23,9 +29,8 @@ expect.set_options(timeout=8000)
 side = ThreadPoolExecutor(1)
 
 
-def test_hold_and_release(net):  # noqa: F811
-    _, switch, wall, gate = net
-    site = side.submit(site_of, switch).result()
+@contextmanager
+def console():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -41,11 +46,33 @@ def test_hold_and_release(net):  # noqa: F811
         errors = []
         g.on("pageerror", lambda e: errors.append(str(e)))
         g.set_default_timeout(8000)
+        g.goto(f"http://127.0.0.1:{port}")
+        g.fill("#username", "admin")
+        g.fill("#password", "only-for-testing")
+        g.click("#enter")
+        expect(g.locator("#shell")).to_be_visible()
+        if g.locator("#release-notes").is_visible():
+            g.evaluate("document.getElementById('release-notes').close()")
+        yield g
+        assert not errors, errors
+        browser.close()
+    server.should_exit = True
 
-        def shot(name):
-            if SHOTS:
-                g.wait_for_timeout(200)
-                g.screenshot(path=f"{SHOTS}/{name}.png")
+
+def shooter(g):
+    def shot(name):
+        if SHOTS:
+            g.wait_for_timeout(200)
+            g.screenshot(path=f"{SHOTS}/{name}.png")
+
+    return shot
+
+
+def test_hold_and_release(net):  # noqa: F811
+    _, switch, wall, gate = net
+    site = side.submit(site_of, switch).result()
+    with console() as g:
+        shot = shooter(g)
 
         def dialog():
             g.evaluate(f"quarantineView.open({{site:'{site}',mac:'{LAPTOP}'}})")
@@ -56,13 +83,6 @@ def test_hold_and_release(net):  # noqa: F811
                 "[...document.querySelectorAll('dialog[open]')].every(d=>d.scrollWidth<=d.clientWidth)"
             )
 
-        g.goto(f"http://127.0.0.1:{port}")
-        g.fill("#username", "admin")
-        g.fill("#password", "only-for-testing")
-        g.click("#enter")
-        expect(g.locator("#shell")).to_be_visible()
-        if g.locator("#release-notes").is_visible():
-            g.evaluate("document.getElementById('release-notes').close()")
         box = g.locator("#quarantine-body")
 
         # Off, with one button that turns it on.
@@ -118,6 +138,71 @@ def test_hold_and_release(net):  # noqa: F811
         expect(g.locator("main")).to_contain_text("Released")
         assert not gate.bans["root"]
         shot("8-released")
-        assert not errors, errors
-        browser.close()
-    server.should_exit = True
+
+
+def test_an_automation_blocks(net):  # noqa: F811
+    client, switch, wall, gate = net
+    side.submit(allow, client, wall).result()
+    side.submit(email, client).result()
+    with console() as g:
+        shot = shooter(g)
+        g.on("dialog", lambda d: d.accept())
+        g.evaluate("navigate('automations')")
+        g.click("[data-auto-tab=templates]")
+        card = g.locator("details.auto-template", has_text="Block a dangerous client")
+        card.locator("summary").click()
+        card.scroll_into_view_if_needed()
+        shot("10-template")
+        card.locator("[data-use-template]").click()
+        form = g.locator("#auto-builder-form")
+        text = g.locator("#auto-summary-text")
+        form.locator("[data-path$=destination]").select_option(label="Admins")
+        expect(text).to_contain_text("block the client at the firewall for 24 hours")
+        form.locator("[data-path='then.0.hours']").fill("8")
+        expect(text).to_contain_text("for 8 hours")
+        form.locator("[data-step-action='then:0']").scroll_into_view_if_needed()
+        shot("11-builder")
+
+        # With another trigger there is no client to block, and the list says so.
+        other = form.locator(
+            "[data-step-action='then:0'] option[value='quarantine.firewall']"
+        )
+        g.select_option("[data-trigger]", "manual")
+        expect(other).to_contain_text(
+            "needs the trigger Client recommended for quarantine"
+        )
+        expect(g.locator("#auto-builder-error")).to_contain_text("needs the trigger")
+        g.select_option("[data-trigger]", "client.threat")
+        expect(other).to_have_text("Block the client at the firewall")
+        g.set_viewport_size({"width": 390, "height": 844})
+        assert g.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        # The summary comes after the form, not over it.
+        assert g.evaluate(
+            "document.querySelector('.auto-summary').getBoundingClientRect().top>="
+            "document.querySelector('.auto-builder-main').getBoundingClientRect().bottom-1"
+        )
+        shot("12-builder-phone")
+        g.set_viewport_size({"width": 1376, "height": 900})
+        g.click("[data-builder-enable]")
+        expect(g.locator("#operations-view")).to_contain_text("Saved and enabled.")
+
+        def happens():
+            threat(switch, at=db.now() + 1)
+            automations.detect()
+            drain()
+            run_poll(wall, gate)
+            sql("UPDATE automation_runs SET due=0 WHERE state='waiting'")
+            drain()
+
+        side.submit(happens).result()
+        assert list(gate.bans["root"]) == [IP]
+        g.click("[data-auto-tab=history]")
+        g.locator("[data-refresh]").click()
+        g.locator("[data-run]").first.click()
+        expect(g.locator(".auto-run")).to_contain_text(
+            "Blocked at edge-fgt for 8 hours"
+        )
+        shot("13-run")
+        g.evaluate("navigate('quarantine')")
+        expect(g.locator("main")).to_contain_text("Automation Block a dangerous client")
+        shot("14-held")

@@ -4,7 +4,7 @@
 // Pending approvals, Settings. The guided builder lays a workflow out as connected
 // blocks (WHEN, IF, THEN, OTHERWISE, FINALLY, ON RECOVERY) and shows the server's
 // plain-English summary before anything is enabled. Every action is a fixed definition
-// from the catalog; nothing here sends commands to devices.
+// from the catalog. Only Block the client at the firewall changes anything on a device.
 const automationsView = (() => {
   const esc = escapeText;
   const TABS = [['overview','Overview'],['mine','My automations'],['templates','Template library'],
@@ -284,7 +284,7 @@ const automationsView = (() => {
 
   function approvalsTab() {
     return `<section class="panel"><div class="panel-title"><h2>Pending approvals</h2><span class="count">0</span></div>
-      <p class="auto-empty">Nothing waits for approval. Every action available today only reads data, writes reports or sends notifications, so none needs one.</p></section>`;
+      <p class="auto-empty">Nothing waits for approval. Automations do not ask for approval yet. If your organization requires a second administrator for changes, an automation does not block clients either.</p></section>`;
   }
 
   // ------------------------------------------------------------ settings
@@ -395,10 +395,11 @@ const automationsView = (() => {
 
   function stepBlock(section, s, i, count) {
     const a = state.catalog.actions[s.action];
+    const fits = v => !v.triggers.length || v.triggers.includes(draft.def.trigger.type);
     const groups = {};
     for (const [k, v] of Object.entries(state.catalog.actions)) (groups[v.group] ||= []).push([k, v]);
     const select = `<select data-step-action="${section}:${i}" aria-label="Action">${Object.entries(groups).map(([g, list]) =>
-      `<optgroup label="${esc(g)}">${list.map(([k, v]) => option(k, v.label + (v.available ? '' : ' (not yet available)'), k === s.action, !v.available)).join('')}</optgroup>`).join('')}</select>`;
+      `<optgroup label="${esc(g)}">${list.map(([k, v]) => option(k, v.label + (!v.available ? ' (not yet available)' : fits(v) ? '' : ` (needs the trigger ${v.triggers.map(t => state.catalog.triggers[t].label).join(' or ')})`), k === s.action, !v.available || !fits(v))).join('')}</optgroup>`).join('')}</select>`;
     const params = (a?.params || []).filter(p => !(p.name === 'when' && section === 'recovery'));
     return `<li class="auto-block-step">
       <div class="auto-step-tools"><span class="auto-step-num">${i + 1}</span>${select}
@@ -407,6 +408,7 @@ const automationsView = (() => {
         <button type="button" class="icon" data-step-move="${section}:${i}:1" aria-label="Move down" ${i === count - 1 ? 'disabled' : ''}>${icon('down')}</button>
         <button type="button" class="icon" data-step-remove="${section}:${i}" aria-label="Remove step">${icon('close')}</button></div>
       ${params.length ? `<div class="auto-params">${params.map(p => field(p, s.params[p.name], `${section}.${i}.${p.name}`)).join('')}</div>` : ''}
+      ${a?.hint ? `<p class="auto-hint">${esc(a.hint)}</p>` : ''}
     </li>`;
   }
 
@@ -460,7 +462,7 @@ const automationsView = (() => {
         </div>
         <aside class="auto-summary"><h3>Summary</h3><p id="auto-summary-text" aria-live="polite">${esc(draft.summary || '…')}</p>
           <p class="alert" id="auto-builder-error" role="alert" ${draft.error ? '' : 'hidden'}>${esc(draft.error)}</p>
-          <p class="auto-hint">Read-only checks and notifications run automatically once enabled. Device changes are not available to automations yet.</p>
+          <p class="auto-hint">Everything runs by itself once enabled. Block the client at the firewall is the only action that changes anything on a device.</p>
           <div class="auto-summary-actions">
             <button type="button" data-builder-save>${draft.id ? 'Save changes' : 'Save disabled'}</button>
             <button type="button" class="primary" data-builder-enable>Save and enable…</button>

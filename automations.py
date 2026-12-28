@@ -2,7 +2,8 @@
 
 An automation is WHEN (trigger) IF (conditions) THEN / OTHERWISE (actions) FINALLY
 (notifications) plus ON RECOVERY. The definitions it may use are in
-automation_catalog.py; nothing here runs a shell command, a script or a device write.
+automation_catalog.py; nothing here runs a shell command or a script. One action changes
+a device: quarantine.firewall holds a client at a FortiGate through quarantine.py.
 
 Engine (runs in the polling worker, poll.main):
 
@@ -16,9 +17,9 @@ Engine (runs in the polling worker, poll.main):
   repeated event, a second worker or a restart never creates a second run.
 * Workers claim runs with a lease (conditional UPDATE). Each step is checkpointed in
   the same transaction as its effect, fenced by the lease. A worker that dies leaves
-  an expired lease and another worker resumes at the checkpoint. Phase 1 steps are
-  reads, reports and notifications (queued in an outbox with a deterministic id), so
-  resuming never repeats an effect. Device configuration changes are not possible.
+  an expired lease and another worker resumes at the checkpoint. Steps are reads,
+  reports, notifications (queued in an outbox with a deterministic id) and a quarantine
+  (one row for each client and firewall), so resuming never repeats an effect.
 * Before every step the engine re-checks the platform and organization emergency
   stop, the automation's status and the owner's current access.
 
@@ -346,6 +347,11 @@ def _steps(c, tenant, steps, section, trigger_type):
             raise HTTPException(
                 422, f"{meta['label']} is not available: {meta['needs']}"
             )
+        if meta["triggers"] and trigger_type not in meta["triggers"]:
+            only = catalog._join(
+                [catalog.TRIGGERS[k]["label"] for k in meta["triggers"]], "or"
+            )
+            raise HTTPException(422, f"{meta['label']} needs the trigger {only}")
         params = _params(meta["params"], raw.get("params"))
         for d in meta["params"]:
             if d["type"] == "destination":
@@ -966,7 +972,10 @@ def run_detail(user, rid):
             "devices": [] if sanitized else loads(row["devices"], []),
             "conditions": [] if sanitized else context.get("evaluated", []),
             "approval": "Not required",
-            "rollback": "Not applicable: no configuration was changed",
+            "rollback": "A block at the firewall ends by itself, or with Release under "
+            "Security › Quarantine"
+            if any(s["action"] == "quarantine.firewall" for s in steps)
+            else "Not applicable: no configuration was changed",
             "subject": "" if sanitized else trig.get("label", ""),
             "steps": steps,
             "retry": row["state"] in ("failed", "blocked")
@@ -1012,6 +1021,9 @@ def retry(user, rid):
         start = failed if failed is not None else row["step"]
         context = loads(row["context"], {})
         context["retry_of"] = rid
+        # The new run counts its own failures, and its steps are numbered from 0 again.
+        context.pop("failures", None)
+        context.pop("steps", None)
         new = _enqueue(
             c,
             {
@@ -1806,6 +1818,40 @@ def _event_subjects(c, row, kind, t):
     return []
 
 
+def _client_subjects(c, row, params):
+    """Clients recommended for quarantine (auto_quarantine.py). One that is held stays a
+    subject, so that holding it does not make it news again. The label has no name and
+    only the end of the MAC address: viewers without client details read it too."""
+    import auto_quarantine
+    import client_identity
+
+    where, values = _scope_sql(row, "q")
+    if params.get("threat", "any") != "any":
+        where += " AND q.kind=:threat"
+        values["threat"] = params["threat"]
+    if params.get("certainty") != "any":
+        # A quarantine that began keeps its case, whatever is found out later.
+        where += " AND (q.clear=1 OR q.state<>'open')"
+    return [
+        {
+            "subject": f"client:{r['id']}:{r['found']}",
+            "advice": r["id"],
+            "site": r["site"],
+            "since": r["found"],
+            "severity": "critical" if r["severity"] == "high" else "warning",
+            "label": f"{auto_quarantine.KINDS[r['kind']]} · client "
+            f"{client_identity._mask(r['mac'])}",
+        }
+        for r in run(
+            c,
+            f"""SELECT q.id,q.site,q.mac,q.kind,q.severity,q.found FROM quarantine_advice q
+            WHERE {where} AND q.state IN ('open','acting','held')
+            ORDER BY CASE WHEN q.state='open' THEN 0 ELSE 1 END,q.found,q.id""",
+            **values,
+        ).mappings()
+    ]
+
+
 def _reboot_subjects(c, row, t, existing_values):
     """Uptime that went back means a restart. The state row keeps the boot time."""
     out, values = [], {}
@@ -1865,6 +1911,8 @@ def subjects(c, row, t, existing=()):
         return _outage_subjects(c, row, params, t)
     if kind == "connector.offline":
         return _connector_subjects(c, row, t)
+    if kind == catalog.CLIENT_THREAT:
+        return _client_subjects(c, row, params)
     if kind in ("config.changed", "backup.failed", "device.online"):
         return _event_subjects(c, row, kind, t)
     return []
@@ -1876,6 +1924,7 @@ ONE_SHOT = {
     "device.online",
     "device.rebooted",
     "connector.restored",
+    catalog.CLIENT_THREAT,
 }
 
 
@@ -3543,6 +3592,117 @@ def step_resolve(c, s):
     return {"state": "done", "summary": f"Incident {iid} resolved"}
 
 
+HOLD_WAIT = 600  # how long a run waits for the firewall to confirm
+
+
+def step_quarantine(c, s):
+    """Hold the client of this run at the site's firewall, for a limited time."""
+    import auto_quarantine
+    import quarantine
+
+    hours, t = s.params["hours"], now()
+    text = f"for {hours} hour{'s' * (hours != 1)}"
+    actor = quarantine.AUTOMATION + s.automation["id"]
+    title = "Block at the firewall"
+    # A retry says what is true now, not what the first try found.
+    s.context["collected"] = [
+        b for b in s.context.get("collected", []) if b["title"] != title
+    ]
+
+    def refused(why):
+        s.state.pop("quarantine", None)
+        s.collect(title, ["Not blocked. " + why])
+        return {"state": "failed", "summary": "Not blocked. " + why}
+
+    begun = s.state.get("quarantine")
+    if begun:
+        q = quarantine._row(c, begun)
+        if not q or q["state"] in ("failed", "cancelled"):
+            return refused((q or {}).get("result") or "The quarantine is gone.")
+        if q["state"] == "applying":
+            if t > q["created"] + HOLD_WAIT:
+                s.collect(title, ["The firewall has not confirmed the block yet."])
+                return {
+                    "state": "failed",
+                    "summary": "The firewall has not confirmed the block yet. See "
+                    "Security › Quarantine",
+                }
+            return {
+                "state": "wait",
+                "summary": "Waiting for the firewall",
+                "wait": t + 10,
+            }
+        line = f"{q['name'] or 'Client'} ({q['ip']}) is blocked at {q['device_name']} {text}"
+        s.collect(title, [line])
+        return {
+            "state": "done",
+            "summary": f"Blocked at {q['device_name']} {text}",
+            "lines": [line],
+        }
+    if not s.trigger.get("advice"):
+        if s.simulate:
+            return {
+                "state": "simulated",
+                "summary": f"Would block the client at the firewall {text}. No client "
+                "is recommended for quarantine now",
+            }
+        return refused("No client is recommended for quarantine now.")
+    # One at a time for each automation, so that the limit counts every client.
+    run(c, "UPDATE automations SET id=id WHERE id=:i", i=s.automation["id"])
+    why, advice, at, wall = auto_quarantine.for_automation(
+        c, s.trigger["advice"], s.tenant, actor, s.params["limit"], t
+    )
+    held = (
+        advice
+        and run(
+            c,
+            f"""SELECT id,device_name FROM quarantines WHERE tenant=:t AND site=:s AND mac=:m
+        AND method='firewall' AND {quarantine.OPEN_SQL} LIMIT 1""",
+            t=s.tenant,
+            s=advice["site"],
+            m=advice["mac"],
+        ).first()
+    )
+    if held:
+        s.collect(title, [f"Already blocked at {held.device_name}"])
+        return {"state": "done", "summary": f"Already blocked at {held.device_name}"}
+    if why:
+        if s.simulate:
+            return {"state": "simulated", "summary": "Would not block it. " + why}
+        return refused(why)
+    user = auto_quarantine.robot(s.tenant, advice["site"]) | {"name": actor}
+    ask = quarantine.Start(
+        site=advice["site"],
+        mac=advice["mac"],
+        method="firewall",
+        device=wall["id"],
+        hours=hours,
+        reason=f"{s.automation['name']}: {auto_quarantine.KINDS[advice['kind']]}"[:300],
+    )
+    try:
+        with c.begin_nested():
+            plan = quarantine.begin(c, user, ask)["plan"]
+            if s.simulate:
+                return {
+                    "state": "simulated",
+                    "summary": f"Would block it at {wall['name']} {text}; nothing was sent",
+                    "lines": [
+                        f"{at['name'] or 'Client'}: {', '.join(at['addresses'])}"
+                    ],
+                }
+            sent = quarantine.begin(
+                c, user, ask.model_copy(update={"approve": plan["digest"]})
+            )["quarantine"]
+    except HTTPException as stop:
+        return refused(str(stop.detail))
+    s.state["quarantine"] = sent["id"]
+    return {
+        "state": "wait",
+        "summary": f"Sent to {wall['name']}",
+        "wait": t + 5,
+    }
+
+
 def step_delay(c, s):
     t = now()
     until = s.state.setdefault("until", t + s.params.get("minutes", 5) * 60)
@@ -3684,6 +3844,7 @@ STEPS = {
     "report.health": step_report,
     "incident.open": step_incident,
     "incident.resolve": step_resolve,
+    "quarantine.firewall": step_quarantine,
     "flow.delay": step_delay,
     "flow.wait_recovery": step_wait_recovery,
     "notify.email": step_notify,

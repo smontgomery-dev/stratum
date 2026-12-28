@@ -782,6 +782,27 @@ def _settings(c, tenant, site=""):
     }
 
 
+def _let_go(c, row, t):
+    """Whether a person ended what Stratum or an automation did to this client before."""
+    who = run(
+        c,
+        """SELECT released_by FROM quarantines WHERE tenant=:t AND site=:s AND mac=:m
+        AND (actor=:a OR actor LIKE :auto) AND state='released' AND released>=:cut
+        AND released_by NOT IN ('timer',:a) ORDER BY released DESC LIMIT 1""",
+        t=row["tenant"],
+        s=row["site"],
+        m=row["mac"],
+        a=NAME,
+        auto=quarantine.AUTOMATION + "%",
+        cut=t - KEEP,
+    ).scalar()
+    return (
+        f"{who} released this client from an automatic quarantine before."
+        if who
+        else ""
+    )
+
+
 def _held_back(c, row, settings, t):
     """Why Stratum leaves this one to a person although it may act by itself, or ''.
     These need no look at the network."""
@@ -793,19 +814,8 @@ def _held_back(c, row, settings, t):
         return "It began before this was turned on."
     if row["tries"] >= 2:
         return row["problem"] or "It did not work twice."
-    let_go = run(
-        c,
-        """SELECT released_by FROM quarantines WHERE tenant=:t AND site=:s AND mac=:m
-        AND actor=:a AND state='released' AND released>=:cut
-        AND released_by NOT IN ('timer',:a) ORDER BY released DESC LIMIT 1""",
-        t=row["tenant"],
-        s=row["site"],
-        m=row["mac"],
-        a=NAME,
-        cut=t - KEEP,
-    ).scalar()
-    if let_go:
-        return f"{let_go} released this client from an automatic quarantine before."
+    if let_go := _let_go(c, row, t):
+        return let_go
     held = run(
         c,
         """SELECT COUNT(*) FROM quarantines WHERE tenant=:t AND site=:s AND actor=:a
@@ -842,53 +852,8 @@ def _unsafe(c, row, settings, t):
         return at["methods"][method], method, at
     if method == "vlan" and not settings["vlan"]:
         return "This site has no quarantine VLAN yet.", method, at
-    if not at["ip"]:
-        return (
-            (
-                "Stratum does not know the client's IP address, so it cannot rule out a "
-                "server or Stratum Sensor."
-            ),
-            method,
-            at,
-        )
-    ips = {at["ip"], row["ip"]} - {None}
-    ips |= {
-        r.ip
-        for r in run(
-            c,
-            "SELECT ip FROM ip_sightings WHERE tenant=:t AND site=:s AND mac=:m",
-            t=row["tenant"],
-            s=row["site"],
-            m=row["mac"],
-        )
-    }
-    bound = {
-        ip: mac
-        for (_, ip), mac in lan_threats._bound(c, row["tenant"], row["site"]).items()
-    }
-    label = _network(belongs(c, row["tenant"], t)[row["site"]], bound, row["mac"], ips)
-    if label:
-        return f"It is part of the network: {label}.", method, at
-    if {row["mac"], *ips} & set(settings["never"]):
-        return "It is on this site's list of addresses to leave alone.", method, at
-    if blind := _blind(c, row["tenant"], row["site"], settings["never"], t):
-        return blind, method, at
-    lost = run(
-        c,
-        """SELECT name FROM site_connectors WHERE tenant=:t AND site=:s
-        AND revoked IS NULL AND certificate IS NOT NULL AND lan_address IS NULL""",
-        t=row["tenant"],
-        s=row["site"],
-    ).scalar()
-    if lost:
-        return (
-            (
-                f"Stratum does not know the address of the Stratum Sensor {lost}, so it "
-                "cannot rule out that this is it."
-            ),
-            method,
-            at,
-        )
+    if why := _protected(c, row, settings["never"], at, t):
+        return why, method, at
     if place["kind"] != "wired":
         return "", method, at
     item = at["item"]
@@ -921,6 +886,102 @@ def _unsafe(c, row, settings, t):
             at,
         )
     return "", method, at
+
+
+def _protected(c, row, never, at, t):
+    """Why this client may be something the network needs, or ''."""
+    if not at["ip"]:
+        return (
+            "Stratum does not know the client's IP address, so it cannot rule out a "
+            "server or Stratum Sensor."
+        )
+    ips = {at["ip"], row["ip"], *at["addresses"]} - {None}
+    ips |= {
+        r.ip
+        for r in run(
+            c,
+            "SELECT ip FROM ip_sightings WHERE tenant=:t AND site=:s AND mac=:m",
+            t=row["tenant"],
+            s=row["site"],
+            m=row["mac"],
+        )
+    }
+    bound = {
+        ip: mac
+        for (_, ip), mac in lan_threats._bound(c, row["tenant"], row["site"]).items()
+    }
+    label = _network(belongs(c, row["tenant"], t)[row["site"]], bound, row["mac"], ips)
+    if label:
+        return f"It is part of the network: {label}."
+    if {row["mac"], *ips} & set(never):
+        return "It is on this site's list of addresses to leave alone."
+    if blind := _blind(c, row["tenant"], row["site"], never, t):
+        return blind
+    lost = run(
+        c,
+        """SELECT name FROM site_connectors WHERE tenant=:t AND site=:s
+        AND revoked IS NULL AND certificate IS NOT NULL AND lan_address IS NULL""",
+        t=row["tenant"],
+        s=row["site"],
+    ).scalar()
+    if lost:
+        return (
+            f"Stratum does not know the address of the Stratum Sensor {lost}, so it "
+            "cannot rule out that this is it."
+        )
+    return ""
+
+
+def for_automation(c, aid, tenant, actor, limit, t):
+    """What an automation needs to hold a client at its firewall (automations.py):
+    (why not or '', the recommendation, what is known about the client, the firewall).
+    The same care as acting without a person, except for what is behind the port: a ban
+    is for the client's own address and touches nothing else."""
+    row = next(iter(_rows(c, "id=:i AND tenant=:t", i=aid or "", t=tenant)), None)
+    if not row or row["state"] not in ("open", "acting", "held"):
+        return "It is not recommended for quarantine any more.", row, {}, None
+    user = robot(tenant, row["site"])
+    try:
+        with c.begin_nested():
+            at = quarantine.options(c, user, row["site"], row["mac"])
+            why, wall = _ban_why(c, row, at, actor, limit, t)
+    except Exception:
+        LOG.exception("Checking a client before an automation blocks it failed.")
+        return "Stratum could not check what this client is.", row, {}, None
+    return why, row, at, wall
+
+
+def _ban_why(c, row, at, actor, limit, t):
+    if approvals.required(c, row["tenant"]):
+        return (
+            "Your organization requires a second administrator for every change.",
+            None,
+        )
+    if not row["clear"]:
+        return "It is not certain enough. A person should look at it first.", None
+    if why := _let_go(c, row, t):
+        return why, None
+    if why := at["methods"]["firewall"]:
+        return why, None
+    settings = _settings(c, row["tenant"], row["site"]).get(row["site"]) or {}
+    if why := _protected(c, row, settings.get("never", []), at, t):
+        return why, None
+    ready = [f for f in at["firewalls"] if not f["why"]]
+    near = [f for f in ready if f["near"]] or ready
+    if len(near) != 1:
+        return "More than one firewall could block it. A person has to choose.", None
+    held = run(
+        c,
+        """SELECT COUNT(*) FROM quarantines WHERE tenant=:t AND site=:s AND actor=:a
+        AND created>=:cut""",
+        t=row["tenant"],
+        s=row["site"],
+        a=actor,
+        cut=t - DAY,
+    ).scalar()
+    if held >= limit:
+        return f"The limit of {limit} a day at this site is reached.", None
+    return "", near[0]
 
 
 def _checked(c, row, settings, t):

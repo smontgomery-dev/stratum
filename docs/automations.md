@@ -1,15 +1,15 @@
 # Automations
 
-Operations › Automations runs event-driven and scheduled workflows against Stratum's own monitoring data. Phase 1 ships read-only checks, incidents, reports, configuration backups and notifications. Nothing in an automation sends configuration to a device, and nothing runs a shell command or a user-supplied script.
+Operations › Automations runs event-driven and scheduled workflows against Stratum's own monitoring data. Automations run read-only checks, incidents, reports, configuration backups and notifications. One action changes something on a device: **Block the client at the firewall**. Nothing runs a shell command or a user-supplied script.
 
 ## Using it
 
 - **Overview** — enabled automations, successes and failures in the last 30 days, pending approvals, scheduled automations, estimated time saved, recent executions and open automation incidents, then the full table.
 - **My automations** — the table filtered to the automations you own. Every row has Enable, Disable, Run now, Simulate, Edit, Duplicate, View history and Archive. Filter by text, site, category, platform, status and owner.
-- **Template library** — five working templates (below). Each opens in the builder, disabled, with its purpose, prerequisites, platforms, risk, approval and recovery behaviour shown first.
+- **Template library** — six working templates (below). Each opens in the builder, disabled, with its purpose, prerequisites, platforms, risk, approval and recovery behaviour shown first.
 - **Execution history** — every run with its trigger, organization, site, kind, result and duration. A run opens a timeline: trigger event, conditions evaluated with the value each one saw, every step with its result, the message that was (or would be) sent, approval, rollback, retry of failed steps and cancel.
 - **Scheduled jobs** — the next slot of every enabled scheduled automation per site, in the site's time zone. The same slots appear on Operations › Scheduled tasks.
-- **Pending approvals** — empty in Phase 1, because no available action needs one.
+- **Pending approvals** — empty. Automations do not ask for approval yet.
 - **Settings** — notification destinations for the organization, the organization stop, and for Global administrators the platform emergency stop, limits, approved webhook hosts and the SMTP server.
 
 The builder lays a workflow out as connected blocks: **WHEN** (one trigger), **IF** (all or any of a list of conditions), **THEN**, **OTHERWISE**, **FINALLY** and, for triggers that clear, **ON RECOVERY**. Steps move up and down and each has a *Run* choice (always, only if still failing, only if recovered). The server's plain-English summary updates while you edit and is shown again before anything is enabled. New and duplicated automations start disabled; changing the sites or the trigger of an enabled automation disables it for review.
@@ -32,9 +32,27 @@ The builder lays a workflow out as connected blocks: **WHEN** (one trigger), **I
 
 ## Triggers, conditions and actions available in Phase 1
 
-- **Triggers** — device offline, back online, rebooted, CPU and memory thresholds, hardware alarm, configuration changed, backup failed, interface down, flapping, err-disabled, utilization above a threshold, BGP or OSPF neighbour down, Stratum Sensor offline and restored, site outage, run manually, and the five schedule kinds. Triggers listed as *not yet available* in the builder name what they need (environmental sensors in Phase 3, inbound webhooks in Phase 5, and so on).
+- **Triggers** — device offline, back online, rebooted, CPU and memory thresholds, hardware alarm, configuration changed, backup failed, interface down, flapping, err-disabled, utilization above a threshold, BGP or OSPF neighbour down, Stratum Sensor offline and restored, site outage, client recommended for quarantine, run manually, and the five schedule kinds. Triggers listed as *not yet available* in the builder name what they need (environmental sensors in Phase 3, inbound webhooks in Phase 5, and so on).
 - **Conditions** — site, site tag, device, device type, vendor, platform, model, release, interface, description, VLAN, severity, device health, duration, occurrences, metric value, time of day, day of week and site outage in progress.
-- **Actions** — email, Microsoft Teams and signed webhook notifications; open and resolve incidents; poll a device now; check the Stratum Sensor, the rest of the site, upstream devices from topology, interfaces, a metric trend and recent events; run and verify configuration backups; health report; wait and wait for recovery. Configuration changes, port shutdowns and similar write actions are listed as unavailable and cannot be saved.
+- **Actions** — email, Microsoft Teams and signed webhook notifications; open and resolve incidents; poll a device now; check the Stratum Sensor, the rest of the site, upstream devices from topology, interfaces, a metric trend and recent events; run and verify configuration backups; health report; block the client at the firewall; wait and wait for recovery. Configuration changes, port shutdowns and similar write actions are listed as unavailable and cannot be saved.
+
+## Block a client at the firewall
+
+The trigger **Client recommended for quarantine** fires when **Security › Quarantine** recommends a client ([auto-quarantine.md](auto-quarantine.md)): an unknown DHCP server, ARP spoofing, a call to a listed address, or a detection rule. The action **Block the client at the firewall** then bans that client's IP address at the site's FortiGate for 1 to 168 hours. It works with this trigger only, because no other one names a client. The template **Block a dangerous client at the firewall** has both, and a notification.
+
+The firewall has to allow it first, as for a quarantine by hand: [client-quarantine.md](client-quarantine.md#block-it-at-the-firewall). **Simulate** says whether it would work now, and sends nothing.
+
+It does not block, and says why in the run and in the notification, when:
+
+- the case is not clear. The trigger can also report every recommendation, but those are for a person to decide. Matches of detection rules are never clear enough;
+- the client belongs to the network (gateway, server, managed device, Stratum Sensor), or is on the site's **Never quarantine** list;
+- Stratum does not know the client's address, or its own on that network;
+- a person released this client from an automatic quarantine in the last 30 days;
+- the limit of clients a day at the site is reached (3 unless you change it);
+- more than one firewall could do it and none is in the client's network;
+- the organization requires a second administrator for changes.
+
+The quarantine is listed under **Security › Quarantine** with the automation's name. **Release** ends it sooner. Disabling the automation leaves clients it holds as they are until their time is over.
 
 ## Templates
 
@@ -44,6 +62,7 @@ The builder lays a workflow out as connected blocks: **WHEN** (one trigger), **I
 | 20 | Site outage correlation | When at least a set number and share of a site's devices are unreachable together, opens one critical site incident and attaches the device incidents to it, so per-device notifications can be suppressed. |
 | 04 | High bandwidth utilization | Interface above 80 % for 10 minutes, cleared below 70 %: trend, interface details and a notification. |
 | 09 | Nightly configuration backups | 01:30 site time: back up every device in scope (staggered), verify, report failures. |
+| 21 | Block a dangerous client at the firewall | Clear cases only: a ban at the FortiGate for 24 hours, at most 3 clients a day at a site, and an email. |
 | 18 | Daily network health report | 07:00 on weekdays: devices down, Stratum Sensors, backups, open issues and incidents per site. |
 
 ## Security model
@@ -61,7 +80,7 @@ No new service or setting. The worker runs inside the existing poller; migration
 
 ## Limitations
 
-- No device configuration actions, approvals, change windows or rollbacks yet; the Pending approvals tab stays empty.
+- No device configuration actions other than a block at the firewall, and no approvals, change windows or rollbacks yet; the Pending approvals tab stays empty.
 - Time saved is an estimate from fixed per-step minutes, not a measurement.
 - Simulation evaluates conditions against current data for the first matching subject (or the first device in scope) and sends nothing; it does not replay past events.
 - Detection runs every 15 seconds, so a trigger fires within about one poll interval plus 15 seconds.
@@ -70,7 +89,7 @@ No new service or setting. The worker runs inside the existing poller; migration
 
 ## Tests
 
-`test_automations.py` (24 tests, SQLite and PostgreSQL): catalog consistency; validation refusals; offline fires once, honours duration and cooldown and recovers; stale data never passes a condition; a crashed worker resumes from the checkpoint; simulation sends nothing; site outage opens one incident with suppressed children; utilization hysteresis; nightly backups and the health report; Teams, signed webhook and email delivery; tenant isolation and roles; owner revoked → blocked and suspended; emergency stop; disable cancels waiting runs; retry from the failed step; daylight-saving and cron schedules in America/Chicago; per-site time zones; cross-organization run access. `test_tenant_isolation.py` sweeps the new routes.
+`test_automations.py` (24 tests, SQLite and PostgreSQL): catalog consistency; validation refusals; offline fires once, honours duration and cooldown and recovers; stale data never passes a condition; a crashed worker resumes from the checkpoint; simulation sends nothing; site outage opens one incident with suppressed children; utilization hysteresis; nightly backups and the health report; Teams, signed webhook and email delivery; tenant isolation and roles; owner revoked → blocked and suspended; emergency stop; disable cancels waiting runs; retry from the failed step; daylight-saving and cron schedules in America/Chicago; per-site time zones; cross-organization run access. `test_tenant_isolation.py` sweeps the new routes. `test_automation_quarantine.py` covers the block at the firewall with a simulated FortiGate.
 
 ## Remaining work
 

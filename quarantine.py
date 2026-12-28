@@ -60,6 +60,7 @@ from tenancy import log, require_admin, require_clients, scope
 
 LOG = logging.getLogger(__name__)
 SETTING = "quarantine"
+AUTOMATION = "automation:"  # the actor of what an automation holds, with its id
 EVERY = 15
 WATCH = 60
 OPEN = ("waiting", "applying", "active", "releasing")
@@ -521,6 +522,18 @@ def _watch_words(watch, user):
     }[kind]
 
 
+def _who(c, actor):
+    """The actor as people read it: an automation by its name."""
+    if not actor.startswith(AUTOMATION):
+        return actor
+    name = run(
+        c,
+        "SELECT name FROM automations WHERE id=:i",
+        i=actor.removeprefix(AUTOMATION),
+    ).scalar()
+    return f"Automation {name}" if name else "An automation"
+
+
 def _view(c, user, q):
     link = ""
     if q["link_job"]:
@@ -564,6 +577,7 @@ def _view(c, user, q):
                 "result",
             )
         },
+        "actor": _who(c, q["actor"]),
         "label": METHODS[q["method"]],
         "addresses": sorted(held) if held else [q["ip"]] if q["ip"] else [],
         "stuck": bool(q["stuck"]),
@@ -811,7 +825,7 @@ def story(c, user, site, mac):
     admin = user["role"] == "admin"
     held, events = [], []
     for q in rows:
-        by = f" by {q['actor']}" if admin else ""
+        by = f" by {_who(c, q['actor'])}" if admin else ""
         where = " · ".join(x for x in (q["device_name"], q["port"]) if x)
         if q["state"] in OPEN:
             view = _view(c, user, q)
