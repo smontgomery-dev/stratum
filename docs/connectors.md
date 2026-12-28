@@ -283,7 +283,7 @@ The next three points need the launcher of the next signed install:
 
 ## A test group gets updates first
 
-**Overview › Stratum Sensors › All sites** lists every Stratum Sensor of the organization with its serial number, site, health and version, and decides how updates go out (`connector_rollout.py`, migration 165).
+**Overview › Stratum Sensors › All sites** lists every Stratum Sensor of the organization with its serial number, site, health and version, and decides how updates go out (`connector_rollout.py`, migration 168).
 
 - **Test group:** tick one or two sites, for example your own office. Their Stratum Sensors take a new version at once. The other automatic sites wait. Sites set to **When I choose Update** still wait for you. Without a test group every automatic site updates at once, as before.
 - **When the others follow:** after every Stratum Sensor in the test group that could take the version has run it for the time you choose (1 hour to 1 week, 1 day at first), has been connected for at least 10 minutes without a break and has no serious problem, such as a full disk. A new Stratum version starts again from the test group.

@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.4 · 2026-12-28 · `c056add465dc`
+
+### Features and improvements
+
+- Overview › Stratum Sensors › All sites lists every Stratum Sensor of the organization with its site, health and version, and finds one by name, site, version or serial number.
+- Updates can go to a test group of sites first. The other sites follow by themselves after a time you choose, if the test group ran the version without a problem. You can hold a version back or release it to all sites at once.
+
 ## 2026.12.28.3 · 2026-12-28 · `30a2a8a0b924`
 
 ### Features and improvements

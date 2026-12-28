@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.4",
+    "date": "2026-12-28",
+    "id": "c056add465dc",
+    "features": [
+      "Overview › Stratum Sensors › All sites lists every Stratum Sensor of the organization with its site, health and version, and finds one by name, site, version or serial number.",
+      "Updates can go to a test group of sites first. The other sites follow by themselves after a time you choose, if the test group ran the version without a problem. You can hold a version back or release it to all sites at once."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.3",
     "date": "2026-12-28",
     "id": "30a2a8a0b924",
