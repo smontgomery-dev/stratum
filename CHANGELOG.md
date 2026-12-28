@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.1 · 2026-12-28 · `d434794bbf89`
+
+### Features and improvements
+
+- The NOC dashboard starts with what needs attention: open issues, failed polls, internet links and an offline connector in one list, worst first, with how long each has lasted.
+- The NOC dashboard shows every device of the site with its state, and the internet link with its latency. Each figure at the top opens the page behind it.
+- The wall display fits one screen without scrolling, and its clock says when its figures are no longer current.
+- Customize can hide the switch traffic on the NOC dashboard.
+
+### Bug fixes
+
+- A site with only a wireless controller now gets a NOC dashboard.
+- The NOC dashboard says when issues could not be read.
+
 ## 2026.12.27.2 · 2026-12-27 · `d0ae66361965`
 
 ### Features and improvements
