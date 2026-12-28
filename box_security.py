@@ -94,6 +94,7 @@ FACTS = {
     "ssh": bool,
     "accounts": int,
     "case": ("closed", "open", "none"),
+    "machine": ("physical", "virtual"),
     "system": str,
     "booted": int,
 }

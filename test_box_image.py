@@ -229,7 +229,15 @@ def test_the_answers_differ_only_in_where_the_kit_is(hub):
 def test_the_start_menu_erases_nothing_without_a_person(hub):
     menu = box_image.slots()["/boot/grub/grub.cfg"].decode()
     assert re.findall(r"^set timeout=(.*)$", menu, re.MULTILINE) == ["-1"]
-    assert menu.count(" autoinstall ") == 1
+    # The mini PC: the second entry is for a computer without a security chip.
+    assert re.findall(r"autoinstall (.*)---", menu) == ["", "stratum.nochip "]
+    assert "NOT encrypted" in menu
+    virtual = box_image.slots("virtual")["/boot/grub/grub.cfg"].decode()
+    assert re.findall(r"^set timeout=(.*)$", virtual, re.MULTILINE) == ["-1"]
+    assert re.findall(r"autoinstall (.*)---", virtual) == ["stratum.virtual "]
+    # box-setup.sh reads exactly these words.
+    script = Path("box-setup.sh").read_text()
+    assert "chosen virtual" in script and "chosen nochip" in script
     # The finished sensor's disk is recognised by what the installer leaves there.
     marker = re.search(r"--set=installed (\S+)", menu)[1]
     assert "touch /target/boot" + marker in box_image.answers().decode()
@@ -285,3 +293,27 @@ def test_the_answers_are_commands_the_installer_can_read(hub):
                 subprocess.run(["/bin/sh", "-n", "-c", command], check=False).returncode
                 == 0
             )
+
+
+def test_two_installers_one_for_a_virtual_machine(hub, small, server):
+    """Stratum Connector for a mini PC, Stratum VConnector for a virtual machine."""
+    assert box_image.name() == "stratum-connector-ubuntu-99.04.iso"
+    assert box_image.name("virtual") == "stratum-vconnector-ubuntu-99.04.iso"
+    physical = yaml.safe_load(box_image.answers())["autoinstall"]
+    virtual = yaml.safe_load(box_image.answers("virtual"))["autoinstall"]
+    # The same install: only what a host needs to shut the machine down is added.
+    assert set(virtual["packages"]) - set(physical["packages"]) == set(
+        box_image.GUEST_TOOLS
+    )
+    virtual["packages"] = physical["packages"]
+    assert virtual == physical
+    assert (
+        box_image.slots("virtual")["/stratum.tar"] == box_image.slots()["/stratum.tar"]
+    )
+    found = hub.get(IMAGE + "/check?kind=virtual").json()
+    assert found["name"] == box_image.name("virtual")
+    reply = hub.get(IMAGE + "?kind=virtual")
+    assert box_image.name("virtual") in reply.headers["content-disposition"]
+    assert reply.content != hub.get(IMAGE).content
+    assert len(reply.content) == len(hub.get(IMAGE).content)
+    assert hub.get(IMAGE + "?kind=other").status_code == 422

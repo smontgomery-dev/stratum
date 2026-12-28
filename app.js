@@ -2686,7 +2686,12 @@ function manageConnectors(site) {
     const held = box.held.map(words=>`<p class="uninstall-note"><span class="badge error">Credential at the site</span> ${escapeText(words)}</p>`).join('');
     if (!box.managed) return held;
     const f = box.facts, chip = (good, yes, no, tone='error') => `<span class="badge ${good ? 'online' : tone}">${escapeText(good ? yes : no)}</span>`;
+    const kind = f.machine ? `<span class="badge">${f.machine==='virtual' ? 'Stratum VConnector · virtual machine' : 'Stratum Connector · mini PC'}</span>` : '';
+    const noChip = f.encrypted===false ? `<p class="uninstall-note">${f.machine==='virtual'
+      ? 'This virtual machine has no virtual TPM, so its disk is not encrypted. Whoever can copy the virtual disk can read it. Protect it at the host, or add a virtual TPM and install again.'
+      : 'This box has no security chip (TPM), so its disk is not encrypted and its key is a file on it. If the box goes missing, revoke it here at once.'}</p>` : '';
     const facts = [
+      kind,
       chip(f.encrypted,'Disk encrypted','Disk not encrypted'),
       f.encrypted ? chip(f.unlock==='tpm','Opens only in this box','Not tied to this box','partial') : '',
       chip(f.secure_boot,'Secure Boot on','Secure Boot off'),
@@ -2700,6 +2705,7 @@ function manageConnectors(site) {
     return `<section class="box-panel" aria-label="Security of ${escapeText(name)}">
       <div class="box-facts">${facts}</div>
       ${box.watched ? '' : `<p class="uninstall-note"><span class="badge partial">Not watched</span> ${escapeText('The guard on this box last reported '+date(box.reported)+'.')}</p>`}
+      ${noChip}
       ${held}
       ${open.length ? `<p class="box-open"><span class="badge error">Check this box</span></p><ul>${open.map(line).join('')}</ul>` : ''}
       <div class="box-actions">
@@ -2922,18 +2928,19 @@ function manageConnectors(site) {
   };
   $('box-setup').open=false;
   $('box-setup').hidden=$('plain-snmp').hidden=true;
-  $('box-kit').hidden = $('box-image').hidden = location.protocol === 'file:';
-  $('box-image').onclick=async()=>{
-    const button=$('box-image');
+  $('box-kit').hidden = $('box-image').hidden = $('box-image-virtual').hidden = location.protocol === 'file:';
+  for (const button of [$('box-image'),$('box-image-virtual')]) button.onclick=async()=>{
+    const kind=button.dataset.kind;
     button.disabled=true;
     message('connector-error');
     try {
-      const image=await api('connectors/box-image/check');
+      const image=await api('connectors/box-image/check?kind='+kind);
       const link=document.createElement('a');
-      link.href='./connectors/box-image';
+      link.href='./connectors/box-image?kind='+kind;
       link.download=image.name;
       link.click();
-      $('box-image-help').textContent='The download of '+image.name+' ('+(image.size/1e9).toFixed(1)+' GB) has started. Write it to a USB stick of 4 GB or more with balenaEtcher.';
+      $('box-image-help').textContent='The download of '+image.name+' ('+(image.size/1e9).toFixed(1)+' GB) has started. '
+        +(kind==='virtual' ? 'Attach it to the new virtual machine as its DVD drive.' : 'Write it to a USB stick of 4 GB or more with balenaEtcher.');
     } catch(err) { message('connector-error',err.message) }
     finally { button.disabled=false }
   };

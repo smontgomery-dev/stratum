@@ -756,15 +756,30 @@
       <small id="pairing-help"></small>
     </section>
     <details id="box-setup" hidden>
-      <summary>Set up a mini PC</summary>
-      <p>A mini PC installs itself: Ubuntu Server, an encrypted disk and the Stratum Sensor. Nobody types anything at the site, and no password is kept on it.</p>
+      <summary>Set up a Stratum Connector or VConnector</summary>
+      <p>Both install themselves: Ubuntu Server, hardened, with the Stratum Sensor on it. Nobody types anything at the site, nobody can sign in to them, and no password is kept on them. They get their updates from this server.</p>
       <ol>
-        <li><strong>Make the USB stick</strong>
-          <div class="install-row"><button type="button" id="box-image" class="primary"><i data-icon="download"></i>Download the installer (ISO)</button></div>
-          <small id="box-image-help">About 3 GB. Write it to a USB stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. The same stick works for every client and holds nothing secret.</small></li>
-        <li><strong>Start the mini PC from it</strong>
-          <small>Plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Sensor”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts. When it is ready, its screen shows a claim code.</small>
-          <small>It checks first that UEFI, Secure Boot and TPM 2.0 are on and that it reaches the internet and this server. If not, it says what is missing and changes nothing.</small></li>
+        <li><strong>Download the installer</strong>
+          <div class="box-kinds">
+            <section>
+              <b>Stratum Connector</b>
+              <small>The physical one: a mini PC at the site.</small>
+              <button type="button" id="box-image" data-kind="physical" class="primary"><i data-icon="download"></i>Download for a mini PC (ISO)</button>
+              <small>Write it to a USB stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>.</small>
+            </section>
+            <section>
+              <b>Stratum VConnector</b>
+              <small>The virtual appliance: a virtual machine on a host at the site.</small>
+              <button type="button" id="box-image-virtual" data-kind="virtual" class="primary"><i data-icon="download"></i>Download for a virtual machine (ISO)</button>
+              <small>Attach it to a new virtual machine as its DVD drive: 2 processors, 4 GB of memory, a 40 GB disk, UEFI firmware.</small>
+            </section>
+          </div>
+          <small id="box-image-help">About 3 GB each. The same installer works for every client and holds nothing secret.</small></li>
+        <li><strong>Start from it</strong>
+          <small><b>Mini PC:</b> plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Connector”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts.</small>
+          <small><b>Virtual machine:</b> turn on Secure Boot and a virtual TPM where the host has them (Hyper-V: Generation 2, VMware: EFI with a virtual TPM), start the machine and press Enter at “Install Stratum VConnector”. Disconnect the ISO when it restarts.</small>
+          <small>The installer checks first that UEFI is on and that it reaches the internet and this server. With a security chip (TPM 2.0) the disk is encrypted and opens only in that computer, and Secure Boot must be on. If something is missing, it says what and changes nothing. When it is ready, its screen shows a claim code.</small>
+          <small>A mini PC without a security chip has its own entry in the start menu. Its disk is not encrypted, and Stratum shows that.</small></li>
         <li><strong>Enter the claim code for this site</strong>
           <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box"><button class="primary">Add box</button></form>
           <small>You can do this in your office and ship the box after that. The code stays valid for 90 days and works for that one box only.</small></li>

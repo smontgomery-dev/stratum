@@ -3863,6 +3863,9 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #box-setup ol {margin:12px 0 0;padding-left:20px;display:grid;gap:14px}
 #box-setup small {display:block;color:var(--secondary);line-height:1.5}
 #box-setup small a {display:inline}
+#box-setup .box-kinds {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:8px 0}
+#box-setup .box-kinds section {display:grid;gap:7px;align-content:start;padding:12px;border:1px solid var(--line);border-radius:8px}
+#box-setup .box-kinds button {justify-self:start}
 #claim-box {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 #connectors #claim-code {flex:1 1 100%;font-family:var(--mono)}
 #connectors #claim-name {flex:1 1 110px}

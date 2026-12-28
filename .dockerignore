@@ -99,6 +99,7 @@
 !box-user-data.yaml
 !box-check.sh
 !box-grub.cfg
+!box-grub-virtual.cfg
 !box-image.json.gz
 !site-firewall.sh
 !site-update.sh

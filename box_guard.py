@@ -233,6 +233,12 @@ def router():
     return mac[1] if mac else None
 
 
+def machine():
+    """Whether this is a virtual machine (Stratum VConnector) or a computer."""
+    found = (text("systemd-detect-virt", "--vm", timeout=10) or "").strip()
+    return "virtual" if found and found != "none" else "physical"
+
+
 def case():
     """The switch in the case: "open", "closed", or "none" when there is none."""
     values = [
@@ -528,6 +534,7 @@ def look(state):
         "ssh": any(name == "sshd" for name in listening().values()),
         "accounts": can_sign_in(people),
         "case": lid,
+        "machine": machine(),
         "system": system[1] if system else "",
         "booted": int(started[1]) if started else 0,
     }

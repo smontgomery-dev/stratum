@@ -4211,17 +4211,23 @@ def connector_boxes(site: str, user: ScopedUser):
     return box_security.view(user, site)
 
 
+BoxKind = Literal["physical", "virtual"]
+
+
 @app.get("/connectors/box-image/check")
-async def check_box_image(user: ScopedUser):
+async def check_box_image(user: ScopedUser, kind: BoxKind = "physical"):
     access.require_admin(user, organization=True)
-    return await box_image.check()
+    return await box_image.check(kind=kind)
 
 
 @app.get("/connectors/box-image")
-async def connector_box_image(request: Request, user: ScopedUser):
-    """Ubuntu Server with the box kit in it, for one USB stick. Public values only."""
+async def connector_box_image(
+    request: Request, user: ScopedUser, kind: BoxKind = "physical"
+):
+    """Ubuntu Server with the box kit in it: for a USB stick (the Stratum Connector,
+    a mini PC) or for a virtual machine (the Stratum VConnector). Public values only."""
     access.require_admin(user, organization=True)
-    return await box_image.download(request)
+    return await box_image.download(request, kind=kind)
 
 
 @app.get("/connectors/box-kit")
