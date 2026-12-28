@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.4",
+    "date": "2026-12-28",
+    "id": "8a7c12a2d80a",
+    "features": [
+      "A Stratum Sensor can answer DNS for its site and leave out the names on the threat lists, so a device that asks for a bad name gets no address. It works with any firewall. Turn it on under Security › DNS lookups. It is off until you do, and your clients use it only once your DNS or DHCP server sends them there: the page shows the steps for both.",
+      "Security › DNS lookups shows which names were blocked and for which device, with Quarantine and Allow beside them, and an alert warns when a site's Stratum Sensor stops answering DNS."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.3",
     "date": "2026-12-28",
     "id": "b8712778b73a",

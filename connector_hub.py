@@ -34,6 +34,7 @@ import decoys
 import decrypted
 import device_tests
 import discovery_scans
+import dns_blocking
 import drivers
 import events
 import firewall_feeds
@@ -606,6 +607,8 @@ def exchange(identity, message):
         share("decoys", decoys.accept_from_site, c, remote, message.get("decoys"))
         # Which threat lists its firewalls read there (feed_serve.py).
         share("feeds", firewall_feeds.accept_from_site, c, remote, message.get("feeds"))
+        # How its DNS does, and which names it blocked for whom (dns_block.py).
+        share("dns", dns_blocking.accept_from_site, c, remote, message.get("dns"))
         # What each listener at the site received and refused (site_receiver.Activity).
         share(
             "listeners", listeners.accept_from_site, c, remote, message.get("listeners")
@@ -796,6 +799,12 @@ def site_config(c, remote):
     # Threat lists the site's firewalls read from the connector, by checksum.
     if feeds := firewall_feeds.config(c, remote["tenant"], remote["site"]):
         config["feeds"] = feeds
+    # DNS without the names on the threat lists. Always said, also when it is off: a
+    # connector that hears nothing about it goes on answering, because the site's
+    # clients may depend on it.
+    config["dns"] = dns_blocking.config(
+        c, remote["tenant"], remote["site"], remote["networks"]
+    )
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

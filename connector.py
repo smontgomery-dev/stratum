@@ -56,6 +56,10 @@ try:
 except ImportError:  # installs from before decoys
     decoy = None  # type: ignore[assignment]
 try:
+    import dns_block
+except ImportError:  # installed code: its first update brings it
+    dns_block = None  # type: ignore[assignment]
+try:
     import feed_serve
 except ImportError:  # installed code: its first update brings it
     feed_serve = None  # type: ignore[assignment]
@@ -256,15 +260,21 @@ async def rules_start(host, port, context, folder):
         )
 
 
-# The download of threat lists for this site's firewalls, one at a time (feed_serve.py).
+# The download of threat lists for this site's firewalls (feed_serve.py) and for its DNS
+# (dns_block.py), one at a time.
 LISTS: dict = {"task": None, "after": 0.0}
 
 
 async def lists_fetch(host, port, context, folder):
     """Download every list that the site settings name and this connector lacks."""
-    assert FEEDS is not None
+    for holder in (DNS, FEEDS):
+        if holder is not None:
+            await lists_for(holder, host, port, context, folder)
+
+
+async def lists_for(holder, host, port, context, folder):
     try:
-        while wanted := FEEDS.missing():
+        while wanted := holder.missing():
             name, item = wanted
             data = bytearray()
             async with outbound(host, port, context, folder) as ws:
@@ -278,8 +288,8 @@ async def lists_fetch(host, port, context, folder):
                     data += frame
                     if len(data) > item["size"]:
                         raise ValueError()
-            stored = await asyncio.to_thread(FEEDS.store, name, item, bytes(data))
-            FEEDS.use(name, item, stored)
+            stored = await asyncio.to_thread(holder.store, name, item, bytes(data))
+            holder.use(name, item, stored)
     except (
         OSError,
         ValueError,
@@ -287,9 +297,9 @@ async def lists_fetch(host, port, context, folder):
         PermissionError,
         WebSocketException,
     ) as problem:
-        FEEDS.failed(type(problem).__name__)
+        holder.failed(type(problem).__name__)
         logging.getLogger(__name__).warning(
-            "A threat list for the firewalls could not be downloaded (%s). The copy "
+            "A threat list for the site could not be downloaded (%s). The copy "
             "from before stays in use. Trying again.",
             type(problem).__name__,
         )
@@ -297,11 +307,11 @@ async def lists_fetch(host, port, context, folder):
 
 def lists_start(host, port, context, folder):
     task = LISTS["task"]
-    if FEEDS is None or time.monotonic() < LISTS["after"]:
+    if time.monotonic() < LISTS["after"]:
         return
     if task is not None and not task.done():
         return
-    if FEEDS.missing():
+    if any(x is not None and x.missing() for x in (DNS, FEEDS)):
         LISTS["after"] = time.monotonic() + 60
         LISTS["task"] = asyncio.create_task(lists_fetch(host, port, context, folder))
 
@@ -588,6 +598,8 @@ SCANS = site_scan_probe.Runner(permitted) if site_scan_probe else None
 DECOYS = decoy.Link() if decoy else None
 # Threat lists that this site's firewalls read from this connector (feed_serve.py).
 FEEDS = feed_serve.Server() if feed_serve else None
+# DNS for this site beside this connector, in a process of its own (dns_block.py).
+DNS = dns_block.Link() if dns_block else None
 # RADIUS accounting from this site's servers and switches, and checks of its RADIUS
 # servers. Its settings hold a shared secret: they are kept in memory only.
 RADIUS = radius_collector.Collector() if radius_collector else None
@@ -687,6 +699,14 @@ def apply_config(data, intake=None, save=True):
             FEEDS.configure(feed_serve.settings(feeds))
         except (ValueError, TypeError):
             feeds = None  # what is served stays as it was
+    # Only when the hub says something about it, and never off because of a mistake: the
+    # site's clients may depend on it.
+    names = {"dns": data["dns"]} if "dns" in data else {}
+    if DNS is not None and names:
+        try:
+            DNS.configure(dns_block.settings(names["dns"]))
+        except (ValueError, TypeError):
+            names = {}
     # Syslog and trap ports set in the console. None: this computer's own setting.
     ports = data.get("ports")
     if not isinstance(ports, dict):
@@ -722,6 +742,7 @@ def apply_config(data, intake=None, save=True):
                         "watch": watched,
                         "decoys": baits,
                         "feeds": feeds,
+                        **names,
                     }
                 ),
                 encoding="utf-8",
@@ -1147,6 +1168,9 @@ async def _channel(
             served = spared("feeds", FEEDS.message) if FEEDS and not leaving else None
             if served:
                 message["feeds"] = served
+            resolved = spared("dns", DNS.message) if DNS and not leaving else None
+            if resolved:
+                message["dns"] = resolved
             accounted = (
                 spared("radius", RADIUS.message) if RADIUS and not leaving else None
             )
@@ -1219,6 +1243,8 @@ async def _channel(
                 spared("watch", WATCH.delivered, watched)
             if touched:
                 spared("decoys", DECOYS.delivered, touched)
+            if resolved:
+                spared("dns", DNS.delivered, resolved)
             if accounted:
                 spared("radius", RADIUS.delivered, accounted)
             if RADIUS is not None and "radius" in jobs:
@@ -1346,6 +1372,8 @@ def decommission(folder, runtime):
             shutil.rmtree(Path(runtime.state) / log_spool.FOLDER, ignore_errors=True)
         if feed_serve is not None:
             shutil.rmtree(Path(runtime.state) / feed_serve.FOLDER, ignore_errors=True)
+    if DNS is not None:
+        DNS.off()
     path = marker(folder, runtime)
     with suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1794,6 +1822,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             WATCH.configure(None)
         if DECOYS is not None:
             DECOYS.close()
+        if DNS is not None:
+            DNS.close()
         if SYNTHETICS is not None:
             SYNTHETICS.close()
         if RADIUS is not None:

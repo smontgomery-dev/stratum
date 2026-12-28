@@ -70,6 +70,7 @@ import device_pages
 import device_tests
 import diagrams
 import discovery_scans
+import dns_blocking
 import dns_lookups
 import drivers
 import events
@@ -685,6 +686,11 @@ def security_overview_script():
 @app.get("/lan_threats.js", include_in_schema=False)
 def lan_threats_script():
     return FileResponse(ASSETS / "lan_threats.js", media_type="application/javascript")
+
+
+@app.get("/dns_blocking.js", include_in_schema=False)
+def dns_blocking_js():
+    return FileResponse(ASSETS / "dns_blocking.js", media_type="application/javascript")
 
 
 @app.get("/firewall_feeds.js", include_in_schema=False)
@@ -3566,6 +3572,23 @@ def threat_intel_refresh(user: ScopedUser):
 @app.post("/threat-intel/settings")
 def threat_intel_settings(data: threat_feeds.Settings, user: ScopedUser):
     return threat_feeds.save_settings(user, data)
+
+
+# DNS on a site's connector without bad names (dns_blocking.py, dns_block.py)
+@app.get("/dns-blocking")
+def dns_blocking_list(user: ScopedUser, site: str = ""):
+    """Which sites block names, how each connector does, and what was blocked."""
+    return dns_blocking.listing(user, site)
+
+
+@app.post("/dns-blocking/settings")
+def dns_blocking_settings(data: dns_blocking.Setup, user: ScopedUser):
+    return dns_blocking.save(user, data)
+
+
+@app.post("/dns-blocking/allow")
+def dns_blocking_allow(data: dns_blocking.Allow, user: ScopedUser):
+    return dns_blocking.allow(user, data)
 
 
 # Lists for a site's firewalls (firewall_feeds.py, served by feed_serve.py)

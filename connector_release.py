@@ -29,7 +29,7 @@ APIS = (1, API)
 # Site-side modules that came after the signed outer installs. An API 2 launcher takes
 # any name a release lists, so these need no new install at a site. connector.py works
 # without them until its first update.
-ADDED: tuple[str, ...] = ("feed_serve",)
+ADDED: tuple[str, ...] = ("feed_serve", "dns_block")
 
 
 def files(api=API):

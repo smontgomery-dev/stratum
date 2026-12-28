@@ -262,12 +262,15 @@ def make(c, name, room):
 
 
 def _wanted(c):
-    """{(list, entries)} of every site that serves lists."""
+    """{(list, entries)} of every site that serves lists or blocks names itself."""
     out = set()
     for r in run(c, "SELECT firewall,lists FROM feed_sites WHERE enabled=1"):
         sizes = SIZES.get(r.firewall, SIZES["other"])
         out |= {(n, sizes[n]) for n in json.loads(r.lists) if n in sizes}
-    return out
+    import dns_blocking  # it reads this module
+
+    # The connectors that answer DNS block with the longest list of names.
+    return out | {dns_blocking.LIST} if dns_blocking.wanted(c) else out
 
 
 def _basis(c):

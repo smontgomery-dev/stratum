@@ -130,6 +130,20 @@ HISTORY: tuple[History, ...] = (
         key=("server", "bucket", "client", "name"),
     ),
     History(
+        "dns_blocked",
+        ("last_seen", "tenant", "site", "client", "name"),
+        column="last_seen",
+        counters=("last_seen", "hits"),
+        key=("tenant", "site", "bucket", "client", "name"),
+    ),
+    History(
+        "dns_counts",
+        ("bucket", "tenant", "site"),
+        column="bucket",
+        counters=("queries", "blocked", "failed"),
+        key=("tenant", "site", "bucket"),
+    ),
+    History(
         "firewall_apps",
         ("bucket", "firewall", "app", "source"),
         column="bucket",

@@ -641,6 +641,24 @@ def test_site_script_installs_a_linux_service(tmp_path):
         "CONNECTOR_INTAKE_PORTS=udp=5514,tls=6514,snmp=162"
         in (target / "service.env").read_text()
     )
+    # DNS blocking is a service of its own, without the connector's files.
+    units = tmp_path / "units"
+    assert not (units / "stratum-site-dns.service").exists()
+    shutil.copy(tmp_path / "bundle", target / ".bundle.tar.gz")
+    result, env, _ = run(
+        arguments=(), STRATUM_SITE_FRESH="1", STRATUM_DNS="1", **settings
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    unit = (units / "stratum-site-dns.service").read_text()
+    assert f"{target.as_posix()}/dns_block.py" in unit and "DynamicUser=true" in unit
+    assert "CapabilityBoundingSet=CAP_NET_BIND_SERVICE\n" in unit
+    assert "connector-secrets" in unit and "MemoryMax=256M" in unit
+    shutil.copy(tmp_path / "bundle", target / ".bundle.tar.gz")
+    result, _, _ = run(
+        arguments=(), STRATUM_SITE_FRESH="1", STRATUM_DNS="0", **settings
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (units / "stratum-site-dns.service").exists()
     # The Docker line on this computer is refused, with the way out.
     result, _, _ = run(arguments=("--docker",), **settings)
     assert result.returncode == 1 and "as a linux install" in result.stderr
@@ -1217,6 +1235,36 @@ def test_intrusion_detection_is_chosen_with_one_setting(tmp_path):
     assert result.returncode and "needs packet capture" in result.stdout + result.stderr
     result, _, _ = run(STRATUM_IDS="yes")
     assert result.returncode and "must be 1 or 0" in result.stdout + result.stderr
+
+
+def test_dns_is_allowed_with_one_setting(tmp_path):
+    run, _ = site_script(tmp_path)
+    result, env, _ = run(STRATUM_DNS="1", STRATUM_DECOYS="1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert env["COMPOSE_PROFILES"] == "decoy,dns" and env["DNS"] == "1"
+    assert "Security > DNS lookups" in result.stdout
+    # An update keeps it, and it goes alone.
+    result, env, calls = run()
+    assert env["COMPOSE_PROFILES"] == "decoy,dns" and "rm -sf dns" not in calls
+    result, env, calls = run(STRATUM_DNS="0")
+    assert result.returncode == 0 and env["COMPOSE_PROFILES"] == "decoy"
+    assert "--profile dns rm -sf dns" in calls
+    result, _, _ = run(STRATUM_DNS="yes")
+    assert result.returncode and "must be 1 or 0" in result.stdout + result.stderr
+
+
+def test_dns_runs_apart_from_the_connector():
+    import yaml
+
+    compose = yaml.safe_load(Path("compose.connector.yaml").read_text())
+    dns = compose["services"]["dns"]
+    assert dns["profiles"] == ["dns"] and dns["read_only"] is True
+    assert dns["cap_drop"] == ["ALL"] and dns["cap_add"] == ["NET_BIND_SERVICE"]
+    assert dns["restart"] == "unless-stopped" and "privileged" not in dns
+    # Nothing of the connector: no key, no settings, no state.
+    assert [v.split(":")[0] for v in dns["volumes"]] == ["dns-control", "dns-state"]
+    mine = [v for v in compose["services"]["connector"]["volumes"] if "dns" in str(v)]
+    assert mine == ["dns-control:/run/stratum-dns:ro"]
 
 
 def test_the_engine_has_no_network_and_no_rights():

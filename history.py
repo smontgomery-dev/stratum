@@ -190,8 +190,12 @@ KINDS = {
     ),
     "dns": Kind(
         title="DNS lookups",
-        text="Security › DNS lookups: which client asked a DNS server with a DHCP/DNS agent for which name, per hour, and the names on a threat list.",
-        tables=(("dns_lookups", "bucket", 0), ("dns_threats", "last_seen", 0)),
+        text="Security › DNS lookups: which client asked a DNS server with a DHCP/DNS agent for which name, per hour, the names on a threat list, and what DNS blocking stopped.",
+        tables=(
+            ("dns_lookups", "bucket", 0),
+            ("dns_threats", "last_seen", 0),
+            ("dns_blocked", "last_seen", 0),
+        ),
         compact=7,
         roomy=30,
         low=1,

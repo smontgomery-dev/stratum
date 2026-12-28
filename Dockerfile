@@ -24,6 +24,7 @@ COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY ping_probe.py pings.py pings.js ./
 COPY call_quality.py call_quality.js ./
 COPY feed_serve.py firewall_feeds.py firewall_feeds.js ./
+COPY dns_block.py dns_blocking.py dns_blocking.js ./
 COPY decoy.py decoys.py decoys.js site_scan_probe.py site_scan_findings.py site_scans.py exposure.js ./
 COPY unifi_hosted.py unifi_hosted.js meraki_networks.py meraki_networks.js ./
 COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./

@@ -4828,12 +4828,18 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
   .sensor-page td[data-column="What it says"] {grid-column:1/-1}
 }
 
-/* Lists for your firewalls (firewall_feeds.js) */
-#firewall-feeds .flow-site {padding:14px 20px}
-#firewall-feeds .flow-site > p {margin:10px 0 0}
-#firewall-feeds .flow-site .ip-table {margin:12px 0 0}
-#firewall-feeds .flow-site .op-row {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-#firewall-feeds td, .feed-steps td {white-space:normal}
+/* Lists for your firewalls (firewall_feeds.js) and DNS blocking (dns_blocking.js) */
+:is(#firewall-feeds, #dns-blocking) .flow-site {padding:14px 20px}
+:is(#firewall-feeds, #dns-blocking) .flow-site > p {margin:10px 0 0}
+:is(#firewall-feeds, #dns-blocking) .flow-site .ip-table {margin:12px 0 0}
+:is(#firewall-feeds, #dns-blocking) .flow-site .op-row {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+:is(#firewall-feeds, #dns-blocking) td, .feed-steps td {white-space:normal}
+#dns-blocking > h3 {margin:18px 20px 8px;font-size:14px}
+#dns-blocking > .ip-table {margin:0 20px}
+#dns-blocking td small {display:block;margin-top:2px}
+#dns-blocking td:nth-child(3) {white-space:nowrap}
+#dns-blocking .cap-command {margin:10px 0 0}
+#guide > form > .cap-command {margin:0 0 14px}
 .feed-steps td {overflow-wrap:anywhere}
 #guide [data-list] {display:flex;flex-wrap:nowrap;align-items:flex-start;gap:12px;margin:0 0 14px;padding:0}
 #guide [data-list][hidden] {display:none}

@@ -32,6 +32,7 @@ FILES = (
     "dns_watch.py",
     "site_scan_probe.py",
     "decoy.py",
+    "dns_block.py",
     "snmp_trap.py",
     "dhcp_role.py",
     "site_probe.py",
