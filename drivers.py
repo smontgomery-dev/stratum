@@ -14598,6 +14598,9 @@ PORT_CODES = (
     "vrf_exists",
     "already_blocked",
     "quarantine_off",
+    # A ban at a firewall (firewall_ban.py).
+    "address_taken",
+    "vdom_unknown",
     "no_undo",
     "undoing",
     "undone",
@@ -21747,6 +21750,12 @@ async def port_job(platform, address, account, job, transport=None, alive=None):
     changed at its controller in the same way, never on the device itself."""
     if job.get("kind") == "block":
         return await client_block(platform, address, account, job, transport)
+    if job.get("kind") == "ban":
+        try:
+            import firewall_ban
+        except ImportError:  # An install that has not taken this release yet.
+            return {"code": "unsupported", "config": None}
+        return await firewall_ban.run_job(platform, address, account, job, transport)
     if job.get("kind") == "vlans":
         return await vlans_job(platform, address, account, job, transport)
     if job.get("kind") in ("vrfs", "vrf"):

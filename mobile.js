@@ -337,11 +337,11 @@ actions.hold = async b => {
   const x = threat(b.dataset.id);
   if (!x) throw Error('This is already dealt with.');
   if (x.method === 'vlan' && !x.vlan) throw Error('Set the quarantine VLAN of this site in the console first, under Security › Quarantine.');
-  sheet(`<h2 id="sheet-title">Quarantine ${esc(threatName(x))}?</h2><p role="status">${x.method === 'block' ? 'Preparing the change…' : 'Reading the switch port. Nothing is changed yet.'}</p>${close}`);
+  sheet(`<h2 id="sheet-title">Quarantine ${esc(threatName(x))}?</h2><p role="status">${['block', 'firewall'].includes(x.method) ? 'Preparing the change…' : 'Reading the switch port. Nothing is changed yet.'}</p>${close}`);
   const marker = $('sheet-error');
-  const known = await about(x), place = known.place;
+  const known = await about(x), wall = x.method === 'firewall' ? known.firewalls[0] : null, place = wall ? {device:wall.id} : known.place;
   if (!place || known.methods[x.method]) throw Error(known.methods[x.method] || 'Stratum does not know where this client is now.');
-  const port = x.method === 'block' ? '' : place.port;
+  const port = ['block', 'firewall'].includes(x.method) ? '' : place.port;
   let revision = '';
   if (port) {
     const base = `devices/${encodeURIComponent(place.device)}/port-config`, view = `${base}?port=${encodeURIComponent(port)}`;
@@ -358,13 +358,13 @@ actions.hold = async b => {
   }
   if (!still(marker)) return;
   holding = {x, request:{site:x.site, mac:x.mac, method:x.method, device:place.device, port, vlan:x.method === 'vlan' ? x.vlan : null, revision, hours:24,
-    save:!!known.can_save && x.method !== 'block', restart_link:x.method === 'vlan', reason:x.title}};
+    save:!!known.can_save && !!port, restart_link:x.method === 'vlan', reason:x.title}};
   await review();
 };
 async function review() {
   const {x, request} = holding, {plan} = await api('clients/quarantine', request);
   holding.digest = plan.digest;
-  const what = {vlan:`Its port moves to VLAN ${request.vlan}.`, shut:'Its switch port is shut down.', block:'Its controller refuses it.'}[request.method];
+  const what = {vlan:`Its port moves to VLAN ${request.vlan}.`, shut:'Its switch port is shut down.', block:'Its controller refuses it.', firewall:'The firewall blocks its traffic.'}[request.method];
   sheet(`<h2 id="sheet-title">Quarantine ${esc(threatName(x))}?</h2><p>${esc(what)}</p>
     ${rows([['On', [plan.device_name, request.port].filter(Boolean).join(' · ')], ...plan.changes.map(c => [c.label, `${c.before} → ${c.after}`])])}
     ${plan.warnings.length ? `<ul>${plan.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}

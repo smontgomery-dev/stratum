@@ -70,7 +70,7 @@ OTHER = re.compile(
     r"|^Software update (activated|finished|failed|rolled back|not back)$"
     r"|^Firmware (rollout (paused|resumed|finished)|rollback started)$"
     r"|^Port restore (started|paused|finished)$|^Replacement finished$"
-    r"|^Client (quarantined|quarantine unconfirmed|released)$"
+    r"|^Client (quarantined|quarantine unconfirmed|released|ban set again|ban moved)$"
     r"|^Switch (password|SNMP user) (changed|change failed)$"
     r"|^UniFi \w+ (done|failed)$"
     r"|^(vPC \w+|ChangeGuard) (pending|confirmed|rolled_back|uncertain)$"

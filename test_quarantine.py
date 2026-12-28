@@ -690,7 +690,7 @@ def test_block_from_the_profile(client):
     place(uid, kind="wireless", port="", how="wireless", detail="Staff")
     view = about(client, uid)
     assert view["methods"]["block"].startswith(
-        "Blocking clients on controllers is turned off"
+        "Blocking clients on controllers and firewalls is turned off"
     )
     assert view["can_enable_block"] and "no switch port" in view["methods"]["vlan"]
     data = body(uid, "block", hours=2)
@@ -732,6 +732,8 @@ def test_clients_that_cannot_be_held(client):
     )
     place(uid, kind="virtual", port="vNIC 1", how="virtual")
     why = about(client, uid)["methods"]
+    # A firewall does not care what the client runs on, but this site has none.
+    assert "no FortiGate" in why.pop("firewall")
     assert all("virtual machine" in w for w in why.values())
     other = about(client, uid, PHONE)
     assert other["place"] is None and all(other["methods"].values())

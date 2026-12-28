@@ -104,7 +104,7 @@ const adviceView = (() => {
       ${x.messages.length ? `<h3>Switch messages in the last 24 hours</h3><ol class="advice-log">${x.messages.map(m=>`<li><small>${esc(date(m.at))} · ${esc([m.device,m.port].filter(Boolean).join(' '))}</small><code>${esc(m.text)}</code></li>`).join('')}</ol>` : ''}
       <h3>Why it matters</h3><p>${esc(x.danger)}</p>
       <h3>When it is harmless</h3><p>${esc(x.harmless)}</p>
-      <h3>What a quarantine would do</h3><p>${esc(x.refused || {vlan:'Move its switch port to the quarantine VLAN. ',shut:'Shut its switch port. ',block:'Block it on the controller. '}[x.method] || '')}${x.refused ? '' : 'You see the exact change before anything is sent.'}</p>
+      <h3>What a quarantine would do</h3><p>${esc(x.refused || {vlan:'Move its switch port to the quarantine VLAN. ',shut:'Shut its switch port. ',block:'Block it on the controller. ',firewall:'Block its traffic at the firewall. '}[x.method] || '')}${x.refused ? '' : 'You see the exact change before anything is sent.'}</p>
       ${x.impact && !x.refused ? `<p>If the port is shut: ${esc(x.impact)}</p>` : ''}
       ${x.others.length>1 ? `<p>${esc(plural(x.others.length,'device'))} on that port: ${x.others.map(o=>esc(o.name || o.ip || o.mac)).join(', ')}</p>` : ''}
       <h3>Without a person</h3><p>${esc(x.alone || 'Nothing is left for Stratum to do here.')}</p>

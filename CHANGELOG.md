@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.3 · 2026-12-28 · `6babc1f074bc`
+
+### Features and improvements
+
+- A client can be quarantined at the FortiGate. The firewall blocks everything it sends through it, on any make of switch or access point, until you release it or the timer ends. It is off until you allow it for that firewall under Configure › Access.
+- A client held in quarantine can be held in a second way too, for example at the firewall and at its port.
+
 ## 2026.12.28.2 · 2026-12-28 · `9f90320a04f8`
 
 ### Features and improvements

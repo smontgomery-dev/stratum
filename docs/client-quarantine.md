@@ -10,13 +10,14 @@ held now and what ended. The same button is on findings in **Suspicious clients*
 Stratum also recommends clients to quarantine, and can act by itself if you allow it: see
 [Automatic quarantine](auto-quarantine.md).
 
-## Three ways to hold a client
+## Four ways to hold a client
 
 | Choice | What happens | Where it works |
 |---|---|---|
 | Move it to a quarantine VLAN | The access VLAN of its switch port changes. The voice VLAN stays, so a phone on the same port keeps working. | Wired clients on an access port of a switch Stratum can configure |
 | Shut its switch port | The port goes down. | Wired clients, trunk ports after an extra confirmation |
 | Block it on the controller | The controller refuses the client's MAC address. | Catalyst 9800, UniFi consoles, FortiGates with FortiSwitches or FortiAPs |
+| Block it at the firewall | The firewall bans the client's IP address: what the client sends through it is dropped, and its open connections end. | Any client with a known IPv4 address at a site with a FortiGate, on any make of switch or Wi-Fi |
 
 The switches are those of **Configure port**: Cisco IOS, IOS XE and NX-OS, Arista EOS, HPE
 Aruba CX, Cisco Business and FortiSwitch. Sites with a Stratum Sensor work the same way.
@@ -28,6 +29,38 @@ the dialog or on the Quarantine page.
 A client that changes VLAN keeps its old IP address until it asks for a new one. **Restart
 the link** takes the port down for about 10 seconds so that it asks at once, in both
 directions.
+
+## Block it at the firewall
+
+![Block a client at the firewall](quarantine-firewall.png)
+
+This is for a client on a switch or access point that Stratum cannot configure, or for one that
+must lose the internet and the other networks at once. Turn it on once per firewall:
+
+1. Give the FortiGate a REST API token in Stratum (**Devices › the FortiGate › Edit**). Its
+   administrator profile needs **Read/Write** on **User & Authentication** and **Read** on
+   **Network** (see [fortinet.md](fortinet.md)). FortiOS calls the first one User & Device in
+   older releases.
+2. Tick **Hold clients in quarantine at this firewall** under **Configure › Access** of the
+   firewall. An administrator of the whole organization can do this.
+3. **Block clients on controllers and firewalls** has to be on under **Settings › Device
+   writes**. A platform administrator can do this.
+
+For somebody who may do both, the quarantine dialog has one button for steps 2 and 3.
+
+What to know:
+
+- **Only traffic through the firewall is blocked.** The client still reaches devices in its own
+  network, and services of the firewall itself such as DHCP or DNS. To cut it off completely,
+  also move or shut its port: **Hold it another way too**.
+- A ban is for an IPv4 address. IPv6 traffic is not blocked.
+- Stratum looks every 10 minutes. It moves the ban along when the client gets another address,
+  lifts it from an address that another device has now, and sets it again when the firewall lost
+  it. A FortiGate forgets its bans when it restarts, unless `banned-ip-persistency` is set under
+  `config firewall global`. Between two checks the client can have a gap.
+- When the check fails three times in a row, the alert rule for clients that got out says so.
+- Bans that the firewall or a person made are left alone, and never lifted by Stratum.
+- The switch of a firewall cannot be turned off while it holds clients. Release them first.
 
 ## Before anything is sent
 
@@ -76,8 +109,8 @@ it on the new port too.
 ## Settings and approvals
 
 - Port quarantines follow **Settings › Device writes › Port changes** (on by default).
-- Blocks have their own switch there, **Block clients on controllers**, which is off until a
-  platform administrator turns it on.
+- Blocks have their own switch there, **Block clients on controllers and firewalls**, which is
+  off until a platform administrator turns it on. A firewall also needs its own permission.
 - With [change approvals](approvals.md) on, a second administrator approves the quarantine
   together with its timer. Releasing early, and making the timer shorter, needs another
   approval. The timer itself does not.
@@ -93,6 +126,9 @@ it on the new port too.
   whether a connected client is dropped at once. It is refused when it next connects.
 - **FortiGate:** adds a target `stratum-<mac>` under `config user quarantine`. Quarantine must
   be enabled there. Wi-Fi clients are held only on tunnel-mode SSIDs with quarantine on.
+- **FortiGate, at the firewall:** adds the IP addresses to the banned list
+  (`POST monitor/user/banned/add_users`) in the VDOM the client is in, without an end, and
+  reads the list back. Release sends `clear_users` with the same addresses only.
 - **UniFi:** sends the command behind the console's own Block button. Ubiquiti's published API
   has no call for it, so a console may refuse the API key. Stratum reads the client back and
   reports a block only when the console confirms it.
@@ -101,10 +137,11 @@ it on the new port too.
 
 - Wi-Fi clients of ArubaOS 8 controllers and Meraki, and any Meraki device: Stratum only
   reads these. Block the client in their own console.
-- Virtual machines: disconnect the network adapter on the host.
+- Virtual machines: disconnect the network adapter on the host, or block it at the firewall.
 - A phone or laptop can switch to another private MAC address. A block on a controller
   follows the address. A VLAN or a shut port holds whatever is plugged in.
 - Tested with simulated switches and controllers only. Try it on a spare client first.
 
-Code: `quarantine.py`, `quarantine.js`, `drivers.client_block`, migration `120.sql`,
-`test_quarantine.py`.
+Code: `quarantine.py`, `quarantine.js`, `drivers.client_block`, `firewall_ban.py`, migrations
+`120.sql` and `164.sql`, `test_quarantine.py`, `test_firewall_ban.py`,
+`tests/firewall_quarantine_app.py`.

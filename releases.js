@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.3",
+    "date": "2026-12-28",
+    "id": "6babc1f074bc",
+    "features": [
+      "A client can be quarantined at the FortiGate. The firewall blocks everything it sends through it, on any make of switch or access point, until you release it or the timer ends. It is off until you allow it for that firewall under Configure › Access.",
+      "A client held in quarantine can be held in a second way too, for example at the firewall and at its port."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.2",
     "date": "2026-12-28",
     "id": "9f90320a04f8",

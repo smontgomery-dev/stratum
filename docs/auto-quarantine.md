@@ -52,6 +52,9 @@ all of this is true. Otherwise it recommends, and **Why?** says what held it bac
 - The daily limit is not reached, and your organization does not require a
   [second administrator](approvals.md).
 
+Stratum never uses the [firewall](client-quarantine.md#block-it-at-the-firewall) by itself. It can
+recommend it to you when a client cannot be held another way.
+
 Everything is checked twice: before the port is read, and again before the change is sent. A
 check that cannot be made counts as a no. An automatic quarantine always ends by itself,
 after the time you chose, and **Release** ends it sooner. The audit log names `stratum`.

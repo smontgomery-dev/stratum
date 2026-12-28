@@ -1156,7 +1156,7 @@ def summary(kind, d):
 
 def _best(at, vlan):
     """The way to hold this client that the console and the phone offer first."""
-    for method in ("vlan", "shut", "block"):
+    for method in ("vlan", "shut", "block", "firewall"):
         if not at["methods"][method] and (method != "vlan" or vlan):
             return method
     # Only a VLAN would do, and the person can still name one.
