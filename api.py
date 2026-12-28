@@ -60,6 +60,7 @@ import connection_checks
 import connector_address
 import connector_health
 import connector_rollout
+import connector_stock
 import connector_updates
 import connectors
 import console_relay
@@ -71,11 +72,13 @@ import device_pages
 import device_tests
 import diagrams
 import discovery_scans
+import dns_blocking
 import dns_lookups
 import drivers
 import events
 import firewall_access
 import firewall_config
+import firewall_feeds
 import firewall_logs
 import firewall_rules
 import firewall_web
@@ -687,6 +690,18 @@ def lan_threats_script():
     return FileResponse(ASSETS / "lan_threats.js", media_type="application/javascript")
 
 
+@app.get("/dns_blocking.js", include_in_schema=False)
+def dns_blocking_js():
+    return FileResponse(ASSETS / "dns_blocking.js", media_type="application/javascript")
+
+
+@app.get("/firewall_feeds.js", include_in_schema=False)
+def firewall_feeds_js():
+    return FileResponse(
+        ASSETS / "firewall_feeds.js", media_type="application/javascript"
+    )
+
+
 @app.get("/threat_feeds.js", include_in_schema=False)
 def threat_feeds_script():
     return FileResponse(ASSETS / "threat_feeds.js", media_type="application/javascript")
@@ -794,6 +809,13 @@ def traffic_script():
 @app.get("/connectors.js", include_in_schema=False)
 def connectors_script():
     return FileResponse(ASSETS / "connectors.js", media_type="application/javascript")
+
+
+@app.get("/connector_stock.js", include_in_schema=False)
+def connector_stock_script():
+    return FileResponse(
+        ASSETS / "connector_stock.js", media_type="application/javascript"
+    )
 
 
 @app.get("/sensor.js", include_in_schema=False)
@@ -3561,6 +3583,35 @@ def threat_intel_settings(data: threat_feeds.Settings, user: ScopedUser):
     return threat_feeds.save_settings(user, data)
 
 
+# DNS on a site's connector without bad names (dns_blocking.py, dns_block.py)
+@app.get("/dns-blocking")
+def dns_blocking_list(user: ScopedUser, site: str = ""):
+    """Which sites block names, how each connector does, and what was blocked."""
+    return dns_blocking.listing(user, site)
+
+
+@app.post("/dns-blocking/settings")
+def dns_blocking_settings(data: dns_blocking.Setup, user: ScopedUser):
+    return dns_blocking.save(user, data)
+
+
+@app.post("/dns-blocking/allow")
+def dns_blocking_allow(data: dns_blocking.Allow, user: ScopedUser):
+    return dns_blocking.allow(user, data)
+
+
+# Lists for a site's firewalls (firewall_feeds.py, served by feed_serve.py)
+@app.get("/firewall-feeds")
+def firewall_feed_list(user: ScopedUser, site: str = ""):
+    """Which sites offer threat lists to their firewalls, and who reads them."""
+    return firewall_feeds.listing(user, site)
+
+
+@app.post("/firewall-feeds/settings")
+def firewall_feed_settings(data: firewall_feeds.Setup, user: ScopedUser):
+    return firewall_feeds.save(user, data)
+
+
 @app.post("/suspicious/expected")
 def suspicious_expected(data: suspicious.Expected, user: ScopedUser):
     return suspicious.mark_expected(user, data)
@@ -4204,9 +4255,36 @@ def new_connector(data: connectors.Pair, user: ScopedUser):
     issued = connectors.issue(user, data)
     if "claim" in issued:
         return issued  # the box is already installed and asks by itself
+    return with_install(issued)
+
+
+def with_install(issued):
     # With the hub's own CA, offer one-line installs that carry the code.
     install = site_install.commands(issued["code"])
     return {**issued, "install": install} if install else issued
+
+
+@app.get("/connectors/stock")
+def connector_stock_list(user: ScopedUser):
+    """Boxes that belong to no site yet, those on their way, and blocked ones."""
+    return connector_stock.view(user)
+
+
+@app.post("/connectors/stock")
+def add_connector_stock(data: connector_stock.Box, user: ScopedUser):
+    return connector_stock.add(user, data)
+
+
+@app.post("/connectors/stock/remove")
+def remove_connector_stock(data: connector_stock.Serial, user: ScopedUser):
+    return connector_stock.remove(user, data)
+
+
+@app.post("/connectors/{uid}/swap")
+def swap_connector(uid: str, data: connector_stock.Swap, user: ScopedUser):
+    """Another computer takes over from this connector, which is then blocked."""
+    made = connector_stock.swap(user, uid, data)
+    return with_install(made) if "code" in made else made
 
 
 @app.get("/connectors/box")
@@ -4215,17 +4293,23 @@ def connector_boxes(site: str, user: ScopedUser):
     return box_security.view(user, site)
 
 
+BoxKind = Literal["physical", "virtual"]
+
+
 @app.get("/connectors/box-image/check")
-async def check_box_image(user: ScopedUser):
+async def check_box_image(user: ScopedUser, kind: BoxKind = "physical"):
     access.require_admin(user, organization=True)
-    return await box_image.check()
+    return await box_image.check(kind=kind)
 
 
 @app.get("/connectors/box-image")
-async def connector_box_image(request: Request, user: ScopedUser):
-    """Ubuntu Server with the box kit in it, for one USB stick. Public values only."""
+async def connector_box_image(
+    request: Request, user: ScopedUser, kind: BoxKind = "physical"
+):
+    """Ubuntu Server with the box kit in it: for a USB stick (the Stratum Connector,
+    a mini PC) or for a virtual machine (the Stratum VConnector). Public values only."""
     access.require_admin(user, organization=True)
-    return await box_image.download(request)
+    return await box_image.download(request, kind=kind)
 
 
 @app.get("/connectors/box-kit")

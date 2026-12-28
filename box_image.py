@@ -57,8 +57,19 @@ def recipe():
     return {**found, "parts": parts, "length": at}
 
 
-def name():
-    return f"stratum-sensor-ubuntu-{recipe()['ubuntu']}.iso"
+# The two installers. Both are the same Ubuntu with the same kit. They differ in
+# the start menu, which tells box-setup.sh what it is installing on.
+KINDS = {
+    "physical": ("stratum-connector", "box-grub.cfg"),
+    "virtual": ("stratum-vconnector", "box-grub-virtual.cfg"),
+}
+# What a virtual machine needs to be shut down and kept on time by its host. Each
+# starts only on its own kind of host.
+GUEST_TOOLS = ("open-vm-tools", "qemu-guest-agent")
+
+
+def name(kind="physical"):
+    return f"{KINDS[kind][0]}-ubuntu-{recipe()['ubuntu']}.iso"
 
 
 def _tar(files):
@@ -71,9 +82,15 @@ def _tar(files):
     return out.getvalue()
 
 
-def answers():
+def answers(kind="physical"):
     """The kit's answers, with the box kit next to them instead of on a second stick."""
     text = box_kit.text("box-user-data.yaml").decode()
+    if kind == "virtual":
+        text, tools = re.subn(
+            r"(\n  packages: \[[^\]\n]*)\]", rf"\1, {', '.join(GUEST_TOOLS)}]", text
+        )
+        if tools != 1:
+            raise ValueError("box-user-data.yaml no longer fits box_image.answers")
     text, one = re.subn(
         r"    # From the second stick\n(?:    - .*\n)+",
         "    - mkdir -p /run/stratum-box\n"
@@ -91,16 +108,16 @@ def answers():
     return text.encode()
 
 
-def slots():
+def slots(kind="physical"):
     """Our files, each filled up to the room it has in the image."""
     ours = {
-        "/boot/grub/grub.cfg": (box_kit.text("box-grub.cfg"), b"\n"),
-        "/autoinstall.yaml": (answers(), b"\n"),
+        "/boot/grub/grub.cfg": (box_kit.text(KINDS[kind][1]), b"\n"),
+        "/autoinstall.yaml": (answers(kind), b"\n"),
         "/stratum.tar": (_tar(box_kit.programs()), b"\0"),
     }
     found = {}
-    for _at, length, kind, value in recipe()["parts"]:
-        if kind == "slot":
+    for _at, length, part, value in recipe()["parts"]:
+        if part == "slot":
             data, filler = ours.pop(value)
             if len(data) > length:
                 raise ValueError(f"{value} has outgrown its room in the image")
@@ -236,7 +253,7 @@ def wanted(header, length):
     return start, end
 
 
-async def check(transport=None):
+async def check(transport=None, kind="physical"):
     """Asked before the download, so that a problem is a message and not a broken file."""
     await asyncio.to_thread(box_kit.ready)
     ubuntu = Ubuntu(transport)
@@ -246,19 +263,23 @@ async def check(transport=None):
         raise HTTPException(502, str(problem)) from None
     finally:
         await ubuntu.close()
-    return {"name": name(), "size": recipe()["length"], "ubuntu": recipe()["ubuntu"]}
+    return {
+        "name": name(kind),
+        "size": recipe()["length"],
+        "ubuntu": recipe()["ubuntu"],
+    }
 
 
-async def download(request, transport=None):
+async def download(request, transport=None, kind="physical"):
     await asyncio.to_thread(box_kit.ready)
-    ours = await asyncio.to_thread(slots)
+    ours = await asyncio.to_thread(slots, kind)
     length = recipe()["length"]
     mark = hashlib.sha256(recipe()["sha256"].encode())
     for part in ours.values():
         mark.update(part)
     tag = f'"{mark.hexdigest()[:32]}"'
     headers = {
-        "Content-Disposition": f'attachment; filename="{name()}"',
+        "Content-Disposition": f'attachment; filename="{name(kind)}"',
         "Accept-Ranges": "bytes",
         "ETag": tag,
     }

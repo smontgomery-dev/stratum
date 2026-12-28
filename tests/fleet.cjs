@@ -18,10 +18,6 @@ with tempfile.TemporaryDirectory() as tmp:
     db.init()
     with db.engine.begin() as c:
         db.run(c,"INSERT INTO users(name,digest,role) VALUES ('operator',:pw,'admin')",pw=db.digest(os.environ.pop("TEST_PASSWORD")))
-        # A later migration adds the serial numbers. Without it the list shows a dash.
-        try:
-            with c.begin_nested(): db.run(c,"ALTER TABLE site_connectors ADD COLUMN serial TEXT")
-        except Exception: pass
         goal=connector_updates.connector_release.version(2)
         db.run(c,"INSERT INTO connector_releases(version,label,created) VALUES(:v,'2026.12.26.7',1)",v="0"*64)
         t=db.now()
@@ -34,6 +30,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 db.run(c,"INSERT INTO remote_sites(tenant,site,updates) VALUES ('default',:s,:u)",s=site,u="manual" if site=="Summit Dental" else "auto")
             db.run(c,"INSERT INTO site_connectors(id,tenant,site,name,serial,lan_address,code_hash,expires,certificate,session_id,last_seen,runtime_kind,runtime_api,can_update,rejected,code_version,code_mode,code_since,outer_version,outer_updater) VALUES (:i,'default',:s,:n,:sn,:a,:i,:x,:i,:i,:t,'native',2,1,'[]',:v,'current',:cs,:o,1)",
                 i=name,s=site,n=name,sn=serial,a=f"10.20.{i}.5",x=t+3600,t=seen+600 if seen==t else seen,v=code,cs=since,o=outer_release.target("native"))
+            if name in ('office-box','clinic-box'):
+                db.run(c,"INSERT INTO box_status(connector,updated,facts) VALUES(:i,:t,:f)",i=name,t=t,f=json.dumps({"machine":"physical" if name=='office-box' else "virtual"}))
             if disk:
                 part={"used":disk,"free":10**9,"total":10**11}
                 words=[["disk-full","high","The disk is 96% full"]] if disk>95 else []
@@ -83,6 +81,8 @@ with tempfile.TemporaryDirectory() as tmp:
     await row('ST-7K3F-9Q2M').waitFor();
     assert.equal(await page.locator('.fleet-list tbody tr').count(), 6);
     await status('No test group');
+    await row('clinic-box').getByText('Virtual machine').waitFor();
+    await page.locator('#connector-stock').getByText('Boxes in stock').first().waitFor();
     await page.reload();
     await row('ST-7K3F-9Q2M').waitFor();
 

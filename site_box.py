@@ -18,6 +18,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -26,6 +27,7 @@ SAY_EVERY = 300  # an unchanged report is repeated this often
 REPORT_BYTES = 64 * 1024
 SEALED_BYTES = 4096
 REPORT, RECOVERY = "box.json", "recovery.sealed"
+SERIAL = re.compile(r"ST-[0-9A-Z]{4}-[0-9A-Z]{4}")
 
 
 def folder():
@@ -62,6 +64,7 @@ class Box:
         self.current: dict = {}
         self.delivered = None
         self.wanted = False
+        self.serial = None
 
     def message(self, identity):
         """The report when it changed or is due again, else None."""
@@ -91,6 +94,22 @@ class Box:
             message["sealed"] = base64.b64encode(sealed).decode("ascii")
         return message
 
+    def note_serial(self, reply):
+        """Keep the serial number Stratum gave this sensor where the box's own screen
+        finds it: the file "serial" in the connector's state. It is a label, not a
+        secret, and nothing reads it back."""
+        serial = reply.get("serial") if isinstance(reply, dict) else None
+        if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
+            return
+        if serial == self.serial:
+            return
+        place = Path(os.getenv("CONNECTOR_STATE", "connector-state")) / "serial"
+        try:
+            place.write_text(serial + "\n", encoding="ascii")
+        except OSError:
+            return
+        self.serial = serial
+
     def answered(self, sent, reply):
         """The server has what was sent. Its reply may ask for the sealed key."""
         if not sent:
@@ -100,6 +119,7 @@ class Box:
         self.delivered = hashlib.sha256(
             json.dumps(plain, sort_keys=True).encode()
         ).hexdigest()
+        self.note_serial(reply)
         self.wanted = (
             isinstance(reply, dict)
             and reply.get("send") == "recovery"

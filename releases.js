@@ -1,5 +1,32 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.5",
+    "date": "2026-12-28",
+    "id": "7c5e23528b98",
+    "features": [
+      "The on-site box has two installers now: Stratum Connector for a mini PC, and Stratum VConnector for a virtual machine on Hyper-V, VMware or another host. Both are under Stratum Sensors, Set up a Stratum Connector or VConnector.",
+      "A mini PC without a security chip (TPM) can be installed from its own entry in the start menu. Its disk is not encrypted, and Stratum shows that and says what to do when the box goes missing. With a chip nothing changes: the disk is always encrypted.",
+      "Ubuntu on the box is hardened further: programs it does not need are off, the kernel is locked down, Ubuntu's first-start setup cannot bring an account later, and Docker gets its security updates by itself too.",
+      "Shipping and swapping also work for mini PCs without a security chip and for virtual machines. Their key can be copied with the disk, so Stratum warns when a second computer asks to join with the same key.",
+      "Prepare a connector box in your office and ship it ready to plug in: take it in once with its claim code, then assign its serial number to a client's site. The box joins by itself, with no code to type there.",
+      "Swap a failed connector: the replacement takes over its site, name and settings, and the old one is blocked with its serial number.",
+      "Every Stratum Sensor has a serial number now, like ST-7K3F-9Q2M. Stratum gives it when the sensor is added, shows it in the Stratum Sensors dialog, and never uses it twice. Sensors you already have get theirs at the update.",
+      "A Stratum Sensor on a mini PC can be repaired on site. With a screen and a keyboard, press Enter for a small menu: set the network address, test the connection to Stratum and restart. A failed test shows an error code to read out on the phone; the guide explains each one.",
+      "New network settings that do not reach Stratum are taken back by themselves unless someone at the box keeps them. Stratum raises an alert when the network settings of a box were changed at its screen.",
+      "The guide for the mini PC has a table \"If it stops\": each message on the screen, and what to do.",
+      "A Stratum Sensor can answer DNS for its site and leave out the names on the threat lists, so a device that asks for a bad name gets no address. It works with any firewall. Turn it on under Security › DNS lookups. It is off until you do, and your clients use it only once your DNS or DHCP server sends them there: the page shows the steps for both.",
+      "Security › DNS lookups shows which names were blocked and for which device, with Quarantine and Allow beside them, and an alert warns when a site's Stratum Sensor stops answering DNS.",
+      "A Stratum Sensor can offer the threat lists on the site's own network, and your firewall reads them from there and blocks what is on them. FortiGate calls this an external threat feed, Palo Alto an external dynamic list. Turn it on under Security › Threat intelligence, which also shows what to enter on the firewall and which firewall reads the lists.",
+      "The lists for a firewall leave out your allowlist, big providers, well-known sites and your sites' own internet addresses, and hold the strongest entries first when a firewall takes no more. When Stratum or the internet is away, the Stratum Sensor serves its last complete copy.",
+      "Overview › Stratum Sensors › All sites lists every Stratum Sensor of the organization with its site, health and version, and finds one by name, site, version or serial number.",
+      "Updates can go to a test group of sites first. The other sites follow by themselves after a time you choose, if the test group ran the version without a problem. You can hold a version back or release it to all sites at once."
+    ],
+    "fixes": [
+      "The box's kernel settings lost against Ubuntu's own file, so the SysRq keys still worked on its keyboard. They are off now.",
+      "The mini PC installer checks first that it has a network, reaches Ubuntu's package server and reaches your Stratum server. If one is missing, it names it on the screen and changes nothing. Before, it stopped with \"An error occurred\"."
+    ]
+  },
+  {
     "version": "2026.12.28.4",
     "date": "2026-12-28",
     "id": "c056add465dc",

@@ -60,6 +60,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 try:
     import dns_watch
@@ -1249,6 +1250,8 @@ class Listener:
         # {"agent", "name", "offer"}, and what downloads it (outer_update.Courier).
         self.outer: dict = {}
         self.courier = None
+        # Threat lists for the site's firewalls (feed_serve.Server), on the same port.
+        self.web: Any = None
 
     def outer_for(self, agent):
         """The courier when its download is complete and meant for this agent."""
@@ -1336,7 +1339,24 @@ class Listener:
                 await say({"t": "error", "code": code, "message": message})
             writer.close()
 
+        first: bytes | None = None
+
+        async def web_request(allowed):
+            """True when this was a firewall that asked for a list. The first line of
+            anything else is kept in ``first``."""
+            nonlocal first
+            line = await asyncio.wait_for(reader.readline(), 120 if allowed else 5)
+            first = line
+            if self.web is None or not line.startswith((b"GET ", b"HEAD ")):
+                return False
+            await self.web.answer(line, reader, writer, peer, allowed)
+            return True
+
         if peer != own and not self.accept(peer):
+            if self.web is not None and self.open <= CONNECTIONS:
+                with contextlib.suppress(Exception):
+                    if await web_request(False):
+                        return
             return await refuse(
                 "refused",
                 "outside",
@@ -1349,8 +1369,13 @@ class Listener:
                 "busy", "busy", "The Stratum Sensor is busy. The agent tries again."
             )
         try:
+            if await web_request(True):
+                return
             while True:
-                line = await asyncio.wait_for(reader.readline(), 120)
+                if first is not None:
+                    line, first = first, None
+                else:
+                    line = await asyncio.wait_for(reader.readline(), 120)
                 if not line:
                     return
                 message = json.loads(line)

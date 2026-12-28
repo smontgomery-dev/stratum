@@ -284,7 +284,7 @@ Stratum Sensor exchange and answers go back as `jobs["dhcp"]`.
 
 | Part | Where | What it does |
 |---|---|---|
-| Listener | `connector.agent_listener`, `connector.agent_release` | Every Stratum Sensor listens on TCP 6516 with the receiver's certificate, accepts only addresses inside the site's networks and offers agents the signed release it runs itself. `CONNECTOR_AGENTS=off` turns it off. |
+| Listener | `connector.agent_listener`, `connector.agent_release` | Firewalls read [threat lists](firewall-feeds.md) on the same port. Every Stratum Sensor listens on TCP 6516 with the receiver's certificate, accepts only addresses inside the site's networks and offers agents the signed release it runs itself. `CONNECTOR_AGENTS=off` turns it off. |
 | Docker | `compose.connector.yaml`, `install-site.sh` | Publishes `AGENT_PUBLISH` (set to `0.0.0.0:6516` when the port is free). |
 | MSI 0.7.0 | `windows/installer.py` | Inbound Windows Firewall rule for TCP 6516 on Stratum Sensor hosts. From 0.10.0 both installers register both services, and the agent installer adds the rules only on a paired Stratum Sensor. |
 | Setup | `windows/site_setup.py` `pair_agent`, `windows/site_menu.py` `apply_agent` | Pairs with `dhcp_role.pair` into the protected `Agent` folder and starts `StratumDhcpDnsAgent`. The Stratum Sensor's service, settings and firewall rules are not touched. `remove_agent` takes the agent off again. |

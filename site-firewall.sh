@@ -130,6 +130,9 @@ apply() {
     # network of the site. The door there answers only the site's own ones.
     decoys=
     [ "$(setting DECOYS)" != 1 ] || decoys="23/tcp 80/tcp 445/tcp"
+    # DNS (dns_block.py): clients can be in any private network of the site, too. Closed
+    # inside until it is turned on in Stratum.
+    [ "$(setting DNS)" != 1 ] || decoys="$decoys 53 53/tcp"
     own=$(networks)
     case $own in */0*|*[!0-9./,]*) own= ;; esac
     from=$(sources)

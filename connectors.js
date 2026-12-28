@@ -32,7 +32,8 @@ const connectorsView = (() => {
     const badge = `<span class="badge ${tone}">${label}</span>`;
     const version = (c.version ? esc(c.version) : '—') + behind;
     const actions = `<span class="row-actions">${update}<button data-manage="${esc(c.site)}" aria-label="Manage ${esc(c.name)}">Manage</button></span>`;
-    const serial = c.serial ? `<span class="mono">${esc(c.serial)}</span>` : '—';
+    const made = {physical:'Mini PC', virtual:'Virtual machine'}[c.machine];
+    const serial = (c.serial ? `<span class="mono">${esc(c.serial)}</span>` : '—')+(made ? `<br><small class="muted">${made}</small>` : '');
     return all ? [badge, serial, name, `${esc(c.site)}${modes[c.policy] ? `<br><small class="muted">${modes[c.policy]}</small>` : ''}`, health(c), version, seen, actions]
       : [badge, name, health(c), c.runtime ? esc(runtimes[c.runtime] || c.runtime) : '—', version, seen, actions];
   }
@@ -143,9 +144,6 @@ const connectorsView = (() => {
     if (!await send('connectors/updates', {site:name, mode:box.checked ? 'test' : 'auto'}, root, current)) box.checked = !box.checked;
   }
 
-  // Boxes without a site yet: drawn by connector_stock.js where this server has it.
-  const stock = () => { if (typeof connectorStock === 'object') connectorStock.show() };
-
   async function page(root, current) {
     if (await sensorView.page(root, current)) return;
     const all = whole() && locations.length > 0, site = chosen();
@@ -155,12 +153,12 @@ const connectorsView = (() => {
     const data = site && await api('connectors/overview');
     if (!current() || site && !data) return;
     const html = !site ? `<div class="panel">${empty('pin','No sites yet','Add a site first, then its Stratum Sensor.')}</div>` : all ? fleet(data) : render(data, site);
-    if (root.key === html && root.children.length) return stock();
+    if (root.key === html && root.children.length) return connectorStock.show();
     const focused = root.contains(document.activeElement) && document.activeElement, spot = focused && focused.id === 'fleet-find' ? focused.selectionStart : null;
     const again = focused && (focused.id ? '#'+focused.id : focused.dataset.testSite ? `[data-test-site="${CSS.escape(focused.dataset.testSite)}"]` : focused.dataset.show != null ? `[data-show="${focused.dataset.show}"]` : '');
     root.key = html;
     root.innerHTML = `<div class="connectors-page">${html}<div id="connector-stock"></div></div>`;
-    stock();
+    connectorStock.show();
     const search = root.querySelector('#fleet-find');
     if (search) { search.value = find; narrow(root) }
     if (again) root.querySelector(again)?.focus();

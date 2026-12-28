@@ -71,6 +71,10 @@ KINDS = {
         "The box is on another network",
         "Its router changed. Expected when it was moved or the router was replaced.",
     ),
+    "network": (
+        "The network settings were changed at the box",
+        "Someone used the repair menu on its screen. Ask who was there if you did not expect it.",
+    ),
     "clock": (
         "The box's clock jumped",
         "Log times around this moment can be wrong. It happens when the battery on the board is empty.",
@@ -94,6 +98,7 @@ FACTS = {
     "ssh": bool,
     "accounts": int,
     "case": ("closed", "open", "none"),
+    "machine": ("physical", "virtual"),
     "system": str,
     "booted": int,
 }
@@ -208,14 +213,21 @@ def accept_from_site(c, remote, message):
             old=t - KEEP_SECONDS,
             n=KEEP_EVENTS,
         )
+    # A box shows its serial number on its own screen (site_box.Box.answered).
+    serial = (
+        run(c, "SELECT serial FROM site_connectors WHERE id=:i", i=uid).scalar()
+        if report
+        else None
+    )
+    reply = {"serial": serial} if serial else {}
     known = row.recovery_digest if row else None
     digest = message.get("recovery")
     if not isinstance(digest, str) or digest == known:
-        return None
+        return reply or None
     if isinstance(message.get("sealed"), str):
         store_recovery(c, uid, message["sealed"], t)
-        return None
-    return {"send": "recovery"}
+        return reply or None
+    return {**reply, "send": "recovery"}
 
 
 def store_recovery(c, uid, encoded, t):

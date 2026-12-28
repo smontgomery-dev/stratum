@@ -23,6 +23,7 @@ import capacity
 import connector_health
 import db
 import decoys
+import dns_blocking
 import dns_lookups
 import events
 import incidents
@@ -413,7 +414,13 @@ def evaluate():
                 elif k == "intrusion":
                     found = intrusion.alerts(c, t, s, old)
                 elif k == "dns":
-                    found = dns_lookups.alerts(c, t, s, old)
+                    # Two sources for one rule: each closes only its own alerts.
+                    mine = {k: v for k, v in (old or {}).items() if dns_blocking.ours(k)}  # fmt: skip
+                    rest = {k: v for k, v in (old or {}).items() if k not in mine}
+                    found = [
+                        *dns_lookups.alerts(c, t, s, rest),
+                        *dns_blocking.alerts(c, t, s, mine),
+                    ]
                 elif k == "exposure":
                     found = site_scans.alerts(c, t, s, old)
                 elif k == "newcomer":

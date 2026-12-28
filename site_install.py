@@ -51,6 +51,7 @@ BUNDLE = (
     "site_scan_probe.py",
     # Not part of the image: root on a managed box runs it (box-setup.sh).
     "box_guard.py",
+    "box_screen.py",
     "box-setup.sh",
     "wizard_commands.py",
     "events.py",
@@ -59,6 +60,7 @@ BUNDLE = (
     "device_capture.py",
     "packet_probe.py",
     "decoy.py",
+    "dns_block.py",
     "synthetic_probe.py",
     "ping_probe.py",
     "radius_collector.py",
