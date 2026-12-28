@@ -16,7 +16,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - API and data — `GET /connectors/box-image` and `/check` take `kind=physical|virtual`. New fact `machine` in a box's report. `rename_connectors.py` keeps "Stratum Connector" with a capital C.
 - Migrations: none here (166 comes with `claude/connector-serials`).
 - Signed files changed: `box-setup.sh`, `box_guard.py`, and `box_screen.py` (new, from the repair screen). `python outer_build.py check` names them, and `test_the_shipped_install_is_signed_and_current[docker]` fails until Sam raises `outer_version.py`, builds and signs the docker install. Windows and native are untouched.
-- Checks — CHECKS
+- Checks — `test_box.py`, `test_box_image.py`, `test_box_screen.py`, `test_app.py`, `test_connector_serial.py`, `test_product_name.py` pass; ruff and shellcheck are clean. Both images were downloaded through their buttons from a server built from this branch. Installs in virtual machines were still running when this was written; see the thread for their result.
 - Watch — Whether a box without a chip may be installed at all is Sam's decision (asked on 2026-12-28, not answered when this was written). Whether "Stratum Connector" replaces "Stratum Sensor" everywhere is open too: only the installers use the new names.
 - Next — Sam signs. Then merge with `claude/dns-blocking` work of the DNS thread if it also changes signed files, so that he signs once.
 

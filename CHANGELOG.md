@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.10 · 2026-12-28 · `dca0eabd2925`
+
+### Features and improvements
+
+- The on-site box has two installers now: Stratum Connector for a mini PC, and Stratum VConnector for a virtual machine on Hyper-V, VMware or another host. Both are under Stratum Sensors, Set up a Stratum Connector or VConnector.
+- A mini PC without a security chip (TPM) can be installed from its own entry in the start menu. Its disk is not encrypted, and Stratum shows that and says what to do when the box goes missing. With a chip nothing changes: the disk is always encrypted.
+- Ubuntu on the box is hardened further: programs it does not need are off, the kernel is locked down, Ubuntu's first-start setup cannot bring an account later, and Docker gets its security updates by itself too.
+
+### Bug fixes
+
+- The box's kernel settings lost against Ubuntu's own file, so the SysRq keys still worked on its keyboard. They are off now.
+
 ## 2026.12.28.9 · 2026-12-28 · `da8ab2fd0f42`
 
 ### Features and improvements
