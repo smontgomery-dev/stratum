@@ -62,8 +62,8 @@ RULES = {
     ),
     "connector_offline": (
         "availability",
-        "Stratum Sensor offline",
-        "A remote site has no Stratum Sensor connected now.",
+        "Stratum Relay offline",
+        "A remote site has no Stratum Relay connected now.",
     ),
     "link_down_open": (
         "availability",
@@ -87,8 +87,8 @@ RULES = {
     ),
     "single_connector": (
         "redundancy",
-        "One Stratum Sensor for a remote site",
-        "A remote site with exactly one paired, unrevoked Stratum Sensor.",
+        "One Stratum Relay for a remote site",
+        "A remote site with exactly one paired, unrevoked Stratum Relay.",
     ),
     "port_flapping": (
         "stability",
@@ -223,7 +223,7 @@ RULES = {
     "certificate_expiry": (
         "security",
         "Certificate expiring",
-        "A Stratum Sensor or hub certificate expires within 30 days (7 days raises the severity).",
+        "A Stratum Relay or hub certificate expires within 30 days (7 days raises the severity).",
     ),
     "unplanned_changes": (
         "configuration",
@@ -517,7 +517,7 @@ def device_rules(c, f, d):
                 ("Reason", str(latest.get("reason") or "No answer")[:80]),
                 ("Minutes since last sample", age // 60),
             ],
-            action="Check power, the management path from the Stratum Sensor, and the monitoring account.",
+            action="Check power, the management path from the Stratum Relay, and the monitoring account.",
             page="devices",
         )
     if not up:
@@ -997,10 +997,10 @@ def site_rules(f, by_id, user):
                     "critical",
                     site=site,
                     evidence=[
-                        ("Paired Stratum Sensors", len(paired)),
+                        ("Paired Stratum Relays", len(paired)),
                         ("Connected", 0),
                     ],
-                    action="Check the Stratum Sensor host, its network path to the hub and its certificate.",
+                    action="Check the Stratum Relay host, its network path to the hub and its certificate.",
                     page="locations",
                 )
             if len(paired) == 1:
@@ -1008,8 +1008,8 @@ def site_rules(f, by_id, user):
                     "single_connector",
                     "medium",
                     site=site,
-                    evidence=[("Paired Stratum Sensors", 1)],
-                    action="Pair a second Stratum Sensor on another host so polling and syslog survive one failure.",
+                    evidence=[("Paired Stratum Relays", 1)],
+                    action="Pair a second Stratum Relay on another host so polling and syslog survive one failure.",
                     page="locations",
                 )
             for x in paired:
@@ -1021,10 +1021,10 @@ def site_rules(f, by_id, user):
                         site=site,
                         subject="connector:" + x["name"],
                         evidence=[
-                            ("Stratum Sensor", x["name"]),
+                            ("Stratum Relay", x["name"]),
                             ("Days left", max(0, left // DAY)),
                         ],
-                        action="Renew the Stratum Sensor certificate (re-pair if renewal fails).",
+                        action="Renew the Stratum Relay certificate (re-pair if renewal fails).",
                         page="locations",
                     )
         if members and site not in f["alerting"] and user["role"] == "admin":
@@ -1052,7 +1052,7 @@ def site_rules(f, by_id, user):
                     site=site,
                     device=d,
                     evidence=[("Messages (7 days)", 0)],
-                    action="Run the switch setup wizard to point syslog and SNMPv3 traps at the Stratum Sensor.",
+                    action="Run the switch setup wizard to point syslog and SNMPv3 traps at the Stratum Relay.",
                     page="wizards",
                 )
             if user["role"] == "admin":
@@ -1103,10 +1103,10 @@ def site_rules(f, by_id, user):
             site="",
             subject="hub",
             evidence=[
-                ("Certificate", "Stratum Sensor hub"),
+                ("Certificate", "Stratum Relay hub"),
                 ("Days left", max(0, left // DAY)),
             ],
-            action="Renew the hub certificate before Stratum Sensors are refused.",
+            action="Renew the hub certificate before Stratum Relays are refused.",
             page="settings",
         )
     if os.getenv("STRATUM_SSH_LEGACY") == "1" and user.get("platform_admin"):

@@ -140,59 +140,57 @@ CATALOG: dict[str, Event] = {
         1513, "alert", E, "Automation engine turn failed"
     ),
     # Site connectors (hub side and site side)
-    "connector.connected": Event(1600, "connector", I, "Stratum Sensor connected"),
-    "connector.disconnected": Event(
-        1601, "connector", I, "Stratum Sensor disconnected"
-    ),
-    "connector.rejected": Event(1602, "security", W, "Stratum Sensor rejected"),
-    "connector.enrolled": Event(1603, "connector", I, "Stratum Sensor paired"),
+    "connector.connected": Event(1600, "connector", I, "Stratum Relay connected"),
+    "connector.disconnected": Event(1601, "connector", I, "Stratum Relay disconnected"),
+    "connector.rejected": Event(1602, "security", W, "Stratum Relay rejected"),
+    "connector.enrolled": Event(1603, "connector", I, "Stratum Relay paired"),
     "connector.exchange.failed": Event(
-        1604, "connector", E, "Stratum Sensor exchange failed"
+        1604, "connector", E, "Stratum Relay exchange failed"
     ),
     "connector.link.down": Event(1605, "connector", W, "Hub link unavailable"),
     "connector.link.certificate": Event(
         1606, "security", E, "Hub certificate rejected"
     ),
     "connector.update.staged": Event(
-        1607, "connector", I, "Stratum Sensor update staged"
+        1607, "connector", I, "Stratum Relay update staged"
     ),
     "connector.update.confirmed": Event(
-        1608, "connector", I, "Stratum Sensor update confirmed"
+        1608, "connector", I, "Stratum Relay update confirmed"
     ),
     "connector.update.rejected": Event(
-        1609, "connector", W, "Stratum Sensor update rejected"
+        1609, "connector", W, "Stratum Relay update rejected"
     ),
     "connector.update.incomplete": Event(
-        1624, "connector", W, "Stratum Sensor update does not receive everything"
+        1624, "connector", W, "Stratum Relay update does not receive everything"
     ),
     "connector.tunnel.unavailable": Event(
-        1610, "connector", W, "Stratum Sensor tunnel unavailable"
+        1610, "connector", W, "Stratum Relay tunnel unavailable"
     ),
     "connector.uninstall": Event(
-        1611, "connector", I, "Stratum Sensor uninstall requested"
+        1611, "connector", I, "Stratum Relay uninstall requested"
     ),
-    "connector.uninstalled": Event(1612, "connector", W, "Stratum Sensor uninstalled"),
+    "connector.uninstalled": Event(1612, "connector", W, "Stratum Relay uninstalled"),
     "connector.certificate.rotated": Event(
-        1613, "security", I, "Stratum Sensor certificate rotated"
+        1613, "security", I, "Stratum Relay certificate rotated"
     ),
     "connector.certificate.reverted": Event(
-        1614, "security", W, "Rotated Stratum Sensor certificate refused"
+        1614, "security", W, "Rotated Stratum Relay certificate refused"
     ),
     "connector.certificate.retired_used": Event(
-        1622, "security", W, "Retired Stratum Sensor certificate presented and refused"
+        1622, "security", W, "Retired Stratum Relay certificate presented and refused"
     ),
     "connector.key.protected": Event(
-        1623, "security", I, "Stratum Sensor key moved to protected storage"
+        1623, "security", I, "Stratum Relay key moved to protected storage"
     ),
     "connector.link.blocked": Event(
-        1615, "connector", E, "Proxy in front of the hub blocked the Stratum Sensor"
+        1615, "connector", E, "Proxy in front of the hub blocked the Stratum Relay"
     ),
     "connector.hub.renewed": Event(1616, "security", I, "Hub certificate renewed"),
     "connector.hub.renewal_failed": Event(
         1617, "security", E, "Hub certificate renewal failed"
     ),
     "connector.config.applied": Event(
-        1618, "connector", I, "Stratum Sensor settings from Stratum applied"
+        1618, "connector", I, "Stratum Relay settings from Stratum applied"
     ),
     "connector.result.rejected": Event(
         1619, "connector", W, "Site poll result did not match this Stratum version"

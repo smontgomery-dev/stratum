@@ -122,7 +122,7 @@ const capacityView = (() => {
   // ------------------------------------------------------------ the page
   const same = (a,b) => a && b && a.source===b.source && a.kind===b.kind && a.subject===b.subject;
   async function page(root,current) {
-    if (preview()) { root.innerHTML = '<h2>Capacity</h2><p>Forecasts need the Stratum server, which measures every day.</p>'; return }
+    if (preview()) { root.innerHTML = '<h2>Capacity</h2><p>Forecasts need Stratum Core, which measures every day.</p>'; return }
     if (root.capTenant!==tenant) { Object.assign(state,{open:null,query:''}); root.capTenant = tenant }
     if (!root.children.length) root.innerHTML = `<section class="panel">${empty('activity','Reading forecasts','')}</section>`;
     const data = await api('capacity');

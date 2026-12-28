@@ -113,7 +113,7 @@ function configureSwitch(d,selectedPort,kind='Interface') {
     }
     $('config-fields').innerHTML=supported?controls.join(''):'';
     const attachment=['Trunk','Access VLAN','VXLAN'].includes(k);
-    $('config-preview').textContent=!supported?'Open remote console':attachment&&!preview()?'Review in ChangeGuard':'Review configuration';
+    $('config-preview').textContent=!supported?'Open remote console':attachment&&!preview()?'Review in Stratum ChangeGuard':'Review configuration';
     if(attachment&&supported){
       if(form.elements.vlan && current?.vlan && /^\d+$/.test(current.vlan))form.elements.vlan.value=current.vlan;
       for(const field of ['vlan','native','vni'])if(form.elements[field])form.elements[field].inputMode='numeric';
@@ -199,7 +199,7 @@ function configureSwitch(d,selectedPort,kind='Interface') {
         };
       }
       plan=buildPlan(nx,task,port,params);
-      $('config-risk').textContent='Manual SSH changes take effect immediately. ChangeGuard cannot roll them back. Confirm your recovery path and check each command against the running configuration.';
+      $('config-risk').textContent='Manual SSH changes take effect immediately. Stratum ChangeGuard cannot roll them back. Confirm your recovery path and check each command against the running configuration.';
       $('config-lines').textContent=plan.join('\n');
       $('config-note').textContent='Nothing has been sent. A configure grant is required to enter these commands on the switch.';
       if(attachment){

@@ -667,10 +667,44 @@ function topoRate(n,short) {
 }
 const topoStill = matchMedia('(prefers-reduced-motion:reduce)');
 // Busier links run faster and denser, on a log scale: 1 Kbps to 100 Gbps spans the range.
+// The browser repaints every moving line, so on a very large site only the busiest ones move,
+// and fewer still while frames come more slowly than 48 a second.
+const TOPO_MOVING = [160,80,40,20,10,0], topoPace = {site:null,level:0,frame:0,at:0};
+function topoWatch() {
+  if (topoPace.frame) return;
+  let last = 0, frames = 0, time = 0, good = 0;
+  const look = now => {
+    topoPace.frame = 0;
+    if (page!=='diagram' || topoView.three || !topoView.traffic || topoStill.matches || TOPO_MOVING[topoPace.level]===0) return;
+    const spent = now-last;
+    if (last && spent<500) { frames++; time += spent } else frames = time = 0;
+    last = now;
+    if (time>=700) {
+      const each = time/frames;
+      frames = time = last = 0;
+      if (each>21 && (topoPace.level<TOPO_MOVING.length-2 || each>33.4)) {
+        topoPace.level = Math.min(TOPO_MOVING.length-1,topoPace.level+(each>33.4 && topoPace.level<TOPO_MOVING.length-3 ? 2 : 1));
+        topoPace.at = now;
+        good = 0;
+        topoTraffic();
+      } else if (++good>2) return; // Smooth: look again after the next refresh.
+    }
+    topoPace.frame = requestAnimationFrame(look);
+  };
+  topoPace.frame = requestAnimationFrame(look);
+}
 function topoTraffic() {
   const stage = $('diagram-view').querySelector('.topo-stage');
   if (!stage || !topo) return;
-  for (const l of [...topo.links,...[...(topo.clients?.groups || []),...(topo.virtual?.groups || [])].map(g=>({key:g.id,ab:g.down,ba:g.up,capacity:g.capacity}))]) {
+  const lines = [...topo.links,...[...(topo.clients?.groups || []),...(topo.virtual?.groups || [])].map(g=>({key:g.id,ab:g.down,ba:g.up,capacity:g.capacity}))];
+  if (topoPace.site!==topoView.site) Object.assign(topoPace,{site:topoView.site,level:0});
+  // A computer that was busy for a moment gets its traffic back, one step every five minutes.
+  else if (topoPace.level && performance.now()-topoPace.at>300000) { topoPace.level--; topoPace.at = performance.now() }
+  const rates = lines.flatMap(l=>[l.ab,l.ba]).filter(n=>n>0).sort((a,b)=>b-a), most = TOPO_MOVING[topoPace.level];
+  // Counted one by one, because many links can have the same rate.
+  const least = rates[most] || 0;
+  let room = Math.min(most,rates.length)-rates.filter(n=>n>least).length;
+  for (const l of lines) {
     const id = CSS.escape(l.key);
     for (const way of ['ab','ba']) {
       const el = stage.querySelector(`[data-flow="${id}"][data-way=${way}]`), bps = l[way];
@@ -678,7 +712,7 @@ function topoTraffic() {
       const load = l.capacity && Number.isFinite(bps) ? bps/l.capacity : 0;
       el.classList.toggle('busy',load>=.6 && load<.85);
       el.classList.toggle('full',load>=.85);
-      const on = topoView.traffic && bps>0 && !topoStill.matches;
+      const on = topoView.traffic && bps>0 && (bps>least || bps===least && room-->0) && !topoStill.matches && !topoView.three;
       const level = on ? Math.round(Math.min(1,Math.max(0,(Math.log10(bps)-3)/8))*20) : -1;
       el.style.display = on ? '' : 'none';
       if (el.dataset.level===String(level)) continue;
@@ -694,6 +728,9 @@ function topoTraffic() {
     const text = stage.querySelector(`[data-rate="${id}"]`), known = [l.ab,l.ba].filter(Number.isFinite);
     if (text) text.textContent = topoView.traffic && l.state!=='down' && known.length ? topoRate(known.reduce((a,b)=>a+b,0),true) : '';
   }
+  const key = $('diagram-view').querySelector('.tleg.flow');
+  if (key) key.textContent = topoView.three || rates.length<=most ? 'Traffic, faster when busier' : most ? 'Traffic on the busiest links, faster when busier' : 'Traffic stands still, to keep this page smooth';
+  if (rates.length && !topoView.three) topoWatch();
   const age = $('diagram-view').querySelector('[data-topo-age]');
   if (age) {
     const stamps = topo.local.filter(d=>!noReport(d) && topoPorts(d)).map(d=>d.latest.stamp).filter(Boolean);
@@ -759,6 +796,7 @@ function topoStart(link) {
   const saved = topoLayouts.get(topoScope(topoView.site));
   topoEdit = {scope:topoScope(topoView.site),site:topoView.site,revision:saved.revision,draft:structuredClone({...saved.layout}),start:JSON.stringify(saved.layout),undo:[],error:''};
   topoView.card = {edit:true,link};
+  topoView.three = false;
   diagramPage();
 }
 const topoDirty = () => !!topoEdit && JSON.stringify(topoEdit.draft)!==topoEdit.start;
@@ -929,7 +967,7 @@ function diagramPage() {
     !people.count && !people.failed && 'No clients to show yet.',
     people.count && !people.rated && 'These devices do not report client traffic.'].filter(Boolean).join(' ');
   const card = $('topo-card'), focus = document.activeElement?.closest?.('.topo-tiles [data-node]')?.dataset.node;
-  draw('diagram-view',`<div class="panel topology">
+  draw('diagram-view',`<div class="panel topology${topoView.three && !topoEdit ? ' is-3d' : ''}">
       <div class="panel-title"><h2>${escapeText(chosen.name)}</h2>${healthBadge(r.tone)}
         <small class="topology-meta"><span class="topo-path ${path.tone}"><i class="tdot"></i>${escapeText(path.name+' · '+path.detail)}</span></small><div class="topology-stats">${stats}</div></div>
       ${topo ? `<div class="topo-bar${edits ? ' editing' : ''}">
@@ -947,8 +985,9 @@ function diagramPage() {
         ${edits ? `<div class="topo-editing"><button data-topo="undo"${edits.undo.length ? '' : ' disabled'}>Undo</button><button data-topo="cancel">Cancel</button>
           <button class="primary" data-topo="save"${topoDirty() && !edits.saving ? '' : ' disabled'}>${edits.saving ? 'Saving…' : 'Save'}</button></div>` :
           topoMayEdit(chosen.name) && !saved.error ? `<div class="topo-editing"><button data-topo="edit">${icon('edit')}Edit diagram</button></div>` : ''}
+        ${edits ? '' : `<button data-topo="three" aria-pressed="${!!topoView.three}" title="Show the devices, access points and traffic in three dimensions">${icon('cube')}3D</button>`}
         <div class="topo-tools" role="toolbar" aria-label="Zoom">
-          <button data-topo="out" aria-label="Zoom out" title="Zoom out">−</button><span data-zoom>100%</span>
+          <button data-topo="out" aria-label="Zoom out" title="Zoom out">−</button>${topoView.three ? '' : '<span data-zoom>100%</span>'}
           <button data-topo="in" aria-label="Zoom in" title="Zoom in">+</button>
           <button data-topo="fit" title="Fit to view">Fit</button>
         </div>
@@ -957,7 +996,7 @@ function diagramPage() {
       <div class="diagram-split"><div class="topo-wrap"><div class="topo-stage${topoView.ports ? ' labels' : ''}${links.length<=16 ? ' rates' : ''}${edits ? ' editing' : ''}${topoView.clients || topo.virtual?.groups.length ? ' peopled' : ''}" tabindex="0" aria-label="${escapeText(chosen.name+' network diagram. Drag to pan, scroll to zoom.')}">
         <div class="topo-world"><svg class="twires" width="1" height="1" aria-hidden="true"></svg><div class="topo-tiles"></div></div>
       </div><section id="topo-card" class="topo-card" aria-label="Diagram details" hidden></section></div><section id="map-client-list" hidden></section></div>` :
-        r.local.length ? `<div class="topo-loading">Loading the diagram…</div>` : empty('switch','No devices at this site','Enroll a switch or controller at '+chosen.name+' to draw its diagram.')}
+        r.local.length ? `<div class="topo-loading" role="status">${strata()}Loading the diagram…</div>` : empty('switch','No devices at this site','Enroll a switch or controller at '+chosen.name+' to draw its diagram.')}
       <div class="topo-foot">${topo ? `<div class="topo-legend">${legend}</div>` : ''}
         <p class="view-note topology-note"><span>${source} ${saved.error ? 'Saved positions could not be read. ' : ''}<span data-topo-age></span>${clientNote ? ' '+escapeText(clientNote) : ''}${escapeText(virtualNote)}</span></p></div>
     </div>`);
@@ -967,6 +1006,7 @@ function diagramPage() {
   topoPaint(focus);
   topoCard();
   topoApply();
+  diagram3d.sync();
 }
 const topoWaiting = new Map();
 addEventListener('beforeunload',e=>{ if (topoDirty() || [...topoWaiting.values()].some(w=>JSON.stringify(w.draft)!==w.start)) e.preventDefault() });
@@ -1083,7 +1123,8 @@ topoStill.addEventListener('change',topoTraffic);
   addEventListener('pointercancel',release);
 
   const actions = {
-    fit:()=>topoApply(true),
+    fit:()=>topoView.three ? diagram3d.fit() : topoApply(true),
+    three:()=>{ topoView.three = !topoView.three; diagramPage() },
     aps:()=>{ topoView.aps = !topoView.aps; diagramPage() },
     ports:()=>{ topoView.ports = !topoView.ports; diagramPage() },
     clients:()=>{
@@ -1116,6 +1157,7 @@ topoStill.addEventListener('change',topoTraffic);
     const inside = e.target.closest('.topo-stage'), stop = () => { e.stopPropagation(); e.preventDefault() };
     if (topoMoved && inside) { topoMoved = false; return stop() }
     const tool = e.target.closest('[data-topo]')?.dataset.topo, stage = stageOf();
+    if ((tool==='in' || tool==='out') && topoView.three) return diagram3d.zoom(tool==='in' ? 1.25 : .8);
     if (tool==='in' || tool==='out') return topoZoom(tool==='in' ? 1.25 : .8,stage.clientWidth/2,stage.clientHeight/2);
     if (tool) return actions[tool]?.();
     const line = inside && e.target.closest('[data-link],[data-grip]'), pick = e.target.closest('[data-pick]');

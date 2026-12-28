@@ -191,14 +191,14 @@ const discovery = (() => {
     const count = scopeCandidates().filter(c=>c.kind==='infrastructure' && c.state!=='expired').length;
     return `<div class="view-tabs" role="group" aria-label="Device inventory">
       <button data-page="devices" aria-pressed="${current==='devices'}">Enrolled <small>${formatCount(scoped().length)}</small></button>
-      <button data-page="discovered" aria-pressed="${current==='discovered'}">Discovered <small>${formatCount(count)}</small></button></div>`;
+      <button data-page="discovered" aria-pressed="${current==='discovered'}">Stratum Discover <small>${formatCount(count)}</small></button></div>`;
   }
 
   // Connector scans: a site connector sweeps the site's management ranges with one
   // read-only account and runs the wizard's identity check. Results wait here until an
   // administrator adopts them. The account never comes back from the server.
   let scans = {at:0,list:null,error:'',busy:false,picked:new Set()};
-  const scanStates = {queued:['pending','Waiting for Stratum Sensor'],running:['pending','Scanning'],complete:['online','Complete'],failed:['error','Failed']};
+  const scanStates = {queued:['pending','Waiting for Stratum Relay'],running:['pending','Scanning'],complete:['online','Complete'],failed:['error','Failed']};
   const scanSites = () => locations.filter(s=>s.remote && (!currentUser.scope || currentUser.scope===s.name) && (!$('site').value || $('site').value===s.name));
   const canScan = () => !preview() && admin && enrollmentEnabled;
   async function loadScans(force) {
@@ -229,7 +229,7 @@ const discovery = (() => {
     setTimeout(()=>loadScans(false));
     const list = scans.list || [];
     const body = scans.error ? `<p class="view-note">${esc(scans.error)}</p>` : !scans.list ? '<p class="view-note">Loading scans…</p>' :
-      !list.length ? empty('search','No scans yet','Start a scan to find switches on a Stratum Sensor site’s management networks.') :
+      !list.length ? empty('search','No scans yet','Start a scan to find switches on a Stratum Relay site’s management networks.') :
       list.slice(0,3).map(s=>{
         const [tone,text] = scanStates[s.state] || ['unknown',esc(s.state)];
         const rows = s.found.map(f=>[
@@ -242,12 +242,12 @@ const discovery = (() => {
             <span class="scan-actions">${canScan() && ready ? `<button class="primary" data-adopt="${esc(s.id)}">Adopt selected</button>` : ''}
             ${canScan() ? `<button data-discard="${esc(s.id)}">Discard</button>` : ''}</span></div>
           ${s.found.length ? table(['','Address','Hostname','Platform','Model','Serial','Release','Result'],rows) :
-            `<p class="view-note">${s.state==='complete' ? 'No management port answered in these ranges.' : 'Results appear when the Stratum Sensor finishes. A /24 usually takes under a minute.'}</p>`}
+            `<p class="view-note">${s.state==='complete' ? 'No management port answered in these ranges.' : 'Results appear when the Stratum Relay finishes. A /24 usually takes under a minute.'}</p>`}
         </div>`;
       }).join('');
     return `<section class="panel discovered scans">
-      <div class="panel-title"><h2>Scan with a Stratum Sensor</h2>${canScan() && sites.length ? '<span class="discovered-counts"><button class="primary" id="new-scan">New scan</button></span>' : ''}</div>
-      <p class="view-note">${icon('shield')}<span>${preview()?'Simulated scan. ':''}The Stratum Sensor checks the management ports in the ranges you choose and runs the same read-only identity check as <b>Test connection</b>. It only sends the account to switches whose HTTPS certificate or SSH host key the Stratum Sensor already trusts. Nothing is monitored until you adopt it. The account is deleted with the scan after 24 hours.</span></p>
+      <div class="panel-title"><h2>Scan with a Stratum Relay</h2>${canScan() && sites.length ? '<span class="discovered-counts"><button class="primary" id="new-scan">New scan</button></span>' : ''}</div>
+      <p class="view-note">${icon('shield')}<span>${preview()?'Simulated scan. ':''}The Stratum Relay checks the management ports in the ranges you choose and runs the same read-only identity check as <b>Test connection</b>. It only sends the account to switches whose HTTPS certificate or SSH host key the Stratum Relay already trusts. Nothing is monitored until you adopt it. The account is deleted with the scan after 24 hours.</span></p>
       <div id="scan-error" class="alert" role="alert" hidden></div>
       ${body}
     </section>`;

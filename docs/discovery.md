@@ -1,4 +1,4 @@
-# Network discovery: switch settings and deployment
+# Stratum Discover: switch settings and deployment
 
 Stratum discovers devices passively. It reads the LLDP and CDP neighbor tables and the MAC and ARP tables that switches already keep. It sends no probes, scans no subnets and never changes a switch on its own. This page covers what to turn on, how Stratum helps you prepare it, and how to roll it out.
 
@@ -15,7 +15,7 @@ Neighbor tables are read from Catalyst IOS XE 17.12 today. Other platforms do no
 
 ## Prepare the settings in Stratum
 
-1. Open **Devices → Discovered**. The **Discovery readiness** section lists every switch that adds nothing to discovery and says why: no current report, a platform Stratum does not read yet, neighbor tables unavailable, or no neighbors reported.
+1. Open **Devices → Stratum Discover**. The **Discovery readiness** section lists every switch that adds nothing to discovery and says why: no current report, a platform Stratum does not read yet, neighbor tables unavailable, or no neighbors reported.
 2. Choose **Prepare settings** for a switch, or open any switch and choose **Configure → Neighbor discovery**. Pick LLDP, or LLDP and CDP, and apply it to the whole switch or a single interface.
 3. Review the plan. It uses fixed commands only:
    - NX-OS 10.3: `feature lldp`, optionally `cdp enable`, and per interface `lldp transmit`, `lldp receive`, `cdp enable`.

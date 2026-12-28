@@ -139,7 +139,7 @@ def _request(conn, transport, body=None):
     timeout = conn.get("timeout", 300) if body is not None else 10
     deadline = time.monotonic() + timeout
     if not _SLOTS.acquire(blocking=False):
-        raise HTTPException(503, "Local AI is busy. Try again shortly.")
+        raise HTTPException(503, "Stratum Intelligence is busy. Try again shortly.")
     try:
         with (
             httpx.Client(
@@ -160,7 +160,9 @@ def _request(conn, transport, body=None):
             if response.status_code in (401, 403):
                 raise HTTPException(502, "The AI server refused the API key")
             if response.status_code == 429:
-                raise HTTPException(503, "Local AI is busy. Try again shortly.")
+                raise HTTPException(
+                    503, "Stratum Intelligence is busy. Try again shortly."
+                )
             if not response.is_success:
                 raise HTTPException(
                     502, f"The AI server answered HTTP {response.status_code}"

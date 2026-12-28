@@ -107,11 +107,11 @@ def _state(c, tenant, site):
             state, text = decrypted._reader(row, k)
             state = STATES.get(state, "failed")
         elif not online:
-            state, text = "offline", "The Stratum Sensor is offline."
+            state, text = "offline", "The Stratum Relay is offline."
         elif k["sources"]["reason"] == "windows":
-            state, text = "unsupported", "A Stratum Sensor on Windows cannot read network cards. Use one on Linux."  # fmt: skip
+            state, text = "unsupported", "A Stratum Relay on Windows cannot read network cards. Use one on Linux."  # fmt: skip
         elif row:
-            state, text = "off", "Another Stratum Sensor of this site reads the copy."
+            state, text = "off", "Another Stratum Relay of this site reads the copy."
         elif not k["sources"].get("wide"):
             state, text = "command", f"It may not read network traffic yet. Run this on its computer: {decrypted.CAPTURE}"  # fmt: skip
         else:

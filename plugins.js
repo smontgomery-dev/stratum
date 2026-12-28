@@ -21,7 +21,7 @@ const pluginsView = (() => {
     const out = [];
     for (const s of p.sites.filter(s => s.on)) {
       const drop = `<button type="button" data-drop="${esc(s.site)}" data-plugin="${p.key}" aria-label="Remove ${esc(p.name)} from ${esc(s.site)}">Remove</button>`;
-      if (!s.boxes.length) out.push([esc(s.site), '–', badge(['pending','No Stratum Sensor yet']) + '<small class="muted">It starts when this site gets one.</small>', '–', drop]);
+      if (!s.boxes.length) out.push([esc(s.site), '–', badge(['pending','No Stratum Relay yet']) + '<small class="muted">It starts when this site gets one.</small>', '–', drop]);
       s.boxes.forEach((b, i) => out.push([i ? '' : esc(s.site), esc(b.name), badge(BADGES[b.state] || BADGES.failed) + (b.text ? `<small class="muted">${esc(b.text)}</small>` : ''),
         `${esc(b.version || '–')}<small class="muted" title="${esc(b.update_note)}">${b.update === 'current' ? 'Up to date' : esc(UPDATES[b.update] || '')}</small>`, i ? '' : drop]));
     }
@@ -33,7 +33,7 @@ const pluginsView = (() => {
     const live = boxes.filter(b => ['running','partial'].includes(b.state)).length;
     const wrong = boxes.filter(b => ['partial','command','failed','offline'].includes(b.state)).length;
     const where = p.everywhere ? (on.length === p.sites.length ? 'On at every site, also new ones' : `On at every site except ${formatCount(p.sites.length - on.length)}, also new ones`) : `On at ${on.length} of ${plural(p.sites.length, 'site')}`;
-    const summary = `${where}. ${boxes.length ? `Working on ${live} of ${plural(boxes.length, 'Stratum Sensor')}.` : ''}`;
+    const summary = `${where}. ${boxes.length ? `Working on ${live} of ${plural(boxes.length, 'Stratum Relay')}.` : ''}`;
     const buttons = !on.length ? `<button type="button" class="primary" data-add="${p.key}">${icon('plus')}Add</button>`
       : `${accessible(p.pages[0]) ? `<button type="button" class="primary" data-go="${p.pages[0]}">Open</button>` : ''}${d.organization ? `<button type="button" data-add="${p.key}">Choose sites</button><button type="button" data-remove="${p.key}">Remove</button>` : ''}`;
     const key = p.key;
@@ -41,12 +41,12 @@ const pluginsView = (() => {
       <ul class="plugin-points">${p.about.map(x => `<li>${icon('check')}${esc(x)}</li>`).join('')}</ul>
       <p class="wclient-meta plugin-needs"><b>Needs:</b> ${esc(p.needs)}</p>
       ${on.length ? `<details class="ip-group" data-keep="${key}" ${state.open.has(key) || wrong && !state.open.has('-' + key) ? 'open' : ''}><summary>${esc(summary)}${wrong ? `<small>${plural(wrong, 'needs', 'need')} a look</small>` : ''}</summary>
-        <div class="ip-table">${table(['Site','Stratum Sensor','State','Version',''], rows(p, d))}</div></details>` : ''}</section>`;
+        <div class="ip-table">${table(['Site','Stratum Relay','State','Version',''], rows(p, d))}</div></details>` : ''}</section>`;
   }
 
   function draw(root, d) {
     root.innerHTML = `<div class="ipam plugins">${state.note ? `<p class="alert" role="alert">${esc(state.note)}</p>` : ''}
-      <p class="plugins-about">A plugin adds a feature to your Stratum Sensors. Nothing has to be downloaded: it arrives and stays up to date with the Stratum Sensor's own signed updates, and runs only at the sites you choose.</p>
+      <p class="plugins-about">A plugin adds a feature to your Stratum Relays. Nothing has to be downloaded: it arrives and stays up to date with the Stratum Relay's own signed updates, and runs only at the sites you choose.</p>
       ${d.plugins.map(p => card(p, d)).join('')}</div>`;
     const bind = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     const plugin = key => d.plugins.find(p => p.key === key);
@@ -67,7 +67,7 @@ const pluginsView = (() => {
       return add(p, p.sites[0].site);
     }
     const every = !added || p.everywhere;
-    const count = s => d.connectors[s] ? plural(d.connectors[s], 'Stratum Sensor') : 'no Stratum Sensor yet';
+    const count = s => d.connectors[s] ? plural(d.connectors[s], 'Stratum Relay') : 'no Stratum Relay yet';
     const form = panel(`${added ? 'Choose sites for' : 'Add'} ${p.name}`, `<p><b>Needs:</b> ${esc(p.needs)}</p>
       <label class="inline plugin-where"><input type="radio" name="where" value="every" ${every ? 'checked' : ''}><span>Every site <small>Sites you add later get it too</small></span></label>
       <label class="inline plugin-where"><input type="radio" name="where" value="some" ${every ? '' : 'checked'}><span>Only the sites I choose</span></label>

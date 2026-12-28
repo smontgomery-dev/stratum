@@ -16,7 +16,7 @@ const connectorFeatures = (() => {
   function html(rows, site) {
     const esc = escapeText, shown = rows.filter(r => r.now || r.error);
     return `<section class="panel sensor-features"><div class="panel-title"><h2>Features</h2></div>
-      <p class="sensor-note">What you switch on here runs on every Stratum Sensor at ${esc(site)}.</p>
+      <p class="sensor-note">What you switch on here runs on every Stratum Relay at ${esc(site)}.</p>
       ${shown.map(({feature, now, error}) => {
         const [tone, word] = now ? now.badge : ['stale', 'Not known']; // off is no warning here
         return `<div class="sensor-feature" data-feature="${feature.key}">${objectIcon(feature.page)}<div><h3>${esc(feature.name)}<span class="badge ${word === 'Off' ? 'pending' : tone}">${esc(word)}</span></h3>

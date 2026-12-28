@@ -10,17 +10,17 @@
 
 It is off until an administrator turns it on, because it stores who was on a call and when. Tell the people at the site first.
 
-It needs a Stratum Sensor on Linux with a second network card, and a copy of the firewall's traffic on that card. If [intrusion detection](intrusion-detection.md) already gets that copy, nothing more is needed on the switch.
+It needs a Stratum Relay on Linux with a second network card, and a copy of the firewall's traffic on that card. If [intrusion detection](intrusion-detection.md) already gets that copy, nothing more is needed on the switch.
 
 1. Turn on [Stratum Intake](intake.md) for the site. Then **Network → Call quality**, **Turn on** at the site.
 2. If the page says **Nothing arrives yet**, choose **Copy the firewall's port**. Stratum finds the port, sets up the port mirror on the switch after your review, or shows the steps.
-3. If the page says **One step left**, run the command it shows on the Stratum Sensor's computer, once. The service there that reads network cards is older than call quality.
+3. If the page says **One step left**, run the command it shows on the Stratum Relay's computer, once. The service there that reads network cards is older than call quality.
 
 Set up the copy on the inside of the firewall. On the outside, every client has the same public address.
 
 ## What it measures
 
-Every voice and video packet (RTP) carries a number and a time. The Stratum Sensor counts, per minute, direction and kind:
+Every voice and video packet (RTP) carries a number and a time. The Stratum Relay counts, per minute, direction and kind:
 
 | | Voice: fair from | Voice: poor from | Video: fair from | Video: poor from |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ The copy is taken at the firewall, so it splits the way in two. A packet **from*
 | Something several clients share | At least half of the other clients on a call at that time had the same problem |
 | Probably the Wi-Fi | The client is wireless, and nothing else stands out |
 | Probably the client itself | It is on a cable, its port is clean, and nothing else stands out |
-| The internet connection | The Stratum Sensor's own pings were lost, uneven or down in those minutes |
+| The internet connection | The Stratum Relay's own pings were lost, uneven or down in those minutes |
 | The internet line was full | A line was at least 85% full |
 | Probably the internet connection | Other calls had the same problem, or nothing else was measured |
 | The service, or the other person's network | The site's line and the other calls were fine |
@@ -56,7 +56,7 @@ A cause is a conclusion from what was measured, not proof. The page lists what s
 - Calls between two phones that never pass the firewall.
 - Calls that had to fall back to TCP, because UDP is blocked. Open UDP for the service: that is better for the calls, too.
 - The delay of a call, and echo or bad headsets.
-- What was said. The Stratum Sensor reads packet headers only and stores no content.
+- What was said. The Stratum Relay reads packet headers only and stores no content.
 
 Two other pages look similar. **Overview → Synthetic monitoring → Call quality** sends test packets and works without any call. **Network → Internet** estimates from pings what calls over the line would be like.
 

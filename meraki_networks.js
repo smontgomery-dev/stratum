@@ -107,7 +107,7 @@ const merakiNetworks = (() => {
       </div>
       ${alert()}
       <div class="uh-progress" role="status" aria-live="polite">${state.busy ? '<span class="uh-spin"></span>'+(state.resign ? 'Checking the new key…' : 'Asking Meraki for your organizations and their networks. With many customers this can take up to a minute…') : ''}</div>` +
-      (state.resign ? '' : `<p class="uh-hint">${icon('shield')}<span>The Stratum server reads the Meraki dashboard over HTTPS. The customer's network needs nothing installed, and nothing is changed in the dashboard.</span></p>`) +
+      (state.resign ? '' : `<p class="uh-hint">${icon('shield')}<span>Stratum Core reads the Meraki dashboard over HTTPS. The customer's network needs nothing installed, and nothing is changed in the dashboard.</span></p>`) +
       actions(`<button type="submit" class="primary"${state.busy?' disabled':''}>${state.resign ? 'Check and save' : 'Check key and list networks'+icon('right')}</button>`,false);
   }
 

@@ -63,7 +63,7 @@ class Failed(Exception):
 
 USED = (
     "Stratum did not accept the setup code. A code works once, for one hour. "
-    "Create a new one in Sites > Stratum Sensors and paste it again."
+    "Create a new one in Sites > Stratum Relays and paste it again."
 )
 
 
@@ -89,7 +89,7 @@ def problem(error, host):
         )
     if isinstance(error, TunnelRefused):
         return (
-            f"{host} answered, but it is not the Stratum server this setup code "
+            f"{host} answered, but it is not Stratum Core this setup code "
             "belongs to. Check the address, or create a new setup code."
         )
     if isinstance(error, ssl.SSLError):
@@ -115,8 +115,8 @@ def problem(error, host):
         )
     if isinstance(error, PermissionError):
         return (
-            "Stratum did not accept this Stratum Sensor. It may have been removed in "
-            "Sites > Stratum Sensors. Create a new setup code and pair again."
+            "Stratum did not accept this Stratum Relay. It may have been removed in "
+            "Sites > Stratum Relays. Create a new setup code and pair again."
         )
     if isinstance(error, OSError):
         return (
@@ -301,7 +301,7 @@ def keep(folder, key, pem, ca_pem, reply):
     )
     # Last: with it the site counts as paired.
     private(folder / "cert.pem", cert.encode("ascii"))
-    return f"paired as {reply.get('name') or 'Stratum Sensor'}"
+    return f"paired as {reply.get('name') or 'Stratum Relay'}"
 
 
 def claim(host, pin, folder, port=PORT):
@@ -366,8 +366,8 @@ def refused(error) -> str:
         )
     if error.code == 403:
         return (
-            "Stratum refused it (HTTP 403). This Stratum Sensor may have been removed in "
-            "Sites > Stratum Sensors, or this computer's clock is wrong"
+            "Stratum refused it (HTTP 403). This Stratum Relay may have been removed in "
+            "Sites > Stratum Relays, or this computer's clock is wrong"
         )
     return f"the server answered HTTP {int(error.code)}"
 
@@ -421,8 +421,8 @@ def fetch(host, folder, out, names, port=PORT):
                 check_file(folder, host, path, signed["X-Stratum-Time"], data, answer)
             except TunnelRefused:
                 raise Failed(
-                    f"{name} was not signed by the Stratum server this site is paired "
-                    "with. Nothing was changed. Update the Stratum server, or check "
+                    f"{name} was not signed by Stratum Core this site is paired "
+                    "with. Nothing was changed. Update Stratum Core, or check "
                     f"for a proxy changing downloads from {host}."
                 ) from None
         (Path(out) / name).write_bytes(data)
@@ -448,4 +448,4 @@ if __name__ == "__main__":
         )
     except Failed as exc:
         sys.exit(str(exc))
-    print(f"Stratum Sensor {outcome}.")
+    print(f"Stratum Relay {outcome}.")

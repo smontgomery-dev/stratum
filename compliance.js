@@ -215,7 +215,7 @@ const complianceView = (() => {
 
   async function page(root, current) {
     clearTimeout(state.timer);
-    if (preview()) { root.innerHTML = '<div id="compliance-overview"><p>Sign in to a Stratum server to compare configurations with a baseline.</p></div>'; return }
+    if (preview()) { root.innerHTML = '<div id="compliance-overview"><p>Sign in to Stratum Core to compare configurations with a baseline.</p></div>'; return }
     const data = await api('compliance');
     if (!current()) return;
     const known = data.devices.find(d => d.id === state.device && (!$('site').value || d.site === $('site').value));

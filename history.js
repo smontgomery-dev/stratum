@@ -8,7 +8,7 @@ const historyView = (() => {
   const periods = [[24,'24 hours'],[168,'7 days'],[720,'30 days'],[2160,'90 days'],[8760,'1 year'],[17520,'2 years'],[43920,'5 years']];
   const tabs = {interfaces:'Interfaces',devices:'Devices',clients:'Clients'};
   const sorts = {traffic:'Traffic',average:'Average use',peak:'Highest use'};
-  const state = {tab:'interfaces',hours:168,end:0,sort:'traffic',query:'',open:null,level:'avg'};
+  const state = {replay:false,tab:'interfaces',hours:168,end:0,sort:'traffic',query:'',open:null,level:'avg'};
   const portState = {hours:168};
   let shown = null, drawn = '';
 
@@ -259,6 +259,7 @@ const historyView = (() => {
     const o = state.open;
     if (o?.kind==='port') return portTraffic(data,state.level) || empty('activity','No traffic in this period','Choose another period. A port only has a chart if its device reports how much it carries.');
     if (o?.kind==='device') return deviceBody(data);
+    if (!o && state.tab==='interfaces' && state.replay && data.count) return '<div data-race></div>';
     if (o?.kind==='client') return data.points.length ? facts([['Downloaded',bytes(data.points.reduce((n,p) => n+p.tx,0))],['Uploaded',bytes(data.points.reduce((n,p) => n+p.rx,0))]])
       +chart(data.points,data,{title:'Traffic',format:bytes,lines:[{key:'tx',name:'Download',tone:'out'},{key:'rx',name:'Upload',tone:'in'}]})+`<p class="net-note">Bytes per ${each(data.step)}.</p>`
       : empty('activity','No traffic in this period','Choose another period.');
@@ -278,6 +279,9 @@ const historyView = (() => {
     });
     on('[data-now]',() => set({end:0}));
     on('[data-csv]',csv);
+    on('[data-replay]',() => set({replay:!state.replay}));
+    const race = root.querySelector('[data-race]');
+    if (race) portRace.show(race,data,{read,rate,bytes,during,path:(device,port) => portPath(device,port,state.hours,state.end)});
     on('[data-open]',b => { set({open:{kind:b.dataset.open,id:b.dataset.id,port:b.dataset.port,title:b.textContent,from:state.open}}); root.scrollIntoView({block:'nearest'}) });
     const sort = root.querySelector('#hist-sort'), search = root.querySelector('#hist-search');
     if (sort) sort.onchange = () => set({sort:sort.value});
@@ -296,7 +300,7 @@ const historyView = (() => {
       hover(root.querySelector('.hist-chart'),data.points || data.timeline,data,p => [['Download',bytes(p.tx)],['Upload',bytes(p.rx)],...(p.clients ? [['Clients',formatCount(p.clients)]] : [])]);
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('History','It needs the Stratum server, which adds up every poll over months and years.'); return }
+    if (preview()) { root.innerHTML = demoOnly('History','It needs Stratum Core, which adds up every poll over months and years.'); return }
     const wanted = path(), scope = tenant+'|'+$('site').value;
     // Another organization or site has other devices.
     if (root.histScope!==scope && root.histScope) { state.open = null; state.query = ''; root.histScope = scope; drawn = ''; return page(root,current) }
@@ -307,7 +311,7 @@ const historyView = (() => {
     try { data = await read(wanted) } catch (error) { failed = error.message }
     if (!current() || path()!==wanted) return;
     root.firstElementChild?.removeAttribute('aria-busy');
-    const key = JSON.stringify([wanted,state.level,failed,data?.stamp,data?.end]);
+    const key = JSON.stringify([wanted,state.level,state.replay,failed,data?.stamp,data?.end]);
     if (key===drawn && root.children.length) return;
     drawn = key;
     shown = data && {data,kind:state.open?.kind || state.tab};
@@ -321,7 +325,7 @@ const historyView = (() => {
     root.innerHTML = `<section class="panel hist"><div class="hist-head">${head}${spans(periods,state.hours)}</div>
       <div class="hist-tools"><div class="hist-when"><button type="button" class="icon" data-step="-1" aria-label="Earlier period">${icon('left')}</button><span>${esc(range)}</span>
         <button type="button" class="icon" data-step="1" aria-label="Later period" ${state.end ? '' : 'disabled'}>${icon('right')}</button>${state.end ? '<button type="button" class="link" data-now>Back to now</button>' : ''}</div>
-        <div class="hist-side">${tools}${data ? `<button type="button" data-csv>${icon('download')}CSV</button>` : ''}</div></div>
+        <div class="hist-side">${!o && state.tab==='interfaces' && data?.count ? `<button type="button" data-replay aria-pressed="${state.replay}">${icon(state.replay ? 'close' : 'play')}${state.replay ? 'Close replay' : 'Replay'}</button>` : ''}${state.replay && !o && state.tab==='interfaces' ? '' : tools}${data ? `<button type="button" data-csv>${icon('download')}CSV</button>` : ''}</div></div>
       <div id="hist-body">${data ? content(data) : empty('warning','History is unavailable',failed)}</div></section>`;
     wire(root,data);
   }
@@ -371,7 +375,7 @@ const historyView = (() => {
         catch (error) { status.textContent = error.message; save.disabled = false }
       };
     };
-    if (preview() || !platformAdmin) { root.innerHTML = `<div class="panel">${empty('activity','History settings',preview() ? 'These settings need the Stratum server.' : 'Only a platform administrator can see and change how long history is kept.')}</div>`; return }
+    if (preview() || !platformAdmin) { root.innerHTML = `<div class="panel">${empty('activity','History settings',preview() ? 'These settings need Stratum Core.' : 'Only a platform administrator can see and change how long history is kept.')}</div>`; return }
     root.innerHTML = `<div class="panel">${empty('sync','Loading settings','')}</div>`;
     try { draw(await api('settings/history')) }
     catch (error) { root.innerHTML = `<div class="panel">${empty('warning','Settings unavailable',error.message)}</div>` }

@@ -7,9 +7,27 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-28 · Claude · Stratum Intake on the Features tab, for the release
 
-- Branch `claude/intake-for-release` · base `claude/release-1228` (ec131ed) · tip is the commit adding this entry. Merges the last two commits of `claude/stratum-intake` (3c46e7f).
+- Branch `claude/intake-for-release` · base `claude/release-1228` (ec131ed, then 2145f22) · tip is the commit adding this entry. Merges the last two commits of `claude/stratum-intake` (3c46e7f).
 - How — `plugin_state` of `intake.py` answers for every site; before, the Plugins page showed Waiting for each connector. The Features tab shows Stratum Intake and Stratum Deception through `pluginsView.feature` alone, so `pluginsView.add(key)` and the button Add Stratum Intake at Intrusion detection are gone.
 - Migrations: none. No signed file changed.
+
+## 2026-12-28 · Claude · Sam's product names
+
+- Branch `claude/product-names` · base `claude/release-1228` (`ec131ed`) · tip is the commit adding this entry.
+- Feature — The parts of Stratum have their own names now. The program at a site is a Stratum Relay (before: Stratum Sensor, connector or box), and in a virtual machine a Stratum VRelay. The server is Stratum Core. Monitoring is Stratum Pulse, Automations is Stratum Flow, discovered devices are under Stratum Discover, Local AI is Stratum Intelligence, HA setup is Stratum Continuity, and ChangeGuard is Stratum ChangeGuard. Nothing moved, and searching for the old page names still finds them.
+- Names live in `rename_connectors.py`: `NAME`, `VIRTUAL`, `PRODUCTS`, `PAGES`. Run `python rename_connectors.py` after every merge; a second run changes nothing. File, service, route, event, table and setting names did not change, nor did the names inside the MSI that Windows upgrades by.
+- `box_screen.py` reads the reason of a failed setup from what `box-setup.sh` prints: it accepts "Stratum Relay:" and the former "Stratum box:". The installer images download as `stratum-relay-ubuntu-*.iso` and `stratum-vrelay-ubuntu-*.iso`.
+- Migrations: none.
+- Watch — Signed files of the Docker, Linux and Windows installs changed (texts only): build all three again before Sam signs. Until then three cases of `test_outer_build.py` fail.
+- Watch — Flow analysis (NetFlow) is not Stratum Flow (automations).
+
+## 2026-12-28 · Claude · Large diagrams hold their frame rate
+
+- Branch `claude/animated-visuals` · base `24f535a` (this branch, with `claude/release-1228` at ec131ed) · tip is the commit adding this entry. Asked for by Sam on 2026-12-28: 30 to 60 frames per second.
+- How — The 3D diagram (`EASE`, `pace()` in `diagram3d.js`) and the flat one (`TOPO_MOVING`, `topoWatch()` in `diagram.js`) measure their frames and draw less when these are slow. If the simplest 3D view stays under 30, the flat diagram comes back with a message.
+- API and data: none. Migrations: none. No signed file changed.
+- Checks — 123 devices and 230 links at 1920×1080 in headless Chrome without a graphics card, once settled: flat 60 frames per second and 3D 60; with the processor slowed four times, flat 57 to 61 and 3D 45 to 61. `tests/motion.cjs` covers both limits. Not run: a real graphics card, Firefox, Safari.
+- Watch — On such a site a slow computer shows fewer names in 3D and fewer moving links. The first second after opening 3D is slower.
 
 ## 2026-12-28 · Claude · Security alerts lead to their finding, and can be dismissed
 
@@ -224,6 +242,19 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — Whole suite on SQLite: 3,806 passed, 42 skipped. `test_connector_rollout.py`, `test_connector_updates.py` and `test_outer_update.py` also on PostgreSQL 16. `tests/fleet.cjs`, `tests/sensor_update.cjs` and `tests/menu.cjs` in Chromium. ruff clean.
 - Watch — Not run: a real release over several real sites.
 - Next — Merge when Sam agrees, then choose the test group.
+
+## 2026-12-28 · Claude · Moving visuals: sign-in scenes, 3D diagram, replay
+
+- Branch `claude/animated-visuals` · base `74bcba3` (main) · tip is the commit adding this entry. Asked for by Sam on 2026-12-28.
+- Feature — The sign-in page moves. Choose one of nine scenes under Appearance, such as a network that follows the mouse, a solar system, digital rain or a campfire, or keep the artwork still.
+- Feature — The network diagram has a 3D view that you can turn with the mouse. It shows devices, access points, links, faults and traffic.
+- Feature — History › Interfaces has a Replay: the busiest ports as bars that overtake each other over time, with play, pause and a time slider.
+- Feature — A new loading animation, and a menu button that turns into a cross on phones.
+- Fix — The network diagram stays smooth on very large sites. Only the busiest links show moving traffic there.
+- How — `scenes.js`, `diagram3d.js`, `race.js`, `motion.css`, and `vendor/three.js` (three.js 0.188.0, MIT, read only when 3D is opened). Guide: `docs/animated-visuals.md`. `empty()` in `app.js` shows the loading mark for headings that start with Loading or Reading.
+- API and data: only the static files above. Migrations: none. No signed file changed.
+- Checks — `test_app`, `test_deploy`, `test_release_notes`, `test_product_name`, `test_history`, `test_diagrams`: 94 passed, 2 skipped. `tests/motion.cjs` (new), `tests/menu.cjs`, `tests/switch_face.cjs`. Frames in headless Chromium without a graphics card: 60 per second for every scene, the 3D view of the demo sites and the replay. Merged with `claude/release-1228` (ec131ed): `CHANGELOG.md` and `releases.js` are taken from it. Every page of the menu opens in the demo without a script error. Not run: the whole Python suite, `tests/browser.cjs`, PostgreSQL, the image build, a real graphics card, Firefox, Safari.
+- Watch — Touches `index.html` (three script tags, one style sheet, the menu button, the Appearance dialog), `app.js` (`icons`, `empty`), `diagram.js` and `history.js`.
 
 ## 2026-12-28 · Claude · One installer image for a mini PC
 

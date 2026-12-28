@@ -1,7 +1,7 @@
 // The admin form is ephemeral. Only the server holds saved credentials.
 async function localAISettings(root) {
   if (preview() || !platformAdmin) {
-    root.innerHTML = empty('lock', 'Local AI', 'Sign in to the Stratum server as a platform administrator.');
+    root.innerHTML = empty('lock', 'Stratum Intelligence', 'Sign in to Stratum Core as a platform administrator.');
     return;
   }
   const endpoint = 'settings/local-ai';
@@ -22,7 +22,7 @@ async function localAISettings(root) {
     const esc = escapeText;
     root.innerHTML = `
       <form id="local-ai-form" class="panel" method="post" autocomplete="off" novalidate>
-        <div class="panel-title">${icon('spark')}<h2>Local AI server</h2>
+        <div class="panel-title">${icon('spark')}<h2>AI server for Stratum Intelligence</h2>
           <span class="badge ${!c ? 'offline' : c.enabled ? 'online' : 'stale'}">${status}</span></div>
         <fieldset>
           <div class="lai-fields">

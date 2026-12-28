@@ -171,7 +171,7 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('signin');
     const theme = async id => {
       await page.click('[data-theme-choice="'+id+'"]');
-      assert.equal(await page.locator('#appearance [aria-pressed=true]').getAttribute('data-theme-choice'),id);
+      assert.equal(await page.locator('#appearance [data-theme-choice][aria-pressed=true]').getAttribute('data-theme-choice'),id);
     };
     const currentTheme = () => page.locator('html').getAttribute('data-theme');
     assert.equal(await currentTheme(),'stratum');
@@ -440,7 +440,7 @@ with tempfile.TemporaryDirectory() as folder:
       await page.click('#guide .primary');
       await page.getByText('Validation passed',{exact:true}).waitFor();
       await page.click('#guide .primary');
-      await page.getByText('Apply with ChangeGuard',{exact:true}).waitFor();
+      await page.getByText('Apply with Stratum ChangeGuard',{exact:true}).waitFor();
       assert.equal(await page.locator('#guide article').count(),mode==='Two switches'?2:1);
       assert.match(await page.innerText('#guide'),mode==='Two switches'?/IN_B/:/Palo Alto firewall/);
       if(mode==='Two switches'){

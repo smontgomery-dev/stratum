@@ -815,13 +815,13 @@ def _shown(r, names):
 
 STATES = {
     "off": "Calls are not measured at this site.",
-    "sensor": "This site has no Stratum Sensor yet. One on Linux measures the calls.",
-    "windows": "A Stratum Sensor on Windows cannot read network cards. Use one on Linux.",
-    "card": "The Stratum Sensor may not read network traffic yet. Run the command below on its computer.",
-    "old": "The capture service on the Stratum Sensor's computer is from before calls were measured. Run the command below there.",
-    "update": "The Stratum Sensor has to update itself first. That happens on its own.",
-    "readable": "The Stratum Sensor reads the firewall's decrypted copy on one card. That copy holds web traffic only, so calls do not appear in it unless the firewall's port is copied to the same card.",
-    "waiting": "Ready. No copy of the firewall's traffic arrives yet: copy the firewall's port to the Stratum Sensor.",
+    "sensor": "This site has no Stratum Relay yet. One on Linux measures the calls.",
+    "windows": "A Stratum Relay on Windows cannot read network cards. Use one on Linux.",
+    "card": "The Stratum Relay may not read network traffic yet. Run the command below on its computer.",
+    "old": "The capture service on the Stratum Relay's computer is from before calls were measured. Run the command below there.",
+    "update": "The Stratum Relay has to update itself first. That happens on its own.",
+    "readable": "The Stratum Relay reads the firewall's decrypted copy on one card. That copy holds web traffic only, so calls do not appear in it unless the firewall's port is copied to the same card.",
+    "waiting": "Ready. No copy of the firewall's traffic arrives yet: copy the firewall's port to the Stratum Relay.",
     "listening": "Reading the copy of the firewall's traffic. No call has come by yet.",
     "reading": "Measuring calls.",
 }

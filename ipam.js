@@ -67,7 +67,7 @@ const ipamView = (() => {
     if (!paired.length) return servers.length
       ? `<p class="wclient-meta">${icon('warning')} The DHCP/DNS agent ${esc(listed(servers.map(s => s.name)))} is not set up yet, so leases, scope use and DNS names are missing.${agentButton(site, 'Finish setup')}</p>`
       : `<p class="wclient-meta">${icon('warning')} No DHCP/DNS agent reports ${site ? `at ${esc(site)}` : 'yet'}, so leases, reservations, scope use and DNS names are missing.${agentButton(site, 'Add a DHCP/DNS agent')}</p>`;
-    return `<p class="wclient-meta">${quiet.length ? `${icon('warning')} ${esc(listed(quiet.map(s => s.name)))} ${quiet.length === 1 ? 'has' : 'have'} stopped reporting, so its figures may be old. ` : ''}Leases, reservations, scope use and DNS names come from the DHCP/DNS ${paired.length === 1 ? 'agent' : 'agents'} ${esc(listed(paired.map(s => s.name)))}.${old.length ? ` ${esc(listed(old.map(s => s.name)))} must update before scope use shows. It does so by itself through the Stratum Sensor.` : ''}${agentButton(site, 'Manage agents')}</p>`;
+    return `<p class="wclient-meta">${quiet.length ? `${icon('warning')} ${esc(listed(quiet.map(s => s.name)))} ${quiet.length === 1 ? 'has' : 'have'} stopped reporting, so its figures may be old. ` : ''}Leases, reservations, scope use and DNS names come from the DHCP/DNS ${paired.length === 1 ? 'agent' : 'agents'} ${esc(listed(paired.map(s => s.name)))}.${old.length ? ` ${esc(listed(old.map(s => s.name)))} must update before scope use shows. It does so by itself through the Stratum Relay.` : ''}${agentButton(site, 'Manage agents')}</p>`;
   }
   function agentPanel(data, every) {
     const without = [...new Set(data.subnets.map(s => s.site))].filter(site => !data.servers.some(s => s.site === site));
@@ -308,7 +308,7 @@ const ipamView = (() => {
   }
   function openSubnet(id) { Object.assign(state, {open:id, find:'', only:'used', start:0, note:''}); charts = {}; again(); scrollTo({top:0}) }
   async function show(root, current) {
-    if (preview()) { root.innerHTML = demoOnly('IP addresses','It needs the Stratum server, which compares routing tables, DHCP scopes and client reports.'); return }
+    if (preview()) { root.innerHTML = demoOnly('IP addresses','It needs Stratum Core, which compares routing tables, DHCP scopes and client reports.'); return }
     const scope = tenant + '|' + $('site').value;
     if (root.ipamScope !== scope) { Object.assign(state, {open:'', q:'', find:'', start:0, note:''}); root.ipamScope = scope; root.ipamKey = null; charts = {} }
     const wanted = state.open;

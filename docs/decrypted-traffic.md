@@ -1,6 +1,6 @@
 # Security: decrypted traffic
 
-**Security → Decrypted traffic** shows what a firewall sees inside HTTPS: which sites each client uses, how much they move, and what needs a look. The firewall decrypts the traffic and sends a readable copy out of one of its ports. A Stratum Sensor reads that copy on a network card of its own. It is for administrators only and off until one turns it on per site.
+**Security → Decrypted traffic** shows what a firewall sees inside HTTPS: which sites each client uses, how much they move, and what needs a look. The firewall decrypts the traffic and sends a readable copy out of one of its ports. A Stratum Relay reads that copy on a network card of its own. It is for administrators only and off until one turns it on per site.
 
 > Part of the plugin [Stratum Intake](intake.md). Turn that on for the site first. Sites that already used this when the plugin came keep it.
 
@@ -15,11 +15,11 @@ Not yet run against a real FortiGate or Palo Alto. The reader was tested with si
 - You need the right to inspect this traffic, and the people who use the network must know. Ask a lawyer where you are not sure. Leave banking and health sites out of decryption.
 - The copy leaves the firewall **readable, with passwords and messages in it**. Nothing else may be on that cable or VLAN.
 - The firewall must already decrypt: full (deep) SSL inspection with a certificate that the clients trust. Certificate inspection alone shows nothing.
-- The site needs a Stratum Sensor on Linux. A Stratum Sensor on Windows cannot read network cards.
+- The site needs a Stratum Relay on Linux. A Stratum Relay on Windows cannot read network cards.
 
 ## 1. A network card for the copy
 
-Give the Stratum Sensor's computer a second network card without an IP address, connected to a free port of the firewall by its own cable or its own VLAN.
+Give the Stratum Relay's computer a second network card without an IP address, connected to a free port of the firewall by its own cable or its own VLAN.
 
 For a virtual machine: add a second adapter in its own port group or bridge, connected only to the physical port that the cable from the firewall goes to. Do not use the port group of the first adapter. In Linux, bring the card up and give it no address, for example with netplan:
 
@@ -34,13 +34,13 @@ network:
       optional: true
 ```
 
-The Stratum Sensor may need the right to read network cards. The page says so and shows the command:
+The Stratum Relay may need the right to read network cards. The page says so and shows the command:
 
 ```sh
 sudo STRATUM_CAPTURE=1 sh /opt/stratum-site/install.sh
 ```
 
-It is the same right as for [packet capture](packet-capture.md#turn-on-captures-on-a-stratum-sensors-host). If it was given before this page existed, the page may ask to run it once more on Docker, because an update cannot change containers.
+It is the same right as for [packet capture](packet-capture.md#turn-on-captures-on-a-stratum-relays-host). If it was given before this page existed, the page may ask to run it once more on Docker, because an update cannot change containers.
 
 ## 2. Turn it on in Stratum
 
@@ -100,7 +100,7 @@ Findings are only shown here. They do not send alerts or quarantine anyone.
 
 ## What is kept
 
-The Stratum Sensor adds the copy up in memory and sends sums: client address, site name, port, requests, errors, bytes each way, and findings. It never stores or sends page addresses, passwords, cookies, messages or files. No packet is written to disk.
+The Stratum Relay adds the copy up in memory and sends sums: client address, site name, port, requests, errors, bytes each way, and findings. It never stores or sends page addresses, passwords, cookies, messages or files. No packet is written to disk.
 
 The server keeps the sums for 7 days, or 30 with the roomy setting; change it in Settings › History (1 to 90 days). **Delete stored data** removes a site's data at once. Turning the feature on and off and deleting data are in the audit log.
 
@@ -110,7 +110,7 @@ The server keeps the sums for 7 days, or 30 with the roomy setting; change it in
 - Sites that the firewall does not decrypt. The page counts connections that are *still encrypted*.
 - Protocols other than HTTP/1 and HTTP/2 count as bytes per port.
 - A busy computer misses packets; the page says how many. The parser reads roughly 100,000 packets a second on one core.
-- One Stratum Sensor per site reads.
+- One Stratum Relay per site reads.
 
 ## When nothing arrives
 
@@ -121,7 +121,7 @@ The server keeps the sums for 7 days, or 30 with the roomy setting; change it in
 | Not reading | The card's name, and whether it is up |
 | Many gaps | Turn off receive offloading on the card (`ethtool -K ens224 gro off lro off`). One FortiGate user also had to turn off offloading on the firewall's side |
 
-`python packet_probe.py observe ens224` as root prints the sums on the Stratum Sensor's computer without a server.
+`python packet_probe.py observe ens224` as root prints the sums on the Stratum Relay's computer without a server.
 
 ## How it works
 

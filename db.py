@@ -383,7 +383,7 @@ def _init(target):
                 if sql.strip():
                     run(c, sql)
             run(c, "INSERT INTO migrations VALUES(:v)", v=f.name)
-        # Stratum Sensors from before 166.sql get their serial number here, once.
+        # Stratum Relays from before 166.sql get their serial number here, once.
         import connector_serial
 
         connector_serial.fill(c, run)

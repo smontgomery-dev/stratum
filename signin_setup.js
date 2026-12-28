@@ -136,7 +136,7 @@ function authTestLine(id) {
 }
 
 function authenticationTab() {
-  if (preview()) return `<section class="panel">${empty('lock','Authentication settings need the Stratum server','')}</section>`;
+  if (preview()) return `<section class="panel">${empty('lock','Authentication settings need Stratum Core','')}</section>`;
   if (!authInfo) { readAuthentication(); return `<section class="panel">${empty('sync','Loading authentication settings',authNote)}</section>` }
   if (authView) return authWizard();
   const info = authInfo;

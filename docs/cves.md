@@ -91,4 +91,4 @@ Data is stored in the `threat_intel` table (migration 052): one row per queried 
 - A switch that reports only a train (`17.12`) cannot be matched until the driver reports the full release.
 - Fortinet and WatchGuard advisories come through NVD (Fortinet publishes version ranges, so new FortiOS releases are covered by the range check). Their PSIRT pages are linked from each plan.
 - Cisco's CSAF has no fixed release numbers; the plan links the Cisco Software Checker, or use the optional openVuln client.
-- Simulated data only so far. A real refresh against NVD, CISA and FIRST has not been run from a Stratum server.
+- Simulated data only so far. A real refresh against NVD, CISA and FIRST has not been run from Stratum Core.

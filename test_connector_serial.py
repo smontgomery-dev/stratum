@@ -1,4 +1,4 @@
-"""Every Stratum Sensor has a serial number (connector_serial.py)."""
+"""Every Stratum Relay has a serial number (connector_serial.py)."""
 
 import connector_serial
 import db

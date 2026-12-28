@@ -195,7 +195,7 @@
       rejected:'Lab preflight failed. No replacement was attempted.',
       cancelled:'The worker did not start in time. No changes were applied.'
     };
-    $('vpc-note').textContent=notes[job.status]||'ChangeGuard is checking each peer independently. Keep recovery access available.';
+    $('vpc-note').textContent=notes[job.status]||'Stratum ChangeGuard is checking each peer independently. Keep recovery access available.';
     back.hidden=!pending;
     back.textContent=lab?'Let timers expire':'Roll back now';
     const verify=lab && job.status==='uncertain' && platformAdmin;

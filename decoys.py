@@ -513,20 +513,20 @@ def _box(box):
     status = box["status"]
     state = status.get("state")
     if box["windows"]:
-        return "unsupported", "Decoys need a Stratum Sensor on Linux."
+        return "unsupported", "Decoys need a Stratum Relay on Linux."
     if not box["online"]:
-        return "offline", "The Stratum Sensor is not connected."
+        return "offline", "The Stratum Relay is not connected."
     if state is None:
         return (
             "waiting",
-            "The Stratum Sensor has not said yet whether decoys run. One from before this feature updates itself first.",
+            "The Stratum Relay has not said yet whether decoys run. One from before this feature updates itself first.",
         )
     if state in ("absent", "old"):
         return (
             "command",
-            "Decoys run apart from the Stratum Sensor, so its computer has to allow them once. Run the command below there."
+            "Decoys run apart from the Stratum Relay, so its computer has to allow them once. Run the command below there."
             if state == "absent"
-            else "The decoys on the Stratum Sensor's computer are from another version. Run the command below there.",
+            else "The decoys on the Stratum Relay's computer are from another version. Run the command below there.",
         )
     listening, failed = status.get("listening", {}), status.get("failed", {})
     why = [
@@ -547,7 +547,7 @@ def _box(box):
     return "starting" if state == "ready" else "failed", (
         "The decoys are starting."
         if state == "ready"
-        else "The Stratum Sensor cannot reach the decoys on its computer. Run the command below again."
+        else "The Stratum Relay cannot reach the decoys on its computer. Run the command below again."
     )
 
 
@@ -1135,7 +1135,7 @@ def save(user, data: Setup):
             ).first()
         ):
             raise HTTPException(
-                409, "Decoys run beside a Stratum Sensor. Add one to this site first."
+                409, "Decoys run beside a Stratum Relay. Add one to this site first."
             )
         old = run(
             c,

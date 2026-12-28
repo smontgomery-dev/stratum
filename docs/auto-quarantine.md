@@ -16,9 +16,9 @@ administrator turns it on.**
 | Matches a detection rule | [Intrusion detection](intrusion-detection.md): a serious match in the traffic or in the firewall's logs, but not a DNS question alone. Only recommended, never quarantined automatically |
 
 Each recommendation names one client. What belongs to the network is left out: gateways,
-managed devices, firewalls, DHCP, DNS and RADIUS servers, Stratum Sensors and Stratum itself.
+managed devices, firewalls, DHCP, DNS and RADIUS servers, Stratum Relays and Stratum itself.
 
-Administrators find them at the top of **Overview › Monitoring** and of **Configuration ›
+Administrators find them at the top of **Overview › Stratum Pulse** and of **Configuration ›
 Alerts**, in **Security › Quarantine**, and in the [phone app](mobile-app.md).
 
 - **Why?** shows the evidence: what was seen, the switch messages, the connections and the

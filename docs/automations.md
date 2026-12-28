@@ -1,6 +1,6 @@
-# Automations
+# Stratum Flow: automations
 
-Operations › Automations runs event-driven and scheduled workflows against Stratum's own monitoring data. Automations run read-only checks, incidents, reports, configuration backups and notifications. One action changes something on a device: **Block the client at the firewall**. Nothing runs a shell command or a user-supplied script.
+Operations › Stratum Flow runs event-driven and scheduled workflows against Stratum's own monitoring data. Automations run read-only checks, incidents, reports, configuration backups and notifications. One action changes something on a device: **Block the client at the firewall**. Nothing runs a shell command or a user-supplied script.
 
 ## Using it
 
@@ -21,20 +21,20 @@ The builder lays a workflow out as connected blocks: **WHEN** (one trigger), **I
 | Catalog | `automation_catalog.py` | Every trigger, condition, operator, action and template, with parameters, risk and the reason anything is unavailable. The builder reads `GET /automations/catalog`; the server validates every saved key against it. |
 | Engine | `automations.py` | Validation, CRUD with versions, detection, scheduling, the durable run queue, step execution, notification delivery and the API functions. |
 | Worker | `poll.py` → `automations.worker()` | Runs beside the poller: detect events, plan schedules, claim and execute runs, deliver the outbox, prune. Detection and scheduling every 15 seconds; queued runs and deliveries as soon as they are due. |
-| Page | `automations.js`, `automations.css` | Operations › Automations; `schedules.js` adds the slots to Scheduled tasks. |
+| Page | `automations.js`, `automations.css` | Operations › Stratum Flow; `schedules.js` adds the slots to Scheduled tasks. |
 | Data | `074.sql` | `automations`, `automation_versions`, `automation_state`, `automation_runs`, `automation_steps`, `automation_destinations`, `automation_outbox`, `automation_incidents`, `automation_locks`, `automation_settings`. |
 
 **Durability.** A trigger inserts one `automation_runs` row keyed `(automation, event_key)`, so the same event never runs twice even with two workers. A worker claims a run with a lease (2 minutes, renewed while it runs) and checkpoints every step in `automation_steps`; a crashed worker's run is reclaimed when its lease expires and resumes at the first unfinished step. Failed steps retry with backoff up to their limit. Before each step the engine re-checks the emergency stops, the automation's status and the owner's authority. Notifications go through `automation_outbox` with an idempotent id per step, so a retry never sends twice.
 
-**Detection.** Event triggers read the issues table (device down, link down, port flap, err-disabled, BGP and OSPF neighbours, hardware), `devices.latest` (CPU, memory, interface rates, uptime), backup jobs, config versions and Stratum Sensors. `automation_state` remembers each subject so a duration ("for at least 3 minutes"), hysteresis (separate recovery threshold), cooldowns and the recovery run work. Missing or stale data never satisfies a condition, and data from a disconnected Stratum Sensor never counts as an outage.
+**Detection.** Event triggers read the issues table (device down, link down, port flap, err-disabled, BGP and OSPF neighbours, hardware), `devices.latest` (CPU, memory, interface rates, uptime), backup jobs, config versions and Stratum Relays. `automation_state` remembers each subject so a duration ("for at least 3 minutes"), hysteresis (separate recovery threshold), cooldowns and the recovery run work. Missing or stale data never satisfies a condition, and data from a disconnected Stratum Relay never counts as an outage.
 
 **Scheduling.** Daily, weekly, monthly, one-time and five-field cron schedules run in each site's IANA time zone (or one named zone). A time that a daylight-saving change skips runs right after the gap; a repeated time runs once. A slot missed by more than an hour (for example while the server was down) is recorded as skipped, not run late. Events older than 15 minutes when first seen are history, not triggers.
 
 ## Triggers, conditions and actions available in Phase 1
 
-- **Triggers** — device offline, back online, rebooted, CPU and memory thresholds, hardware alarm, configuration changed, backup failed, interface down, flapping, err-disabled, utilization above a threshold, BGP or OSPF neighbour down, Stratum Sensor offline and restored, site outage, client recommended for quarantine, run manually, and the five schedule kinds. Triggers listed as *not yet available* in the builder name what they need (environmental sensors in Phase 3, inbound webhooks in Phase 5, and so on).
+- **Triggers** — device offline, back online, rebooted, CPU and memory thresholds, hardware alarm, configuration changed, backup failed, interface down, flapping, err-disabled, utilization above a threshold, BGP or OSPF neighbour down, Stratum Relay offline and restored, site outage, client recommended for quarantine, run manually, and the five schedule kinds. Triggers listed as *not yet available* in the builder name what they need (environmental sensors in Phase 3, inbound webhooks in Phase 5, and so on).
 - **Conditions** — site, site tag, device, device type, vendor, platform, model, release, interface, description, VLAN, severity, device health, duration, occurrences, metric value, time of day, day of week and site outage in progress.
-- **Actions** — email, Microsoft Teams and signed webhook notifications; open and resolve incidents; poll a device now; check the Stratum Sensor, the rest of the site, upstream devices from topology, interfaces, a metric trend and recent events; run and verify configuration backups; health report; block the client at the firewall; wait and wait for recovery. Configuration changes, port shutdowns and similar write actions are listed as unavailable and cannot be saved.
+- **Actions** — email, Microsoft Teams and signed webhook notifications; open and resolve incidents; poll a device now; check the Stratum Relay, the rest of the site, upstream devices from topology, interfaces, a metric trend and recent events; run and verify configuration backups; health report; block the client at the firewall; wait and wait for recovery. Configuration changes, port shutdowns and similar write actions are listed as unavailable and cannot be saved.
 
 ## Block a client at the firewall
 
@@ -45,7 +45,7 @@ The firewall has to allow it first, as for a quarantine by hand: [client-quarant
 It does not block, and says why in the run and in the notification, when:
 
 - the case is not clear. The trigger can also report every recommendation, but those are for a person to decide. Matches of detection rules are never clear enough;
-- the client belongs to the network (gateway, server, managed device, Stratum Sensor), or is on the site's **Never quarantine** list;
+- the client belongs to the network (gateway, server, managed device, Stratum Relay), or is on the site's **Never quarantine** list;
 - Stratum does not know the client's address, or its own on that network;
 - a person released this client from an automatic quarantine in the last 30 days;
 - the limit of clients a day at the site is reached (3 unless you change it);
@@ -58,12 +58,12 @@ The quarantine is listed under **Security › Quarantine** with the automation's
 
 | # | Template | What it does |
 |---|---|---|
-| 01 | Device offline investigation | After 3 minutes unreachable: poll again, check the Stratum Sensor, the site and upstream devices, collect events, open one incident and notify. Resolves and notifies on recovery. Skips devices already part of a site outage. |
+| 01 | Device offline investigation | After 3 minutes unreachable: poll again, check the Stratum Relay, the site and upstream devices, collect events, open one incident and notify. Resolves and notifies on recovery. Skips devices already part of a site outage. |
 | 20 | Site outage correlation | When at least a set number and share of a site's devices are unreachable together, opens one critical site incident and attaches the device incidents to it, so per-device notifications can be suppressed. |
 | 04 | High bandwidth utilization | Interface above 80 % for 10 minutes, cleared below 70 %: trend, interface details and a notification. |
 | 09 | Nightly configuration backups | 01:30 site time: back up every device in scope (staggered), verify, report failures. |
 | 21 | Block a dangerous client at the firewall | Clear cases only: a ban at the FortiGate for 24 hours, at most 3 clients a day at a site, and an email. |
-| 18 | Daily network health report | 07:00 on weekdays: devices down, Stratum Sensors, backups, open issues and incidents per site. |
+| 18 | Daily network health report | 07:00 on weekdays: devices down, Stratum Relays, backups, open issues and incidents per site. |
 
 ## Security model
 
@@ -93,4 +93,4 @@ No new service or setting. The worker runs inside the existing poller; migration
 
 ## Remaining work
 
-Approvals and change windows for write actions (Phase 2), configuration actions through ChangeGuard with pre/post checks and rollback, environmental and wireless triggers (Phase 3), ticketing integrations, inbound webhooks (Phase 5), per-organization SMTP, and a run replay for simulation.
+Approvals and change windows for write actions (Phase 2), configuration actions through Stratum ChangeGuard with pre/post checks and rollback, environmental and wireless triggers (Phase 3), ticketing integrations, inbound webhooks (Phase 5), per-organization SMTP, and a run replay for simulation.

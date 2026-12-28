@@ -12,7 +12,7 @@ const callsView = (() => {
   const APPS = {teams:'Microsoft Teams',zoom:'Zoom',meet:'Google Meet',webex:'Webex'};
   const SITES = {reading:'online',listening:'online',off:'muted',waiting:'pending',starting:'pending',update:'pending'};
   const LABELS = {reading:'Measuring',listening:'Ready',off:'Off',waiting:'Nothing arrives yet',starting:'Starting',update:'Updating',
-    sensor:'No Stratum Sensor',windows:'Needs Linux',card:'One step left',old:'One step left',command:'One step left',readable:'Web traffic only',offline:'Offline'};
+    sensor:'No Stratum Relay',windows:'Needs Linux',card:'One step left',old:'One step left',command:'One step left',readable:'Web traffic only',offline:'Offline'};
   // Where to look next, by whose part it is.
   const NEXT = {wifi:['wl-health','Open Wi-Fi health'],internet:['internet','Open Internet'],switch:['cables','Open Cables and optics']};
   const state = {open:null,hours:24,show:'',part:'',client:''};
@@ -80,7 +80,7 @@ const callsView = (() => {
       ${s.command ? `<div class="cap-command"><code>${esc(s.command)}</code><button type="button" data-copy>Copy</button></div>` : ''}</article>`;
   }
   const how = d => `<details class="call-how"><summary>How this works, and what it cannot see</summary>
-    <p>The site's Stratum Sensor reads a copy of the firewall's traffic. Every voice and video packet carries a number and a time, so missing and late ones show. It reads these headers only: nobody can listen to a call here.</p>
+    <p>The site's Stratum Relay reads a copy of the firewall's traffic. Every voice and video packet carries a number and a time, so missing and late ones show. It reads these headers only: nobody can listen to a call here.</p>
     <p>A packet from a client that is missing at the firewall was lost inside the site. A packet to a client that is missing there was lost before it reached the site. Wi-Fi health, cable errors, the internet line and other calls at that time then name the part.</p>
     <p>Not measured: calls between two phones that never pass the firewall, calls that had to fall back to TCP, and the delay. Calls are kept for ${formatCount(d.days)} days.</p></details>`;
   function intro(d) {
@@ -136,7 +136,7 @@ const callsView = (() => {
     const end = Math.max(...d.minutes.map(m => m.at))+60;
     return {by,start,end,step:60,all:Array.from({length:Math.round((end-start)/60)},(_,i) => start+i*60)};
   }
-  const words = m => !m ? 'No packets' : m.missed ? 'The Stratum Sensor was too busy to measure this minute' : m.state==null ? 'Too few packets to judge'
+  const words = m => !m ? 'No packets' : m.missed ? 'The Stratum Relay was too busy to measure this minute' : m.state==null ? 'Too few packets to judge'
     : `${['Good','Fair','Poor'][m.state]}: ${m.loss}% missing, ${ms(m.jitter)} uneven, ${m.cuts ? `cut out ${m.cuts===1 ? 'once' : m.cuts+' times'}, up to ${long(m.gap)}` : 'no cuts'}`;
   function strips(m) {
     const tone = x => x?.state==null ? 'none' : ['','slow','down'][x.state];
@@ -182,7 +182,7 @@ const callsView = (() => {
     return held = {key,at:Date.now(),list,one};
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Call quality','Call quality needs a Stratum server and a Stratum Sensor that receives a copy of the firewall’s traffic.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Call quality','Call quality needs Stratum Core and a Stratum Relay that receives a copy of the firewall’s traffic.'); return }
     const scope = JSON.stringify([tenant,$('site').value]);
     if (state.scope!==scope) Object.assign(state,{scope,open:null,part:'',client:''});
     let answer;

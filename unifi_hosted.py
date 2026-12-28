@@ -1103,7 +1103,7 @@ async def discover(mode, address="", username="", secret="", pin=None, transport
                 except (httpx.HTTPError, OSError, TimeoutError, ssl.SSLError):
                     first = first or UniFiProblem(
                         "The controller could not be reached. Check the address, "
-                        "and that the Stratum server may open HTTPS connections to it."
+                        "and that Stratum Core may open HTTPS connections to it."
                     )
             if found is None:
                 raise first or UniFiProblem("The controller could not be reached.")
@@ -1122,7 +1122,7 @@ async def discover(mode, address="", username="", secret="", pin=None, transport
         return {
             "status": "error",
             "reason": "The controller could not be reached. Check the address, and "
-            "that the Stratum server may open HTTPS connections to it.",
+            "that Stratum Core may open HTTPS connections to it.",
         }
     sites = found.pop("sites")
     return {"status": "online", "mode": mode, "controller": found, "sites": sites}

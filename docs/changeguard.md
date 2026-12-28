@@ -1,4 +1,4 @@
-# ChangeGuard and BGP peering
+# Stratum ChangeGuard and BGP peering
 
 Use **Wizards → Routing · BGP**. Select two switches at one site for a reciprocal pair, or one switch and **External peer** for a directly connected firewall/router. Enter existing interface addresses, local and peer AS numbers and the exact names of reviewed input and output route maps. Equal AS numbers select iBGP. Different AS numbers select eBGP. The review shows which side owns each address. For a Palo Alto upstream, configure the reverse neighbor and routing policies on the firewall separately. Stratum never authenticates to the external peer.
 
@@ -31,25 +31,25 @@ Eligible grant names are `routing`, `neighbors`, `profile`, `vlan` and `lacp`. N
 
 ## Remote sites
 
-ChangeGuard's timed rollback runs for switches this server reaches itself. It does not run through a Stratum Sensor: it would need a switch account with its password stored at the site, and Stratum keeps no credentials there. Until 2026-12-26 that was possible with `guard-grants.json`. A Stratum Sensor no longer reads that file, and **Sites → Stratum Sensors** says so when one is left. Delete it at the site and change that account's password.
+Stratum ChangeGuard's timed rollback runs for switches this server reaches itself. It does not run through a Stratum Relay: it would need a switch account with its password stored at the site, and Stratum keeps no credentials there. Until 2026-12-26 that was possible with `guard-grants.json`. A Stratum Relay no longer reads that file, and **Sites → Stratum Relays** says so when one is left. Delete it at the site and change that account's password.
 
-At Stratum Sensor sites use **Apply to switch** below, or **Configure** on a port. The server signs in through the Stratum Sensor, the password stays on the server, and [Safe undo](safe-undo.md) puts the earlier configuration back when a change cuts Stratum off.
+At Stratum Relay sites use **Apply to switch** below, or **Configure** on a port. The server signs in through the Stratum Relay, the password stays on the server, and [Safe undo](safe-undo.md) puts the earlier configuration back when a change cuts Stratum off.
 
 ## Applying on other switches
 
-ChangeGuard's timed rollback drives Catalyst 9300 17.12 and Nexus 9000 10.3. On every other Cisco IOS, IOS XE and NX-OS switch (for example a Catalyst 9200 on 26.2) the VLAN, site-wide VLAN, port profile, port description, discovery, LACP and port security wizards still produce the exact lines, and the review shows **Apply to switch** beside them.
+Stratum ChangeGuard's timed rollback drives Catalyst 9300 17.12 and Nexus 9000 10.3. On every other Cisco IOS, IOS XE and NX-OS switch (for example a Catalyst 9200 on 26.2) the VLAN, site-wide VLAN, port profile, port description, discovery, LACP and port security wizards still produce the exact lines, and the review shows **Apply to switch** beside them.
 
 **Apply to switch** opens the [remote console](routing.md) on that switch with the lines listed under **Reviewed configuration**: `configure terminal`, the plan, `end`, then `write memory` (`copy running-config startup-config` on NX-OS). Nothing runs until you choose **Apply all lines** and confirm it once. Stratum then sends one line at a time, waits for the prompt, and stops at the first line the switch refuses, saying which line it was, how many ran before it and that nothing was saved. When every line ran it polls the switch so the change shows at once. You watch the whole exchange in the terminal.
 
 This needs console access with **Configure** on the switch and a login that opens in privileged mode; the terminal says so when either is missing. **Apply all lines** has the switch put its earlier configuration back by itself if the plan cuts Stratum off, see [Safe undo](safe-undo.md). **Type next line** sets no undo and remains for going one line at a time, and Copy for pasting from your own SSH client. Approving the rehearsal keeps a record; it does not change the switch.
 
-For the site-wide VLAN, trunks come from the poll. Catalyst IOS XE reads `switchport mode` from RESTCONF (see [Catalyst IOS XE collection](administration.md#catalyst-ios-xe-collection)); internal ports such as AppGigabitEthernet are skipped. If a switch reports no trunk, the plan creates only the VLAN and says so. At Stratum Sensor sites the Stratum Sensor must run this release to report trunks.
+For the site-wide VLAN, trunks come from the poll. Catalyst IOS XE reads `switchport mode` from RESTCONF (see [Catalyst IOS XE collection](administration.md#catalyst-ios-xe-collection)); internal ports such as AppGigabitEthernet are skipped. If a switch reports no trunk, the plan creates only the VLAN and says so. At Stratum Relay sites the Stratum Relay must run this release to report trunks.
 
 **Choosing switches.** Every switch at the site starts included. Clear a switch's box in step 1 to leave it out (or **Clear all**, then tick the ones you want); the count shows how many are in. Left-out switches get no lines, keep their VLANs and trunks, cannot own the gateway SVI, and are named at the top of the review. The API takes them as `exclude` (device ids) on `POST /change-plans` for `kind: "vlan"` only.
 
 ## Countdown and recovery
 
-Review the per-switch delta and click **Apply with ChangeGuard** after checking consent. ChangeGuard reserves all targets against concurrent changes, console sessions and movement, and checks grants and configuration before writing. The common 60-second budget starts at staging. Each device starts its own native rollback timer. The available time in the browser is shorter because staging takes time and confirmation closes five seconds early. Confirmation records the request first. The worker checks the running configuration, timer and BGP state on every target before sending confirmations. Confirmed changes affect running configuration only.
+Review the per-switch delta and click **Apply with Stratum ChangeGuard** after checking consent. Stratum ChangeGuard reserves all targets against concurrent changes, console sessions and movement, and checks grants and configuration before writing. The common 60-second budget starts at staging. Each device starts its own native rollback timer. The available time in the browser is shorter because staging takes time and confirmation closes five seconds early. Confirmation records the request first. The worker checks the running configuration, timer and BGP state on every target before sending confirmations. Confirmed changes affect running configuration only.
 
 **Cancel / let revert**, closing the browser, loss of connectivity, or a missed deadline leave unconfirmed timers to run out. The executor checks the original hashes after a grace period. Reopen Wizards to view active jobs. Recovery verification may finish later than the 60-second timer. A confirmation across two switches is not atomic. A partial commit or unverified restoration keeps the targets reserved under **uncertain**. Use independent recovery access to restore the approved baselines, then choose **Verify rollback**. Never infer recovery from a lost SSH session. The worker persists encrypted fingerprints and normalized plans, never raw device responses.
 

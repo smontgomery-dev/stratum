@@ -51,7 +51,7 @@ const assert = require('node:assert/strict');
       await look();
       return {cut,unread,devices:here.length};
     });
-    assert.match(troubled.cut.list,new RegExp('Stratum Sensor offline\\s*'+troubled.devices+' devices without a recent report'));
+    assert.match(troubled.cut.list,new RegExp('Stratum Relay offline\\s*'+troubled.devices+' devices without a recent report'));
     assert.match(troubled.cut.list,/Internet link down/);
     assert.doesNotMatch(troubled.cut.list,/Not polled on time/);
     assert.match(troubled.cut.sum,/Internet\s*Down/);
@@ -82,11 +82,12 @@ const assert = require('node:assert/strict');
     assert.deepEqual(secured.dismissed,[]);
     // All clear never claims an answer from a device that was not polled yet.
     const calm=await page.evaluate(async()=>{
-      const all=devices, read=window.previewData, fine=all.filter(d=>d.site===$('site').value && status(d)==='online').slice(0,2);
+      const all=devices, read=window.previewData, was=securityOverview.alerts, fine=all.filter(d=>d.site===$('site').value && status(d)==='online').slice(0,2);
       window.previewData=(path,t)=>{const r=read(path,t);if (path.startsWith('issues')) r.issues=[];return r};
+      securityOverview.alerts=()=>[];
       const say=async list=>{devices=list;monitor.forget();await monitor.noc();return document.querySelector('.noc-clear')?.innerText};
       const seen=[await say(fine),await say([fine[0],{...fine[1],latest:{}}])];
-      window.previewData=read;devices=all;monitor.forget();await monitor.noc();
+      window.previewData=read;securityOverview.alerts=was;devices=all;monitor.forget();await monitor.noc();
       return seen;
     });
     assert.match(calm[0],/Nothing needs attention[\s\S]*Every device answered its last poll/);

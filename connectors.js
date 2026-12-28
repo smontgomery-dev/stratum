@@ -36,8 +36,8 @@ const connectorsView = (() => {
 
   function hubNote(data) {
     return data.setup?.hub === 'down' || data.setup?.hub === 'off' ? `<p class="alert" role="status">${data.setup.hub === 'down'
-      ? 'Stratum Sensors cannot reach this server right now: its Stratum Sensor service is not running.' : 'This server has no address for Stratum Sensors yet.'}
-      ${platformAdmin ? 'Choose Add Stratum Sensor to see how to fix it.' : 'Ask a platform administrator to fix it.'}</p>` : '';
+      ? 'Stratum Relays cannot reach this server right now: its Stratum Relay service is not running.' : 'This server has no address for Stratum Relays yet.'}
+      ${platformAdmin ? 'Choose Add Stratum Relay to see how to fix it.' : 'Ask a platform administrator to fix it.'}</p>` : '';
   }
   const tally = (rows, state) => rows.filter(c => c.state === state).length;
 
@@ -67,21 +67,21 @@ const connectorsView = (() => {
     const group = r.sites.filter(s => s.mode === 'test'), version = esc(r.release);
     const [tone, label, words] = !r.enabled ? ['stale','Off','Automatic updates are turned off on this server.']
       : r.state === 'held' ? ['partial','Held back',`${version} goes no further. ${esc(r.by || 'An administrator')} held it back.`]
-      : known.length && !behind ? ['online','Everywhere',`Every Stratum Sensor runs ${version}.`]
+      : known.length && !behind ? ['online','Everywhere',`Every Stratum Relay runs ${version}.`]
       : r.state === 'off' ? ['pending','No test group',`${version} goes to every automatic site at once. Choose one or two sites that get updates first, for example your own office.`]
       : r.state === 'problem' ? ['error','Stopped',`${version} does not go to the other sites. ${esc(r.text)}`]
       : r.state === 'waiting' ? ['pending','Waiting for the test group',`${version} goes to the test group first. ${esc(r.text)}`]
       : r.state === 'testing' ? ['pending','On trial',`The test group runs ${version}. The other sites follow from ${esc(date(r.until))} if nothing goes wrong.`]
-      : ['online','Going out',`${version} goes to the other automatic sites, one Stratum Sensor at a time at each.`];
+      : ['online','Going out',`${version} goes to the other automatic sites, one Stratum Relay at a time at each.`];
     const act = (what, text) => `<button type="button" data-rollout="${what}">${text}</button>`;
     const buttons = preview() || !r.enabled || known.length && !behind && r.state !== 'held' ? '' : r.state === 'held' ? act('resume','Continue')+act('release','Release to all sites now')
       : ['problem','waiting','testing'].includes(r.state) ? act('hold','Hold back')+act('release','Release to all sites now') : r.state === 'open' ? act('hold','Hold back') : '';
     const sites = r.sites.map(s => `<label><input type="checkbox" data-test-site="${esc(s.name)}" data-mode="${s.mode}" ${s.mode==='test' ? 'checked' : ''} ${preview() ? 'disabled' : ''}>
-      <span>${esc(s.name)}<small class="muted">${s.sensors} Stratum Sensor${s.sensors===1 ? '' : 's'}${s.mode==='manual' ? ', updates only when you choose Update' : ''}</small></span></label>`).join('');
+      <span>${esc(s.name)}<small class="muted">${s.sensors} Stratum Relay${s.sensors===1 ? '' : 's'}${s.mode==='manual' ? ', updates only when you choose Update' : ''}</small></span></label>`).join('');
     return `<section class="panel fleet-rollout"><div class="panel-title"><h2>New versions</h2><span class="badge ${tone}">${label}</span><span class="row-actions">${buttons}</span></div>
       <p class="sensor-note">${words}</p>
       <div class="fleet-rules"><details${picking ? ' open' : ''}><summary id="fleet-group">Test group: ${group.length ? group.map(s => esc(s.name)).join(', ') : 'none'}</summary>
-        <div class="fleet-sites">${sites || '<p>No site has a Stratum Sensor yet.</p>'}</div></details>
+        <div class="fleet-sites">${sites || '<p>No site has a Stratum Relay yet.</p>'}</div></details>
       <label>The other sites follow after <select id="rollout-wait" ${preview() ? 'disabled' : ''}>${Object.entries(waits).map(([h,name]) => `<option value="${h}"${+h===r.hours ? ' selected' : ''}>${name}</option>`).join('')}</select> without a problem</label></div></section>`;
   }
 
@@ -90,13 +90,13 @@ const connectorsView = (() => {
     const rows = data.connectors, up = tally(rows, 'connected'), down = tally(rows, 'offline');
     const behind = rows.filter(c => c.version && c.update !== 'current').length;
     return `<div class="sensor-head">${sensorLogo()}<p>The programs that watch your sites from the inside. Click one to see what it does, or Manage to replace or remove it.</p></div>${hubNote(data)}${note}
-      ${rows.length ? summaryTiles([['Stratum Sensors', rows.length], ['Connected', up, 'online'], ['Offline', down, down ? 'attention' : ''], ['Not up to date', behind, behind ? 'attention' : '']]) : ''}
+      ${rows.length ? summaryTiles([['Stratum Relays', rows.length], ['Connected', up, 'online'], ['Offline', down, down ? 'attention' : ''], ['Not up to date', behind, behind ? 'attention' : '']]) : ''}
       ${attention(rows, data.rollout)}
-      <section class="panel org-table fleet-list"><div class="panel-title"><div class="records-label"><h2>Stratum Sensors</h2><span>${formatCount(rows.length)}</span></div>
-        <input type="search" class="filter" id="fleet-find" placeholder="Name, site, serial number or version" aria-label="Find a Stratum Sensor">
+      <section class="panel org-table fleet-list"><div class="panel-title"><div class="records-label"><h2>Stratum Relays</h2><span>${formatCount(rows.length)}</span></div>
+        <input type="search" class="filter" id="fleet-find" placeholder="Name, site, serial number or version" aria-label="Find a Stratum Relay">
         ${preview() ? '' : `<button id="org-downloads">${icon('download')}Download</button>`}</div>
-        ${rows.length ? table(['Status','Stratum Sensor','Site','Health','Version','Last seen','Serial number',''], rows.map(row))+'<p class="sensor-note" id="fleet-none" hidden>No Stratum Sensor matches.</p>'
-          : empty('desktop','No Stratum Sensors yet','Add one for each site that this server cannot reach by itself.')}</section>
+        ${rows.length ? table(['Status','Stratum Relay','Site','Health','Version','Last seen','Serial number',''], rows.map(row))+'<p class="sensor-note" id="fleet-none" hidden>No Stratum Relay matches.</p>'
+          : empty('desktop','No Stratum Relays yet','Add one for each site that this server cannot reach by itself.')}</section>
       ${data.lately?.length ? `<section class="panel"><div class="panel-title"><h2>Lately</h2><small class="muted">Last 7 days</small></div>${sensorView.log(data.lately, true)}</section>` : ''}`;
   }
   // Updates: the release, then every connector, those that are behind first.
@@ -105,10 +105,10 @@ const connectorsView = (() => {
     const rows = [...known.filter(old), ...known.filter(c => !old(c))];
     return `${note}${rollout(data.rollout, data.connectors)}
       <section class="panel org-table fleet-versions"><div class="panel-title"><div class="records-label"><h2>Installed versions</h2><span>${formatCount(rows.length)}</span></div></div>
-      ${rows.length ? table(['Version','Stratum Sensor','Site','State',''], rows.map(c => [esc(c.version), `<button type="button" class="cell-link" data-box="${esc(c.id)}">${esc(c.name)}</button>`,
+      ${rows.length ? table(['Version','Stratum Relay','Site','State',''], rows.map(c => [esc(c.version), `<button type="button" class="cell-link" data-box="${esc(c.id)}">${esc(c.name)}</button>`,
         `${esc(c.site)}${modes[c.policy] ? `<br><small class="muted">${modes[c.policy]}</small>` : ''}`,
         old(c) ? `${esc(updates[c.update] || c.update)}${c.update_note ? `<br><small class="muted" style="white-space:normal">${esc(c.update_note)}</small>` : ''}` : '<span class="badge online">Up to date</span>',
-        `<span class="row-actions">${update(c)}</span>`])) : empty('desktop','Nothing to update yet','Versions show here once a Stratum Sensor has connected.')}</section>`;
+        `<span class="row-actions">${update(c)}</span>`])) : empty('desktop','Nothing to update yet','Versions show here once a Stratum Relay has connected.')}</section>`;
   }
   function narrow(root) {
     const words = find.trim().toLowerCase().split(/\s+/), rows = [...root.querySelectorAll('.fleet-list tbody tr')];
@@ -162,7 +162,7 @@ const connectorsView = (() => {
   function add() {
     if (!locations.length) return editSite();
     if (locations.length === 1) return manageConnectors(locations[0]);
-    opUI.panel('Add Stratum Sensor', `<label>Site<select name="site">${opUI.options(locations.map(s => [s.name, s.name]), locations.find(s => !s.remote)?.name || locations[0].name)}</select></label><footer>${opUI.action('Continue', true)}</footer>`,
+    opUI.panel('Add Stratum Relay', `<label>Site<select name="site">${opUI.options(locations.map(s => [s.name, s.name]), locations.find(s => !s.remote)?.name || locations[0].name)}</select></label><footer>${opUI.action('Continue', true)}</footer>`,
       async v => { $('guide').close(); manageConnectors(locations.find(s => s.name === v.site)) });
   }
 
@@ -171,11 +171,11 @@ const connectorsView = (() => {
     onUpdates = updating;
     if (!updating && await sensorView.page(root, current)) return;
     $('create').hidden = updating;
-    $('create').innerHTML = icon('plus') + (locations.length ? 'Add Stratum Sensor' : 'Add site');
+    $('create').innerHTML = icon('plus') + (locations.length ? 'Add Stratum Relay' : 'Add site');
     $('create').onclick = add;
     const data = await api('connectors/overview');
     if (!current() || !data || !updating && sensorView.current()) return;
-    const html = updating ? versions(data) : locations.length ? fleet(data) : `<div class="panel">${empty('pin','No sites yet','Add a site first, then its Stratum Sensor.')}</div>`;
+    const html = updating ? versions(data) : locations.length ? fleet(data) : `<div class="panel">${empty('pin','No sites yet','Add a site first, then its Stratum Relay.')}</div>`;
     if (root.key === html && root.children.length) return;
     const focused = root.contains(document.activeElement) && document.activeElement, spot = focused && focused.id === 'fleet-find' ? focused.selectionStart : null;
     const again = focused && (focused.id ? '#'+focused.id : focused.dataset.testSite ? `[data-test-site="${CSS.escape(focused.dataset.testSite)}"]` : '');
@@ -210,7 +210,7 @@ const connectorsView = (() => {
     const n = accessible('connectors') ? locations.filter(s => s.remote && !s.connected).length : 0;
     $('connectors-count').hidden = !n;
     $('connectors-count').textContent = String(n);
-    $('connectors-count').title = n + (n === 1 ? ' site has' : ' sites have') + ' no Stratum Sensor connected';
+    $('connectors-count').title = n + (n === 1 ? ' site has' : ' sites have') + ' no Stratum Relay connected';
   }
   return {page, badge};
 })();

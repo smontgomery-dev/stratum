@@ -1,8 +1,9 @@
-"""The name people see for the program that watches a site, set in one place.
+"""The product names people see, set in one place.
 
 Code, files, services, images, routes, tables and settings say "connector" and keep
 saying it: installed connectors find their updates by those names. What people read
-(pages, menus, messages, guides) uses NAME instead. This script writes NAME into those
+(pages, menus, messages, guides) uses NAME instead, and PRODUCTS for the other parts of
+Stratum (Sam's table of 2026-12-28). This script writes NAME into those
 texts, so new texts may say "connector" and get the name on the next run.
 
     python rename_connectors.py            # rewrite the texts
@@ -19,9 +20,11 @@ import sys
 import tokenize
 from pathlib import Path
 
-NAME = ("Stratum Sensor", "Stratum Sensors")
+NAME = ("Stratum Relay", "Stratum Relays")
+# The same in a virtual machine. NAME alone is also the mini PC.
+VIRTUAL = "Stratum VRelay"
 # Names used before, so that a changed NAME replaces them too.
-FORMER: tuple[tuple[str, str], ...] = ()
+FORMER: tuple[tuple[str, str], ...] = (("Stratum Sensor", "Stratum Sensors"),)
 
 ROOT = Path(__file__).resolve().parent
 # Not texts of the console: history, generated files, this script and the demo's lab names.
@@ -56,9 +59,45 @@ KEEP = re.compile(
     r"|Security Fabric › External Connectors"
     # Ubiquiti's own, and the name of a service in a table of log events.
     r"|Ubiquiti's connector|port's connector|\(state, connector,|(?-i:\| connector \|)"
-    # The two installers of the on-site box, as Sam named them on 2026-12-28: the
-    # physical "Stratum Connector" (with a capital C) and the virtual "Stratum VConnector".
-    r"|(?-i:Stratum Connector\b)",
+    # A shortcut of the Windows app.
+    r"|Stratum Connector Tray",
+    re.IGNORECASE,
+)
+# The menu and the title of these pages carry a product name. The word after it stays in
+# the menu's tooltip, so that people who look for it still find the page.
+PAGES = {
+    "monitoring": ("Stratum Pulse", "Monitoring"),
+    "automations": ("Stratum Flow", "Automations"),
+    "discovered": ("Stratum Discover", "Discovered devices"),
+}
+_PATH = r"((?:[›→>]|&gt;) (?:\*\*)?)"  # a way through the menus: Overview › Monitoring
+PRODUCTS = [
+    (re.compile(pattern), fresh)
+    for pattern, fresh in (
+        # The server is Stratum Core. Several of them, or one as a computer, stay servers.
+        (r"\b(?:[Tt]he |[Aa] )?(?:main )?Stratum (?:server|hub)\b", "Stratum Core"),
+        (r"(?<!Stratum )(?<![\w\-/])ChangeGuard(?![\w\-/])", "Stratum ChangeGuard"),
+        (_PATH + r"Monitoring\b", r"\1Stratum Pulse"),
+        (_PATH + r"Automations\b", r"\1Stratum Flow"),
+        (_PATH + r"Discovered(?: devices)?\b", r"\1Stratum Discover"),
+        (_PATH + r"HA setup\b", r"\1Stratum Continuity"),
+        (r"\bLocal AI\b(?! server)", "Stratum Intelligence"),
+    )
+]
+# Guides about the computer itself: databases, installs and backups run on a server.
+MACHINES = {"database.md", "system-backups.md", "install.md"}
+# The on-site device was a "box" and a "sensor" in short.
+SHORT = re.compile(
+    r"(?P<an>\ban on-site )?(?P<long>(?:Stratum(?: Relay)?|(?:[Ss]ite |[Rr]emote )?[Cc]onnector) )?"
+    r"(?<![\w\-./\"'])(?P<word>[Bb]ox|[Ss]ensor)(?P<many>es|s)?(?![\w\-/=(\"]|\.\w|'(?!s\b))"
+)
+# The guides where a box is the on-site device and not a field of a form.
+DEVICE = {"connector-box.md", "connectors.md", "connector-security.md"}
+# Other boxes and sensors.
+OTHER = re.compile(
+    r"(?:storage|search|text|check|tick|filter|select|input|dialog|every|empty|the UPS) box(?:es)?"
+    r"|(?:MT|hardware|temperature|environmental|humidity|Environmental telemetry \() ?sensors?"
+    r"|SNMP service on the box",
     re.IGNORECASE,
 )
 ATTRIBUTES = "title|aria-label|placeholder|alt|data-tip|data-help|content"
@@ -77,14 +116,16 @@ def _pattern():
 PATTERN = _pattern()
 
 
-def prose(text):
-    """text with the name in it."""
+def relay(text):
+    """text with the name of the on-site device in it."""
     # Written small it is the program. The Windows app is called "Stratum Site Connector".
     text = re.sub(
-        r"(?<![\w\-])Stratum (?:site )?connector(s?)(?![\w\-/=(])",
+        r"(?<![\w\-])Stratum (?:site )?(?:connector|Connector(?! Tray))(s?)(?![\w\-/=(])",
         lambda m: NAME[bool(m[1])],
         text,
     )
+    text = re.sub(r"\bVConnector\b", VIRTUAL.split()[-1], text)
+    text = _short(text)
     kept = [m.span() for m in KEEP.finditer(text)]
 
     def swap(m):
@@ -93,6 +134,54 @@ def prose(text):
         return NAME[m[0].lower().endswith("s")]
 
     return PATTERN.sub(swap, text)
+
+
+def _short(text):
+    """A box or a sensor is a relay."""
+    if _here.endswith(".md") and _here not in DEVICE:
+        return text
+    kept = [m.span() for m in OTHER.finditer(text)]
+
+    def swap(m):
+        if any(a < m.end("word") and m.start("word") < b for a, b in kept):
+            return m[0]
+        if m["long"]:
+            word = NAME[bool(m["many"])]
+        else:
+            word = "relay" if m["word"][0].islower() else "Relay"
+            word += "s" if m["many"] else ""
+        return ("a " if m["an"] else "") + word
+
+    return SHORT.sub(swap, text)
+
+
+def products(text, machine=False):
+    """text with the names of the other parts in it."""
+    for at, (pattern, fresh) in enumerate(PRODUCTS):
+        if at or not machine:
+            text = pattern.sub(fresh, text)
+    return text
+
+
+def prose(text):
+    return products(relay(text), _here in MACHINES)
+
+
+_here = ""  # the file being written
+
+
+def pages(src, suffix):
+    """The names of whole pages, in the menu and in the lists of titles."""
+    for page, (name, was) in PAGES.items():
+        if suffix == ".html":
+            src = re.sub(
+                rf'(<button[^>]*data-page="{page}" title=")({was})("[^\n]*?<span>){was}(</span>)',
+                rf"\1{name}: \2\3{name}\4",
+                src,
+            )
+        elif suffix == ".js":
+            src = re.sub(rf"\b({page}:'){was}'", rf"\1{name}'", src)
+    return src
 
 
 def _tags(text):
@@ -366,6 +455,7 @@ def anchors(old, new):
 
 def changes():
     """{path: (present text, text with the name)} of the files that need it."""
+    global _here
     out, away = {}, SKIP
     kinds = {
         ".js": javascript,
@@ -387,10 +477,12 @@ def changes():
         ):
             continue
         src = path.read_bytes().decode("utf-8")
-        new = kinds[path.suffix](src)
+        _here = path.name
+        new = pages(kinds[path.suffix](src), path.suffix)
         if path.suffix == ".md":
             moved[path.name] = anchors(src, new)
         out[path] = (src, new)
+    _here = ""
     # Links to a heading follow it, also from the console and the agents' notes.
     paths = [*out, ROOT / "AGENTS.md", ROOT / "docs" / "agents" / "NEXT.md"]
     for path in paths:

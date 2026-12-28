@@ -699,7 +699,7 @@ def _logs(c, remote, message) -> dict:
         DROPPED[key] = t
         events.emit(
             "connector.rejected",
-            "Log lines from a Stratum Sensor could not be stored and were set aside. "
+            "Log lines from a Stratum Relay could not be stored and were set aside. "
             "The rest of their batch was stored.",
             connector=remote["id"],
             part="syslog",
@@ -736,8 +736,8 @@ def _share(c, remote, name, work, *args):
             # Never values: a report carries device data. See rejected().
             events.emit(
                 "connector.rejected",
-                "Part of a Stratum Sensor's report was not usable and was set aside. "
-                "The Stratum Sensor stays connected.",
+                "Part of a Stratum Relay's report was not usable and was set aside. "
+                "The Stratum Relay stays connected.",
                 connector=remote["id"],
                 part=name,
                 reason=type(exc).__name__,
@@ -931,9 +931,7 @@ async def downloads(connection, request):
         hashlib.sha256(certificate).hexdigest() if certificate else code,
     )
     if not allowed:
-        return respond(
-            403, b"Create a new install command in Sites, Stratum Sensors.\n"
-        )
+        return respond(403, b"Create a new install command in Sites, Stratum Relays.\n")
     body, kind = await asyncio.to_thread(site_install.file, name)
     return respond(200, body, kind)
 
@@ -1109,7 +1107,7 @@ async def guarded(ws, work):
         # at STRATUM_LOG_LEVEL=debug.
         events.emit(
             "connector.exchange.failed",
-            "Stratum Sensor exchange failed. Check the hub and database.",
+            "Stratum Relay exchange failed. Check the hub and database.",
             error=type(exc).__name__,
         )
         logging.getLogger(__name__).debug("Exchange failure detail", exc_info=True)
@@ -1211,7 +1209,7 @@ def tunnel_download(path: str, headers):
     if not allowed:
         return (
             403,
-            b"Create a new install command in Sites, Stratum Sensors.\n",
+            b"Create a new install command in Sites, Stratum Relays.\n",
             "text/plain; charset=utf-8",
         )
     body, kind = site_install.file(name)
@@ -1291,7 +1289,7 @@ async def main():
             connector_updates.remember(c)  # name this release by its Stratum version
     except Exception:  # noqa: BLE001 - a naming record never stops the hub
         logging.getLogger(__name__).warning(
-            "Could not record the Stratum Sensor release name"
+            "Could not record the Stratum Relay release name"
         )
     context = server_context(folder, enrollment)
     async with listener(

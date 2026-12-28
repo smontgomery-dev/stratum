@@ -231,7 +231,7 @@ const backupsView = (() => {
   }
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = '<div id="backup-overview"><p>Sign in to a Stratum server to back up configurations.</p></div>'; return }
+    if (preview()) { root.innerHTML = '<div id="backup-overview"><p>Sign in to Stratum Core to back up configurations.</p></div>'; return }
     const id = state.device, known = devices.find(d => d.id === id);
     if (id && (!known || $('site').value && known.site !== $('site').value)) { state.device = ''; return page(root, current) }
     const data = await api(id ? 'devices/' + encodeURIComponent(id) + '/backups' : 'backups');

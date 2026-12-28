@@ -637,7 +637,7 @@ const monitor = (() => {
     const cut=new Set(locations.filter(s=>s.remote && !s.connected && (!$('site').value || s.name===$('site').value)).map(s=>s.name));
     for (const site of cut) {
       const silent=rows.filter(d=>d.site===site && status(d)==='stale').length;
-      list.push({tone:'error',rank:0,what:'Stratum Sensor offline',detail:silent?plural(silent,'device')+' without a recent report':'No connection to this site',
+      list.push({tone:'error',rank:0,what:'Stratum Relay offline',detail:silent?plural(silent,'device')+' without a recent report':'No connection to this site',
         page:'connectors',place:site});
     }
     for (const l of wanLinks(x.wan)) {

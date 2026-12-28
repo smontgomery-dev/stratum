@@ -167,7 +167,7 @@ def _refuse_target(platform, state, latest, ports, after):
         raise HTTPException(
             409,
             f"{name} leads to {_word([_peer(n) for n in peers])}, which would lose the "
-            "network. Choose the port that a spare network card of the box is plugged "
+            "network. Choose the port that a spare network card of the relay is plugged "
             "into.",
         )
     if port.get("uplink"):
@@ -178,14 +178,14 @@ def _refuse_target(platform, state, latest, ports, after):
     if any(x["box"] for x in on):
         raise HTTPException(
             409,
-            f"The box uses {name} to reach Stratum and would be cut off. Plug a second "
-            "network card of the box into the switch and choose that port.",
+            f"The relay uses {name} to reach Stratum and would be cut off. Plug a second "
+            "network card of the relay into the switch and choose that port.",
         )
     seen = max(len(on), port.get("mac_count") or 0)
     if seen > 1:
         who = _word([x["name"] for x in on]) or f"{seen} devices"
         raise HTTPException(
-            409, f"{name} is in use by {who}. Choose a port that only the box uses."
+            409, f"{name} is in use by {who}. Choose a port that only the relay uses."
         )
     return port, on
 
@@ -274,17 +274,17 @@ def judge(platform, state, latest, before, after):
             serious = True
             warn.append(
                 f"{who} uses {target} now and loses the network there. Go on only if "
-                "that is the spare network card of the box."
+                "that is the spare network card of the relay."
             )
         elif _is_up(port):
             warn.append(
                 f"Something is connected to {target} and says nothing, as a spare "
-                "network card does. Make sure that the cable leads to the box."
+                "network card does. Make sure that the cable leads to the relay."
             )
         if not _is_up(port):
             warn.append(
                 f"Nothing is connected to {target} yet. Plug a spare network card of "
-                "the box into it."
+                "the relay into it."
             )
         warn.append(
             f"{target} stops being a normal port: nothing but the copy goes out of it."

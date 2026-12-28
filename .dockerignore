@@ -23,6 +23,10 @@
 !unifisetup.js
 !operations.js
 !diagram.js
+!diagram3d.js
+!scenes.js
+!race.js
+!motion.css
 !monitor.js
 !discovery.js
 !siteclients.js

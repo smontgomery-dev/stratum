@@ -660,7 +660,7 @@ def agent_alerts(c, tenant, site):
             (
                 (
                     f" · has not reported for {max(1, int((t - heard) // 60))} minutes. "
-                    "Check the server, the Stratum DHCP/DNS Agent service on it and the Stratum Sensor"
+                    "Check the server, the Stratum DHCP/DNS Agent service on it and the Stratum Relay"
                 ),
                 " · reporting again",
             ),
@@ -797,7 +797,7 @@ def exchange(c, remote, payload) -> dict:
                     "nonce": nonce,
                     "error": "Stratum did not accept this setup code. It may be used, "
                     "expired (codes last 24 hours) or for another site. Create a new one "
-                    "under Sites › Stratum Sensors.",
+                    "under Sites › Stratum Relays.",
                 }
             )
             continue

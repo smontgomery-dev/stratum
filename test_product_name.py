@@ -49,3 +49,26 @@ def test_links_to_headings_follow():
         "## What a connector receives\n",
         names.markdown("## What a connector receives\n"),
     ) == {"what-a-connector-receives": f"what-a-{names.slug(ONE)}-receives"}
+
+
+def test_the_other_products_have_their_names():
+    for old, new in {
+        "The Stratum server's key": "Stratum Core's key",
+        "This needs a Stratum server and a sensor.": "This needs Stratum Core and a relay.",
+        "Open Settings → HA setup": "Open Settings → Stratum Continuity",
+        "**Overview › Monitoring**": "**Overview › Stratum Pulse**",
+        "Operations › Automations": "Operations › Stratum Flow",
+        "Apply with ChangeGuard": "Apply with Stratum ChangeGuard",
+        "Set up a Stratum Relay or VRelay": "Set up a Stratum Relay or VRelay",
+        "Restart this box?": "Restart this relay?",
+    }.items():
+        assert names.prose(old) == new
+        assert names.prose(new) == new
+    for same in (
+        "Several Stratum servers",
+        "Clear every box to turn this rule off",
+        "docs/changeguard.md",
+        "/stratum-box/key",
+        "Monitoring account",
+    ):
+        assert names.prose(same) == same

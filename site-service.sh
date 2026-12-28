@@ -199,7 +199,7 @@ unit() {
     {
         line "# Stratum site connector. Written by site-service.sh: changes here are replaced."
         line "[Unit]"
-        line "Description=Stratum Sensor"
+        line "Description=Stratum Relay"
         line "Documentation=https://$(setting CONNECTOR_HOST)/"
         line "After=network-online.target"
         line "Wants=network-online.target"
@@ -365,7 +365,7 @@ decoys_on() {
     fi
     [ -f "$UNITS/$SERVICE-door.service" ] || return 0
     systemctl enable "$SERVICE-door" "$SERVICE-decoy" >/dev/null 2>&1 || true
-    systemctl restart "$SERVICE-door" "$SERVICE-decoy" || say "The decoys did not start. The Stratum Sensor is not affected."
+    systemctl restart "$SERVICE-door" "$SERVICE-decoy" || say "The decoys did not start. The Stratum Relay is not affected."
 }
 
 # ---------------------------------------------------------------------- updates
@@ -607,7 +607,7 @@ install() {
     if have systemctl && [ -d /run/systemd/system ]; then
         cat > "$UNITS/$UNIT.service" <<UNIT_FILE
 [Unit]
-Description=Update the Stratum Sensor
+Description=Update the Stratum Relay
 After=network-online.target
 Wants=network-online.target
 
@@ -619,7 +619,7 @@ ExecStart=/bin/sh $script run
 UNIT_FILE
         cat > "$UNITS/$UNIT.timer" <<UNIT_FILE
 [Unit]
-Description=Look for updates of the Stratum Sensor
+Description=Look for updates of the Stratum Relay
 
 [Timer]
 OnBootSec=60
@@ -631,7 +631,7 @@ UNIT_FILE
         systemctl daemon-reload
         systemctl enable --now "$UNIT.timer" >/dev/null 2>&1
     else
-        say "This host does not run systemd, so the Stratum Sensor's Python does not update itself."
+        say "This host does not run systemd, so the Stratum Relay's Python does not update itself."
         return 1
     fi
 }

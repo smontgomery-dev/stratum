@@ -118,7 +118,7 @@ def check_url(url):
             422,
             "Use the AI server's LAN or public address. Loopback, link-local and "
             "metadata addresses are refused. A platform administrator can connect "
-            "a server on this host under Settings, Local AI.",
+            "a server on this host under Settings, Stratum Intelligence.",
         )
     return url.strip().rstrip("/")
 
@@ -221,7 +221,7 @@ def view(user):
 
 def _legacy_only(central):
     if central:
-        raise HTTPException(409, "Local AI is managed in platform settings")
+        raise HTTPException(409, "Stratum Intelligence is managed in platform settings")
 
 
 def save_connection(user, x: Connection):
@@ -657,7 +657,7 @@ def start(user, x: Run, background=True, kind="site"):
         if central and not central["enabled"]:
             raise HTTPException(409, "The local AI server is off")
         if not central and task != "review":
-            raise HTTPException(409, "Set up Local AI in Settings first")
+            raise HTTPException(409, "Set up Stratum Intelligence in Settings first")
         conn = central or connection(c, user["tenant"])
         if not conn:
             raise HTTPException(409, "Save the organization's AI connection first")

@@ -387,7 +387,7 @@ def test_tamper_alert_rule(client, box):
 
     assert not sent()
     say(held=[], report={"at": 1, "facts": {}, "events": [EVENT]})
-    assert len(sent()) == 1 and "signed in on the box (root)" in sent()[0]
+    assert len(sent()) == 1 and "signed in on the relay (root)" in sent()[0]
     say(held=["access-token"])
     assert any("credential is stored" in m for m in sent())
     say(held=[])

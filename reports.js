@@ -110,7 +110,7 @@ const reportsView = (() => {
   }
 
   async function show(root, current) {
-    if (preview()) { root.innerHTML = '<div id="report-page"><p>Sign in to a Stratum server to make weekly reports.</p></div>'; return }
+    if (preview()) { root.innerHTML = '<div id="report-page"><p>Sign in to Stratum Core to make weekly reports.</p></div>'; return }
     const [data, zones] = await Promise.all([api('reports'), state.zones || api('timezones').catch(() => null)]);
     if (!current()) return;
     state.zones = zones;
@@ -154,7 +154,7 @@ const siteDocument = (() => {
     if (tenant) headers['X-Stratum-Organization'] = tenant;
     const query = new URLSearchParams({site, timezone:Intl.DateTimeFormat().resolvedOptions().timeZone});
     const r = await fetch('./documentation?' + query, {headers, signal:AbortSignal.timeout(120000)})
-      .catch(() => { throw Error('Cannot reach the Stratum server. Check the connection and retry.') });
+      .catch(() => { throw Error('Cannot reach Stratum Core. Check the connection and retry.') });
     if (!r.ok) throw Error((await r.json().catch(() => ({}))).detail || 'The document could not be made.');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(await r.blob());

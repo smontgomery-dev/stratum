@@ -73,7 +73,7 @@ def unavailable(row):
     if os.getenv("STRATUM_CONSOLE", "on") == "off":
         return "The remote console is turned off on this server."
     if not remote(row) and row["collector"] != os.getenv("COLLECTOR", "local"):
-        return "This switch is polled by another Stratum server."
+        return "This switch is polled by another Stratum Core."
     if not permitted(row["address"]):
         return "The switch address is outside this server's management networks."
     return None

@@ -124,7 +124,7 @@ def read_setup_code(text: str) -> dict:
     if not text.startswith("stratum-dhcp:"):
         raise ValueError(
             "This is not a DHCP/DNS agent setup code. Copy it from Stratum: "
-            "Sites › Stratum Sensors › Add DHCP/DNS agent."
+            "Sites › Stratum Relays › Add DHCP/DNS agent."
         )
     body = text.split(":", 1)[1]
     try:
@@ -133,8 +133,8 @@ def read_setup_code(text: str) -> dict:
         raise ValueError("The setup code is incomplete. Copy all of it.") from None
     if data.get("v") != 1 or not isinstance(data.get("c"), str) or not data.get("a"):
         raise ValueError(
-            "The setup code has no Stratum Sensor address. Make sure the site's "
-            "Stratum Sensor is online, then create a new code."
+            "The setup code has no Stratum Relay address. Make sure the site's "
+            "Stratum Relay is online, then create a new code."
         )
     return data
 
@@ -836,16 +836,16 @@ class Link:
             )
         except (OSError, ValueError) as exc:
             raise AgentError(
-                f"Could not reach the Stratum Sensor at {self.address}:{self.port} "
+                f"Could not reach the Stratum Relay at {self.address}:{self.port} "
                 f"({getattr(exc, 'strerror', None) or exc}). "
-                "Check that the Stratum Sensor is running and that TCP 6516 is open between this server and it."
+                "Check that the Stratum Relay is running and that TCP 6516 is open between this server and it."
             ) from None
         try:
             self.sock = context.wrap_socket(raw)
         except (ssl.SSLError, OSError) as exc:
             raw.close()
             raise AgentError(
-                f"The TLS handshake with the Stratum Sensor failed ({exc})."
+                f"The TLS handshake with the Stratum Relay failed ({exc})."
             ) from None
         self.seen = fingerprint(self.sock.getpeercert(binary_form=True) or b"")
         if self.pins and not any(
@@ -853,8 +853,8 @@ class Link:
         ):
             self.close()
             raise AgentError(
-                "The Stratum Sensor's certificate is not the one Stratum expects "
-                f"(got {self.seen[:16]}…). If the Stratum Sensor was reinstalled, create a new "
+                "The Stratum Relay's certificate is not the one Stratum expects "
+                f"(got {self.seen[:16]}…). If the Stratum Relay was reinstalled, create a new "
                 "setup code in Stratum and run the agent setup again.",
                 "certificate",
             )
@@ -878,7 +878,7 @@ class Link:
             self.file.flush()
         except (OSError, ValueError):
             raise AgentError(
-                "The connection to the Stratum Sensor was lost while sending."
+                "The connection to the Stratum Relay was lost while sending."
             ) from None
 
     def receive(self, timeout: float | None = None) -> dict:
@@ -886,21 +886,21 @@ class Link:
             self.sock.settimeout(timeout or self.timeout)
             line = self.file.readline(MAX_LINE + 1)
         except (TimeoutError, OSError, ValueError):
-            raise AgentError("The Stratum Sensor did not answer in time.") from None
+            raise AgentError("The Stratum Relay did not answer in time.") from None
         if not line or len(line) > MAX_LINE:
-            raise AgentError("The Stratum Sensor closed the connection.")
+            raise AgentError("The Stratum Relay closed the connection.")
         try:
             answer = json.loads(line)
         except ValueError:
             answer = None
         if not isinstance(answer, dict):
             raise AgentError(
-                "The Stratum Sensor gave an answer that could not be read. "
+                "The Stratum Relay gave an answer that could not be read. "
                 "Another program may be listening on TCP 6516 there."
             )
         if answer.get("t") == "error":
             text = str(
-                answer.get("message") or "The Stratum Sensor refused the request."
+                answer.get("message") or "The Stratum Relay refused the request."
             )[:400]
             kind = KINDS.get(str(answer.get("code")))
             if kind is None:  # a connector before 2.2.0
@@ -951,7 +951,7 @@ def pair(
                     or not isinstance(answer.get("secret"), str)
                 ):
                     raise AgentError(
-                        "The Stratum Sensor gave an unexpected answer. Update the Stratum Sensor."
+                        "The Stratum Relay gave an unexpected answer. Update the Stratum Relay."
                     )
                 config = {
                     "addresses": addresses,
@@ -973,14 +973,14 @@ def pair(
                         ) from None
                     with contextlib.suppress(OSError):
                         save_release_key(state, setup.get("k"))
-                note("Paired with Stratum through the Stratum Sensor.", address=address)
+                note("Paired with Stratum through the Stratum Relay.", address=address)
                 return config
         except AgentError as exc:
             if address != LOOPBACK or last is None:
                 last = exc  # the connector's own address says more than loopback
             if exc.kind in ("rejected", "refused"):
                 break  # the answer is the same at every address
-    raise last or AgentError("No Stratum Sensor address in the setup code.")
+    raise last or AgentError("No Stratum Relay address in the setup code.")
 
 
 def follow(config: dict, hello: dict, address: str, state: Path | None) -> bool:
@@ -1020,9 +1020,7 @@ def follow(config: dict, hello: dict, address: str, state: Path | None) -> bool:
     if state is not None:
         with contextlib.suppress(OSError):
             save_config(state, config)
-    note(
-        "The site's Stratum Sensors changed. Following them.", addresses=len(addresses)
-    )
+    note("The site's Stratum Relays changed. Following them.", addresses=len(addresses))
     return True
 
 
@@ -1105,7 +1103,7 @@ def reach(config: dict, release: str | None) -> str:
             if exc.kind == "rejected":
                 break
     raise last or AgentError(
-        "The pairing names no Stratum Sensor. Run the agent setup again."
+        "The pairing names no Stratum Relay. Run the agent setup again."
     )
 
 
@@ -1366,7 +1364,7 @@ class Listener:
             )
         if self.open > CONNECTIONS:
             return await refuse(
-                "busy", "busy", "The Stratum Sensor is busy. The agent tries again."
+                "busy", "busy", "The Stratum Relay is busy. The agent tries again."
             )
         try:
             if await web_request(True):
@@ -1392,7 +1390,7 @@ class Listener:
                             {
                                 "t": "error",
                                 "code": "starting",
-                                "message": "The Stratum Sensor has not reached Stratum since it started, so it cannot check this agent yet. The agent tries again by itself.",
+                                "message": "The Stratum Relay has not reached Stratum since it started, so it cannot check this agent yet. The agent tries again by itself.",
                             }
                         )
                         return
@@ -1402,7 +1400,7 @@ class Listener:
                             {
                                 "t": "error",
                                 "code": "unknown",
-                                "message": "Stratum does not know this agent any more. Create a new setup code under Sites › Stratum Sensors and run the agent setup again.",
+                                "message": "Stratum does not know this agent any more. Create a new setup code under Sites › Stratum Relays and run the agent setup again.",
                             }
                         )
                         return
@@ -1495,7 +1493,7 @@ class Listener:
             return {
                 "t": "error",
                 "code": "busy",
-                "message": "The Stratum Sensor is busy with other pairings. Try again in a minute.",
+                "message": "The Stratum Relay is busy with other pairings. Try again in a minute.",
             }
         nonce = secrets.token_hex(8)
         future = asyncio.get_running_loop().create_future()
@@ -1512,7 +1510,7 @@ class Listener:
         except TimeoutError:
             return {
                 "t": "error",
-                "message": "Stratum did not answer through the Stratum Sensor. Check that the Stratum Sensor is connected to Stratum, then try again.",
+                "message": "Stratum did not answer through the Stratum Relay. Check that the Stratum Relay is connected to Stratum, then try again.",
             }
         finally:
             self.waiting.pop(nonce, None)

@@ -2,7 +2,7 @@
 
 **Overview › Timeline** lists every configuration change, restart, outage, fault and alert at a site, newest first. Outages, faults and restarts also show what changed in the hour before, so that you can see what happened just before something broke.
 
-Choose a site at the top left, or all sites. Filter by kind, period (24 hours to 1 year) or device. **Up to** ends the list at a moment in the past. **What changed before** next to an issue in **Overview › Monitoring** opens the timeline of that site up to the moment the issue began.
+Choose a site at the top left, or all sites. Filter by kind, period (24 hours to 1 year) or device. **Up to** ends the list at a moment in the past. **What changed before** next to an issue in **Overview › Stratum Pulse** opens the timeline of that site up to the moment the issue began.
 
 "Changed in the hour before" is only about time. It does not say that the change was the cause. It names up to three changes, first those on the same device, and counts the rest.
 
@@ -14,7 +14,7 @@ Choose a site at the top left, or all sites. Filter by kind, period (24 hours to
 | Changes | A configuration that differs from the last backup | [Config backups](config-backups.md) |
 | Changes | A configuration changed on the device or firewall itself | Syslog and [firewall logs](firewall.md) |
 | Restarts | A device whose uptime went back | Polling |
-| Outages | Device unreachable, UPS on battery, internet down, Stratum Sensor offline | Issues, [internet monitoring](internet.md), alerts |
+| Outages | Device unreachable, UPS on battery, internet down, Stratum Relay offline | Issues, [internet monitoring](internet.md), alerts |
 | Faults | Every other issue, such as link down, a routing neighbor down or a failed fan | [Monitoring](monitoring.md) |
 | Alerts | Every other alert that a rule raised | Alerts |
 

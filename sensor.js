@@ -39,7 +39,7 @@ const sensorView = (() => {
 
   function system(data) {
     const s = data.system;
-    if (!s) return `<p class="sensor-note">${data.state==='connected' ? 'No system figures have arrived yet. A sensor on an older version starts to send them after its next update.' : 'It has not reported any system figures yet.'}</p>`;
+    if (!s) return `<p class="sensor-note">${data.state==='connected' ? 'No system figures have arrived yet. A relay on an older version starts to send them after its next update.' : 'It has not reported any system figures yet.'}</p>`;
     const cpu = s.cpu.now ?? s.cpu.busy;
     const late = data.fresh ? '' : `<p class="sensor-note">These are the last figures it sent, ${esc(ago(data.reported))}.</p>`;
     return `${late}<div class="sensor-gauges${data.fresh ? '' : ' old'}">
@@ -59,9 +59,9 @@ const sensorView = (() => {
 
   function kept(data) {
     const spool = data.system?.spool, done = data.delivered, rows = [];
-    if (!spool) rows.push(data.system ? 'This sensor does not receive logs, or its version does not keep them during an outage yet.' : 'Not reported yet.');
-    else if (spool.messages) rows.push(`<b>${formatCount(spool.messages)}</b> log messages wait on the sensor, from ${esc(date(spool.oldest))} to ${esc(date(spool.newest))}. They use ${size(spool.bytes || 0)}${spool.limit ? ' of '+size(spool.limit) : ''} and are sent, oldest first, while it is connected.`);
-    else rows.push(`Nothing is waiting. When the internet drops, logs are kept on the sensor, encrypted so that only this server can read them${spool.limit ? `, up to ${size(spool.limit)} or 14 days` : ''}.`);
+    if (!spool) rows.push(data.system ? 'This relay does not receive logs, or its version does not keep them during an outage yet.' : 'Not reported yet.');
+    else if (spool.messages) rows.push(`<b>${formatCount(spool.messages)}</b> log messages wait on the relay, from ${esc(date(spool.oldest))} to ${esc(date(spool.newest))}. They use ${size(spool.bytes || 0)}${spool.limit ? ' of '+size(spool.limit) : ''} and are sent, oldest first, while it is connected.`);
+    else rows.push(`Nothing is waiting. When the internet drops, logs are kept on the relay, encrypted so that only this server can read them${spool.limit ? `, up to ${size(spool.limit)} or 14 days` : ''}.`);
     if (done) rows.push(`Delivered after an outage in the last 7 days: <b>${formatCount(done.messages)}</b> messages, from ${esc(date(done.began))} to ${esc(date(done.ended))}.`);
     return rows.map(text => `<p class="sensor-note">${text}</p>`).join('');
   }
@@ -135,7 +135,7 @@ const sensorView = (() => {
       <section class="panel"><div class="panel-title"><h2>Logs kept during an outage</h2></div>${kept(data)}</section>`,
       devices:() => `<section class="panel sensor-heard"><div class="panel-title"><h2>What it receives</h2></div>${carried(data)}${hears(data)}</section>`,
       features:() => connectorFeatures.html(features,data.site)};
-    return `<div class="sensor-head"><button type="button" class="cell-link" data-back>${icon('left')}All Stratum Sensors</button>
+    return `<div class="sensor-head"><button type="button" class="cell-link" data-back>${icon('left')}All Stratum Relays</button>
         <div class="sensor-name">${sensorLogo()}<h2>${esc(data.name)}</h2><span class="badge ${badge}">${label}</span>${preview() ? '' : '<button type="button" data-manage>Manage</button>'}</div>
         <p>${esc(data.site)}${data.address ? ' · <span class="mono">'+esc(data.address)+'</span>' : ''} · ${data.state==='connected' ? data.connected_since ? 'connected since '+esc(date(data.connected_since)) : 'connected' : data.last_seen ? 'last seen '+esc(ago(data.last_seen)) : 'never connected'}</p></div>
       <div class="segmented sensor-tabs" role="group" aria-label="What to show">${Object.entries(tabs).map(([key,name]) =>

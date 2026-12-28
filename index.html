@@ -28,7 +28,9 @@
   <script defer src="./wirelesssetup.js"></script>
   <script defer src="./unifisetup.js"></script>
   <script defer src="./operations.js"></script>
+  <script defer src="./scenes.js"></script>
   <script defer src="./diagram.js"></script>
+  <script defer src="./diagram3d.js"></script>
   <script defer src="./issues.js"></script>
   <script defer src="./monitor.js"></script>
   <script defer src="./discovery.js"></script>
@@ -74,6 +76,7 @@
   <script defer src="./firewall_rules.js"></script>
   <script defer src="./ups.js"></script>
   <script defer src="./virtual.js"></script>
+  <script defer src="./race.js"></script>
   <script defer src="./history.js"></script>
   <script defer src="./capacity.js"></script>
   <script defer src="./reports.js"></script>
@@ -119,6 +122,7 @@
   <script defer src="./meraki_networks.js"></script>
   <link rel="stylesheet" href="./appearance.css">
   <link rel="stylesheet" href="./local_ai.css">
+  <link rel="stylesheet" href="./motion.css">
 </head>
 <body>
   <div id="access">
@@ -162,7 +166,7 @@
       </form>
       <div id="local" hidden>
         <h1>Network console</h1>
-        <p>Sign in through your local Stratum server or explore the console with simulated devices.</p>
+        <p>Sign in through your local Stratum Core or explore the console with simulated devices.</p>
         <a href="http://127.0.0.1:8000/">Open local console <i data-icon="arrow"></i></a>
         <button id="demo"><i data-icon="dashboard"></i>Explore demo</button>
         <details>
@@ -203,7 +207,7 @@
           <summary title="Overview"><i data-icon="dashboard"></i><span>Overview</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
           <button data-page="setup" title="Getting started" hidden><i data-nav-icon="setup"></i><span>Getting started</span><small id="setup-count" hidden></small></button>
           <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
-          <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
+          <button data-page="monitoring" title="Stratum Pulse: Monitoring"><i data-nav-icon="monitoring"></i><span>Stratum Pulse</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
           <button class="admin" data-page="incidents" title="Incidents: alarms that belong together, in one place"><i data-nav-icon="incidents"></i><span>Incidents</span><small id="incident-count" hidden></small></button>
           <button data-page="timeline" title="Timeline: what changed, restarted, went down and raised an alert"><i data-nav-icon="timeline"></i><span>Timeline</span></button>
@@ -216,10 +220,10 @@
         </details>
         <details class="nav-group nav-more" data-more="relays">
           <summary title="Relays"><i data-icon="desktop"></i><span>Relays</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-          <button data-page="connectors" title="Every Stratum Sensor: what it does and what is wrong" hidden><i data-nav-icon="connectors"></i><span>All relays</span><small id="connectors-count" hidden></small></button>
-          <button data-page="connector-stock" title="Stock: boxes in your office, and on their way to a site" hidden><i data-nav-icon="connector-stock"></i><span>Stock</span></button>
+          <button data-page="connectors" title="Every Stratum Relay: what it does and what is wrong" hidden><i data-nav-icon="connectors"></i><span>All relays</span><small id="connectors-count" hidden></small></button>
+          <button data-page="connector-stock" title="Stock: relays in your office, and on their way to a site" hidden><i data-nav-icon="connector-stock"></i><span>Stock</span></button>
           <button data-page="connector-updates" title="Updates: which version runs where, and which sites get a new one first" hidden><i data-nav-icon="connector-updates"></i><span>Updates</span></button>
-          <button class="admin" data-page="plugins" title="Plugins: features you add to your Stratum Sensors"><i data-nav-icon="plugins"></i><span>Plugins</span></button>
+          <button class="admin" data-page="plugins" title="Plugins: features you add to your Stratum Relays"><i data-nav-icon="plugins"></i><span>Plugins</span></button>
         </details>
         <details class="nav-group nav-more" data-more="network">
           <summary title="Network"><i data-icon="topology"></i><span>Network</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
@@ -279,7 +283,7 @@
         <details class="nav-group nav-more" data-more="tools">
           <summary title="Operations"><i data-icon="wand"></i><span>Operations</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
           <button data-page="wizards" title="Wizards"><i data-nav-icon="wizards"></i><span>Wizards</span><small id="guard-count" hidden></small></button>
-          <button data-page="automations" title="Automations"><i data-nav-icon="automations"></i><span>Automations</span></button>
+          <button data-page="automations" title="Stratum Flow: Automations"><i data-nav-icon="automations"></i><span>Stratum Flow</span></button>
           <button data-page="recommendations" title="Recommendations"><i data-nav-icon="recommendations"></i><span>Recommendations</span></button>
           <button data-page="tasks" title="Scheduled tasks"><i data-nav-icon="tasks"></i><span>Scheduled tasks</span></button>
           <button data-page="notes" title="Notes on sites, devices, ports, access points, VLANs and clients"><i data-nav-icon="notes"></i><span>Notes</span></button>
@@ -287,7 +291,7 @@
           <button data-page="syslog" title="Syslog and traps"><i data-nav-icon="syslog"></i><span>Syslog and traps</span></button>
           <button data-page="cables" title="Cables and optics: ports with damaged frames, wrong speeds or weakening light"><i data-nav-icon="cables"></i><span>Cables and optics</span></button>
           <button data-page="speedtest" title="Internet speed test"><i data-nav-icon="speedtest"></i><span>Speed test</span></button>
-          <button class="admin" data-page="ping" title="Ping a device from a Stratum Sensor, or see the way to it"><i data-nav-icon="ping"></i><span>Ping and traceroute</span></button>
+          <button class="admin" data-page="ping" title="Ping a device from a Stratum Relay, or see the way to it"><i data-nav-icon="ping"></i><span>Ping and traceroute</span></button>
           <button class="admin" data-page="packet-captures" title="Packet capture"><i data-nav-icon="packet-captures"></i><span>Packet capture</span></button>
         </details>
         <details class="nav-group nav-more" data-more="ops">
@@ -311,7 +315,7 @@
           <button class="admin" data-page="device-tests" title="Device testing"><i data-nav-icon="device-tests"></i><span>Device testing</span></button>
           <button data-page="audit" title="Audit log"><i data-nav-icon="audit"></i><span>Audit log</span></button>
           <button class="platform" hidden data-page="events" title="System log"><i data-nav-icon="events"></i><span>System log</span></button>
-          <button class="platform" hidden data-page="connector-traffic" title="Stratum Sensor traffic"><i data-nav-icon="connector-traffic"></i><span>Stratum Sensor traffic</span></button>
+          <button class="platform" hidden data-page="connector-traffic" title="Stratum Relay traffic"><i data-nav-icon="connector-traffic"></i><span>Stratum Relay traffic</span></button>
         </details>
       </nav>
       <button id="release-open" title="What’s new" aria-label="What’s new" aria-haspopup="dialog" aria-controls="release-notes">
@@ -320,7 +324,7 @@
     </aside>
     <main>
       <header>
-        <button id="menu" class="icon" aria-label="Toggle navigation" aria-controls="sidebar"><i data-icon="menu"></i></button>
+        <button id="menu" class="icon" aria-label="Toggle navigation" aria-controls="sidebar"><svg class="menu-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path class="a" d="M4 6h16"/><path class="b" d="M4 12h16"/><path class="c" d="M4 18h16"/></svg></button>
         <label class="site tenant-select"><i data-nav-icon="organizations"></i><select id="tenant" aria-label="Organization"></select><i data-icon="down"></i></label>
         <label class="site"><i data-nav-icon="locations"></i><select id="site" aria-label="Filter by site"></select><i data-icon="down"></i></label>
         <button id="find" title="Search the network and console (Ctrl+K)" aria-label="Search the network and console"><i data-icon="search"></i><span>Search</span><kbd>Ctrl K</kbd></button>
@@ -609,14 +613,14 @@
     <form id="noc-form"></form>
   </dialog>
   <dialog id="site-ai" aria-labelledby="site-ai-title">
-    <div class="dialog-head"><h2 id="site-ai-title">Local AI</h2>
+    <div class="dialog-head"><h2 id="site-ai-title">Stratum Intelligence</h2>
       <button type="button" class="icon" data-close aria-label="Close site AI"><i data-icon="close"></i></button>
     </div>
     <div id="site-ai-body"></div>
   </dialog>
   <dialog id="downloads" aria-labelledby="downloads-title">
     <div class="dialog-head">
-      <h2 id="downloads-title"><i data-sensor-logo></i>Download Stratum Sensor</h2>
+      <h2 id="downloads-title"><i data-sensor-logo></i>Download Stratum Relay</h2>
       <button type="button" class="icon" data-close aria-label="Close downloads"><i data-icon="close"></i></button>
     </div>
     <p id="downloads-status" role="status"></p>
@@ -625,7 +629,7 @@
         <i data-icon="download"></i><span>Windows x64 · MSI<b id="msi-version"></b><small>Windows service with guided setup and tray icon</small></span>
       </a>
       <a href="./connectors/download/Stratum-DHCP-DNS-Agent-x64.msi" download id="download-agent-msi" hidden>
-        <i data-icon="download"></i><span>Windows DHCP/DNS Agent · MSI<small>For a Windows DHCP or DNS server: sends leases and names to the Stratum Sensor. Add the agent under Site settings › DHCP/DNS agents for its setup code.</small></span>
+        <i data-icon="download"></i><span>Windows DHCP/DNS Agent · MSI<small>For a Windows DHCP or DNS server: sends leases and names to the Stratum Relay. Add the agent under Site settings › DHCP/DNS agents for its setup code.</small></span>
       </a>
       <a href="./connectors/download/stratum-site-connector.zip" download id="download-zip">
         <i data-icon="download"></i><span>Docker · ZIP<small>Linux, Raspberry Pi and Windows · Build files and guides</small></span>
@@ -636,44 +640,44 @@
         <div id="agent-hash" hidden>DHCP/DNS Agent<code></code></div>
         <div>Docker<code id="docker-hash"></code></div>
       </details>
-      <small>On Ubuntu, Debian or Raspberry Pi OS you need no download: open Overview → Stratum Sensors, create a setup code and copy the Linux command. It installs everything. Packages contain no credentials.</small>
+      <small>On Ubuntu, Debian or Raspberry Pi OS you need no download: open Overview → Stratum Relays, create a setup code and copy the Linux command. It installs everything. Packages contain no credentials.</small>
     </section>
   </dialog>
   <dialog id="connectors" aria-labelledby="connector-title">
     <div class="dialog-head">
-      <h2 id="connector-title"><i data-sensor-logo></i>Stratum Sensors</h2>
-      <button type="button" class="icon" data-close aria-label="Close Stratum Sensors"><i data-icon="close"></i></button>
+      <h2 id="connector-title"><i data-sensor-logo></i>Stratum Relays</h2>
+      <button type="button" class="icon" data-close aria-label="Close Stratum Relays"><i data-icon="close"></i></button>
     </div>
     <p id="connector-site"></p>
     <div class="connector-path">
       <span><i data-icon="building"></i>Remote site</span>
       <span><i data-icon="lock"></i>TCP 443</span>
-      <span><i data-icon="switch"></i>Stratum hub</span>
+      <span><i data-icon="switch"></i>Stratum Core</span>
     </div>
-    <button type="button" id="site-downloads"><i data-icon="download"></i>Download Stratum Sensor</button>
+    <button type="button" id="site-downloads"><i data-icon="download"></i>Download Stratum Relay</button>
     <p id="connector-help">Loading site assignment…</p>
     <section id="connector-setup" hidden aria-labelledby="connector-setup-title">
       <strong id="connector-setup-title">Before you can create a setup code</strong>
       <ol>
         <li data-step="site"><span class="badge"></span><div><b>This site's management network</b><small></small>
           <form id="site-network" hidden><input id="site-network-value" required maxlength="1024" spellcheck="false" autocomplete="off" placeholder="10.42.50.0/24" aria-label="Site management network"><button class="primary">Save network</button></form></div></li>
-        <li data-step="hub"><span class="badge"></span><div><b>Stratum Sensor hub on this server</b><small></small></div></li>
+        <li data-step="hub"><span class="badge"></span><div><b>Stratum Relay hub on this server</b><small></small></div></li>
       </ol>
       <div class="setup-command" hidden><code id="setup-command">cd /opt/stratum &amp;&amp; sudo ./stratumctl setup</code><button type="button" id="copy-setup">Copy</button></div>
     </section>
     <section id="connector-failover" hidden>
       <div><strong id="redundancy-state"></strong><span id="redundancy-detail"></span></div>
-      <label for="failover-mode">When two or more Stratum Sensors are paired</label>
+      <label for="failover-mode">When two or more Stratum Relays are paired</label>
       <select id="failover-mode">
-        <option value="shared">Shared · every connected Stratum Sensor polls, no device twice</option>
-        <option value="standby">Active / standby · the preferred Stratum Sensor polls, others wait</option>
+        <option value="shared">Shared · every connected Stratum Relay polls, no device twice</option>
+        <option value="standby">Active / standby · the preferred Stratum Relay polls, others wait</option>
       </select>
     </section>
     <section id="connector-updates" hidden>
-      <div><strong>Stratum Sensor version</strong><span id="release-detail"></span></div>
-      <label for="update-mode">Keep Stratum Sensors on the central version</label>
+      <div><strong>Stratum Relay version</strong><span id="release-detail"></span></div>
+      <label for="update-mode">Keep Stratum Relays on the central version</label>
       <select id="update-mode">
-        <option value="auto">Automatically · one Stratum Sensor at a time, standby first</option>
+        <option value="auto">Automatically · one Stratum Relay at a time, standby first</option>
         <option value="test">Test group · before all other sites</option>
         <option value="manual">When I choose Update</option>
       </select>
@@ -688,7 +692,7 @@
     </section>
     <p id="plain-snmp" class="uninstall-note" hidden><span class="badge partial">Readable SNMP</span> <small></small></p>
     <section id="connector-trust" hidden>
-      <div><strong>Device sign-ins</strong><span>Passwords stay on this server. It signs in to the devices of this site itself, and the Stratum Sensor only passes the encrypted traffic on.</span></div>
+      <div><strong>Device sign-ins</strong><span>Passwords stay on this server. It signs in to the devices of this site itself, and the Stratum Relay only passes the encrypted traffic on.</span></div>
       <details id="device-trust"><summary>Trusted certificates and SSH host keys</summary>
         <form id="device-trust-form">
           <p>You confirm the certificate or host key of most devices one by one, when you add them. Use these lists to trust many at once.</p>
@@ -701,7 +705,7 @@
       </details>
     </section>
     <section class="dhcp-agent-entry" aria-labelledby="dhcp-agent-entry-title">
-      <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>Windows DHCP and DNS servers at this site send client IP addresses, names and device types through this Stratum Sensor.</small></div>
+      <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>Windows DHCP and DNS servers at this site send client IP addresses, names and device types through this Stratum Relay.</small></div>
       <button type="button" id="add-dhcp-agent" class="primary"><i data-icon="plus"></i>Add DHCP/DNS agent</button>
     </section>
     <section id="connector-install" hidden>
@@ -742,19 +746,19 @@
       <small id="pairing-help"></small>
     </section>
     <details id="box-setup" hidden>
-      <summary>Set up a Stratum Connector or VConnector</summary>
-      <p>Both install themselves: Ubuntu Server, hardened, with the Stratum Sensor on it. Nobody types anything at the site, nobody can sign in to them, and no password is kept on them. They get their updates from this server.</p>
+      <summary>Set up a Stratum Relay or VRelay</summary>
+      <p>Both install themselves: Ubuntu Server, hardened, with the Stratum Relay on it. Nobody types anything at the site, nobody can sign in to them, and no password is kept on them. They get their updates from this server.</p>
       <ol>
         <li><strong>Download the installer</strong>
           <div class="box-kinds">
             <section>
-              <b>Stratum Connector</b>
+              <b>Stratum Relay</b>
               <small>The physical one: a mini PC at the site.</small>
               <button type="button" id="box-image" data-kind="physical" class="primary"><i data-icon="download"></i>Download for a mini PC (ISO)</button>
               <small>Write it to a USB stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>.</small>
             </section>
             <section>
-              <b>Stratum VConnector</b>
+              <b>Stratum VRelay</b>
               <small>The virtual appliance: a virtual machine on a host at the site.</small>
               <button type="button" id="box-image-virtual" data-kind="virtual" class="primary"><i data-icon="download"></i>Download for a virtual machine (ISO)</button>
               <small>Attach it to a new virtual machine as its DVD drive: 2 processors, 4 GB of memory, a 40 GB disk, UEFI firmware.</small>
@@ -762,19 +766,19 @@
           </div>
           <small id="box-image-help">About 3 GB each. The same installer works for every client and holds nothing secret.</small></li>
         <li><strong>Start from it</strong>
-          <small><b>Mini PC:</b> plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Connector”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts.</small>
-          <small><b>Virtual machine:</b> turn on Secure Boot and a virtual TPM where the host has them (Hyper-V: Generation 2, VMware: EFI with a virtual TPM), start the machine and press Enter at “Install Stratum VConnector”. Disconnect the ISO when it restarts.</small>
+          <small><b>Mini PC:</b> plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Relay”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts.</small>
+          <small><b>Virtual machine:</b> turn on Secure Boot and a virtual TPM where the host has them (Hyper-V: Generation 2, VMware: EFI with a virtual TPM), start the machine and press Enter at “Install Stratum VRelay”. Disconnect the ISO when it restarts.</small>
           <small>The installer checks first that UEFI is on and that it reaches the internet and this server. With a security chip (TPM 2.0) the disk is encrypted and opens only in that computer, and Secure Boot must be on. If something is missing, it says what and changes nothing. When it is ready, its screen shows a claim code.</small>
           <small>A mini PC without a security chip has its own entry in the start menu. Its disk is not encrypted, and Stratum shows that.</small></li>
         <li><strong>Enter the claim code for this site</strong>
-          <form id="stock-box" hidden><select id="stock-serial" aria-label="Box in stock"></select><input id="stock-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box from stock"><button class="primary">Add box</button><small>From your stock: no code to type. Or enter the claim code of another box:</small></form>
-          <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box"><button class="primary">Add box</button></form>
-          <small>You can do this in your office and ship the box after that. The code stays valid for 90 days and works for that one box only.</small></li>
+          <form id="stock-box" hidden><select id="stock-serial" aria-label="Relay in stock"></select><input id="stock-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay from stock"><button class="primary">Add relay</button><small>From your stock: no code to type. Or enter the claim code of another relay:</small></form>
+          <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay"><button class="primary">Add relay</button></form>
+          <small>You can do this in your office and ship the relay after that. The code stays valid for 90 days and works for that one relay only.</small></li>
       </ol>
-      <small>You already have a stick with Ubuntu Server? <a href="./connectors/box-kit" download id="box-kit">Download only the box kit</a> for a second stick.</small>
+      <small>You already have a stick with Ubuntu Server? <a href="./connectors/box-kit" download id="box-kit">Download only the relay kit</a> for a second stick.</small>
     </details>
     <form id="pair-connector" hidden>
-      <label for="connector-name" id="connector-name-label">Stratum Sensor name</label>
+      <label for="connector-name" id="connector-name-label">Stratum Relay name</label>
       <small id="backup-help" hidden>Install it on a separate machine at the site with its own client certificate. It connects out to the same hub on TCP 443. Pairing it does not interrupt polling.</small>
       <div>
         <input id="connector-name" required maxlength="64" autocomplete="off" placeholder="branch-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens">
@@ -818,8 +822,8 @@
       <div class="dialog-head"><i data-icon="search"></i><h2 id="scan-title">Scan for switches</h2>
         <button type="button" class="icon" data-close aria-label="Close scan"><i data-icon="close"></i></button>
       </div>
-      <p>The Stratum Sensor checks these ranges and tries the account on switches it already trusts. Use a dedicated read-only monitoring account.</p>
-      <label for="scan-site">Stratum Sensor site</label><select id="scan-site" required></select>
+      <p>The Stratum Relay checks these ranges and tries the account on switches it already trusts. Use a dedicated read-only monitoring account.</p>
+      <label for="scan-site">Stratum Relay site</label><select id="scan-site" required></select>
       <label for="scan-networks">Ranges to scan</label>
       <input id="scan-networks" required maxlength="400" spellcheck="false" placeholder="192.0.2.0/24" title="Up to 1024 addresses inside the site's management networks">
       <label for="scan-username">Monitoring username</label><input id="scan-username" required maxlength="100" autocomplete="off">
@@ -1090,6 +1094,9 @@
     <div id="theme-list" role="group" aria-label="Color themes">
       <button type="button" id="theme-system" data-theme-choice="system" title="Switch between light and dark automatically"></button>
     </div>
+    <h3 id="scene-label">Sign-in scene</h3>
+    <p>What moves beside the sign-in form. Saved in this browser.</p>
+    <div id="scene-list" role="group" aria-labelledby="scene-label"></div>
   </dialog>
 </body>
 </html>

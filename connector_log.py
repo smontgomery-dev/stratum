@@ -1,6 +1,6 @@
 """What happened to each site connector, and what it is hearing from whom.
 
-The page of a Stratum Sensor (connector_health.view) and the list of all of them show
+The page of a Stratum Relay (connector_health.view) and the list of all of them show
 this. A few lines are written here as things happen: a time it was away, a restart of its
 computer, an update, a new address, a problem that began or ended. The rest is read from
 where it is kept already: tamper alerts of a box, logs delivered after an outage, and what

@@ -60,6 +60,6 @@ When the newest backup of a switch already has a list with the same name and fam
 ## Not covered yet
 
 - No live hit counters or "show access-lists" reads: everything comes from saved configurations.
-- No automatic apply. ACLs could join ChangeGuard on NX-OS 10.3 and IOS XE 17.12 after lab validation of the candidate and rollback checks.
+- No automatic apply. ACLs could join Stratum ChangeGuard on NX-OS 10.3 and IOS XE 17.12 after lab validation of the candidate and rollback checks.
 - Object groups, time ranges and policy-based ACLs (Cisco PACL/VACL maps, Arista traffic policies, AOS-CX classifier policies) are read as text only.
 - UniFi plans need the console's site ID and, for edits, the rule IDs from the saved snapshot. Stratum shows placeholders for both.

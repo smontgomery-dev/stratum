@@ -88,11 +88,11 @@ WORDS = {
     "mark device in use": "Device in use again",
     "console opened configure": "Configure-mode console opened",
     "rotate site SNMP user": "SNMP user of the site changed",
-    "pair connector": "Stratum Sensor paired",
-    "revoke connector": "Stratum Sensor revoked",
-    "forget connector": "Stratum Sensor removed",
-    "prefer connector": "Preferred Stratum Sensor changed",
-    "connector uninstalled": "Stratum Sensor uninstalled",
+    "pair connector": "Stratum Relay paired",
+    "revoke connector": "Stratum Relay revoked",
+    "forget connector": "Stratum Relay removed",
+    "prefer connector": "Preferred Stratum Relay changed",
+    "connector uninstalled": "Stratum Relay uninstalled",
     "Client quarantine unconfirmed": "Client quarantine not confirmed",
 }
 # The end of a vPC or ChangeGuard action: how far the guarded change got.
@@ -414,7 +414,7 @@ def _internet(c, q):
 
 # Already here from its own source, with more detail.
 COVERED = ("config", "quarantine")
-LOST = {"connector": "Stratum Sensor offline", "device": "Device not reporting"}
+LOST = {"connector": "Stratum Relay offline", "device": "Device not reporting"}
 
 
 def _alerts(c, q):

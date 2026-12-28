@@ -16,7 +16,7 @@ import connector_pki
 import site_install
 
 NAME = "stratum-box-kit.zip"
-README = """Stratum box kit
+README = """Stratum Relay kit
 ===============
 
 You need a mini PC with UEFI, Secure Boot and a TPM 2.0 security chip, all turned on,
@@ -28,10 +28,10 @@ and two USB sticks. Installing erases the largest disk of the mini PC.
 3. Put both sticks and a network cable with internet access into the mini PC and start
    it from the Ubuntu stick. Answer "yes" when it asks "Continue with autoinstall?".
 4. Take the sticks out when it restarts. After about ten minutes the screen shows a
-   claim code. Enter it in Stratum: Stratum Sensors, Set up a Stratum Connector or VConnector.
+   claim code. Enter it in Stratum: Stratum Relays, Set up a Stratum Relay or VRelay.
 
 You can do this in your office and enter the code later, for up to 90 days before the
-box is unpacked. Nothing on these sticks is secret.
+relay is unpacked. Nothing on these sticks is secret.
 
 A computer that already runs Ubuntu Server: unzip the kit there and run
     sudo sh stratum/box-setup.sh adopt
@@ -54,7 +54,7 @@ def ready():
     if not site_install.enabled():
         raise HTTPException(
             409,
-            "Finish the setup of the Stratum Sensor hub first (Sites, Stratum Sensors).",
+            "Finish the setup of the Stratum Relay hub first (Sites, Stratum Relays).",
         )
 
 
