@@ -197,7 +197,7 @@ def _connectors(c, tenant, since, t):
     ):
         yield _event(
             "connector", r.site, f"{r.id}/{r.last_seen}", r.last_seen,
-            "Stratum Sensor offline", "medium", last=t, ended=None, text=r.name,
+            "Stratum Relay offline", "medium", last=t, ended=None, text=r.name,
             page="connectors",
         )  # fmt: skip
 

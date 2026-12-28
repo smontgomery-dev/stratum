@@ -269,7 +269,7 @@ def accept_spooled(c, remote, raw, allowed):
 
         events.emit(
             "system.task.failed",
-            "Logs a Stratum Sensor kept during an outage could not be stored. It keeps them and tries again.",
+            "Logs a Stratum Relay kept during an outage could not be stored. It keeps them and tries again.",
             task="connector_health.spooled",
             error=type(exc).__name__,
         )
@@ -504,7 +504,7 @@ def view(user, uid):
             .first()
         )
         if row is None:
-            raise HTTPException(404, "Stratum Sensor unavailable.")
+            raise HTTPException(404, "Stratum Relay unavailable.")
         listed = connectors.status(user, row["site"])["connectors"]
         connection = next(k for k in listed if k["id"] == uid)
         online, t = connection["state"] == "connected", now()

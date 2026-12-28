@@ -235,7 +235,7 @@ const deviceTests = (() => {
 
   async function view(root, current) {
     clearTimeout(state.timer);
-    if (preview()) { root.innerHTML = '<div id="device-tests"><p>Sign in to a Stratum server to test a real device.</p></div>'; return }
+    if (preview()) { root.innerHTML = '<div id="device-tests"><p>Sign in to Stratum Core to test a real device.</p></div>'; return }
     const data = await api('device-tests');
     if (!current()) return;
     const site = $('site').value;

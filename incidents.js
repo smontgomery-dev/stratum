@@ -9,7 +9,7 @@ const incidentsView = (() => {
   const periods = [[24,'24 hours'],[168,'7 days'],[720,'30 days'],[2160,'90 days'],[8760,'1 year']];
   const tones = {high:'error',medium:'partial',low:'stale'}, levels = {high:'Serious',medium:'Medium',low:'Low'};
   const states = {open:['error','Open'],acknowledged:['partial','Acknowledged'],resolved:['online','Resolved']};
-  const pages = {internet:'Internet',monitoring:'Monitoring',timeline:'Timeline',connectors:'Stratum Sensors',synthetics:'Synthetic monitoring',intrusion:'Intrusion detection','lan-threats':'DHCP and ARP',quarantine:'Quarantine',suspicious:'Suspicious clients',firewall:'Firewall logs'};
+  const pages = {internet:'Internet',monitoring:'Stratum Pulse',timeline:'Timeline',connectors:'Stratum Relays',synthetics:'Synthetic monitoring',intrusion:'Intrusion detection','lan-threats':'DHCP and ARP',quarantine:'Quarantine',suspicious:'Suspicious clients',firewall:'Firewall logs'};
   const did = {acknowledged:'Acknowledged',resolved:'Resolved',reopened:'Reopened',note:'Note',separated:'Took an event out'};
   const state = {status:'unresolved',hours:168,open:'',shown:new Set()};
   const badge = v => `<span class="badge ${tones[v]}">${levels[v]}</span>`;
@@ -156,7 +156,7 @@ const incidentsView = (() => {
     window.scrollTo(0,0);
   }
   async function show(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Incidents','This needs a Stratum server that watches a site.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Incidents','This needs Stratum Core and a monitored site.'); return }
     // Another organization or site: its own list.
     const place = tenant+'|'+$('site').value;
     if (state.place!==place) { if (state.place) state.open = ''; state.place = place; root.incidentKey = null }

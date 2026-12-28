@@ -1,4 +1,4 @@
-"""Make the recipe for the Stratum Sensor's installer image (box_image.py).
+"""Make the recipe for the Stratum Relay's installer image (box_image.py).
 
 A developer runs this once for a new version of Ubuntu Server, with xorriso installed:
 

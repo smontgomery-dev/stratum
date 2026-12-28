@@ -355,8 +355,8 @@ TROUBLE = {
     "failed": "It could not open port 53.",
 }
 SERVER = {
-    "silent": "does not answer. Check that the firewall lets the Stratum Sensor reach it on port 53, UDP and TCP",
-    "refused": "refuses to answer the Stratum Sensor",
+    "silent": "does not answer. Check that the firewall lets the Stratum Relay reach it on port 53, UDP and TCP",
+    "refused": "refuses to answer the Stratum Relay",
     "lacks": "says that it does not know the domain you gave it for",
 }
 
@@ -366,7 +366,7 @@ def _box(box, current, zones):
     status = box["status"]
     state = status.get("state")
     if box["windows"]:
-        return "unsupported", ["DNS blocking needs a Stratum Sensor on Linux, such as the mini PC."]  # fmt: skip
+        return "unsupported", ["DNS blocking needs a Stratum Relay on Linux, such as the mini PC."]  # fmt: skip
     if not box["online"]:
         where = ", ".join(box["last"].get("listening") or [])
         return "offline", [
@@ -374,9 +374,9 @@ def _box(box, current, zones):
             + (f" If it is running, it still answers at {where} with the last list." if where else "")
         ]  # fmt: skip
     if state is None:
-        return "waiting", ["It has not said yet whether it answers DNS. A Stratum Sensor from before this feature updates itself first."]  # fmt: skip
+        return "waiting", ["It has not said yet whether it answers DNS. A Stratum Relay from before this feature updates itself first."]  # fmt: skip
     if state == "absent":
-        return "command", ["DNS runs apart from the Stratum Sensor, so its computer has to allow it once. Run the command below there."]  # fmt: skip
+        return "command", ["DNS runs apart from the Stratum Relay, so its computer has to allow it once. Run the command below there."]  # fmt: skip
     if state != "ready":
         return "command", ["The DNS service on its computer does not answer or is from another version. Run the command below there."]  # fmt: skip
     listening = status.get("listening") or []
@@ -562,10 +562,10 @@ def alerts(c, tenant, site, old=None):
         gone.discard("blocking")
         yield (
             "blocking",
-            "DNS on the Stratum Sensor",
+            "DNS on the Stratum Relay",
             not works and max(b["since"] for b in boxes) < t - SILENT,
             (
-                " · no Stratum Sensor of this site says that it answers. Names may not resolve there. More in Security › DNS lookups.",
+                " · no Stratum Relay of this site says that it answers. Names may not resolve there. More in Security › DNS lookups.",
                 " · answering again",
             ),
         )
@@ -661,7 +661,7 @@ def save(user, data: Setup):
             )
         }
         if data.enabled and not own:
-            raise HTTPException(409, "A Stratum Sensor answers DNS here. Add one to this site first.")  # fmt: skip
+            raise HTTPException(409, "A Stratum Relay answers DNS here. Add one to this site first.")  # fmt: skip
         if data.enabled and not threat_feeds.enabled():
             raise HTTPException(409, "Threat intelligence is turned off on this server, so there is no list to block with.")  # fmt: skip
         old = run(
@@ -670,7 +670,7 @@ def save(user, data: Setup):
         forward = data.forward or (json.loads(old.forward) if old else PRESETS["quad9"])
         zones = data.zones if data.zones is not None else json.loads(old.zones) if old else {}  # fmt: skip
         if circle := {*forward, *(s for z in zones.values() for s in z)} & {a for a in own if a}:  # fmt: skip
-            raise HTTPException(422, f"{min(circle)} is the Stratum Sensor itself. It cannot ask itself.")  # fmt: skip
+            raise HTTPException(422, f"{min(circle)} is the Stratum Relay itself. It cannot ask itself.")  # fmt: skip
         run(
             c,
             """INSERT INTO dns_sites(tenant,site,enabled,forward,zones,changed,actor)

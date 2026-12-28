@@ -226,12 +226,12 @@ def test_the_tray_shows_every_role(host, monkeypatch):
         "read",
         lambda service="x", root=host.site: read(service, root),
     )
-    assert names() == [("Stratum Sensor", "running")]
+    assert names() == [("Stratum Relay", "running")]
     host.service.save_agent(host.agent, "code", pairing(), host.site)
     assert names() == [("DHCP/DNS agent", "agent-starting")]
     connector(host)
     assert names() == [
-        ("Stratum Sensor", "connected"),
+        ("Stratum Relay", "connected"),
         ("DHCP/DNS agent", "agent-starting"),
     ]
     assert site_status.worst(site_status.roles()) == "waiting"

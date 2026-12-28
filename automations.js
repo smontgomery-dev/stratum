@@ -65,7 +65,7 @@ const automationsView = (() => {
   async function render(root, current) {
     root.classList.add('ops', 'automations');
     if (location.protocol === 'file:') {
-      root.innerHTML = `<section class="panel">${empty('sync','Automations need the Stratum server','Workflows run in the server’s worker against live monitoring data.')}</section>`;
+      root.innerHTML = `<section class="panel">${empty('sync','Automations need Stratum Core','Workflows run in the server’s worker against live monitoring data.')}</section>`;
       return;
     }
     const key = tenant + '|' + siteChoice;

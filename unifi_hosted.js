@@ -75,7 +75,7 @@ const unifiHosted = (() => {
           'A controller at a hosting provider or on your own server, opened at an address like unifi.example.com:8443.',
           'the address, and a user name and password or an API key')}
       </div>
-      <p class="uh-hint">${icon('shield')}<span>The Stratum server signs in over HTTPS and only reads until you allow changes. No Stratum Sensor is involved, so the customer's network needs nothing installed.
+      <p class="uh-hint">${icon('shield')}<span>Stratum Core signs in over HTTPS and only reads until you allow changes. No Stratum Relay is involved, so the customer's network needs nothing installed.
         Is the console on a network Stratum already reaches? <button type="button" class="link" data-uh="local">Add it as a UniFi console instead</button>.</span></p>` +
       actions(`<button type="button" class="primary" data-uh="next"${state.where?'':' disabled'}>Continue${icon('right')}</button>`,false);
   }
@@ -92,7 +92,7 @@ const unifiHosted = (() => {
     const address = cloud ? '' : `<label>Controller address
         <input name="address" maxlength="300" required autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"
           placeholder="unifi.example.com:8443" value="${e(state.address)}"${state.resign?' readonly':''}>
-        <small>${state.resign ? 'The controller these sites are read from.' : 'Paste it from your browser. Leave the port out if you are not sure: Stratum tries 443, 8443 and 11443.'}</small>${state.resign ? '' : `<small class="uh-closed">${icon('shield')}<span>The Stratum server must be able to reach this address. To keep the controller closed to the internet, and if you can open it at unifi.ui.com, <button type="button" class="link" data-uh="cloud">use Ubiquiti's cloud instead</button>. It needs no open port.</span></small>`}</label>`;
+        <small>${state.resign ? 'The controller these sites are read from.' : 'Paste it from your browser. Leave the port out if you are not sure: Stratum tries 443, 8443 and 11443.'}</small>${state.resign ? '' : `<small class="uh-closed">${icon('shield')}<span>Stratum Core must be able to reach this address. To keep the controller closed to the internet, and if you can open it at unifi.ui.com, <button type="button" class="link" data-uh="cloud">use Ubiquiti's cloud instead</button>. It needs no open port.</span></small>`}</label>`;
     const user = login ? `<label>User name
         <input name="username" maxlength="120" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="stratum" value="${e(state.username)}"></label>` : '';
     const confirm = state.fingerprint ? `<div class="uh-cert" role="group" aria-label="Controller certificate">
@@ -296,7 +296,7 @@ const unifiHosted = (() => {
     const act = t.dataset.uh;
     if (act==='close') return dialog().close();
     if (act==='reveal') { const f = $('uh-secret'); f.type = f.type==='password' ? 'text' : 'password'; return }
-    if (act==='local') { dialog().close(); return enroll(false,{platform:'unifi',note:'A UniFi console on a network Stratum or a Stratum Sensor reaches. Enter its management address and API key.'}) }
+    if (act==='local') { dialog().close(); return enroll(false,{platform:'unifi',note:'A UniFi console on a network Stratum or a Stratum Relay reaches. Enter its management address and API key.'}) }
     if (act==='cloud') { state.where = 'cloud'; state.mode = 'cloud'; state.step = 1; state.error = ''; state.fingerprint = ''; state.secret = ''; return draw(true) }
     if (act==='next') { state.mode = state.where==='cloud' ? 'cloud' : state.mode==='key' ? 'key' : 'login'; state.step = 1; state.error = ''; return draw(true) }
     if (act==='back') { keep(); state.error = ''; state.fingerprint = ''; state.step = Math.max(0,state.step-1); return draw(true) }

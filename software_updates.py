@@ -111,8 +111,8 @@ STAGE_TEXT = {
     "refused": "The switch refused the account. It needs privilege 15 for RESTCONF and SSH.",
     "unreachable": "The switch could not be reached.",
     "failed": "The switch did not confirm the step.",
-    "download": "The Stratum Sensor could not download the image from Stratum.",
-    "old": "The Stratum Sensor is older than this server. Update the Stratum Sensor and schedule again.",
+    "download": "The Stratum Relay could not download the image from Stratum.",
+    "old": "The Stratum Relay is older than this server. Update the Stratum Relay and schedule again.",
 }
 ACTIVATE_TEXT = {
     "sent": "Activation sent. The switch is reloading on {version}.",
@@ -199,7 +199,7 @@ def begin_upload(user, data):
     if free < data.size * 2 + 512 * 1024**2:
         raise HTTPException(
             507,
-            f"Not enough free space on the Stratum server: {size_text(free)} free, about {size_text(data.size * 2)} needed.",
+            f"Not enough free space on Stratum Core: {size_text(free)} free, about {size_text(data.size * 2)} needed.",
         )
     uid = uuid.uuid4().hex
     (INCOMING / f"{uid}.json").write_text(
@@ -493,7 +493,7 @@ def _checks(c, user, row, image=None):
             problems.append(f"The switch already runs {image['version']}.")
         if not path_of(image).is_file():
             problems.append(
-                "The image file is missing on the Stratum server. Upload it again."
+                "The image file is missing on Stratum Core. Upload it again."
             )
     return problems
 
@@ -891,7 +891,7 @@ def claim(c, remote=None, copies=None):
             "commit": "Committing the new release",
             "abort": "Telling the switch to return to its previous release",
         }[step]
-        + (" through the Stratum Sensor" if remote else ""),
+        + (" through the Stratum Relay" if remote else ""),
     )
     return job
 
@@ -950,7 +950,7 @@ def progress(c, lease, step, done, total, owner=None):
         return
     percent = max(0, min(100, done * 100 // total))
     text = {
-        "download": "Sending the image to the Stratum Sensor ({p}%)",
+        "download": "Sending the image to the Stratum Relay ({p}%)",
         "check": "Checking the switch's install mode and free flash",
         "copy": "Copying the image to the switch ({p}%)",
         "verify": "Checking the image on the switch (MD5)",

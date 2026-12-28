@@ -164,11 +164,11 @@ def _again(c, user, text):
         s=serial,
     ).all()
     if not rows or not all(_mine(user, r) for r in rows):
-        raise HTTPException(404, "No box with this serial number was here before.")
+        raise HTTPException(404, "No relay with this serial number was here before.")
     if any(not r.gone for r in rows):
         raise HTTPException(
             409,
-            "This serial number is in use. Remove that box from its site or from the "
+            "This serial number is in use. Remove that relay from its site or from the "
             "stock first.",
         )
     return serial
@@ -194,15 +194,15 @@ def _stocked(c, user, serial):
         s=serial,
     ).first()
     if not _mine(user, row):
-        raise HTTPException(404, "No box in stock has this serial number.")
+        raise HTTPException(404, "No relay in stock has this serial number.")
     if row.blocked:
         raise HTTPException(
             409,
-            "This serial number is blocked, because the box was swapped. Install the box "
+            "This serial number is blocked, because the relay was swapped. Install the relay "
             "again and take it into stock with its new claim code.",
         )
     if row.connector:
-        raise HTTPException(409, "This box is assigned to a site already.")
+        raise HTTPException(409, "This relay is assigned to a site already.")
     return row
 
 
@@ -367,14 +367,14 @@ def swap(user, uid, data):
             t=user["tenant"],
         ).first()
         if not old:
-            raise HTTPException(404, "Stratum Sensor unavailable.")
+            raise HTTPException(404, "Stratum Relay unavailable.")
         if not old.last_seen:
             raise HTTPException(
                 409,
-                "This Stratum Sensor never connected. Cancel it and add another one.",
+                "This Stratum Relay never connected. Cancel it and add another one.",
             )
         if old.uninstall_requested:
-            raise HTTPException(409, "This Stratum Sensor is being uninstalled.")
+            raise HTTPException(409, "This Stratum Relay is being uninstalled.")
         if run(
             c,
             "SELECT 1 FROM site_connectors WHERE replaces=:i AND revoked IS NULL",
@@ -423,7 +423,7 @@ def _spare_name(c, tenant, site, name):
         spare = f"{name[:58]}-new" + (str(i) if i > 1 else "")
         if not connectors.named(c, tenant, site, spare):
             return spare
-    raise HTTPException(409, "Remove the waiting Stratum Sensors of this site first.")
+    raise HTTPException(409, "Remove the waiting Stratum Relays of this site first.")
 
 
 def take_over(c, uid, actor="connector"):

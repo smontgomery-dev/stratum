@@ -15,7 +15,7 @@ const exposureView = (() => {
   const live = s => s.state === 'queued' || s.state === 'running';
   const again = () => { $('operations-view').key = null; return showOperation() };
   const failures = {
-    waiting:'Nothing picked up this scan. An older Stratum Sensor can scan after it has updated itself to this version.',
+    waiting:'Nothing picked up this scan. An older Stratum Relay can scan after it has updated itself to this version.',
     lost:'The connection to the scanner dropped before it finished. Start it again.',
     blocked:'This address or network no longer belongs to the site, so nothing was scanned.',
     failed:'The scan stopped on an unexpected error.'
@@ -52,10 +52,10 @@ const exposureView = (() => {
   function last(data, kind) {
     const s = data.scans.find(x => x.kind === kind && !live(x));
     if (!s) return '';
-    const from = s.kind === 'public' ? ` from ${s.runner ? esc(s.connector || 'another Stratum Sensor') : 'the Stratum server'}` : '';
+    const from = s.kind === 'public' ? ` from ${s.runner ? esc(s.connector || 'another Stratum Relay') : 'Stratum Core'}` : '';
     if (s.state === 'failed') return `<p class="speed-error">${esc(failures[s.error] || failures.failed)}</p>`;
     if (s.state === 'stopped') return `<p class="speed-note">The last scan was stopped ${esc(ago(s.finished))}.</p>`;
-    if (s.trust === 'same') return `<p class="speed-error">The last scan proves nothing. The Stratum server uses this same public address, so it looked at the site from behind its own firewall. Scan from a Stratum Sensor at another site instead.</p>`;
+    if (s.trust === 'same') return `<p class="speed-error">The last scan proves nothing. Stratum Core uses this same public address, so it looked at the site from behind its own firewall. Scan from a Stratum Relay at another site instead.</p>`;
     return `<p class="speed-note">Last scan ${esc(ago(s.finished))}${from}${s.kind === 'network' ? `: ${plural(s.found, 'device')} on ${plural(s.scanned || 0, 'address', 'addresses')}` : ''}.${s.trust === 'unknown' && s.kind === 'public' ? ' The server could not find out its own public address. If it stands at this site, the result says little.' : ''}${s.cut ? ' It stopped after an hour, before the end. Scan fewer subnets at a time.' : ''}</p>`;
   }
 
@@ -69,18 +69,18 @@ const exposureView = (() => {
     const f = state.form, running = data.scans.filter(s => s.kind === 'public' && live(s));
     if (!data.public.some(a => a.address === f.address)) f.address = data.public[0]?.address || '';
     const a = data.public.find(x => x.address === f.address);
-    if (!a) return `<section class="op-box"><h2>From the internet</h2><p>Stratum does not know this site's public address yet. It learns it from the site's Stratum Sensor or firewall, usually within minutes.</p></section>`;
+    if (!a) return `<section class="op-box"><h2>From the internet</h2><p>Stratum does not know this site's public address yet. It learns it from the site's Stratum Relay or firewall, usually within minutes.</p></section>`;
     if (!a.vantages.some(v => v.id === f.vantage)) f.vantage = '';
     const busy = state.busy === 'public' || running.some(s => s.target === a.address);
     return `<section class="op-box"><h2>From the internet</h2>
       <p>Checks what answers at the site's public address, as a stranger would see it.</p>
       <form data-kind="public"><div class="cap-fields">
         <label>Public address<select name="address" id="scan-address">${options(data.public.map(x => [x.address, x.address + (x.provider ? ` · ${x.provider}` : '')]), a.address)}</select></label>
-        <label>Look from<select name="vantage" id="scan-vantage">${options([['', 'The Stratum server'], ...a.vantages.map(v => [v.id, `${v.name} at ${v.site}`])], f.vantage)}</select></label>
+        <label>Look from<select name="vantage" id="scan-vantage">${options([['', 'Stratum Core'], ...a.vantages.map(v => [v.id, `${v.name} at ${v.site}`])], f.vantage)}</select></label>
         <label>Check<select name="ports" id="scan-ports">${options([['common', 'The usual ports (a minute)'], ['all', 'Every port (about 10 minutes)']], f.ports)}</select></label></div>
         ${a.confirmed ? '' : `<label class="inline scan-mine"><input type="checkbox" name="mine" id="scan-mine" ${f.mine ? 'checked' : ''}> ${esc(a.address)} belongs to this site, and I may have it scanned</label>`}
         <div class="cap-start"><button type="submit" class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Scanning…' : 'Scan public address'}</button>
-        <p>The firewall may take this for an attack and block ${f.vantage ? 'the other site' : 'the Stratum server'} for a while.${f.vantage ? '' : ' If the site reaches Stratum over the same address, allow it there first.'}</p></div></form>
+        <p>The firewall may take this for an attack and block ${f.vantage ? 'the other site' : 'Stratum Core'} for a while.${f.vantage ? '' : ' If the site reaches Stratum over the same address, allow it there first.'}</p></div></form>
       ${running.map(progress).join('')}
       ${state.error.public ? `<p class="speed-error" role="alert">${esc(state.error.public)}</p>` : ''}${last(data, 'public')}${plan(data, 'public')}</section>`;
   }
@@ -95,14 +95,14 @@ const exposureView = (() => {
     const busy = state.busy === 'network' || running.length;
     const picked = new Set(chosen(data)), size = allowed(data).filter(s => picked.has(s.prefix)).reduce((n, s) => n + s.size, 0);
     const over = size > data.limit, outside = data.subnets.filter(s => !s.allowed);
-    const from = data.remote ? data.connector : 'The Stratum server';
+    const from = data.remote ? data.connector : 'Stratum Core';
     const list = allowed(data).map(s => `<label class="inline"><input type="checkbox" name="net" value="${esc(s.prefix)}" ${picked.has(s.prefix) ? 'checked' : ''}> <span>${esc(s.prefix)}</span>${s.name ? `<small>${esc(s.name)}</small>` : ''}</label>`).join('');
     const body = data.problem ? `<p>${esc(data.problem)}</p>`
       : !list ? '<p>Give this site its management networks first, in Site settings. A scan stays inside them.</p>'
       : `<form data-kind="network"><fieldset class="scan-nets"><legend>Subnets</legend>${list}</fieldset>
         <div class="cap-fields"><label>Leave out<input name="skip" id="scan-skip" maxlength="1000" autocomplete="off" placeholder="10.0.0.40/32, 10.0.8.0/24" value="${esc(f.skip)}"></label></div>
         <div class="cap-start"><button type="submit" class="primary" ${busy || over || !picked.size ? 'disabled' : ''}>${busy ? 'Scanning…' : 'Scan network'}</button>
-        <p>${over ? `<b>That is ${formatCount(size)} addresses. Choose at most ${formatCount(data.limit)} at a time.</b>` : `${esc(from || 'The Stratum Sensor')} asks each address gently and never signs in. Leave out machines that must not be disturbed.`}</p></div></form>`;
+        <p>${over ? `<b>That is ${formatCount(size)} addresses. Choose at most ${formatCount(data.limit)} at a time.</b>` : `${esc(from || 'The Stratum Relay')} asks each address gently and never signs in. Leave out machines that must not be disturbed.`}</p></div></form>`;
     return `<section class="op-box"><h2>Inside the network</h2>
       <p>Finds the devices at the site, what is open on them, and what is weak about it.</p>${body}
       ${outside.length ? `<p class="speed-note">Not scanned, because they are outside the site's management networks: ${outside.slice(0, 6).map(s => esc(s.prefix)).join(', ')}${outside.length > 6 ? ` and ${outside.length - 6} more` : ''}. Add them in Site settings to include them.</p>` : ''}
@@ -184,7 +184,7 @@ const exposureView = (() => {
     const rows = data.scans.slice(0, 20).map(s => {
       const [tone, word] = s.trust === 'same' && s.state === 'done' ? ['partial', 'Proves nothing'] : words_[s.state];
       return [esc(date(s.created)), s.kind === 'public' ? 'From the internet' : 'Inside the network', `<span class="scan-target">${esc(s.target.replaceAll(',', ', '))}</span>${s.ports === 'all' ? '<small>Every port</small>' : ''}`,
-        esc(s.runner ? s.connector || 'Stratum Sensor' : 'Stratum server'), s.planned ? 'Schedule' : esc(s.actor), badge(tone, word)];
+        esc(s.runner ? s.connector || 'Stratum Relay' : 'Stratum Core'), s.planned ? 'Schedule' : esc(s.actor), badge(tone, word)];
     });
     return `<details class="op-box scan-table" data-keep="history" ${state.open.has('history') ? 'open' : ''}><summary>Past scans</summary>${table(['Time', 'Kind', 'Scanned', 'From', 'Started by', 'Result'], rows)}</details>`;
   }
@@ -215,7 +215,7 @@ const exposureView = (() => {
       ${kind === 'network' ? `<label>Subnets<input name="networks" maxlength="1000" value="${esc(picked)}" placeholder="All of the site's management networks"></label>
         <label>Leave out<input name="skip" maxlength="1000" value="${esc(skip)}"></label>`
         : `<label>Check<select name="ports">${options([['common', 'The usual ports'], ['all', 'Every port']], p?.ports || 'common')}</select></label>
-        <p>It runs from the Stratum server, and only to an address that was confirmed here.</p>`}
+        <p>It runs from Stratum Core, and only to an address that was confirmed here.</p>`}
       <p>Turn on “Serious finding in an exposure scan” and “New device on the network” under Alerts to hear about changes.</p>
       <footer>${opUI.action('Save', true)}</footer>`,
       async v => {

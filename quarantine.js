@@ -309,7 +309,7 @@ const quarantineView = (() => {
   }
   async function page(root,current) {
     clearTimeout(timer);
-    if (preview()) { root.innerHTML = `<section class="panel">${empty('lock','Quarantine needs the Stratum server','The demo changes no device.')}</section>`; return }
+    if (preview()) { root.innerHTML = `<section class="panel">${empty('lock','Quarantine needs Stratum Core','The demo changes no device.')}</section>`; return }
     const site = $('site').value, [data,advice] = await Promise.all([api('quarantine?site='+encodeURIComponent(site)),api('quarantine/advice?site='+encodeURIComponent(site))]);
     if (!data || !current()) return;
     if (data.open.some(moving)) timer = setTimeout(()=>{ if (readRoute().page==='quarantine' && !$('guide').open) showOperation() },2000);

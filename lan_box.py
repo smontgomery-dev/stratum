@@ -332,6 +332,6 @@ def save(user, data: Settings):
             n=now(),
             a=user["name"],
         )
-        what = "let the Stratum Sensor ask for DHCP servers" if data.ask else "let the Stratum Sensor only listen"  # fmt: skip
+        what = "let the Stratum Relay ask for DHCP servers" if data.ask else "let the Stratum Relay only listen"  # fmt: skip
         audit(c, user, what, data.site, data.site)
     return True

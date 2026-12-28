@@ -1,6 +1,6 @@
 """From a FortiGate's log line to every page that should show it: Firewall logs, Threat
 intelligence, Suspicious clients, Intrusion detection, Quarantine, Incidents and alerts.
-Lines enter the way a Stratum Sensor sends them. Documentation addresses and names only."""
+Lines enter the way a Stratum Relay sends them. Documentation addresses and names only."""
 
 import auto_quarantine
 import db

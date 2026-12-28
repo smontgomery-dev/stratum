@@ -165,7 +165,7 @@ const approvalsView = (() => {
   function policy(on) {
     panel(on ? 'Require approvals' : 'Turn off approvals',
       (on ? `<p>Every administrator, including you, needs another administrator to approve:</p>
-        <ul><li>Port changes and new VLANs</li><li>Putting a client in quarantine, and releasing it before its timer</li><li>Changes applied by ChangeGuard, including vPC</li><li>Opening a console in configure mode</li></ul>
+        <ul><li>Port changes and new VLANs</li><li>Putting a client in quarantine, and releasing it before its timer</li><li>Changes applied by Stratum ChangeGuard, including vPC</li><li>Opening a console in configure mode</li></ul>
         <p>This covers every site in the organization. Turning it off again needs a second administrator too.</p>`
         : `<p>Another administrator has to approve this.</p>${field('reason', 'Reason · optional', null, '', true)}`)
       + `<footer>${action(on ? 'Require approvals' : 'Send for approval', true)}</footer>`,
@@ -179,7 +179,7 @@ const approvalsView = (() => {
 
   async function page(root, current) {
     clearTimeout(timer);
-    if (preview()) { root.innerHTML = demoOnly('Approvals','Change approvals need the Stratum server, which holds each change for a second administrator.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Approvals','Change approvals need Stratum Core, which holds each change for a second administrator.'); return }
     const data = await api('approvals');
     if (!data || !current()) return;
     const p = data.policy, site = $('site').value;

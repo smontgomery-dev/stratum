@@ -62,7 +62,7 @@ CONSOLE_KINDS = ("vlan", "profile", "description", "neighbors", "lacp")
 CONSOLE_NOTE = (
     "Choose Apply to switch: Stratum runs these lines in a console session you can watch, "
     "saves the configuration and polls the switch. It stops at the first line the switch refuses. "
-    "There is no automatic rollback here; ChangeGuard's timed rollback covers Catalyst 9300 17.12 and Nexus 9000 10.3."
+    "There is no automatic rollback here; Stratum ChangeGuard's timed rollback covers Catalyst 9300 17.12 and Nexus 9000 10.3."
 )
 # Fields that take more than one line of text, with their limits.
 LONG_FIELDS = {("acl", "rules"): 12000}
@@ -249,13 +249,13 @@ def build_preview(c, user, x):
                     t=user["tenant"],
                     s=x.site,
                 ).first(),
-                "Switch setup points syslog and SNMP at this site's Stratum Sensor. Pair a Stratum Sensor here first.",
+                "Switch setup points syslog and SNMP at this site's Stratum Relay. Pair a Stratum Relay here first.",
             )
             # The address comes from the connector itself, never from the form.
             collectors = connector_address.collectors(c, user["tenant"], x.site)
             check(
                 collectors,
-                "No Stratum Sensor at this site has reported its LAN address yet. Update it to this release and let it reconnect.",
+                "No Stratum Relay at this site has reported its LAN address yet. Update it to this release and let it reconnect.",
             )
             if f.get("snmp") == "SNMPv3 read-only":
                 # Created once per site; the syslog intake delivers it to the connectors.
@@ -470,7 +470,7 @@ def build_preview(c, user, x):
                     commands.supported(
                         r.platform, d.get("release") or "", d.get("model") or ""
                     ),
-                    "Description changes require a supported ChangeGuard switch.",
+                    "Description changes require a supported Stratum ChangeGuard switch.",
                 )
                 value = need("description")
                 previous = ports[selected[0]].get("description") or ""

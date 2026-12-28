@@ -22,7 +22,7 @@ What moves in the console, where it is chosen, and how it stays smooth.
 
 ## Three.js
 
-`vendor/three.js` is three.js 0.188.0 (MIT) with OrbitControls, reduced to the classes that `diagram3d.js` uses and built as a plain script, so it also works when the console is opened from disk. The browser reads it from the Stratum server when 3D is first opened, never from the internet. To update it, in an empty folder:
+`vendor/three.js` is three.js 0.188.0 (MIT) with OrbitControls, reduced to the classes that `diagram3d.js` uses and built as a plain script, so it also works when the console is opened from disk. The browser reads it from Stratum Core when 3D is first opened, never from the internet. To update it, in an empty folder:
 
 ```sh
 npm install three@<version> esbuild

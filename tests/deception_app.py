@@ -129,7 +129,7 @@ def test_deception(client):
         expect(card).to_contain_text("On at every site, also new ones")
         card.locator("summary").click()
         expect(card).to_contain_text("Working")
-        expect(card).to_contain_text("No Stratum Sensor yet")
+        expect(card).to_contain_text("No Stratum Relay yet")
         shot("3-plugin-on")
 
         to(SITE, "decoys")

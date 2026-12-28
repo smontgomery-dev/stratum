@@ -92,7 +92,7 @@ def undo(platform, collectors, *, vrf="", api_off=False, ports=None):
 
     if not hosts:
         notes.append(
-            "No Stratum Sensor address is on record for this site, so syslog and trap host lines are left out. Remove any host that points at a former Stratum Sensor."
+            "No Stratum Relay address is on record for this site, so syslog and trap host lines are left out. Remove any host that points at a former Stratum Relay."
         )
     if platform in ("iosxe", "ios"):
         out += [
@@ -265,7 +265,7 @@ def _idle(c, uid):
     if busy:
         raise HTTPException(
             409,
-            "A poll, console session, vPC change or ChangeGuard run is active for this switch. Try again when it ends.",
+            "A poll, console session, vPC change or Stratum ChangeGuard run is active for this switch. Try again when it ends.",
         )
 
 

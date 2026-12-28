@@ -94,11 +94,17 @@ The signing secret (`whsec_…`) is shown once when the webhook is added. To che
 ```python
 import hashlib, hmac, time
 
+
 def valid(secret: str, headers, body: bytes) -> bool:
     stamp = headers["X-Stratum-Timestamp"]
     if abs(time.time() - int(stamp)) > 300:
         return False
-    expected = "sha256=" + hmac.new(secret.encode(), stamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    expected = (
+        "sha256="
+        + hmac.new(
+            secret.encode(), stamp.encode() + b"." + body, hashlib.sha256
+        ).hexdigest()
+    )
     return hmac.compare_digest(expected, headers["X-Stratum-Signature"])
 ```
 

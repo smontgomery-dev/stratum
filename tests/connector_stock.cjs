@@ -85,11 +85,11 @@ with tempfile.TemporaryDirectory() as tmp:
     const go = name => page.evaluate(n => document.querySelector(`nav [data-page="${n}"]`).click(), name);
     await go('connector-stock');
     const stock = page.locator('#connector-stock');
-    await stock.getByText('No boxes in stock').waitFor();
+    await stock.getByText('No relays in stock').waitFor();
 
     const take = async (name,note) => {
       const code = await box(name,'code');
-      await stock.getByRole('button',{name:'Take in a box'}).click();
+      await stock.getByRole('button',{name:'Take in a relay'}).click();
       await page.fill('#editor [name=claim]', code.toLowerCase());
       await page.fill('#editor [name=note]', note);
       await page.click('#apply');
@@ -112,7 +112,7 @@ with tempfile.TemporaryDirectory() as tmp:
     await go('connectors');
     await page.locator('.connectors-page .badge.online',{hasText:'Connected'}).waitFor();
     await go('connector-stock');
-    await stock.getByText('No boxes in stock').waitFor();
+    await stock.getByText('No relays in stock').waitFor();
 
     // A copy of its first key asks again: refused, and the site's window says so.
     assert.equal((await box('one','join')).waiting, true);
@@ -143,7 +143,7 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.locator('#connector-list').getByText('Being swapped').waitFor({state:'detached'});
     await page.locator('#connector-list').getByText('Serial number '+second).waitFor();
     assert.equal(await page.locator('#connector-list article').count(), 1);
-    assert.equal(await page.locator('#connector-list strong').first().textContent(), 'box-01');
+    assert.equal(await page.locator('#connector-list strong').first().textContent(), 'relay-01');
 
     // Now by a computer with a setup code, at once.
     await page.locator('#connector-list [data-swap]').click();

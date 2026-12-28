@@ -131,7 +131,7 @@ def create(user, data):
         if not site.remote:
             raise HTTPException(
                 409,
-                "Pair a Stratum Sensor first. Scans run on the site's Stratum Sensor.",
+                "Pair a Stratum Relay first. Scans run on the site's Stratum Relay.",
             )
         nets = ranges(data.networks or site.networks or "")
         if not nets:

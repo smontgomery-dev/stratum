@@ -111,7 +111,7 @@ A client is named from the firewall's DHCP leases and name table. Repeated attem
 
 ## Blocking on your firewall
 
-A Stratum Sensor can offer the lists to the site's firewall. See [firewall-feeds.md](firewall-feeds.md).
+A Stratum Relay can offer the lists to the site's firewall. See [firewall-feeds.md](firewall-feeds.md).
 
 ## For other modules
 

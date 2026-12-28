@@ -282,7 +282,7 @@ def listing(user):
             "last_seen": r.last_seen,
             "expires": None if r.certificate else r.expires,
             "address": r.lan_address,
-            # physical (Stratum Connector), virtual (Stratum VConnector) or not a box.
+            # physical (Stratum Relay), virtual (Stratum VRelay) or not a box.
             "machine": machines.get(r.id),
             "policy": r.updates or "auto",
             **{
@@ -457,7 +457,7 @@ def register(c, user, data, replaces=None):
         run(c, "UPDATE devices SET due=0 WHERE tenant=:t AND site=:s", **params)
     if named(c, tenant, site, data.name):
         raise HTTPException(
-            409, "Revoke the existing Stratum Sensor or choose another name."
+            409, "Revoke the existing Stratum Relay or choose another name."
         )
     if (
         claimed
@@ -526,7 +526,7 @@ def revoke(user, uid):
             tenant=user["tenant"],
         ).first()
         if not row:
-            raise HTTPException(404, "Stratum Sensor unavailable.")
+            raise HTTPException(404, "Stratum Relay unavailable.")
         connector_stock.returned(c, uid)
         # Keep a running device lease until timeout to avoid simultaneous reads.
         run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
@@ -560,7 +560,7 @@ def uninstall(user, uid):
         if not row:
             raise HTTPException(
                 404,
-                "Stratum Sensor unavailable. A Stratum Sensor that never paired can be forgotten.",
+                "Stratum Relay unavailable. A Stratum Relay that never paired can be forgotten.",
             )
         tenancy.audit(c, user, "uninstall connector", row.name, row.site)
     return True
@@ -579,7 +579,7 @@ def forget(user, uid):
             tenant=user["tenant"],
         ).first()
         if not row:
-            raise HTTPException(404, "Stratum Sensor unavailable.")
+            raise HTTPException(404, "Stratum Relay unavailable.")
         connector_stock.returned(c, uid)
         run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
         tenancy.audit(c, user, "forget connector", row.name, row.site)
@@ -614,7 +614,7 @@ def restore(user, site):
             **params,
         ).first():
             raise HTTPException(
-                409, "Revoke all Stratum Sensors before restoring the polling worker."
+                409, "Revoke all Stratum Relays before restoring the polling worker."
             )
         if run(
             c,
@@ -624,7 +624,7 @@ def restore(user, site):
         ).first():
             raise HTTPException(
                 409,
-                "Verify outstanding ChangeGuard runs before restoring local polling.",
+                "Verify outstanding Stratum ChangeGuard runs before restoring local polling.",
             )
         if not run(
             c, "DELETE FROM remote_sites WHERE tenant=:t AND site=:s", **params
@@ -956,7 +956,7 @@ def request_rotation(user, uid):
             tenant=user["tenant"],
         ).first()
         if not row:
-            raise HTTPException(404, "Stratum Sensor unavailable.")
+            raise HTTPException(404, "Stratum Relay unavailable.")
         tenancy.audit(c, user, "rotate connector certificate", row.name, row.site)
     return True
 
@@ -1136,7 +1136,7 @@ def prefer(user, uid):
             t=user["tenant"],
         ).first()
         if not row:
-            raise HTTPException(404, "Stratum Sensor unavailable.")
+            raise HTTPException(404, "Stratum Relay unavailable.")
         lock_site(c, user["tenant"], row.site)
         first = run(
             c,

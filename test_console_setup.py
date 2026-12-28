@@ -139,7 +139,7 @@ def test_other_collectors_and_viewers_cannot_set_up(client, switch_key, monkeypa
     uid = enrolled(client)
     monkeypatch.setenv("COLLECTOR", "site-a")
     status = client.get(f"/devices/{uid}/access").json()
-    assert "another Stratum server" in status["setup"]
+    assert "another Stratum Core" in status["setup"]
     assert client.post(f"/devices/{uid}/console-setup/key", json={}).status_code == 409
     monkeypatch.delenv("COLLECTOR")
     client.post("/logout")

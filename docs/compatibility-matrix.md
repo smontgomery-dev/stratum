@@ -2,7 +2,7 @@
 
 Last reviewed 2026-12-17 on branch `claude/vendor-os-wireless-tests`.
 
-**Nothing in this matrix was tested on real hardware or a virtual network OS.** The sandbox could not reach Cisco DevNet always-on sandboxes (host not allowed) and had no Docker engine for cEOS, SONiC-VS or vJunos. Every result below comes from replaying responses through `httpx.MockTransport` or a fake SSH session, running the same code a worker or Stratum Sensor runs.
+**Nothing in this matrix was tested on real hardware or a virtual network OS.** The sandbox could not reach Cisco DevNet always-on sandboxes (host not allowed) and had no Docker engine for cEOS, SONiC-VS or vJunos. Every result below comes from replaying responses through `httpx.MockTransport` or a fake SSH session, running the same code a worker or Stratum Relay runs.
 
 How much each fixture can be trusted depends on where its shape came from:
 
@@ -20,7 +20,7 @@ Tests: `test_compat_matrix.py` covers switches and `test_wireless_matrix.py` cov
 - **Tables**: LLDP/CDP neighbors, learned MACs and ARP-matched client IPs. Only qualified releases read these. Other releases show them as unknown, never empty.
 - **Routing**: routing and neighbor tables (`routing.profile`).
 - **Backups / ACLs**: saved configuration (`config_reader.capture`), which also feeds the ACLs tab.
-- **Wizards**: every reference wizard renders through `/change-plans`. Applied changes (ChangeGuard) remain limited to Catalyst 9300 on IOS XE 17.12 and Nexus 9000 on NX-OS 10.3. This work did not widen them.
+- **Wizards**: every reference wizard renders through `/change-plans`. Applied changes (Stratum ChangeGuard) remain limited to Catalyst 9300 on IOS XE 17.12 and Nexus 9000 on NX-OS 10.3. This work did not widen them.
 
 ## Switches
 

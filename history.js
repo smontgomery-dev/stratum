@@ -300,7 +300,7 @@ const historyView = (() => {
       hover(root.querySelector('.hist-chart'),data.points || data.timeline,data,p => [['Download',bytes(p.tx)],['Upload',bytes(p.rx)],...(p.clients ? [['Clients',formatCount(p.clients)]] : [])]);
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('History','It needs the Stratum server, which adds up every poll over months and years.'); return }
+    if (preview()) { root.innerHTML = demoOnly('History','It needs Stratum Core, which adds up every poll over months and years.'); return }
     const wanted = path(), scope = tenant+'|'+$('site').value;
     // Another organization or site has other devices.
     if (root.histScope!==scope && root.histScope) { state.open = null; state.query = ''; root.histScope = scope; drawn = ''; return page(root,current) }
@@ -375,7 +375,7 @@ const historyView = (() => {
         catch (error) { status.textContent = error.message; save.disabled = false }
       };
     };
-    if (preview() || !platformAdmin) { root.innerHTML = `<div class="panel">${empty('activity','History settings',preview() ? 'These settings need the Stratum server.' : 'Only a platform administrator can see and change how long history is kept.')}</div>`; return }
+    if (preview() || !platformAdmin) { root.innerHTML = `<div class="panel">${empty('activity','History settings',preview() ? 'These settings need Stratum Core.' : 'Only a platform administrator can see and change how long history is kept.')}</div>`; return }
     root.innerHTML = `<div class="panel">${empty('sync','Loading settings','')}</div>`;
     try { draw(await api('settings/history')) }
     catch (error) { root.innerHTML = `<div class="panel">${empty('warning','Settings unavailable',error.message)}</div>` }

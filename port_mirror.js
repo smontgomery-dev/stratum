@@ -45,7 +45,7 @@ const portMirror = (() => {
   }
 
   // ---------------------------------------------------------------- the ports
-  const INTRO = `<p>The switch sends a copy of everything on the firewall's port to a second port. Plug a spare network card of the Stratum box into that second port. The firewall needs no setting for this, so it works with any firewall.</p>`;
+  const INTRO = `<p>The switch sends a copy of everything on the firewall's port to a second port. Plug a spare network card of the Stratum Relay into that second port. The firewall needs no setting for this, so it works with any firewall.</p>`;
   const WIRE = `<p class="pc-hint">The copy is what is on the cable: encrypted traffic stays encrypted. Stratum still sees who talks to whom, site names and how connections start. Reading the content needs a firewall that decrypts it.</p>`;
   const about = p => [p.on.length ? p.on.join(', ')+(p.count > p.on.length ? ` and ${p.count-p.on.length} more` : '') : p.count ? p.count+(p.count === 1 ? ' device' : ' devices') : '',p.description,p.up ? rate(p.speed) || 'up' : 'nothing connected'].filter(Boolean).join(' · ');
   function ports(name,label,rows,value,none) {
@@ -62,8 +62,8 @@ const portMirror = (() => {
     const f = show("Copy the firewall's port · "+held.site,`${INTRO}
       ${held.switches.length > 1 ? `<label>Switch<select name="switch">${held.switches.map(x => `<option value="${esc(x.id)}"${x.id === s.id ? ' selected' : ''}>${esc(x.name)} · ${esc(x.label)}${x.source ? ' · leads to the firewall' : ''}</option>`).join('')}</select></label>` : `<p>Switch: <b>${esc(s.name)}</b> · ${esc(s.label)}</p>`}
       ${ports('source','Port that leads to the firewall',s.ports,pick.source,'Choose a port')}${why}
-      ${ports('target','Port for the copy, to the box',to,pick.target,'Choose a port')}
-      <p class="pc-hint">${s.box ? `The box reaches Stratum through ${esc(s.box)}. Leave that cable where it is and use a second network card for the copy.` : 'Use a second network card of the box. The one it reaches Stratum with stays as it is.'}</p>
+      ${ports('target','Port for the copy, to the relay',to,pick.target,'Choose a port')}
+      <p class="pc-hint">${s.box ? `The relay reaches Stratum through ${esc(s.box)}. Leave that cable where it is and use a second network card for the copy.` : 'Use a second network card of the relay. The one it reaches Stratum with stays as it is.'}</p>
       ${s.able && s.mirrors.length ? `<div class="pc-note warn">This switch already copies ${s.mirrors.map(m => `${list(m.sources) || 'other traffic'} to ${list([m.target || 'another place'])}`).join(', and ')}. You choose next whether that stays.</div>` : ''}
       ${s.able ? '' : `<div class="pc-note">Stratum cannot set up a copy on ${esc(s.label)}. It shows you the exact steps instead.</div>`}
       ${WIRE}<footer>${s.able ? '<button type="button" id="mirror-manual">Show me the steps instead</button>' : ''}${opUI.action(s.able ? 'Continue' : 'Show the steps',true)}</footer>`,
@@ -78,14 +78,14 @@ const portMirror = (() => {
   // ---------------------------------------------------------------- by hand
   function manual(kind = held.switches.length ? chosen().guide : 'other') {
     run++;
-    const g = held.guides[kind], from = pick.source || "the firewall's port", to = pick.target || "the box's port";
+    const g = held.guides[kind], from = pick.source || "the firewall's port", to = pick.target || "the relay's port";
     const fill = text => text.replaceAll('{source}',pick.source || '<port to the firewall>').replaceAll('{target}',pick.target || '<port to the box>');
     const say = text => esc(text).replaceAll('{source}',`<b>${esc(from)}</b>`).replaceAll('{target}',`<b>${esc(to)}</b>`);
     show('Steps for the switch',`${held.switches.length ? '' : `${INTRO}<p class="pc-hint">Stratum manages no switch at ${esc(held.site)}, so set this up on the switch itself.</p>`}
       <label>Switch<select name="kind">${Object.entries(held.guides).map(([k,x]) => `<option value="${k}"${k === kind ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>
       ${g.commands ? `<p>Run this on the switch. It copies ${list([from])} in both directions to ${list([to])}.</p><pre class="mirror-commands"><code>${esc(fill(g.commands))}</code></pre><p><button type="button" id="mirror-copy">Copy the commands</button></p>`
         : `<ol>${g.steps.map(x => `<li>${say(x)}</li>`).join('')}</ol>`}
-      <p class="pc-hint">Look first whether the switch already has a port mirror. Many models allow only one or two, and the same number or name replaces what is there. The port to the box stops being a normal port. It should be at least as fast as the port to the firewall.</p>
+      <p class="pc-hint">Look first whether the switch already has a port mirror. Many models allow only one or two, and the same number or name replaces what is there. The port to the relay stops being a normal port. It should be at least as fast as the port to the firewall.</p>
       ${WIRE}${foot('I have done this',held.switches.length ? 'Back' : 'Close')}`,() => arrive()).elements.kind.onchange = e => manual(e.target.value);
     if ($('mirror-copy')) $('mirror-copy').onclick = async e => { await navigator.clipboard.writeText(fill(g.commands)); e.target.textContent = 'Copied' };
     back(held.switches.length ? choose : shut);
@@ -205,7 +205,7 @@ const portMirror = (() => {
   // ---------------------------------------------------------------- does it arrive?
   async function arrive(said = '') {
     const mine = ++run, started = Date.now(), done = said ? `<div class="pc-note ok">${esc(said)}</div>` : '';
-    waiting('Waiting for the copy at the box…','Plug the spare network card of the box into '+(pick.target || 'the port you chose')+'. The first packets normally arrive within a minute.');
+    waiting('Waiting for the copy at the relay…','Plug the spare network card of the relay into '+(pick.target || 'the port you chose')+'. The first packets normally arrive within a minute.');
     let site, last = '';
     while (open_(mine)) {
       try {
@@ -214,7 +214,7 @@ const portMirror = (() => {
         if (!open_(mine)) return;
         if (card) {
           finish();
-          show('The copy arrives',`${done}<div class="pc-note ok" role="status"><b class="mirror-head">The box receives the copy on ${esc(card.name)}${card.speed ? ` (${rate(card.speed)})` : ''}.</b>Intrusion detection reads it from now on.</div>
+          show('The copy arrives',`${done}<div class="pc-note ok" role="status"><b class="mirror-head">The relay receives the copy on ${esc(card.name)}${card.speed ? ` (${rate(card.speed)})` : ''}.</b>Intrusion detection reads it from now on.</div>
             ${site.copy.notes.map(n => `<div class="pc-note warn">${esc(n)}</div>`).join('')}${WIRE}${foot('','Close')}`);
           return back(shut);
         }
@@ -230,10 +230,10 @@ const portMirror = (() => {
     const next = !site ? last || 'Stratum could not check whether the copy arrives.'
       : !site.enabled ? 'Intrusion detection is off at this site, so nothing reads the copy yet. Turn it on, then come back here.'
       : !site.copy.used ? 'This site is set not to use a copy. Choose “Use a copy again” on the page.'
-      : command ? 'One step is left: the box needs the engine that reads the copy. Run this on the box once:'
+      : command ? 'One step is left: the relay needs the engine that reads the copy. Run this on the relay once:'
       : site.copy.state === 'failed' ? site.copy.text
-      : site.copy.notes[0] || 'No copy has arrived at the box yet. Check that the cable goes from the port on the switch to a spare network card of the box, and that the card shows a light.';
-    show('No copy at the box yet',`${done}<div class="pc-note warn" role="status">${esc(next)}</div>
+      : site.copy.notes[0] || 'No copy has arrived at the relay yet. Check that the cable goes from the port on the switch to a spare network card of the relay, and that the card shows a light.';
+    show('No copy at the relay yet',`${done}<div class="pc-note warn" role="status">${esc(next)}</div>
       ${command ? `<div class="cap-command"><code>${esc(command)}</code><button type="button" id="mirror-command">Copy</button></div>` : ''}
       <p class="pc-hint">You can close this. The page shows “Receiving now” under Copy of the traffic as soon as it arrives.</p>${foot('Check again','Close')}`,() => arrive(said));
     if (command) $('mirror-command').onclick = async e => { await navigator.clipboard.writeText(command); e.target.textContent = 'Copied' };

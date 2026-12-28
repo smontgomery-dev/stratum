@@ -67,7 +67,7 @@ TRIGGERS = dict(
             "Network devices",
             "Device offline",
             "A poll that failed to reach the device (the Device unreachable issue). "
-            "Stale data from a disconnected Stratum Sensor never counts.",
+            "Stale data from a disconnected Stratum Relay never counts.",
             params=[MINUTES],
         ),
         trigger(
@@ -371,21 +371,21 @@ TRIGGERS = dict(
         trigger(
             "connector.offline",
             "Stratum infrastructure",
-            "Stratum Sensor offline",
-            "No Stratum Sensor of the site has a live session.",
+            "Stratum Relay offline",
+            "No Stratum Relay of the site has a live session.",
             params=[MINUTES],
         ),
         trigger(
             "connector.restored",
             "Stratum infrastructure",
-            "Stratum Sensor restored",
-            "A site with no live Stratum Sensor has one again.",
+            "Stratum Relay restored",
+            "A site with no live Stratum Relay has one again.",
         ),
         trigger(
             "site.outage",
             "Stratum infrastructure",
             "Several devices at a site unreachable",
-            "Counts Device unreachable issues per site, plus a Stratum Sensor outage.",
+            "Counts Device unreachable issues per site, plus a Stratum Relay outage.",
             params=[
                 p("count", "At least", "int", 3, min=2, max=500, unit="devices"),
                 p(
@@ -616,7 +616,7 @@ CONDITIONS = {
         "label": "Maintenance window",
         "ops": [],
         "available": False,
-        "needs": "Maintenance windows arrive with ChangeGuard automation (Phase 4).",
+        "needs": "Maintenance windows arrive with Stratum ChangeGuard automation (Phase 4).",
     },
 }
 
@@ -672,7 +672,9 @@ def action(
     }
 
 
-CHANGEGUARD = "Configuration changes run through ChangeGuard with approval (Phase 4)."
+CHANGEGUARD = (
+    "Configuration changes run through Stratum ChangeGuard with approval (Phase 4)."
+)
 LATER = "Enterprise integrations (Phase 5)."
 
 ACTIONS = dict(
@@ -789,7 +791,7 @@ ACTIONS = dict(
             minutes=2,
         ),
         action(
-            "diag.connector", "Diagnostics", "Check Stratum Sensor health", minutes=2
+            "diag.connector", "Diagnostics", "Check Stratum Relay health", minutes=2
         ),
         action(
             "diag.site", "Diagnostics", "Check other devices at the site", minutes=3
@@ -1027,11 +1029,11 @@ TEMPLATES = [
         "number": "01",
         "name": "Device offline investigation",
         "category": "Availability",
-        "description": "When a switch stays unreachable, check the Stratum Sensor and the rest of the site, "
+        "description": "When a switch stays unreachable, check the Stratum Relay and the rest of the site, "
         "find upstream devices from topology, open one incident and notify the organization's administrators. "
         "Sends a recovery notification when the switch answers again.",
         "purpose": "Shortens the first fifteen minutes of every outage: the on-call engineer receives the "
-        "Stratum Sensor state, the site's other devices and the likely upstream path in one message.",
+        "Stratum Relay state, the site's other devices and the likely upstream path in one message.",
         "prerequisites": [
             "The switch is polled by Stratum",
             "An email or Teams destination in Automations › Settings",
@@ -1073,10 +1075,10 @@ TEMPLATES = [
         "name": "Site outage correlation",
         "category": "Availability",
         "description": "When several devices at one site become unreachable, open a single parent incident, "
-        "check whether the Stratum Sensor, the upstream switch or the WAN is the likely cause and send one "
+        "check whether the Stratum Relay, the upstream switch or the WAN is the likely cause and send one "
         "notification instead of one per device.",
         "purpose": "Prevents a notification storm during a site outage and points engineers at the likely cause. "
-        "Confirmed causes (a disconnected Stratum Sensor) are kept apart from suspected ones.",
+        "Confirmed causes (a disconnected Stratum Relay) are kept apart from suspected ones.",
         "prerequisites": [
             "Two or more polled devices at the site",
             "A notification destination",
@@ -1187,7 +1189,7 @@ TEMPLATES = [
         "name": "Daily network health report",
         "category": "Reporting",
         "description": "Each morning, send the organization a report of device and site availability, open "
-        "issues, busy interfaces, failed backups, configuration changes and Stratum Sensor health.",
+        "issues, busy interfaces, failed backups, configuration changes and Stratum Relay health.",
         "purpose": "Gives administrators and customers a single morning view of the network without logging in.",
         "prerequisites": ["An email or Teams destination"],
         "platforms": "Every polled platform",
@@ -1327,8 +1329,8 @@ def trigger_sentence(trig):
         "interface.utilization": f"an interface runs above {v.get('threshold')}% of its speed{lasting}",
         "routing.bgp_down": f"a BGP neighbor stays down{lasting}",
         "routing.ospf_down": f"an OSPF adjacency stays down{lasting}",
-        "connector.offline": f"a Stratum Sensor stays offline{lasting}",
-        "connector.restored": "a Stratum Sensor reconnects",
+        "connector.offline": f"a Stratum Relay stays offline{lasting}",
+        "connector.restored": "a Stratum Relay reconnects",
         "site.outage": f"at least {v.get('count')} devices and {v.get('percent')}% of a site are unreachable{lasting}",
         CLIENT_THREAT: {
             "dhcp": "a client is found to be an unknown DHCP server",

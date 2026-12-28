@@ -1,4 +1,4 @@
-// Run in the repository root. Overview > Stratum Sensors > All sites: every sensor in one
+// Run in the repository root. Overview > Stratum Relays > All sites: every sensor in one
 // list, and the test group that takes updates before the other sites.
 const {chromium} = require('playwright');
 const {spawn} = require('node:child_process');
@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.click('#guide footer button');
     await page.locator('#connectors[open]', {hasText:'Harbor Dental'}).waitFor();
     assert.deepEqual(errors, []);
-    console.log('Stratum Sensor fleet: passed');
+    console.log('Stratum Relay fleet: passed');
   } finally {
     await browser?.close();
     if (origin) await fetch(origin+'/quit', {method:'POST'}).catch(() => {});

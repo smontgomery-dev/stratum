@@ -51,7 +51,7 @@ const assert = require('node:assert/strict');
       await look();
       return {cut,unread,devices:here.length};
     });
-    assert.match(troubled.cut.list,new RegExp('Stratum Sensor offline\\s*'+troubled.devices+' devices without a recent report'));
+    assert.match(troubled.cut.list,new RegExp('Stratum Relay offline\\s*'+troubled.devices+' devices without a recent report'));
     assert.match(troubled.cut.list,/Internet link down/);
     assert.doesNotMatch(troubled.cut.list,/Not polled on time/);
     assert.match(troubled.cut.sum,/Internet\s*Down/);

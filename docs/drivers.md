@@ -4,7 +4,7 @@ Stratum stays vendor neutral by keeping vendor knowledge in three places, and no
 
 1. **A monitoring driver** in `drivers.py` that reads the device and returns the normalized sample described below.
 2. **A registry entry** in `platforms.py` that says what the platform is (switch, controller or member), how its backups are stored, which release is qualified and which capabilities Stratum has for it.
-3. **Per-feature dialects**, one function per vendor for each feature that renders or parses configuration: `acl.PARSERS` / `acl.RENDERERS` for ACLs, `wizard_reference` for the reference wizards, `offboard.undo` for offboarding, `wizard_commands` for ChangeGuard on qualified releases.
+3. **Per-feature dialects**, one function per vendor for each feature that renders or parses configuration: `acl.PARSERS` / `acl.RENDERERS` for ACLs, `wizard_reference` for the reference wizards, `offboard.undo` for offboarding, `wizard_commands` for Stratum ChangeGuard on qualified releases.
 
 Shared code (API routes, the poll loop, wizards, the console) asks the registry instead of comparing platform ids: `platforms.has(id, capability)`, `platforms.is_controller(id)`, `platforms.with_capability(capability)`. The console reads the same registry from `/platforms.js`, which `python platforms.py --js > platforms.js` generates.
 
@@ -38,7 +38,7 @@ class Monitor(Protocol):
 
 Rules: read only, fixed commands or API paths, no arbitrary CLI, no raw device output in logs or samples, unknown values stay `None` rather than guessed. `poll.record` pops each `_` key (encrypting the ones it keeps) before the sample is stored, so a new private table needs a matching `pop` there.
 
-Stratum Sensors run `drivers.py`, `config_reader.py`, `routing.py` and `wireless.py` from signed over-the-air releases with a fixed module list (`connector_runtime.MODULES`). Those modules must not import the registry or other new modules; `test_registry.py` checks the copies they keep (controller ids, scan ports, CLI backup list) against the registry instead; release patterns are read by the registry from `config_reader.RELEASES`.
+Stratum Relays run `drivers.py`, `config_reader.py`, `routing.py` and `wireless.py` from signed over-the-air releases with a fixed module list (`connector_runtime.MODULES`). Those modules must not import the registry or other new modules; `test_registry.py` checks the copies they keep (controller ids, scan ports, CLI backup list) against the registry instead; release patterns are read by the registry from `config_reader.RELEASES`.
 
 ## Capability matrix
 
@@ -53,7 +53,7 @@ Generated from `platforms.REGISTRY`. A ✓ means Stratum has code for it on that
 | Configuration backups | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | ACLs read from backups | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | ACL wizard (create and edit) | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | ✓ |
-| ChangeGuard apply with rollback | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Stratum ChangeGuard apply with rollback | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Reference wizards (VXLAN, static, NTP/syslog, setup) | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Offboarding undo lines | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Discovery scans | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |

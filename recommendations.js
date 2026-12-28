@@ -9,7 +9,7 @@ const recommendationsView = (() => {
   const days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
   const state = {task:'review', tab:'findings', category:'', severity:'', open:'', report:null, ai:null, note:'', models:null};
   const pages = {devices:'Devices',interfaces:'Interfaces',wizards:'Wizards',firmware:'Firmware',syslog:'Syslog',
-    monitoring:'Monitoring',routing:'Routing',backups:'Config backups',alerts:'Alerts',compliance:'Compliance',
+    monitoring:'Stratum Pulse',routing:'Routing',backups:'Config backups',alerts:'Alerts',compliance:'Compliance',
     locations:'Sites',settings:'Settings',wireless:'Wireless',aps:'Access points'};
   const query = () => $('site').value ? '?site='+encodeURIComponent($('site').value) : '';
 
@@ -86,7 +86,7 @@ const recommendationsView = (() => {
     const dialog = $('site-ai'), body = $('site-ai-body'), key = scopeKey();
     const live = () => dialog.open && key===scopeKey() && dialog.dataset.site===site;
     dialog.dataset.site = site;
-    $('site-ai-title').textContent = 'Local AI · '+site;
+    $('site-ai-title').textContent = 'Stratum Intelligence · '+site;
     body.textContent = 'Loading site settings…';
     dialog.onclose = () => { body.replaceChildren(); delete dialog.dataset.site; };
     dialog.showModal();
@@ -163,8 +163,8 @@ const recommendationsView = (() => {
       `<div class="row-actions"><button data-site-ai="${esc(s.site)}">Settings</button>${s.enabled && c?.enabled ?
         `<button data-preview="${esc(s.site)}">Preview</button><button class="primary" data-run="${esc(s.site)}">Run now</button>` : ''}</div>`
     ]);
-    return `<article class="ai-local-overview"><div class="site-ai-summary"><h2>${icon('spark')} Local AI</h2>${localSettings()}</div>
-      <p>${!c?.revision ? 'Set up a central LAN server in Settings → Local AI, then enable sites individually.' :
+    return `<article class="ai-local-overview"><div class="site-ai-summary"><h2>${icon('spark')} Stratum Intelligence</h2>${localSettings()}</div>
+      <p>${!c?.revision ? 'Set up a central LAN server in Settings → Stratum Intelligence, then enable sites individually.' :
         esc(c.model)+' · '+status+' · Each request uses one site. No device changes.'}</p>
       ${c?.revision ? `<label>On-demand report<select id="ai-task">${Object.entries(tasks).map(([id,label])=>`<option value="${id}" ${state.task===id?'selected':''}>${label}</option>`).join('')}</select></label>
         <small id="ai-task-note"></small>

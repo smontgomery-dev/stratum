@@ -1,4 +1,4 @@
-// Run in the repository root. Overview > Stratum Sensors says what each sensor's update
+// Run in the repository root. Overview > Stratum Relays says what each sensor's update
 // waits for, and its Update button asks for one.
 const {chromium} = require('playwright');
 const {spawn} = require('node:child_process');
@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as tmp:
     await row('behind').getByText('Patch requested').waitFor();
     assert.equal(await button('behind').count(), 0);
     assert.deepEqual(errors, []);
-    console.log('Stratum Sensor updates: passed');
+    console.log('Stratum Relay updates: passed');
   } finally {
     await browser?.close();
     if (origin) await fetch(origin+'/quit', {method:'POST'}).catch(() => {});

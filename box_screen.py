@@ -60,7 +60,7 @@ WIDTH = 76
 PROBLEMS = {
     "N1": ("No network cable", "Plug in the cable, or try another socket and cable."),
     "N2": (
-        "The box has no network address",
+        "The relay has no network address",
         "Try the other socket. If this network has no DHCP, set a fixed address here.",
     ),
     "N3": (
@@ -68,32 +68,32 @@ PROBLEMS = {
         "Check the router's address and the subnet mask, and which socket is used.",
     ),
     "N4": (
-        "The name of the Stratum server was not found",
+        "The name of Stratum Core was not found",
         "Check the DNS server. The firewall may block DNS (port 53).",
     ),
     "N5": (
-        "The Stratum server does not answer",
-        "Allow outgoing TCP 443 from this box in the firewall.",
+        "Stratum Core does not answer",
+        "Allow outgoing TCP 443 from this relay in the firewall.",
     ),
     "N6": (
         "The connection was refused",
-        "Check that the Stratum server runs, and that the firewall lets the box out.",
+        "Check that Stratum Core runs, and that the firewall lets the relay out.",
     ),
     "N7": (
-        "Something else answers in place of the Stratum server",
-        "Turn off web filtering (HTTPS inspection) for this box in the firewall.",
+        "Something else answers in place of Stratum Core",
+        "Turn off web filtering (HTTPS inspection) for this relay in the firewall.",
     ),
     "N8": (
-        "The clock of the box is wrong",
+        "The clock of the relay is wrong",
         "Allow outgoing NTP (UDP 123). The battery on the board may be empty.",
     ),
     "S1": (
-        "The Stratum Sensor is still being set up",
+        "The Stratum Relay is still being set up",
         "Wait ten minutes. The network is fine.",
     ),
-    "S2": ("The Stratum Sensor is not running", "Restart the box from this menu."),
+    "S2": ("The Stratum Relay is not running", "Restart the relay from this menu."),
     "S3": (
-        "Stratum does not accept this box",
+        "Stratum does not accept this relay",
         "It was removed in Stratum. It has to be set up again.",
     ),
     "S4": (
@@ -101,7 +101,7 @@ PROBLEMS = {
         "Enter the code from the first screen in Stratum.",
     ),
     "S5": (
-        "The network is fine, but the box is not connected",
+        "The network is fine, but the relay is not connected",
         "It keeps trying. Wait two minutes and test again.",
     ),
 }
@@ -260,9 +260,9 @@ def settings(card, typed_address, typed_mask, typed_router, typed_dns):
         raise Wrong(f"Address: {own} is not for a device in {net}")
     router = address(typed_router, "Router")
     if router not in net or router in (net.network_address, net.broadcast_address):
-        raise Wrong(f"Router: {router} is not in the box's network {net}")
+        raise Wrong(f"Router: {router} is not in the relay's network {net}")
     if router == own:
-        raise Wrong("Router: this is the box's own address")
+        raise Wrong("Router: this is the relay's own address")
     dns = [
         address(item, "DNS server") for item in re.split(r"[ ,]+", typed_dns) if item
     ]
@@ -279,7 +279,7 @@ def settings(card, typed_address, typed_mask, typed_router, typed_dns):
 def plan(chosen):
     """The settings as a netplan file. Every value went through settings()."""
     return (
-        "# Written by box_screen.py: a fixed address set at the box's own screen.\n"
+        "# Written by box_screen.py: a fixed address set at the relay's own screen.\n"
         "network:\n  version: 2\n  ethernets:\n"
         f"    {chosen['card']}:\n"
         "      dhcp4: false\n      dhcp6: false\n"
@@ -461,13 +461,13 @@ def network_test(say=lambda words: None):
     if not now["address"]:
         return "N2"
     host = server()
-    say("Name of the Stratum server")
+    say("Name of Stratum Core")
     found = bool(re.fullmatch(r"[0-9.]+|[0-9a-fA-F:]*:[0-9a-fA-F:]*", host)) or (
         command("getent", "ahosts", host, timeout=20)[0] == 0
     )
     if not found:
         return "N4" if router_answers(now) else "N3"
-    say("Stratum server on TCP 443")
+    say("Stratum Core on TCP 443")
     code = answers(host)
     if code == "N5" and not router_answers(now):
         return "N3"
@@ -492,7 +492,7 @@ def sensor_state():
 
 
 def sensor_test(state=None):
-    """The network is fine: what about the Stratum Sensor itself?"""
+    """The network is fine: what about the Stratum Relay itself?"""
     if not (STATE / "ready").exists():
         waiting = (SITE / "connector-secrets/site/claim").is_file()
         return "S4" if waiting else "S1"
@@ -519,9 +519,9 @@ def overview():
         # Only what helps at the box: there is no command line to use here.
         for start, words in (
             ("Running and connected", "Connected to Stratum."),
-            ("NOT running", "The Stratum Sensor is not running."),
-            ("Uninstalled", "This box was removed in Stratum."),
-            ("Running, but Stratum does not", "Stratum does not accept this box."),
+            ("NOT running", "The Stratum Relay is not running."),
+            ("Uninstalled", "This relay was removed in Stratum."),
+            ("Running, but Stratum does not", "Stratum does not accept this relay."),
             ("Running, not connected", "Not connected to Stratum. It keeps trying."),
             ("Running", "Running."),
         ):
@@ -534,15 +534,15 @@ def overview():
         lines += [
             f"Claim code:   {plain(read(secrets / 'claim'), 40)}",
             "",
-            "Enter it in Stratum, under Stratum Sensors.",
-            "It is not a secret. It works for this box only.",
+            "Enter it in Stratum, under Stratum Relays.",
+            "It is not a secret. It works for this relay only.",
         ]
         if said := plain(read(secrets / "claim-status")):
             lines += ["", *wrapped(said)]
     else:
         lines.append("Setting up. This takes about ten minutes.")
         said = re.findall(
-            r"^(?:Error|Stratum box): (.*)$",
+            r"^(?:Error|Stratum Relay|Stratum box): (.*)$",
             "\n".join(read(LOG).splitlines()[-20:]),
             re.MULTILINE,
         )
@@ -722,7 +722,7 @@ class Menu:
             options = [
                 f"Network address  ({kind}, {plain(now['address']) or 'none now'})",
                 "Test the connection to Stratum",
-                "Restart this box",
+                "Restart this relay",
             ]
             chosen = self.choose(["Repair menu"], options)
             if chosen is None:
@@ -734,19 +734,19 @@ class Menu:
             code = network_test(say)
             if code:
                 return code
-            say("Stratum Sensor")
+            say("Stratum Relay")
             return sensor_test()
 
         code, failed = self.busy("Testing the connection", work)
         if failed:
-            self.tell(["The test did not work. Restart the box and try again."])
+            self.tell(["The test did not work. Restart the relay and try again."])
         elif code:
             self.tell(self.problem(code))
         else:
             self.tell(["Everything works.", "", f"Connected to {server()}"])
 
     def restart(self):
-        title = ["Restart this box?", "", "It is back in two or three minutes."]
+        title = ["Restart this relay?", "", "It is back in two or three minutes."]
         if self.choose(title, ["No", "Yes, restart"]) == 1:
             self.screen.draw(["Restarting."])
             command("systemctl", "reboot")
@@ -769,7 +769,7 @@ class Menu:
     def form(self):
         now, wired = network(), cards()
         if not wired:
-            self.tell(["This box has no network socket that works."])
+            self.tell(["This relay has no network socket that works."])
             return None
         names = [c["name"] for c in wired]
         cabled = [c["name"] for c in wired if c["cable"]]
@@ -857,15 +857,15 @@ class Menu:
             code, failed = self.busy("Network address", run)
             if code == "busy":
                 self.tell(
-                    ["The box is sorting its network cards. Try again in a minute."]
+                    ["The relay is sorting its network cards. Try again in a minute."]
                 )
                 return
             if failed or code == "refused":
                 note = ["The settings could not be used. The old ones are back."]
             elif code is None:
-                keep, note = True, ["Saved. The box reaches Stratum."]
+                keep, note = True, ["Saved. The relay reaches Stratum."]
             else:
-                title = ["The box does not reach Stratum with these settings.", ""]
+                title = ["The relay does not reach Stratum with these settings.", ""]
                 options = ["Go back to the old settings", "Keep them anyway"]
                 keep = (
                     self.choose(

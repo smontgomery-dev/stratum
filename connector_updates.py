@@ -228,7 +228,7 @@ def describe(row, target, policy, t):
     if row.runtime_kind is None:
         return (
             "unknown",
-            "This Stratum Sensor predates automatic updates. Reinstall it once.",
+            "This Stratum Relay predates automatic updates. Reinstall it once.",
         )
     if row.code_mode == "trial":
         return "updating", "Trial in progress. Waiting for healthy check-ins."
@@ -237,7 +237,7 @@ def describe(row, target, policy, t):
     if requested(row) and row.can_update:
         return (
             "requested",
-            "Patch requested. It installs at the next check-in, one Stratum Sensor at a time.",
+            "Patch requested. It installs at the next check-in, one Stratum Relay at a time.",
         )
     problem = row.update_problem
     if target in json.loads(row.rejected or "[]"):
@@ -245,16 +245,16 @@ def describe(row, target, policy, t):
     if row.offered == target and str(problem or "").startswith("Incompatible"):
         return "incompatible", problem
     if not row.can_update:
-        return "blocked", "The Stratum Sensor cannot write its update folder."
+        return "blocked", "The Stratum Relay cannot write its update folder."
     if (row.runtime_api or 0) < 1:
-        return "incompatible", "Reinstall the Stratum Sensor to receive updates."
+        return "incompatible", "Reinstall the Stratum Relay to receive updates."
     if row.offered == target and (row.offered_at or 0) > t - UPDATE_SECONDS:
         return "updating", None
     if policy == "manual":
         return "available", "Choose Update to install it."
     return (
         "queued",
-        "Updates when it is connected and no other Stratum Sensor here is updating.",
+        "Updates when it is connected and no other Stratum Relay here is updating.",
     )
 
 
@@ -373,7 +373,7 @@ def request(user, uid):
             **targets(),
         ).first()
         if not row:
-            raise HTTPException(404, "Stratum Sensor unavailable.")
+            raise HTTPException(404, "Stratum Relay unavailable.")
         outer_release.request(c, user["tenant"], row.site, uid)
         tenancy.audit(c, user, "request connector update", row.name, row.site)
     return True

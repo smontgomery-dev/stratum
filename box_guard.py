@@ -234,7 +234,7 @@ def router():
 
 
 def machine():
-    """Whether this is a virtual machine (Stratum VConnector) or a computer."""
+    """Whether this is a virtual machine (Stratum VRelay) or a computer."""
     found = (text("systemd-detect-virt", "--vm", timeout=10) or "").strip()
     return "virtual" if found and found != "none" else "physical"
 
