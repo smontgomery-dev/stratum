@@ -267,12 +267,15 @@ def checked(tmp_path, route="default via 192.0.2.1", fails=(), hub="hub.example.
 def test_the_network_is_checked_before_the_disk(tmp_path):
     assert checked(tmp_path) == (0, "")
     asked = (tmp_path / "asked").read_text().splitlines()
-    assert "archive.ubuntu.com" in asked[0] and asked[1].endswith(
+    assert "archive.ubuntu.com" in asked[0] and asked[-1].endswith(
         "https://hub.example.net/"
     )
+    assert ["registry-1.docker.io" in asked[1], "pypi.org" in asked[2]] == [True, True]
     for problem, words in (
         ({"route": ""}, "No network. Plug in a network cable"),
         ({"fails": ["archive.ubuntu.com"]}, "does not reach Ubuntu's package server"),
+        ({"fails": ["docker.io"]}, "does not reach Docker Hub (registry-1.docker.io"),
+        ({"fails": ["pypi.org"]}, "does not reach pypi.org (TCP 443)"),
         (
             {"fails": ["hub.example.net"]},
             "Stratum server at hub.example.net on TCP 443",
@@ -281,7 +284,7 @@ def test_the_network_is_checked_before_the_disk(tmp_path):
         code, said = checked(tmp_path, **problem)
         assert code == 1 and words in said and said.endswith("Nothing was changed.")
     # A kit that was not filled in is caught by box-setup.sh, not here.
-    assert checked(tmp_path, fails=["https://"], hub="@" + "HUB@")[0] == 0
+    assert checked(tmp_path, fails=["HUB@"], hub="@" + "HUB@")[0] == 0
 
 
 def test_the_answers_are_commands_the_installer_can_read(hub):

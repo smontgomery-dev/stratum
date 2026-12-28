@@ -32,6 +32,7 @@ Before the installer touches the disk, it checks the mini PC and the network. Wh
 | Secure Boot is off | Turn on Secure Boot in the firmware settings, with the standard (factory) keys. |
 | No network | Plug in a network cable from a network with DHCP. The installer does not use Wi-Fi. |
 | does not reach Ubuntu's package server | The network blocks `archive.ubuntu.com` on TCP 80. Use a network with open internet access. |
+| does not reach Docker Hub, or pypi.org | At its first start the box builds the Stratum Sensor from parts it fetches there. Allow `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com`, `download.docker.com`, `pypi.org` and `files.pythonhosted.org` on TCP 443 for the box, or install it on a network with open internet access. |
 | does not reach your Stratum server | From this network, the name of your Stratum Sensor hub has to resolve and TCP 443 has to be open. |
 
 The firmware settings open with Del or F2 right after switching on, or from **Firmware settings** in the stick's menu.
