@@ -221,9 +221,16 @@ The diagram uses same-site address matches or unambiguous shortened names. It ca
 
 ### NOC dashboard
 
-Use a scoped viewer account on a shared display. Select a site, choose **NOC dashboard → Customize**, pick a switch and up to six ports, then save. Before customization, the board follows the busiest three physical ports on the first reporting switch. Saved pins retain their names during a missing poll. Each account, organization and site gets separate browser-local settings. Set up each display on its own browser profile. Normal sign-in and session expiry apply.
+The board shows the selected site, most urgent first:
 
-Select **Wall display** and bookmark the resulting URL. Reopening it restores the compact display layout. Browser full screen may require another user gesture. Use **Exit display** or Escape to return. The console checks for updates every 15 seconds while visible. Read the last poll time for sample freshness. The default worker interval is 120 seconds.
+- **Status summary.** What needs attention, devices up, the internet link with its latency, client traffic, exploited CVEs and the next maintenance. Each figure opens the page behind it.
+- **Needs attention.** Everything wrong right now in one list, worst first, with how long it has lasted: open issues, polls that fail, internet links that are down or losing packets, and a site whose Stratum Sensor is offline. Security alerts nobody dismissed are in it too, one row per Security page, and leave when they are dismissed. One cause is one row. A device with an open issue is not repeated for its failed poll, and devices that went quiet with the site's Stratum Sensor are counted on the Stratum Sensor's row. Problems from the last 10 minutes are marked **New**. A restart in the past 24 hours is listed last and not counted. If issues cannot be read, the board says so and never reports that nothing needs attention.
+- **Devices.** Every device with its state, broken ones first.
+- **Switch traffic and busiest ports** of one switch, then top clients, upcoming maintenance and CVE exposure.
+
+Use **Customize** to name the board, choose the switch, pin up to six ports and hide panels. Before customization the board follows the first switch that reports traffic. Pinned ports get a card with their own trend and keep their names during a missing poll. Each account, organization and site gets separate browser-local settings.
+
+For a shared display, use a scoped viewer account and set up each display in its own browser profile. Normal sign-in and session expiry apply. Select **Wall display** and bookmark the resulting URL. Reopening it restores the layout. Browser full screen may require another user gesture. Use **Exit display** or Escape to return. From a width of 1150 pixels the wall display is exactly one screen: lists show what fits and count the rest, and maintenance and CVEs appear only in the summary. The clock shows how old the figures are and says **Not current** when no update arrived for a minute. The console checks for updates every 15 seconds while visible. The default worker interval is 120 seconds.
 
 The chart uses up to 60 available polls, with each chart scaled to its own peak. Gaps denote missing rates. RX and TX totals separately sum recognized physical interface names, excluding logical interfaces, port channels and Catalyst Gi0/0 management. Coverage shows how many ports reported each direction. A forwarded packet can contribute once on ingress and again on egress. Avoid adding the two figures to estimate unique traffic. Busiest ports rank by the sum of reported directions. Rates come from the device's averaging window. Link speed is never substituted for a missing measurement.
 

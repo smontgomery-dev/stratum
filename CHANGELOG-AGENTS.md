@@ -250,6 +250,22 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — A new page is one button directly in its section, never in a nested `details`. `claude/security-alert-marks` edits the Security section and `sumCounts`, which are untouched here.
 - Next — Merge when Sam agrees.
 
+## 2026-12-28 · Claude · NOC dashboard rebuilt around what is wrong now
+
+- Branch `claude/noc-overhaul` · base `1c740cb` (main, 2026.12.27.2) · tip is the commit adding this entry. Asked for by Sam on 2026-12-28.
+- Feature — The NOC dashboard starts with what needs attention: open issues, failed polls, internet links and an offline connector in one list, worst first, with how long each has lasted.
+- Feature — The NOC dashboard shows every device of the site with its state, and the internet link with its latency. Each figure at the top opens the page behind it.
+- Feature — The wall display fits one screen without scrolling, and its clock says when its figures are no longer current.
+- Feature — Customize can hide the switch traffic on the NOC dashboard.
+- Fix — A site with only a wireless controller now gets a NOC dashboard.
+- Fix — The NOC dashboard says when issues could not be read.
+- Feature — Security alerts nobody dismissed are in the NOC dashboard's list too. Dismissing one clears it there as well.
+- API and data — None. `GET /wan` is now also read by the board, once a minute.
+- How — `monitor.js`: `problems` joins the sources and drops repeats, `fit` cuts lists on a wall display and counts the rest, `tick` runs the clock. Saved boards keep their switch, name and pins; a board that hid both former lists hides the new one. Ports get a card only when pinned.
+- Checks — New `tests/noc.cjs`, `tests/menu.cjs`, `tests/switch_face.cjs`; the board against a local server with one synthetic switch; pytest `test_app.py test_deploy.py test_product_name.py test_release_notes.py`. Whole suite not run, no Python changed. `tests/browser.cjs` still stops at `#console-key`, on main too; its NOC steps were updated but could not be run there.
+- Next — Merge together with `claude/security-alert-marks`, which provides `securityOverview.alerts()`. Without it the list has no Security alerts and nothing else changes.
+- Watch — Not run: a real site, a real wall screen.
+
 ## 2026-12-27 · Claude · Combined release: call quality, and detection that says why it is empty
 
 - Branch `claude/release-1227-2` · base `13e4c59` (main, 2026.12.27.1) with `claude/call-quality` and `claude/detection-chain` · tip is the commit adding this entry. Merged on Sam's words of 2026-12-27. The entries below describe each part.

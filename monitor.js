@@ -433,6 +433,24 @@ const monitor = (() => {
     writeRoute();
     noc();
   }
+  // The console's header is hidden on a wall display, so the board itself has to say
+  // when its figures stop being current.
+  function tick() {
+    const box=$('noc-view').querySelector('.wall-clock');
+    if (!box || page!=='noc' || !isWall()) return;
+    const age=lastSync?Math.max(0,Math.round((Date.now()-lastSync)/1000)):null;
+    const behind=age==null || age>60 || failures>0 || isOffline();
+    box.classList.toggle('behind',behind);
+    box.querySelector('b').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+    box.querySelector('small').textContent=age==null?'Not updated yet':(behind?'Not current · updated ':'Updated ')+(age<5?'just now':age<120?age+' s ago':Math.round(age/60)+' min ago');
+  }
+  setInterval(tick,1000);
+  let resized=0;
+  addEventListener('resize',()=>{
+    if (page!=='noc' || !isWall()) return;
+    clearTimeout(resized);
+    resized=setTimeout(()=>{drawn='';noc()},200);
+  });
   document.addEventListener('fullscreenchange',()=>{
     if (!document.fullscreenElement && isWall()) toggleWall();
   });
@@ -441,12 +459,12 @@ const monitor = (() => {
   });
   function configure(switches,d,prefs,pins) {
     const form=$('noc-form'), dialog=$('noc-settings'), scope=key();
-    form.innerHTML=`<label>Display name<input name="title" maxlength="52" value="${esc(prefs.title||'')}" placeholder="Switch throughput"></label>
+    form.innerHTML=`<label>Display name<input name="title" maxlength="52" value="${esc(prefs.title||'')}" placeholder="${esc(d.site)}"></label>
       <label>Switch<select name="device">${switches.map(s=>`<option value="${esc(s.id)}" ${s===d?'selected':''}>${esc(s.name)} · ${esc(s.site)}</option>`).join('')}</select></label>
       <div class="pin-toolbar"><b>Pinned interfaces</b><small></small></div>
       <input type="search" placeholder="Filter by interface or description" aria-label="Filter interfaces">
       <div class="pin-list"></div>
-      <label class="pin-check"><input name="rank" type="checkbox" ${prefs.rank===false?'':'checked'}>Show busiest ports</label>
+      <label class="pin-check"><input name="rank" type="checkbox" ${prefs.rank===false?'':'checked'}>Show busiest ports of this switch</label>
       <fieldset class="noc-panels"><legend>Panels</legend>${Object.entries(panelNames).map(([k,label])=>
         `<label class="pin-check"><input name="panel" type="checkbox" value="${k}" ${hidden(prefs).has(k)?'':'checked'}>${label}</label>`).join('')}</fieldset>
       <small>Saved in this browser for your account, organization and site filter.</small>
@@ -490,12 +508,17 @@ const monitor = (() => {
   }
 
 
-  // Fleet panels under the switch: status, top clients, issues, devices to check,
-  // upcoming restarts and updates, and CVE exposure. Each reads an existing API.
-  const panelNames={summary:'Status summary',clients:'Top clients',issues:'Active issues',
-    attention:'Devices needing attention',maintenance:'Upcoming maintenance',cves:'Vulnerability exposure'};
-  const hidden=prefs=>new Set(Array.isArray(prefs.hide)?prefs.hide:[]);
-  const extras={key:'',at:{},data:{},window:'now'};
+  // The board: status, what is wrong now, every device, then traffic, clients, upcoming
+  // work and CVE exposure. Each part reads an existing API.
+  const panelNames={summary:'Status summary',problems:'Needs attention',devices:'Devices',traffic:'Switch traffic',
+    clients:'Top clients',maintenance:'Upcoming maintenance',cves:'Vulnerability exposure'};
+  function hidden(prefs) {
+    const off=new Set(Array.isArray(prefs.hide)?prefs.hide:[]);
+    // Boards saved before these two panels became one list.
+    if (off.has('issues') && off.has('attention')) off.add('problems');
+    return off;
+  }
+  const extras={key:'',at:{},data:{},old:{},window:'now'};
   const OPEN_TASKS=['scheduled','sending','sent','down','staging','staged','activating','reloading','committing','aborting','reverting'];
   const RECENT_RESTART=86400;
   function bytes(n) {
@@ -510,13 +533,14 @@ const monitor = (() => {
     return 'in '+(s<3600?Math.max(1,Math.round(s/60))+' min':s<86400?Math.round(s/3600)+' h':Math.round(s/86400)+' d');
   }
   async function loadExtras(scope,off) {
-    if (extras.key!==scope) Object.assign(extras,{key:scope,at:{},data:{}});
+    if (extras.key!==scope) Object.assign(extras,{key:scope,at:{},data:{},old:{}});
     const site=$('site').value, q=site?'site='+encodeURIComponent(site):'';
     const hours=extras.window==='day'?24:1;
-    const want=k=>!off.has(k) || (k!=='clients' && !off.has('summary'));
+    const want=k=>!off.has(k) || !off.has('summary');
     const sources={
-      issues:[want('issues') || want('attention'),refreshEvery,()=>api('issues?hours=24'+(q?'&'+q:''))],
+      issues:[want('problems'),refreshEvery,()=>api('issues?hours=24'+(q?'&'+q:''))],
       ['talkers'+hours]:[want('clients'),refreshEvery,()=>api(`talkers?hours=${hours}${q?'&'+q:''}`)],
+      wan:[want('problems'),60000,()=>api('wan?hours=24'+(q?'&'+q:''))],
       cves:[want('cves'),300000,()=>api('cves'+(q?'?'+q:''))],
       restarts:[want('maintenance'),60000,()=>api('restarts'+(q?'?'+q:''))],
       jobs:[want('maintenance'),60000,()=>api('software/jobs'+(q?'?'+q:''))]
@@ -524,17 +548,35 @@ const monitor = (() => {
     const due=Object.entries(sources).filter(([k,[needed,every]])=>needed && !(Date.now()-(extras.at[k]||0)<every-1000));
     await Promise.all(due.map(async([k,[,,read]])=>{
       extras.at[k]=Date.now();
-      try { extras.data[k]=await read() }
-      catch (e) { if (!extras.data[k] || extras.data[k].error) extras.data[k]={error:e.message} }
+      try { extras.data[k]=await read(); extras.old[k]=false }
+      catch (e) { extras.old[k]=true; if (!extras.data[k] || extras.data[k].error) extras.data[k]={error:e.message} }
     }));
     if (extras.key!==scope) return null;
     return {...extras.data,talkers:extras.data['talkers'+hours]};
   }
+  // Read everything again at the next draw.
+  const forget=()=>{extras.key='';drawn=''};
   const failed=x=>!x || x.error;
   function section(name,title,body,tools='') {
     return `<section class="panel noc-panel noc-${name}" aria-label="${esc(title)}"><div class="traffic-head"><h2>${esc(title)}</h2>${tools}</div>${body}</section>`;
   }
   const quiet=(text)=>`<p class="noc-empty">${esc(text)}</p>`;
+  // What does not fit is counted, never dropped silently. On a wall display fit() decides.
+  const more=(total,shown,where='')=>`<p class="noc-sub noc-more" data-total="${total}" data-where="${esc(where)}" ${total>shown?'':'hidden'}>${formatCount(total-shown)} more${esc(where)}</p>`;
+  function fit(body) {
+    // These two are a ranking of the busiest, so a shorter one is still right.
+    for (const list of body.querySelectorAll('.noc-talkers,.ranking')) {
+      while (list.scrollHeight>list.clientHeight+1 && list.children.length>1) list.lastElementChild.remove();
+    }
+    for (const note of body.querySelectorAll('.noc-more')) {
+      const list=note.previousElementSibling, total=Number(note.dataset.total);
+      const over=()=>list.scrollHeight>list.clientHeight+1;
+      if (over()) note.hidden=false;
+      while (over() && list.children.length>1) list.lastElementChild.remove();
+      note.hidden=total<=list.children.length;
+      note.textContent=`${formatCount(total-list.children.length)} more${note.dataset.where}`;
+    }
+  }
   function attention(rows) {
     const t=now();
     return rows.flatMap(d=>{
@@ -544,7 +586,7 @@ const monitor = (() => {
       if (state==='partial') return [{d,tone:'partial',rank:1,what:'Partial poll',when:d.latest.reason||'Some reads failed'}];
       const up=d.latest.uptime_seconds;
       if (fresh(d) && Number.isInteger(up) && up<RECENT_RESTART && d.latest.stamp) {
-        return [{d,tone:'partial',rank:2,what:'Restarted',when:ago(d.latest.stamp-up)+' ago',at:d.latest.stamp-up}];
+        return [{d,tone:'info',rank:2,what:'Restarted',when:ago(d.latest.stamp-up)+' ago',at:d.latest.stamp-up}];
       }
       return [];
     }).sort((a,b)=>a.rank-b.rank || (b.at||0)-(a.at||0) || a.d.name.localeCompare(b.d.name));
@@ -562,7 +604,7 @@ const monitor = (() => {
       .map(([k,l])=>`<button data-window="${k}" aria-pressed="${mode===k}">${l}</button>`).join('')}</div>`;
     if (failed(x)) return section('clients','Top clients',quiet(x?.error||'Loading clients…'),tabs);
     const nowRate=c=>(c.rx_bps??0)+(c.tx_bps??0);
-    const list=(mode==='now'?x.clients.filter(c=>c.rx_bps!=null||c.tx_bps!=null).sort((a,b)=>nowRate(b)-nowRate(a)):x.clients).slice(0,10);
+    const list=(mode==='now'?x.clients.filter(c=>c.rx_bps!=null||c.tx_bps!=null).sort((a,b)=>nowRate(b)-nowRate(a)):x.clients).slice(0,7);
     const value=c=>mode==='now'?nowRate(c):c.rx+c.tx;
     const top=list.length?value(list[0]):0;
     const rows=list.map((c,i)=>{
@@ -581,27 +623,88 @@ const monitor = (() => {
     return section('clients','Top clients',rows?`${summary}<ol class="talker-list noc-talkers">${rows}</ol>`:
       quiet(x.clients.length?'No client is moving traffic right now.':noClients()),tabs);
   }
-  function issuesPanel(x) {
-    const open=`<button class="link" data-page="monitoring">All issues</button>`;
-    if (failed(x)) return section('issues','Active issues',quiet(x?.error||'Loading issues…'),open);
-    const names={device_down:'Device unreachable',link_down:'Link down',port_flap:'Port flapping',err_disabled:'Port error-disabled',
-      neighbor_down:'Routing neighbor down',route_flap:'Routing neighbor flapping',hardware:'Hardware fault',mac_flap:'MAC address flapping',
-      cable_errors:'Damaged frames on a port',link_slow:'Link slower than it should be',optic_weak:'Fiber optic weakening'};
-    const active=x.issues.filter(i=>i.closed==null).sort((a,b)=>(a.severity==='critical'?0:1)-(b.severity==='critical'?0:1) || b.opened-a.opened);
-    const rows=active.slice(0,8).map(i=>`<li class="${i.severity==='critical'?'error':'partial'}"><span class="health-dot" aria-hidden="true"></span>
-      <div><b>${esc(names[i.kind]||i.title||i.kind)}</b>${i.subject?` <code>${esc(i.subject)}</code>`:''}<small>${esc('Since '+ago(i.opened)+' ago'+(i.detail?' · '+i.detail:''))}</small></div>
-      <button class="talker-where" data-device="${esc(i.device)}"${['link_down','port_flap','err_disabled','cable_errors','link_slow','optic_weak'].includes(i.kind)?` data-interface="${esc(i.subject)}"`:''}><span>${esc(i.device_name)}</span><small>${esc(i.site)}</small></button></li>`).join('');
-    const more=active.length>8?`<p class="noc-sub">${formatCount(active.length-8)} more in Monitoring</p>`:'';
-    return section('issues','Active issues',rows?`<ul class="noc-list">${rows}</ul>${more}`:quiet('No active issues. Flaps, links down and hardware faults appear here.'),open);
+  const issueNames={device_down:'Device unreachable',link_down:'Link down',port_flap:'Port flapping',err_disabled:'Port error-disabled',
+    neighbor_down:'Routing neighbor down',route_flap:'Routing neighbor flapping',hardware:'Hardware fault',mac_flap:'MAC address flapping',
+    cable_errors:'Damaged frames on a port',link_slow:'Link slower than it should be',optic_weak:'Fiber optic weakening'};
+  const portIssues=['link_down','port_flap','err_disabled','cable_errors','link_slow','optic_weak'];
+  // The WAN links of this scope. A link its firewall stopped reporting says nothing about now.
+  const wanLinks=x=>failed(x)?[]:x.links.filter(l=>(!$('site').value || l.site===$('site').value) && now()-l.last_seen<=900);
+  // Everything wrong right now in one list, worst first. One cause is one row: a device
+  // with an open issue is not repeated for its failed poll, and devices that went quiet
+  // with their site's connector are counted on the connector's row.
+  function problems(rows,x) {
+    const list=[], open=failed(x.issues)?[]:x.issues.issues.filter(i=>i.closed==null);
+    const cut=new Set(locations.filter(s=>s.remote && !s.connected && (!$('site').value || s.name===$('site').value)).map(s=>s.name));
+    for (const site of cut) {
+      const silent=rows.filter(d=>d.site===site && status(d)==='stale').length;
+      list.push({tone:'error',rank:0,what:'Stratum Sensor offline',detail:silent?plural(silent,'device')+' without a recent report':'No connection to this site',
+        page:'connectors',place:site});
+    }
+    for (const l of wanLinks(x.wan)) {
+      if (l.status!=='down' && l.status!=='degraded') continue;
+      list.push({tone:l.status==='down' && l.main?'error':'partial',rank:1,what:l.status==='down'?'Internet link down':'Internet link losing packets',subject:l.name,
+        at:l.since,detail:[l.isp,l.main?'Primary':'Backup'].filter(Boolean).join(' · '),page:'internet',place:l.firewall,site:l.site});
+    }
+    const down=new Set();
+    for (const i of open) {
+      if (i.kind==='device_down') {
+        down.add(i.device);
+        if (cut.has(i.site)) continue;
+      }
+      list.push({tone:i.severity==='critical'?'error':'partial',rank:2,what:issueNames[i.kind]||i.title||i.kind,subject:i.subject,at:i.opened,detail:i.detail,
+        device:i.device,port:portIssues.includes(i.kind)?i.subject:'',place:i.device_name,site:i.site});
+    }
+    // The alerts behind the red Security mark, so a dismissed one leaves both. A page with
+    // several is one row, or a list of findings would push an outage off the board.
+    const pages=new Map();
+    for (const a of typeof securityOverview!=='undefined' && securityOverview.alerts?.() || []) {
+      if ($('site').value && !a.sites.includes($('site').value)) continue;
+      if (!pages.has(a.page)) pages.set(a.page,[]);
+      pages.get(a.page).push(a);
+    }
+    for (const [page,found] of pages) {
+      const first=found.find(a=>a.severity==='high')||found[0], single=found.length===1;
+      list.push({tone:first.severity==='high'?'error':'partial',rank:3,what:single?first.title:plural(found.length,'security alert'),
+        detail:single?first.where:first.title+(first.where?' · '+first.where:'')+' and '+formatCount(found.length-1)+' more',
+        page,place:first.name,site:first.sites.length===1?first.sites[0]:''});
+    }
+    for (const a of attention(rows)) {
+      if (down.has(a.d.id) || (cut.has(a.d.site) && status(a.d)==='stale')) continue;
+      list.push({tone:a.tone,rank:4,what:a.what,detail:a.when,device:a.d.id,place:a.d.name,site:a.d.site});
+    }
+    const weight={error:0,partial:1,info:2};
+    return list.sort((a,b)=>weight[a.tone]-weight[b.tone] || a.rank-b.rank || (b.at||0)-(a.at||0));
   }
-  function attentionPanel(rows) {
-    const list=attention(rows);
-    const items=list.slice(0,8).map(a=>`<li class="${a.tone}"><span class="health-dot" aria-hidden="true"></span>
-      <div><b>${esc(a.what)}</b><small>${esc(a.when)}</small></div>
-      <button class="talker-where" data-device="${esc(a.d.id)}"><span>${esc(a.d.name)}</span><small>${esc(a.d.site)}</small></button></li>`).join('');
-    const more=list.length>8?`<p class="noc-sub">${formatCount(list.length-8)} more</p>`:'';
-    return section('attention','Devices needing attention',items?`<ul class="noc-list">${items}</ul>${more}`:
-      quiet('Every device answered its last poll, and none restarted in the past 24 hours.'));
+  const isNew=p=>p.at && now()-p.at<600;
+  function problemsPanel(list,rows,x) {
+    const waiting=rows.filter(d=>status(d)==='pending').length;
+    const all=`<button class="link" data-page="monitoring">All issues</button>`;
+    const missing=failed(x.issues)?(x.issues?.error?'Issues could not be read. '+x.issues.error:'Loading issues…'):
+      extras.old.issues?'The last refresh of issues failed. This list may be out of date.':'';
+    const several=!$('site').value;
+    const items=list.slice(0,isWall()?20:8).map(p=>`<li class="${p.tone}"><span class="health-dot" aria-hidden="true"></span>
+      <div><b>${esc(p.what)}${p.subject?` <code>${esc(p.subject)}</code>`:''}${isNew(p)?' <em class="noc-new">New</em>':''}</b>${p.detail?`<small title="${esc(p.detail)}">${esc(p.detail)}</small>`:''}</div>
+      <button class="talker-where" ${p.device?`data-device="${esc(p.device)}"${p.port?` data-interface="${esc(p.port)}"`:''}`:accessible(p.page)?`data-page="${p.page}"`:'disabled'}><span>${esc(p.place)}</span>${several && p.site?`<small>${esc(p.site)}</small>`:''}</button>
+      <time>${p.at?esc(ago(p.at)):''}</time></li>`).join('');
+    const clear=missing?'':`<div class="noc-clear">${icon('check')}<div><b>Nothing needs attention</b><small>No issue is open. ${waiting?plural(waiting,'device')+' still waiting for a first poll.':'Every device answered its last poll.'}</small></div></div>`;
+    return section('problems','Needs attention',(missing?`<p class="noc-sub noc-missing">${esc(missing)}</p>`:'')+
+      (items?`<ul class="noc-list">${items}</ul>${more(list.length,Math.min(list.length,isWall()?20:8))}`:clear),all);
+  }
+  const toneOf=d=>({online:'online',partial:'partial',stale:'error',error:'error'})[status(d)]||'pending';
+  function deviceNote(d) {
+    if (!fresh(d)) return d.latest.stamp?`${labels[status(d)]} · ${ago(d.latest.stamp)}`:labels[status(d)];
+    const points=d.latest.access_points, list=d.latest.ports;
+    if (isController(d) && Array.isArray(points)) return `${formatCount(points.filter(p=>p.joined!==false).length)} of ${plural(points.length,'AP')} joined`;
+    if (Array.isArray(list) && list.length) return `${formatCount(list.filter(connected).length)} of ${plural(list.length,'port')} up`;
+    return labels[status(d)];
+  }
+  // Every device of the scope in one look: what is broken first, then by name.
+  function devicesPanel(rows) {
+    const weight={error:0,partial:1,pending:2,online:3}, size=isWall()?60:12;
+    const sorted=[...rows].sort((a,b)=>weight[toneOf(a)]-weight[toneOf(b)] || collator.compare(a.name,b.name));
+    const cells=sorted.slice(0,size).map(d=>`<li><button class="${toneOf(d)}" data-device="${esc(d.id)}" title="${esc(d.name+' · '+labels[status(d)])}">
+      <span class="health-dot" aria-hidden="true"></span><b>${esc(d.name)}</b><small>${esc(deviceNote(d))}</small></button></li>`).join('');
+    return section('devices','Devices',`<ul class="noc-map">${cells}</ul>${more(rows.length,Math.min(rows.length,size))}`,`<button class="link" data-page="devices">All devices</button>`);
   }
   function tasks(x) {
     const restarts=Array.isArray(x.restarts)?x.restarts:[], jobs=Array.isArray(x.jobs)?x.jobs:[];
@@ -640,38 +743,39 @@ const monitor = (() => {
       <div class="${hit?'partial':''}"><strong>${formatCount(hit)}</strong><span>Affected switches</span></div></div>`;
     return section('cves','Vulnerability exposure',facts+(worst?`<ul class="noc-list">${worst}</ul>`:quiet(x.state?.finished?'No published CVE matches a release in this scope.':'Nothing scanned yet.')),open);
   }
-  function summaryStrip(rows,x) {
-    const t=(label,value,tone,hint)=>`<div class="health-metric ${tone}"><span>${esc(label)}</span><strong>${value}</strong><small>${esc(hint)}</small></div>`;
+  function summaryStrip(rows,list,x) {
+    const t=(label,value,tone,hint,to)=>{
+      const inside=`<span>${esc(label)}</span><strong>${value}</strong><small title="${esc(hint)}">${esc(hint)}</small>`;
+      return accessible(to)?`<button class="health-metric ${tone}" data-page="${to}">${inside}</button>`:`<div class="health-metric ${tone}">${inside}</div>`;
+    };
     const states=rows.map(status);
     const up=states.filter(s=>s==='online').length, partial=states.filter(s=>s==='partial').length;
     const down=states.filter(s=>['stale','error'].includes(s)).length;
-    const s=failed(x.issues)?null:x.issues.summary;
+    const critical=list.filter(p=>p.tone==='error').length, warning=list.filter(p=>p.tone==='partial').length;
+    // Without the issues the count would be too low, so it is not shown as a total.
+    const known=!failed(x.issues);
     const talk=failed(x.talkers)?null:x.talkers;
-    const busiest=talk?.clients.filter(c=>c.rx_bps!=null).sort((a,b)=>(b.rx_bps+b.tx_bps)-(a.rx_bps+a.tx_bps))[0];
     const c=failed(x.cves)?null:x.cves, kev=c?c.findings.filter(f=>f.kev).length:null;
     const next=(failed(x.restarts)&&failed(x.jobs))?null:tasks(x)[0];
-    const restarted=rows.filter(d=>fresh(d)&&Number.isInteger(d.latest.uptime_seconds)&&d.latest.uptime_seconds<RECENT_RESTART).length;
+    const links=wanLinks(x.wan), main=links.find(l=>l.main)||links[0];
+    const wanTone=!main?'':main.status==='down'?'error':main.status==='degraded'?'partial':main.status==='up'?'online':'';
+    const wanValue=!main?'—':main.status==='down'?'Down':main.now?.latency_ms!=null?Number(main.now.latency_ms.toFixed(1))+'<small> ms</small>':main.status==='up'?'Up':'—';
+    const spare=links.filter(l=>l!==main && l.status==='down').length;
+    const wanHint=failed(x.wan)?'Unavailable':!main?'No link reported':[main.isp||main.name,main.now?.loss_pct!=null?main.now.loss_pct+'% loss':null,spare?'backup down':null].filter(Boolean).join(' · ');
     return `<section class="panel noc-summary" aria-label="Status summary"><div class="health-metrics">
+      ${t('Needs attention',known?formatCount(critical+warning):'—',critical?'error':warning?'partial':known?'online':'',known?critical+warning?`${formatCount(critical)} critical · ${formatCount(warning)} warning`:'All clear':'Issues unavailable','monitoring')}
       ${t('Devices up',`${formatCount(up+partial)}<small> / ${formatCount(rows.length)}</small>`,down?'error':partial?'partial':'online',
-        [down?formatCount(down)+' not answering':null,partial?formatCount(partial)+' partial':null,restarted?formatCount(restarted)+' restarted in 24 h':null].filter(Boolean).join(' · ')||'All answering')}
-      ${t('Active issues',s?formatCount(s.active):'—',s?.critical?'error':s?.warning?'partial':s?'online':'',s?`${formatCount(s.critical)} critical · ${formatCount(s.warning)} warning`:'Unavailable')}
-      ${t(extras.window==='day'?'Client traffic · 24 h':'Client traffic · 1 h',talk?.client_count?bytes(talk.total.rx+talk.total.tx):'—','',talk?talk.client_count?plural(talk.client_count,'client')+' measured':'No clients measured':'Unavailable')}
-      ${t('Busiest client now',busiest?rate(busiest.rx_bps+busiest.tx_bps):'—','',busiest?(busiest.name||busiest.ip||busiest.mac||'Unknown client'):'No current rates')}
-      ${t('Exploited CVEs',kev==null?'—':formatCount(kev),kev?'error':c?'online':'',c?plural(c.findings.length,'matched CVE'):'Unavailable')}
-      ${t('Next maintenance',next?esc(until(next.at)):'None','',next?`${next.kind} · ${next.device_name||''}`:'Nothing scheduled')}
+        [down?formatCount(down)+' not answering':null,partial?formatCount(partial)+' partial':null].filter(Boolean).join(' · ')||(up===rows.length?'All answering':formatCount(rows.length-up)+' waiting for a first poll'),'devices')}
+      ${t('Internet',wanValue,wanTone,wanHint,'internet')}
+      ${t(extras.window==='day'?'Client traffic · 24 h':'Client traffic · 1 h',talk?.client_count?bytes(talk.total.rx+talk.total.tx):'—','',talk?talk.client_count?plural(talk.client_count,'client')+' measured':'No clients measured':'Unavailable','site-clients')}
+      ${t('Exploited CVEs',kev==null?'—':formatCount(kev),kev?'error':c?'online':'',c?plural(c.findings.length,'matched CVE'):'Unavailable','cves')}
+      ${t('Next maintenance',next?esc(until(next.at)):'None','',next?`${next.kind} · ${next.device_name||''}`:'Nothing scheduled','tasks')}
     </div></section>`;
   }
-  function fleetPanels(rows,x,off) {
-    if (!x) return '';
-    const show=k=>!off.has(k);
-    const side=[show('issues')?issuesPanel(x.issues):'',show('attention')?attentionPanel(rows):''].join('');
-    const lower=[show('maintenance')?maintenancePanel(x):'',show('cves')?cvesPanel(x.cves):''].join('');
-    return `${show('clients')||side?`<div class="noc-grid${show('clients')?'':' single'}">${show('clients')?clientsPanel(x.talkers):''}${side?`<div class="noc-stack">${side}</div>`:''}</div>`:''}
-      ${lower?`<div class="noc-pair">${lower}</div>`:''}`;
-  }
+  const row=(...parts)=>parts.some(Boolean)?`<div class="noc-row">${parts.join('')}</div>`:'';
 
   const temporary=new Map();
-  let lastBoard=0;
+  let lastBoard=0, drawn='';
   async function noc() {
     const id=++lastBoard, host=$('noc-view'), scope=key();
     const switches=scoped().filter(d=>!isController(d) && inUse(d)), storage='noc.'+scope;
@@ -679,33 +783,36 @@ const monitor = (() => {
     try { prefs=JSON.parse(temporary.get(scope)||preference.get(storage)||'{}')||{} } catch {}
     const saved=switches.find(d=>d.id===prefs.id);
     const d=saved || (prefs.id ? null : switches.find(s=>fresh(s) && busiest(s.latest).length) || switches.find(s=>fresh(s) && uplinkOf(s.latest)) || switches[0]);
-    const auto=d ? busiest(d.latest).slice(0,3).map(p=>p.port) : [];
-    const pins=Array.isArray(prefs.pins)?prefs.pins.slice(0,6):auto;
-    const title=prefs.title||'Switch throughput';
-    const tools=`<div class="board-tools"><div><h2>${esc(title)}</h2>
-      <small>${preview()?'Simulation · ':''}${esc(activeOrganization()?.name)} · ${esc(d?.site || $('site').value || 'All sites')}</small></div>
-      <div class="actions"><button data-custom ${switches.length?'':'disabled'}>${icon('configure')}Customize</button>
+    const pins=Array.isArray(prefs.pins)?prefs.pins.slice(0,6):[];
+    const place=$('site').value || 'All sites', title=prefs.title||place;
+    const about=[preview()?'Simulation':'',activeOrganization()?.name,title===place?'':place].filter(Boolean).join(' · ');
+    const tools=`<div class="board-tools"><div><h2>${esc(title)}</h2><small>${esc(about)}</small></div>
+      <div class="actions">${isWall()?'<div class="wall-clock" role="status" aria-live="off"><b></b><small></small></div>':''}<button data-custom ${switches.length?'':'disabled'}>${icon('configure')}Customize</button>
       <button data-wall>${icon('expand')}${isWall()?'Exit display':'Wall display'}</button></div></div>`;
     const header=JSON.stringify([scope,d?.id,tools]);
     if (host.dataset.header!==header) {
       host.dataset.header=header;
-      host.innerHTML=tools+'<div class="board-body">Loading traffic…</div>';
+      host.innerHTML=tools+'<div class="board-body">Loading the dashboard…</div>';
+      drawn='';
     }
+    tick();
     host.querySelector('[data-wall]').onclick=toggleWall;
     host.querySelector('[data-custom]').onclick=()=>configure(switches,d||switches[0],prefs,d?pins:[]);
     const body=host.querySelector('.board-body');
-    if (!d) {
-      body.innerHTML=`<div class="panel discovery-note">${switches.length?'Saved switch unavailable. Choose a switch in Customize.':'No switches in this scope.'}</div>`;
+    const off=hidden(prefs), rows=scoped().filter(inUse);
+    if (!rows.length) {
+      drawn='';
+      body.innerHTML='<div class="panel discovery-note">No switches or other devices at this site yet.</div>';
       return;
     }
-    const off=hidden(prefs), rows=scoped().filter(inUse);
+    const board=!off.has('traffic') && d;
     let history=[],error=false;
     const [, fleet]=await Promise.all([
-      api('devices/'+d.id+'/history').then(h=>{history=(h||[]).slice(0,60).reverse()},()=>{error=true}),
-      Object.keys(panelNames).every(k=>off.has(k))?null:loadExtras(scope,off)
+      board && api('devices/'+d.id+'/history').then(h=>{history=(h||[]).slice(0,60).reverse()},()=>{error=true}),
+      loadExtras(scope,off)
     ]);
-    if (id!==lastBoard || scope!==key() || page!=='noc') return;
-    const current=fresh(d)?d.latest:null;
+    if (id!==lastBoard || scope!==key() || page!=='noc' || !fleet) return;
+    const current=board && fresh(d)?d.latest:null;
     // One measure for the figures and the chart: every port, or the uplink where ports report no rate.
     const known=current?[current]:history;
     const uplink=!known.some(s=>busiest(s).length) && known.some(uplinkOf);
@@ -715,7 +822,7 @@ const monitor = (() => {
       uplink || !measured(sum)?noRates(d,uplink):
       sum.missing?'Partial coverage. Totals include only reporting ports.':'';
     const traces=[];
-    const cards=pins.map(name=>{
+    const cards=!board?'':pins.map(name=>{
       const p=current?.ports?.find(p=>p.port===name);
       const series=history.map(h=>({stamp:h.stamp,...h.ports?.find(p=>p.port===name)}));
       traces.push(series);
@@ -724,27 +831,40 @@ const monitor = (() => {
         <span class="pair"><span class="rx_bps">RX ${rate(p?.[rx])}</span><span class="tx_bps">TX ${rate(p?.[tx])}</span></span>
         ${chart(series)}</button>`;
     }).join('');
-    const busy=busiest(current).slice(0,5);
+    const busy=busiest(current).slice(0,isWall()?6:5);
     const ranking=busy.map(p=>`<button ${link(d,p.port)}><b>${esc(shortPort(p.port))}</b>
        <span class="load-bar"><i style="width:${100*(p[rx]||0)/(traffic(busy[0])||1)}%"></i><i style="width:${100*(p[tx]||0)/(traffic(busy[0])||1)}%"></i></span>
        <span>${pair(p)}</span></button>`).join('');
-    body.innerHTML=`${temporary.has(scope) && preference.get(storage)!==temporary.get(scope)?'<p class="alert">Storage unavailable. This layout lasts until reload.</p>':''}
-      ${fleet && !off.has('summary')?summaryStrip(rows,fleet):''}
-      <section class="panel traffic"><div class="traffic-head"><button class="ap-link" data-device="${esc(d.id)}">${esc(d.name)}</button>${badge(status(d))}
+    const flow=board?`<section class="panel traffic"><div class="traffic-head"><button class="ap-link" data-device="${esc(d.id)}">${esc(d.name)}</button>${badge(status(d))}
       <small>Last poll ${date(d.latest.stamp)}</small></div>
-      ${issue || error?`<p class="rate-issue">${issue} ${error?'Traffic history unavailable.':''}</p>`:''}
+      ${issue || error?`<p class="rate-issue${uplink && !error?' note':''}">${issue} ${error?'Traffic history unavailable.':''}</p>`:''}
       <div class="traffic-grid"><div class="totals">${[rx,tx].map(dir=>`<div>
         <span class="${dir}">${dir===rx?'Receive · RX':'Transmit · TX'}</span><strong>${rate(sum[dir])}</strong>
         <small>${uplink?'Uplink of this switch':`${sum[dir+'Count']} / ${sum.size} physical ports`}</small></div>`).join('')}</div>
-        ${chart(samples,true)}</div></section>
-      ${cards?`<section class="pin-grid" aria-label="Pinned interfaces">${cards}</section>`:''}
-      ${prefs.rank!==false && ranking?`<section class="panel ranking"><div class="traffic-head"><h2>Busiest ports</h2><small>RX / TX · ranked by combined rate</small></div>${ranking}</section>`:''}
-      ${fleetPanels(rows,fleet,off)}
-      <p class="board-note">${history.length} polls · Local time · ${uplink?'Traffic of the uplink, as the UniFi controller reports it.':'Each direction sums physical ports separately. Forwarded traffic can appear in both.'}</p>`;
+        ${chart(samples,true)}</div></section>`:
+      off.has('traffic') || !prefs.id?'':'<div class="panel discovery-note">Saved switch unavailable. Choose a switch in Customize.</div>';
+    const ranked=board && prefs.rank!==false && ranking?`<section class="panel ranking"><div class="traffic-head"><h2>Busiest ports</h2><small>RX / TX</small></div>${ranking}</section>`:'';
+    const pinned=cards?`<section class="pin-grid" aria-label="Pinned interfaces">${cards}</section>`:'';
+    const show=(k,draw)=>off.has(k)?'':draw();
+    const list=problems(rows,fleet), top=show('clients',()=>clientsPanel(fleet.talkers));
+    const later=[show('maintenance',()=>maintenancePanel(fleet)),show('cves',()=>cvesPanel(fleet.cves))].join('');
+    // A wall display is one screen: nobody can scroll it. Maintenance and CVEs are in its summary.
+    const html=`${temporary.has(scope) && preference.get(storage)!==temporary.get(scope)?'<p class="alert">Storage unavailable. This layout lasts until reload.</p>':''}
+      ${show('summary',()=>summaryStrip(rows,list,fleet))}
+      ${row(show('problems',()=>problemsPanel(list,rows,fleet)),show('devices',()=>devicesPanel(rows)))}
+      ${isWall()?row(flow,ranked,top)+pinned:row(flow,ranked)+pinned+row(top,later && `<div class="noc-stack">${later}</div>`)}
+      ${board && !isWall()?`<p class="board-note">${history.length} polls · Local time · ${uplink?'Traffic of the uplink, as the UniFi controller reports it.':'Each direction sums physical ports separately. Forwarded traffic can appear in both.'}</p>`:''}`;
+    // Leave an unchanged board alone, so a refresh does not take the focus or a chart's cursor away.
+    if (html===drawn) return;
+    drawn=html;
+    const held=document.activeElement?.closest?.('#noc-view [data-window]')?.dataset.window;
+    body.innerHTML=html;
+    if (isWall()) fit(body);
     body.querySelectorAll('[data-window]').forEach(b=>b.onclick=()=>{extras.window=b.dataset.window;noc()});
-    bindTrend(body.querySelector('.traffic-grid'),samples);
+    if (held) body.querySelector(`[data-window="${held}"]`)?.focus();
+    if (board) bindTrend(body.querySelector('.traffic-grid'),samples);
     body.querySelectorAll('.pin-card').forEach((card,i)=>bindTrend(card,traces[i]));
   }
 
-  return {clients,diagram,explain,forDevice,identity,includesPort,matches,port,noc,pair,tag,valid,wall};
+  return {clients,diagram,explain,forDevice,forget,identity,includesPort,matches,port,noc,pair,tag,valid,wall};
 })();
