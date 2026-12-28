@@ -71,9 +71,10 @@ const connectorsView = (() => {
     const data = site && await api('connectors/overview');
     if (!current() || site && !data) return;
     const html = site ? render(data, site) : `<div class="panel">${empty('pin','No sites yet','Add a site first, then its Stratum Sensor.')}</div>`;
-    if (root.key === html && root.children.length) return;
+    if (root.key === html && root.children.length) return connectorStock.show();
     root.key = html;
-    root.innerHTML = `<div class="connectors-page">${html}</div>`;
+    root.innerHTML = `<div class="connectors-page">${html}<div id="connector-stock"></div></div>`;
+    connectorStock.show();
     root.onclick = e => {
       if (e.target.closest('#org-downloads')) return downloadConnectors();
       const box = e.target.closest('[data-box]');

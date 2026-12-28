@@ -60,6 +60,7 @@
 !firewall.js
 !traffic.js
 !connectors.js
+!connector_stock.js
 !sensor.js
 !issues.js
 !recommendations.js

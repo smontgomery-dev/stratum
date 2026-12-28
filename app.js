@@ -2818,11 +2818,15 @@ function manageConnectors(site) {
         c.update==='current' ? 'The Stratum Sensor is connected, but its second connection, which carries the device traffic, is not. It keeps trying. Until then Stratum does not read devices through it.'
         : 'Device passwords stay on this server now, and this version of the Stratum Sensor still expects to receive them. Stratum sends it none, so no devices are read through it until it is updated.')}</p>` : '';
       const uninstall = c.fingerprint && !c.uninstall ? `<button data-uninstall="${escapeText(c.id)}" aria-label="Uninstall ${escapeText(c.name)}">Uninstall</button>` : '';
+      const heir = connectors.find(o=>o.replaces===c.id), before = c.replaces && connectors.find(o=>o.id===c.replaces);
+      const swapNote = heir ? `<p class="uninstall-note"><span class="badge partial">Being swapped</span> ${escapeText(heir.name+(heir.serial ? ' ('+heir.serial+')' : '')+' takes over when it connects. This one is blocked then.')}</p>`
+        : before ? `<p class="uninstall-note"><span class="badge pending">Replacement</span> ${escapeText('Takes over from '+before.name+(before.serial ? ' ('+before.serial+')' : '')+' when it connects, with its name and settings.')}</p>` : '';
+      const swap = c.fingerprint && c.last_seen && !c.uninstall && !heir ? `<button data-swap="${escapeText(c.id)}" aria-label="Swap ${escapeText(c.name)}" title="Let another box take over its site and settings, and block this one">Swap</button>` : '';
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
-        title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
+        title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : c.replaces ? 'Cancel swap' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work+serial)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${noRelay}${leaving}${boxPanel(c.id,c.name)}</div>
-        <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${uninstall}${forget}</div></article>`;
+        <small>${escapeText(when+work+serial)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${noRelay}${swapNote}${leaving}${boxPanel(c.id,c.name)}</div>
+        <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${swap}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
     // Compared with what was set: a browser hands the same page back in other words,
@@ -2881,6 +2885,27 @@ function manageConnectors(site) {
       if (modal.open && ticket===generation) timer=setTimeout(refresh,4000);
     }
   }
+  function showCode(result) {
+    pairing=result.id;
+    code.value=result.code;
+    $('pairing-help').textContent=result.install
+      ? 'For a manual install with your own certificates, save this code in the site’s pairing-code file instead. It is shown only once.'
+      : 'Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
+    if (result.install) showInstall(result.install,result.expires);
+    $('connector-code').hidden=!!result.install;
+  }
+  // After a swap: what the replacement cannot take over by itself.
+  function swapped(result) {
+    if (!modal.open) return;
+    const left=[
+      result.address && 'Give the replacement the address '+result.address+' in the site’s DHCP server, or point the devices’ syslog and traps to its new address.',
+      result.agents && 'Give '+(result.agents===1 ? 'the DHCP/DNS agent' : 'each of the '+result.agents+' DHCP/DNS agents')+' here a new setup code if it does not find the replacement by itself.'].filter(Boolean);
+    $('swap-left').hidden=!left.length;
+    $('swap-left').textContent='After the swap: '+left.join(' ');
+    if (result.code) showCode(result);
+    clearTimeout(timer);
+    refresh();
+  }
   async function change(path,body) {
     const ticket=++generation;
     clearTimeout(timer);
@@ -2891,13 +2916,7 @@ function manageConnectors(site) {
       const result=await api(path,body);
       if (!modal.open || ticket!==generation) return;
       if (result?.code) {
-        pairing=result.id;
-        code.value=result.code;
-        $('pairing-help').textContent=result.install
-          ? 'For a manual install with your own certificates, save this code in the site’s pairing-code file instead. It is shown only once.'
-          : 'Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
-        if (result.install) showInstall(result.install,result.expires);
-        $('connector-code').hidden=!!result.install;
+        showCode(result);
         form.reset();
       }
     } catch(err) {
@@ -2935,6 +2954,27 @@ function manageConnectors(site) {
       link.download=image.name;
       link.click();
       $('box-image-help').textContent='The download of '+image.name+' ('+(image.size/1e9).toFixed(1)+' GB) has started. Write it to a USB stick of 4 GB or more with balenaEtcher.';
+    } catch(err) { message('connector-error',err.message) }
+    finally { button.disabled=false }
+  };
+  $('swap-left').hidden=$('stock-box').hidden=true;
+  const fillStock=()=>connectorStock.options().then(boxes=>{
+    $('stock-box').hidden=!boxes.length;
+    $('stock-serial').innerHTML=boxes.map(([serial,label])=>`<option value="${escapeText(serial)}">${escapeText(label)}</option>`).join('');
+    if (!$('stock-name').value) $('stock-name').value=$('claim-name').value || 'box-01';
+  });
+  $('box-setup').ontoggle=()=>{ if ($('box-setup').open) fillStock() };
+  $('stock-box').onsubmit=async e=>{
+    e.preventDefault();
+    const button=e.target.querySelector('button');
+    button.disabled=true;
+    message('connector-error');
+    try {
+      await api('connectors',{site:site.name,name:$('stock-name').value.trim(),serial:$('stock-serial').value});
+      e.target.reset();
+      $('box-setup').open=false;
+      clearTimeout(timer);
+      refresh();
     } catch(err) { message('connector-error',err.message) }
     finally { button.disabled=false }
   };
@@ -3051,6 +3091,8 @@ function manageConnectors(site) {
     if (rotateNow) return change('connectors/'+rotateNow.dataset.rotate+'/rotate',{});
     const prefer=e.target.closest('[data-prefer]');
     if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
+    const replace=e.target.closest('[data-swap]');
+    if (replace) return connectorStock.swap(connectorState.find(c=>c.id===replace.dataset.swap),swapped);
     const others = id => connectorState.filter(c=>c.fingerprint && c.id!==id && !c.uninstall);
     const lastWarning = id => others(id).length ? 'Another Stratum Sensor at this site takes over its work.'
       : 'This is the last Stratum Sensor at '+site.name+'. Polling, syslog and SNMP trap intake for this site stop until you pair another Stratum Sensor or return monitoring to the polling worker.';
@@ -3060,7 +3102,7 @@ function manageConnectors(site) {
     const forget=e.target.closest('[data-forget]');
     if (!forget) return;
     const entry = connectorState.find(c=>c.id===forget.dataset.forget);
-    if (!entry?.fingerprint ? confirm(entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?')
+    if (!entry?.fingerprint ? confirm(entry?.replaces ? 'Cancel this swap? The Stratum Sensor it was to replace goes on as before.' : entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?')
       : confirm('Forget this Stratum Sensor?\n\nStratum revokes its certificate and removes it from the site now. Use this when the host is offline or already gone. If it is still running, it can no longer connect; remove it from the host.\n\n'+lastWarning(entry.id)))
       change('connectors/'+forget.dataset.forget+'/forget',{});
   };

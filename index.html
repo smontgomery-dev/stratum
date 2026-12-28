@@ -58,6 +58,7 @@
   <script defer src="./traffic.js"></script>
   <script defer src="./sensor.js"></script>
   <script defer src="./connectors.js"></script>
+  <script defer src="./connector_stock.js"></script>
   <script defer src="./recommendations.js"></script>
   <link rel="stylesheet" href="./automations.css">
   <script defer src="./automations.js"></script>
@@ -694,6 +695,7 @@
       </select>
       <details id="release-key" hidden><summary>Release signing key SHA-256</summary><code></code></details>
     </section>
+    <p id="swap-left" class="uninstall-note" role="status" hidden></p>
     <div id="connector-list"></div>
     <section id="box-recovery" hidden>
       <label for="recovery-key">Disk recovery key</label>
@@ -765,6 +767,7 @@
         <li><strong>Start the mini PC from it</strong>
           <small>Plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Sensor”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts. When it is ready, its screen shows a claim code. UEFI, Secure Boot and TPM 2.0 have to be on.</small></li>
         <li><strong>Enter the claim code for this site</strong>
+          <form id="stock-box" hidden><select id="stock-serial" aria-label="Box in stock"></select><input id="stock-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box from stock"><button class="primary">Add box</button><small>From your stock: no code to type. Or enter the claim code of another box:</small></form>
           <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box"><button class="primary">Add box</button></form>
           <small>You can do this in your office and ship the box after that. The code stays valid for 90 days and works for that one box only.</small></li>
       </ol>

@@ -24,6 +24,38 @@ Do this in your office. You can enter the code there, or note it and enter it la
 
 Set a firmware (BIOS) password and turn off starting from USB and network before you ship it. Software cannot do that.
 
+### Ship it ready to plug in
+
+A box can be prepared before you know which client gets it.
+
+1. **Once, in your office:** while the box shows its claim code, open **Overview › Stratum Sensors**, choose **Take in a box** and enter the code. Stratum gives the box a **serial number**, like `ST-7K3F-9Q2M`. Write it on the box and switch the box off.
+2. **When it ships:** choose **Assign to a site** next to that serial number and pick the client's site.
+3. **At the client:** plug in power and network. The box joins by itself, usually within a few minutes. Nobody types a code.
+
+An assigned box has 90 days to connect. After that, cancel it at the site and assign it again. A cancelled box is back in stock with the same number. A platform administrator has one stock for all organizations and can assign a box to a site of any of them: switch to that organization first. Everybody else sees the boxes of their own organization only.
+
+The serial number is a label. It is printed on the box and could be guessed, so it opens nothing: Stratum recognises the box by the key in its security chip, which the claim code named. A computer that only knows a serial number, or a claim code, gets no answer but "waiting".
+
+### Swap a failed box
+
+In the site's Stratum Sensor window choose **Swap** at the box that failed, then a replacement: a box from stock, a box that shows a claim code, or another computer with a setup code. The replacement takes over the site, the name, its place in the order, the syslog and trap ports and the reading of the firewall's traffic copy. Everything set for the site applies to it as before.
+
+Choose when the old box is blocked:
+
+- **When the replacement connects.** The old box keeps working until then. This is the choice for a planned swap.
+- **Now.** For a box that is dead or was stolen. The site is not watched until the replacement connects.
+
+Blocked means that every certificate the old box holds is refused, its running connection ends within seconds, and its serial number cannot be assigned. **Blocked serial numbers** under the stock shows them, and when one last tried to connect.
+
+What a swap cannot move:
+
+- **The address.** Devices send their logs to the old box's address. Give the replacement the same one in the site's DHCP server, or change it on the devices.
+- **DHCP/DNS agents** trust the old box's certificate, whose key never left it. Give them a new setup code.
+- **Logs** that the old box kept during an outage and had not delivered.
+- **The history** of the old box itself, such as its processor load. What it measured at the site stays.
+
+**A repaired box** is installed again from the USB stick, which gives it a new key. Take it in with its new claim code and enter the serial number on its label under **More options**, so that the label stays right. The key it had before stays refused.
+
 ### Why the claim code is not a secret
 
 The box makes its own key inside its security chip and shows a short fingerprint of that key. Stratum gives a certificate only to the computer that proves it holds the key. Whoever reads or photographs the code can do nothing with it. A box nobody has entered may ask, gets "waiting", and Stratum stores nothing about it.
@@ -101,6 +133,6 @@ The card that has the network at the first start is the box's own. Every other w
 
 `box_image.py` makes the ISO while it is downloaded. `box-image.json.gz` is the recipe: which parts are copied from Ubuntu's own image, each with its SHA-256, and where the start menu (`box-grub.cfg`), the answers and the kit go. Nothing is stored on the server, and a download that broke off can be resumed. For a new Ubuntu release run `box_image_build.py` with `xorriso` installed, then install a virtual machine with Secure Boot and a TPM from the result before you commit the recipe.
 
-`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Sensor's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). `box-setup.sh` and `box_guard.py` belong to the signed Docker install ([outer updates](connectors.md)).
+`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Sensor's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Stock and swap: `connector_stock.py` (migration 167), `connector_stock.js`; `take_over` runs in the transaction in which the replacement first connects. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). `box-setup.sh` and `box_guard.py` belong to the signed Docker install ([outer updates](connectors.md)).
 
 Background: Ubuntu's [disk unlocking with TPM and Clevis](https://ubuntu.com/server/docs/how-to/security/tpm-backed-luks-decryption-with-clevis/) and [autoinstall reference](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html).

@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.5",
+    "date": "2026-12-28",
+    "id": "686fce4d4672",
+    "features": [
+      "Prepare a connector box in your office and ship it ready to plug in: take it in once with its claim code, then assign its serial number to a client's site. The box joins by itself, with no code to type there.",
+      "Swap a failed connector: the replacement takes over its site, name and settings, and the old one is blocked with its serial number."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.4",
     "date": "2026-12-28",
     "id": "5febcf0ffc2f",
