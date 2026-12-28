@@ -23,6 +23,13 @@ release=$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-}")
 reaches -f "http://archive.ubuntu.com/ubuntu/dists/${release:-stable}/InRelease" ||
     fail "This network does not reach Ubuntu's package server (archive.ubuntu.com, TCP 80). Use a network with open internet access, then start again."
 
+# At its first start the box fetches the parts of the Stratum Sensor from these two.
+# Any answer will do here.
+reaches "https://registry-1.docker.io/v2/" ||
+    fail "This network does not reach Docker Hub (registry-1.docker.io, TCP 443), which the Stratum Sensor is built from. Allow it for this computer or use a network with open internet access, then start again."
+reaches "https://pypi.org/simple/" ||
+    fail "This network does not reach pypi.org (TCP 443), which the Stratum Sensor is built from. Allow it for this computer or use a network with open internet access, then start again."
+
 # Any answer will do: only the Stratum Sensor itself checks who answers.
 case $HUB in ''|@*) exit 0 ;; esac
 reaches -k "https://$HUB/" ||
