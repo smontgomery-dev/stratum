@@ -1,12 +1,16 @@
 """Boxes before and after their time at a site: in stock, on their way, swapped, blocked.
 
 In stock: a box was set up in the office and its claim code entered once. The code is the
-fingerprint of the key in the box's security chip, so from then on Stratum knows the box
-itself. It gets a serial number. Assigning that number to a site is all that is left to
+fingerprint of the box's own key, so from then on Stratum knows the box itself. It gets a serial number. Assigning that number to a site is all that is left to
 do, and the box joins by itself wherever it is plugged in.
 
 The serial number only picks the box in the console. What the box shows Stratum is
 always its key: a box that names a serial number gets nothing for it.
+
+The key is made in the box's security chip where there is one, and cannot leave it. A mini
+PC without that chip and a virtual machine keep it in a file, so whoever copies the disk
+has it too. The hub cannot tell the two apart, and a claim code works once: whichever
+connects first is the box. The other one keeps asking, which copied() writes down.
 
 Swap: another box, or a connector on another computer, takes over from one that failed.
 It is a new connector with a new key that inherits the name, the place in the order, the
@@ -29,6 +33,8 @@ from db import now, run
 
 # A blocked box keeps calling. Its last try is written down once a minute at most.
 TRIED_EVERY = 60
+# A copy keeps asking too. One line an hour in the audit log is enough.
+COPIED_EVERY = 3600
 
 
 class Serial(BaseModel):
@@ -309,7 +315,40 @@ def waiting(code):
             "SELECT serial FROM connector_units WHERE claim_code=:k AND blocked IS NULL",
             k=code,
         ).scalar()
+        spent = _spent(c, code)
+    if spent:
+        copied(code)
     return {"waiting": True, **({"serial": serial} if serial else {})}
+
+
+def copied(code):
+    """Write down that a key asks for a site although its box has one already.
+
+    A box deletes this key when it joins, so two computers had it: a copied disk, a
+    cloned virtual machine, or one put back from an old backup. Which of the two is the
+    real one is not known here, so nothing is revoked."""
+    t = now()
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """UPDATE site_connectors SET copied=:t WHERE claim_code=:k AND revoked IS NULL
+            AND last_seen IS NOT NULL AND COALESCE(copied,0)<=:before
+            RETURNING id,name,tenant,site""",
+            t=t,
+            k=code,
+            before=t - COPIED_EVERY,
+        ).first()
+        if row:
+            tenancy.log(
+                c,
+                "connector",
+                "refuse copied connector key",
+                row.name,
+                row.tenant,
+                row.site,
+            )
+    if row:
+        events.emit("connector.rejected", connector=row.id)
 
 
 # ------------------------------------------------------------------------- swap

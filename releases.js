@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.7",
+    "date": "2026-12-28",
+    "id": "ba96667fd89b",
+    "features": [
+      "Shipping and swapping also work for mini PCs without a security chip and for virtual machines. Their key can be copied with the disk, so Stratum warns when a second computer asks to join with the same key.",
+      "Prepare a connector box in your office and ship it ready to plug in: take it in once with its claim code, then assign its serial number to a client's site. The box joins by itself, with no code to type there.",
+      "Swap a failed connector: the replacement takes over its site, name and settings, and the old one is blocked with its serial number."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.6",
     "date": "2026-12-28",
     "id": "aa522beb76b7",

@@ -2792,10 +2792,12 @@ function manageConnectors(site) {
         'cng-tpm':'Private key in the TPM of its Windows host: it cannot be copied',
         cng:'Private key in Windows key storage with export blocked (no TPM on that host)',
         file:key.moving ? 'Private key is moving into protected storage'
-          : 'Private key in a file on its host (no TPM available to the Stratum Sensor)'}[key.store];
+          : 'Private key in a file on its host, because it has no security chip (TPM) the Stratum Sensor can use. Whoever copies its disk or virtual machine has the key too'}[key.store];
       const keyLine = keyText ? `<span class="version">${escapeText(keyText)}</span>` : '';
       const retired = key.retired_used ? `<p class="uninstall-note"><span class="badge error">Old certificate used</span> ${escapeText(
         'A certificate this Stratum Sensor had already replaced was presented on '+date(key.retired_used)+' and refused. That happens after its host is restored from an old backup. If that is not what happened, a copy of an old key may exist: choose Forget and pair the Stratum Sensor again.')}</p>` : '';
+      const copied = c.copied ? `<p class="uninstall-note"><span class="badge error">Key was copied</span> ${escapeText(
+        'Another computer asked to join with the first key of this box on '+date(c.copied)+' and was refused. The two are copies of each other: a cloned virtual machine, a copied disk or an old backup. Only the first one to connect got in. If you do not know the other one, or this one is not the box you sent, choose Swap, block the old one now, and install the box again.')}</p>` : '';
       const rotate = rot && c.state==='connected' && ['automatic','problem'].includes(rot.state)
         ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this Stratum Sensor's key and certificate now">Rotate certificate</button>` : '';
       const ports = c.fingerprint && !c.uninstall
@@ -2825,7 +2827,7 @@ function manageConnectors(site) {
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : c.replaces ? 'Cancel swap' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work+serial)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${noRelay}${swapNote}${leaving}${boxPanel(c.id,c.name)}</div>
+        <small>${escapeText(when+work+serial)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${copied}${noRelay}${swapNote}${leaving}${boxPanel(c.id,c.name)}</div>
         <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${swap}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');

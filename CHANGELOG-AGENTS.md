@@ -8,12 +8,13 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 ## 2026-12-28 · Claude · Ship and swap connectors by serial number
 
 - Branch: `claude/connector-ship-swap`, on top of `claude/connector-serials` (b565adc).
-- API and data — New: `GET /connectors/stock`, `POST /connectors/stock`, `POST /connectors/stock/remove`, `POST /connectors/{id}/swap`. `POST /connectors` also takes `serial` (a box in stock). `GET /connectors` rows have `replaces`. The hub tells a waiting box in stock its `serial`.
-- Migrations: 167 (`connector_units`, `site_connectors.replaces`).
+- Feature — Shipping and swapping also work for mini PCs without a security chip and for virtual machines. Their key can be copied with the disk, so Stratum warns when a second computer asks to join with the same key.
+- API and data — New: `GET /connectors/stock`, `POST /connectors/stock`, `POST /connectors/stock/remove`, `POST /connectors/{id}/swap`. `POST /connectors` also takes `serial` (a box in stock). `GET /connectors` rows have `replaces` and `copied`. The hub tells a waiting box in stock its `serial`.
+- Migrations: 167 (`connector_units`, `site_connectors.replaces`, `site_connectors.copied`).
 - Checks — `test_connector_stock.py` on SQLite and PostgreSQL, `test_box.py`, `test_connectors.py` and `test_connector_rotation.py`; `tests/connector_stock.cjs` in Chromium at 1376 and 390 pixels; ruff, `outer_build.py check`. Whole suite on SQLite: 3,813 passed, 42 skipped; one teardown error (a temporary folder was not empty, `test_suspicious.py`), which passes when run again. Not run: a real mini PC, Docker.
 - Feature — Prepare a connector box in your office and ship it ready to plug in: take it in once with its claim code, then assign its serial number to a client's site. The box joins by itself, with no code to type there.
 - Feature — Swap a failed connector: the replacement takes over its site, name and settings, and the old one is blocked with its serial number.
-- Watch — A serial number is a label and must never let anything in; the claim code (the fingerprint of the box's key) does. `connector_stock.take_over` lists what a replacement inherits: a new per-connector setting has to be added there. No signed file changed.
+- Watch — A serial number is a label and must never let anything in; the claim code (the fingerprint of the box's key) does. `connector_stock.take_over` lists what a replacement inherits: a new per-connector setting has to be added there. No signed file changed. Without a TPM the box's key is a file that can be copied: `connector_stock.copied` records a second computer with the same first key and the console warns; nothing is revoked by itself. Agreed with `claude/connector-installers`, which makes that install.
 - Next — Merge after `claude/connector-serials`. Try one swap with two real mini PCs.
 
 ## 2026-12-28 · Claude · A serial number for every Stratum Sensor

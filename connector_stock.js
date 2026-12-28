@@ -57,7 +57,7 @@ const connectorStock = (() => {
         taken = serial;
       }, 'Take in', () => {
         editor('Box taken in', 'Write this serial number on the box, or print it on its label.',
-          `<p class="stock-number mono">${esc(taken)}</p><small>You can switch the box off now. Assign it to a site when you ship it: it joins by itself when it is plugged in there. The number is not a secret. Stratum knows the box by the key in its security chip.</small>`,
+          `<p class="stock-number mono">${esc(taken)}</p><small>You can switch the box off now. Assign it to a site when you ship it: it joins by itself when it is plugged in there. The number is not a secret. Stratum knows the box by its own key, not by this number.</small>`,
           async () => {}, 'Done');
         $('manage').classList.add('one-button');
       });

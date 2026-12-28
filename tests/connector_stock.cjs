@@ -113,12 +113,16 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.locator('.connectors-page .badge.online',{hasText:'Connected'}).waitFor();
     await stock.getByText('No boxes in stock').waitFor();
 
+    // A copy of its first key asks again: refused, and the site's window says so.
+    assert.equal((await box('one','join')).waiting, true);
+
     // A second one is offered in the site's own window too.
     const second = await take('two','Shelf 2');
     await stock.getByText('Shelf 2').waitFor();
     await page.locator('.connectors-page [data-manage]').first().click();
     await page.locator('#box-setup summary').click();
     await page.locator('#stock-serial option',{hasText:second}).waitFor({state:'attached'});
+    await page.locator('#connector-list').getByText('Key was copied').waitFor();
     await shot('site-window');
 
     // Swap: the old one goes on until the new one is there, then it is refused.

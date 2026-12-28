@@ -34,7 +34,31 @@ A box can be prepared before you know which client gets it.
 
 An assigned box has 90 days to connect. After that, cancel it at the site and assign it again. A cancelled box is back in stock with the same number. A platform administrator has one stock for all organizations and can assign a box to a site of any of them: switch to that organization first. Everybody else sees the boxes of their own organization only.
 
-The serial number is a label. It is printed on the box and could be guessed, so it opens nothing: Stratum recognises the box by the key in its security chip, which the claim code named. A computer that only knows a serial number, or a claim code, gets no answer but "waiting".
+The serial number is a label. It is printed on the box and could be guessed, so it opens nothing: Stratum recognises the box by its own key, which the claim code named. A computer that only knows a serial number, or a claim code, gets no answer but "waiting".
+
+### What is weaker without a security chip, or in a virtual machine
+
+Shipping and swapping work the same for a mini PC without a security chip (TPM) and for a virtual machine. Their protection is weaker in one way, and nothing on the server can make up for it:
+
+| | With a security chip | Without one, or in a virtual machine |
+|---|---|---|
+| Where the box's key is | Inside the chip. It cannot be read out. | In a file on the disk |
+| Who can pretend to be the box | Whoever has the whole box | Also whoever copied its disk, or the virtual machine: a clone, a snapshot or a backup |
+
+What limits a copied key:
+
+- **It joins once.** The first computer that connects with it is the box. A second one is refused, and Stratum shows **Key was copied** at the site. That also happens when the copy was faster and the real box is the one refused.
+- **It gets old.** Stratum renews the key every 7 days. A copy from before a renewal stops working, 24 hours after it at the latest, and trying it shows **Old certificate used**.
+- **You can end it at once.** **Forget**, or **Swap** with **Now**, refuses every copy.
+- **It opens little.** No password of a device is on the box, with or without a chip.
+
+What is left: someone who copies the disk of a running box can connect as that box until its key is renewed, and can go on when the copy renews first. Then the real box is the one that is refused, which you see as **Old certificate used** or as a box that stays offline. So:
+
+- Use a mini PC with a security chip where strangers can reach the box, and for shipping it by courier.
+- Never clone a virtual machine that has started once: both have the same key. Install each one from the ISO.
+- Treat backups and snapshots of the virtual machine like a password, and limit who can open it in the hypervisor.
+
+In the site's Stratum Sensor window, the line **Private key** says which kind a connected box has. A virtual machine with a virtual TPM shows the same line as a real chip, but whoever copies the whole virtual machine with its TPM has the key too.
 
 ### Swap a failed box
 
@@ -58,7 +82,7 @@ What a swap cannot move:
 
 ### Why the claim code is not a secret
 
-The box makes its own key inside its security chip and shows a short fingerprint of that key. Stratum gives a certificate only to the computer that proves it holds the key. Whoever reads or photographs the code can do nothing with it. A box nobody has entered may ask, gets "waiting", and Stratum stores nothing about it.
+The box makes its own key, inside its security chip if it has one, and shows a short fingerprint of that key. Stratum gives a certificate only to the computer that proves it holds the key. Whoever reads or photographs the code can do nothing with it. A box nobody has entered may ask, gets "waiting", and Stratum stores nothing about it.
 
 ### Without the ISO
 
@@ -81,7 +105,7 @@ Download the box kit, unzip it there and run `sudo sh stratum/box-setup.sh adopt
 
 Two things remain, and have to:
 
-- **Its own key**, so that Stratum knows which box is calling. It is made in the security chip and cannot be copied out. **Forget** or **Uninstall** in Stratum cancels it within seconds. The key for encrypted syslog and for DHCP/DNS agents is a file on the encrypted disk; it proves only that this box is itself.
+- **Its own key**, so that Stratum knows which box is calling. It is made in the security chip and cannot be copied out. [Without a chip](#what-is-weaker-without-a-security-chip-or-in-a-virtual-machine) it is in a file. **Forget** or **Uninstall** in Stratum cancels it within seconds. The key for encrypted syslog and for DHCP/DNS agents is a file on the encrypted disk; it proves only that this box is itself.
 - **SNMPv2c** community strings pass through the Stratum Sensor and the site's network readable, because that protocol has no encryption. They are not stored. Stratum lists the devices that still use it, so you can move them to SNMPv3.
 
 ### Passwords inside logs and decrypted traffic

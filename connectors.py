@@ -139,7 +139,7 @@ def status(user, site):
             uninstall_requested,lan_address,certificate_issued,next_issued,rotate_requested,
             can_rotate,rotation_problem,key_store,key_best,retired_used,outer_version,
             outer_updater,outer_state,outer_problem,outer_rejected,outer_offered,
-            outer_offered_at,outer_requested,relay_seen,claim_code,serial,replaces FROM site_connectors
+            outer_offered_at,outer_requested,relay_seen,claim_code,serial,replaces,copied FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -161,6 +161,10 @@ def status(user, site):
                     "serial": item.serial,
                     # The connector it takes over from when it first connects.
                     "replaces": item.replaces,
+                    # A second computer had this box's first key (connector_stock.copied).
+                    "copied": item.copied
+                    if item.copied and t - item.copied < RETIRED_SHOWN
+                    else None,
                     "state": state,
                     "role": role,
                     "preferred": False,

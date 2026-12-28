@@ -261,6 +261,75 @@ def test_stock_of_another_organization_stays_unseen(site):
     assert box.ask()["networks"] == "198.51.100.0/24"
 
 
+# --------------------------------------- without a security chip, or in a virtual machine
+
+
+def copy_of(box):
+    """The same box twice: its disk was copied, or its virtual machine cloned."""
+    twin = Box()
+    twin.key, twin.code = connector_keys.FileKey(box.key.key), box.code
+    return twin
+
+
+@pytest.fixture
+def no_chip(monkeypatch, site):
+    monkeypatch.setattr(connector_keys, "tpm_present", lambda: False)
+    monkeypatch.delenv("CONNECTOR_KEY_STORE", raising=False)
+    return site
+
+
+def test_ship_and_swap_without_a_security_chip(no_chip):
+    old, old_serial, uid = joined(no_chip)
+    assert old.key.store == "file"
+    new = Box()
+    serial = add(no_chip, new).json()["serial"]
+    assert swap(no_chip, uid, serial=serial).is_success
+    new.ask()
+    assert new.connect() and rows(no_chip)["box-1"]["serial"] == serial
+    # Whoever copied the old box's disk is refused with it.
+    with pytest.raises(PermissionError):
+        old.connect()
+    assert "cert" not in copy_of(old).ask()
+    assert stock(no_chip)["blocked"][0]["serial"] == old_serial
+
+
+def test_a_copied_key_gets_in_once_and_is_reported(no_chip):
+    box, _, uid = joined(no_chip)
+    assert rows(no_chip)["box-1"]["copied"] is None
+    twin = copy_of(box)
+    assert "cert" not in twin.ask()
+    assert rows(no_chip)["box-1"]["copied"]
+    assert box.connect()  # which one is real is not known, so nobody is cut off
+    twin.ask()
+    assert no_chip.get("/audit").text.count("refuse copied connector key") == 1
+    # Old news is not shown for ever.
+    with db.engine.begin() as c:
+        run(c, "UPDATE site_connectors SET copied=1 WHERE id=:i", i=uid)
+    assert rows(no_chip)["box-1"]["copied"] is None
+
+
+def test_the_real_box_reports_a_copy_that_was_faster(no_chip):
+    box = Box()
+    serial = add(no_chip, box).json()["serial"]
+    made = assign(no_chip, serial).json()
+    thief = copy_of(box)
+    assert "cert" in thief.ask() and thief.connect()
+    assert box.ask() == {"waiting": True, "serial": serial}
+    assert rows(no_chip)["box-1"]["copied"]
+    # What the warning says to do: block it now, and install the real box again.
+    assert swap(no_chip, made["id"], old="now").is_success
+    with pytest.raises(PermissionError):
+        thief.connect()
+
+
+def test_a_box_that_asks_again_before_it_connected_is_no_copy(no_chip):
+    box = Box()
+    assign(no_chip, add(no_chip, box).json()["serial"])
+    box.ask()  # this answer got lost
+    assert "cert" in box.ask() and box.connect()
+    assert rows(no_chip)["box-1"]["copied"] is None
+
+
 # ------------------------------------------------------------------------- swap
 
 
