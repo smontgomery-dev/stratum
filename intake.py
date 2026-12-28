@@ -80,7 +80,13 @@ STATES = {
 
 
 def plugin_state(c, tenant, site):
-    """How each connector of a site stands. One of them reads the copy."""
+    """How each connector of a site stands, or of every site ("")."""
+    names = [site] if site else sorted(sites(c, tenant))
+    return [box for name in names for box in _state(c, tenant, name)]
+
+
+def _state(c, tenant, site):
+    """One connector of a site reads the copy."""
     import connectors
     import decrypted
 

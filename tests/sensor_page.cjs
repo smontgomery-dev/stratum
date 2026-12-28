@@ -128,19 +128,19 @@ with tempfile.TemporaryDirectory() as tmp:
 
     // Everything that can be switched on for this site, with the dialogs of its own pages.
     await tab('Features');
-    const feature = name => page.locator('.sensor-feature', {hasText:name});
-    for (const name of ['DNS blocking','Threat lists for the firewall','Decoys','Intrusion detection']) await feature(name).waitFor();
+    const feature = name => page.locator('.sensor-feature', {has:page.locator('h3', {hasText:name})});
+    for (const name of ['DNS blocking','Threat lists for the firewall','Stratum Intake','Stratum Deception','Intrusion detection']) await feature(name).waitFor();
     await shot('features');
-    await feature('Decoys').getByRole('button', {name:'Turn on'}).click();
-    await page.locator('#guide[open]', {hasText:'Turn on decoys · Harbor Dental'}).waitFor();
+    await feature('Stratum Deception').getByRole('button', {name:'Add'}).click();
+    await page.locator('#guide[open]', {hasText:'Add Stratum Deception'}).waitFor();
     await page.click('#guide footer button');
-    await feature('Decoys').getByRole('button', {name:'Turn off'}).waitFor();
+    await feature('Stratum Deception').getByRole('button', {name:'Turn off'}).waitFor();
     await page.setViewportSize({width:390, height:844});
     await shot('features-phone');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'wider than the phone');
     await page.setViewportSize({width:1376, height:850});
     // What it found is on its own page, for this site.
-    await feature('Decoys').getByRole('button', {name:'See results'}).click();
+    await feature('Stratum Deception').getByRole('button', {name:'See results'}).click();
     await page.locator('.decoy-site', {hasText:'Harbor Dental'}).waitFor();
     assert.equal(await page.locator('#site').inputValue(), 'Harbor Dental');
     assert.deepEqual(errors, []);

@@ -320,8 +320,7 @@ end`;
   connectorFeatures.add({key:'intrusion', page:'intrusion', name:'Intrusion detection', line:'Compares the firewall\'s logs with known attacks, and a copy of its traffic too with the plugin Stratum Intake.',
     async state(name) {
       const s = (await api('intrusion?site='+encodeURIComponent(name))).sites.find(x => x.site===name);
-      return s ? {badge:badges[s.state] || badges.failed, text:s.enabled ? s.text : '', actions:[[s.enabled ? 'Turn off' : 'Turn on',() => turn(s),!s.enabled],
-        ...(s.intake ? [] : [['Add Stratum Intake',() => pluginsView.add('intake')]])]} : null;
+      return s ? {badge:badges[s.state] || badges.failed, text:s.enabled ? s.text : '', actions:[[s.enabled ? 'Turn off' : 'Turn on',() => turn(s),!s.enabled]]} : null;
     }});
   // What is open in the last 24 hours, which is what the marks in the menu are about.
   const focus = () => { Object.assign(state,{hours:24,severity:'',view:''}); held.at = 0; $('operations-view').key = null };

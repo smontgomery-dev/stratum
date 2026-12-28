@@ -119,6 +119,10 @@ def test_the_plugins_page_hears_about_every_connector(plain):
     def state():
         with db.engine.connect() as c:
             (found,) = plugin.plugin_state(c, "default", SITE)
+            assert plugin.plugin_state(c, "default", "") == [found]
+        (card,) = [p for p in client.get("/plugins").json()["plugins"] if p["key"] == "intake"]  # fmt: skip
+        (box,) = next(s for s in card["sites"] if s["site"] == SITE)["boxes"]
+        assert (box["state"], box["text"]) == (found["state"], found["text"])
         assert found["id"] == uid and found["site"] == SITE and found["text"]
         return found["state"]
 
