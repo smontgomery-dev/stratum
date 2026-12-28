@@ -1,6 +1,6 @@
 # Troubleshooting: packet capture
 
-**Troubleshooting → Packet capture** captures packets for up to a minute at the site chosen in the site selector, shows the first 500 and gives you a pcap file for Wireshark. It is for administrators only.
+**Operations → Packet capture** captures packets for up to a minute at the site chosen in the site selector, shows the first 500 and gives you a pcap file for Wireshark. It is for administrators only.
 
 ![Packet capture](packet-capture.png)
 

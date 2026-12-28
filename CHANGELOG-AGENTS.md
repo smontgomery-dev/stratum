@@ -154,6 +154,25 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — The server needs `releases.ubuntu.com` on TCP 443 during the download. When Ubuntu 26.04.2 comes out, the image moves to `old-releases.ubuntu.com`, which the recipe names too.
 - Next — Merge when Sam agrees. Try it on a real mini PC.
 
+## 2026-12-28 · Claude · No "Read-only polling" label in the menu
+
+- Branch `claude/flat-menu` · base `1c740cb` (main, 2026.12.27.2) with the entry below · tip is the commit adding this entry. Asked for by Sam on 2026-12-28. Not merged.
+- Feature — The "Read-only polling" label at the bottom of the menu is gone, because Stratum also makes changes.
+- How — The `.mode` element in `index.html` and its styles are removed. Nothing about polling or about who may make changes is different.
+- API and data: none. Migrations: none.
+- Checks — `tests/menu.cjs`, and pytest `test_app.py test_release_notes.py`.
+- Next — Merge when Sam agrees.
+
+## 2026-12-28 · Claude · The menu has no submenus
+
+- Branch `claude/flat-menu` · base `1c740cb` (main, 2026.12.27.2) · tip is the commit adding this entry. Asked for by Sam on 2026-12-28. Not merged.
+- Feature — The main menu has no submenus any more. Its eight sections start closed, and opening one shows all its pages.
+- How — `index.html` holds every page button directly in its `.nav-group`, in the same order as before. `.nav-sub` and `.nav-single` are gone from `app.js` and `appearance.css`. The pages of the former Infrastructure and Troubleshooting submenus are now named under Network and Operations in the console and the guides.
+- API and data: none. Migrations: none.
+- Checks — `tests/menu.cjs`, `tests/tenancy.cjs`, `tests/local_ai.cjs`, and pytest `test_app.py test_deploy.py test_automations.py test_setup_guide.py test_release_notes.py`. Whole suite not run: the only Python change is one label in `automation_catalog.py`.
+- Watch — A new page is one button directly in its section, never in a nested `details`. `claude/security-alert-marks` edits the Security section and `sumCounts`, which are untouched here.
+- Next — Merge when Sam agrees.
+
 ## 2026-12-27 · Claude · Combined release: call quality, and detection that says why it is empty
 
 - Branch `claude/release-1227-2` · base `13e4c59` (main, 2026.12.27.1) with `claude/call-quality` and `claude/detection-chain` · tip is the commit adding this entry. Merged on Sam's words of 2026-12-27. The entries below describe each part.

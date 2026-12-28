@@ -1,6 +1,6 @@
 # Proxmox VE hosts
 
-**Infrastructure › Virtual hosts** shows what is inside each Proxmox VE node at the chosen site: its bridges and SDN zones, the VLANs and guests on them, the physical adapters they leave by, and the traffic of every guest adapter. It is the same page as for [VMware ESXi](esxi.md). A node is added like any other device and polled on the normal schedule by the Stratum Sensor or the central worker.
+**Network › Virtual hosts** shows what is inside each Proxmox VE node at the chosen site: its bridges and SDN zones, the VLANs and guests on them, the physical adapters they leave by, and the traffic of every guest adapter. It is the same page as for [VMware ESXi](esxi.md). A node is added like any other device and polled on the normal schedule by the Stratum Sensor or the central worker.
 
 Stratum only reads. The driver (`drivers.ProxmoxHost`) sends a fixed list of GET requests, all of which the built-in **PVEAuditor** role allows. It cannot change the node, a bridge or a guest.
 

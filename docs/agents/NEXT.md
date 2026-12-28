@@ -56,7 +56,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `claude/intrusion-any-traffic` | see `git log -1` | On main `880628e`. Intrusion detection without decryption: firewall logs against the rules (intrusion_logs.py), any mirror (`packet_probe.Wide`), live status per site, migration 146. Not merged: Sam decides. Needs a real firewall. |
 | `claude/incidents` | see `git log -1` | On main `f04b45d`. **Overview › Incidents**: related alarms as one incident per site (incidents.py, incidents.js, migration 151). Reads `incident_events` of `dns_lookups`, `threat_feeds`, `site_scans` and `decoys` when those are merged. Not merged: Sam decides. Needs a real site. See [incidents.md](../incidents.md). |
 | `claude/site-scanning` | see `git log -1` | On main `f04b45d`. **Security › Exposure scan** (site_scans.py, site_scan_probe.py, site_scan_findings.py, exposure.js, migration 150): public address from outside, subnets from the connector, new devices, schedule, alerts. Not merged: Sam merges the security work together. No signed file changed. When the outer install is built again, move `site_scan_probe` from `connector_release.ADDED` into the bundle lists. Needs a real site. |
-| `claude/connector-traceroute` | see `git log -1` | On main `f04b45d`. **Troubleshooting › Ping and traceroute**: traceroute from the connector (`ping_probe.trace`, `pings.py`, migration 155). Not merged: Sam decides. Needs a run on a real connector. See [ping-test.md](../ping-test.md#traceroute). |
+| `claude/connector-traceroute` | see `git log -1` | On main `f04b45d`. **Operations › Ping and traceroute**: traceroute from the connector (`ping_probe.trace`, `pings.py`, migration 155). Not merged: Sam decides. Needs a run on a real connector. See [ping-test.md](../ping-test.md#traceroute). |
 | `claude/dns-lookups` | see `git log -1` | On main `f04b45d`. **Security › DNS lookups** (dns_watch.py, dns_lookups.py, dns_lookups.js, migration 148): who asks the Windows DNS server for what, compared with the threat lists. No new signed installer. Not merged: Sam decides. Merge with `claude/threat-intel-all` (147) and `claude/security-overhaul`; expect conflicts in `securityPages` and `titles` of app.js. See [dns-lookups.md](../dns-lookups.md). |
 | `main` | see `git log -1` | **Newest deployment tip since 2026-12-22**, followed by production. Holds everything merged that day: port configuration, network diagram, site map and WAN links, six themes, DHCP/DNS agent installer, connector host firewall (Windows 0.8.1), configure-mode console on by default, the proxy lookup fix, per-second internet monitoring with providers and outages, the speed test, and one-click alert email. Merges and tags need Sam's approval. |
 
@@ -165,7 +165,7 @@ Synthetic monitoring — `claude/synthetic-monitoring` (migration **110**): see 
 
 Internet quality, provider and outages — `claude/site-internet-outages` (migration **085**): see [internet.md](../internet.md). Open: a real site with a connector, a Windows connector (`IcmpSendEcho`), alerts for an outage or a poor connection.
 
-Speed test — `claude/speed-test` (migration **086**; 085 belongs to the site ping, ISP and outages work): **Troubleshooting → Speed test**, see [troubleshooting.md](../troubleshooting.md). Cloudflare's pauses are handled on `claude/speed-test-polish` (merged to main 2026-12-23). Open: run it through a real site connector on a fast line, consider a speed test server of our own, and schedule tests or alert on a slow line if sam wants it.
+Speed test — `claude/speed-test` (migration **086**; 085 belongs to the site ping, ISP and outages work): **Operations → Speed test**, see [troubleshooting.md](../troubleshooting.md). Cloudflare's pauses are handled on `claude/speed-test-polish` (merged to main 2026-12-23). Open: run it through a real site connector on a fast line, consider a speed test server of our own, and schedule tests or alert on a slow line if sam wants it.
 
 Site map and internet connection — `claude/site-map` (migrations **083**, **084**): see [site-map.md](../site-map.md). Merged to main 2026-12-22. Open: read a real FortiGate with a performance SLA or link monitor, a real MX and an ASA or PAN-OS; an issue and alert for an unstable or down WAN link.
 
@@ -183,7 +183,7 @@ Hyper-V — `claude/hyperv-hosts` (migration **095**): Add device › Virtualiza
 
 Proxmox VE — `claude/proxmox-hosts` (migration **094**): Add device › Virtualization host › Proxmox, `drivers.ProxmoxHost`, see [proxmox.md](../proxmox.md). Merged to main 2026-12-22. Open: poll a real node and a cluster (counters, SDN, guest agent), traffic of physical adapters.
 
-VMware ESXi — `claude/esxi-hosts` (migration **089**): Infrastructure › Virtual hosts, Add device › Virtualization host › VMware, `drivers.EsxiHost`, `virtual.py`, see [esxi.md](../esxi.md). Merged to main 2026-12-22. Open: poll a real ESXi host (traffic counters, CDP/LLDP hints, distributed switch); vCenter as a source. Machines show in Clients and on the network diagram (`virtualView.hosts`, `topoVirtual`).
+VMware ESXi — `claude/esxi-hosts` (migration **089**): Network › Virtual hosts, Add device › Virtualization host › VMware, `drivers.EsxiHost`, `virtual.py`, see [esxi.md](../esxi.md). Merged to main 2026-12-22. Open: poll a real ESXi host (traffic counters, CDP/LLDP hints, distributed switch); vCenter as a source. Machines show in Clients and on the network diagram (`virtualView.hosts`, `topoVirtual`).
 
 Network change timeline — `claude/change-timeline` (migration **134**): Overview › Timeline, `timeline.py`, see [timeline.md](../timeline.md). Local until sam pushes it. Open: read one real day at a site with syslog and backups on, and check the restart times of real switches.
 
@@ -191,7 +191,7 @@ Capacity forecasts — `claude/capacity-forecast` (migration **125**): Overview 
 
 Long history — `claude/long-history` (migration **096**): Overview › History and Settings › History, `history.py`, see [history.md](../history.md). Merged to main 2026-12-22. Open: port rates on NX-OS, EOS and AOS-CX; measure table sizes on a large live fleet.
 
-UPS power — `claude/project-thread-1x687q` (migration **077**, `device_platforms` row only): Infrastructure › UPS power, Add device › UPS, `drivers.SnmpUps`, UPS issues and two automation triggers, see [ups.md](../ups.md). Open: poll a real UPS card (APC NMC and one RFC 1628 card), history charts, UPS traps to issues, environmental sensors and PDUs.
+UPS power — `claude/project-thread-1x687q` (migration **077**, `device_platforms` row only): Network › UPS power, Add device › UPS, `drivers.SnmpUps`, UPS issues and two automation triggers, see [ups.md](../ups.md). Open: poll a real UPS card (APC NMC and one RFC 1628 card), history charts, UPS traps to issues, environmental sensors and PDUs.
 
 Automations — `claude/project-thread-kxf5it` (migration **074**, 075 claimed): phase 1 done locally, see [automations.md](../automations.md). Open: real Teams and SMTP delivery on the dev server; phase 2 approvals and write actions.
 

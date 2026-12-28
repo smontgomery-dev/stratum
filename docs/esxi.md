@@ -1,6 +1,6 @@
 # VMware ESXi hosts
 
-**Infrastructure › Virtual hosts** shows what is inside each ESXi host at the chosen site: its virtual switches, the port groups and virtual machines on them, the physical uplinks they leave by, and the traffic of every virtual network adapter (vNIC). A host is added like any other device and polled on the normal schedule by the Stratum Sensor or the central worker.
+**Network › Virtual hosts** shows what is inside each ESXi host at the chosen site: its virtual switches, the port groups and virtual machines on them, the physical uplinks they leave by, and the traffic of every virtual network adapter (vNIC). A host is added like any other device and polled on the normal schedule by the Stratum Sensor or the central worker.
 
 Stratum only reads. The driver (`drivers.EsxiHost`) sends a fixed list of vSphere Web Services calls, all of which the built-in Read-only role allows. It cannot change the host, a virtual switch or a virtual machine.
 

@@ -485,11 +485,9 @@ function showConsole(result) {
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
   // Each menu item shows only when the account may open it. A group with nothing left is hidden.
   document.querySelectorAll('nav button[data-page]').forEach(b=>b.hidden=!accessible(b.dataset.page));
-  // A submenu with one page left shows that page without the submenu around it.
-  document.querySelectorAll('nav :is(.nav-group,.nav-sub)').forEach(g=>{
+  document.querySelectorAll('nav .nav-group').forEach(g=>{
     const left=[...g.querySelectorAll('button[data-page]')].filter(b=>!b.hidden).length;
     g.hidden=!left;
-    if(g.matches('.nav-sub'))g.classList.toggle('nav-single',left===1);
   });
   layoutNavigation();
   setDevices(result.devices);
@@ -1917,7 +1915,7 @@ const preference = {
   set: (key,value) => { try { localStorage.setItem('stratum.' + key,value) } catch { /* storage disabled */ } }
 };
 const mobileNavigation=matchMedia('(max-width:900px)');
-// Every section and submenu of the menu starts closed. What a person opens stays open for this
+// Every section of the menu starts closed, and shows all its pages when it is opened. What a person opens stays open for this
 // browser tab, through a reload, and is closed again at the next sign-in.
 const groups=[...document.querySelectorAll('#sidebar nav details')];
 const openGroups={
@@ -1961,7 +1959,7 @@ function layoutNavigation(){
   if(anchor.nextElementSibling!==$('scope-bar'))anchor.after($('scope-bar'));
   $('menu').setAttribute('aria-expanded',String(expanded || $('shell').classList.contains('open')));
   const opened=openGroups.get();
-  for(const group of groups)group.open=slim || group.matches('.nav-single') || opened.includes(group.dataset.more);
+  for(const group of groups)group.open=slim || opened.includes(group.dataset.more);
   revealPage();
 }
 for(const group of groups){
@@ -2054,7 +2052,7 @@ function matches() {
     if (listed.has(id) || !titles[id] || !accessible(id)) continue;
     listed.add(id);
     commands.push({id,title:titles[id],words:button.textContent,glyph:button.querySelector('.object-icon')?.outerHTML,
-      hint:[button.closest('.nav-group'),button.closest('.nav-sub:not(.nav-single)')].filter(Boolean).map(g=>g.querySelector('summary span').textContent).join(' › ') || 'Page',run:()=>navigate(id)});
+      hint:button.closest('.nav-group')?.querySelector('summary span').textContent || 'Page',run:()=>navigate(id)});
   }
   for (const [id,title] of Object.entries(titles)) {
     if (!listed.has(id) && accessible(id)) commands.push({id,title,hint:'Page',run:()=>navigate(id)});

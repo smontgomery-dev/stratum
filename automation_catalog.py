@@ -297,7 +297,7 @@ TRIGGERS = dict(
             "Environmental",
             "UPS operating on battery",
             "A UPS polled over SNMP switched to battery (the UPS on battery issue, "
-            "Infrastructure › UPS). Recovers when mains power returns.",
+            "Network › UPS). Recovers when mains power returns.",
             params=[MINUTES],
         ),
         trigger(
