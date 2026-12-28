@@ -48,7 +48,7 @@
       <div class="channel-add">${Object.entries(KINDS).map(([k, v]) => `<button type="button" data-channel-add="${k}">${v.button}</button>`).join('')}</div>
       <p>Phones: pick <b>Phones (Stratum app)</b> in a rule. Each person opens <b>/app</b> on their phone and turns alerts on; the QR code is under <button type="button" class="link" data-phone-app>Your account</button>.</p>
       <h2>Notification rules</h2><p>Choose a rule to pick where its alerts go for each site.</p>
-      <div class="op-grid">${Object.entries(RULES).map(([kind, name]) => {
+      <div class="op-grid">${Object.entries(RULES).filter(([kind]) => kind !== 'calls' || accessible('calls') || data.rules.some(r => r.kind === 'calls' && r.channels.length)).map(([kind, name]) => {
         const on = data.rules.filter(r => r.kind === kind && r.channels.length && (!site || r.site === site));
         return `<button data-rule="${kind}">${icon('pulse')}<b>${name}</b><span>${site ? esc(on[0]?.channels.map(named).join(' · ') || 'Off') : on.length ? plural(on.length, 'site') + ' on' : 'Off'}</span></button>`
       }).join('')}</div>

@@ -145,31 +145,32 @@ const threatIntelView = (() => {
       <p class="fwr-foot">${esc(dir.misp_attribution)}</p>` : ''}</details></section>`;
   }
 
-  function draw(root, d, seen) {
+  function draw(root, d, seen, feeds) {
     const using = d.feeds.filter(f => ['ready', 'stale'].includes(f.state)).length, k = d.kinds || {};
     const tile = (label, value, bad) => `<div class="metric ${bad ? 'weak' : ''}"><span>${label}</span><strong>${formatCount(value)}</strong></div>`;
     root.innerHTML = `<div class="ipam lan-threats ti">${!d.enabled ? `<section class="panel">${empty('shield', 'Threat intelligence is turned off on this server', 'STRATUM_THREAT_INTEL=0 or STRATUM_THREAT_FEEDS=0 is set, so Stratum downloads no lists and matches nothing.')}</section>` : `
       <section class="panel"><div class="wclient-stats">${tile('Lists in use', using)}${tile('Addresses and networks', (k.ip || 0) + (k.cidr || 0))}${tile('Domains', k.domain || 0)}${tile('Web addresses', k.url || 0)}${tile('Files and TLS fingerprints', (k.sha256 || 0) + (k.sha1 || 0) + (k.md5 || 0) + (k.cert || 0) + (k.ja3 || 0))}${seen && seen.enabled ? tile('Strong matches, 7 days', seen.strong, seen.strong) : ''}</div>
         <p class="wclient-meta">${d.finished ? `Last checked for updates ${ago(d.finished)} ago.` : 'The first download starts within a minute.'} Each list is read again on its own schedule, at most every ${d.hours} hours.</p></section>
-      ${finder()}${seenPanel(seen)}`}${sources(d)}${directory(state.dir)}</div>`;
+      ${finder()}${seenPanel(seen)}${firewallFeeds.html(feeds)}`}${sources(d)}${directory(state.dir)}</div>`;
+    firewallFeeds.bind(root, feeds);
     const on = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     const save = async body => { try { await api('threat-intel/settings', body); state.note = '' } catch (error) { state.note = error.message } again() };
     root.querySelectorAll('[data-group]').forEach(g => g.ontoggle = () => { state.open[g.dataset.group] = g.open });
     root.querySelectorAll('.ti-find').forEach(f => f.onsubmit = async e => {
       e.preventDefault();
       state.q = f.elements.q.value.trim();
-      if (!state.q) { state.answer = null; return draw(root, d, seen) }
-      state.asking = true; draw(root, d, seen);
+      if (!state.q) { state.answer = null; return draw(root, d, seen, feeds) }
+      state.asking = true; draw(root, d, seen, feeds);
       try { state.answer = await api('threat-intel/lookup?q=' + encodeURIComponent(state.q)) } catch (error) { state.answer = {error:error.message} }
-      state.asking = false; draw(root, d, seen);
+      state.asking = false; draw(root, d, seen, feeds);
     });
     on('[data-find]', b => { if (typeof netSearch !== 'undefined') netSearch.open(b.dataset.find) });
-    on('[data-more]', () => { state.limit += 100; draw(root, d, seen) });
+    on('[data-more]', () => { state.limit += 100; draw(root, d, seen, feeds) });
     root.querySelectorAll('.ti-dirfind').forEach(f => {
-      f.onsubmit = e => { e.preventDefault(); state.dirQ = f.elements.q.value; state.dirState = f.elements.state.value; draw(root, d, seen) };
+      f.onsubmit = e => { e.preventDefault(); state.dirQ = f.elements.q.value; state.dirState = f.elements.state.value; draw(root, d, seen, feeds) };
       f.elements.state.onchange = () => f.requestSubmit();
     });
-    root.querySelectorAll('[data-weak]').forEach(b => b.onchange = () => { state.weak = b.checked; state.limit = 50; draw(root, d, seen) });
+    root.querySelectorAll('[data-weak]').forEach(b => b.onchange = () => { state.weak = b.checked; state.limit = 50; draw(root, d, seen, feeds) });
     on('[data-refresh]', async b => {
       b.disabled = true;
       try { await api('threat-intel/refresh', {}); b.textContent = 'Refresh queued' } catch (error) { state.note = error.message; again() }
@@ -190,24 +191,23 @@ const threatIntelView = (() => {
   }
 
   async function show(root, current) {
-    let d, seen;
+    let d, seen, feeds;
     try {
-      [d, seen, state.dir] = await Promise.all([api('threat-intel'), api('threat-intel/seen?site=' + encodeURIComponent($('site').value)).catch(() => null), api('threat-intel/directory').catch(() => state.dir)]);
+      [d, seen, state.dir, feeds] = await Promise.all([api('threat-intel'), api('threat-intel/seen?site=' + encodeURIComponent($('site').value)).catch(() => null), api('threat-intel/directory').catch(() => state.dir), firewallFeeds.load()]);
     } catch (error) {
       if (!current()) return;
       root.innerHTML = `<section class="panel">${empty('warning', 'This page is unavailable', error.message)}</section>`; root.threatKey = null;
       return;
     }
     if (!current()) return;
-    const count = $('threat-count');
-    if (count) { const n = seen?.strong || 0; count.hidden = !n; count.textContent = String(n); count.title = plural(n, 'strong match', 'strong matches') + ' in 7 days' }
-    const key = JSON.stringify([platformAdmin, state.note, $('site').value, d, seen, state.dir?.counts]);
+    const key = JSON.stringify([platformAdmin, state.note, $('site').value, d, seen, feeds, state.dir?.counts]);
     if (key === root.threatKey && root.children.length) return;
     // Do not redraw under somebody who is typing a key or the allowlist.
     if (root.threatKey && root.contains(document.activeElement) && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) && !state.note) return;
     root.threatKey = key;
-    draw(root, d, seen);
+    draw(root, d, seen, feeds);
   }
-  return {page:show};
+  const focus = () => { state.limit = 1000; $('operations-view').threatKey = null };
+  return {page:show, focus};
 })();
 operationsPages.threatintel = threatIntelView.page;

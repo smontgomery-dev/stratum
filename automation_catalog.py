@@ -6,8 +6,10 @@ workflow. An entry with ``available: False`` is shown in the builder as unavaila
 with the dependency it needs, and the server refuses to save a workflow that uses it.
 
 Risk levels follow the ChangeGuard vocabulary: informational, low, moderate, high,
-critical. Phase 1 ships only read-only collection, reports and notifications
-(informational or low); configuration actions arrive with ChangeGuard (Phase 4).
+critical. Everything available is read-only collection, reports and notifications
+(informational or low), except quarantine.firewall: it holds a client at a FortiGate for
+a limited time, through quarantine.py and its permissions. Configuration actions arrive
+with ChangeGuard (Phase 4).
 """
 
 import re
@@ -54,6 +56,8 @@ def trigger(
 
 ENV = "Environmental telemetry (sensors, PDUs) arrives in Phase 3. UPS units are read today."
 NOT_COLLECTED = "Stratum does not collect this telemetry yet."
+
+CLIENT_THREAT = "client.threat"
 
 TRIGGERS = dict(
     [
@@ -251,6 +255,38 @@ TRIGGERS = dict(
         ),
         # Security
         trigger(
+            CLIENT_THREAT,
+            "Security",
+            "Client recommended for quarantine",
+            "Security › Quarantine recommends a client: an unknown DHCP server, ARP "
+            "spoofing, a call to a listed address, or a detection rule.",
+            params=[
+                p(
+                    "threat",
+                    "Threat",
+                    "choice",
+                    "any",
+                    options=[
+                        ["any", "Any"],
+                        ["dhcp", "Unknown DHCP server"],
+                        ["arp", "ARP spoofing"],
+                        ["address", "Talks to a known bad address"],
+                        ["intrusion", "Matches a detection rule"],
+                    ],
+                ),
+                p(
+                    "certainty",
+                    "Cases",
+                    "choice",
+                    "clear",
+                    options=[
+                        ["clear", "Clear cases only"],
+                        ["any", "Every recommendation"],
+                    ],
+                ),
+            ],
+        ),
+        trigger(
             "security.unknown_mac",
             "Security",
             "Unknown MAC address",
@@ -297,7 +333,7 @@ TRIGGERS = dict(
             "Environmental",
             "UPS operating on battery",
             "A UPS polled over SNMP switched to battery (the UPS on battery issue, "
-            "Infrastructure › UPS). Recovers when mains power returns.",
+            "Network › UPS). Recovers when mains power returns.",
             params=[MINUTES],
         ),
         trigger(
@@ -618,6 +654,8 @@ def action(
     needs="",
     minutes=0,
     read_only=True,
+    triggers=(),
+    hint="",
 ):
     return key, {
         "group": group,
@@ -628,6 +666,9 @@ def action(
         "available": available,
         "needs": needs,
         "minutes": minutes,
+        # The only triggers it works with. Empty: all.
+        "triggers": list(triggers),
+        "hint": hint,
     }
 
 
@@ -788,6 +829,32 @@ ACTIONS = dict(
             "Perform an approved connectivity check",
             available=False,
             needs="Needs approved check definitions (later phase).",
+        ),
+        # Security
+        action(
+            "quarantine.firewall",
+            "Security",
+            "Block the client at the firewall",
+            "high",
+            params=[
+                p("hours", "For", "int", 24, min=1, max=168, unit="hours"),
+                p(
+                    "limit",
+                    "At most",
+                    "int",
+                    3,
+                    min=1,
+                    max=20,
+                    unit="clients a day at a site",
+                ),
+            ],
+            minutes=10,
+            read_only=False,
+            triggers=[CLIENT_THREAT],
+            hint="The FortiGate bans the client's IP address until the time is over or "
+            "somebody releases it under Security › Quarantine. Only clear cases are "
+            "blocked, and nothing that belongs to the network. The firewall has to allow "
+            "it under Configure › Access.",
         ),
         # Backup and compliance
         action(
@@ -1145,6 +1212,41 @@ TEMPLATES = [
             "options": {"cooldown_minutes": 0},
         },
     },
+    {
+        "id": "client-firewall-block",
+        "number": "21",
+        "name": "Block a dangerous client at the firewall",
+        "category": "Security",
+        "description": "When Stratum is sure that a client is a threat, ban it at the site's "
+        "FortiGate for a day and tell the administrators.",
+        "purpose": "Stops an infected or rogue client from reaching the internet and other "
+        "networks at night too, when nobody watches.",
+        "prerequisites": [
+            "A FortiGate at the site with a REST API token",
+            "Hold clients in quarantine at this firewall, under its Configure › Access",
+            "Settings › Device writes › Block clients on controllers and firewalls",
+            "An email or Teams destination in Automations › Settings",
+        ],
+        "platforms": "FortiGate",
+        "risk": "high",
+        "approval": "None. An organization that requires a second administrator for "
+        "changes gets the notification only.",
+        "recovery_behavior": "The block ends by itself. Release under Security › Quarantine "
+        "ends it sooner.",
+        "configurable": ["Threat", "Hours", "Clients a day", "Sites", "Destination"],
+        "definition": {
+            "trigger": {
+                "type": CLIENT_THREAT,
+                "params": {"threat": "any", "certainty": "clear"},
+            },
+            "conditions": {"match": "all", "rules": []},
+            "then": [step("quarantine.firewall", hours=24, limit=3)],
+            "otherwise": [],
+            "finally": [step("notify.email", destination="")],
+            "recovery": [],
+            "options": {"cooldown_minutes": 30},
+        },
+    },
 ]
 TEMPLATE_IDS = {t["id"]: t for t in TEMPLATES}
 
@@ -1228,6 +1330,13 @@ def trigger_sentence(trig):
         "connector.offline": f"a Stratum Sensor stays offline{lasting}",
         "connector.restored": "a Stratum Sensor reconnects",
         "site.outage": f"at least {v.get('count')} devices and {v.get('percent')}% of a site are unreachable{lasting}",
+        CLIENT_THREAT: {
+            "dhcp": "a client is found to be an unknown DHCP server",
+            "arp": "a client is found spoofing ARP",
+            "address": "a client talks to a known bad address",
+            "intrusion": "a client matches a detection rule",
+        }.get(v.get("threat"), "a client is recommended for quarantine")
+        + (" (every case)" if v.get("certainty") == "any" else " (clear cases only)"),
         "manual": "someone runs it",
         "schedule.once": f"the clock reaches {str(v.get('at', '')).replace('T', ' ')} ({zone_text})",
         "schedule.daily": f"it is {v.get('time')} ({zone_text}) each day",
@@ -1263,6 +1372,9 @@ def step_sentence(s, destinations=None):
         }.get(s["action"], f"notify {name}")
     if s.get("action") == "flow.delay":
         label = f"wait {v.get('minutes')} minutes"
+    if s.get("action") == "quarantine.firewall":
+        hours = v.get("hours")
+        label = f"block the client at the firewall for {hours} hour{'s' * (hours != 1)}"
     if s.get("action") == "flow.wait_recovery":
         label = f"wait up to {v.get('minutes')} minutes for recovery"
     when = {

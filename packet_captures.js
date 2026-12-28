@@ -1,6 +1,6 @@
 'use strict';
 
-// Troubleshooting › Packet capture: capture for up to a minute on a connector's network
+// Operations › Packet capture: capture for up to a minute on a connector's network
 // card or a switch port, look at the first packets and download the pcap file. The
 // server side is packet_captures.py. See docs/packet-capture.md.
 const packetCaptures = (() => {

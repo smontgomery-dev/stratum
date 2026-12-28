@@ -4,7 +4,8 @@ Each connector reports what it runs on every exchange. When it differs from the
 release central would offer, the hub offers the signed release. A connector that
 cannot run it says why, and it is not offered the same release again. At a site
 with two connectors only one updates at a time, and in active/standby mode the
-standby goes first, so the site stays monitored throughout.
+standby goes first, so the site stays monitored throughout. Sites of the test group
+go before all others (connector_rollout.py).
 """
 
 import json
@@ -13,7 +14,9 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+import connector_log
 import connector_release
+import connector_rollout
 import connectors
 import db
 import outer_release
@@ -38,7 +41,7 @@ class Reported(BaseModel):
 
 class Policy(BaseModel):
     site: str = Field(min_length=1, max_length=80)
-    mode: Literal["auto", "manual"]
+    mode: Literal["auto", "manual", "test"]  # test: before the automatic sites
 
 
 def record(c, remote, raw):
@@ -72,7 +75,11 @@ def record(c, remote, raw):
     run(
         c,
         """UPDATE site_connectors SET code_version=:v,code_mode=:m,runtime_kind=:k,
-        runtime_api=:a,can_update=:u,update_problem=:p,rejected=:r WHERE id=:i""",
+        runtime_api=:a,can_update=:u,update_problem=:p,rejected=:r,
+        code_since=CASE WHEN COALESCE(code_version,'')=COALESCE(CAST(:v AS TEXT),'')
+        AND COALESCE(code_mode,'')=CAST(:m AS TEXT) THEN code_since ELSE :now END
+        WHERE id=:i""",
+        now=now(),
         v=info.code,
         m=info.mode,
         k=info.kind,
@@ -82,7 +89,21 @@ def record(c, remote, raw):
         r=rejected,
         i=remote["id"],
     )
+    if "code_version" in remote:
+        said(c, remote, info)
     return info
+
+
+def said(c, remote, info):
+    """Keep what an update came to (connector_log.py)."""
+    if info.problem and info.problem != remote["update_problem"]:
+        connector_log.note(c, remote["id"], "update", info.problem, tone="bad")
+    trial = remote["code_mode"] == "trial"
+    if info.mode == "current" and remote["code_version"] and info.code and (
+        trial or remote["code_version"] != info.code
+    ):  # fmt: skip
+        name = labels(c, [info.code]).get(info.code) or info.code[:12]
+        connector_log.note(c, remote["id"], "update", f"Updated to {name}", tone="good")
 
 
 def live(row, t):
@@ -154,6 +175,14 @@ def offer(c, remote, info):
     ).scalar()
     if policy == "manual" and not forced:
         return None
+    if (
+        policy != "test"
+        and not forced
+        and not connector_rollout.allowed(
+            c, remote["tenant"], "code", connector_release.version(2)
+        )
+    ):
+        return None  # the test group first
     others = run(
         c,
         """SELECT id,offered,offered_at,code_version,code_mode,runtime_api,can_update,update_problem,

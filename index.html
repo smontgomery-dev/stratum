@@ -58,8 +58,10 @@
   <script defer src="./syslog.js"></script>
   <script defer src="./firewall.js"></script>
   <script defer src="./traffic.js"></script>
+  <script defer src="./connector_features.js"></script>
   <script defer src="./sensor.js"></script>
   <script defer src="./connectors.js"></script>
+  <script defer src="./connector_stock.js"></script>
   <script defer src="./recommendations.js"></script>
   <link rel="stylesheet" href="./automations.css">
   <script defer src="./automations.js"></script>
@@ -80,6 +82,8 @@
   <script defer src="./reports.js"></script>
   <script defer src="./ipam.js"></script>
   <script defer src="./lan_threats.js"></script>
+  <script defer src="./firewall_feeds.js"></script>
+  <script defer src="./dns_blocking.js"></script>
   <script defer src="./threat_feeds.js"></script>
   <script defer src="./security_overview.js"></script>
   <script defer src="./cables.js"></script>
@@ -97,6 +101,7 @@
   <script defer src="./port_mirror.js"></script>
   <script defer src="./intrusion.js"></script>
   <script defer src="./dns_lookups.js"></script>
+  <script defer src="./plugins.js"></script>
   <script defer src="./decoys.js"></script>
   <script defer src="./radius.js"></script>
   <script defer src="./synthetics.js"></script>
@@ -201,24 +206,24 @@
         <details class="nav-group nav-more" data-more="overview">
           <summary title="Overview"><i data-icon="dashboard"></i><span>Overview</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
           <button data-page="setup" title="Getting started" hidden><i data-nav-icon="setup"></i><span>Getting started</span><small id="setup-count" hidden></small></button>
-          <button data-page="connectors" title="Stratum Sensors: the programs that watch this site" hidden><i data-nav-icon="connectors"></i><span>Stratum Sensors</span><small id="connectors-count" hidden></small></button>
           <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
           <button class="admin" data-page="incidents" title="Incidents: alarms that belong together, in one place"><i data-nav-icon="incidents"></i><span>Incidents</span><small id="incident-count" hidden></small></button>
           <button data-page="timeline" title="Timeline: what changed, restarted, went down and raised an alert"><i data-nav-icon="timeline"></i><span>Timeline</span></button>
-          <details class="nav-sub" data-more="checks">
-            <summary title="Service checks"><span>Service checks</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-            <button data-page="synthetics" title="Synthetic monitoring: DNS, web, apps and calls checked from this site"><i data-nav-icon="synthetics"></i><span>Synthetic monitoring</span></button>
-            <button data-page="outages" title="Outages in the area"><i data-nav-icon="outages"></i><span>Outages</span></button>
-          </details>
-          <details class="nav-sub" data-more="trends">
-            <summary title="Trends and reports"><span>Trends and reports</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-            <button data-page="history" title="History of ports, devices and clients"><i data-nav-icon="history"></i><span>History</span></button>
-            <button data-page="capacity" title="Capacity: when uplinks, PoE power and DHCP ranges run out"><i data-nav-icon="capacity"></i><span>Capacity</span></button>
-            <button data-page="flows" title="Flow analysis: talkers, applications and conversations per interface"><i data-nav-icon="flows"></i><span>Flow analysis</span></button>
-            <button class="admin" data-page="reports" title="Weekly reports"><i data-nav-icon="reports"></i><span>Reports</span></button>
-          </details>
+          <button data-page="synthetics" title="Synthetic monitoring: DNS, web, apps and calls checked from this site"><i data-nav-icon="synthetics"></i><span>Synthetic monitoring</span></button>
+          <button data-page="outages" title="Outages in the area"><i data-nav-icon="outages"></i><span>Outages</span></button>
+          <button data-page="history" title="History of ports, devices and clients"><i data-nav-icon="history"></i><span>History</span></button>
+          <button data-page="capacity" title="Capacity: when uplinks, PoE power and DHCP ranges run out"><i data-nav-icon="capacity"></i><span>Capacity</span></button>
+          <button data-page="flows" title="Flow analysis: talkers, applications and conversations per interface"><i data-nav-icon="flows"></i><span>Flow analysis</span></button>
+          <button class="admin" data-page="reports" title="Weekly reports"><i data-nav-icon="reports"></i><span>Reports</span></button>
+        </details>
+        <details class="nav-group nav-more" data-more="relays">
+          <summary title="Relays"><i data-icon="desktop"></i><span>Relays</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
+          <button data-page="connectors" title="Every Stratum Sensor: what it does and what is wrong" hidden><i data-nav-icon="connectors"></i><span>All relays</span><small id="connectors-count" hidden></small></button>
+          <button data-page="connector-stock" title="Stock: boxes in your office, and on their way to a site" hidden><i data-nav-icon="connector-stock"></i><span>Stock</span></button>
+          <button data-page="connector-updates" title="Updates: which version runs where, and which sites get a new one first" hidden><i data-nav-icon="connector-updates"></i><span>Updates</span></button>
+          <button class="admin" data-page="plugins" title="Plugins: features you add to your Stratum Sensors"><i data-nav-icon="plugins"></i><span>Plugins</span></button>
         </details>
         <details class="nav-group nav-more" data-more="network">
           <summary title="Network"><i data-icon="topology"></i><span>Network</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
@@ -228,23 +233,14 @@
           <button data-page="site-clients" title="Clients"><i data-nav-icon="clients"></i><span>Clients</span></button>
           <button data-page="diagram" title="Network diagram"><i data-nav-icon="diagram"></i><span>Network diagram</span></button>
           <button class="admin" data-page="calls" title="Call quality: which voice and video calls were bad, and what caused it"><i data-nav-icon="calls"></i><span>Call quality</span></button>
-          <details class="nav-sub" data-more="addressing">
-            <summary title="VLANs and routing"><span>VLANs and routing</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-            <button data-page="vlans" title="VLANs"><i data-nav-icon="vlans"></i><span>VLANs</span></button>
-            <button data-page="ipam" title="IP addresses"><i data-nav-icon="ipam"></i><span>IP addresses</span></button>
-            <button data-page="routing" title="Routing"><i data-nav-icon="routing"></i><span>Routing</span></button>
-          </details>
-          <details class="nav-sub" data-more="internet">
-            <summary title="Internet and VPN"><span>Internet and VPN</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-            <button data-page="internet" title="Internet connection"><i data-nav-icon="internet"></i><span>Internet</span></button>
-            <button data-page="vpn" title="VPN tunnels"><i data-nav-icon="vpn"></i><span>VPN tunnels</span></button>
-            <button data-page="vpn-clients" title="Client VPN: who is connected"><i data-nav-icon="vpn-clients"></i><span>Client VPN</span></button>
-          </details>
-          <details class="nav-sub" data-more="infrastructure">
-            <summary title="Infrastructure"><span>Infrastructure</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-            <button data-page="esxi" title="Virtual hosts"><i data-nav-icon="esxi"></i><span>Virtual hosts</span></button>
-            <button data-page="ups" title="UPS power"><i data-nav-icon="ups"></i><span>UPS power</span><small id="ups-count" hidden></small></button>
-          </details>
+          <button data-page="vlans" title="VLANs"><i data-nav-icon="vlans"></i><span>VLANs</span></button>
+          <button data-page="ipam" title="IP addresses"><i data-nav-icon="ipam"></i><span>IP addresses</span></button>
+          <button data-page="routing" title="Routing"><i data-nav-icon="routing"></i><span>Routing</span></button>
+          <button data-page="internet" title="Internet connection"><i data-nav-icon="internet"></i><span>Internet</span></button>
+          <button data-page="vpn" title="VPN tunnels"><i data-nav-icon="vpn"></i><span>VPN tunnels</span></button>
+          <button data-page="vpn-clients" title="Client VPN: who is connected"><i data-nav-icon="vpn-clients"></i><span>Client VPN</span></button>
+          <button data-page="esxi" title="Virtual hosts"><i data-nav-icon="esxi"></i><span>Virtual hosts</span></button>
+          <button data-page="ups" title="UPS power"><i data-nav-icon="ups"></i><span>UPS power</span><small id="ups-count" hidden></small></button>
         </details>
         <details class="nav-group nav-more" data-more="wifi">
           <summary title="Wireless"><i data-icon="wifi"></i><span>Wireless</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
@@ -253,12 +249,9 @@
           <button data-page="wireless" title="Wireless controllers"><i data-nav-icon="wireless"></i><span>Controllers</span></button>
           <button data-page="aps" title="Access points"><i data-nav-icon="aps"></i><span>Access points</span></button>
           <button data-page="ssids" title="Configured SSIDs"><i data-nav-icon="ssids"></i><span>SSIDs</span></button>
-          <details class="nav-sub" data-more="radio">
-            <summary title="Radio and events"><span>Radio and events</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-            <button data-page="wl-rf" title="RF and channels"><i data-nav-icon="wl-rf"></i><span>RF and channels</span></button>
-            <button data-page="wl-air" title="Nearby networks and rogues"><i data-nav-icon="wl-air"></i><span>Nearby networks</span></button>
-            <button data-page="wl-events" title="Wireless events and sign-ins"><i data-nav-icon="wl-events"></i><span>Events and sign-ins</span></button>
-          </details>
+          <button data-page="wl-rf" title="RF and channels"><i data-nav-icon="wl-rf"></i><span>RF and channels</span></button>
+          <button data-page="wl-air" title="Nearby networks and rogues"><i data-nav-icon="wl-air"></i><span>Nearby networks</span></button>
+          <button data-page="wl-events" title="Wireless events and sign-ins"><i data-nav-icon="wl-events"></i><span>Events and sign-ins</span></button>
         </details>
         <details class="nav-group nav-more" data-more="security">
           <summary title="Security"><i data-icon="shield"></i><span>Security</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
@@ -266,17 +259,17 @@
           <button data-page="security" title="Port security"><i data-nav-icon="security"></i><span>Port security</span><small id="security-count" hidden></small></button>
           <button data-page="acls" title="Access control lists"><i data-nav-icon="acls"></i><span>ACLs</span></button>
           <button data-page="cves" title="CVEs and patching"><i data-nav-icon="cves"></i><span>CVEs</span><small id="cve-count" hidden></small></button>
-          <button class="admin" data-page="exposure" title="Exposure scan: what is open to the internet, and weak spots on the network"><i data-nav-icon="exposure"></i><span>Exposure scan</span></button>
+          <button class="admin" data-page="exposure" title="Exposure scan: what is open to the internet, and weak spots on the network"><i data-nav-icon="exposure"></i><span>Exposure scan</span><small hidden></small></button>
           <button data-page="suspicious" title="Suspicious clients"><i data-nav-icon="suspicious"></i><span>Suspicious clients</span><small id="suspect-count" hidden></small></button>
           <button data-page="lan-threats" title="Rogue DHCP servers and ARP spoofing"><i data-nav-icon="lan-threats"></i><span>DHCP and ARP</span><small id="lan-count" hidden></small></button>
           <button data-page="quarantine" title="Clients in quarantine"><i data-nav-icon="quarantine"></i><span>Quarantine</span><small id="quarantine-count" hidden></small></button>
           <button data-page="firewall-rules" title="Firewall rules to clean up"><i data-nav-icon="firewall-rules"></i><span>Firewall rules</span><small id="rule-count" hidden></small></button>
-          <button data-page="firewall" title="Firewall logs"><i data-nav-icon="firewall"></i><span>Firewall logs</span></button>
-          <button class="admin" data-page="decrypted" title="Decrypted traffic: what the firewall sees inside HTTPS"><i data-nav-icon="decrypted"></i><span>Decrypted traffic</span></button>
-          <button class="admin" data-page="intrusion" title="Intrusion detection: what the firewall sends, compared with detection rules"><i data-nav-icon="intrusion"></i><span>Intrusion detection</span></button>
+          <button data-page="firewall" title="Firewall logs"><i data-nav-icon="firewall"></i><span>Firewall logs</span><small hidden></small></button>
+          <button class="admin" data-page="decrypted" title="Decrypted traffic: what the firewall sees inside HTTPS"><i data-nav-icon="decrypted"></i><span>Decrypted traffic</span><small hidden></small></button>
+          <button class="admin" data-page="intrusion" title="Intrusion detection: what the firewall sends, compared with detection rules"><i data-nav-icon="intrusion"></i><span>Intrusion detection</span><small hidden></small></button>
           <button class="admin" data-page="dnslookups" title="DNS lookups: which client asked for which name, and names on a threat list"><i data-nav-icon="dnslookups"></i><span>DNS lookups</span><small id="dns-count" hidden></small></button>
           <button data-page="threatintel" title="Threat intelligence: lists of known bad addresses, domains and files"><i data-nav-icon="threatintel"></i><span>Threat intelligence</span><small id="threat-count" hidden></small></button>
-          <button class="admin" data-page="decoys" title="Decoys: fake services that show who looks around in the network"><i data-nav-icon="decoys"></i><span>Decoys</span><small id="decoy-count" hidden></small></button>
+          <button class="admin" data-page="decoys" title="Stratum Deception: fake services that show who looks around in the network"><i data-nav-icon="decoys"></i><span>Deception</span><small id="decoy-count" hidden></small></button>
         </details>
         <details class="nav-group nav-more" data-more="authentication">
           <summary title="Authentication"><i data-icon="user"></i><span>Authentication</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
@@ -296,13 +289,10 @@
           <button data-page="notes" title="Notes on sites, devices, ports, access points, VLANs and clients"><i data-nav-icon="notes"></i><span>Notes</span></button>
           <button data-page="commands" title="Command helper"><i data-nav-icon="commands"></i><span>Command helper</span></button>
           <button data-page="syslog" title="Syslog and traps"><i data-nav-icon="syslog"></i><span>Syslog and traps</span></button>
-          <details class="nav-sub" data-more="troubleshooting">
-            <summary title="Troubleshooting"><span>Troubleshooting</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-            <button data-page="cables" title="Cables and optics: ports with damaged frames, wrong speeds or weakening light"><i data-nav-icon="cables"></i><span>Cables and optics</span></button>
-            <button data-page="speedtest" title="Internet speed test"><i data-nav-icon="speedtest"></i><span>Speed test</span></button>
-            <button class="admin" data-page="ping" title="Ping a device from a Stratum Sensor, or see the way to it"><i data-nav-icon="ping"></i><span>Ping and traceroute</span></button>
-            <button class="admin" data-page="packet-captures" title="Packet capture"><i data-nav-icon="packet-captures"></i><span>Packet capture</span></button>
-          </details>
+          <button data-page="cables" title="Cables and optics: ports with damaged frames, wrong speeds or weakening light"><i data-nav-icon="cables"></i><span>Cables and optics</span></button>
+          <button data-page="speedtest" title="Internet speed test"><i data-nav-icon="speedtest"></i><span>Speed test</span></button>
+          <button class="admin" data-page="ping" title="Ping a device from a Stratum Sensor, or see the way to it"><i data-nav-icon="ping"></i><span>Ping and traceroute</span></button>
+          <button class="admin" data-page="packet-captures" title="Packet capture"><i data-nav-icon="packet-captures"></i><span>Packet capture</span></button>
         </details>
         <details class="nav-group nav-more" data-more="ops">
           <summary title="Configuration"><i data-icon="configure"></i><span>Configuration</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
@@ -319,25 +309,18 @@
           <button data-page="site" title="Site settings"><i data-nav-icon="site"></i><span>Site settings</span></button>
           <button data-page="members" title="Administrators"><i data-nav-icon="members"></i><span>Administrators</span></button>
           <button id="settings-nav" hidden data-page="settings" title="Settings"><i data-nav-icon="settings"></i><span>Settings</span></button>
-          <details class="nav-sub" data-more="equipment">
-            <summary title="Equipment"><span>Equipment</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-            <button data-page="inventory" title="Inventory"><i data-nav-icon="inventory"></i><span>Inventory</span></button>
-            <button data-page="lifecycle" title="Lifecycle: end of support, warranties and contracts"><i data-nav-icon="lifecycle"></i><span>Lifecycle</span></button>
-            <button data-page="firmware" title="Firmware"><i data-nav-icon="firmware"></i><span>Firmware</span></button>
-            <button class="admin" data-page="device-tests" title="Device testing"><i data-nav-icon="device-tests"></i><span>Device testing</span></button>
-          </details>
-          <details class="nav-sub" data-more="records">
-            <summary title="Logs and traffic"><span>Logs and traffic</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
-            <button data-page="audit" title="Audit log"><i data-nav-icon="audit"></i><span>Audit log</span></button>
-            <button class="platform" hidden data-page="events" title="System log"><i data-nav-icon="events"></i><span>System log</span></button>
-            <button class="platform" hidden data-page="connector-traffic" title="Stratum Sensor traffic"><i data-nav-icon="connector-traffic"></i><span>Stratum Sensor traffic</span></button>
-          </details>
+          <button data-page="inventory" title="Inventory"><i data-nav-icon="inventory"></i><span>Inventory</span></button>
+          <button data-page="lifecycle" title="Lifecycle: end of support, warranties and contracts"><i data-nav-icon="lifecycle"></i><span>Lifecycle</span></button>
+          <button data-page="firmware" title="Firmware"><i data-nav-icon="firmware"></i><span>Firmware</span></button>
+          <button class="admin" data-page="device-tests" title="Device testing"><i data-nav-icon="device-tests"></i><span>Device testing</span></button>
+          <button data-page="audit" title="Audit log"><i data-nav-icon="audit"></i><span>Audit log</span></button>
+          <button class="platform" hidden data-page="events" title="System log"><i data-nav-icon="events"></i><span>System log</span></button>
+          <button class="platform" hidden data-page="connector-traffic" title="Stratum Sensor traffic"><i data-nav-icon="connector-traffic"></i><span>Stratum Sensor traffic</span></button>
         </details>
       </nav>
       <button id="release-open" title="What’s new" aria-label="What’s new" aria-haspopup="dialog" aria-controls="release-notes">
         <i data-nav-icon="release"></i><span>What’s new</span><small></small>
       </button>
-      <div class="mode" title="Console access requires a separate grant"><i data-nav-icon="polling"></i><span>Read-only polling</span></div>
     </aside>
     <main>
       <header>
@@ -411,6 +394,7 @@
             <button id="vpc-open" hidden><i class="wizard-art" style="background-position:0% 0%" aria-hidden="true"></i><b>vPC setup</b><span>Pair two Nexus switches with a 60-second rollback timer.</span><small id="vpc-active" hidden></small></button>
           </div><div id="plan-history"></div>
         </section>
+        <section id="security-alerts" class="ops" aria-label="Alerts on this page" hidden></section>
         <section id="operations-view" class="ops" hidden></section>
         <section id="noc-view" hidden></section>
         <section id="settings-view" hidden></section>
@@ -694,10 +678,12 @@
       <label for="update-mode">Keep Stratum Sensors on the central version</label>
       <select id="update-mode">
         <option value="auto">Automatically · one Stratum Sensor at a time, standby first</option>
+        <option value="test">Test group · before all other sites</option>
         <option value="manual">When I choose Update</option>
       </select>
       <details id="release-key" hidden><summary>Release signing key SHA-256</summary><code></code></details>
     </section>
+    <p id="swap-left" class="uninstall-note" role="status" hidden></p>
     <div id="connector-list"></div>
     <section id="box-recovery" hidden>
       <label for="recovery-key">Disk recovery key</label>
@@ -760,15 +746,32 @@
       <small id="pairing-help"></small>
     </section>
     <details id="box-setup" hidden>
-      <summary>Set up a mini PC</summary>
-      <p>A mini PC installs itself: Ubuntu Server, an encrypted disk and the Stratum Sensor. Nobody types anything at the site, and no password is kept on it.</p>
+      <summary>Set up a Stratum Connector or VConnector</summary>
+      <p>Both install themselves: Ubuntu Server, hardened, with the Stratum Sensor on it. Nobody types anything at the site, nobody can sign in to them, and no password is kept on them. They get their updates from this server.</p>
       <ol>
-        <li><strong>Make the USB stick</strong>
-          <div class="install-row"><button type="button" id="box-image" class="primary"><i data-icon="download"></i>Download the installer (ISO)</button></div>
-          <small id="box-image-help">About 3 GB. Write it to a USB stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. The same stick works for every client and holds nothing secret.</small></li>
-        <li><strong>Start the mini PC from it</strong>
-          <small>Plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Sensor”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts. When it is ready, its screen shows a claim code. UEFI, Secure Boot and TPM 2.0 have to be on.</small></li>
+        <li><strong>Download the installer</strong>
+          <div class="box-kinds">
+            <section>
+              <b>Stratum Connector</b>
+              <small>The physical one: a mini PC at the site.</small>
+              <button type="button" id="box-image" data-kind="physical" class="primary"><i data-icon="download"></i>Download for a mini PC (ISO)</button>
+              <small>Write it to a USB stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>.</small>
+            </section>
+            <section>
+              <b>Stratum VConnector</b>
+              <small>The virtual appliance: a virtual machine on a host at the site.</small>
+              <button type="button" id="box-image-virtual" data-kind="virtual" class="primary"><i data-icon="download"></i>Download for a virtual machine (ISO)</button>
+              <small>Attach it to a new virtual machine as its DVD drive: 2 processors, 4 GB of memory, a 40 GB disk, UEFI firmware.</small>
+            </section>
+          </div>
+          <small id="box-image-help">About 3 GB each. The same installer works for every client and holds nothing secret.</small></li>
+        <li><strong>Start from it</strong>
+          <small><b>Mini PC:</b> plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Connector”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts.</small>
+          <small><b>Virtual machine:</b> turn on Secure Boot and a virtual TPM where the host has them (Hyper-V: Generation 2, VMware: EFI with a virtual TPM), start the machine and press Enter at “Install Stratum VConnector”. Disconnect the ISO when it restarts.</small>
+          <small>The installer checks first that UEFI is on and that it reaches the internet and this server. With a security chip (TPM 2.0) the disk is encrypted and opens only in that computer, and Secure Boot must be on. If something is missing, it says what and changes nothing. When it is ready, its screen shows a claim code.</small>
+          <small>A mini PC without a security chip has its own entry in the start menu. Its disk is not encrypted, and Stratum shows that.</small></li>
         <li><strong>Enter the claim code for this site</strong>
+          <form id="stock-box" hidden><select id="stock-serial" aria-label="Box in stock"></select><input id="stock-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box from stock"><button class="primary">Add box</button><small>From your stock: no code to type. Or enter the claim code of another box:</small></form>
           <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box"><button class="primary">Add box</button></form>
           <small>You can do this in your office and ship the box after that. The code stays valid for 90 days and works for that one box only.</small></li>
       </ol>

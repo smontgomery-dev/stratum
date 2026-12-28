@@ -94,6 +94,7 @@ def test_connector_downloads(client, monkeypatch):
             "outer_linux.py",
             # Only on a box that installed itself (box_kit.py).
             "box_guard.py",
+            "box_screen.py",
             "box-setup.sh",
         }
         assert set(archive.namelist()) == (set(site_install.BUNDLE) - updater) | {

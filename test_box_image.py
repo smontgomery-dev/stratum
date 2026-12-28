@@ -5,8 +5,10 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import random
 import re
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -216,8 +218,9 @@ def test_the_answers_differ_only_in_where_the_kit_is(hub):
     image = yaml.safe_load(box_image.answers())["autoinstall"]
     stick = yaml.safe_load(Path("box-user-data.yaml").read_text())["autoinstall"]
     early, late = image.pop("early-commands"), image.pop("late-commands")
-    # The check, which needs no stick, is the same and comes last.
-    assert early[-1] == stick.pop("early-commands")[-1] and "check" in early[-1]
+    # The checks, which need no stick, are the same and come last.
+    assert early[-1] == stick.pop("early-commands")[-1]
+    assert "box-setup.sh check" in early[-1] and "box-check.sh" in early[-1]
     assert not any("CIDATA" in line for line in early)
     assert late[:-1] == stick.pop("late-commands")
     assert image == stick
@@ -226,7 +229,94 @@ def test_the_answers_differ_only_in_where_the_kit_is(hub):
 def test_the_start_menu_erases_nothing_without_a_person(hub):
     menu = box_image.slots()["/boot/grub/grub.cfg"].decode()
     assert re.findall(r"^set timeout=(.*)$", menu, re.MULTILINE) == ["-1"]
-    assert menu.count(" autoinstall ") == 1
+    # The mini PC: the second entry is for a computer without a security chip.
+    assert re.findall(r"autoinstall (.*)---", menu) == ["", "stratum.nochip "]
+    assert "NOT encrypted" in menu
+    virtual = box_image.slots("virtual")["/boot/grub/grub.cfg"].decode()
+    assert re.findall(r"^set timeout=(.*)$", virtual, re.MULTILINE) == ["-1"]
+    assert re.findall(r"autoinstall (.*)---", virtual) == ["stratum.virtual "]
+    # box-setup.sh reads exactly these words.
+    script = Path("box-setup.sh").read_text()
+    assert "chosen virtual" in script and "chosen nochip" in script
     # The finished sensor's disk is recognised by what the installer leaves there.
     marker = re.search(r"--set=installed (\S+)", menu)[1]
     assert "touch /target/boot" + marker in box_image.answers().decode()
+
+
+def checked(tmp_path, route="default via 192.0.2.1", fails=(), hub="hub.example.net"):
+    """box-check.sh as the installer runs it, with a network that is made up."""
+    tools = tmp_path / "bin"
+    tools.mkdir(exist_ok=True)
+    (tools / "ip").write_text(f"#!/bin/sh\necho '{route}'\n")
+    refused = "|".join(f"*{part}*" for part in fails) or "-"
+    (tools / "curl").write_text(
+        f'#!/bin/sh\necho "$*" >> "{tmp_path}/asked"\n'
+        f'case "$*" in {refused}) exit 7 ;; esac\n'
+    )
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    script = tmp_path / "box-check.sh"
+    script.write_text(Path("box-check.sh").read_text().replace("@HUB@", hub))
+    env = {"PATH": f"{tools}:{os.environ['PATH']}", "STRATUM_BOX_WAIT": "2"}
+    done = subprocess.run(
+        ["/bin/sh", str(script)], check=False, env=env, capture_output=True, text=True
+    )
+    return done.returncode, done.stderr.strip()
+
+
+def test_the_network_is_checked_before_the_disk(tmp_path):
+    assert checked(tmp_path) == (0, "")
+    asked = (tmp_path / "asked").read_text().splitlines()
+    assert "archive.ubuntu.com" in asked[0] and asked[-1].endswith(
+        "https://hub.example.net/"
+    )
+    assert ["registry-1.docker.io" in asked[1], "pypi.org" in asked[2]] == [True, True]
+    for problem, words in (
+        ({"route": ""}, "No network. Plug in a network cable"),
+        ({"fails": ["archive.ubuntu.com"]}, "does not reach Ubuntu's package server"),
+        ({"fails": ["docker.io"]}, "does not reach Docker Hub (registry-1.docker.io"),
+        ({"fails": ["pypi.org"]}, "does not reach pypi.org (TCP 443)"),
+        (
+            {"fails": ["hub.example.net"]},
+            "Stratum server at hub.example.net on TCP 443",
+        ),
+    ):
+        code, said = checked(tmp_path, **problem)
+        assert code == 1 and words in said and said.endswith("Nothing was changed.")
+    # A kit that was not filled in is caught by box-setup.sh, not here.
+    assert checked(tmp_path, fails=["HUB@"], hub="@" + "HUB@")[0] == 0
+
+
+def test_the_answers_are_commands_the_installer_can_read(hub):
+    for text in (box_image.answers(), Path("box-user-data.yaml").read_bytes()):
+        answers = yaml.safe_load(text)["autoinstall"]
+        for command in answers["early-commands"] + answers["late-commands"]:
+            assert isinstance(command, str), command
+            assert (
+                subprocess.run(["/bin/sh", "-n", "-c", command], check=False).returncode
+                == 0
+            )
+
+
+def test_two_installers_one_for_a_virtual_machine(hub, small, server):
+    """Stratum Connector for a mini PC, Stratum VConnector for a virtual machine."""
+    assert box_image.name() == "stratum-connector-ubuntu-99.04.iso"
+    assert box_image.name("virtual") == "stratum-vconnector-ubuntu-99.04.iso"
+    physical = yaml.safe_load(box_image.answers())["autoinstall"]
+    virtual = yaml.safe_load(box_image.answers("virtual"))["autoinstall"]
+    # The same install: only what a host needs to shut the machine down is added.
+    assert set(virtual["packages"]) - set(physical["packages"]) == set(
+        box_image.GUEST_TOOLS
+    )
+    virtual["packages"] = physical["packages"]
+    assert virtual == physical
+    assert (
+        box_image.slots("virtual")["/stratum.tar"] == box_image.slots()["/stratum.tar"]
+    )
+    found = hub.get(IMAGE + "/check?kind=virtual").json()
+    assert found["name"] == box_image.name("virtual")
+    reply = hub.get(IMAGE + "?kind=virtual")
+    assert box_image.name("virtual") in reply.headers["content-disposition"]
+    assert reply.content != hub.get(IMAGE).content
+    assert len(reply.content) == len(hub.get(IMAGE).content)
+    assert hub.get(IMAGE + "?kind=other").status_code == 422

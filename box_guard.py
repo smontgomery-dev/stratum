@@ -233,6 +233,12 @@ def router():
     return mac[1] if mac else None
 
 
+def machine():
+    """Whether this is a virtual machine (Stratum VConnector) or a computer."""
+    found = (text("systemd-detect-virt", "--vm", timeout=10) or "").strip()
+    return "virtual" if found and found != "none" else "physical"
+
+
 def case():
     """The switch in the case: "open", "closed", or "none" when there is none."""
     values = [
@@ -319,6 +325,15 @@ class Guard:
         if self.state.get(name) and value is False:
             self.event(kind)
         self.state[name] = value
+
+    def screen(self, lines):
+        """What somebody changed in the menu on the box's screen (box_screen.py)."""
+        for line in lines[-20:]:
+            try:
+                detail = json.loads(line)["detail"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            self.event("network", str(detail))
 
     def boot(self, boot_id, clean):
         if self.state.get("boot") not in (None, boot_id) and not clean:
@@ -488,6 +503,12 @@ def look(state):
     lines = journal(state)
     guard.usb(usb_devices(lines))
     guard.logins(lines)
+    changes = STATE / "screen-events"
+    if changes.exists():
+        # Moved first, so that a line written meanwhile waits for the next look.
+        taken = changes.replace(STATE / "screen-events.taken")
+        guard.screen((read(taken) or "").splitlines())
+        taken.unlink()
     people = accounts()
     guard.changed("accounts", people, "accounts", ("new", "removed", "changed"))
     guard.files(program_files(), release(), updating())
@@ -528,6 +549,7 @@ def look(state):
         "ssh": any(name == "sshd" for name in listening().values()),
         "accounts": can_sign_in(people),
         "case": lid,
+        "machine": machine(),
         "system": system[1] if system else "",
         "booted": int(started[1]) if started else 0,
     }

@@ -136,6 +136,8 @@ MESSAGES = {
     "gone": "The controller no longer reports this device or site. Nothing was sent.",
     "in_use": "The controller did not remove it, because something still uses it.",
     "quarantine_off": "Quarantine is off on the FortiGate. Turn it on there (config user quarantine, set quarantine enable) and try again. Nothing was sent.",
+    "address_taken": "The FortiGate sees another device at this IP address now, so it is not banned.",
+    "vdom_unknown": "Stratum could not tell which VDOM of the FortiGate this client is behind. Nothing was sent. The API token needs Read on Network.",
 }
 assert set(drivers.PORT_CODES) <= set(MESSAGES)
 SAVED = {
@@ -310,8 +312,25 @@ BLOCK_MESSAGES = {
     "unreadable": "Stratum could not look up this client on the controller. Its release, or the login stored for it, may not allow that. Nothing was sent.",
     "unsupported": "Clients cannot be blocked here yet. If the site has a Stratum Sensor, it may still be updating itself to this server's version.",
     "lost": "The poller did not report back. Check the client on the controller.",
-    "off": "Blocking clients on controllers is turned off in Settings › Device writes. Nothing was sent.",
+    "off": "Blocking clients on controllers and firewalls is turned off in Settings › Device writes. Nothing was sent.",
     "busy": "A guided change started on this controller first. Nothing was sent.",
+}
+# Banning a client's IP address at a firewall (firewall_ban.py).
+BAN_MESSAGES = {
+    "applied": "Done and confirmed on the firewall.",
+    "unchanged": "The ban was no longer on the firewall, so there was nothing to lift.",
+    "rejected": "The firewall did not take the change. Nothing changed.",
+    "partial": "The firewall took only part of the change. Check the Quarantine monitor there.",
+    "unconfirmed": "The request was sent but Stratum could not confirm it. Check the Quarantine monitor on the firewall.",
+    "already_blocked": "The firewall already bans this address, not through Stratum. Nothing was sent.",
+    "refused": "The firewall refused. The profile of its API token needs Read/Write on User & Authentication (User & Device on older releases). Check its trusted hosts too.",
+    "unreachable": "The firewall could not be reached on its HTTPS port, or its certificate is not trusted yet. Its device page says which. Nothing was sent.",
+    "outside": "The firewall is outside the permitted management networks.",
+    "unreadable": "Stratum could not read the list of banned addresses on this firewall. Nothing was sent.",
+    "unsupported": "Clients cannot be held at this firewall yet. If the site has a Stratum Sensor, it may still be updating itself to this server's version.",
+    "lost": "The poller did not report back. Check the Quarantine monitor on the firewall.",
+    "off": "Holding clients at this firewall is turned off. Nothing was sent.",
+    "busy": "A guided change started on this firewall first. Nothing was sent.",
 }
 NOT_SAVED = "The change is running but saving to startup was not confirmed."
 
@@ -636,6 +655,8 @@ def _job(platform, row):
             words = {**MESSAGES, **VLAN_MESSAGES}
         elif row["port"] == CLIENTS:
             words = {**MESSAGES, **BLOCK_MESSAGES}
+            if json.loads(row["job"] or "{}").get("kind") == "ban":
+                words |= BAN_MESSAGES
         elif row["port"] == VLANSET:
             words = {**MESSAGES, **VLANSET_MESSAGES}
         elif row["port"] == VRFS:
@@ -793,6 +814,11 @@ def claim(c, uid, platform, *, ride=True):
             import firewall_access
 
             if not firewall_access.of(c, uid)["config"]:
+                stop = "off"
+        elif block and job.get("kind") == "ban":
+            import firewall_access
+
+            if not firewall_access.of(c, uid)["quarantine"]:
                 stop = "off"
         elif row["port"] == WIFI:
             import wireless_config
@@ -1116,6 +1142,10 @@ def record(c, uid, outcome, *, error=False):
                 config = unifi_settings.clean(parsed)
             if row["port"] in (VLANS, CLIENTS, VLANSET):
                 config = None
+                if job.get("kind") == "ban":
+                    import firewall_ban
+
+                    config = firewall_ban.clean(parsed.settings)
             elif row["port"] == WIFI and code == "applied":
                 pass  # Confirmed, though the rest could not be read again.
             elif code in ("read", "applied") and config is None:
@@ -1179,7 +1209,9 @@ def record(c, uid, outcome, *, error=False):
     if row["port"] == UNIFI:
         _scrub(c, uid)
     if row["kind"] == "apply":
-        _audit(c, uid, row, code, held)
+        # The check that keeps a ban in place runs all day. Only what it changed is news.
+        if not (job.get("again") and code != "applied"):
+            _audit(c, uid, row, code, held)
         import quarantine
 
         quarantine.job_done(c, row["id"])

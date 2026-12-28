@@ -58,6 +58,11 @@
 # containers or services without access to its data, and open only when they are turned on
 # in Stratum. STRATUM_DECOYS=0 takes them away. The choice is kept for later runs.
 #
+# STRATUM_DNS=1 allows DNS blocking (Security > DNS lookups): this computer answers DNS on
+# port 53 of its private addresses, without the names on the threat lists. It runs apart
+# from the connector and opens only when it is turned on in Stratum. STRATUM_DNS=0 takes it
+# away: point the site's clients at another DNS server first.
+#
 # Behind a Cloudflare Access policy, pass a service token:
 #   sudo CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... sh install.sh
 set -eu
@@ -825,13 +830,24 @@ case ${STRATUM_DECOYS:-} in
     1|0) store DECOYS "$STRATUM_DECOYS" ;;
     *) fail "STRATUM_DECOYS must be 1 or 0" ;;
 esac
-profiles=$(setting COMPOSE_PROFILES | tr ',' '\n' | grep -vx decoy | paste -sd, - || true)
+case ${STRATUM_DNS:-} in
+    '') ;;
+    1|0) store DNS "$STRATUM_DNS" ;;
+    *) fail "STRATUM_DNS must be 1 or 0" ;;
+esac
+profiles=$(setting COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e decoy -e dns | paste -sd, - || true)
 [ "$(setting DECOYS)" != 1 ] || profiles=${profiles:+$profiles,}decoy
+[ "$(setting DNS)" != 1 ] || profiles=${profiles:+$profiles,}dns
 [ "$profiles" = "$(setting COMPOSE_PROFILES)" ] || store COMPOSE_PROFILES "$profiles"
 if [ "$(setting DECOYS)" = 1 ]; then
     say "Decoys are allowed. Turn them on in Stratum under Security > Decoys."
 elif [ "${STRATUM_DECOYS:-}" = 0 ] && [ "$MODE" = docker ]; then
     compose --profile decoy rm -sf door decoy >/dev/null 2>&1 || true
+fi
+if [ "$(setting DNS)" = 1 ]; then
+    say "DNS blocking is allowed. Turn it on in Stratum under Security > DNS lookups."
+elif [ "${STRATUM_DNS:-}" = 0 ] && [ "$MODE" = docker ]; then
+    compose --profile dns rm -sf dns >/dev/null 2>&1 || true
 fi
 case ,$(setting COMPOSE_PROFILES), in
     *,capture,*) say "Packet capture is on: Stratum administrators can capture traffic this host sees." ;;
@@ -1044,14 +1060,15 @@ uninstall() {
         # The updater first, or it could start the service again.
         [ ! -f "$DIR/site-service.sh" ] || STRATUM_SITE_UNITS=$UNITS sh "$DIR/site-service.sh" remove >/dev/null 2>&1 || true
         systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
-        systemctl disable --now "$SERVICE-decoy" "$SERVICE-door" >/dev/null 2>&1 || true
-        rm -f "${UNITS:?}/${SERVICE:?}.service" "$UNITS/$SERVICE-door.service" "$UNITS/$SERVICE-decoy.service"
+        systemctl disable --now "$SERVICE-decoy" "$SERVICE-door" "$SERVICE-dns" >/dev/null 2>&1 || true
+        rm -f "${UNITS:?}/${SERVICE:?}.service" "$UNITS/$SERVICE-door.service" "$UNITS/$SERVICE-decoy.service" "$UNITS/$SERVICE-dns.service"
+        rm -rf /var/lib/private/stratum-dns /var/lib/stratum-dns
         systemctl daemon-reload >/dev/null 2>&1 || true
         case $STATE in /var/lib/?*) rm -rf "${STATE:?}" ;; *) say "Left $STATE in place." ;; esac
         if id "$RUN_USER" >/dev/null 2>&1 && have userdel; then userdel "$RUN_USER" >/dev/null 2>&1 || true; fi
     else
         [ ! -f "$DIR/site-update.sh" ] || sh "$DIR/site-update.sh" remove >/dev/null 2>&1 || true
-        compose --profile capture --profile ids --profile decoy down -v --rmi local >/dev/null 2>&1 || compose down -v >/dev/null 2>&1 || true
+        compose --profile capture --profile ids --profile decoy --profile dns down -v --rmi local >/dev/null 2>&1 || compose down -v >/dev/null 2>&1 || true
     fi
     # Only a folder this installer made: it holds the connector's compose file.
     if [ -f "$DIR/compose.connector.yaml" ] && [ -f "$DIR/install.sh" ]; then

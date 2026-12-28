@@ -241,11 +241,11 @@ const suspiciousView = (() => {
     const [d, ai, feeds] = await Promise.all([api('suspicious'+query()), admin ? api('suspicious/ai'+query()).catch(()=>null) : null, api('suspicious/feeds').catch(()=>null)]);
     if (!current()) return;
     render(root, d, ai, feeds);
-    const count = $('suspect-count');
-    count.hidden = !d.counts.high; count.textContent = String(d.counts.high); count.title = d.counts.high+' high-severity suspicious clients';
     clearTimeout(timer);
     if (ai?.reports?.some(r=>r.state==='running')) timer = setTimeout(()=>{ if (current()) showOperation() },8000);
   }
-  return {page};
+  // Opens one finding, whatever the filters were.
+  const focus = id => Object.assign(state,{rule:'',severity:'',q:'',marking:'',open:id});
+  return {page,focus};
 })();
 operationsPages.suspicious = suspiciousView.page;

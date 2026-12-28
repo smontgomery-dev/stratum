@@ -35,6 +35,7 @@ import db
 import decrypted
 import flow_analysis
 import history
+import intake
 import packet_probe
 from db import now, run
 
@@ -148,6 +149,8 @@ def save(user, data: Setup):
 
     with db.engine.begin() as c:
         where = decrypted._site(c, user, data.site)
+        if data.enabled:
+            intake.require(c, user, data.site)
         run(
             c,
             """INSERT INTO call_sites(tenant,site,enabled,changed,actor)
@@ -854,7 +857,7 @@ def _site_state(on, reader, status):
 
 def _setup(c, user, site):
     """How each site stands."""
-    readers = decrypted.readers(user, site)["sites"]
+    readers = [r for r in decrypted.readers(user, site)["sites"] if r["intake"]]
     on = {
         r.site
         for r in run(

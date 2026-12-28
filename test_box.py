@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import json
+import re
 import shutil
 import socket
 import subprocess
@@ -435,8 +436,17 @@ def test_recovery_key_travels_sealed_and_every_look_is_audited(
     sent = carrier.message(tmp_path)
     assert sent["recovery"] == hashlib.sha256(blob).hexdigest() and "sealed" not in sent
     reply = say(**sent)
-    assert reply == {"send": "recovery"}
+    # With it comes the box's serial number, for its own screen.
+    assert reply == {"send": "recovery", "serial": reply["serial"]}
+    monkeypatch.setenv("CONNECTOR_STATE", str(tmp_path / "state"))
+    (tmp_path / "state").mkdir()
     carrier.answered(sent, reply)
+    assert (tmp_path / "state" / "serial").read_text() == reply["serial"] + "\n"
+    assert re.fullmatch(r"ST-\w{4}-\w{4}", reply["serial"])
+    # Other text is not written anywhere.
+    carrier.answered(sent, {"serial": "../../etc/passwd"})
+    carrier.answered(sent, reply)
+    assert [p.name for p in (tmp_path / "state").iterdir()] == ["serial"]
     second = carrier.message(tmp_path)
     assert base64.b64decode(second["sealed"]) == blob
     assert key not in json.dumps(second)

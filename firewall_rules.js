@@ -171,13 +171,13 @@ const firewallRulesView = (() => {
       return;
     }
     if (!current()) return;
-    const count = $('rule-count'), n = data.counts.urgent;
-    count.hidden = !n; count.textContent = String(n); count.title = plural(n, 'rule needs', 'rules need') + ' attention';
     const key = JSON.stringify([state.show, state.days, state.note, $('site').value, {...data, generated:0}, all && {...all, generated:0}]);
     if (key === root.ruleKey && root.children.length) return;
     root.ruleKey = key;
     draw(root, data, all);
   }
-  return {page:show};
+  // Every rule to clean up, so that one of them can be found.
+  const focus = () => { Object.assign(state, {show:'clean', kind:'', limit:1000}); $('operations-view').ruleKey = null };
+  return {page:show, focus};
 })();
 operationsPages['firewall-rules'] = firewallRulesView.page;

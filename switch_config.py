@@ -33,6 +33,7 @@ import approvals
 import config_save
 import db
 import drivers
+import intake
 import platforms
 import port_config
 import routing
@@ -1328,6 +1329,12 @@ def change(user, uid, data):
             raise HTTPException(409, "Stratum does not configure this on this switch.")
         if not shown["state"]:
             raise HTTPException(409, "Read the switch first.")
+        if data.topic == "mirrors" and not data.remove and not intake.on(c, user["tenant"], row["site"]):  # fmt: skip
+            # Removing one always works, also after the plugin was turned off.
+            raise HTTPException(
+                409,
+                "Port mirrors are part of Stratum Intake. Add it under Relays › Plugins first.",
+            )
         data.save = bool(data.save and shown["can_save"])
         plan = _plan(c, row, shown["state"], data)
         if data.approve is None:

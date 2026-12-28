@@ -151,17 +151,15 @@ with tempfile.TemporaryDirectory() as tmp:
     await pick('Depot');
     await page.click('nav [data-page=connectors]');
     const names = page.locator('.connectors-page tbody b');
+    // The list has every site of the organization, not only the chosen one.
     await page.locator('.connectors-page',{hasText:'depot-01'}).waitFor();
-    assert.deepEqual(await names.allInnerTexts(),['depot-01']);
-    assert.equal(await page.innerText('#site-name'),'Depot');
+    assert.deepEqual((await names.allInnerTexts()).sort(),['depot-01','other-01']);
     await shot('connectors');
-    await pick(made.other);
-    await page.locator('.connectors-page',{hasText:'other-01'}).waitFor();
-    assert.deepEqual(await names.allInnerTexts(),['other-01']);
-    await page.click('.connectors-page [data-manage]');
+    await page.locator('.connectors-page tr',{hasText:'other-01'}).locator('[data-manage]').click();
     await page.waitForSelector('#connectors[open]');
     assert((await page.innerText('#connector-site')).includes(made.other));
     await page.click('#connectors [data-close]');
+    await pick(made.other);
     await page.click('nav [data-page=synthetics]');
     const checks = page.locator('.syn-check .syn-top b'), at = page.locator('.syn-check .syn-site b');
     await page.locator('.syn-check',{hasText:'Other check'}).waitFor();

@@ -234,8 +234,32 @@ unit() {
     } > "$UNITS/.$SERVICE.service.new"
     mv "$UNITS/.$SERVICE.service.new" "$UNITS/$SERVICE.service"
     decoys
+    dns
 }
 
+# What a service beside the connector may not do or see.
+locked() {
+    line "NoNewPrivileges=true"
+    line "ProtectSystem=strict"
+    line "ProtectHome=true"
+    line "InaccessiblePaths=-$HOLDS -$STATE -$DIR/connector-secrets -$DIR/syslog-tls -$DIR/trust -$DIR/.env -$DIR/service.env"
+    line "PrivateTmp=true"
+    line "PrivateDevices=true"
+    line "ProtectProc=invisible"
+    line "ProtectKernelTunables=true"
+    line "ProtectKernelModules=true"
+    line "ProtectKernelLogs=true"
+    line "ProtectControlGroups=true"
+    line "ProtectClock=true"
+    line "ProtectHostname=true"
+    line "RestrictNamespaces=true"
+    line "RestrictRealtime=true"
+    line "LockPersonality=true"
+    line "MemoryDenyWriteExecute=true"
+    line "SystemCallArchitectures=native"
+    line "SystemCallFilter=@system-service"
+    line "SystemCallFilter=~@privileged @resources"
+}
 # The decoys (decoy.py): two services apart from the connector and from each other, or
 # none. Both run as users that exist only while they run, and see nothing of $DIR's
 # secrets or of $HOLDS. "door" has the network and passes bytes on. "decoy" answers, and
@@ -282,26 +306,7 @@ decoys() {
                 line "RestrictAddressFamilies=AF_UNIX"
                 line "InaccessiblePaths=-/run/stratum-decoy/control -/run/dbus"
             fi
-            line "NoNewPrivileges=true"
-            line "ProtectSystem=strict"
-            line "ProtectHome=true"
-            line "InaccessiblePaths=-$HOLDS -$STATE -$DIR/connector-secrets -$DIR/syslog-tls -$DIR/trust -$DIR/.env -$DIR/service.env"
-            line "PrivateTmp=true"
-            line "PrivateDevices=true"
-            line "ProtectProc=invisible"
-            line "ProtectKernelTunables=true"
-            line "ProtectKernelModules=true"
-            line "ProtectKernelLogs=true"
-            line "ProtectControlGroups=true"
-            line "ProtectClock=true"
-            line "ProtectHostname=true"
-            line "RestrictNamespaces=true"
-            line "RestrictRealtime=true"
-            line "LockPersonality=true"
-            line "MemoryDenyWriteExecute=true"
-            line "SystemCallArchitectures=native"
-            line "SystemCallFilter=@system-service"
-            line "SystemCallFilter=~@privileged @resources"
+            locked
             line "MemoryMax=96M"
             line "TasksMax=32"
             line "LimitCORE=0"
@@ -312,8 +317,52 @@ decoys() {
         mv "$UNITS/.$SERVICE-$part.service.new" "$UNITS/$SERVICE-$part.service"
     done
 }
-# Run the decoys of this version, where they are allowed.
+# DNS for the site (dns_block.py), where it is allowed. Apart from the connector: the
+# site's clients depend on it, so it goes on while the connector is stopped.
+dns() {
+    if [ "$(setting DNS)" != 1 ]; then
+        [ -f "$UNITS/$SERVICE-dns.service" ] || return 0
+        systemctl disable --now "$SERVICE-dns" >/dev/null 2>&1 || true
+        rm -f "$UNITS/$SERVICE-dns.service"
+        return 0
+    fi
+    {
+        line "# Written by site-service.sh: changes here are replaced."
+        line "[Unit]"
+        line "Description=Stratum DNS blocking"
+        line "After=network-online.target"
+        line "Wants=network-online.target"
+        line ""
+        line "[Service]"
+        line "DynamicUser=true"
+        line "Restart=always"
+        line "RestartSec=2"
+        line "Environment=PYTHONDONTWRITEBYTECODE=1"
+        line "ExecStart=$DIR/venv/bin/python -I $DIR/dns_block.py"
+        line "Environment=DNS_CONNECTOR_UID=$(id -u "$RUN_USER" 2>/dev/null || echo 0)"
+        line "RuntimeDirectory=stratum-dns"
+        line "RuntimeDirectoryMode=0755"
+        line "StateDirectory=stratum-dns"
+        line "StateDirectoryMode=0700"
+        line "AmbientCapabilities=CAP_NET_BIND_SERVICE"
+        line "CapabilityBoundingSet=CAP_NET_BIND_SERVICE"
+        line "RestrictAddressFamilies=AF_INET AF_UNIX"
+        locked
+        line "MemoryMax=256M"
+        line "TasksMax=32"
+        line "LimitCORE=0"
+        line ""
+        line "[Install]"
+        line "WantedBy=multi-user.target"
+    } > "$UNITS/.$SERVICE-dns.service.new"
+    mv "$UNITS/.$SERVICE-dns.service.new" "$UNITS/$SERVICE-dns.service"
+}
+# Run the decoys and DNS of this version, where they are allowed.
 decoys_on() {
+    if [ -f "$UNITS/$SERVICE-dns.service" ]; then
+        systemctl enable "$SERVICE-dns" >/dev/null 2>&1 || true
+        systemctl restart "$SERVICE-dns" || say "The DNS service did not start. See: journalctl -u $SERVICE-dns"
+    fi
     [ -f "$UNITS/$SERVICE-door.service" ] || return 0
     systemctl enable "$SERVICE-door" "$SERVICE-decoy" >/dev/null 2>&1 || true
     systemctl restart "$SERVICE-door" "$SERVICE-decoy" || say "The decoys did not start. The Stratum Sensor is not affected."

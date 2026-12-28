@@ -128,13 +128,9 @@ const dnsLookups = (() => {
 
   async function page(root,current) {
     if (preview()) { root.innerHTML = demoOnly('DNS lookups','This needs a Stratum server and a DHCP/DNS agent on a Windows DNS server.'); return }
-    const d = await load();
+    const [d,blocking] = await Promise.all([load(),dnsBlocking.load()]);
     if (!current()) return;
-    const count = $('dns-count'), bad = new Set(d.threats.filter(x => !x.expected).map(x => x.name)).size;
-    count.hidden = !bad;
-    count.textContent = String(bad);
-    count.title = plural(bad,'malicious name');
-    const key = JSON.stringify([{...d,until:0},log,state,$('site').value]);
+    const key = JSON.stringify([{...d,until:0},{...blocking,generated:0},log,state,$('site').value]);
     if (root.key===key && root.children.length) return;
     // A search being typed is not thrown away by the page's own refresh.
     const typed = root.querySelector('.dns-search [name=words]');
@@ -144,11 +140,12 @@ const dnsLookups = (() => {
     const working = d.servers.some(s => s.state==='reading');
     root.innerHTML = `<div class="dns-lookups">${working ? '' : servers(d)}
       <div class="hist-head"><span></span><div class="segmented" role="group" aria-label="Period">${periods.filter(([h]) => h <= Math.max(24,24*d.days)).map(([h,t]) => `<button type="button" data-hours="${h}" aria-pressed="${h===state.hours}">${t}</button>`).join('')}</div></div>
-      ${findings(d)}
+      ${findings(d)}${dnsBlocking.html(blocking)}
       ${d.total.hits ? `<section class="panel hist flows">${figures(d)}</section>` : ''}
       ${lookups()}${working ? servers(d) : ''}</div>`;
     const box = root.querySelector('.hist-chart');
     if (box) historyView.hover(box,d.timeline,range(d),p => [['Lookups',formatCount(p.hits)],['Without an answer',formatCount(p.failed)]]);
+    dnsBlocking.bind(root,blocking);
     const on = (selector,event,act) => root.querySelectorAll(selector).forEach(e => { e[event] = x => act(e,x) });
     const show = change => { Object.assign(state,change); return again() };
     on('[data-hours]','onclick',e => show({hours:Number(e.dataset.hours)}));
@@ -202,6 +199,8 @@ const dnsLookups = (() => {
     log.key = '';
     navigate('dnslookups');
   }
-  return {page,of};
+  // The marks in the menu are about the last 24 hours.
+  const focus = () => { state.hours = 24; held.at = 0; $('operations-view').key = null };
+  return {page,of,focus};
 })();
 operationsPages.dnslookups = dnsLookups.page;

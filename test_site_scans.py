@@ -651,6 +651,11 @@ def test_the_server_looks_from_outside(site):
     assert (row["state"], row["trust"]) == ("done", "outside")
     all_ = client.get("/site-scans/summary").json()
     assert (all_["scanned"], all_["open_public"], all_["high"]) == (1, 2, 1)
+    # One alert for each of the two ports. Remote Desktop is the serious one.
+    assert {(a["port"], a["severity"]) for a in all_["alerts"]} == {
+        (3389, "high"),
+        (443, "medium"),
+    }
     sql("UPDATE site_scans SET finished=finished-60,created=created-60")
     # A later look from behind the same address says nothing about the outside.
     assert outside(client).is_success
@@ -667,7 +672,7 @@ def test_a_scan_that_only_saw_itself_counts_for_nothing(site):
     (one,) = client.get("/site-scans/results?site=" + SITE).json()["hosts"]
     assert one["trust"] == "same"
     said = client.get("/site-scans/summary").json()
-    assert (said["open_public"], said["high"]) == (0, 0)
+    assert (said["open_public"], said["high"], said["alerts"]) == (0, 0, [])
 
 
 def test_another_sites_connector_can_look(site):

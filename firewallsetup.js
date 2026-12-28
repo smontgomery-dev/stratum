@@ -310,6 +310,9 @@ const firewallSetup = (() => {
       ${a.can_config ? `<fieldset class="pc-group"${off}><legend>Changes</legend>${check('config', '<b>Let administrators change rules, addresses and services</b>', a.config)}
         <p>Every change is reviewed first, read back afterwards, and written to the audit log. The profile of the API token on the firewall needs Read/Write on Firewall. Leave it on Read and nothing can be changed, whatever is set here.</p></fieldset>`
         : `<fieldset class="pc-group"><legend>Changes</legend><p>Stratum cannot change the settings of ${esc(platforms[d.platform] || 'this firewall')} yet. Its own web page can do everything.</p></fieldset>`}
+      ${a.can_quarantine ? `<fieldset class="pc-group"${off}><legend>Quarantine</legend>${check('quarantine', '<b>Hold clients in quarantine at this firewall</b>', a.quarantine)}
+        <p>Administrators can then choose <b>Block it at the firewall</b> when they quarantine a client. The firewall bans the client's IP address until it is released. The profile of the API token needs Read/Write on User &amp; Authentication, and Read on Network.</p>
+        ${a.quarantine_ready ? '' : '<div class="pc-note warn">Settings › Device writes › Block clients on controllers and firewalls is off, so nothing is sent yet.</div>'}</fieldset>` : ''}
       <fieldset class="pc-group"${off}><legend>Its web page</legend>${check('web', '<b>Open the firewall\'s own web page through Stratum</b>', a.web)}
         <p>Whoever you choose still signs in on the firewall. A page closes after 30 minutes, or after 10 without use.</p>
         ${a.web_problem ? `<div class="pc-note warn">${esc(a.web_problem)}</div>` : ''}
@@ -327,6 +330,7 @@ const firewallSetup = (() => {
       $('ss-next').disabled = true;
       try {
         const body = {web:el.web.checked, web_users:[...f.querySelectorAll('[name=people]:checked')].map(b => b.value)};
+        if (el.quarantine) body.quarantine = el.quarantine.checked;
         if (el.config) body.config = el.config.checked;
         const found = await api('devices/'+d.id+'/firewall-access', body);
         if (mine !== run) return;

@@ -82,7 +82,7 @@ Choose a site and open **Network diagram → Clients**. Search for a MAC such as
 
 To try [shared-port discovery](docs/port-discovery.png), choose **East DC → Devices → dc2-core-01 → Gi1/0/12**. The simulated phone advertises its identity. Select **Trace MAC** beside the second address to compare [same-site sightings](docs/mac-sightings.png) and open the other switchport.
 
-Open **NOC dashboard → Customize** to choose a switch, pin up to six interfaces, name the board and show or hide the busiest ports. **Wall display** hides navigation. Bookmark the resulting URL on the signed-in display. Settings stay in that browser. Hover over a trend or use the arrow keys to read individual polls. See the [wall display](docs/noc-wall.png) and [diagram client search](docs/diagram-clients.png) in simulation.
+Open **NOC dashboard → Customize** to choose a switch, pin up to six interfaces, name the board and hide panels. The board lists what needs attention first, then every device, then traffic. **Wall display** hides navigation and fits one screen. Bookmark the resulting URL on the signed-in display. Settings stay in that browser. Hover over a trend or use the arrow keys to read individual polls. See the [wall display](docs/noc-wall.png) and [diagram client search](docs/diagram-clients.png) in simulation.
 
 The live collection preview targets Catalyst IOS XE 17.12. Back up state and key, apply migration 012 through normal startup and upgrade the API, worker, hub and site collectors together. [Collection, access and display setup](docs/administration.md#wired-clients-and-site-links) covers model requirements, coverage and limitations.
 

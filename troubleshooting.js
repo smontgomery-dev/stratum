@@ -1,6 +1,6 @@
 'use strict';
 
-// Troubleshooting › Speed test: how fast the chosen site's internet connection is
+// Operations › Speed test: how fast the chosen site's internet connection is
 // (speedtests.py). The site's connector runs the test, so it measures the site's own
 // line; a site without one is measured from the Stratum server, and the page says so.
 const speedTest = (() => {

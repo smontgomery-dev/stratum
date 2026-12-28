@@ -14,6 +14,25 @@
 
 Pages that only hold tools, such as Quarantine with nobody recommended, are under **Nothing to report**.
 
+## From the red mark to the finding
+
+The number on **Security** in the closed menu is the sum of the numbers on the entries inside it. Red means that something serious is among them, yellow that nothing is. **Overview** shows the same sum.
+
+Each page with a number starts with a list of its alerts. **Show** leads to the finding, opens the tab it is in and outlines it for a moment. On **CVEs** the tab **Vulnerabilities** has the number too.
+
+## Dismiss an alert
+
+An administrator can choose **Dismiss** beside an alert, **Dismiss all** on a page, or **Dismiss all alerts** on the overview. The mark goes away for everybody who sees that site. The finding stays on its page, nothing is fixed, and detection, email and incidents go on as before. The audit log says who dismissed what.
+
+A dismissed alert returns:
+
+- when the finding gets more serious, or a new one appears,
+- after 30 days for CVEs, firewall rules and the exposure scan, which stay as they are until somebody works on them,
+- after 7 days for everything else,
+- on **Decoys** and **Intrusion detection**, as soon as it happens again. Dismissing there is the same as **Mark as handled**.
+
+If the same thing happens again on the same port or client within those 7 days, no new mark appears. **Bring back**, under the list of a page, undoes it at any time. To silence something for good, use what the page offers, such as **Mark as expected**, **Trust** or **Keep as it is**.
+
 ## What each line reads
 
 | Line | Needs a look when | Cannot see when |
@@ -34,6 +53,6 @@ The last two lines appear when the server has those pages.
 
 ## How it works
 
-`security_overview.js` asks the addresses the pages themselves use, with the same permissions. Nothing is stored and no device is read. A page that fails or answers in an unknown way gets the line **Could not be read**, and the others still show. Viewers see the lines of the pages they may open.
+`security_overview.js` asks the addresses the pages themselves use, with the same permissions, and no device is read. Only dismissed alerts are stored (`security_alerts.py`, table `security_dismissed`). A page that fails or answers in an unknown way gets the line **Could not be read**, and the others still show. Viewers see the lines of the pages they may open.
 
-The same answers fill the counts beside the Security pages in the sidebar. They are read after sign-in, when the site changes and every five minutes, so a count no longer waits until its page is opened.
+The same answers fill the marks in the menu and the list above each page. They are read after sign-in, when the site changes and every five minutes, and every minute for the page on the screen. `securityOverview.alerts()` gives other pages the open alerts of the selected site: `{page, name, item, sites, severity, title, where}`.

@@ -190,8 +190,12 @@ KINDS = {
     ),
     "dns": Kind(
         title="DNS lookups",
-        text="Security › DNS lookups: which client asked a DNS server with a DHCP/DNS agent for which name, per hour, and the names on a threat list.",
-        tables=(("dns_lookups", "bucket", 0), ("dns_threats", "last_seen", 0)),
+        text="Security › DNS lookups: which client asked a DNS server with a DHCP/DNS agent for which name, per hour, the names on a threat list, and what DNS blocking stopped.",
+        tables=(
+            ("dns_lookups", "bucket", 0),
+            ("dns_threats", "last_seen", 0),
+            ("dns_blocked", "last_seen", 0),
+        ),
         compact=7,
         roomy=30,
         low=1,
@@ -220,8 +224,8 @@ KINDS = {
     ),
     "decoys": Kind(
         title="Decoys",
-        text="Security › Decoys: which address touched a fake service, per day. Never what was typed there.",
-        tables=(("decoy_hits", "last_seen", 0),),
+        text="Stratum Deception: which address touched a fake service, when, and what it tried. Never what was typed there.",
+        tables=(("decoy_hits", "last_seen", 0), ("decoy_visits", "at", 0)),
         compact=90,
         roomy=400,
         low=7,

@@ -40,7 +40,7 @@ const firewallVendors = (() => {
     barracuda: marks.barracuda, ubiquiti: ['Ubiquiti', 'Ubiquiti', 'U', '#0559c9'], mikrotik: marks.mikrotik,
     dell: ['Dell', 'Dell', 'D', '#007db8'], arista: ['Arista', null, 'A', '#16325b'],
     aruba: ['HPE Aruba Networking', null, 'A', '#ff8300'], sonic: ['SONiC', null, 'S', '#00a4ef'],
-    // UPS makers (Infrastructure › UPS power), as monogram tiles.
+    // UPS makers (Network › UPS power), as monogram tiles.
     apc: ['APC by Schneider Electric', null, 'APC', '#3dcd58'], eaton: ['Eaton', null, 'E', '#005eb8'],
     cyberpower: ['CyberPower', null, 'CP', '#0b3d91'], vertiv: ['Vertiv', null, 'V', '#fe5b1a'],
     microsoft: ['Microsoft', 'Microsoft', 'MS', '#0078d4'],

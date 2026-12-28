@@ -139,7 +139,7 @@ WRITE_NAMES = {
     "console": "Configure-mode console",
     "ports": "Port changes",
     "capture": "Packet capture on switches",
-    "quarantine": "Block clients on controllers",
+    "quarantine": "Block clients on controllers and firewalls",
     "logins": "Password changes on switches",
 }
 # On until a platform administrator turns them off: port changes (port_config.py),

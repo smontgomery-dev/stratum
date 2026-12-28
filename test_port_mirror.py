@@ -15,6 +15,7 @@ import packet_probe
 import port_mirror
 from test_app import login
 from test_approvals import answer, requests, team  # noqa: F401
+from test_decrypted import intake
 from test_fortinet import GATE, SW1, TOKEN, Gate
 from test_port_config import ACCOUNT, ADDRESS, fast  # noqa: F401
 from test_switch_config import HOST_KEY, Switch, job, opened, shell, work  # noqa: F401
@@ -407,6 +408,7 @@ def catalyst(client, shell):  # noqa: F811
         site = db.run(
             c, "SELECT site FROM devices WHERE id=:i", i=url.split("/")[2]
         ).scalar()
+    intake(site=site)
     return client, switch, url, send, site
 
 
@@ -431,6 +433,9 @@ def test_the_whole_way(catalyst):
     assert view["state"]["mirrors"] == [copies(FIREWALL, BOX)]
     assert overview(client, site)["switches"][0]["mirrors"] == [copies(FIREWALL, BOX)]
     assert "already gets a copy" in send("mirrors", form, ok=False)
+    # Without Stratum Intake no mirror is set up, and the one that is there can go.
+    intake(False, site=site)
+    assert "Stratum Intake" in send("mirrors", form, ok=False)
     plan, _, view = send("mirrors", key="1", remove=True)
     assert plan["title"].startswith("Remove port mirror") and plan["needs_confirm"]
     assert not view["state"]["mirrors"] and not switch.mirrors
@@ -490,6 +495,8 @@ def test_a_second_administrator(team, shell):  # noqa: F811
     switch = shell(Switch("iosxe"))
     url, send = opened(team, switch)
     poll_says(url.split("/")[2], **copy.deepcopy(LATEST))
+    with db.engine.connect() as c:
+        intake(site=db.run(c, "SELECT site FROM devices").scalar())
     sent = len(switch.sent)
     _, asked, _ = send(
         "mirrors", {"sources": ["Gi1/0/1"], "target": "Gi1/0/3"}, reason="IDS"
@@ -505,6 +512,7 @@ def test_a_unifi_switch_from_the_console(client):
     way = Way("console")
     uid = ready(client, way)
     allow(client)
+    intake(site="hq")
     row = next(s for s in overview(client, "hq")["switches"] if s["id"] == uid)
     assert row["able"] and row["guide"] == "unifi"
     url = f"/devices/{uid}/switch-config"

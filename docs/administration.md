@@ -22,7 +22,7 @@ Choose an **organization** and then a **site** in the desktop header. Use the bu
 
 - **Overview → Organizations** lists every organization you can open with its status, sites, devices online / needing attention / offline, Stratum Sensors, firmware off target, administrators and site tags. It is the landing page when you have more than one organization.
 - **All sites**, at the bottom of the site list in the switcher, lists every site in the organization with its health, tags and collection path, and has **Add site**, which is in the switcher as well. The **⋯** button on a row has the rest: clients, VLANs, Stratum Sensors, DHCP/DNS agents, the PDF, edit and remove.
-- **Overview → Stratum Sensors** lists the Stratum Sensors of the selected site with their state, version and last contact. **Add Stratum Sensor** starts here. For every site at once, the **Stratum Sensor** column of **All sites** shows which sites have a Stratum Sensor and whether it is connected.
+- **Relays → All relays** lists the Stratum Sensors of every site with their state, version and last contact, and what needs attention first. **Add Stratum Sensor** starts here. **Stock** has the boxes that are not at a site yet, and **Updates** which version runs where. For every site at once, the **Stratum Sensor** column of **All sites** shows which sites have a Stratum Sensor and whether it is connected.
 - **Administration** contains **Health**, **Inventory** (every device in the organization), **Firmware**, **Administrators**, **Audit log** and, for platform administrators, **Settings**.
 
 **Administration → Site settings** shows the chosen site's name, location, tags, networks, collection path and your access. Changing views does not grant additional permissions.
@@ -58,7 +58,7 @@ The [console grant and device account](routing.md#enable-an-interactive-session)
 
 ### The menu
 
-The menu has eight sections: Overview, Network, Wireless, Security, Authentication, Operations, Configuration and Administration. All of them start closed. Click a section to open it. Related pages sit in submenus, for example **Network → Internet and VPN**, and the pages of Infrastructure and Troubleshooting are submenus of Network and Operations. What you open stays open in that browser tab, also after a reload, until you log out.
+The menu has eight sections: Overview, Network, Wireless, Security, Authentication, Operations, Configuration and Administration. All of them start closed. Click a section to open it. An open section shows all its pages: there are no submenus. What you open stays open in that browser tab, also after a reload, until you log out.
 
 A closed section is highlighted when it holds the page you are on. It also shows how many problems its pages count, or the Health dot, so nothing is missed while it is closed. **Search** (Ctrl+K) finds any page and names its section. You only see sections and pages your role may open.
 
@@ -221,9 +221,16 @@ The diagram uses same-site address matches or unambiguous shortened names. It ca
 
 ### NOC dashboard
 
-Use a scoped viewer account on a shared display. Select a site, choose **NOC dashboard → Customize**, pick a switch and up to six ports, then save. Before customization, the board follows the busiest three physical ports on the first reporting switch. Saved pins retain their names during a missing poll. Each account, organization and site gets separate browser-local settings. Set up each display on its own browser profile. Normal sign-in and session expiry apply.
+The board shows the selected site, most urgent first:
 
-Select **Wall display** and bookmark the resulting URL. Reopening it restores the compact display layout. Browser full screen may require another user gesture. Use **Exit display** or Escape to return. The console checks for updates every 15 seconds while visible. Read the last poll time for sample freshness. The default worker interval is 120 seconds.
+- **Status summary.** What needs attention, devices up, the internet link with its latency, client traffic, exploited CVEs and the next maintenance. Each figure opens the page behind it.
+- **Needs attention.** Everything wrong right now in one list, worst first, with how long it has lasted: open issues, polls that fail, internet links that are down or losing packets, and a site whose Stratum Sensor is offline. Security alerts nobody dismissed are in it too, one row per Security page, and leave when they are dismissed. One cause is one row. A device with an open issue is not repeated for its failed poll, and devices that went quiet with the site's Stratum Sensor are counted on the Stratum Sensor's row. Problems from the last 10 minutes are marked **New**. A restart in the past 24 hours is listed last and not counted. If issues cannot be read, the board says so and never reports that nothing needs attention.
+- **Devices.** Every device with its state, broken ones first.
+- **Switch traffic and busiest ports** of one switch, then top clients, upcoming maintenance and CVE exposure.
+
+Use **Customize** to name the board, choose the switch, pin up to six ports and hide panels. Before customization the board follows the first switch that reports traffic. Pinned ports get a card with their own trend and keep their names during a missing poll. Each account, organization and site gets separate browser-local settings.
+
+For a shared display, use a scoped viewer account and set up each display in its own browser profile. Normal sign-in and session expiry apply. Select **Wall display** and bookmark the resulting URL. Reopening it restores the layout. Browser full screen may require another user gesture. Use **Exit display** or Escape to return. From a width of 1150 pixels the wall display is exactly one screen: lists show what fits and count the rest, and maintenance and CVEs appear only in the summary. The clock shows how old the figures are and says **Not current** when no update arrived for a minute. The console checks for updates every 15 seconds while visible. The default worker interval is 120 seconds.
 
 The chart uses up to 60 available polls, with each chart scaled to its own peak. Gaps denote missing rates. RX and TX totals separately sum recognized physical interface names, excluding logical interfaces, port channels and Catalyst Gi0/0 management. Coverage shows how many ports reported each direction. A forwarded packet can contribute once on ingress and again on egress. Avoid adding the two figures to estimate unique traffic. Busiest ports rank by the sum of reported directions. Rates come from the device's averaging window. Link speed is never substituted for a missing measurement.
 

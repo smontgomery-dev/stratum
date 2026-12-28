@@ -15,6 +15,8 @@ Add the FortiGate once and give it a REST API token. Stratum then adds the Forti
    | Configure FortiSwitch ports | Read/Write | Read |
    | Create VLANs too | Read/Write | Read/Write |
 
+   To hold clients in quarantine at the firewall, also give **User & Authentication** Read/Write ([client-quarantine.md](client-quarantine.md#block-it-at-the-firewall)).
+
    To back up the FortiGate's configuration as well, also give **System** Read/Write. FortiOS requires it for that download ([config-backups.md](config-backups.md#what-is-read)).
 
 3. Create the token under **System › Administrators › Create New › REST API Admin** with that profile, and the server's or Stratum Sensor's address as a trusted host. Allow HTTPS administrative access on the interface Stratum reaches.
@@ -52,7 +54,7 @@ Port and VLAN changes are for administrators, follow **Settings › Device write
 
 Reads (GET, every poll): `monitor/switch-controller/managed-switch/status`, `port-stats` and `health-status`, `monitor/switch-controller/detected-device`, `monitor/network/arp`, `monitor/user/device/query`, `monitor/wifi/managed_ap`, `monitor/wifi/client`, `cmdb/switch-controller/managed-switch`, `cmdb/system/interface`, `cmdb/wireless-controller/vap`. All VDOMs the token may read are covered.
 
-Writes, only when an administrator applies a change: `PUT cmdb/switch-controller/managed-switch/<switch>/ports/<port>` with the fields that differ, and `POST cmdb/system/interface` for a new VLAN. Both are read back. If a port does not end up as asked, the previous settings are restored.
+Writes, only when an administrator applies a change: `PUT cmdb/switch-controller/managed-switch/<switch>/ports/<port>` with the fields that differ, and `POST cmdb/system/interface` for a new VLAN. Both are read back. A quarantine at the firewall sends `POST monitor/user/banned/add_users` and `clear_users`. If a port does not end up as asked, the previous settings are restored.
 
 ## Limits
 

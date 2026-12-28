@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import db
 import flow_analysis
 import history
+import intake
 import packet_captures
 import packet_probe
 import threat_feeds
@@ -129,6 +130,8 @@ def attach(c, where, wanted):
     both then read that one."""
     import call_quality
 
+    if not intake.on(c, where["t"], where["s"]):
+        return  # intake.plugin_changed() comes back here
     wanted = wanted or call_quality.wanted(c, where["t"], where["s"])
     row = run(
         c,
@@ -167,6 +170,8 @@ def attach(c, where, wanted):
 
 def config(c, remote):
     """What this connector is told (connector_hub.site_config), or None."""
+    if not intake.on(c, remote["tenant"], remote["site"]):
+        return None
     name = run(
         c,
         """SELECT interface FROM decrypted_sites WHERE tenant=:t AND site=:s
@@ -220,6 +225,7 @@ def save(user, data: Setup):
             intrusion.attach(c, where)
             audit(c, user, "turn off decrypted traffic", data.site, data.site)
             return {"ok": True}
+        intake.require(c, user, data.site)
         if not data.agreed:
             raise HTTPException(
                 422, "Confirm that you may inspect this traffic and that people know."
@@ -299,7 +305,7 @@ def accept_from_site(c, remote, payload):
         i=remote["id"],
         **where,
     ).first()
-    if held is None:
+    if held is None or not intake.on(c, where["t"], where["s"]):
         return  # turned off, or moved to another connector
     status = payload.get("status")
     if isinstance(status, dict) and status.get("interface") == held.interface:
@@ -568,6 +574,7 @@ def _reader(row, chosen):
 def listing(user, site=""):
     """What the page shows: a reader for intrusion detection alone counts as off."""
     out = readers(user, site)
+    out["sites"] = [s for s in out["sites"] if s.pop("intake")]
     for item in out["sites"]:
         del item["changed"]
         if item.pop("rules_only"):
@@ -588,6 +595,7 @@ def readers(user, site=""):
         raise HTTPException(403, "Site unavailable")
     out = []
     with db.engine.connect() as c:
+        used = intake.sites(c, user["tenant"])
         names = (
             run(
                 c,
@@ -612,7 +620,7 @@ def readers(user, site=""):
                 .mappings()
                 .first()
             )
-            on = bool(row and row["enabled"])
+            on = bool(name in used and row and row["enabled"])
             chosen = next(
                 (k for k in found if row and k["id"] == row["connector"]), None
             )
@@ -626,6 +634,7 @@ def readers(user, site=""):
             out.append(
                 {
                     "site": name,
+                    "intake": name in used,
                     "enabled": on,
                     "rules_only": on and not row["sites_too"],
                     "stored": bool(stored),
@@ -672,6 +681,7 @@ def summary(user, site, hours=24, client="", host=""):
     since -= since % width
     with db.engine.connect() as c:
         where = _site(c, user, site)
+        intake.require(c, user, site)
         base = "tenant=:t AND site=:s AND bucket>=:since"
         params = {**where, "since": since}
         if client:

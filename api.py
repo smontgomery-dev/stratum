@@ -59,6 +59,9 @@ import config_save
 import connection_checks
 import connector_address
 import connector_health
+import connector_log
+import connector_rollout
+import connector_stock
 import connector_updates
 import connectors
 import console_relay
@@ -70,11 +73,13 @@ import device_pages
 import device_tests
 import diagrams
 import discovery_scans
+import dns_blocking
 import dns_lookups
 import drivers
 import events
 import firewall_access
 import firewall_config
+import firewall_feeds
 import firewall_logs
 import firewall_rules
 import firewall_web
@@ -114,6 +119,7 @@ import packet_captures
 import pings
 import places
 import platforms
+import plugins
 import port_config
 import port_mirror
 import profile_pictures
@@ -128,6 +134,7 @@ import replacement
 import reports
 import routing
 import security
+import security_alerts
 import setup_guide
 import signin
 import site_documentation
@@ -686,6 +693,18 @@ def lan_threats_script():
     return FileResponse(ASSETS / "lan_threats.js", media_type="application/javascript")
 
 
+@app.get("/dns_blocking.js", include_in_schema=False)
+def dns_blocking_js():
+    return FileResponse(ASSETS / "dns_blocking.js", media_type="application/javascript")
+
+
+@app.get("/firewall_feeds.js", include_in_schema=False)
+def firewall_feeds_js():
+    return FileResponse(
+        ASSETS / "firewall_feeds.js", media_type="application/javascript"
+    )
+
+
 @app.get("/threat_feeds.js", include_in_schema=False)
 def threat_feeds_script():
     return FileResponse(ASSETS / "threat_feeds.js", media_type="application/javascript")
@@ -810,6 +829,20 @@ def connectors_script():
     return FileResponse(ASSETS / "connectors.js", media_type="application/javascript")
 
 
+@app.get("/connector_stock.js", include_in_schema=False)
+def connector_stock_script():
+    return FileResponse(
+        ASSETS / "connector_stock.js", media_type="application/javascript"
+    )
+
+
+@app.get("/connector_features.js", include_in_schema=False)
+def connector_features_js():
+    return FileResponse(
+        ASSETS / "connector_features.js", media_type="application/javascript"
+    )
+
+
 @app.get("/sensor.js", include_in_schema=False)
 def sensor_script():
     return FileResponse(ASSETS / "sensor.js", media_type="application/javascript")
@@ -857,6 +890,11 @@ def port_mirror_js():
 @app.get("/call_quality.js", include_in_schema=False)
 def call_quality_js():
     return FileResponse(ASSETS / "call_quality.js", media_type="application/javascript")
+
+
+@app.get("/plugins.js", include_in_schema=False)
+def plugins_js():
+    return FileResponse(ASSETS / "plugins.js", media_type="application/javascript")
 
 
 @app.get("/decoys.js", include_in_schema=False)
@@ -2044,6 +2082,7 @@ def inventory(request: Request, user: ScopedUser):
             owner=user["name"],
         ).one()
         picture = profile_pictures.revision(c, user["name"])
+        added = plugins.visible(c, user)
         rows = (
             run(
                 c,
@@ -2061,6 +2100,9 @@ def inventory(request: Request, user: ScopedUser):
         "user": jsonable_encoder(user),
         "release_seen": seen or "",
         "guide_hidden": bool(guide_hidden),
+        # Pages that need a plugin, and where each plugin is on (plugins.py).
+        "plugins": added,
+        "plugin_pages": plugins.pages(),
         "display_name": display_name or "",
         "picture": picture,
         "sites": [
@@ -3582,6 +3624,35 @@ def threat_intel_settings(data: threat_feeds.Settings, user: ScopedUser):
     return threat_feeds.save_settings(user, data)
 
 
+# DNS on a site's connector without bad names (dns_blocking.py, dns_block.py)
+@app.get("/dns-blocking")
+def dns_blocking_list(user: ScopedUser, site: str = ""):
+    """Which sites block names, how each connector does, and what was blocked."""
+    return dns_blocking.listing(user, site)
+
+
+@app.post("/dns-blocking/settings")
+def dns_blocking_settings(data: dns_blocking.Setup, user: ScopedUser):
+    return dns_blocking.save(user, data)
+
+
+@app.post("/dns-blocking/allow")
+def dns_blocking_allow(data: dns_blocking.Allow, user: ScopedUser):
+    return dns_blocking.allow(user, data)
+
+
+# Lists for a site's firewalls (firewall_feeds.py, served by feed_serve.py)
+@app.get("/firewall-feeds")
+def firewall_feed_list(user: ScopedUser, site: str = ""):
+    """Which sites offer threat lists to their firewalls, and who reads them."""
+    return firewall_feeds.listing(user, site)
+
+
+@app.post("/firewall-feeds/settings")
+def firewall_feed_settings(data: firewall_feeds.Setup, user: ScopedUser):
+    return firewall_feeds.save(user, data)
+
+
 @app.post("/suspicious/expected")
 def suspicious_expected(data: suspicious.Expected, user: ScopedUser):
     return suspicious.mark_expected(user, data)
@@ -4113,7 +4184,16 @@ def list_connectors(site: str, user: ScopedUser):
 @app.get("/connectors/overview")
 def connector_list(user: ScopedUser):
     """The Connectors page: every connector of the caller's organization."""
-    return {"connectors": connectors.listing(user), "setup": connector_setup(user)}
+    listed = connectors.listing(user)
+    with engine.connect() as c:
+        rollout = connector_rollout.view(c, user)
+        lately = connector_log.lately(c, user)
+    return {
+        "connectors": listed,
+        "setup": connector_setup(user),
+        "rollout": rollout,
+        "lately": lately,
+    }
 
 
 @app.get("/connectors/{uid}/health")
@@ -4222,9 +4302,36 @@ def new_connector(data: connectors.Pair, user: ScopedUser):
     issued = connectors.issue(user, data)
     if "claim" in issued:
         return issued  # the box is already installed and asks by itself
+    return with_install(issued)
+
+
+def with_install(issued):
     # With the hub's own CA, offer one-line installs that carry the code.
     install = site_install.commands(issued["code"])
     return {**issued, "install": install} if install else issued
+
+
+@app.get("/connectors/stock")
+def connector_stock_list(user: ScopedUser):
+    """Boxes that belong to no site yet, those on their way, and blocked ones."""
+    return connector_stock.view(user)
+
+
+@app.post("/connectors/stock")
+def add_connector_stock(data: connector_stock.Box, user: ScopedUser):
+    return connector_stock.add(user, data)
+
+
+@app.post("/connectors/stock/remove")
+def remove_connector_stock(data: connector_stock.Serial, user: ScopedUser):
+    return connector_stock.remove(user, data)
+
+
+@app.post("/connectors/{uid}/swap")
+def swap_connector(uid: str, data: connector_stock.Swap, user: ScopedUser):
+    """Another computer takes over from this connector, which is then blocked."""
+    made = connector_stock.swap(user, uid, data)
+    return with_install(made) if "code" in made else made
 
 
 @app.get("/connectors/box")
@@ -4233,17 +4340,23 @@ def connector_boxes(site: str, user: ScopedUser):
     return box_security.view(user, site)
 
 
+BoxKind = Literal["physical", "virtual"]
+
+
 @app.get("/connectors/box-image/check")
-async def check_box_image(user: ScopedUser):
+async def check_box_image(user: ScopedUser, kind: BoxKind = "physical"):
     access.require_admin(user, organization=True)
-    return await box_image.check()
+    return await box_image.check(kind=kind)
 
 
 @app.get("/connectors/box-image")
-async def connector_box_image(request: Request, user: ScopedUser):
-    """Ubuntu Server with the box kit in it, for one USB stick. Public values only."""
+async def connector_box_image(
+    request: Request, user: ScopedUser, kind: BoxKind = "physical"
+):
+    """Ubuntu Server with the box kit in it: for a USB stick (the Stratum Connector,
+    a mini PC) or for a virtual machine (the Stratum VConnector). Public values only."""
     access.require_admin(user, organization=True)
-    return await box_image.download(request)
+    return await box_image.download(request, kind=kind)
 
 
 @app.get("/connectors/box-kit")
@@ -4347,6 +4460,17 @@ def discard_scan(uid: str, user: ScopedUser):
 @app.post("/connectors/updates")
 def connector_update_policy(data: connector_updates.Policy, user: ScopedUser):
     return connector_updates.set_policy(user, data)
+
+
+@app.post("/connectors/rollout")
+def decide_connector_rollout(data: connector_rollout.Decision, user: ScopedUser):
+    """Release to every site now, hold back, or let the test group decide again."""
+    return connector_rollout.decision(user, data)
+
+
+@app.post("/connectors/rollout/wait")
+def set_connector_rollout_wait(data: connector_rollout.Wait, user: ScopedUser):
+    return connector_rollout.set_wait(user, data)
 
 
 @app.post("/connectors/patch")
@@ -6227,6 +6351,39 @@ def call_clear(data: call_quality.Clear, user: ScopedUser):
     return call_quality.clear(user, data)
 
 
+# ------------------------------------------------------------ plugins (plugins.py)
+
+
+@app.get("/plugins")
+def plugin_list(user: ScopedUser):
+    """What an organization can add to its connectors, and how each does there."""
+    return plugins.listing(user)
+
+
+@app.post("/plugins")
+def plugin_choice(data: plugins.Choice, user: ScopedUser):
+    return plugins.save(user, data)
+
+
+# --------------------------- alerts of the Security section (security_alerts.py)
+
+
+@app.get("/security-alerts/dismissed")
+def security_alerts_dismissed(user: ScopedUser, site: str = ""):
+    """Alerts an administrator dismissed, so that their marks stay away."""
+    return security_alerts.dismissed(user, site)
+
+
+@app.post("/security-alerts/dismiss")
+def security_alerts_dismiss(data: security_alerts.Alerts, user: ScopedUser):
+    return security_alerts.dismiss(user, data)
+
+
+@app.post("/security-alerts/restore")
+def security_alerts_restore(data: security_alerts.Alerts, user: ScopedUser):
+    return security_alerts.restore(user, data)
+
+
 # ------------------------------------------------------------ decoys (decoys.py)
 
 
@@ -6234,6 +6391,12 @@ def call_clear(data: call_quality.Clear, user: ScopedUser):
 def decoy_list(user: ScopedUser, site: str = ""):
     """Fake services per site, who touched them, and the approved scanners."""
     return decoys.listing(user, site)
+
+
+@app.get("/decoys/visitor")
+def decoy_visitor(user: ScopedUser, site: str, source: IPv4Address):
+    """Everything known about one address that touched a decoy."""
+    return decoys.visitor(user, site, str(source))
 
 
 @app.get("/decoys/summary")

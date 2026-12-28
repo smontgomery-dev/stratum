@@ -136,6 +136,8 @@ with tempfile.TemporaryDirectory() as folder:
     const lines = createInterface({input:proc.stdout});
     const [port] = await Promise.race([once(lines,'line'),once(proc,'exit').then(()=>{throw Error('Test server exited')})]);
     origin = 'http://127.0.0.1:'+port;
+    // The port is printed before the server listens on it.
+    for (let i=0;i<100 && !await fetch(origin+'/console/').catch(()=>null);i++) await new Promise(r=>setTimeout(r,100));
     browser = await chromium.launch({channel:process.env.TEST_BROWSER,headless:true});
     const page = await browser.newPage({viewport:{width:1376,height:816}});
     page.setDefaultTimeout(6000);
@@ -701,7 +703,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
       b.title && b.querySelector('.object-icon path,.illustrated,.security-shield,.cves-bug'))));
     // Menu art only: the switcher reuses the Organizations and Sites art.
-    assert.equal(await page.locator('#sidebar .illustrated:not(#scope-bar *)').count(),20);
+    assert.equal(await page.locator('#sidebar .illustrated:not(#scope-bar *)').count(),18);
     assert(await page.locator('#sidebar .illustrated:not(#scope-bar *)').evaluateAll(icons=>
       new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===icons.length &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
@@ -1073,12 +1075,13 @@ with tempfile.TemporaryDirectory() as folder:
     await page.selectOption('#sclient-kind','');
     await page.click('nav [data-page=noc]');
     await page.waitForSelector('.traffic .trend');
-    assert.equal(await page.locator('.pin-card').count(),3);
-    // Fleet panels: status, top clients by current rate and by volume, issues, maintenance, CVEs.
+    // Ports get a card of their own only when someone pins them. Busiest ports lists the rest.
+    assert.equal(await page.locator('.pin-card').count(),0);
+    assert.equal(await page.locator('.ranking button').count(),5);
     await page.waitForSelector('.noc-talkers li');
-    assert.match(await page.innerText('.noc-summary'),/Devices up[\s\S]*Active issues[\s\S]*Busiest client now/);
+    assert.match(await page.innerText('.noc-summary'),/Needs attention[\s\S]*Devices up[\s\S]*Internet[\s\S]*Metro Fiber/);
     assert.match(await page.innerText('.noc-talkers li:first-child .talker-volume strong'),/bps$/);
-    assert.ok(await page.locator('.noc-issues .noc-list li').count()>0);
+    assert.ok(await page.locator('.noc-problems .noc-list li').count()>0);
     assert.match(await page.innerText('.noc-maintenance'),/Restart in/);
     assert.match(await page.innerText('.noc-cves'),/Known exploited/);
     await page.click('[data-window=day]');

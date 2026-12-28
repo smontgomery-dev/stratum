@@ -47,6 +47,7 @@ import db
 import decrypted
 import flow_analysis
 import history
+import intake
 import intrusion_logs
 import intrusion_words
 import packet_probe
@@ -977,6 +978,8 @@ OPTIONAL = "Optional. With a copy of the traffic, attacks and malware inside con
 def _copy(on, reader, status):
     """(state, sentence) about the copy of the traffic. Only "running" and "partial"
     mean that it is compared."""
+    if not reader["intake"]:
+        return "off", intake.OFF
     if not on["mirror"]:
         return "off", "Not used."
     alone = reader["rules_only"]
@@ -1163,11 +1166,12 @@ def listing(user, site=""):
                         if on and logs[0] == "none"
                         else [],
                     },
+                    "intake": reader["intake"],
                     "copy": {
                         "state": copy[0],
                         "text": copy[1],
                         "at": reader["heard"],
-                        "used": bool(on and on["mirror"]),
+                        "used": bool(reader["intake"] and on and on["mirror"]),
                         "readable": reader["enabled"] and not reader["rules_only"],
                         "command": IDS
                         if copy[0] in ("command", "partial", "setup")
@@ -1401,8 +1405,12 @@ def _broken(c, tenant, site):
     if on is None:
         return
     t, why = now(), ""
-    engine = json.loads(on.status or "{}").get("engine") or {}
-    arrived = max(on.heard or 0, on.lines_at or 0)
+    # Without Stratum Intake only the logs can stop, and no engine is missed.
+    used = intake.on(c, tenant, site)
+    engine = json.loads(on.status or "{}").get("engine") or {} if used else {}
+    arrived = max(on.heard or 0 if used else 0, on.lines_at or 0)
+    if not used and not on.lines_at:
+        return
     if on.actor == AUTO and not arrived and not on.worked:
         return  # it started by itself, and no firewall sends anything yet
     if (on.worked or on.changed) < t - ALARM and (on.worked or not on.lines_at):

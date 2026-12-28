@@ -1,11 +1,14 @@
 """Quarantine a client: contain one device, and put everything back afterwards.
 
 An administrator opens a client's profile, reviews the exact change and sends it. There
-are three ways to hold a client:
+are four ways to hold a client:
 
 - vlan:  its switch port moves to the site's quarantine VLAN,
 - shut:  its switch port is shut down,
-- block: its controller, UniFi console or FortiGate refuses its MAC address.
+- block: its controller, UniFi console or FortiGate refuses its MAC address,
+- firewall: the site's FortiGate bans its IP addresses (firewall_ban.py), wherever it is
+  connected. ``work`` checks the ban every HOLD seconds: it follows the client to a new
+  address, and is set again when the FortiGate lost it.
 
 The first two are port changes (port_config.py): the port is read first, only the reviewed
 fields are sent, and the driver reads the port back and restores it on a mismatch. The
@@ -32,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 import secrets
@@ -46,6 +50,8 @@ import client_identity
 import config_save
 import db
 import drivers
+import firewall_access
+import firewall_ban
 import impact
 import port_config
 from db import now, run
@@ -54,6 +60,7 @@ from tenancy import log, require_admin, require_clients, scope
 
 LOG = logging.getLogger(__name__)
 SETTING = "quarantine"
+AUTOMATION = "automation:"  # the actor of what an automation holds, with its id
 EVERY = 15
 WATCH = 60
 OPEN = ("waiting", "applying", "active", "releasing")
@@ -66,7 +73,11 @@ METHODS = {
     "vlan": "Move to the quarantine VLAN",
     "shut": "Shut the port",
     "block": "Block on the controller",
+    "firewall": "Block at the firewall",
 }
+HOLD = 600  # how often a ban at a firewall is checked
+MISSED = 3  # checks in a row without an answer before somebody is told
+SEEN = 86400  # an IP address counts as the client's own this long
 # The change may have reached the device although nothing confirmed it.
 UNSURE = ("unconfirmed", "lost", "partial", "undoing")
 # Host names many devices share say nothing about which device came back.
@@ -83,8 +94,9 @@ class Client(BaseModel):
 
 
 class Start(Client):
-    method: Literal["vlan", "shut", "block"]
+    method: Literal["vlan", "shut", "block", "firewall"]
     # Where the client was when the person looked. A client that moved is looked up again.
+    # For method firewall: the firewall.
     device: str = Field(min_length=1, max_length=64)
     port: str = Field("", max_length=200)
     vlan: Vlan | None = None
@@ -360,12 +372,122 @@ def _block_refused(c, user, row):
         return "Administrator access is required."
     if not config_save.enabled(c, SETTING):
         return (
-            "Blocking clients on controllers is turned off. A platform administrator "
-            "can turn it on in Settings › Device writes."
+            "Blocking clients on controllers and firewalls is turned off. A platform "
+            "administrator can turn it on in Settings › Device writes."
         )
     if run(c, "SELECT 1 FROM reserved_devices WHERE device=:i", i=row["id"]).first():
         return "A guided change is running on this controller. Try again shortly."
     return ""
+
+
+def _ban_refused(c, user, row):
+    """Why this firewall cannot ban clients for Stratum now, or ''."""
+    if not _token(c, row["id"]):
+        return (
+            f"{row['name']} has no API token in Stratum yet. Open it on Devices, choose "
+            "Edit and enter the FortiOS REST API token."
+        )
+    if not firewall_access.of(c, row["id"])["quarantine"]:
+        return (
+            f"Holding clients at {row['name']} is turned off. An administrator of the "
+            "whole organization can turn it on in Configure › Access of the firewall."
+        )
+    return _block_refused(c, user, row)
+
+
+def _token(c, uid):
+    secret = run(c, "SELECT secret FROM devices WHERE id=:i", i=uid).scalar()
+    try:
+        return drivers.api_login(*json.loads(db.vault().decrypt(secret.encode())))[0]
+    except Exception:  # noqa: BLE001 - an unreadable sign-in has no token
+        return None
+
+
+def _firewalls(c, user, site, ips=()):
+    """The firewalls of a site that could ban a client, best first: the ones that can,
+    and of those the one with an interface in the client's network."""
+    out = []
+    for row in run(
+        c,
+        f"""SELECT id,name,site,tenant,platform,parent,latest FROM devices
+        WHERE tenant=:t AND site=:s AND parent IS NULL
+        AND platform IN ({",".join(f"'{p}'" for p in firewall_access.HOLDS)})
+        ORDER BY name,id""",
+        t=user["tenant"],
+        s=site,
+    ).mappings():
+        token = bool(_token(c, row["id"]))
+        on = firewall_access.of(c, row["id"])["quarantine"]
+        writes = config_save.enabled(c, SETTING)
+        out.append(
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "why": _ban_refused(c, user, row),
+                "near": any(_inside(p, ips) for p in _latest(row).get("ports") or []),
+                "on": on,
+                "writes": writes,
+                "can_enable": bool(
+                    token
+                    and user["role"] == "admin"
+                    and not (on and writes)
+                    and (on or not user["scope"])
+                    and (writes or user.get("platform_admin"))
+                ),
+            }
+        )
+    return sorted(out, key=lambda f: (bool(f["why"]), not f["near"]))
+
+
+def _inside(port, ips):
+    try:
+        net = ipaddress.ip_interface(str(port.get("address"))).network
+        return net.prefixlen < 32 and any(ipaddress.ip_address(i) in net for i in ips)
+    except (ValueError, AttributeError):
+        return False
+
+
+def _addresses(c, tenant, site, mac, place):
+    """The IPv4 addresses this client uses, newest first. Left out: what it only claims
+    (ARP spoofing), and what another device answers for now."""
+    t = now()
+    found = [(place["last_seen"], place["ip"])] if place else []
+    found += [
+        (r.last_seen, r.ip)
+        for table in ("ip_sightings", "client_identities")
+        for r in run(
+            c,
+            f"SELECT ip,last_seen FROM {table} WHERE tenant=:t AND site=:s AND mac=:m",
+            t=tenant,
+            s=site,
+            m=mac,
+        )
+    ]
+    not_its_own = _borrowed(c, tenant, site, mac)
+    out: list[str] = []
+    for seen, value in sorted(found, key=lambda x: x[0], reverse=True):
+        ip = firewall_ban.address(value)
+        if not ip or ip in out or ip in not_its_own or seen < t - SEEN:
+            continue
+        if not _taken(c, tenant, site, mac, ip):
+            out.append(ip)
+    return out[: firewall_ban.MOST]
+
+
+def _taken(c, tenant, site, mac, ip):
+    """Whether another device has this IP address now."""
+    return bool(
+        run(
+            c,
+            """SELECT 1 FROM ip_sightings WHERE tenant=:t AND site=:s AND ip=:i
+            AND mac<>:m AND last_seen>=:live""",
+            t=tenant,
+            s=site,
+            i=ip,
+            m=mac,
+            live=now() - LIVE,
+        ).first()
+    )
 
 
 def _vlan(c, tenant, site):
@@ -395,7 +517,21 @@ def _watch_words(watch, user):
         "up": "The port is up again. Somebody turned it on at the switch, or the switch restarted.",
         "alias": f"A new device with the same host name joined: {watch.get('mac')} on {at}. "
         "It may be this client with another MAC address.",
+        "unchecked": f"Stratum cannot check the ban at the firewall. {watch.get('why')}",
+        "loose": f"The firewall does not ban this client now. {watch.get('why')}",
     }[kind]
+
+
+def _who(c, actor):
+    """The actor as people read it: an automation by its name."""
+    if not actor.startswith(AUTOMATION):
+        return actor
+    name = run(
+        c,
+        "SELECT name FROM automations WHERE id=:i",
+        i=actor.removeprefix(AUTOMATION),
+    ).scalar()
+    return f"Automation {name}" if name else "An automation"
 
 
 def _view(c, user, q):
@@ -412,6 +548,7 @@ def _view(c, user, q):
         ).scalar()
     asked = request in ("pending", "approved")
     active = q["state"] == "active"
+    held = json.loads(q["undo"]).get("held") if q["method"] == "firewall" else None
     watch = json.loads(q["watch"] or "null") if active else None
     return {
         **{
@@ -440,7 +577,9 @@ def _view(c, user, q):
                 "result",
             )
         },
+        "actor": _who(c, q["actor"]),
         "label": METHODS[q["method"]],
+        "addresses": sorted(held) if held else [q["ip"]] if q["ip"] else [],
         "stuck": bool(q["stuck"]),
         "asked": asked,
         "link_problem": link,
@@ -480,7 +619,24 @@ def options(c, user, site, mac):
             "virtual host.",
         ),
     }
+    # A firewall holds an address, wherever the client is connected.
+    ips = _addresses(c, tenant, site, mac, place)
+    walls = _firewalls(c, user, site, ips)
+    if not walls:
+        ban = "This site has no FortiGate in Stratum."
+    elif not ips:
+        ban = "Stratum does not know the client's current IP address."
+    else:
+        ban = walls[0]["why"]
+    out |= {"firewalls": walls, "addresses": ips}
+    out["methods"]["firewall"] = ban
     if not place:
+        special = _infrastructure(c, tenant, site, mac, {ip, *ips} - {None})
+        if special:
+            out["special"] = special
+            out["methods"] = dict.fromkeys(
+                METHODS, f"This is {special}. It cannot be quarantined."
+            )
         return out
     latest = _latest(place)
     item = _port_item(latest, place["port"])
@@ -490,7 +646,8 @@ def options(c, user, site, mac):
         # Another device can be on that port by now.
         gone = "The client is not on this port any more. Quarantine it when it is back."
         methods["vlan"] = methods["shut"] = gone
-    special = _infrastructure(c, tenant, site, mac, {ip} - {None})
+    methods["firewall"] = ban
+    special = _infrastructure(c, tenant, site, mac, {ip, *ips} - {None})
     if special:
         methods = dict.fromkeys(
             METHODS, f"This is {special}. It cannot be quarantined."
@@ -527,6 +684,8 @@ def client(user, data):
             "ip": ip,
             "place": None,
             "methods": at["methods"],
+            "addresses": at["addresses"],
+            "firewalls": [] if at["special"] else at["firewalls"],
             "others": [],
             "vlan": _vlan(c, tenant, data.site),
             "vlans": [],
@@ -666,7 +825,7 @@ def story(c, user, site, mac):
     admin = user["role"] == "admin"
     held, events = [], []
     for q in rows:
-        by = f" by {q['actor']}" if admin else ""
+        by = f" by {_who(c, q['actor'])}" if admin else ""
         where = " · ".join(x for x in (q["device_name"], q["port"]) if x)
         if q["state"] in OPEN:
             view = _view(c, user, q)
@@ -862,7 +1021,9 @@ def _port_plan(c, user, data, place, item, latest, warnings):
     return job, plan["changes"], plan["lines"], risky or plan["needs_confirm"]
 
 
-def _slot(device, port, mac):
+def _slot(device, port, mac, ban=False):
+    if ban:  # A FortiGate can also refuse the MAC address: that is another entry.
+        return f"{device} ban {mac}"
     return f"{device} {port}" if port else f"{device} {mac}"
 
 
@@ -881,7 +1042,10 @@ def begin(c, user, data):
     tenant = user["tenant"]
     place = _place(c, tenant, mac, data.site)
     block = data.method == "block"
-    if (
+    ban = data.method == "firewall"
+    if ban:
+        latest, item = {}, {}
+    elif (
         not place
         or place["device"] != data.device
         or (not block and place["port"] != data.port)
@@ -890,19 +1054,28 @@ def begin(c, user, data):
         raise HTTPException(
             409, "The client is somewhere else now. Open the quarantine again."
         )
-    latest = _latest(place)
-    item = _port_item(latest, place["port"])
+    else:
+        latest = _latest(place)
+        item = _port_item(latest, place["port"])
     name, host, ip = _about(c, tenant, data.site, mac, place)
-    special = _infrastructure(c, tenant, data.site, mac, {ip} - {None})
+    ips = _addresses(c, tenant, data.site, mac, place) if ban else []
+    special = _infrastructure(c, tenant, data.site, mac, {ip, *ips} - {None})
     if special:
         raise HTTPException(409, f"This is {special}. It cannot be quarantined.")
-    why = _methods(c, user, place, item, latest)[data.method]
+    if ban:
+        device = _firewall(c, user, data.site, data.device)
+        why = _ban_refused(c, user, device)
+        if not (why or ips):
+            why = "Stratum does not know the client's current IP address."
+    else:
+        why = _methods(c, user, place, item, latest)[data.method]
     if why:
         raise HTTPException(409, why)
-    at = _blocker(c, place) if block else None
-    device = at or {**place, "id": place["device"], "name": place["device_name"]}
-    port = "" if block else place["port"]
-    slot = _slot(device["id"], port, mac)
+    if not ban:
+        at = _blocker(c, place) if block else None
+        device = at or {**place, "id": place["device"], "name": place["device_name"]}
+    port = "" if block or ban else place["port"]
+    slot = _slot(device["id"], port, mac, ban)
     held = run(
         c, f"SELECT name,mac FROM quarantines WHERE slot=:s AND {OPEN_SQL}", s=slot
     ).first()
@@ -914,7 +1087,15 @@ def begin(c, user, data):
             else f"This port already holds {held.name or held.mac} in quarantine.",
         )
     warnings: list[str] = []
-    if block:
+    if ban:
+        job = {"kind": "ban", "mac": mac, "blocked": True, "ips": ips, "held": {}}
+        changes = [
+            {"label": "Traffic through it", "before": "Allowed", "after": "Blocked"},
+            {"label": "IP address", "before": "Not banned", "after": ", ".join(ips)},
+        ]
+        lines, risky = _ban_lines("add_users", ips), False
+        warnings += _ban_warnings(c, user, data.site, device)
+    elif block:
         job = {
             "kind": "block",
             "mac": mac,
@@ -973,7 +1154,7 @@ def begin(c, user, data):
         "mac": mac,
         "name": name[:120],
         "hostname": host,
-        "ip": ip,
+        "ip": ips[0] if ban else ip,
         "device": device["id"],
         "device_name": device["name"],
         "port": port,
@@ -988,7 +1169,9 @@ def begin(c, user, data):
         "hours": data.hours,
         "save": int(bool(job.get("save"))),
         "restart_link": int(restart),
-        "undo": "{}" if block else json.dumps({k: job[k] for k in ("before", "after")}),
+        "undo": "{}"
+        if block or ban
+        else json.dumps({k: job[k] for k in ("before", "after")}),
     }
     try:
         with c.begin_nested():
@@ -1017,6 +1200,54 @@ def begin(c, user, data):
         {"method": data.method, "hours": data.hours, "device": device["name"]},
     )
     return {"quarantine": _view(c, user, _row(c, q["id"]))}
+
+
+def _firewall(c, user, site, uid):
+    row = (
+        run(
+            c,
+            """SELECT id,name,site,tenant,platform,parent,latest FROM devices
+            WHERE id=:i AND tenant=:t AND site=:s AND parent IS NULL""",
+            i=uid,
+            t=user["tenant"],
+            s=site,
+        )
+        .mappings()
+        .first()
+    )
+    if not row or row["platform"] not in firewall_access.HOLDS:
+        raise HTTPException(404, "Firewall not found")
+    return row
+
+
+def _ban_lines(what, ips):
+    return [
+        f"POST /api/v2/{firewall_ban.LIST}/{what}",
+        f" ip_addresses: {', '.join(ips)}",
+        *([" expiry: 0 (until Stratum lifts it)"] if what == "add_users" else []),
+    ]
+
+
+def _ban_warnings(c, user, site, device):
+    out = [
+        (
+            "Only traffic that passes the firewall is blocked. The client still reaches "
+            "devices in its own network. To cut it off completely, also move or shut "
+            "its port."
+        ),
+        (
+            "The ban follows the client's IPv4 address. Stratum checks it every "
+            f"{HOLD // 60} minutes and moves it along when the client gets another one. "
+            "IPv6 traffic is not blocked."
+        ),
+    ]
+    others = [f["name"] for f in _firewalls(c, user, site) if f["id"] != device["id"]]
+    if others:
+        out.append(
+            f"This site also has {', '.join(others[:3])}. Traffic through "
+            f"{'them' if len(others) > 1 else 'it'} is not blocked."
+        )
+    return out
 
 
 def _block_lines(platform, mac):
@@ -1102,6 +1333,16 @@ def refused(c, user, device, payload):
         return "The quarantine already ended."
     if q["method"] == "block":
         return _block_refused(c, user, device)
+    if q["method"] == "firewall":
+        if payload["action"] == "start":
+            place = _place(c, q["tenant"], q["mac"], q["site"])
+            ips = _addresses(c, q["tenant"], q["site"], q["mac"], place)
+            if not set(payload["job"]["ips"]) <= set(ips):
+                return (
+                    "The client has another IP address now, so nothing was sent. Start "
+                    "the quarantine again."
+                )
+        return _ban_refused(c, user, device)
     if payload["action"] == "start":
         # Hours can pass before somebody approves. The change follows the port, so the
         # client has to be on it still: another device can be plugged in there by now.
@@ -1185,6 +1426,16 @@ def _release_job(q, current=None):
             "blocked": False,
             "member": q["member"],
         }
+    if q["method"] == "firewall":
+        held = json.loads(q["undo"]).get("held")
+        return {
+            "kind": "ban",
+            "mac": q["mac"],
+            "blocked": False,
+            # Nobody saw whether the ban arrived: look for the address it was for.
+            "ips": [q["ip"]] if held is None else [],
+            "held": held or {},
+        }
     undo = json.loads(q["undo"])
     before, after = undo["after"], undo["before"]
     if current:
@@ -1214,15 +1465,19 @@ def release(user, qid, data):
         why = (
             _block_refused(c, user, device)
             if q["method"] == "block"
+            else _ban_refused(c, user, device)
+            if q["method"] == "firewall"
             else port_config._blocked(c, user, device)
         )
         if why:
             raise HTTPException(409, why)
         job = _release_job(q)
         if approvals.required(c, q["tenant"]):
-            if q["method"] == "block":
+            if q["method"] in ("block", "firewall"):
                 changes = [{"label": "Client", "before": "Blocked", "after": "Allowed"}]
                 lines = []
+                if q["method"] == "firewall":
+                    lines = _ban_lines("clear_users", sorted(job["held"]) or job["ips"])
             else:
                 before, after = job["before"], job["after"]
                 changes = [
@@ -1328,6 +1583,8 @@ def job_done(c, jid):
     """A port job finished (port_config.record). Most are not quarantines."""
     for q in _rows(c, "job=:j AND state IN ('applying','releasing')", j=jid):
         _sync(c, q)
+    for q in _rows(c, "hold_job=:j", j=jid):
+        _held(c, q)
 
 
 ANSWERS = {
@@ -1387,7 +1644,12 @@ def _started(c, q, device, job, code, message):
         "result": message if code != "applied" else "",
         "request": None,
     }
-    if job and job["result"] and code == "applied":
+    if q["method"] == "firewall":
+        # Which addresses are banned, and in which VDOM. A release lifts these.
+        values["checked"] = t
+        if job and job["result"]:
+            values["undo"] = json.dumps({"held": json.loads(job["result"])["held"]})
+    elif job and job["result"] and code == "applied":
         # What the switch reports now is what a release starts from.
         undo = json.loads(q["undo"])
         values["undo"] = json.dumps({**undo, "after": json.loads(job["result"])})
@@ -1403,6 +1665,99 @@ def _started(c, q, device, job, code, message):
         {"method": q["method"], "device": q["device_name"], "actor": q["actor"]},
     )
     _restart_link(c, q, device, code)
+
+
+def _hold(c, q, t):
+    """Check a ban at a firewall: soon when the client's addresses changed, else every
+    HOLD seconds. Nothing is asked of a person: the quarantine is what they agreed to."""
+    if q["hold_job"]:
+        return _held(c, q)
+    device, undo = _device(c, q), json.loads(q["undo"])
+    if not device or port_config.busy(c, device["id"]):
+        return None
+    held = undo.get("held") or {}
+    place = _place(c, q["tenant"], q["mac"], q["site"])
+    ips = [
+        ip
+        for ip in _addresses(c, q["tenant"], q["site"], q["mac"], place)
+        if not _infrastructure(c, q["tenant"], q["site"], q["mac"], {ip})
+    ]
+    # An earlier address stays banned until another device has it.
+    ips += [
+        ip
+        for ip in held
+        if ip not in ips and not _taken(c, q["tenant"], q["site"], q["mac"], ip)
+    ]
+    ips = ips[: firewall_ban.MOST]
+    # A new address is worth one early check. When that did not help, the rest is on time.
+    known = set(held) | set(undo.get("asked") or [])
+    due = q["checked"] is None or q["checked"] <= t - HOLD
+    changed = set(ips) - known or set(held) - set(ips)
+    if not due and not (changed and q["checked"] <= t - WATCH):
+        return None
+    if not ips and not held:
+        return _set(c, q, "active", checked=t)
+    why = _ban_refused(c, {"role": "admin"}, device)
+    if why:
+        return _miss(c, q, undo, why, t)
+    job = {
+        "kind": "ban",
+        "mac": q["mac"],
+        "blocked": True,
+        "ips": ips,
+        "held": held,
+        "again": True,
+        "adopt": "held" not in undo,
+    }
+    ref = port_config._queue(
+        c, {"name": "stratum"}, device, port_config.CLIENTS, "apply", job
+    )
+    return _set(
+        c, q, "active", hold_job=ref, undo=json.dumps({**undo, "asked": ips})
+    )  # fmt: skip
+
+
+def _miss(c, q, undo, why, t):
+    missed = undo.get("missed", 0) + 1
+    undo = {**undo, "missed": missed, "why": why}
+    return _set(c, q, "active", checked=t, hold_job=None, undo=json.dumps(undo))
+
+
+def _held(c, q):
+    """What a check of a ban at a firewall found."""
+    if q["device"]:
+        port_config._expire(c, q["device"])
+    job = run(c, "SELECT * FROM port_jobs WHERE id=:i", i=q["hold_job"]).mappings()
+    job = job.first()
+    if job and job["state"] not in ("done", "failed"):
+        return
+    undo, t = json.loads(q["undo"]), now()
+    result = json.loads(job["result"]) if job and job["result"] else None
+    if result is None:
+        why = port_config._job("fortigate", job)["message"] if job else "No answer."
+        _miss(c, q, undo, why, t)
+        return
+    was, held = undo.get("held") or {}, result["held"]
+    kept = {"held": held, "asked": undo.get("asked") or []}
+    if not held:
+        # The FortiGate answered and bans nothing of this client.
+        kept["loose"] = port_config._job("fortigate", job)["message"]
+    values = {"undo": json.dumps(kept), "checked": t, "hold_job": None}
+    if held and q["ip"] not in held:
+        values["ip"] = next(iter(held))
+    # Released in the meantime: the release already knows what to lift.
+    if not _set(c, q, "active", **values):
+        return
+    if result["again"] or set(was) != set(held):
+        log(
+            c,
+            "stratum",
+            "Client ban set again" if result["again"] else "Client ban moved",
+            _subject(q),
+            q["tenant"],
+            q["site"],
+            {"device": q["device_name"], "before": sorted(was), "after": sorted(held)},
+        )
 
 
 def _ended(c, q, device, job, code, message):
@@ -1501,7 +1856,23 @@ def _covered(c, q, place):
 def _look(c, q, t):
     """How this client got out of its quarantine, or None."""
     place = _place(c, q["tenant"], q["mac"])
-    if place and place["last_seen"] >= t - LIVE:
+    if q["method"] == "firewall":
+        # It stays connected. What counts is the ban, and whether it left the site.
+        undo = json.loads(q["undo"])
+        if (
+            place
+            and place["site"] != q["site"]
+            and place["last_seen"] >= t - LIVE
+            and place["since"] > q["started"]
+            and not _covered(c, q, place)
+        ):
+            where = _where(place, q["site"])
+            return {"kind": "moved", "where": where, "site": place["site"]}
+        if undo.get("missed", 0) >= MISSED:
+            return {"kind": "unchecked", "why": undo["why"]}
+        if undo.get("loose"):
+            return {"kind": "loose", "why": undo["loose"]}
+    elif place and place["last_seen"] >= t - LIVE:
         same = (
             place["device"] == q["device"] and place["port"] == q["port"]
             if q["port"]
@@ -1583,6 +1954,13 @@ def work(t=None, watch=True):
     for qid in due:
         with db.engine.begin() as c:
             _timed(c, qid, t)
+    with db.engine.connect() as c:
+        bans = [q["id"] for q in _rows(c, "state='active' AND method='firewall'")]
+    for qid in bans:
+        with db.engine.begin() as c:
+            q = _row(c, qid)
+            if q["state"] == "active":
+                _hold(c, q, t)
     if not watch:
         return
     with db.engine.begin() as c:

@@ -159,7 +159,7 @@ end`],
       ${state.client || state.host ? `<div class="op-row flow-filters"><span>Showing only</span>${state.client ? `<button type="button" data-drop="client">${esc(data.names[state.client] || state.client)} ${icon('close')}</button>` : ''}${state.host ? `<button type="button" data-drop="host">${esc(state.host)} ${icon('close')}</button>` : ''}</div>` : ''}` : '';
     const working = list.sites.some(s => ['reading','silent'].includes(s.state));
     root.innerHTML = `${data ? `<section class="panel hist flows">${head}${body(data)}</section>` : `<p>A firewall that decrypts HTTPS can send a readable copy to the Stratum Sensor at its site. Stratum then shows which sites clients use, how much they move, and what needs a look: threat-listed sites, passwords in web addresses, downloaded programs, large uploads. Contents are never kept.</p>`}
-      <h2>Where it is read</h2>${list.sites.map(siteBlock).join('') || '<p>Add a site with a Stratum Sensor first.</p>'}
+      <h2>Where it is read</h2>${list.sites.map(siteBlock).join('') || '<p>Stratum Intake is not on here. Add it for this site under Relays › Plugins.</p>'}
       <details class="flow-site dec-guide" data-keep="guide" ${working ? '' : 'open'}><summary>Set up the firewall</summary>${guide()}</details>`;
     root.querySelectorAll('details[data-keep]').forEach(e => { if (kept.has(e.dataset.keep)) e.open = kept.get(e.dataset.keep) });
     const box = root.querySelector('.hist-chart');

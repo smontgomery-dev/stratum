@@ -155,6 +155,8 @@ def test_web(client):
             "/administrators.js",
             "/onboarding.js",
             "/connectors.js",
+            "/connector_stock.js",
+            "/connector_features.js",
         )
     )
     assert client.get("/style.css").status_code == 200
@@ -246,6 +248,8 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./vlans.js",
         "./ipam.js",
         "./lan_threats.js",
+        "./firewall_feeds.js",
+        "./dns_blocking.js",
         "./threat_feeds.js",
         "./security_overview.js",
         "./cables.js",
@@ -289,11 +293,14 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./intrusion.js",
         "./dns_lookups.js",
         "./decoys.js",
+        "./plugins.js",
         "./radius.js",
         "./synthetics.js",
         "./call_quality.js",
         "./traffic.js",
         "./connectors.js",
+        "./connector_stock.js",
+        "./connector_features.js",
         "./sensor.js",
         "./issues.js",
         "./recommendations.js",

@@ -6,7 +6,7 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.lock && useradd 
 COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py wizard_reference.py connector_address.py ./
 COPY compliance.py compliance_checks.py compliance.js firmware.py alerts.py alert_channels.py maintenance.py read_api.py backups.py config_reader.py config_save.py port_config.py vrfs.py switch_config.py wireless_config.py wirelesssetup.js approvals.py approvals.js credential_rotation.py rotation.js unifi_members.py unifi_actions.py meraki.py fortinet.py platforms.py acl.py ./
 COPY workflows.js alerts.js config_backups.js config_restore.py audit_log.js audit_log.py workflows.css workflows.py commands.js ./
-COPY client_identity.py client_profile.py mac_vendors.py mac_vendors.tsv.gz ipam.py ipam.js lan_threats.py lan_threats.js lan_box.py lan_switches.py lan_watch.py security_overview.js sensor.js link_health.py cables.js wifi_health.py wifi_health.js quarantine.py quarantine.js auto_quarantine.py auto_quarantine.js netsearch.py netsearch.js impact.py impact_scope.py impact.js capacity.py capacity.js timeline.py timeline.js incidents.py incidents.js notes.py notes.js dhcp_role.py events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic_forecast.py traffic.js connectors.js firewall.js site_receiver.py snmp_trap.py offboard.py offline.py offboard.js replacement.py replacement.js ./
+COPY client_identity.py client_profile.py mac_vendors.py mac_vendors.tsv.gz ipam.py ipam.js lan_threats.py lan_threats.js lan_box.py lan_switches.py lan_watch.py security_overview.js security_alerts.py sensor.js connector_features.js link_health.py cables.js wifi_health.py wifi_health.js quarantine.py quarantine.js auto_quarantine.py auto_quarantine.js netsearch.py netsearch.js impact.py impact_scope.py impact.js capacity.py capacity.js timeline.py timeline.js incidents.py incidents.js notes.py notes.js dhcp_role.py events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic_forecast.py traffic.js connectors.js firewall.js site_receiver.py snmp_trap.py offboard.py offline.py offboard.js replacement.py replacement.js ./
 COPY api.py serve.py db.py dbfailover.py fleet_init.py ha.py security.py signin.py sso.py cf_access.py administrators.py profile_pictures.py onboarding.py access_setup.js administrators.js onboarding.js sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
 COPY recommendations.py lifecycle.py assets.py assets.js ai_review.py recommendations.js suspicious.py suspicious.js wireless_view.js app_icons.js app_logos.js firewall_vendors.js vpn.js ups.js virtual.js virtual.py history.js history.py setup_guide.js account.js signin.js setup_guide.py threat_intel.py threat_feeds.py threat_sources.py threat_feeds.js threat_directory.json public_suffix_list.dat.gz cves.js cves.png device_pages.py cluster.py ./
 COPY automations.py automation_catalog.py automations.js automations.css mail.py ./
@@ -15,23 +15,25 @@ COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.js
 COPY wan_speed.py speedtests.py receiver_ports.py listeners.py log_spool.py box_health.py connector_health.py troubleshooting.js ./
 COPY reports.py report_layout.py pdf.py site_documentation.py documentation_layout.py reports.js ./
 COPY mobile.py web_push.py mobile.html mobile.js mobile.css mobile.webmanifest mobile_worker.js app-180.png app-192.png app-512.png app-maskable.png app-badge.png ./
-COPY flow_collector.py flow_analysis.py flows.js decrypted.py decrypted.js dns_lookups.py dns_lookups.js dns_watch.py intrusion.py intrusion_words.py intrusion_logs.py port_mirror.py intrusion.js port_mirror.js ./
+COPY flow_collector.py flow_analysis.py flows.js intake.py decrypted.py decrypted.js dns_lookups.py dns_lookups.js dns_watch.py intrusion.py intrusion_words.py intrusion_logs.py port_mirror.py intrusion.js port_mirror.js ./
 COPY device_capture.py device_tests.py device_tests.js ./
 COPY packet_probe.py packet_captures.py packet_captures.js ./
-COPY firewall_access.py firewall_config.py firewall_device.py firewall_tunnel.py firewall_web.py firewallsetup.js ./
+COPY firewall_access.py firewall_ban.py firewall_config.py firewall_device.py firewall_tunnel.py firewall_web.py firewallsetup.js ./
 COPY unifi_config.py unifi_settings.py unifisetup.js ./
 COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY ping_probe.py pings.py pings.js ./
 COPY call_quality.py call_quality.js ./
-COPY decoy.py decoys.py decoys.js site_scan_probe.py site_scan_findings.py site_scans.py exposure.js ./
+COPY feed_serve.py firewall_feeds.py firewall_feeds.js ./
+COPY dns_block.py dns_blocking.py dns_blocking.js ./
+COPY plugins.py plugins.js decoy.py decoys.py decoys.js site_scan_probe.py site_scan_findings.py site_scans.py exposure.js ./
 COPY unifi_hosted.py unifi_hosted.js meraki_networks.py meraki_networks.js ./
 COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./
 COPY vendor/ ./vendor/
 COPY scenes.js diagram3d.js race.js motion.css ./
-COPY connector_hub.py site_relay.py site_jobs.py site_trust.py connector_link.py connector_keys.py sealed.py site_box.py box_security.py box_kit.py box_image.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
-COPY connector.py connector_runtime.py connector_release.py connector_updates.py outer_update.py outer_version.py outer_linux.py outer_release.py ./
+COPY connector_hub.py site_relay.py site_jobs.py site_trust.py connector_link.py connector_keys.py sealed.py site_box.py box_security.py box_kit.py box_image.py connectors.py connector_serial.py connector_stock.py connector_stock.js remote_results.py updates.py update_check.py migrate_database.py ./
+COPY connector.py connector_runtime.py connector_release.py connector_updates.py connector_rollout.py connector_log.py outer_update.py outer_version.py outer_linux.py outer_release.py ./
 # What remote sites download from the hub (site_install.py).
-COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml box-setup.sh box_guard.py box-user-data.yaml box-grub.cfg box-image.json.gz install-site.sh install-site.ps1 site-firewall.sh site-update.sh site-update.ps1 site-service.sh requirements-connector.lock ./
+COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml box-setup.sh box_guard.py box_screen.py box-user-data.yaml box-check.sh box-grub.cfg box-grub-virtual.cfg box-image.json.gz install-site.sh install-site.ps1 site-firewall.sh site-update.sh site-update.ps1 site-service.sh requirements-connector.lock ./
 # Platform admin downloads. Only the connector guides pass .dockerignore.
 COPY package_connector.py Stratum-Site-Connector-x64.msi Stratum-DHCP-DNS-Agent-x64.msi outer-windows.json outer-docker.json stratum-outer-docker.tar.gz outer-native.json stratum-outer-linux.tar.gz ./
 COPY docs/ ./docs/

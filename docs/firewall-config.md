@@ -1,8 +1,9 @@
 # Change a firewall from Stratum
 
-Stratum only reads a firewall until an administrator turns on more, for that one firewall. There are two things to turn on, each on its own:
+Stratum only reads a firewall until an administrator turns on more, for that one firewall. There are three things to turn on, each on its own:
 
 - **Changes**: rules, addresses and services in Stratum's own forms, with a review and a way back. FortiGate for now.
+- **Quarantine**: hold a client by banning its IP address at the firewall. FortiGate for now. See [client-quarantine.md](client-quarantine.md#block-it-at-the-firewall).
 - **Its web page**: the firewall's own web page, opened through Stratum and the Stratum Sensor. Every firewall with an HTTPS page. A Meraki firewall has none.
 
 Open the firewall on **Devices** and choose **Configure** or **Web page**. Both are for administrators.
@@ -11,7 +12,8 @@ Open the firewall on **Devices** and choose **Configure** or **Web page**. Both 
 
 1. Under **Configure › Access**, tick what you want. Only an administrator of the whole organization can change this. Each change is in the audit log.
 2. For changes, **Settings › Device writes › Port changes** has to be on, and the REST API token on the FortiGate needs **Read/Write** on **Firewall** and **Read** on **Network** in its administrator profile (see [firewall.md](firewall.md#fortigate-rest-api-token)). With a profile that only reads, the firewall itself refuses every change, whatever Stratum is set to.
-3. For the web page, choose who may open it, and give the pages a web address of their own (below).
+3. For quarantine, **Settings › Device writes › Block clients on controllers and firewalls** has to be on, and the token needs **Read/Write** on **User & Authentication** and **Read** on **Network**.
+4. For the web page, choose who may open it, and give the pages a web address of their own (below).
 
 A Stratum Sensor needs this release. It updates itself. An older one leaves both alone, and the page says so.
 

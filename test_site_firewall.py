@@ -206,6 +206,19 @@ def test_never_opens_to_every_address(host, value):
     assert host.changes() == []
 
 
+def test_dns_is_open_to_private_networks_only_where_it_is_allowed(host):
+    host.env(networks="192.0.2.0/25", SYSLOG_FROM="none", DNS="1")
+    host.run()
+    ports = ("53 proto udp", "53 proto tcp")
+    private = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    assert host.rules() == [
+        ufw_rule(n).replace("514 proto udp", p) for p in ports for n in private
+    ]
+    host.env(networks="192.0.2.0/25", SYSLOG_FROM="none", DNS="0")
+    host.run()
+    assert host.rules() == []
+
+
 def test_without_an_active_firewall_it_says_so(host):
     host.ufw(False)
     out = host.run()

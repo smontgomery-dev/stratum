@@ -109,6 +109,10 @@ A client is named from the firewall's DHCP leases and name table. Repeated attem
 
 **VirusTotal is different: it is a lookup.** With a key saved and **Look up top destinations** on, each refresh sends up to 100 (`STRATUM_VT_LOOKUPS`) of the public destinations that clients reached most and that no list covers, 4 a minute. Client addresses, names and sites are never sent. Its free key is not allowed in commercial products.
 
+## Blocking on your firewall
+
+A Stratum Sensor can offer the lists to the site's firewall. See [firewall-feeds.md](firewall-feeds.md).
+
 ## For other modules
 
 | Call | Returns |

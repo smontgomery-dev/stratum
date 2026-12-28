@@ -9,6 +9,7 @@ async function showOperation(){
   if(root.dataset.scope!==scope){ root.dataset.scope=scope; root.replaceChildren() }
   try {await operationsPages[key](root,current)}
   catch(error){if(current()) root.textContent=error.message}
+  if(current()&&typeof securityOverview!=='undefined')securityOverview.visit(key);
 }
 const opUI=(()=>{
   const esc=escapeText;
@@ -420,7 +421,7 @@ const startWorkflow=(()=>{
   return start;
 })();
 
-// Connector setup: one guided path through what Overview › Connectors offers, for the
+// Connector setup: one guided path through what Relays › All relays offers, for the
 // common case of putting one connector at a site. It uses the same API, and the
 // only thing it creates is a pairing code (step 3). Everything else is read-only.
 const connectorWizard=(()=>{
@@ -457,7 +458,7 @@ const connectorWizard=(()=>{
         const info=await status(x.site);
         if(!preview()&&!row?.networks)throw Error('This site has no management network yet. Open All sites in the site selector, choose Stratum Sensors for this site and enter the network of its switches (for example 10.42.50.0/24). Then run this wizard again.');
         if(info.setup&&hubProblem[info.setup.hub])throw Error(platformAdmin||info.setup.hub==='starting'?hubProblem[info.setup.hub]:'The Stratum Sensor service on the server is not ready. Ask a platform administrator to set it up.');
-        if((info.connectors||[]).some(c=>c.name===x.name))throw Error('This site already has a Stratum Sensor with that name. Choose another name, or remove the old one under Overview › Stratum Sensors.');
+        if((info.connectors||[]).some(c=>c.name===x.name))throw Error('This site already has a Stratum Sensor with that name. Choose another name, or remove the old one under Relays › All relays.');
         x.remote=!!info.remote;x.manual=info.setup?.hub==='manual';x.existing=(info.connectors||[]).filter(c=>c.state==='connected').length;
         where();
       });

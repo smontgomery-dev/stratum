@@ -1,6 +1,6 @@
 'use strict';
 
-// Infrastructure › UPS power: every UPS at the site, read through its network management
+// Network › UPS power: every UPS at the site, read through its network management
 // card over SNMP at each poll (drivers.SnmpUps: UPS-MIB RFC 1628, APC PowerNet-MIB).
 // Built from the device list the console already holds; nothing here contacts a UPS.
 // The device panel of a UPS uses report() below in place of the switch face.

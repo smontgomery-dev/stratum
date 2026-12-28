@@ -34,6 +34,8 @@
 !vlans.js
 !ipam.js
 !lan_threats.js
+!firewall_feeds.js
+!dns_blocking.js
 !threat_feeds.js
 !threat_directory.json
 !public_suffix_list.dat.gz
@@ -64,7 +66,9 @@
 !firewall.js
 !traffic.js
 !connectors.js
+!connector_stock.js
 !sensor.js
+!connector_features.js
 !issues.js
 !recommendations.js
 !automations.js
@@ -101,7 +105,9 @@
 !install-site.sh
 !box-setup.sh
 !box-user-data.yaml
+!box-check.sh
 !box-grub.cfg
+!box-grub-virtual.cfg
 !box-image.json.gz
 !site-firewall.sh
 !site-update.sh
@@ -119,6 +125,7 @@
 !intrusion.js
 !dns_lookups.js
 !port_mirror.js
+!plugins.js
 !decoys.js
 !mobile.html
 !mobile.js

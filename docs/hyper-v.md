@@ -1,6 +1,6 @@
 # Microsoft Hyper-V hosts
 
-**Infrastructure › Virtual hosts** shows what is inside each Hyper-V host: its virtual switches, the VLANs and virtual machines on them, the physical adapters they leave by, and the traffic of every virtual network adapter (vNIC). It is the same page as for [VMware ESXi](esxi.md).
+**Network › Virtual hosts** shows what is inside each Hyper-V host: its virtual switches, the VLANs and virtual machines on them, the physical adapters they leave by, and the traffic of every virtual network adapter (vNIC). It is the same page as for [VMware ESXi](esxi.md).
 
 Stratum only reads. It asks Windows for fixed WMI classes over WinRM (WS-Management). Nothing is installed on the host and no command or PowerShell runs there.
 

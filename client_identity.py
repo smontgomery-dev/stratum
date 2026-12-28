@@ -584,11 +584,13 @@ def listing(user, site=""):
             )
             servers.append(item)
         import connector_release
+        import connector_rollout
         import connector_updates
         import outer_release
 
         # An agent is named like a connector (connectors.versions). It is current when it runs the release Stratum offers.
         target = connector_release.version(2)
+        stages = connector_rollout.notes(c, user["tenant"], t)
         named = connector_updates.labels(
             c, [x["code_version"] for x in servers if x["code_version"] != "installed"]
         )
@@ -616,11 +618,17 @@ def listing(user, site=""):
                 if item["paired"]
                 else None
             )
+            automatic = (item["policy"] or "auto") == "auto"
             for key in [k for k in item if k.startswith("outer_") or k == "policy"]:
                 item.pop(key)
             item["update_note"] = None
             if around and item["update"] == "current":
                 item["update"], item["update_note"] = around
+            # At an automatic site it waits for the test group like the connector does.
+            if automatic and item["update"] in ("queued", "updating"):
+                item["update_note"] = (
+                    stages.get("windows" if around else "code") or item["update_note"]
+                )
     import dhcp_role
 
     return {
@@ -886,6 +894,7 @@ def exchange(c, remote, payload) -> dict:
 
 def _follows(c, remote):
     import connector_release
+    import connector_rollout
 
     row = run(
         c,
@@ -893,8 +902,11 @@ def _follows(c, remote):
         LEFT JOIN remote_sites r ON r.tenant=s.tenant AND r.site=s.site WHERE s.id=:i""",
         i=remote["id"],
     ).first()
-    return row is None or (
-        row.updates != "manual" or row.code_version == connector_release.version(2)
+    wanted = connector_release.version(2)
+    if row is None or row.updates == "test" or row.code_version == wanted:
+        return True
+    return row.updates != "manual" and connector_rollout.allowed(
+        c, remote["tenant"], "code", wanted
     )
 
 

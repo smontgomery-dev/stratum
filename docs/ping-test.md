@@ -1,6 +1,6 @@
 # Troubleshooting: ping and traceroute
 
-**Troubleshooting › Ping and traceroute** tests a device from the site's own Stratum Sensor, so you see what the site sees and not what the Stratum server sees. It is for administrators only. Migrations 121 and 155.
+**Operations › Ping and traceroute** tests a device from the site's own Stratum Sensor, so you see what the site sees and not what the Stratum server sees. It is for administrators only. Migrations 121 and 155.
 
 ![Ping test](ping-test.png)
 

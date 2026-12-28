@@ -25,6 +25,7 @@ import approvals
 import db
 import decrypted
 import drivers
+import intake
 import netsearch
 import platforms
 import port_config
@@ -442,6 +443,7 @@ def overview(user, site):
             c, "SELECT 1 FROM sites WHERE tenant=:t AND name=:s", t=tenant, s=site
         ).first():
             raise HTTPException(404, "Site not found")
+        intake.require(c, user, site)
         rows = (
             run(
                 c,
