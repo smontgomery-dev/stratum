@@ -2,6 +2,8 @@
 
 **Network → Call quality** shows which voice and video calls at a site were bad, and whether the Wi-Fi, a switch or the internet caused it. It works for Microsoft Teams, Zoom, Google Meet, Webex and phones. Only administrators see it.
 
+> Part of the plugin [Stratum Intake](intake.md). Turn that on for the site first. Sites that already used this when the plugin came keep it.
+
 ![Call quality with made-up calls](call-quality.png)
 
 ## Turn it on
@@ -10,7 +12,7 @@ It is off until an administrator turns it on, because it stores who was on a cal
 
 It needs a Stratum Sensor on Linux with a second network card, and a copy of the firewall's traffic on that card. If [intrusion detection](intrusion-detection.md) already gets that copy, nothing more is needed on the switch.
 
-1. **Network → Call quality**, **Turn on** at the site.
+1. Turn on [Stratum Intake](intake.md) for the site. Then **Network → Call quality**, **Turn on** at the site.
 2. If the page says **Nothing arrives yet**, choose **Copy the firewall's port**. Stratum finds the port, sets up the port mirror on the switch after your review, or shows the steps.
 3. If the page says **One step left**, run the command it shows on the Stratum Sensor's computer, once. The service there that reads network cards is older than call quality.
 

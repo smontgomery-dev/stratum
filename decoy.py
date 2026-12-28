@@ -19,8 +19,10 @@ into it. Three programs share the work, and each can do little:
 Somebody may type a real password into a decoy. It is never kept, logged or sent on: the
 sign-in page's password field is not submitted by a browser, what a request carries
 besides its first line is dropped unread, Telnet input is only watched for the Enter key,
-and of a Windows sign-in only the account's name is read, not the proof of its password.
-All that is kept is that a sign-in was tried. Nothing here writes to the disk.
+and of a Windows sign-in only the names of the account and the computer and the version of
+Windows are read, not the proof of its password. What is kept of a visit is when it was,
+how long it took, that a sign-in was tried, and words from the fixed lists DID and TOOLS:
+never what somebody typed or asked for. Nothing here writes to the disk.
 """
 
 import asyncio
@@ -61,6 +63,53 @@ ACCOUNTS = 5  # account names kept per source
 FORGOTTEN = 600  # without a word from the connector for this long, the ports are closed
 MESSAGE = 256 * 1024
 EVERY = 2.0  # how often the connector asks the door
+
+VISITS = 20  # visits described per source and service, the others are only counted
+DESCRIBED = 400  # and in one report
+
+# What a visit can be said to have done. The player picks from these; the door lets
+# nothing else through, so a request itself never leaves the decoy.
+DID = (
+    "page",  # opened the sign-in page
+    "secrets",  # asked for files that hold passwords or a whole configuration
+    "apps",  # asked for the pages of well-known programs
+    "devices",  # asked for the pages of routers and cameras with known holes
+    "other",  # asked for another page that does not exist
+    "old-share",  # speaks only the old, unsafe file sharing (SMB 1)
+    "anonymous",  # asked for the file share without an account
+    "fast",  # signed in faster than a person types
+)
+# Programs that say who they are, by a word in what a browser calls itself. In this
+# order: many scanners also call themselves a browser.
+TOOLS = {
+    "nmap": "nmap",
+    "masscan": "masscan",
+    "zgrab": "zgrab",
+    "nikto": "nikto",
+    "sqlmap": "sqlmap",
+    "nuclei": "nuclei",
+    "gobuster": "gobuster",
+    "feroxbuster": "feroxbuster",
+    "fuzz faster": "ffuf",
+    "hydra": "hydra",
+    "nessus": "nessus",
+    "openvas": "openvas",
+    "greenbone": "openvas",
+    "qualys": "qualys",
+    "powershell": "powershell",
+    "python": "python",
+    "go-http-client": "go",
+    "curl": "curl",
+    "wget": "wget",
+    "mozilla/": "browser",
+}
+ASKED_FOR = (
+    ("secrets", re.compile(rb"\.env|\.git|\.ssh|id_rsa|passwd|\.\./|%2e%2e|\.(?:bak|sql|old|zip|tar|gz|conf|cfg|ini|ya?ml)$|wp-config|web\.config|backup")),
+    ("devices", re.compile(rb"cgi-bin|/hnap1|boaform|gponform|setup\.cgi|/sdk|onvif|/remote/|/dana|webadmin|luci|\.cgi")),
+    ("apps", re.compile(rb"wp-|wordpress|phpmyadmin|/pma|/manager|jenkins|/solr|/owa|autodiscover|/api|actuator|/admin|grafana|\.(?:php|jsp|aspx?)$")),
+)  # fmt: skip
+COMPUTER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]{0,14})")
+SYSTEM = re.compile(r"\d{1,2}\.\d{1,2}\.\d{1,5}")
 
 LOG = logging.getLogger("stratum.decoy")
 
@@ -174,6 +223,17 @@ class Noticed:
         hit["last"] = t
         return hit
 
+    def visit(self, source, service, port, listed, seen):
+        """A visit ended: what it did. The connection was counted when it began."""
+        described = sum(len(h.get("visits", ())) for h in self.open.values())
+        hit = self.open.get((source, service))
+        if described >= DESCRIBED or len((hit or {}).get("visits", ())) >= VISITS:
+            return
+        if hit is None:
+            hit = self.add(source, service, port, listed)
+            hit["count"] = 0
+        hit.setdefault("visits", []).append(seen)
+
     def refused(self):
         self.outside = {"count": self.outside["count"] + 1, "last": int(time.time())}
 
@@ -216,6 +276,28 @@ def note_of(raw):
     if not isinstance(account, str) or not ACCOUNT.fullmatch(account):
         account = None
     return {"account": account}
+
+
+def fact_of(raw):
+    """What the player says a visitor did or is, or None: words from the fixed lists, a
+    computer's name and a version, each in its own strict form."""
+    try:
+        said = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(said, dict):
+        return None
+    fact = {}
+    for key, fits in (
+        ("did", lambda v: v in DID),
+        ("tool", lambda v: v in TOOLS.values()),
+        ("computer", COMPUTER.fullmatch),
+        ("system", SYSTEM.fullmatch),
+    ):
+        value = said.get(key)
+        if isinstance(value, str) and fits(value):
+            fact[key] = value
+    return fact or None
 
 
 class Door:
@@ -267,6 +349,8 @@ class Door:
             "player": bool(self._waiting() or self.active),
             "outside": self.noticed.outside,
             "lost": self.noticed.lost,
+            # From this version on, single visits are described and not only counted.
+            "visits": True,
             "batch": self.noticed.give(got),
         }
 
@@ -332,6 +416,24 @@ class Door:
             return
         listed = _inside(source, wanted["networks"])
         self.noticed.add(source, service, port, listed)
+        began, seen = time.monotonic(), self._seen()
+        try:
+            await self._received(service, port, source, listed, reader, writer, seen)
+        finally:
+            seen["seconds"] = round(time.monotonic() - began)
+            self.noticed.visit(source, service, port, listed, seen)
+
+    def _seen(self):
+        return {
+            "at": int(time.time()),
+            "seconds": 0,
+            "answered": False,
+            "silent": True,  # connected and said nothing: somebody checks which ports are open
+            "signins": 0,
+            "did": [],
+        }
+
+    async def _received(self, service, port, source, listed, reader, writer, seen):
         if (
             not listed  # noticed, and not played for: only the site's own networks are
             or self.active[source] >= EACH
@@ -341,17 +443,18 @@ class Door:
         self.active[source] += 1
         try:
             async with asyncio.timeout(SECONDS):
-                await self.play(service, port, source, listed, reader, writer)
+                await self.play(service, port, source, listed, reader, writer, seen)
         finally:
             self.active[source] -= 1
             self.active += Counter()  # drops the zeros
 
-    async def play(self, service, port, source, listed, reader, writer):
+    async def play(self, service, port, source, listed, reader, writer, seen):
         """Carry bytes between the visitor and the player. They are not looked at."""
         stage = await self._player()
         if stage is None:
             return
         said, out = stage
+        seen["answered"] = True
         try:
             assert self.wanted is not None
             hello = {"service": service, "name": self.wanted["name"]}
@@ -361,13 +464,15 @@ class Door:
                 left = AMOUNT
                 while left > 0 and (data := await reader.read(min(4096, left))):
                     left -= len(data)
+                    # A Telnet program answers the greeting by itself: that is no word.
+                    seen["silent"] &= service == "telnet" and data[:1] == b"\xff"
                     out.write(data)
                     await out.drain()
                 if left > 0 and out.can_write_eof():
                     out.write_eof()
 
             async def outwards():
-                left, notes = AMOUNT, 10
+                left, notes = AMOUNT, 20
                 while left > 0:
                     kind, size = struct.unpack(">cH", await said.readexactly(3))
                     data = await said.readexactly(size)
@@ -375,9 +480,17 @@ class Door:
                         left -= size
                         writer.write(data)
                         await writer.drain()
-                    elif kind == b"N" and notes > 0 and (note := note_of(data)):
+                    elif kind == b"N" and notes > 0:
                         notes -= 1
-                        self.noticed.sign(source, service, port, listed, **note)
+                        if note := note_of(data):
+                            seen["signins"] += 1
+                            seen["account"] = note["account"] or seen.get("account")
+                            self.noticed.sign(source, service, port, listed, **note)
+                        elif fact := fact_of(data):
+                            did = fact.pop("did", None)
+                            if did and did not in seen["did"]:
+                                seen["did"].append(did)
+                            seen.update(fact)
 
             going = asyncio.create_task(inwards())
             try:
@@ -451,7 +564,15 @@ class Room:
         await self.writer.drain()
 
     async def signed(self, account=None):
-        note = json.dumps({"signin": True, "account": account}).encode()
+        await self._note({"signin": True, "account": account})
+
+    async def fact(self, **said):
+        """did, tool, computer or system: see fact_of."""
+        if said := {k: v for k, v in said.items() if v}:
+            await self._note(said)
+
+    async def _note(self, said):
+        note = json.dumps(said).encode()
         self.writer.write(struct.pack(">cH", b"N", len(note)) + note)
         await self.writer.drain()
 
@@ -474,6 +595,21 @@ padding:6px;margin-top:4px}}p{{color:#a02020}}</style></head><body><main><h1>{na
 </main></body></html>"""
 
 
+def asked_for(target):
+    """The kind of page that was asked for. The address itself goes no further."""
+    path = target.partition(b"?")[0].lower()
+    if path in (b"/", b"", b"/login", b"/favicon.ico", b"/robots.txt"):
+        return "page"
+    return next((kind for kind, rule in ASKED_FOR if rule.search(path)), "other")
+
+
+def tool_of(head):
+    """The program in a request's User-Agent, when it is one of TOOLS."""
+    found = re.search(rb"\nuser-agent:([^\r\n]{0,300})", head.lower())
+    line = found[1].decode("latin-1") if found else ""
+    return next((tool for word, tool in TOOLS.items() if word in line), None)
+
+
 async def web(room, name):
     head = b""
     while b"\r\n\r\n" not in head and len(head) < 8192:
@@ -486,9 +622,12 @@ async def web(room, name):
     # A sign-in is a form that was sent, or a header with credentials. That it is there
     # is all that is looked at.
     tried = method == b"POST" or b"\nauthorization:" in b"\n" + rest.lower()
+    did = asked_for((first.split(b" ") + [b""])[1])
+    tool = tool_of(b"\n" + rest)
     del head, first, rest
     if not re.fullmatch(rb"[A-Z]{3,10}", method):
         return
+    await room.fact(did=did, tool=tool)
     if tried:
         await room.signed()
         await asyncio.sleep(1)
@@ -515,17 +654,23 @@ async def _enter(room):
     return False
 
 
+FAST = 1.2  # seconds for a name and a password: less than anybody needs to type them
+
+
 async def telnet(room, name):
     # The server echoes and suppresses go-ahead, like the real one.
     await room.say(b"\xff\xfb\x01\xff\xfb\x03\r\n" + name.encode() + b"\r\n")
     for _ in range(3):
         await room.say(b"\r\nlogin: ")
+        began = time.monotonic()
         if not await _enter(room):
             return
         await room.say(b"\r\nPassword: ")
         if not await _enter(room):
             return
         await room.signed()
+        if time.monotonic() - began < FAST:
+            await room.fact(did="fast")
         await asyncio.sleep(2)
         await room.say(b"\r\nLogin incorrect\r\n")
 
@@ -606,6 +751,28 @@ def account_of(token):
     return re.sub(r"[\x00-\x1f\x7f-\x9f]", "", shown)[:64]
 
 
+def caller_of(token):
+    """The computer's name and version of Windows that an NTLM message mentions, as
+    {computer, system}. It is what the program says about itself, so it can be untrue."""
+    kind = struct.unpack_from("<I", token, 8)[0]
+    # (flags, version, computer's name) in a hello and in a sign-in.
+    flags, version, name = (12, 32, None) if kind == 1 else (60, 64, 44)
+    out = {}
+    with suppress(struct.error):
+        if struct.unpack_from("<I", token, flags)[0] & 0x02000000:
+            major, minor, build = struct.unpack_from("<BBH", token, version)
+            if major:
+                out["system"] = f"{major}.{minor}.{build}"
+    with suppress(struct.error):
+        if name:
+            size, _, start = struct.unpack_from("<HHI", token, name)
+            if 0 < size <= 30 and start + size <= len(token):
+                said = token[start : start + size].decode("utf-16-le", "replace")
+                if COMPUTER.fullmatch(said):
+                    out["computer"] = said
+    return out
+
+
 def smb(command, request, status, body, session=0):
     """A response. request: the start of the message it answers, None for an old hello."""
     number, process = (
@@ -652,6 +819,7 @@ async def share(room, name):
         if frame[:4] == b"\xffSMB":
             # An old hello that also offers SMB 2: go on with that, or not at all.
             if frame[4] != 0x72 or b"SMB 2." not in frame:
+                await room.fact(did="old-share")
                 return
             wild = b"SMB 2.???" in frame
             await room.say(agree(None, 0x02FF if wild else 0x0202, guid))
@@ -676,14 +844,18 @@ async def share(room, name):
                 else 0
             )
             if kind == 1:
+                await room.fact(**caller_of(frame[at:]))
                 blob = challenge(name, struct.unpack_from("<H", frame, 76)[0] == at)
                 body = struct.pack("<HHHH", 9, 0, 72, len(blob)) + blob
                 await room.say(smb(1, frame, MORE, body, session))
                 continue
             if kind == 3:
                 account = account_of(frame[at:])
+                await room.fact(**caller_of(frame[at:]))
                 if account:
                     await room.signed(account)
+                else:
+                    await room.fact(did="anonymous")
             request = frame[:64]
             del frame
             body = struct.pack("<HBBI", 9, 0, 0, 0) + b"\0"
@@ -825,6 +997,7 @@ class Link:
                 status = {
                     "state": "ready" if said.get("player") else "no-player",
                     **{k: said.get(k) for k in ("listening", "failed", "outside", "lost")},
+                    "visits": bool(said.get("visits")),
                 }  # fmt: skip
                 batch = said.get("batch")
         except FileNotFoundError:

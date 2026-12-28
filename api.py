@@ -119,6 +119,7 @@ import packet_captures
 import pings
 import places
 import platforms
+import plugins
 import port_config
 import port_mirror
 import profile_pictures
@@ -873,6 +874,11 @@ def port_mirror_js():
 @app.get("/call_quality.js", include_in_schema=False)
 def call_quality_js():
     return FileResponse(ASSETS / "call_quality.js", media_type="application/javascript")
+
+
+@app.get("/plugins.js", include_in_schema=False)
+def plugins_js():
+    return FileResponse(ASSETS / "plugins.js", media_type="application/javascript")
 
 
 @app.get("/decoys.js", include_in_schema=False)
@@ -2053,6 +2059,7 @@ def inventory(request: Request, user: ScopedUser):
             owner=user["name"],
         ).one()
         picture = profile_pictures.revision(c, user["name"])
+        added = plugins.visible(c, user)
         rows = (
             run(
                 c,
@@ -2070,6 +2077,9 @@ def inventory(request: Request, user: ScopedUser):
         "user": jsonable_encoder(user),
         "release_seen": seen or "",
         "guide_hidden": bool(guide_hidden),
+        # Pages that need a plugin, and where each plugin is on (plugins.py).
+        "plugins": added,
+        "plugin_pages": plugins.pages(),
         "display_name": display_name or "",
         "picture": picture,
         "sites": [
@@ -6318,6 +6328,20 @@ def call_clear(data: call_quality.Clear, user: ScopedUser):
     return call_quality.clear(user, data)
 
 
+# ------------------------------------------------------------ plugins (plugins.py)
+
+
+@app.get("/plugins")
+def plugin_list(user: ScopedUser):
+    """What an organization can add to its connectors, and how each does there."""
+    return plugins.listing(user)
+
+
+@app.post("/plugins")
+def plugin_choice(data: plugins.Choice, user: ScopedUser):
+    return plugins.save(user, data)
+
+
 # ------------------------------------------------------------ decoys (decoys.py)
 
 
@@ -6325,6 +6349,12 @@ def call_clear(data: call_quality.Clear, user: ScopedUser):
 def decoy_list(user: ScopedUser, site: str = ""):
     """Fake services per site, who touched them, and the approved scanners."""
     return decoys.listing(user, site)
+
+
+@app.get("/decoys/visitor")
+def decoy_visitor(user: ScopedUser, site: str, source: IPv4Address):
+    """Everything known about one address that touched a decoy."""
+    return decoys.visitor(user, site, str(source))
 
 
 @app.get("/decoys/summary")

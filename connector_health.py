@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 import connector_log
 import db
+import intake
 import listeners
 import log_spool
 import sealed
@@ -297,6 +298,8 @@ def _detection(c, tenant, site, connector):
         s=site,
         i=connector,
     ).first()
+    if not intake.on(c, tenant, site):
+        return None
     if row is None or not row.status or (row.updated or 0) < now() - FRESH:
         return None
     engine = json.loads(row.status).get("engine") or {}
@@ -452,7 +455,7 @@ def _jobs(c, row, online, connection, heard):
         .mappings()
         .first()
     )
-    if reader:
+    if reader and intake.on(c, where["t"], where["s"]):
         import decrypted
 
         state, text = decrypted._reader(reader, row)

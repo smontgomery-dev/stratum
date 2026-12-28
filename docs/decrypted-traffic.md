@@ -2,6 +2,8 @@
 
 **Security → Decrypted traffic** shows what a firewall sees inside HTTPS: which sites each client uses, how much they move, and what needs a look. The firewall decrypts the traffic and sends a readable copy out of one of its ports. A Stratum Sensor reads that copy on a network card of its own. It is for administrators only and off until one turns it on per site.
 
+> Part of the plugin [Stratum Intake](intake.md). Turn that on for the site first. Sites that already used this when the plugin came keep it.
+
 ![Decrypted traffic](decrypted-traffic.png)
 
 FortiGate calls this *decrypted traffic mirror*, Palo Alto *decryption port mirroring*. Stratum does not change the firewall: an administrator does the steps below.

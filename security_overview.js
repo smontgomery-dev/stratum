@@ -24,14 +24,14 @@ const securityOverview = (() => {
     cves: {path:site => 'cves?site=' + site},
     rules: {path:site => 'firewall-rules?site=' + site, need:() => admin},
     firewalls: {path:site => 'firewalls?site=' + site},
-    decrypted: {path:site => 'decrypted?site=' + site, need:() => admin},
+    decrypted: {path:site => 'decrypted?site=' + site, need:() => accessible('decrypted')},
     feeds: {path:() => 'suspicious/feeds'},
     // Pages that not every release has. They are asked only when this console has the page.
     intel: {path:() => 'threat-intel/summary', optional:true, need:() => has('threatintel')},
     dns: {path:site => 'dns-lookups/summary?site=' + site, optional:true, need:() => has('dnslookups') && !currentUser.monitor_only},
     scans: {path:site => 'site-scans/summary?site=' + site, optional:true, need:() => has('exposure') && !currentUser.monitor_only},
     incidents: {path:site => 'incidents/summary?site=' + site, optional:true, need:() => has('incidents') && admin},
-    decoys: {path:site => 'decoys/summary?site=' + site, optional:true, need:() => has('decoys') && admin},
+    decoys: {path:site => 'decoys/summary?site=' + site, optional:true, need:() => has('decoys') && accessible('decoys')},
   };
 
   async function read(names) {
@@ -77,7 +77,7 @@ const securityOverview = (() => {
       const first = (stuck[0] || on.find(s => !works.includes(s)) || {}).text || '';
       if (n) return {state:'look', count:c.high, head:[c.high ? `${formatCount(c.high)} serious` : '', c.medium ? `${formatCount(c.medium)} medium` : ''].filter(Boolean).join(', ') + ' in 24 hours', text:works.length === on.length ? 'Traffic is being compared with the rules.' : first};
       if (stuck.length) return {state:'look', head:'Not working', text:first};
-      if (!works.length) return {state:'blind', head:on.length ? 'Nothing arrives yet' : 'Off', text:on.length ? first : 'Turn it on for a site, and send firewall logs or a copy of the traffic to the Stratum Sensor there.'};
+      if (!works.length) return {state:'blind', head:on.length ? 'Nothing arrives yet' : 'Off', text:on.length ? first : 'Turn it on for a site, and send firewall logs to the Stratum Sensor there.'};
       return {state:'clear', head:'Nothing found in 24 hours', text:`Traffic is being compared with the rules${sites.length > 1 ? ` at ${works.length} of ${plural(sites.length, 'site')}` : ''}.${c.low ? ` ${plural(c.low, 'low finding')}.` : ''}`, partial:works.length < on.length};
     },
     quarantine(r) {
@@ -177,7 +177,7 @@ const securityOverview = (() => {
     ['threatintel', 'Threat intelligence', ['intel', 'feeds']],
     ['dnslookups', 'DNS lookups', ['dns']],
     ['exposure', 'Exposure scan', ['scans']],
-    ['decoys', 'Decoys', ['decoys']],
+    ['decoys', 'Deception', ['decoys']],
     ['incidents', 'Incidents', ['incidents']],
   ];
 

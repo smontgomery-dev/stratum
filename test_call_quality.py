@@ -9,7 +9,7 @@ import call_quality
 import db
 import decrypted
 from test_connectors import SITE
-from test_decrypted import CARDS, exchange, sql
+from test_decrypted import CARDS, exchange, intake, sql
 from test_receiver_ports import paired
 
 CLIENT, OTHER, THIRD = "10.20.0.5", "10.20.0.6", "10.20.0.7"
@@ -23,6 +23,7 @@ LOSSY = {"got": 2700, "lost": 300, "jitter": 400, "cuts": 3, "gap": 900}
 def site(client):
     """A site whose connector can read a copy, with call quality on."""
     uid, identity = paired(client, kind="native")
+    intake()
     exchange(identity, capture_sources=WIDE)
     assert client.post(
         "/calls/settings", json={"site": SITE, "enabled": True}
@@ -89,6 +90,7 @@ def judged(client, identity, rows):
 
 def test_off_until_an_administrator_turns_it_on(client, start):
     _, identity = paired(client, kind="native")
+    intake()
     exchange(identity, capture_sources=WIDE)
     assert listing(client)["sites"][0]["state"] == "off"
     # Intrusion detection reads the same copy. Without it, nothing is read.

@@ -19,6 +19,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 
 ## Stratum Sensors
 - [connectors.md](connectors.md) — outbound Stratum Sensors, pairing and redundancy.
+- [plugins.md](plugins.md) — Relays › Plugins: features added to Stratum Sensors per organization or site.
 - [connector-box.md](connector-box.md) — a mini PC at a client's site: hands-off setup with a claim code, disk encryption, tamper alerts and what is kept on it.
 - [connector-security.md](connector-security.md) — how Stratum Sensors authenticate, the protocols and dependencies they use, and the security review.
 - [windows-connector.md](windows-connector.md) — the Windows MSI Stratum Sensor.
@@ -79,8 +80,9 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [intrusion-detection.md](intrusion-detection.md) — detection rules on what a firewall sends, its logs or a copy of the traffic, encrypted or not: findings in plain words, alerts, and whether anything arrives.
 - [detection-test.md](detection-test.md) — Try the whole chain from the firewall's log to an alert, and what each page needs.
 - [dns-lookups.md](dns-lookups.md) — Security › DNS lookups: which client asked the Windows DNS server for which name, and names on a threat list.
-- [decoys.md](decoys.md) — Security › Decoys: a fake file share, sign-in page and Telnet beside a site's Stratum Sensor that nobody has a reason to touch, what a contact means and why it is no way in.
+- [decoys.md](decoys.md) — Stratum Deception, a plugin: a fake file share, sign-in page and Telnet beside a site's Stratum Sensor that nobody has a reason to touch, what a contact means and why it is no way in.
 - [call-quality.md](call-quality.md) — Network › Call quality: which voice and video calls were bad, and whether the Wi-Fi, a switch or the internet caused it.
+- [intake.md](intake.md) — the plugin Stratum Intake: everything that reads a copy of a site's traffic (port mirror), what works without it, and what an update does.
 - [decrypted-traffic.md](decrypted-traffic.md) — read the decrypted traffic mirror of a FortiGate or Palo Alto: sites, clients and findings, never contents.
 - [device-testing.md](device-testing.md) — test Stratum against a real device, what is kept, the lab checklist and replaying captures.
 - [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.

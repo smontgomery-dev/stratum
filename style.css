@@ -4917,3 +4917,56 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .feed-steps ul {margin:0;padding-left:18px}
 .feed-steps .cap-command {align-items:flex-start}
 #guide .feed-steps pre {flex:1;min-width:0;margin:0;overflow:auto;max-height:260px;font-size:12.5px;white-space:pre}
+
+/* Relays › Plugins (plugins.js) */
+.plugins-about {margin:0;color:var(--secondary);max-width:90ch}
+.plugin-head {display:flex;gap:16px;align-items:flex-start;padding:20px 20px 16px}
+.plugin-head>.object-icon {flex:none;width:42px;height:42px;margin:2px 0 0}
+.plugin-head>div {flex:1;min-width:0}
+.plugins .plugin-head h2 {margin:0 0 4px;font-size:19px}
+.plugin-head p {margin:0;color:var(--secondary);max-width:74ch}
+.plugin-head .op-row {flex:none;display:flex;flex-wrap:wrap;gap:8px}
+.plugin-points {list-style:none;margin:0;padding:0 20px 14px 78px;display:grid;gap:5px;color:var(--secondary)}
+.plugin-points li {position:relative;padding-left:22px}
+.plugin-points svg {position:absolute;left:0;top:3px;width:14px;height:14px;color:var(--green)}
+.plugins .wclient-meta.plugin-needs {padding-left:78px}
+.ops .plugins details {border-top:1px solid var(--line)}
+.plugins summary small {margin-left:8px;color:var(--muted);font-weight:450}
+.plugins td {vertical-align:top}
+.plugins td .muted {display:block;margin-top:3px;white-space:normal;max-width:60ch}
+.plugin-sites {display:grid;gap:2px;max-height:300px;overflow:auto;margin:4px 0 12px;padding:8px 12px;border:1px solid var(--border);border-radius:8px}
+#guide label.plugin-where,.plugin-sites label {display:flex;align-items:flex-start;gap:10px;margin:0;padding:7px 0}
+#guide .plugin-where input,.plugin-sites input {width:auto;min-height:0;margin:3px 0 0;flex:none}
+.plugin-sites[hidden] {display:none}
+@media (max-width:720px) {
+  .plugin-head {flex-wrap:wrap}
+  .plugin-head .op-row {width:100%}
+  .plugin-points,.plugins .wclient-meta.plugin-needs {padding-left:20px}
+}
+
+/* Stratum Deception (decoys.js) */
+.decoy-signs {list-style:none;margin:6px 0 2px;padding:0;display:grid;gap:3px;color:var(--text)}
+.decoy-signs li {position:relative;padding-left:15px;max-width:78ch}
+.decoy-signs li::before {content:"";position:absolute;left:1px;top:8px;width:6px;height:6px;border-radius:50%;background:var(--yellow)}
+.decoy-signs.wide {padding:4px 20px 8px}
+.decoy-chart {padding:0 20px 16px}
+.decoy-chart .vm-legend i {width:9px;height:9px;vertical-align:-1px}
+.decoy-chart .vm-legend i.tried,.decoy-bars b.tried {background:var(--red)}
+.decoy-chart .net-area {height:130px}
+.decoy-bars {display:flex;gap:2px;height:100%;border-bottom:1px solid var(--line)}
+.decoy-bars i {flex:1;display:flex;justify-content:center;align-items:flex-end;gap:2px;min-width:0}
+.decoy-bars b {flex:0 1 11px;min-width:0;min-height:3px;border-radius:3px 3px 0 0;background:var(--blue)}
+.decoy-bars b[hidden] {display:none}
+.decoy-box {margin:10px 0}
+.decoy-box>p {margin:0 0 8px}
+.decoy-box .wclient-meta {padding:8px 0 0}
+.decoy-tiles {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.decoy-tile {display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:11px 13px;border:1px solid var(--border);border-radius:9px;background:var(--raised)}
+.decoy-tile small {grid-column:1/-1;color:var(--muted);overflow-wrap:anywhere}
+.decoy-visitor>.link {justify-self:start;display:inline-flex;align-items:center;gap:6px}
+.decoy-visitor>.link svg {width:15px;height:15px}
+.decoy-known {display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px 20px;margin:0;padding:16px 20px;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
+.decoy-known dt {font-size:12px;color:var(--muted);text-transform:none;letter-spacing:0}
+.decoy-known dd {margin:2px 0 0;overflow-wrap:anywhere}
+.decoy-known dd small {display:block;color:var(--muted)}
+.lan-threats td .op-row {display:flex;gap:8px;align-items:center}
