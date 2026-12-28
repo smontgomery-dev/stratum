@@ -155,7 +155,9 @@ ReserveVT=0
 HandlePowerKey=poweroff
 FILE
     # Nothing that passes through memory is written to disk by a crash.
-    write /etc/sysctl.d/50-stratum-box.conf <<'FILE'
+    # The name puts it after Ubuntu's own files (/usr/lib/sysctl.d/55-magic-sysrq.conf
+    # and others), which would otherwise win.
+    write /etc/sysctl.d/99-stratum-box.conf <<'FILE'
 kernel.sysrq=0
 kernel.core_pattern=|/bin/false
 fs.suid_dumpable=0
