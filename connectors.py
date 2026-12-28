@@ -271,6 +271,7 @@ def listing(user):
                 t=user["tenant"],
             )
         }
+        busy = connector_log.busy(c, user["tenant"])
     return [
         {
             "id": r.id,
@@ -292,6 +293,7 @@ def listing(user):
                 if k in ("version", "update", "update_note", "runtime")
             },
             "health": health.get(r.id),
+            "hour": busy.get(r.id),
         }
         for r in rows
     ]
@@ -637,6 +639,13 @@ def authenticate(certificate, code, expires=None):
     """Bind a session to a client certificate. expires is its notAfter in epoch seconds."""
     session = secrets.token_hex(24)
     with db.engine.begin() as c:
+        before = run(
+            c,
+            """SELECT last_seen FROM site_connectors WHERE revoked IS NULL AND
+            (certificate=:cert OR (previous_certificate=:cert AND previous_until>:t))""",
+            cert=certificate,
+            t=now(),
+        ).scalar()
         # A session on the certificate from before the last rotation (the overlap
         # window) is asked to rotate at once: it lost the key it rotated to.
         row = run(
@@ -672,6 +681,7 @@ def authenticate(certificate, code, expires=None):
         if row:
             if row.replaces:
                 connector_stock.take_over(c, row.id)
+            connector_log.connected(c, row.id, before)
             return {"uid": row.id, "session": session}
     if not retired_presented(certificate):
         connector_stock.refused(certificate)
@@ -1154,6 +1164,7 @@ def disconnect(identity):
 
 
 import connector_health  # these import connectors themselves, so they come last
+import connector_log
 import connector_rollout
 import connector_stock
 import connector_updates

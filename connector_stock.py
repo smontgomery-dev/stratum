@@ -24,6 +24,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+import connector_log
 import connector_serial
 import connectors
 import db
@@ -454,6 +455,9 @@ def take_over(c, uid, actor="connector"):
         i=old.id,
     )
     run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=old.id)
+    connector_log.note(
+        c, uid, "swap", f"Took over from {old.serial or old.name}", tone="good"
+    )
     if not connectors.named(c, new.tenant, new.site, old.name):
         run(
             c,

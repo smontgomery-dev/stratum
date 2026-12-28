@@ -7,6 +7,7 @@ them and opens no port for them. The address comes from the connector, never fro
 import ipaddress
 from types import ModuleType
 
+import connector_log
 from db import run
 from tenancy import ranges
 
@@ -37,6 +38,9 @@ def record(c, remote, message):
         a=address,
         i=remote["id"],
     )
+    if remote.get("lan_address") and address:
+        words = f"Its address changed from {remote['lan_address']} to {address}"
+        connector_log.note(c, remote["id"], "address", words)
 
 
 def collectors(c, tenant, site):

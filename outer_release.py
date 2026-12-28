@@ -17,6 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+import connector_log
 import connector_release
 import connector_rollout
 import connectors
@@ -151,6 +152,13 @@ def record(c, table, uid, raw):
             now=now(),
             **new,
         )
+        if table == "site_connectors":
+            if version and row.outer_version and version != row.outer_version:
+                words = f"The {NAMES[info.kind]} was updated to {version}"
+                connector_log.note(c, uid, "update", words, tone="good")
+            if info.problem and info.problem != row.outer_problem:
+                words = f"{NAMES[info.kind]}: {info.problem}"
+                connector_log.note(c, uid, "update", words, tone="warn")
     return info
 
 

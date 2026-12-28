@@ -59,6 +59,7 @@ import config_save
 import connection_checks
 import connector_address
 import connector_health
+import connector_log
 import connector_rollout
 import connector_stock
 import connector_updates
@@ -4146,7 +4147,13 @@ def connector_list(user: ScopedUser):
     listed = connectors.listing(user)
     with engine.connect() as c:
         rollout = connector_rollout.view(c, user)
-    return {"connectors": listed, "setup": connector_setup(user), "rollout": rollout}
+        lately = connector_log.lately(c, user)
+    return {
+        "connectors": listed,
+        "setup": connector_setup(user),
+        "rollout": rollout,
+        "lately": lately,
+    }
 
 
 @app.get("/connectors/{uid}/health")

@@ -14,6 +14,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+import connector_log
 import connector_release
 import connector_rollout
 import connectors
@@ -88,7 +89,21 @@ def record(c, remote, raw):
         r=rejected,
         i=remote["id"],
     )
+    if "code_version" in remote:
+        said(c, remote, info)
     return info
+
+
+def said(c, remote, info):
+    """Keep what an update came to (connector_log.py)."""
+    if info.problem and info.problem != remote["update_problem"]:
+        connector_log.note(c, remote["id"], "update", info.problem, tone="bad")
+    trial = remote["code_mode"] == "trial"
+    if info.mode == "current" and remote["code_version"] and info.code and (
+        trial or remote["code_version"] != info.code
+    ):  # fmt: skip
+        name = labels(c, [info.code]).get(info.code) or info.code[:12]
+        connector_log.note(c, remote["id"], "update", f"Updated to {name}", tone="good")
 
 
 def live(row, t):

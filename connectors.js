@@ -24,7 +24,8 @@ const connectorsView = (() => {
 
   function row(c, all) {
     const [tone, label] = states[c.state];
-    const seen = c.state === 'connected' ? 'Now' : c.last_seen ? esc(date(c.last_seen)) : c.expires ? (c.state === 'expired' ? 'Expired ' : 'Valid until ') + esc(date(c.expires)) : '—';
+    const hour = c.hour && c.state === 'connected' ? `<br><small class="muted" title="About the last hour">${formatCount(c.hour.lines)} messages<br>${formatCount(c.hour.polls)} readings</small>` : '';
+    const seen = c.state === 'connected' ? 'Now'+hour : c.last_seen ? esc(date(c.last_seen)) : c.expires ? (c.state === 'expired' ? 'Expired ' : 'Valid until ') + esc(date(c.expires)) : '—';
     const behind = updates[c.update] ? `<br><small class="muted" style="white-space:normal" title="${esc(c.update_note || '')}">${updates[c.update]}${byHand.includes(c.update) && c.update_note ? '. '+esc(c.update_note) : ''}</small>` : '';
     const update = ['available','queued','rolled_back'].includes(c.update) && !preview()
       ? `<button data-update="${esc(c.id)}" aria-label="Update ${esc(c.name)}" title="${esc(c.update_note || '')}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
@@ -91,6 +92,7 @@ const connectorsView = (() => {
       <p class="alert" id="sensor-update-error" role="alert" hidden></p>
       ${summaryTiles([['Stratum Sensors', rows.length], ['Connected', up, 'online'], ['Offline', down, down ? 'attention' : ''], ['Not up to date', behind, behind ? 'attention' : '']])}
       ${rollout(data.rollout, rows)}
+      ${data.lately?.length ? `<section class="panel"><div class="panel-title"><h2>Lately</h2><small class="muted">Last 7 days</small></div>${sensorView.log(data.lately, true)}</section>` : ''}
       <section class="panel org-table fleet-list"><div class="panel-title"><div class="records-label"><h2>Stratum Sensors</h2><span>${formatCount(rows.length)}</span></div>
         <input type="search" class="filter" id="fleet-find" placeholder="Serial number, name, site or version" aria-label="Find a Stratum Sensor"></div>
         ${rows.length ? table(['Status','Serial number','Stratum Sensor','Site','Health','Version','Last seen',''], rows.map(c => row(c, true)))+'<p class="sensor-note" id="fleet-none" hidden>No Stratum Sensor matches.</p>'

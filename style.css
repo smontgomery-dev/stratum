@@ -4827,6 +4827,27 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .sensor-name .sensor-logo {width:44px;height:44px;flex:none}
 .sensor-name button {margin-left:auto}
 .sensor-page td[data-column="What it says"] {white-space:normal;overflow:visible;line-height:1.5}
+.sensor-log {list-style:none;margin:0;padding:0;max-height:372px;overflow:auto}
+.sensor-log li {display:grid;grid-template-columns:172px minmax(0,1fr);gap:4px 14px;padding:9px 20px;border-top:1px solid var(--line);font-size:13px;line-height:1.5}
+.sensor-log time {color:var(--muted);white-space:nowrap}
+.sensor-log time::before {content:'';display:inline-block;width:7px;height:7px;margin-right:9px;border-radius:50%;background:var(--muted)}
+.sensor-log .bad time::before {background:var(--red)}
+.sensor-log .warn time::before {background:var(--yellow)}
+.sensor-log .good time::before {background:var(--green)}
+.sensor-log li>span {display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;overflow-wrap:anywhere}
+.sensor-log .cell-link {min-height:0}
+.sensor-log small {color:var(--muted)}
+.sensor-online {padding:14px 20px 18px;border-top:1px solid var(--line);font-size:13px}
+.sensor-online p {margin:0 0 9px;color:var(--secondary)}
+.sensor-online strong {color:var(--text)}
+.sensor-span {position:relative;height:10px;border-radius:5px;overflow:hidden;background:var(--green)}
+.sensor-span i {position:absolute;top:0;bottom:0;min-width:3px;background:var(--red)}
+.sensor-charts.two {grid-template-columns:repeat(2,minmax(0,1fr))}
+.sensor-heard .sensor-note {padding-top:12px}
+.sensor-page .sensor-heard .cell-link {display:inline;min-height:0;padding:0;line-height:1.5}
+.sensor-head:has([data-back]) {display:block;margin:0 0 4px}
+.sensor-head:has([data-back]) p {margin:8px 0 0}
+.sensor-heard td {white-space:normal}
 .sensor-live {margin-left:auto;font-size:12.5px;color:var(--muted)}
 .sensor-note {margin:0;padding:0 20px 16px;font-size:13px;color:var(--secondary)}
 .sensor-problems ul {list-style:none;margin:0;padding:0}
@@ -4844,15 +4865,21 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
   .sensor-gauges {grid-template-columns:repeat(2,minmax(0,1fr))}
   .sensor-gauge:nth-child(3) {border-left:0}
   .sensor-gauge:nth-child(n+3) {border-top:1px solid var(--line)}
-  .sensor-charts {grid-template-columns:minmax(0,1fr)}
+  .sensor-charts,.sensor-charts.two {grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:600px) {
   .sensor-gauge {padding:14px 16px}
+  .sensor-log li {grid-template-columns:minmax(0,1fr);padding:9px 16px}
   .sensor-gauge strong {font-size:21px}
   .sensor-page thead {display:none}
   .sensor-page tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:13px 16px;border-top:1px solid var(--line)}
-  .sensor-page td {padding:0;border:0;height:auto}
+  .sensor-page tr>td {padding:0;border:0;height:auto;min-height:0;max-width:none}
   .sensor-page td[data-column="Job"] {order:-1}
+  .sensor-page .panel .scroll :is(table,tbody) {display:block;width:100%;min-width:0!important;white-space:normal}
+  .sensor-page .sensor-heard td[data-column="Sends"] {text-align:right}
+  .sensor-page .sensor-heard td[data-column="Last heard"] {color:var(--muted);font-size:12.5px;grid-column:1/-1}
+  .sensor-page .sensor-heard td[data-column="Problem"] {grid-column:1/-1;overflow-wrap:anywhere}
+  .sensor-page .sensor-heard td[data-column="Problem"]:not(:has(small,.badge)) {display:none}
   .sensor-page td[data-column="What it says"] {grid-column:1/-1}
 }
 

@@ -2,6 +2,19 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.6 · 2026-12-28 · `22005770450b`
+
+### Features and improvements
+
+- The page of a Stratum Sensor shows what happened to it in the last 30 days: outages, restarts, updates, problems that began or ended, tamper alerts and what an administrator changed.
+- It shows how much of the last week the Stratum Sensor was connected, and every time it was away.
+- It lists every device that sends logs or traps to it, when each was last heard, and why messages are refused. Devices with a problem come first. Charts show how much arrives, and devices at the site that do not answer are named.
+- The list of all Stratum Sensors shows what happened lately at every site, and what each Stratum Sensor received in the last hour.
+
+### Bug fixes
+
+- The page of a Stratum Sensor fits on a phone: the status of each job was cut off.
+
 ## 2026.12.28.5 · 2026-12-28 · `7c5e23528b98`
 
 ### Features and improvements

@@ -375,6 +375,12 @@ def test_swap_hands_over_when_the_new_box_connects(site):
         ).one()
         assert tuple(kept) == (5514, 7)
         assert run(c, "SELECT connector FROM decrypted_sites").scalar() == made["id"]
+        said = run(
+            c,
+            "SELECT text FROM connector_log WHERE connector=:i AND kind='swap'",
+            i=made["id"],
+        ).scalar()
+        assert said.startswith("Took over from ")
         # The session it had is over, and so is its device traffic.
         with pytest.raises(PermissionError):
             connectors.heartbeat(c, session)
