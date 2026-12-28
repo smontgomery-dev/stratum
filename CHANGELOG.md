@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.2 · 2026-12-28 · `0d8d67c33a40`
+
+### Features and improvements
+
+- The "Read-only polling" label at the bottom of the menu is gone, because Stratum also makes changes.
+
 ## 2026.12.28.1 · 2026-12-28 · `59cf20ef66d3`
 
 ### Features and improvements

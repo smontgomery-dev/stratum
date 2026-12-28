@@ -701,7 +701,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
       b.title && b.querySelector('.object-icon path,.illustrated,.security-shield,.cves-bug'))));
     // Menu art only: the switcher reuses the Organizations and Sites art.
-    assert.equal(await page.locator('#sidebar .illustrated:not(#scope-bar *)').count(),20);
+    assert.equal(await page.locator('#sidebar .illustrated:not(#scope-bar *)').count(),18);
     assert(await page.locator('#sidebar .illustrated:not(#scope-bar *)').evaluateAll(icons=>
       new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===icons.length &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));

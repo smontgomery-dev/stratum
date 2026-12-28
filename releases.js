@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.2",
+    "date": "2026-12-28",
+    "id": "0d8d67c33a40",
+    "features": [
+      "The \"Read-only polling\" label at the bottom of the menu is gone, because Stratum also makes changes."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.1",
     "date": "2026-12-28",
     "id": "59cf20ef66d3",

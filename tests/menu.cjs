@@ -30,6 +30,7 @@ const assert = require('node:assert/strict');
     assert.deepEqual(await opened(),[]);
     assert.equal(await page.locator('#sidebar nav button:visible').count(),0);
     assert(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollHeight<=nav.clientHeight));
+    assert.equal(await page.getByText('Read-only polling').count(),0);
     // Each page is in the menu once, in one section, with a title and a name of its own.
     const listed = await page.locator('#sidebar nav button[data-page]').evaluateAll(all=>all.map(b=>b.dataset.page));
     assert.equal(new Set(listed).size,listed.length);
