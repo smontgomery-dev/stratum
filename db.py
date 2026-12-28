@@ -383,6 +383,10 @@ def _init(target):
                 if sql.strip():
                     run(c, sql)
             run(c, "INSERT INTO migrations VALUES(:v)", v=f.name)
+        # Stratum Sensors from before 166.sql get their serial number here, once.
+        import connector_serial
+
+        connector_serial.fill(c, run)
         if (
             not os.getenv("STRATUM_HA_NODE")
             and run(c, "SELECT 1 FROM ha_epoch WHERE identity_data IS NOT NULL").first()

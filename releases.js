@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.28.5",
+    "date": "2026-12-28",
+    "id": "b947ad236d46",
+    "features": [
+      "Every Stratum Sensor has a serial number now, like ST-7K3F-9Q2M. Stratum gives it when the sensor is added, shows it in the Stratum Sensors dialog, and never uses it twice. Sensors you already have get theirs at the update."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.28.4",
     "date": "2026-12-28",
     "id": "e052cfa34100",
