@@ -6,15 +6,17 @@ A box is a mini PC with Ubuntu Server that holds a [Stratum Sensor](connectors.m
 
 - A mini PC (x86-64) with **UEFI, Secure Boot and a TPM 2.0** security chip, all turned on. Most mini PCs since 2016 have them; the chip is called Intel PTT or AMD fTPM in the firmware settings. 8 GB of memory or more for intrusion detection.
 - Two network ports if it will read a mirror port: one for the network, one for the copy.
-- Two USB sticks, used once.
+- One USB stick of 4 GB or more.
 
 ## Set one up
 
-1. In Stratum open the site's Stratum Sensors, choose **Set up a mini PC** and **Download the box kit**. One kit works for every client.
-2. Write Ubuntu Server 26.04 or 24.04 to the first stick. Format the second as FAT32 with the name `CIDATA` and unzip the kit onto it.
-3. Put both sticks and a network cable with internet access into the mini PC and start it from the Ubuntu stick. Answer `yes` to **Continue with autoinstall?** That is the only question. **The largest disk is erased.**
-4. Take the sticks out when it restarts. After about ten minutes the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`.
+1. In Stratum open the site's Stratum Sensors, choose **Set up a mini PC** and **Download the installer (ISO)**. It is about 3 GB and works for every client.
+2. Write it to the USB stick with [balenaEtcher](https://etcher.balena.io/). This erases the stick.
+3. Plug a network cable with internet access into the mini PC, start it from the stick (usually F7, F11 or F12 right after switching it on) and press Enter at **Install Stratum Sensor**. That is the only question. **The largest disk is erased.**
+4. When it restarts, take the stick out. A few minutes later the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`. If the stick was left in, the menu says so.
 5. Enter the code at the right site in Stratum. The box connects within half a minute.
+
+When UEFI, the security chip or Secure Boot is off, the installer says which one and changes nothing.
 
 The installer needs Ubuntu's package server. When it cannot reach it, it stops before it touches the disk.
 
@@ -26,9 +28,13 @@ Set a firmware (BIOS) password and turn off starting from USB and network before
 
 The box makes its own key inside its security chip and shows a short fingerprint of that key. Stratum gives a certificate only to the computer that proves it holds the key. Whoever reads or photographs the code can do nothing with it. A box nobody has entered may ask, gets "waiting", and Stratum stores nothing about it.
 
+### Without the ISO
+
+If your Stratum server cannot reach `releases.ubuntu.com`, download Ubuntu Server 26.04 or 24.04 somewhere else and write it to one stick. Choose **Download only the box kit**, format a second stick as FAT32 with the name `CIDATA` and unzip the kit onto it. Start the mini PC with both sticks and answer `yes` to **Continue with autoinstall?**
+
 ### A computer that already runs Ubuntu Server
 
-Unzip the kit there and run `sudo sh stratum/box-setup.sh adopt`. It installs the Stratum Sensor and the guard and shows the claim code. It cannot encrypt a disk that is in use, and it leaves accounts, SSH, network cards and the firewall alone. Stratum shows what is open.
+Download the box kit, unzip it there and run `sudo sh stratum/box-setup.sh adopt`. It installs the Stratum Sensor and the guard and shows the claim code. It cannot encrypt a disk that is in use, and it leaves accounts, SSH, network cards and the firewall alone. Stratum shows what is open.
 
 ## No credentials on the box
 
@@ -39,7 +45,7 @@ Unzip the kit there and run `sudo sh stratum/box-setup.sh adopt`. It installs th
 | Cloudflare Access service token | A box does not take one. Let `/stratum/` through with a Bypass policy ([Cloudflare Access](cloudflare-access.md)). An older Stratum Sensor that has one is reported. |
 | Password in a proxy address | Refused. Allow the box at the proxy by its address. |
 | Accounts on the box | None. No user, no root password, no SSH, no login prompt. |
-| Setup | The USB sticks and the claim code hold nothing secret. The disk's first passphrase is made in the installer's memory and removed before the first start. |
+| Setup | The USB stick and the claim code hold nothing secret. The disk's first passphrase is made in the installer's memory and removed before the first start. |
 
 Two things remain, and have to:
 
@@ -92,6 +98,8 @@ An alert about a new USB device or a power cut does not prove an attack. Whoever
 The card that has the network at the first start is the box's own. Every other wired card is brought up without an address, so it can only listen to a mirror port. Packet capture is on, and intrusion detection too from 4 GB of memory. When the network cable is in another socket later, the box notices within ten minutes and sorts its cards again.
 
 ## For developers
+
+`box_image.py` makes the ISO while it is downloaded. `box-image.json.gz` is the recipe: which parts are copied from Ubuntu's own image, each with its SHA-256, and where the start menu (`box-grub.cfg`), the answers and the kit go. Nothing is stored on the server, and a download that broke off can be resumed. For a new Ubuntu release run `box_image_build.py` with `xorriso` installed, then install a virtual machine with Secure Boot and a TPM from the result before you commit the recipe.
 
 `box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Sensor's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). `box-setup.sh` and `box_guard.py` belong to the signed Docker install ([outer updates](connectors.md)).
 

@@ -1,7 +1,7 @@
 """The box kit: what a mini PC needs to install itself as a Stratum box.
 
-A zip for a USB stick with the volume name CIDATA, next to the stick with Ubuntu
-Server. It holds public values only: this server's address, the fingerprint of its
+Usually it is inside the installer image (box_image.py). As a zip it goes on a second USB
+stick with the volume name CIDATA, next to the stick with Ubuntu Server. It holds public values only: this server's address, the fingerprint of its
 certificate authority, the connector's program and the setup script. The same kit
 works for every box and every client. Which site a box belongs to is decided by the
 claim code on its screen (connectors.claim). See docs/connector-box.md.
@@ -40,29 +40,40 @@ This does not encrypt its disk.
 
 
 def script() -> bytes:
-    text = (site_install.ROOT / "box-setup.sh").read_bytes().replace(b"\r\n", b"\n")
-    text = text.replace(b"@HUB@", (connector_pki.host() or "").encode())
-    return text.replace(b"@CA_PIN@", (connector_pki.pin() or "").encode())
+    filled = text("box-setup.sh").replace(
+        b"@HUB@", (connector_pki.host() or "").encode()
+    )
+    return filled.replace(b"@CA_PIN@", (connector_pki.pin() or "").encode())
 
 
-def build() -> bytes:
+def text(name) -> bytes:
+    return (site_install.ROOT / name).read_bytes().replace(b"\r\n", b"\n")
+
+
+def ready():
     if not site_install.enabled():
         raise HTTPException(
             409,
             "Finish the setup of the Stratum Sensor hub first (Sites, Stratum Sensors).",
         )
 
-    def text(name):
-        return (site_install.ROOT / name).read_bytes().replace(b"\r\n", b"\n")
 
+def programs() -> dict[str, bytes]:
+    return {
+        "box-setup.sh": script(),
+        "box_guard.py": text("box_guard.py"),
+        "install.sh": site_install.script("install.sh"),
+        "bundle.tar.gz": site_install.bundle(),
+    }
+
+
+def build() -> bytes:
+    ready()
     files = {
         "README.txt": README.replace("\n", "\r\n").encode(),
         "user-data": text("box-user-data.yaml"),
         "meta-data": b"instance-id: stratum-box\n",
-        "stratum/box-setup.sh": script(),
-        "stratum/box_guard.py": text("box_guard.py"),
-        "stratum/install.sh": site_install.script("install.sh"),
-        "stratum/bundle.tar.gz": site_install.bundle(),
+        **{f"stratum/{name}": data for name, data in programs().items()},
     }
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:

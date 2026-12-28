@@ -2922,7 +2922,21 @@ function manageConnectors(site) {
   };
   $('box-setup').open=false;
   $('box-setup').hidden=$('plain-snmp').hidden=true;
-  $('box-kit').hidden = location.protocol === 'file:';
+  $('box-kit').hidden = $('box-image').hidden = location.protocol === 'file:';
+  $('box-image').onclick=async()=>{
+    const button=$('box-image');
+    button.disabled=true;
+    message('connector-error');
+    try {
+      const image=await api('connectors/box-image/check');
+      const link=document.createElement('a');
+      link.href='./connectors/box-image';
+      link.download=image.name;
+      link.click();
+      $('box-image-help').textContent='The download of '+image.name+' ('+(image.size/1e9).toFixed(1)+' GB) has started. Write it to a USB stick of 4 GB or more with balenaEtcher.';
+    } catch(err) { message('connector-error',err.message) }
+    finally { button.disabled=false }
+  };
   $('claim-box').onsubmit=async e=>{
     e.preventDefault();
     const button=e.target.querySelector('button');

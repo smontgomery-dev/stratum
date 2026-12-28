@@ -759,15 +759,16 @@
       <summary>Set up a mini PC</summary>
       <p>A mini PC installs itself: Ubuntu Server, an encrypted disk and the Stratum Sensor. Nobody types anything at the site, and no password is kept on it.</p>
       <ol>
-        <li><strong>Make the USB sticks</strong>
-          <div class="install-row"><a href="./connectors/box-kit" download id="box-kit" class="button"><i data-icon="download"></i>Download the box kit</a></div>
-          <small>The same kit works for every client and holds nothing secret. README.txt inside says what goes on which stick.</small></li>
-        <li><strong>Start the mini PC from them</strong>
-          <small>It needs a network cable with internet access. Its largest disk is erased. After about ten minutes its screen shows a claim code.</small></li>
+        <li><strong>Make the USB stick</strong>
+          <div class="install-row"><button type="button" id="box-image" class="primary"><i data-icon="download"></i>Download the installer (ISO)</button></div>
+          <small id="box-image-help">About 3 GB. Write it to a USB stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. The same stick works for every client and holds nothing secret.</small></li>
+        <li><strong>Start the mini PC from it</strong>
+          <small>Plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Sensor”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts. When it is ready, its screen shows a claim code. UEFI, Secure Boot and TPM 2.0 have to be on.</small></li>
         <li><strong>Enter the claim code for this site</strong>
           <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="box-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the box"><button class="primary">Add box</button></form>
           <small>You can do this in your office and ship the box after that. The code stays valid for 90 days and works for that one box only.</small></li>
       </ol>
+      <small>You already have a stick with Ubuntu Server? <a href="./connectors/box-kit" download id="box-kit">Download only the box kit</a> for a second stick.</small>
     </details>
     <form id="pair-connector" hidden>
       <label for="connector-name" id="connector-name-label">Stratum Sensor name</label>
