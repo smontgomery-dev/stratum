@@ -40,6 +40,7 @@ Unknown DHCP servers and devices that answer for a gateway have their own page, 
 | Client looked up a domain on a threat list | as above, for DNS lookups | Firewall DNS logs |
 | Address on a threat list connected in | as above; blocked inbound attempts are ignored (Internet noise) | Allowed inbound connections |
 | Managed device talked to an address on a threat list | one step higher when allowed | The internal address belongs to a switch, firewall or controller Stratum manages. **Open device** opens it |
+| Unusual upload, unusually many others or internet addresses contacted, a service never used before | low to high | The device did what it never did in the weeks before. See [unusual-behavior.md](unusual-behavior.md) |
 | Plugged in after hours | low | Link up between 22:00 and 06:00 site time. Needs a site time zone (Site settings) |
 
 Two or more signals on the same port raise a low finding to medium. Polling only sees a replug that outlasts a poll (2 minutes by default). Send syslog to Stratum ([syslog.md](syslog.md)) to catch every one and to get the security violation messages.

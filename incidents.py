@@ -72,6 +72,7 @@ HOOKS = (
     "site_scans",
     "decoys",
     "call_quality",
+    "behavior",
 )
 # What is over by itself. An incident with anything else waits for a person.
 RECOVERS = ("internet", "wan", "issue", "connector", "synthetic")

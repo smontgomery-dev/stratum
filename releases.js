@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.4",
+    "date": "2026-12-29",
+    "id": "a1da9a807467",
+    "features": [
+      "Stratum learns what each device usually does on the network and flags what it never did before: a camera that uploads gigabytes at night, a PC that contacts a hundred others, or a printer that starts to use Remote Desktop. See Security › Suspicious clients, with a chart of the two weeks before. Learning takes a week, and Mark as expected teaches Stratum that something is normal.",
+      "A new alert, Unusual behavior of a device, and a sensitivity for each site: Off, Low, Normal or High. Turn the alert on under Alerts."
+    ],
+    "fixes": [
+      "Long connections in FortiGate logs were counted again with every interim report, so their traffic looked larger than it was. Each report now counts only what was new."
+    ]
+  },
+  {
     "version": "2026.12.29.3",
     "date": "2026-12-29",
     "id": "e4949fc5f690",

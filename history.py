@@ -222,6 +222,19 @@ KINDS = {
         low=1,
         high=400,
     ),
+    "behavior": Kind(
+        title="Normal behavior of devices",
+        text="Security › Suspicious clients: how much each device sends and how many addresses it contacts, per hour, and which services it uses. What is unusual is compared with this.",
+        tables=(
+            ("behavior_hours", "bucket", 0),
+            ("behavior_services", "last_seen", 0),
+            ("behavior_findings", "last_seen", 0),
+        ),
+        compact=30,
+        roomy=60,
+        low=14,
+        high=180,
+    ),
     "decoys": Kind(
         title="Decoys",
         text="Stratum Deception: which address touched a fake service, when, and what it tried. Never what was typed there.",
@@ -847,6 +860,7 @@ def _prune(table, column, cut, *, where="", batch=6 * HOUR, batches=400):
 def prune(t=None):
     """What is past its time. Poll results, issues, syslog, firewall logs and the
     system log are pruned by the modules that write them."""
+    import behavior
     import call_quality
     import decoys
     import incidents
@@ -892,6 +906,7 @@ def prune(t=None):
         removed += reports.prune(c, t - seconds("reports"))
         removed += vpn_clients.prune(c, t)
         removed += decoys.prune(c, t)
+        removed += behavior.prune(c, t)
         removed += call_quality.prune(c, t)
         removed += timeline.prune(c, t - seconds("issues"))
         removed += incidents.prune(c, t - seconds("incidents"))
