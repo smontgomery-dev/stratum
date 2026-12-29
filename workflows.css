@@ -429,3 +429,12 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 .replace-ports li {display:flex;justify-content:space-between;gap:8px;padding:4px 0;break-inside:avoid}
 .replace-state {display:flex;gap:10px;align-items:center}
 .replace-state[hidden] {display:none}
+#suspect-body .suspect-behavior{margin:16px 0 0}
+#suspect-body .suspect-behavior h2{display:flex;align-items:center;gap:8px;font-size:15px}
+#suspect-body .suspect-behavior h2 svg{width:18px}
+.behavior-bar{fill:var(--blue)}.behavior-bar.odd{fill:var(--red)}
+.behavior-line{stroke:var(--text);fill:none;stroke-width:1.5;stroke-dasharray:5 4;vector-effect:non-scaling-stroke}
+.behavior-chart .vm-legend{flex-wrap:wrap}
+.behavior-chart .vm-legend i:not(.ahead){width:9px;height:9px;vertical-align:-1px}
+.behavior-chart .vm-legend i.odd{background:var(--red)}
+.behavior-chart .vm-legend i.ahead{background:repeating-linear-gradient(90deg,var(--text) 0 4px,transparent 4px 7px)}

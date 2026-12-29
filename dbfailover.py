@@ -112,7 +112,7 @@ HISTORY: tuple[History, ...] = (
         "firewall_flows",
         ("bucket", "firewall", "src", "dst", "dport", "proto", "action"),
         column="bucket",
-        counters=("hits", "bytes"),
+        counters=("hits", "bytes", "sent"),
         key=("firewall", "bucket", "src", "dst", "dport", "proto", "action"),
     ),
     History(
@@ -414,6 +414,10 @@ NOT_MIRRORED = HISTORY_TABLES | {
     "intrusion_rules",
     "fallback_replays",
     "history_progress",
+    # Added up again from the traffic.
+    "behavior_hours",
+    "behavior_services",
+    "behavior_turns",
     "report_files",
     "device_captures",
     "packet_files",

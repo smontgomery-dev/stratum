@@ -68,6 +68,7 @@ const suspiciousView = (() => {
       ${f.evidence.length ? `<dl class="settings-facts">${f.evidence.map(e=>`<div><dt>${esc(e.label)}</dt><dd>${esc(e.value)}</dd></div>`).join('')}</dl>` : ''}
       ${clientsTable(f)}
       ${indicatorsTable(f)}
+      ${f.chart ? `<div data-chart="${esc(f.id)}"></div>` : ''}
       <p><b>Check:</b> ${esc(f.check)}</p>
       ${f.expected ? `<p><small>Marked expected by ${esc(f.expected.actor)} on ${date(f.expected.stamp)}${f.expected.note ? ': '+esc(f.expected.note) : ''}</small></p>` : ''}
       ${marking ? `<form class="op-row" data-mark-form="${esc(f.id)}"><label>Why is this expected? <input name="note" maxlength="200" placeholder="Hot desk dock, lab hub, VM host…"></label>
@@ -130,8 +131,9 @@ const suspiciousView = (() => {
     return `<article class="suspect-ai"><h2>${icon('wand')}AI review</h2>${body}${open}</article>`;
   }
 
-  function render(root, d, ai, feeds) {
+  function render(root, d, ai, feeds, usual=state.usual) {
     state.feeds = feeds;
+    state.usual = usual;
     d.findings.sort((a,b)=>rank[b.severity]-rank[a.severity] || b.signals_on_port-a.signals_on_port || (b.last||0)-(a.last||0));
     const list = d.findings.filter(matches);
     const rules = Object.entries(d.rules).map(([k,v])=>[k,v.title,d.findings.filter(f=>f.rule===k && (state.expected||!f.expected)).length]).filter(r=>r[2]);
@@ -148,6 +150,7 @@ const suspiciousView = (() => {
         ${d.expected ? `<label class="inline"><input type="checkbox" name="expected" ${state.expected?'checked':''}> Show ${formatCount(d.expected)} marked expected</label>` : ''}
       </form>
       <div id="suspect-list">${list.length ? list.map(row).join('') : `<article>${empty('check','Nothing suspicious here','No access port or client matched a signal in this view.')}</article>`}</div>
+      ${behaviorView.card(usual)}
       ${aiCard(ai)}
       ${feedsCard(feeds)}
       <p class="view-note">${icon('shield')}<span>Only access ports count: trunks, port channels and ports facing switches, routers or access points are skipped.
@@ -187,6 +190,7 @@ const suspiciousView = (() => {
       render(root, d, ai, state.feeds);
     });
     bindFeeds(root);
+    behaviorView.bind(root, showOperation);
     bindRows(root, d, ai);
   }
 
@@ -213,7 +217,11 @@ const suspiciousView = (() => {
   }
 
   function bindRows(root, d, ai) {
-    root.querySelectorAll('details[data-finding]').forEach(x=>x.ontoggle=()=>{ if (x.open) state.open = x.dataset.finding });
+    root.querySelectorAll('details[data-finding]').forEach(x=>{
+      const look = () => { if (x.open) behaviorView.chart(x.querySelector('[data-chart]')) };
+      x.ontoggle = () => { if (x.open) state.open = x.dataset.finding; look() };
+      look();
+    });
     root.querySelectorAll('[data-inspect]').forEach(b=>b.onclick=()=>inspect(b.dataset.inspect,b.dataset.port));
     root.querySelectorAll('[data-hold]').forEach(b=>b.onclick=()=>quarantineView.open({site:b.dataset.holdSite,mac:b.dataset.hold}));
     root.querySelectorAll('[data-mark]').forEach(b=>b.onclick=()=>{ state.marking = b.dataset.mark; state.open = b.dataset.mark; render(root, d, ai, state.feeds) });
@@ -238,9 +246,9 @@ const suspiciousView = (() => {
       root.innerHTML = `<section id="security-view" class="op-box">
         <div id="suspect-body"><p role="status">Looking for suspicious clients…</p></div></section>`;
     }
-    const [d, ai, feeds] = await Promise.all([api('suspicious'+query()), admin ? api('suspicious/ai'+query()).catch(()=>null) : null, api('suspicious/feeds').catch(()=>null)]);
+    const [d, ai, feeds, usual] = await Promise.all([api('suspicious'+query()), admin ? api('suspicious/ai'+query()).catch(()=>null) : null, api('suspicious/feeds').catch(()=>null), api('behavior'+query()).catch(()=>null)]);
     if (!current()) return;
-    render(root, d, ai, feeds);
+    render(root, d, ai, feeds, usual);
     clearTimeout(timer);
     if (ai?.reports?.some(r=>r.state==='running')) timer = setTimeout(()=>{ if (current()) showOperation() },8000);
   }

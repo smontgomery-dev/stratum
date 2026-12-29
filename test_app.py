@@ -313,6 +313,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./automations.css",
         "./cves.js",
         "./suspicious.js",
+        "./behavior.js",
         "./wireless_view.js",
         "./app_logos.js",
         "./app_icons.js",

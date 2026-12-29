@@ -94,6 +94,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [acls.md](acls.md) — vendor-neutral access lists.
 - [security-overview.md](security-overview.md) — Security → Overview: what needs a look, what found nothing and what cannot see anything yet, the marks in the menu, and dismissing alerts.
 - [suspicious-clients.md](suspicious-clients.md) — access ports and wired clients that behave oddly (replugs, many MACs, spoofing, security violations), with an optional AI review.
+- [unusual-behavior.md](unusual-behavior.md) — what is normal for each device, learned from firewall logs and flow records, and alerts when a device uploads far more or contacts far more others than ever before.
 - [dhcp-arp.md](dhcp-arp.md) — Security → DHCP and ARP: rogue DHCP servers, devices that answer for a gateway or another client, what is needed to see them, and alerts.
 - [cves.md](cves.md) — CVEs matched to switch and firewall releases (NVD, CISA KEV, EPSS, optional Cisco PSIRT) with patching plans.
 - [hyper-v.md](hyper-v.md) — Microsoft Hyper-V under Network › Virtual hosts: preparing the host for WinRM, virtual switches, VLANs, virtual machines and the traffic of every adapter.

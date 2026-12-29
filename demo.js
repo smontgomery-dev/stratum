@@ -518,6 +518,7 @@ window.demoTerminal=function(term,d) {
         err_disabled_security:['Port shut by a security feature','BPDU guard, port security, DHCP snooping, ARP inspection or storm control error-disabled the port. BPDU guard means a switch was plugged into a desk port.','Find the device that triggered it before bouncing the port.'],
         random_mac:['Randomized or locally administered MAC on a wired port','Randomized MACs on cable are unusual. They come from VMs, containers, some phones tethering, or tools that hide the real hardware.','Usually harmless (VMs). Worth knowing on a port that also shows other signals.'],
         after_hours:['Plugged in after hours','A device connected to an access port at night, site local time.','Check whether someone was on site. Cleaning staff or a scheduled wake-on-LAN are common reasons.']};
+      rules.unusual_upload=['Unusual upload to the internet','This device sent far more to the internet than it ever did. That is how stolen data leaves a network, and also how a new backup looks.','Check what the device is and where the data went. If it is a new backup or a camera with cloud storage, mark it as expected.'];
       const mac=(a,b)=>['00','1b','21',a,b,'4e'].join(':');
       const desk=(d,j)=>d.latest.ports.filter(p=>p.vlan!=='trunk')[j]||d.latest.ports[0];
       const make=(rule,severity,d,j,extra)=>{const p=desk(d,j);const [title,why,check]=rules[rule];
@@ -531,6 +532,7 @@ window.demoTerminal=function(term,d) {
         make('mac_two_ports','high',b||a,2,{macs:['00:1b:21:3c:7e:02'],count:2,evidence:[{label:'Seen on',value:`${(b||a).name} ${desk(b||a,2).port}, ${(c||a).name} ${desk(c||a,6).port}`}]}),
         make('ip_two_macs','high',a,7,{ips:['10.20.100.1'],macs:['00:1b:21:3c:7e:11','00:50:56:9a:01:22'],count:2,evidence:[{label:'MAC addresses',value:2}]}),
         make('security_logs','high',c||a,9,{count:23,macs:['00:1b:21:44:19:af'],evidence:[{label:'Type',value:'DHCP snooping'},{label:'In 24 hours',value:12},{label:'Messages in 7 days',value:23}]}),
+        make('unusual_upload','high',a,3,{id:'unusual_upload:demo',device:null,port:null,device_name:'lobby-camera',clients:[],clients_total:0,ips:['10.20.103.41'],macs:['00:1b:21:3c:13:4e'],evidence:[{label:'What happened',value:'4.2 GB sent to the internet in one hour. Before, 38 MB at most.'},{label:'Where to',value:'203.0.113.77: 4.2 GB'}],chart:true}),
         make('err_disabled_security','high',a,12,{evidence:[{label:'Reason',value:'bpduguard'},{label:'State',value:'still shut'}]}),
         make('random_mac','low',b||a,5,{macs:['02:42:ac:11:00:02'],count:1}),
         make('after_hours','low',a,1,{count:2,evidence:[{label:'Last plugged in',value:'Thu 17 Dec 02:14 (America/New_York)'},{label:'Night plug-ins in 7 days',value:2}]}),
@@ -541,6 +543,15 @@ window.demoTerminal=function(term,d) {
         expected:all.length-live.length,watched:{switches:rows.length,access_ports:rows.reduce((n,d)=>n+d.latest.ports.filter(p=>p.vlan!=='trunk').length,0)},time_zone:true,
         thresholds:{replug_24h:{low:4,medium:8,high:20},macs_per_port:{low:4,medium:8,high:32},ips_per_mac:8,night:'22:00-06:00 site time'},
         rules:Object.fromEntries(Object.entries(rules).map(([k,[title,why,check]])=>[k,{title,why,check}]))};
+    }
+    if (route==='behavior') {
+      const sites=[...new Set(window.previewData('inventory',tenant).devices.map(d=>d.site))].filter(s=>!new URLSearchParams(query).get('site')||new URLSearchParams(query).get('site')===s);
+      return {generated:end,learn_days:7,levels:{normal:{upload:{floor:500e6,times:5},spread:{floor:25,times:4},contacts:{floor:400,times:5}}},
+        sites:sites.map((s,i)=>({site:s,enabled:true,sensitivity:'normal',devices:46-i*7,known:i===2 ? 0 : 41-i*7,ready:end+(i===2 ? 4 : -20)*86400,measured:i!==1}))};
+    }
+    if (route==='behavior/chart') {
+      const last=Math.floor(end/3600)*3600, from=last-14*86400;
+      return {points:Array.from({length:14*24+1},(_,k)=>[from+k*3600,k===14*24 ? 4.2e9 : k%24===3 ? 38e6 : 4e6+k%7*2e6]),from,until:last+3600,found:[last,last],normal:38e6,same_time:false,unit:'bytes'};
     }
     if (route==='suspicious/ai') {
       const sites=[...new Set(window.previewData('inventory',tenant).devices.map(d=>d.site))];

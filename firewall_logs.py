@@ -190,6 +190,7 @@ def _traffic(
     app=None,
     service=None,
     host=None,
+    sent=0,
 ):
     src, dst = _ip(src), _ip(dst)
     if not src or not dst:
@@ -207,6 +208,8 @@ def _traffic(
         "dst": dst,
         "dport": _port(dport) if dport not in (None, "") else None,
         "bytes": size,
+        # What src sent of it. 0 with bytes above 0: the log does not say.
+        "sent": min(_bytes(sent), size),
         "rule": str(rule)[:60] if rule else None,
     }
 
@@ -457,6 +460,7 @@ def _paloalto(body: str):
             _bytes(f[31]),
             rule=f[11],
             app=f[14],
+            sent=f[32],
         )
     if kind in ("THREAT", "SYSTEM"):
         # A URL or description may hold commas inside quotes.
@@ -557,6 +561,7 @@ def _watchguard(body: str):
         match[7],
         _bytes(kv.get("sent_bytes", 0), kv.get("rcvd_bytes", 0)),
         rule=rule,
+        sent=kv.get("sent_bytes"),
         app=kv.get("app_name"),
         service=service,
     )
@@ -586,6 +591,7 @@ def _checkpoint(body: str):
         rule=kv.get("rule_name") or kv.get("rule"),
         app=kv.get("appi_name") or kv.get("app_desc"),
         service=kv.get("service_id"),
+        sent=kv.get("sent_bytes") or kv.get("client_outbound_bytes"),
     )
 
 
@@ -613,6 +619,7 @@ def _srx(body: str):
             if kv.get("application") in (None, "UNKNOWN", "INCONCLUSIVE")
             else kv["application"],
             service=kv.get("service-name"),
+            sent=kv.get("bytes-from-client"),
         )
     match = _SRX_FLOW.search(body)
     if not match:
@@ -635,19 +642,31 @@ def _fortigate(kv: dict):
     kind = kv.get("type", "")
     sub = kv.get("subtype", "")
     if kind == "traffic" and kv.get("srcip") and kv.get("dstip"):
-        return _traffic(
+        # A long session is logged every two minutes with everything it has moved so far.
+        # The delta fields have what is new. Without them only its last line counts.
+        running = kv.get("logid", "")[-6:] == "000020"
+        delta = "sentdelta" in kv or "rcvddelta" in kv
+        size = "delta" if delta else "byte"
+        sent, rcvd = kv.get("sent" + size, 0), kv.get("rcvd" + size, 0)
+        if running and not delta:
+            sent = rcvd = 0
+        record = _traffic(
             kv.get("action"),
             kv.get("proto"),
             kv["srcip"],
             kv["dstip"],
             kv.get("srcport"),
             kv.get("dstport"),
-            _bytes(kv.get("sentbyte", 0), kv.get("rcvdbyte", 0)),
+            _bytes(sent, rcvd),
             rule=kv.get("policyname") or kv.get("policyid"),
             app=kv.get("app"),
             service=kv.get("service"),
             host=kv.get("hostname") or kv.get("dstinetsvc"),
+            sent=sent,
         )
+        if record and running:
+            record["teardown"] = True  # the connection is counted when it ends
+        return record
     if kind == "dns" or sub in ("dns", "dns-query", "dns-response"):
         name = _qname(kv.get("qname"))
         client = _ip(kv.get("srcip"))
@@ -852,6 +871,7 @@ def _sonicwall(kv: dict):
         sport,
         dport,
         _bytes(kv.get("sent", 0), kv.get("rcvd", 0)),
+        sent=kv.get("sent"),
     )
 
 
@@ -921,6 +941,7 @@ def _sophos(kv: dict):
         kv.get("dst_port"),
         _bytes(kv.get("sent_bytes", 0), kv.get("recv_bytes", 0)),
         rule=kv.get("fw_rule_name") or kv.get("fw_rule_id"),
+        sent=kv.get("sent_bytes"),
     )
 
 
@@ -1390,6 +1411,7 @@ def ingest(c, tenant, site, firewall, records):
     t = now()
     flows: Counter = Counter()
     sizes: Counter = Counter()
+    sent: Counter = Counter()
     queries: Counter = Counter()
     apps: Counter = Counter()
     app_sizes: Counter = Counter()
@@ -1437,6 +1459,7 @@ def ingest(c, tenant, site, firewall, records):
             # A teardown only adds the byte count to the connection already counted.
             flows[key] += 0 if parsed.get("teardown") else 1
             sizes[key] += parsed["bytes"]
+            sent[key] += parsed["sent"]
             label = labels.setdefault(key, {"rule": None, "app": None})
             label["rule"] = parsed["rule"] or label["rule"]
             label["app"] = parsed["app"] or label["app"]
@@ -1487,7 +1510,7 @@ def ingest(c, tenant, site, firewall, records):
                 "proto": proto,
                 "action": action,
             },
-            {"hits": hits, "bytes": sizes[key]},
+            {"hits": hits, "bytes": sizes[key], "sent": sent[key]},
             tenant,
             site,
             labels[key],

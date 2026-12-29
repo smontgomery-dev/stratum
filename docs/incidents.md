@@ -20,7 +20,7 @@ The page is for administrators, because detections and DNS lookups say what peop
 | [Firewall logs](firewall.md) | A client with at least 200 blocked connections in 10 minutes and ten times its usual number |
 | Quarantine | Clients that were put in quarantine |
 
-DNS lookups, site scans and decoy services add their own findings when the release has them.
+DNS lookups, site scans, decoy services and [unusual behavior](unusual-behavior.md) add their own findings when the release has them.
 
 Small things, such as a restart, a weak optic, a burst of blocked connections or an internet outage under a minute, join an incident. They never start one.
 
