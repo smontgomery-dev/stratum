@@ -46,8 +46,11 @@ const enroll = (() => {
       requirement:'In the management center: Devices, Platform Settings, SNMP: enable SNMP servers, add an SNMPv3 user (security level Priv, SHA-256 and AES-128) and a host entry for the Stratum Relay with Poll ticked, on the interface that faces it. Stratum only reads: CPU, memory, connections, failover state, interfaces and site-to-site VPN tunnels.'},
     panos:{vendor:'paloalto',kind:'firewall',name:'Palo Alto Networks',os:'PAN-OS',protocol:'SNMP',port:161,example:'edge-pa-01',
       requirement:'Device, Setup, Operations, SNMP Setup: version V3 with a view on .1 (or .1.3.6.1) and a user with SHA-256 authentication and AES-128 privacy. Add SNMP to the interface management profile on the interface that faces the Stratum Relay, and permit the Stratum Relay address. Stratum only reads: data-plane CPU, sessions, GlobalProtect users, HA state, interfaces and tunnel.N interfaces as VPN tunnels.'},
-    watchguard:{vendor:'watchguard',kind:'firewall',name:'WatchGuard Firebox',os:'Fireware',protocol:'SNMP',port:161,example:'edge-firebox-01',
-      requirement:'System, SNMP: version SNMPv3 with an authentication protocol of SHA-256 (or SHA) and privacy protocol AES. Add the Stratum Relay to the SNMP Managers list (or an SNMP policy that allows it). Stratum only reads: CPU, connections, interfaces and every active branch office VPN tunnel.'},
+    // Opens its own walkthrough (watchguard_setup.js): the admin sign-in once, and Stratum does the rest.
+    watchguardauto:{vendor:'watchguard',kind:'firewall',guided:true,sites:true,name:'WatchGuard Firebox, set up by Stratum',os:'recommended',protocol:'Guided setup',steps:'The admin sign-in once, Stratum does the rest',example:'',
+      requirement:''},
+    watchguard:{vendor:'watchguard',kind:'firewall',name:'WatchGuard Firebox, set up by hand',os:'Fireware',protocol:'SNMP',port:161,example:'edge-firebox-01',
+      requirement:'System, SNMP: version v3 with authentication protocol SHA1 and privacy protocol DES, the strongest a Firebox offers. Add an SNMP packet filter policy from the Stratum Relay to Firebox. Stratum only reads: CPU, connections, interfaces and every active branch office VPN tunnel.'},
     sonicwall:{vendor:'sonicwall',kind:'firewall',name:'SonicWall',os:'SonicOS',protocol:'SNMP',port:161,example:'edge-sonicwall-01',
       requirement:'Device, Settings, SNMP: enable SNMP, then Configure, User/Group: add an SNMPv3 user with SHA authentication and AES privacy (choose SHA-1 under Authentication protocol in the next step if SonicOS offers no SHA-256). Tick SNMP under the management services of the interface that faces the Stratum Relay. Stratum only reads: CPU, memory, connections, interfaces, routes and active VPN tunnels.'},
     sophos:{vendor:'sophos',kind:'firewall',name:'Sophos Firewall',os:'SFOS (XG and XGS)',protocol:'SNMP',port:161,example:'edge-sophos-01',
@@ -153,7 +156,8 @@ const enroll = (() => {
       const auth=$('snmp-auth').value;
       if (community()) data.username='v2c';
       else {
-        data.username=(data.username||'').split(';')[0].trim()+(auth==='sha256'?'':';auth='+auth);
+        // A Firebox has SHA-1 and DES, whatever the list says.
+        data.username=(data.username||'').split(';')[0].trim()+(platform()==='watchguard'?';auth=sha;priv=des':auth==='sha256'?'':';auth='+auth);
         data.password=data.password+'\n'+($('snmp-priv').value||data.password);
       }
       if (forti() && !$('forti-none').checked) {
@@ -361,7 +365,8 @@ const enroll = (() => {
     $('forti-token').disabled=$('forti-port').disabled=$('forti-none').checked;
     $('enroll-snmp').hidden=!snmp()||demo;
     const v2=community();
-    $('snmp-auth-row').hidden=$('snmp-priv-row').hidden=v2;
+    $('snmp-auth-row').hidden=v2||platform()==='watchguard';
+    $('snmp-priv-row').hidden=v2;
     fields.username.closest('label').hidden=v2;
     fields.username.required=!v2;
     if (snmp()) $('enroll-secret-label').textContent=v2?'Community':'Authentication password';
@@ -540,6 +545,7 @@ const enroll = (() => {
       const site=currentSite(), where=unifiWay==='cloud'?'cloud':unifiWay==='hosted'?'address':'';
       dialog.close();
       if (platform()==='fortigateauto') return fortigateSetup.open(site);
+      if (platform()==='watchguardauto') return watchguardSetup.open(site);
       return platform()==='merakinetworks'?merakiNetworks.open(site):unifiHosted.open(site,where);
     }
     if (step===0) return show(1);

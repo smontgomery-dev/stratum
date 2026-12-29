@@ -146,9 +146,9 @@ class Agent(asyncio.DatagramProtocol):
                 "1.3.6.1.6.3.15.1.1." + ("6.0" if wrong else "5.0"), addr
             )
         salt = data[usm[5][1] : usm[5][2]]
-        key_ = snmp.localized_key(self.credentials.priv_password, "sha256", ENGINE)[:16]
-        iv = q.boots.to_bytes(4, "big") + q.engine_time.to_bytes(4, "big") + salt
-        dec = snmp.Cipher(snmp.algorithms.AES(key_), snmp.CFB(iv)).decryptor()
+        dec = drivers._privacy(
+            self.credentials, ENGINE, q.boots, q.engine_time, salt
+        ).decryptor()
         body = dec.update(data[parts[3][1] : parts[3][2]]) + dec.finalize()
         scoped = _children(body, *_tlv(body, 0)[1:])
         request, repeat, oids = self.request(body, scoped[2][1], scoped[2][2])

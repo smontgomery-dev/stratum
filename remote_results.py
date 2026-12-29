@@ -55,8 +55,9 @@ class SetupLine(Record):
         *("user", "agent", "access", "syslog", "quarantine", "snmp"),
         *("list", "inbound", "outbound", "local"),  # flare_fortigate.py
         "commit",  # flare_paloalto.py
+        *("account", "policy"),  # watchguard_setup.py
     ]
-    state: Literal["ready", "change", "done", "fail", "skip"]
+    state: Literal["ready", "change", "choose", "done", "fail", "skip"]
     detail: str = Field(max_length=500)
 
 

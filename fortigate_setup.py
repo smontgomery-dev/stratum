@@ -73,6 +73,15 @@ NEEDS = {
 }
 
 
+def seconds(task):
+    """How long run() may take for a job."""
+    if task["op"].startswith("watchguard-"):
+        import watchguard_setup
+
+        return watchguard_setup.SECONDS
+    return SECONDS
+
+
 class Problem(Exception):
     """Why the setup stops, in words that are safe to show."""
 
@@ -386,6 +395,10 @@ async def run(address, account, task, transport=None, opener=None):
 
     task: {"op": "read"|"apply", "syslog": {"address", "port"} or None, "approve",
     "partial"}. account is the sign-in Stratum stores for the firewall afterwards."""
+    if task["op"].startswith("watchguard-"):
+        import watchguard_setup
+
+        return await watchguard_setup.run(address, account, task, opener)
     if task["op"].startswith("paloalto-"):  # the same kind of job for another make
         import flare_paloalto
 

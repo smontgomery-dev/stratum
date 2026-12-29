@@ -6037,7 +6037,7 @@ REPORTS = {
     "1.3.6.1.6.3.15.1.1.3.0": "Unknown SNMPv3 user",
     "1.3.6.1.6.3.15.1.1.4.0": "Unknown SNMP engine",
     "1.3.6.1.6.3.15.1.1.5.0": "Wrong authentication password or protocol",
-    "1.3.6.1.6.3.15.1.1.6.0": "Wrong privacy password or protocol (it must be AES-128)",
+    "1.3.6.1.6.3.15.1.1.6.0": "Wrong privacy password or protocol (it must be AES-128, or DES on a WatchGuard)",
 }
 
 
@@ -6080,6 +6080,21 @@ def _read_pdu(data: bytes, start: int, end: int):
         _st._int(data[fields[1][1] : fields[1][2]]),
         binds,
     )
+
+
+def _privacy(creds, engine, boots, engine_time, salt):
+    """The SNMPv3 privacy cipher of one message: AES-128 (RFC 3826), or DES (RFC 3414)
+    for a device that has nothing else, which is a WatchGuard Firebox. DES hides little
+    from somebody who records the traffic, so it is used only where it was asked for."""
+    key = _st.localized_key(creds.priv_password, creds.auth, engine)
+    if creds.priv == "des":
+        from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
+        from cryptography.hazmat.primitives.ciphers.modes import CBC
+
+        iv = bytes(a ^ b for a, b in zip(key[8:16], salt, strict=True))
+        return _st.Cipher(TripleDES(key[:8] * 3), CBC(iv))  # three equal keys are DES
+    iv = boots.to_bytes(4, "big") + engine_time.to_bytes(4, "big") + salt
+    return _st.Cipher(_st.algorithms.AES(key[:16]), _st.CFB(iv))
 
 
 class Query:
@@ -6184,9 +6199,11 @@ class Query:
         engine_time = self.engine_time + int(time.monotonic() - self.clock)
         self.salt = (self.salt + 1) % 2**64
         salt = self.salt.to_bytes(8, "big")
-        priv_key = _st.localized_key(creds.priv_password, creds.auth, self.engine)[:16]
-        iv = self.boots.to_bytes(4, "big") + engine_time.to_bytes(4, "big") + salt
-        enc = _st.Cipher(_st.algorithms.AES(priv_key), _st.CFB(iv)).encryptor()
+        if creds.priv == "des":
+            salt = self.boots.to_bytes(4, "big") + salt[4:]  # RFC 3414 8.1.1.1
+            scoped += bytes(-len(scoped) % 8)
+        cipher = _privacy(creds, self.engine, self.boots, engine_time, salt)
+        enc = cipher.encryptor()
         encrypted = enc.update(scoped) + enc.finalize()
 
         def build(mac: bytes) -> bytes:
@@ -6256,9 +6273,9 @@ class Query:
             if parts[3][0] != 0x04 or not flags & 0x01:
                 raise QueryError("Malformed SNMP answer")
             salt = data[usm[5][1] : usm[5][2]]
-            priv_key = _st.localized_key(creds.priv_password, creds.auth, engine)[:16]
-            iv = boots.to_bytes(4, "big") + engine_time.to_bytes(4, "big") + salt
-            dec = _st.Cipher(_st.algorithms.AES(priv_key), _st.CFB(iv)).decryptor()
+            if len(salt) != 8 or (creds.priv == "des" and len(body) % 8):
+                raise QueryError("Malformed SNMP answer")
+            dec = _privacy(creds, engine, boots, engine_time, salt).decryptor()
             body = dec.update(body) + dec.finalize()
             try:
                 tag, s, e = _st._tlv(body, 0)
@@ -6312,7 +6329,8 @@ class Query:
                 raise QueryError(
                     "SNMP answers, but the device ignores this sign-in. Check the "
                     "user name, both passwords, the authentication protocol and "
-                    "that privacy is AES-128"
+                    "that privacy is "
+                    + ("DES" if self.credentials.priv == "des" else "AES-128")
                 ) from None
             self.answered = True
             pdu_tag, status, binds = self._open_v3(answer)
@@ -6378,8 +6396,8 @@ _st = _SnmpHelpers()
 def snmp_login(username, password):
     """(port, Query arguments) from a device's stored credentials.
 
-    SNMPv3: username "user", optionally ";auth=sha|sha224|sha256|sha384|sha512" and
-    ";port=n"; the password holds the authentication and privacy passwords on two
+    SNMPv3: username "user", optionally ";auth=sha|sha224|sha256|sha384|sha512",
+    ";priv=des" (with ;auth=sha, a WatchGuard) and ";port=n"; the password holds the authentication and privacy passwords on two
     lines (one line serves as both). SNMPv2c: username "v2c" and the community as
     the password. An optional third line is a read-only vendor API token (see
     api_login); it never reaches SNMP.
@@ -6394,6 +6412,14 @@ def snmp_login(username, password):
         return port, {"community": lines[0]}
     auth_password = lines[0]
     priv_password = lines[1] if len(lines) > 1 else ""
+    if options.get("priv") == "des":
+        if options.get("auth") != "sha":
+            raise ValueError("auth")
+        return port, {
+            "credentials": _st.Credentials(
+                user, "sha", auth_password, "des", priv_password or auth_password
+            )
+        }
     return port, {
         "credentials": _st.Credentials.load(
             {

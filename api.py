@@ -180,6 +180,7 @@ import vpn_tunnels
 import vrfs
 import wan
 import wan_quality
+import watchguard_setup
 import wifi_health
 import wireless
 import wireless_config
@@ -891,6 +892,13 @@ def sensor_script():
 def packet_captures_js():
     return FileResponse(
         ASSETS / "packet_captures.js", media_type="application/javascript"
+    )
+
+
+@app.get("/watchguard_setup.js", include_in_schema=False)
+def watchguard_setup_script():
+    return FileResponse(
+        ASSETS / "watchguard_setup.js", media_type="application/javascript"
     )
 
 
@@ -2923,6 +2931,62 @@ async def fortigate_start(
 
     return await fortigate_setup.start(
         user, token(security.cookie(request, "session")), data, request, add
+    )
+
+
+@app.get("/watchguard-setup")
+def watchguard_about(site: str, user: ScopedUser):
+    """What Add device shows before a Firebox is set up by Stratum."""
+    return watchguard_setup.about(user, site)
+
+
+@app.post("/watchguard-setup/check")
+async def watchguard_check(
+    data: watchguard_setup.Ask, user: ScopedUser, request: Request
+):
+    """Read a Firebox and say what Stratum would change on it."""
+    return await watchguard_setup.check(
+        user, token(security.cookie(request, "session")), data, request
+    )
+
+
+@app.post("/watchguard-setup")
+async def watchguard_start(
+    data: watchguard_setup.Start, user: ScopedUser, request: Request
+):
+    """Set a Firebox up as reviewed, and add it."""
+
+    def add(username, password):
+        return enroll(
+            Device(
+                name=data.name,
+                address=str(data.address),
+                site=data.site,
+                platform="watchguard",
+                username=username,
+                password=password,
+            ),
+            user,
+        )["id"]
+
+    return await watchguard_setup.start(
+        user, token(security.cookie(request, "session")), data, request, add
+    )
+
+
+@app.get("/devices/{uid}/managed-passwords")
+def managed_passwords(uid: str, user: ScopedUser):
+    """The account Stratum made on a Firebox. Never its password."""
+    return watchguard_setup.view(user, uid)
+
+
+@app.post("/devices/{uid}/managed-passwords")
+async def managed_passwords_change(
+    uid: str, data: watchguard_setup.Change, user: ScopedUser, request: Request
+):
+    """New passwords for a Firebox, or finding out which ones it has."""
+    return await watchguard_setup.change(
+        user, token(security.cookie(request, "session")), uid, data, request
     )
 
 

@@ -126,6 +126,35 @@ With a token, each poll sends four GET requests (`/api/v2/monitor/router/ipv4`, 
 
 When SNMP gives no answer, a FortiGate with a token is read over the REST API alone: name, model, serial, version, uptime, CPU, memory, disk, sessions, interfaces, routing, FortiSwitches, FortiAPs, their clients and the client VPN. Its state is then **Partial**, and the panel shows the SNMP problem separately. VPN tunnels and high availability need SNMP. This also needs **System** Read in the token's profile. An untrusted certificate must be trusted first: until then no token is sent.
 
+### WatchGuard: set up by Stratum
+
+**Add device › Firewall › WatchGuard › WatchGuard Firebox, set up by Stratum** needs the sign-in of a Device Administrator, once. Stratum uses it over the Firebox's command line (SSH, TCP 4118), then works with an administrator of its own and does not store the one you gave.
+
+1. Enter the address of a trusted or optional interface and the administrator's user name and password. Compare the SSH key of the Firebox. The password is not sent before that.
+2. Read what Stratum will change, then choose **Set up and add**.
+
+| What | On the Firebox |
+|---|---|
+| Administrator | `stratum`, a Device Administrator with a password made by Stratum |
+| SNMP | Version 3 with the user `stratum`, SHA-1, DES and passwords made by Stratum. SHA-1 and DES are the strongest a Firebox offers. It has one SNMP sign-in only, so another system that reads it over SNMP stops working |
+| Policy | `Stratum-SNMP`: SNMP to the Firebox from the site's Stratum Relays only |
+| Logs | The site's Stratum Relay as syslog server 1. When a syslog server is in use, you choose the number, or no logs |
+
+- The Firebox is read again before the first change, and read back after the last. If a step fails, or SNMP does not answer, Stratum takes back the policy and the syslog server, disables its administrator (the command line cannot delete one) and does not add the firewall. The former SNMP sign-in, and what a replaced syslog server held, cannot be put back; the review says so. **Add it anyway** keeps the changes when only SNMP does not answer.
+- An administrator `stratum` that is already on the Firebox gets a new password, which cannot be taken back. The review says so.
+- **It must be locally managed.** A Firebox that takes its settings from a WatchGuard Management Server is refused. One managed in WatchGuard Cloud gets its settings from there, and Stratum cannot tell: set it up by hand in WatchGuard Cloud.
+- It needs Fireware 12.4 or later, and the policy **WatchGuard** has to allow TCP 4118 from the Stratum Relay. In a FireCluster, use the address of the cluster, not of a member. By default only one Device Administrator can be signed in for changes: sign out elsewhere first.
+- Fireware's command line sends syslog to UDP 514 only. With a Stratum Relay on another port, the review skips the logs: set the port by hand under **System › Logging › Syslog Server**.
+- A logon disclaimer on the Firebox is accepted for you.
+- It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **WatchGuard Firebox, set up by hand** asks for the SNMP user instead.
+- To see allowed traffic, turn on **Send a log message** in the policies you care about. [Stratum Flare](flare.md#a-watchguard-firebox) stays a setup by hand.
+
+**Change the passwords later.** On the page of the Firebox, **Access Stratum manages** shows when they were last changed, and **Change it now** gives the administrator and the SNMP user new ones. Only an administrator can do it, and nothing changes them on a schedule. Stratum keeps the new passwords beside the old ones until it has signed in with them. If the connection breaks in between, the page says so and **Find out** tries both. Nobody is ever shown a password.
+
+Removing the firewall from Stratum deletes the stored passwords, not the administrator `stratum` or the policy `Stratum-SNMP` on the Firebox. Delete those there.
+
+**Not tried on a real Firebox.** Built from WatchGuard's Fireware CLI Reference, which does not show what the `show` commands print, and tested against a simulated one (`test_watchguard_setup.py`). Try it on a spare Firebox first.
+
 ### Find out why a firewall does not connect
 
 **Test connection** is in **Add device** and on the page of every firewall, SNMP switch and UPS already added, where it uses the stored sign-in. It takes the path of a poll, out through the Stratum Relay if the site has one, and changes nothing. Each step says what it found:
@@ -140,7 +169,7 @@ When SNMP gives no answer, a FortiGate with a token is read over the REST API al
 | API sign-in | Whether the token or key is accepted. |
 | FortiAPs and FortiSwitches | How many the token lists, or the permission its profile lacks. |
 
-SNMPv3 privacy is AES-128. A user set to AES-256 is refused. When a firewall answers the first questions of a poll and then stops, or is too slow, Stratum keeps what it read and shows **Partial** with the reason.
+SNMPv3 privacy is AES-128, and DES for a WatchGuard Firebox, which has nothing stronger. A user set to AES-256 is refused. When a firewall answers the first questions of a poll and then stops, or is too slow, Stratum keeps what it read and shows **Partial** with the reason.
 
 **No SNMP answer** means the request was sent and nothing came back within 6 seconds. The panel names the Stratum Relay that ran the failed poll with its address, or says that Stratum Core ran it. Allow SNMP from that computer, on the interface that holds the polled address (`append allowaccess snmp` on a FortiGate). To see whether the request arrives, leave `diagnose sniffer packet any 'udp port 161' 4 0 l` running on the FortiGate and choose **Poll now**.
 

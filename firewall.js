@@ -513,7 +513,7 @@ const firewallView = (() => {
     const mx = d.platform === 'meraki-mx';
     const logs = mx ? merakiLogs(d, log) : log ? `<p class="report-note">${recent(log.last_seen) ? 'Receiving its logs' : log.last_seen ? 'Last log '+date(log.last_seen) : 'No logs received yet'} · ${number(log.messages)} lines.
       <button class="link" data-firewall-logs="${esc(log.id)}">Open firewall logs</button></p>` : '';
-    return (stats ? `<div class="fw-stats">${stats}</div>` : '') + restApi(d) + tunnels + users + logs;
+    return (stats ? `<div class="fw-stats">${stats}</div>` : '') + restApi(d) + watchguardSetup.link(d) + tunnels + users + logs;
   }
   // An MX: security events come from its dashboard, connections only from its syslog.
   function merakiLogs(d, log) {

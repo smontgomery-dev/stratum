@@ -20,6 +20,7 @@
 !switchsetup.js
 !firewallsetup.js
 !fortigate_setup.js
+!watchguard_setup.js
 !wirelesssetup.js
 !unifisetup.js
 !operations.js
