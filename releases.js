@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.5",
+    "date": "2026-12-29",
+    "id": "acc371e5746b",
+    "features": [
+      "The sign-in page shows only the animation and the form: the text, the pause button and the note about encryption are gone."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.4",
     "date": "2026-12-29",
     "id": "99fdbd2d4168",

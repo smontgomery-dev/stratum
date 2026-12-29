@@ -4,7 +4,7 @@ What moves in the console, where it is chosen, and how it stays smooth.
 
 | Where | What | Files |
 |---|---|---|
-| Sign-in page | A background beside the form. The first choice is Layers, calm lines that a client can see. The playful scenes are only there for who chooses them under **Appearance › Sign-in background**; the choice is saved in the browser. The pause button in the corner is saved too. On a phone the artwork stays still. | `scenes.js` |
+| Sign-in page | A background beside the form. The first choice is Layers, calm lines that a client can see. The playful scenes are only there for who chooses them under **Appearance › Sign-in background**; the choice is saved in the browser. On a phone the artwork stays still. | `scenes.js` |
 | Loading | The layers of the logo draw themselves wherever a panel starts with "Loading" or "Reading" (`empty()` in `app.js`). | `motion.css` |
 | Buttons | Main buttons lift a little under the pointer, and most buttons give way when pressed. While its request runs a button shows a spinner, and after a confirmed save a check. | `press` in `app.js`, `motion.css` |
 | Checkboxes and switches | A checkbox draws its check from left to right. What turns something on or off (`enabled`, `data-write`, `data-feed` and so on, listed in `motion.css`) is a switch with a spring. | `motion.css` |

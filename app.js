@@ -444,7 +444,6 @@ async function signInOptions() {
     + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
 }
 // Without https a password can be read on its way, unless it never leaves this computer.
-$('encrypted').hidden = location.protocol !== 'https:';
 function plainHttp(secure) {
   const open = location.protocol === 'http:' && !['localhost','127.0.0.1','[::1]'].includes(location.hostname);
   $('plain-http').hidden = !open;

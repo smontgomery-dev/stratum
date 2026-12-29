@@ -35,11 +35,9 @@ const moves = (page,selector) => page.evaluate(async s => {
     }
     await page.click('[data-scene=knot]');
     await page.keyboard.press('Escape');
-    await page.click('.art-bar button');
-    assert.equal(await moves(page,'.art-scene'),false,'a paused scene moves');
+    assert.equal(await page.locator('#access .art button').count(),0);
     await page.reload();
     assert.equal(await page.getAttribute('[data-scene=knot]','aria-pressed'),'true');
-    assert.equal(await page.getAttribute('.art-bar button','aria-label'),'Play the animation');
 
     await page.click('#demo');
     await page.waitForSelector('#simulation');

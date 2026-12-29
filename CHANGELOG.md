@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.5 · 2026-12-29 · `acc371e5746b`
+
+### Features and improvements
+
+- The sign-in page shows only the animation and the form: the text, the pause button and the note about encryption are gone.
+
 ## 2026.12.29.4 · 2026-12-29 · `99fdbd2d4168`
 
 ### Features and improvements
