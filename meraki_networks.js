@@ -14,6 +14,8 @@
 //  - GET meraki/keys names the API keys already in use: with one, the next site starts at
 //    the list of networks. The key itself never comes back to the browser.
 //  - meraki/networks/{id}/reporting checks and sets syslog and SNMP (meraki_reporting.py).
+//    The last step does it for every chosen network with one review and one click.
+//  - meraki/networks/{id}/access: Stratum's own key and SNMP password (meraki_access.py).
 const merakiNetworks = (() => {
   const e = escapeText;
   const dialog = () => $('meraki-networks');
@@ -28,7 +30,8 @@ const merakiNetworks = (() => {
   let state = null, timer = null;
 
   const fresh = () => ({step:0,host:REGIONS[0][0],secret:'',busy:false,error:'',found:null,choice:new Map(),
-    labels:new Map(),filter:'',added:[],started:0,resign:null,saved:null,site:'',keys:null,use:null,sites:{}});
+    labels:new Map(),filter:'',added:[],started:0,resign:null,saved:null,site:'',keys:null,use:null,sites:{},
+    rules:true,setting:false,full:'',keepKey:true,needsKey:false});
   const sites = () => locations.map(s=>s.name);
   const flat = text => String(text||'').trim().toLowerCase();
   const plural = (n,word) => formatCount(n)+' '+word+(n===1?'':'s');
@@ -76,7 +79,7 @@ const merakiNetworks = (() => {
   function head() {
     return `<div class="dialog-head"><h2 id="mk-title">${state.resign ? 'Update Meraki API key' : 'Add Cisco Meraki'}</h2>
       <button type="button" class="icon" aria-label="Close" data-mk="close">${icon('close')}</button></div>
-      <div class="uh-meta">${icon('building')}<span>${e(activeOrganization().name)} · Read-only monitoring</span></div>` +
+      <div class="uh-meta">${icon('building')}<span>${e(activeOrganization().name)} · Nothing changes in Meraki until you confirm it</span></div>` +
       (state.resign ? '' : `<ol class="uh-steps" aria-label="Setup progress">${STEPS.map((name,i)=>
         `<li class="${i<state.step?'done':''}"${i===state.step?' aria-current="step"':''}><span>${i<state.step?icon('check'):i+1}</span>${e(name)}</li>`).join('')}</ol>`);
   }
@@ -89,7 +92,7 @@ const merakiNetworks = (() => {
   function keyStep() {
     if (state.saved) return `<h3>API key updated</h3>
       <div class="uh-found">${icon('check')}<span>The new key works and is saved for ${plural(state.saved.updated,'Meraki network')}. Stratum is reading ${state.saved.updated===1?'it':'them'} again now.</span></div>
-      ${state.saved.left ? `<p class="uh-note">${icon('warning')}<span>The new key does not reach ${plural(state.saved.left,'other network')} that used the old one. Open ${state.saved.left===1?'it':'each of them'} and choose Update API key.</span></p>` : ''}
+      ${state.saved.left ? `<p class="uh-note">${icon('warning')}<span>The new key does not reach ${plural(state.saved.left,'other network')} that used the old one. Open ${state.saved.left===1?'it':'each of them'} and choose Access.</span></p>` : ''}
       <div class="actions"><button type="button" class="primary" data-mk="close">Done</button></div>`;
     if (state.keys===null && !state.resign) return `<div class="uh-progress" role="status"><span class="uh-spin"></span>One moment…</div>`;
     if (state.use) return `<h3>Using the API key Stratum already has</h3>
@@ -113,15 +116,16 @@ const merakiNetworks = (() => {
           <small>${icon('shield')}<span>${state.resign ? 'Every network that used the old key gets the new one.' : 'One key covers every organization its administrator can open, so all your customers can come from one key.'}</span></small>
         </div>
         <div class="uh-guide"><b>Where to find it</b><ol>
-          <li>Sign in to the Meraki dashboard. A <b>read-only</b> administrator is enough.</li>
+          <li>Sign in to the Meraki dashboard as a <b>full</b> administrator of the organization. Stratum can then set up syslog and SNMP for you.</li>
           <li>Open <b>Organization</b>, then <b>API &amp; Webhooks</b> under Configure, and the <b>API keys and access</b> tab. With several organizations, open any one of them first.</li>
           <li>Choose <b>Generate API key</b> and copy it. It is shown once.</li>
           <li>Paste it here.</li></ol>
-          <p>No such page? Open your name at the top right, <b>My profile</b>, and look for <b>API access</b>. An administrator who signs in through single sign-on cannot create a key: use one with an email address and password. Each administrator can have two keys.</p></div>
+          <p>No such page? Open your name at the top right, <b>My profile</b>, and look for <b>API access</b>. An administrator who signs in through single sign-on cannot create a key: use one with an email address and password. Each administrator can have two keys.</p>
+          <p>A <b>read-only</b> administrator's key works too. You then set up syslog and SNMP yourself, with the exact steps from Stratum.</p></div>
       </div>
       ${alert()}
       <div class="uh-progress" role="status" aria-live="polite">${state.busy ? '<span class="uh-spin"></span>'+(state.resign ? 'Checking the new key…' : 'Asking Meraki for your organizations and their networks. With many customers this can take up to a minute…') : ''}</div>` +
-      (state.resign ? '' : `<p class="uh-hint">${icon('shield')}<span>Stratum Core reads the Meraki dashboard over HTTPS. It is the same whether a site has only a firewall or the whole stack: nothing is installed, and nothing is changed in the dashboard.</span></p>`) +
+      (state.resign ? '' : `<p class="uh-hint">${icon('shield')}<span>Stratum Core reads the Meraki dashboard over HTTPS. It is the same whether a site has only a firewall or the whole stack: nothing is installed. The last step shows what it would set in the dashboard, and sets it only when you confirm.</span></p>`) +
       actions(`<button type="submit" class="primary"${state.busy?' disabled':''}>${state.resign ? 'Check and save' : 'Check key and list networks'+icon('right')}</button>`,false);
   }
 
@@ -223,34 +227,110 @@ const merakiNetworks = (() => {
   }
 
   // ------------------------------------------------------------- step 4
-  // Syslog and SNMP stay inside a site, so each site is on its own here. Nothing in this
-  // step is needed for what is already shown, and it can be done later from the firewall.
+  // Everything that is ready is looked at first, one network after the other, and set up
+  // together with one click. What needs something from a person keeps a button of its own.
+  const isDone = s => s?.out?.status==='done' || (s?.polled && s.last);
+  const settable = s => s?.ready && s.out?.status==='review' && s.out.plan.snmp?.way!=='ask';
+  const tell = error => error.name==='TimeoutError' ? 'The Meraki dashboard did not answer in time.' : error.message;
+  const ask = (id,sent) => api('meraki/networks/'+id+'/reporting',sent,AbortSignal.timeout(90000)).catch(error=>({status:'error',reason:tell(error)}));
   async function look() {
     const mine = state;
     for (const a of mine.added) {
-      try { mine.sites[a.id] = await api('meraki/networks/'+a.id+'/reporting') }
-      catch(error) { mine.sites[a.id] = {why:error.message} }
+      let s;
+      try { s = await api('meraki/networks/'+a.id+'/reporting') } catch(error) { s = {why:error.message} }
       if (state!==mine) return;
+      mine.sites[a.id] = s;
+      if (s?.ready && !(s.polled && s.last)) {
+        s.busy = 'Checking what Meraki has now…';
+        if (mine.step===3) draw();
+        s.out = await ask(a.id,{});
+        s.busy = '';
+        if (state!==mine) return;
+      }
       if (mine.step===3) draw();
     }
   }
+  function keepFull() {
+    const key = body().querySelector('[name=full]'), kept = body().querySelector('[name=keep]');
+    if (key) { state.full = key.value.trim(); state.keepKey = kept.checked }
+  }
+  async function setAll() {
+    keepFull();
+    if (state.setting) return;
+    if (state.needsKey && !state.full) return fail('Enter the key of a full administrator.');
+    const mine = state, list = mine.added.filter(a=>settable(mine.sites[a.id]));
+    mine.setting = true; mine.error = '';
+    draw();
+    const pause = text => { mine.setting = false; mine.error = text; draw() };
+    if (mine.needsKey && mine.keepKey) {
+      const wrong = await saveKey(list[0].id,mine.full);
+      if (state!==mine) return;
+      if (wrong) return pause(wrong);
+      mine.full = ''; mine.needsKey = false;
+    }
+    for (const a of list) {
+      const s = mine.sites[a.id];
+      s.busy = 'Setting it up and reading it back…';
+      draw();
+      const out = await ask(a.id,{approve:s.out.plan.digest,rules:mine.rules,...(mine.full ? {password:mine.full} : {})});
+      if (state!==mine) return;
+      s.busy = '';
+      if (out?.needs_key) { mine.needsKey = true; mine.full = ''; return pause('') }
+      s.out = out || {status:'error',reason:'Stratum did not answer.'};
+      s.set = s.out.status==='done';
+      draw();
+    }
+    mine.setting = false; mine.full = ''; mine.needsKey = false;
+    draw();
+    await sync();
+  }
+  // The key of a full administrator takes the place of one that may only read.
+  async function saveKey(id,key) {
+    try {
+      const out = await api('meraki/networks/'+id+'/key',{password:key},AbortSignal.timeout(75000));
+      return out?.status==='online' ? '' : out?.reason || 'The key could not be saved.';
+    } catch(error) { return tell(error) }
+  }
+  // What the review of one network comes to, in a few words.
+  function sums({syslog,rules,snmp},done) {
+    const line = (ok,text) => `<li>${icon(ok ? 'check' : done ? 'warning' : 'right')}<span>${text}</span></li>`;
+    const out = [line(done || syslog.done,done || syslog.done ? 'Syslog goes to '+e(syslog.server) : 'Send syslog to '+e(syslog.server))];
+    if (rules) out.push(rules.way==='done' ? line(true,'Every outbound rule logs its connections') :
+      rules.way==='add' ? line(false,done ? 'Logging of the outbound rules was left as it is' : !state.rules ? 'Leave logging of the outbound rules as it is' : 'Turn on logging for '+plural(rules.count,'outbound rule')) :
+      line(false,'Logging of the outbound rules: '+e(rules.why)));
+    if (snmp) out.push(snmp.way==='done' || (done && snmp.way!=='no') ? line(true,'SNMP is read by the Stratum Relay') :
+      line(false,{add:'Turn on SNMPv3 for Stratum, encrypted',use:'Read the firewall with the SNMP login it has',ask:'SNMP is on, and Stratum needs its password'}[snmp.way] || e(snmp.why)));
+    return `<ul class="mk-plan">${out.join('')}</ul>`;
+  }
   function reportStep() {
+    const all = state.added.map(a=>state.sites[a.id]);
     const rows = state.added.map(a=>{
-      const s = state.sites[a.id];
-      const done = s?.polled && s.last;
-      const act = !s || done ? '' : s.ready ? `<button type="button" class="primary" data-mk-report="${e(a.id)}">Set up</button>` :
+      const s = state.sites[a.id], done = isDone(s), bad = s?.out?.status==='error', wait = !s || s.busy;
+      const act = wait || done || state.setting || settable(s) ? '' :
+        s.ready ? `<button type="button" data-mk-report="${e(a.id)}">${bad ? 'Check again' : s.out?.status==='by_hand' ? 'Show the steps' : 'Set up'}</button>` :
         s.needs==='relay' ? `<button type="button" data-mk-relay="${e(a.site)}">Add a Stratum Relay</button>` :
         s.needs==='network' ? `<button type="button" data-mk-site="${e(a.site)}">Edit site</button>` : '';
-      return `<li class="${!s ? 'wait' : done ? 'ok' : ''}"><div class="uh-read-head">${!s ? '<span class="uh-spin"></span>' : icon(done ? 'check' : s.ready ? 'shield' : 'pin')}
-          <span><b>${e(a.label)}</b><small>${e(a.site)}</small></span>${act}</div>
-        ${!s ? '' : `<p>${e(done ? 'Syslog arrives and SNMP is read.' : s.ready ? (s.polled ? 'SNMP is read. Waiting for the first syslog line.' : 'Ready: the Stratum Relay '+s.relay+' is at this site.') : s.why)}</p>`}</li>`;
+      const text = !s ? '' : s.busy ? `<p>${e(s.busy)}</p>` : bad ? `<p>${e(s.out.reason)}</p>` : s.out?.plan ? sums(s.out.plan,s.out.status==='done') :
+        `<p>${e(done ? 'Syslog arrives and SNMP is read.' : s.why)}</p>`;
+      return `<li class="${wait ? 'wait' : bad ? 'error' : done ? 'ok' : ''}"><div class="uh-read-head">${wait ? '<span class="uh-spin"></span>' : icon(done ? 'check' : bad ? 'warning' : s.ready ? 'shield' : 'pin')}
+          <span><b>${e(a.label)}</b><small>${e(a.site)}</small></span>${act}</div>${text}</li>`;
     }).join('');
-    return `<h3>Syslog and SNMP</h3>
+    const ready = all.filter(settable), checking = !state.setting && all.some(s=>!s || s.busy);
+    const quiet = ready.some(s=>s.out.plan.rules?.way==='add'), writes = ready.some(s=>s.out.plan.writes);
+    const set = all.some(s=>s?.set), off = state.setting ? ' disabled' : '';
+    return `<h3>${set && !ready.length && !all.some(s=>s?.out?.status==='error') ? 'Syslog and SNMP are set up' : 'Syslog and SNMP'}</h3>
       <div class="mk-why"><div><b>Syslog</b><span>Every connection, sign-ins and VPN clients of the firewall, and events of the switches.</span></div>
         <div><b>SNMP</b><span>Traffic on each interface of the firewall, read from inside the site.</span></div></div>
       <ul class="uh-read mk-read">${rows}</ul>
-      <p class="uh-hint">${icon('shield')}<span>You can do this later too: open the firewall and choose <b>Set up syslog and SNMP</b>.</span></p>
-      <div class="actions"><button type="button" class="primary" data-mk="finish">Finish</button></div>`;
+      ${state.needsKey && ready.length ? `<div class="mk-full"><label>The saved API key may only read. Enter the key of a full administrator
+          <input type="password" name="full" value="${e(state.full)}" maxlength="512" autocomplete="off" spellcheck="false"${off}></label>
+        <label class="check"><input type="checkbox" name="keep"${state.keepKey ? ' checked' : ''}${off}><span>Keep this key, encrypted, instead of the read-only one. Without this it is used once.</span></label></div>` : ''}
+      ${quiet ? `<label class="check"><input type="checkbox" data-mk-rules${state.rules ? ' checked' : ''}${off}><span>Turn on logging for the outbound firewall rules, so Stratum sees which connections the firewall allowed and which it blocked. Nothing else about the rules changes. A busy site sends more syslog.</span></label>` : ''}
+      ${alert()}
+      <p class="uh-hint">${icon(set ? 'lock' : 'shield')}<span>${set ? 'Stratum read it back from Meraki. The first lines and values can take a few minutes. Stratum keeps the API key and the SNMP password encrypted, and can change both for you: open the firewall and choose <b>Access</b>.' :
+        'Other syslog servers and SNMP users stay. You can do this later too: open the firewall and choose <b>Set up syslog and SNMP</b>.'}</span></p>
+      <div class="actions"><button type="button" class="${ready.length ? '' : 'primary'}" data-mk="finish"${off}>${ready.length ? 'Finish later' : 'Finish'}</button>
+        ${ready.length ? `<button type="button" class="primary" data-mk="set"${checking ? ' disabled' : off}>${state.setting ? 'Setting up…' : checking ? 'Checking…' : (writes ? 'Set up ' : 'Start reading ')+plural(ready.length,'network')}</button>` : ''}</div>`;
   }
 
   // One network: check what it has, show what will be set, set it, or give the steps.
@@ -268,8 +348,10 @@ const merakiNetworks = (() => {
     const NAMES = {applianceEventLog:'Appliance event log',applianceIpfilter:'Appliance flows',securityEvents:'Security events',switchEventLog:'Switch event log'};
     const roles = s => s.roles.map(r=>NAMES[r] || r.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' ')).join(', ');
     const part = (n,title,done,html) => `<section class="${done?'done':''}"><h3><span>${done ? icon('check') : n}</span>${title}</h3>${html}</section>`;
-    const RULES = '<p>To see connections, also turn on <b>Syslog</b> for the rules you want in the Meraki dashboard, under Security &amp; SD-WAN, Firewall.</p>';
-    function plan({syslog,snmp}) {
+    const logs = (rules,n,set) => !rules ? '' : part(n,'Connections',rules.way==='done',rules.way==='done' ? '<p>Every outbound rule logs its connections to syslog.</p>' :
+      rules.way!=='add' ? `<p>${e(rules.why)}</p>` : set ? '<p>Logging of the outbound rules was left as it is.</p>' :
+      `<label class="check"><input type="checkbox" name="rules" checked><span>Turn on <b>Syslog</b> for ${plural(rules.count,'outbound rule')} without it, so Stratum sees which connections the firewall allowed and which it blocked. Nothing else about the rules changes. A busy site sends more syslog.</span></label>`);
+    function plan({syslog,rules,snmp}) {
       const ways = {done:'<p>Stratum reads this firewall over SNMP.</p>',
         add:`<p>SNMP is off. Stratum turns on <b>SNMPv3</b> with a user named <b>stratum</b>, encrypted, with a password it makes and keeps. This covers the whole Meraki network, and only addresses inside the site can use it.</p>`,
         use:snmp?.user==='v2c' ? '<p>SNMP v2c is on. Stratum uses its community as it is and changes nothing. SNMPv3 is safer: a community is sent as plain text.</p>' :
@@ -278,17 +360,18 @@ const merakiNetworks = (() => {
           <label>${snmp?.user==='v2c' ? 'Community' : 'Passphrase of '+e(snmp?.user)}<input type="password" name="passphrase" maxlength="128" required autocomplete="off" spellcheck="false"></label>`,
         no:`<p>${e(snmp?.why)}</p>`};
       return part(1,'Syslog',syslog.done,`<p>${syslog.done ? 'Meraki sends its syslog to' : 'Stratum adds a syslog server:'} <b>${e(syslog.server)}</b>${syslog.done ? '.' : ', the Stratum Relay at this site. It gets: '+e(roles(syslog))+'.'}</p>
-          ${syslog.keeps.length ? `<p>Stays as it is: ${e(syslog.keeps.join(', '))}</p>` : ''}`) +
-        (snmp ? part(2,'SNMP',snmp.way==='done',ways[snmp.way]) : '');
+          ${syslog.keeps.length ? `<p>Stays as it is: ${e(syslog.keeps.join(', '))}</p>` : ''}`) + logs(rules,2) +
+        (snmp ? part(rules ? 3 : 2,'SNMP',snmp.way==='done',ways[snmp.way]) : '');
     }
     // The same two steps, done by the administrator in the Meraki dashboard.
-    function steps({syslog,snmp}) {
+    function steps({syslog,rules,snmp}) {
       const [host,port] = syslog.server.split(':');
       return `<p>In the Meraki dashboard, choose this network and open <b>Network-wide › Configure › General</b>. Go to <b>Reporting</b>.</p>` +
         part(1,'Syslog',syslog.done,syslog.done ? '<p>This is set.</p>' : `<p>Choose <b>Add a syslog server</b> and fill in:</p>
           <dl><div><dt>Server IP</dt><dd><code>${e(host)}</code></dd></div><div><dt>Port</dt><dd><code>${e(port)}</code></dd></div><div><dt>Roles</dt><dd>${e(roles(syslog))}</dd></div></dl>`) +
         (!snmp ? '' : part(2,'SNMP',['done','use'].includes(snmp.way),['done','use','ask'].includes(snmp.way) ? '<p>This is set.</p>' : snmp.way==='no' ? `<p>${e(snmp.why)}</p>` : `<p>Under <b>SNMP access</b> choose <b>V3 (username/password)</b> and add a user:</p>
           <dl><div><dt>Username</dt><dd><code>stratum</code></dd></div><div><dt>Passphrase</dt><dd>One of your own, at least 8 characters</dd></div><div><dt>Privacy mode</dt><dd>AES-128</dd></div></dl>`)) +
+        (rules?.way!=='add' ? '' : part(snmp ? 3 : 2,'Connections',false,'<p>Open <b>Security &amp; SD-WAN › Configure › Firewall</b> and turn on <b>Syslog</b> for the outbound rules you want.</p>')) +
         '<p>Choose <b>Save changes</b> there, then check here.</p>';
     }
     const buttons = (label,back='Close') => `<footer><button type="button" data-cancel>${back}</button>${action(label,true)}</footer>`;
@@ -302,21 +385,28 @@ const merakiNetworks = (() => {
       if (out.status==='review') {
         const ask = p.snmp?.way==='ask', reads = ['use','ask'].includes(p.snmp?.way);
         return show(plan(p)+buttons(p.writes ? 'Set it up' : reads ? 'Start reading SNMP' : 'Done','Cancel'),
-          v=>step({approve:p.digest,...(ask ? {passphrase:v.passphrase} : {})},p));
+          v=>step({approve:p.digest,rules:!!v.rules,...(ask ? {passphrase:v.passphrase} : {})},p));
       }
       if (out.status==='by_hand') return show(`<p>${e(out.reason)}</p>`+steps(p)+buttons('Check'),()=>step());
       if (out.status==='done') {
         const set = sent.approve, reads = p.snmp && p.snmp.way!=='no';
         await sync();
         return show(`<div class="uh-found">${icon('check')}<span>${set ? 'Done. Stratum read it back from Meraki.' : 'This Meraki network is set up.'}</span></div>
-          ${part(1,'Syslog',true,`<p>Meraki sends its syslog to <b>${e(p.syslog.server)}</b>. The first lines can take a few minutes.</p>`+RULES)}
-          ${!p.snmp ? '' : part(2,'SNMP',reads,reads ? '<p>The Stratum Relay reads the firewall over SNMP. Its interfaces appear after the first answer, in a few minutes.</p>' : `<p>${e(p.snmp.why)}</p>`)}
+          ${part(1,'Syslog',true,`<p>Meraki sends its syslog to <b>${e(p.syslog.server)}</b>. The first lines can take a few minutes.</p>`)}
+          ${logs(p.rules,2,true)}
+          ${!p.snmp ? '' : part(p.rules ? 3 : 2,'SNMP',reads,reads ? '<p>The Stratum Relay reads the firewall over SNMP. Its interfaces appear after the first answer, in a few minutes.</p>' : `<p>${e(p.snmp.why)}</p>`)}
           <footer>${action('Done',true)}</footer>`,over);
       }
       if (out.needs_key) return show(`<p>${e(out.reason)}</p>
         <label>API key of a full administrator<input type="password" name="key" maxlength="512" required autocomplete="off" spellcheck="false"></label>
-        ${seen ? `<details><summary>Or set it yourself in the Meraki dashboard</summary>${steps(seen)}<button type="button" data-check>Check</button></details>` : ''}`+buttons('Use this key once'),
-        v=>step({...sent,password:v.key.trim()},seen)).querySelector('[data-check]')?.addEventListener('click',()=>step());
+        <label class="check"><input type="checkbox" name="keep" checked><span>Keep this key, encrypted, instead of the read-only one. Without this it is used once.</span></label>
+        ${seen ? `<details><summary>Or set it yourself in the Meraki dashboard</summary>${steps(seen)}<button type="button" data-check>Check</button></details>` : ''}`+buttons('Continue'),
+        async v=>{
+          if (!v.keep) return step({...sent,password:v.key.trim()},seen);
+          const wrong = await saveKey(id,v.key.trim());
+          if (wrong) throw new Error(wrong);
+          return step(sent,seen);
+        }).querySelector('[data-check]')?.addEventListener('click',()=>step());
       return show(`<p class="error" role="alert">${e(out.reason)}</p>`+buttons('Check again'),()=>step());
     }
     let now;
@@ -326,6 +416,43 @@ const merakiNetworks = (() => {
     if (now.ready) return step();
     const next = now.needs==='relay' ? 'Add a Stratum Relay' : now.needs==='network' ? 'Edit site' : '';
     show(`<p>${e(now.why)}</p>`+(next ? buttons(next) : `<footer>${action('Close',true)}</footer>`),()=>{ over(); if (next) goTo(now.needs,now.site) });
+  }
+  // The logins Stratum has for a network. It makes new ones itself; no answer holds one.
+  async function manage(id) {
+    const {panel,action} = opUI, at = 'meraki/networks/'+id+'/access', guide = $('guide');
+    const name = devices.find(d=>d.id===id)?.latest?.meraki?.network || 'Meraki';
+    const show = html => panel('Access Stratum manages · '+name,`<div class="mk-report">${html}</div><footer>${action('Done',true)}</footer>`,()=>{ guide.close(); sync() });
+    const when = x => x.since ? ` Last changed ${e(date(x.since))} by ${e(x.by)}.` : '';
+    async function load(said='',wrong='') {
+      let now;
+      try { now = await api(at) } catch(error) { now = {why:error.message} }
+      if (!now || !guide.open) return;
+      const {key,snmp} = now, off = now.why ? ' disabled' : '';
+      const form = show(`${wrong ? `<p class="error">${e(wrong)}</p>` : said ? `<div class="uh-found" role="status">${icon('check')}<span>${e(said)}</span></div>` : ''}
+        <p>${now.why ? e(now.why) : 'Stratum keeps these encrypted and shows them to nobody. It can replace them itself, so that no person knows them.'}</p>
+        ${!key ? '' : `<section><h3>Dashboard API key</h3>
+          <p>${key.stratum ? 'Made by Stratum' : 'Pasted by an administrator'}, ending in <code>${e(key.ends)}</code>. ${plural(key.networks,'network')} use${key.networks===1?'s':''} it.${when(key)}</p>
+          ${key.note ? `<p>${e(key.note)}</p>` : ''}
+          ${key.moving ? `<p role="status"><b>The new key is made.</b> ${key.late ? 'Meraki does not accept it everywhere yet. Stratum tries again every minute, for a day, and uses the old key meanwhile.' : 'Meraki can take five minutes until it works everywhere. Stratum changes over by itself and uses the old key until then.'}</p>` :
+            (key.stratum ? '' : `<label class="check"><input type="checkbox" name="revoke"${off}><span>Also revoke the pasted key at Meraki. Anything else that uses it stops working.</span></label>`)+
+            `<p class="mk-act"><button type="button" data-renew="key"${off}>${key.stratum ? 'Change it now' : 'Replace it with one only Stratum knows'}</button><button type="button" class="link" data-paste>Enter another key</button></p>`}</section>`}
+        ${!snmp ? '' : `<section><h3>SNMP login</h3><p>SNMPv3 user <code>${e(snmp.user)}</code>.${when(snmp)}</p>
+          <p>After a change, SNMP can pause for a few minutes until the firewall has the new password.</p>
+          <p class="mk-act"><button type="button" data-renew="snmp"${off}>Change it now</button></p></section>`}`);
+      form.querySelector('[data-paste]')?.addEventListener('click',()=>{ guide.close(); wizard.resign(devices.find(d=>d.id===id)) });
+      form.querySelectorAll('[data-renew]').forEach(b=>b.addEventListener('click',async()=>{
+        const what = b.dataset.renew, revoke = !!form.querySelector('[name=revoke]')?.checked;
+        form.querySelectorAll('button').forEach(x=>{ x.disabled = true });
+        b.textContent = 'Changing…';
+        try {
+          const out = await api(at,{what,revoke},AbortSignal.timeout(170000));
+          if (out?.status==='error') return load('',out.reason);
+          return load(out?.status==='moving' ? '' : what==='key' ? 'Done. The new key is in use.' : 'Done. Meraki has the new password, and the Stratum Relay uses it from its next read.');
+        } catch(error) { return load('',tell(error)) }
+      }));
+    }
+    show('<p role="status">One moment…</p>');
+    return load();
   }
   function goTo(needs,name) {
     const site = locations.find(s=>s.name===name);
@@ -431,6 +558,7 @@ const merakiNetworks = (() => {
     if (act==='all') { matchAll(); state.error = ''; return draw() }
     if (act==='none') { state.choice.clear(); return draw() }
     if (act==='more') { stop(); return start() }
+    if (act==='set') return setAll();
     if (act==='finish') { dialog().close(); return navigate('devices') }
   }
 
@@ -446,6 +574,7 @@ const merakiNetworks = (() => {
     });
     box.addEventListener('change',event=>{
       const t = event.target, i = t.dataset?.mkNetwork, org = t.dataset?.mkOrg;
+      if (t.dataset?.mkRules!==undefined) { keepFull(); state.rules = t.checked; draw(); return body().querySelector('[data-mk-rules]').focus({preventScroll:true}) }
       if (t.name==='host') { keep(); state.error = ''; return draw() }
       if (i===undefined && org===undefined) return;
       const set = (n,value) => value ? state.choice.set(n.address,value) : state.choice.delete(n.address);
@@ -470,6 +599,8 @@ const merakiNetworks = (() => {
   document.addEventListener('click',event=>{
     const logs = event.target.closest?.('[data-mk-reporting]');
     if (logs) { if ($('detail').open) $('detail').close(); return reporting(logs.dataset.mkReporting) }
+    const own = event.target.closest?.('[data-mk-access]');
+    if (own) { if ($('detail').open) $('detail').close(); return manage(own.dataset.mkAccess) }
     const b = event.target.closest?.('[data-mk-resign]');
     if (b) wizard.resign(devices.find(d=>d.id===b.dataset.mkResign));
   });

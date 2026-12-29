@@ -5,7 +5,10 @@ Stratum Relay at the site they add what the API leaves out:
   syslog   connections, sign-ins and VPN clients of the MX, events of the switches
   SNMP     traffic of every MX interface, read by the Stratum Relay on the LAN
 
-One review covers both. It reads what the network has now and says what is missing.
+An MX reports whether it allowed or blocked a connection only where Syslog is on for the
+outbound rule that decided it, so this can be turned on for all of them. Nothing else of a rule changes.
+
+One review covers everything. It reads what the network has now and says what is missing.
 Stratum can set it (Network-wide, General, Reporting in the dashboard), or the
 administrator does it there and Stratum checks it. Then the MX is polled over SNMP.
 
@@ -14,14 +17,15 @@ only when what was reviewed is still what would be sent, read back, and the old 
 put back when the result differs. Syslog servers that are there stay. SNMP that is on
 already is used as it is and never changed; only SNMP that is off is turned on.
 
-Most API keys in Stratum are read-only, as the setup recommends. For this change a key of
-a full administrator can be given once. It is used for the change and not stored.
+With the key of a full administrator in Stratum, nothing more is needed. When the saved one
+may only read, another can be given for this change. It is used once and not stored.
 
 Endpoints, from Meraki's OpenAPI document v1.77.0:
   GET /organizations/{id}/devices/syslog/servers/byNetwork
   GET /organizations/{id}/devices/syslog/servers/roles/byNetwork
   PUT /networks/{id}/devices/syslog/servers
   GET, PUT /networks/{id}/snmp
+  GET, PUT /networks/{id}/appliance/firewall/l3FirewallRules (through flare_meraki.py)
 """
 
 from __future__ import annotations
@@ -39,7 +43,9 @@ from sqlalchemy.exc import IntegrityError
 
 import approvals
 import db
+import flare_meraki
 import meraki
+import meraki_access
 import meraki_networks
 import port_config
 import receiver_ports
@@ -52,7 +58,7 @@ AUTH = {"SHA-1": "sha", "SHA-256": "sha256", "SHA-384": "sha384", "SHA-512": "sh
 MOST = 10  # Syslog servers Meraki suggests at most for a network.
 READ_ONLY = (
     "The API key in Stratum may only read. Enter the key of a full administrator of this "
-    "Meraki organization: it is used for this one change and not stored."
+    "Meraki organization."
 )
 
 
@@ -63,6 +69,8 @@ class Change(BaseModel):
     approve: str | None = Field(default=None, max_length=64)
     # Of an SNMP user or community that Meraki does not show.
     passphrase: SecretStr = Field(default=SecretStr(""), max_length=128)
+    # Turn on Syslog for the outbound rules too, when the review found some without.
+    rules: bool = True
 
 
 def _network(c, user, uid):
@@ -132,6 +140,7 @@ def state(c, user, uid):
         "mx": mx.name if mx else None,
         "mx_address": mx.address if mx and not mx.cloud else None,
         "switches": "switch" in roles,
+        "appliance": "appliance" in roles,
         "polled": None,
         "why": "",
         "by_hand": "",
@@ -237,7 +246,7 @@ def snmp_plan(now_, passphrase=""):
 
 
 class Writer(meraki.Dashboard):
-    """Reads and writes these two settings. The only other writes: flare_meraki.py."""
+    """Reads and writes these settings. Other writes: flare_meraki.py, meraki_access.py."""
 
     async def servers(self, client, organization, network, **args):
         rows = await self.pages(
@@ -302,6 +311,40 @@ class Writer(meraki.Dashboard):
                 f"Meraki saved something else than was asked for, so the old {what} "
                 "settings were put back."
             )
+
+    async def outbound(self, client, writer, network):
+        """(plan, rules, default) of the outbound rules: which of them log nothing."""
+        try:
+            rows, default = await writer.look(client)
+        except MerakiProblem as exc:
+            return {"way": "no", "why": exc.reason}, None, None
+        except (httpx.HTTPError, TimeoutError):
+            return {"way": "no", "why": "The outbound rules could not be read."}, None, None  # fmt: skip
+        quiet = [r for r in rows if not r.get("syslogEnabled")]
+        plan = {
+            "way": "add" if quiet or default is False else "done",
+            "count": len(quiet) + (default is False),
+            "total": len(rows) + (default is not None),
+        }
+        return plan, rows, default
+
+    async def log_rules(self, client, writer, rows, default):
+        """Turn on Syslog for every outbound rule. Why it did not work, or ""."""
+        after = [r | {"syslogEnabled": True} for r in rows]
+        logs = None if default is None else True
+        try:
+            await writer.write(client, after, logs)
+            held, held_default = await writer.rules(client)
+            if flare_meraki.same(held, after) and held_default == logs:
+                return ""
+            await writer.write(client, rows, default)
+            return "Meraki saved something else than was asked for, so the old rules were put back."  # fmt: skip
+        except flare_meraki.ReadOnly as exc:
+            raise MerakiProblem(READ_ONLY) from exc
+        except flare_meraki.Stopped:
+            return "Meraki refused this, so the rules are as they were."
+        except (httpx.HTTPError, TimeoutError, MerakiProblem):
+            return "Meraki did not confirm this. Check Security & SD-WAN, Firewall in the Meraki dashboard."  # fmt: skip
 
     async def run(self, place, key, now_, data):
         host, organization, network = place
@@ -376,21 +419,31 @@ class Writer(meraki.Dashboard):
                     "address": now_["mx_address"],
                     "mx": now_["mx"],
                 }
-            writes = not syslog["done"] or bool(snmp and snmp["way"] == "add")
+            rules, rows, default = None, None, None
+            writer = flare_meraki.Writer(place, key, self.transport)
+            if now_["appliance"]:
+                rules, rows, default = await self.outbound(client, writer, network)
+            logs = bool(rules and rules["way"] == "add")
+            writes = not syslog["done"] or logs or bool(snmp and snmp["way"] == "add")
             seen = [network, before, after]
             if snmp:
                 # A password entered for what is set does not make it something else.
                 way = "use" if snmp["way"] == "ask" else snmp["way"]
                 seen += [way, snmp["address"], snmp.get("user")]
+            if logs:
+                # Whether they are wanted is the administrator's choice in the same review.
+                seen += [rows, default]
             plan = {
                 "syslog": syslog,
+                "rules": rules,
                 "snmp": snmp,
                 "writes": writes,
                 # Without a password or community in it: this goes to the browser.
                 "digest": hashlib.sha256(json.dumps(seen).encode()).hexdigest(),
             }
             out = {"status": "review", "plan": plan}
-            if syslog["done"] and (not snmp or snmp["way"] in ("done", "no")):
+            settled = not snmp or snmp["way"] in ("done", "no")
+            if syslog["done"] and settled and not logs:
                 return out | {"status": "done"}, None
             if writes and now_["by_hand"]:
                 return out | {"status": "by_hand", "reason": now_["by_hand"]}, None
@@ -410,6 +463,10 @@ class Writer(meraki.Dashboard):
                     lambda held: _same(held, after),
                     "syslog",
                 )
+            if logs and data.rules:
+                # Not worth stopping for: the connections arrive without it too.
+                why = await self.log_rules(client, writer, rows, default)
+                rules |= {"way": "failed", "why": why} if why else {"way": "done"}
             if snmp and snmp["way"] == "add":
                 # SHA-1 and AES-128 are what every Meraki firmware with SNMPv3 has. The
                 # passphrase is made here and shown to nobody.
@@ -502,7 +559,7 @@ async def change(user, uid, data: Change):
                 a=user["name"],
                 cut=now() - 60,
             ).scalar_one()
-            if recent >= 12:
+            if recent >= 240:  # Setting up many sites at once is fine.
                 raise HTTPException(429, "Too many tries. Wait a minute and try again.")
             audit(c, user, "meraki reporting check", uid, row["site"])
             if now_["mx_address"] and not now_["polled"]:
@@ -532,8 +589,11 @@ async def change(user, uid, data: Change):
 
     def save():
         with db.engine.begin() as c:
-            audit(c, user, "meraki reporting set", uid, row["site"], {"syslog": out["plan"]["syslog"]["server"], "snmp": bool(login)})  # fmt: skip
-            return _poll(c, user, row, now_, login) if login else None
+            audit(c, user, "meraki reporting set", uid, row["site"], {"syslog": out["plan"]["syslog"]["server"], "snmp": bool(login), "rules": (out["plan"]["rules"] or {}).get("way") == "done"})  # fmt: skip
+            device = _poll(c, user, row, now_, login) if login else None
+            if device and out["plan"]["snmp"]["way"] == "add":
+                meraki_access.remember(c, user, device, "snmp", USER)
+            return device
 
     try:
         out["device"] = await asyncio.to_thread(save)

@@ -734,6 +734,12 @@ async def worker():
         except Exception:
             log.exception("Whether firewalls still use Stratum Flare was not checked.")
         try:
+            import meraki_access  # it reads flare_meraki's keys
+
+            await asyncio.to_thread(meraki_access.run_due)
+        except Exception:
+            log.exception("Stratum's own Meraki API keys could not be renewed.")
+        try:
             import firewall_feeds  # it reads this module
 
             await asyncio.to_thread(firewall_feeds.run_due)

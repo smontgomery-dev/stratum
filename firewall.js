@@ -525,7 +525,8 @@ const firewallView = (() => {
     const snmp = !twin ? 'SNMP is not set up.' : up ? 'SNMP is read from the site.' : twin.latest?.reason ? 'SNMP: '+twin.latest.reason : 'Waiting for the first SNMP answer.';
     return `<p class="report-note">${esc(events+sending)} ${log ? `<button class="link" data-firewall-logs="${esc(log.id)}">Open firewall logs</button>` : ''}
       </p><p class="report-note">${esc(snmp)} ${twin ? `<button class="link" data-device="${esc(twin.id)}">Interfaces and traffic</button>` : ''}
-      ${admin && d.parent && !currentUser.scope && !(twin && recent(log?.last_seen)) ? `<button class="link" data-mk-reporting="${esc(d.parent)}">Set up syslog and SNMP</button>` : ''}</p>`;
+      ${admin && d.parent && !currentUser.scope && !(twin && recent(log?.last_seen)) ? `<button class="link" data-mk-reporting="${esc(d.parent)}">Set up syslog and SNMP</button>` : ''}
+      ${admin && d.parent && !currentUser.scope ? `<button class="link" data-mk-access="${esc(d.parent)}">Access</button>` : ''}</p>`;
   }
   // FortiGate: how the optional read-only REST API read (routing) went.
   // What the REST API token brought in, and what to change when something is missing.

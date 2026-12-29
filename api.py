@@ -118,6 +118,7 @@ import lookalikes
 import mail
 import maintenance
 import meraki
+import meraki_access
 import meraki_networks
 import meraki_reporting
 import mobile
@@ -3207,6 +3208,19 @@ async def meraki_reporting_change(
 ):
     """Review syslog and SNMP of a Meraki network, or set what was reviewed."""
     return await meraki_reporting.change(user, uid, data)
+
+
+@app.get("/meraki/networks/{uid}/access")
+def meraki_access_state(uid: str, user: ScopedUser):
+    """The API key and SNMP login Stratum has for this network, without the secrets."""
+    with engine.connect() as c:
+        return meraki_access.state(c, user, uid)
+
+
+@app.post("/meraki/networks/{uid}/access")
+async def meraki_access_change(uid: str, data: meraki_access.Renew, user: ScopedUser):
+    """Have Stratum make a new API key or SNMP password and use it from then on."""
+    return await meraki_access.renew(user, uid, data)
 
 
 @app.post("/meraki/networks/discover")

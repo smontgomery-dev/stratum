@@ -902,3 +902,261 @@ def test_a_relay_only_gets_firewalls_that_send_to_it(client, lab, relay):
     poll_now(client)
     with db.engine.connect() as c:
         assert firewall_logs.addresses(c, tenant, "Summit Law") == []
+
+
+# ------------------------------------------------------- the rules' logging, the logins
+
+
+RULE = {
+    "comment": "Guests only web",
+    "policy": "allow",
+    "protocol": "tcp",
+    "srcPort": "Any",
+    "srcCidr": "10.0.9.0/24",
+    "destPort": "80,443",
+    "destCidr": "Any",
+    "syslogEnabled": False,
+}
+
+
+def full(client, network):
+    """The key of a full administrator takes the place of the first one."""
+    body = {"password": WRITE_KEY}
+    assert client.post(f"/meraki/networks/{network}/key", json=body).json()["updated"]
+
+
+def saved(network):
+    import db
+
+    (row,) = sql("SELECT secret FROM devices WHERE id=:i", i=network)
+    return json.loads(db.vault().decrypt(row["secret"].encode()))[1]
+
+
+def test_one_full_key_sets_up_everything(client, lab, relay):
+    at, _ = relay
+    full(client, at.split("/")[3])
+    lab.rules[OFFICE] = [dict(RULE), RULE | {"comment": "IT", "syslogEnabled": True}]
+    lab.logs_default = False
+    plan = client.post(at, json={}).json()["plan"]
+    assert plan["rules"] == {"way": "add", "count": 2, "total": 3}
+    done = client.post(at, json={"approve": plan["digest"]}).json()
+    assert done["status"] == "done" and done["plan"]["rules"]["way"] == "done"
+    # Only the logging changed, in the same order.
+    assert lab.rules[OFFICE] == [
+        RULE | {"syslogEnabled": True},
+        RULE | {"comment": "IT", "syslogEnabled": True},
+    ]
+    assert lab.logs[OFFICE] is True
+    assert lab.syslog[OFFICE] and lab.snmp[OFFICE]["access"] == "users"
+
+
+def test_the_rules_can_be_left_as_they_are(client, lab, relay):
+    at, _ = relay
+    full(client, at.split("/")[3])
+    lab.rules[OFFICE] = [dict(RULE)]
+    plan = client.post(at, json={}).json()["plan"]
+    send = {"approve": plan["digest"], "rules": False}
+    assert client.post(at, json=send).json()["status"] == "done"
+    assert lab.rules[OFFICE] == [RULE] and lab.syslog[OFFICE]
+    # A rule that changed after the review stops everything.
+    plan = client.post(at, json={}).json()["plan"]
+    lab.rules[OFFICE] = [RULE | {"policy": "deny"}]
+    out = client.post(at, json={"approve": plan["digest"]}).json()
+    assert "changed since" in out["reason"]
+
+
+def test_a_problem_with_the_rules_does_not_stop_the_rest(client, lab, relay):
+    at, _ = relay
+    full(client, at.split("/")[3])
+    lab.templates.add(OFFICE)
+    plan = client.post(at, json={}).json()["plan"]
+    assert plan["rules"]["way"] == "no" and "template" in plan["rules"]["why"]
+    done = client.post(at, json={"approve": plan["digest"]}).json()
+    assert done["status"] == "done" and done["device"]
+    # Saved differently: the old rules come back, and it says so.
+    lab.templates.clear()
+    lab.rules[OFFICE] = [dict(RULE)]
+    plan = client.post(at, json={}).json()["plan"]
+    lab.spoil = True
+    done = client.post(at, json={"approve": plan["digest"]}).json()
+    assert done["plan"]["rules"]["way"] == "failed"
+    assert "put back" in done["plan"]["rules"]["why"]
+    assert lab.rules[OFFICE] == [RULE]
+
+
+def test_stratum_makes_its_own_key(client, lab, relay):
+    import db
+
+    network = relay[0].split("/")[3]
+    second = add(client, "N_3002")
+    at = f"/meraki/networks/{network}/access"
+    full(client, network)
+    # Stratum Flare has a copy for its rules.
+    mx_ = sql("SELECT id FROM devices WHERE platform='meraki-mx'")[0]["id"]
+    copy = db.vault().encrypt(WRITE_KEY.encode()).decode()
+    sql(
+        """INSERT INTO flare_meraki(device,tenant,created,actor,secret,sum,items,written,
+        tried) SELECT id,tenant,1,'a',:k,'',0,0,0 FROM devices WHERE id=:i""",
+        k=copy,
+        i=mx_,
+    )
+    key = client.get(at).json()["key"]
+    assert (key["stratum"], key["ends"], key["networks"]) == (False, "ator", 2)
+    out = client.post(at, json={"what": "key"})
+    assert out.json() == {"status": "done"}, out.text
+    made = saved(network)
+    assert made.startswith("lab-made-") and saved(second) == made
+    flare_copy = sql("SELECT secret FROM flare_meraki")[0]["secret"]
+    assert db.vault().decrypt(flare_copy.encode()).decode() == made
+    # The pasted key may be in use elsewhere: it stays, and the page says so.
+    assert lab.keys[WRITE_KEY] == [WRITE_KEY, made]
+    text = client.get(at).text
+    assert "still works at Meraki" in text and made not in text
+    key = client.get(f"/meraki/networks/{second}/access").json()["key"]
+    assert key["stratum"] is True and key["by"] and key["moving"] is None
+    # Meraki allows two keys, so the next one needs room.
+    out = client.post(at, json={"what": "key"}).json()
+    assert out["status"] == "error" and "already has two" in out["reason"]
+    assert saved(network) == made
+    lab.keys[WRITE_KEY].remove(WRITE_KEY)
+    assert client.post(at, json={"what": "key"}).json()["status"] == "done"
+    # Its own old key is revoked without being asked.
+    assert lab.keys[WRITE_KEY] == [saved(network)] != [made]
+    assert client.get(at).json()["key"]["note"] is None
+    assert nowhere(made) and nowhere(saved(network))
+    # The polls go on with it.
+    poll_now(client, 2)
+    assert sql("SELECT latest FROM devices WHERE id=:i", i=second)[0]["latest"].count('"online"')  # fmt: skip
+
+
+def test_the_old_key_stays_until_the_new_one_works_everywhere(client, lab, relay):
+    import meraki_access
+
+    network = relay[0].split("/")[3]
+    at = f"/meraki/networks/{network}/access"
+    full(client, network)
+    lab.waiting = {SUMMIT}
+    out = client.post(at, json={"what": "key", "revoke": True}).json()
+    assert out == {"status": "moving"}
+    assert saved(network) == WRITE_KEY and len(lab.keys[WRITE_KEY]) == 2
+    assert client.get(at).json()["key"]["moving"]
+    # Asking again makes no third key.
+    assert client.post(at, json={"what": "key"}).json() == {"status": "moving"}
+    late = meraki_access.now() + 120
+    assert meraki_access.run_due(late) == 0 and saved(network) == WRITE_KEY
+    lab.waiting = set()
+    assert meraki_access.run_due(late + 120) == 1
+    assert lab.keys[WRITE_KEY] == [saved(network)]
+    assert meraki_access.run_due(late + 240) == 0
+
+
+def test_a_key_that_somebody_entered_meanwhile_counts(client, lab, relay):
+    import meraki_access
+
+    network = relay[0].split("/")[3]
+    full(client, network)
+    lab.waiting = {SUMMIT}
+    client.post(f"/meraki/networks/{network}/access", json={"what": "key"})
+    body = {"password": KEY}
+    client.post(f"/meraki/networks/{network}/key", json=body)
+    lab.waiting = set()
+    assert meraki_access.run_due(meraki_access.now() + 120) == 0
+    assert saved(network) == KEY
+
+
+def test_a_new_key_that_never_works_is_given_up(client, lab, relay):
+    import meraki_access
+
+    network = relay[0].split("/")[3]
+    at = f"/meraki/networks/{network}/access"
+    full(client, network)
+    lab.waiting = {SUMMIT}
+    client.post(at, json={"what": "key"})
+    sql("UPDATE managed_logins SET changed=changed-90000")
+    assert meraki_access.run_due(meraki_access.now() + 120) == 0
+    key = client.get(at).json()["key"]
+    assert key["moving"] is None and "within a day" in key["note"]
+    assert key["stratum"] is False and saved(network) == WRITE_KEY
+
+
+def test_a_key_used_elsewhere_in_stratum_is_not_revoked(client, lab, relay):
+    network = relay[0].split("/")[3]
+    second = add(client, "N_3002")
+    full(client, network)
+    # Another Stratum organization reads its network with the same key.
+    move_to_another_organization_device(second)
+    out = client.post(
+        f"/meraki/networks/{network}/access", json={"what": "key", "revoke": True}
+    )
+    assert out.json()["status"] == "done"
+    assert WRITE_KEY in lab.keys[WRITE_KEY] and saved(second) == WRITE_KEY
+    assert "used elsewhere" in client.get(f"/meraki/networks/{network}/access").text
+
+
+def move_to_another_organization_device(uid):
+    sql(
+        "INSERT INTO organizations(id,name,collector) VALUES('elsewhere','Elsewhere','y')"
+    )
+    sql("INSERT INTO sites(tenant,name) VALUES('elsewhere','Summit Law')")
+    sql("UPDATE devices SET tenant='elsewhere',collector='y' WHERE id=:i", i=uid)
+
+
+def test_a_new_snmp_password(client, lab, relay):
+    report, _ = relay
+    network = report.split("/")[3]
+    at = f"/meraki/networks/{network}/access"
+    full(client, network)
+    assert client.get(at).json()["snmp"] is None
+    assert client.post(at, json={"what": "snmp"}).status_code == 409
+    plan = client.post(report, json={}).json()["plan"]
+    client.post(report, json={"approve": plan["digest"]})
+    first = snmp_device()[1]
+    assert client.get(at).json()["snmp"]["by"]
+    lab.snmp[OFFICE]["users"].append({"username": "noc", "passphrase": "theirs-12"})
+    assert client.post(at, json={"what": "snmp"}).json() == {"status": "done"}
+    users = {u["username"]: u["passphrase"] for u in lab.snmp[OFFICE]["users"]}
+    login = snmp_device()[1]
+    assert login == ["stratum;auth=sha", users["stratum"]] != first
+    assert users["noc"] == "theirs-12"
+    assert lab.snmp[OFFICE]["privacy"] == {"protocol": "AES-128"}
+    assert nowhere(users["stratum"])
+    # Another user whose password is not shown would lose it.
+    lab.snmp[OFFICE]["users"][1].pop("passphrase")
+    out = client.post(at, json={"what": "snmp"}).json()
+    assert "other SNMP users" in out["reason"] and snmp_device()[1] == login
+
+
+def test_an_snmp_password_that_was_not_saved_is_put_back(client, lab, relay):
+    report, _ = relay
+    network = report.split("/")[3]
+    full(client, network)
+    plan = client.post(report, json={}).json()["plan"]
+    client.post(report, json={"approve": plan["digest"]})
+    before, held = snmp_device()[1], dict(lab.snmp[OFFICE])
+    lab.spoil = True
+    out = client.post(f"/meraki/networks/{network}/access", json={"what": "snmp"})
+    assert "put back" in out.json()["reason"]
+    assert lab.snmp[OFFICE] == held and snmp_device()[1] == before
+    # A key that may only read cannot do it.
+    client.post(f"/meraki/networks/{network}/key", json={"password": KEY})
+    out = client.post(f"/meraki/networks/{network}/access", json={"what": "snmp"})
+    assert "may only read" in out.json()["reason"] and snmp_device()[1] == before
+
+
+def test_who_may_change_the_logins(client, lab, relay, monkeypatch):
+    import approvals
+    import port_config
+    from test_app import login
+
+    at = f"/meraki/networks/{relay[0].split('/')[3]}/access"
+    full(client, relay[0].split("/")[3])
+    monkeypatch.setattr(approvals, "required", lambda c, t: True)
+    assert "second administrator" in client.get(at).json()["why"]
+    assert client.post(at, json={"what": "key"}).status_code == 409
+    monkeypatch.setattr(port_config, "enabled", lambda c: False)
+    assert client.post(at, json={"what": "key"}).status_code == 409
+    assert lab.keys[WRITE_KEY] == [WRITE_KEY]
+    client.post("/logout")
+    login(client, "viewer")
+    assert client.get(at).status_code == 403
+    assert client.post(at, json={"what": "key"}).status_code == 403

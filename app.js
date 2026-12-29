@@ -1668,7 +1668,7 @@ function controllerReport(d,history,networks) {
   const hostedNote = d.hosted ? `<p class="report-note hosted-note">${icon('wifi')}<span>Hosted controller at <b>${escapeText(d.hosted.where)}</b>, UniFi site <b>${escapeText(v.hostname||d.hosted.site)}</b>. Stratum Core reads it over HTTPS with ${v.unifi?.sign_in==='user'?'a user name':'an API key'}.</span>${admin ? `<button type="button" data-uh-resign="${escapeText(d.id)}">Update sign-in</button>` : ''}</p>` : '';
   if (v.unifi) return hostedNote + (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
-  if (d.merakiNetwork) return `<p class="report-note hosted-note">${icon('topology')}<span>Meraki network <b>${escapeText(v.meraki?.network||v.hostname||d.name)}</b>${v.meraki?.organization && v.meraki.organization!==v.meraki.network ? ' of <b>'+escapeText(v.meraki.organization)+'</b>' : ''}. Stratum Core reads it from the Meraki dashboard over HTTPS with an API key.</span>${admin ? `<button type="button" data-mk-resign="${escapeText(d.id)}">Update API key</button>` : ''}</p>` +
+  if (d.merakiNetwork) return `<p class="report-note hosted-note">${icon('topology')}<span>Meraki network <b>${escapeText(v.meraki?.network||v.hostname||d.name)}</b>${v.meraki?.organization && v.meraki.organization!==v.meraki.network ? ' of <b>'+escapeText(v.meraki.organization)+'</b>' : ''}. Stratum Core reads it from the Meraki dashboard over HTTPS with an API key.</span>${admin ? `<button type="button" data-mk-access="${escapeText(d.id)}">Access</button>` : ''}</p>` +
     (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + (v.meraki ? merakiReport(v) + merakiWireless(v,config) : '') + '<h3>Recent polls</h3>'+log;
   if (d.platform==='meraki') return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') +
     (v.meraki ? merakiReport(v) : '') + '<h3>Recent polls</h3>'+log;
@@ -3684,7 +3684,7 @@ function editDevice(d) {
     secret('Authentication password, or v2c community','password','Leave empty to keep the stored one.')+
     secret(`Privacy password (${d.platform==='watchguard'?'DES':'AES'})`,'privacy','Leave empty if it is the same as the authentication password.')
     : d.hosted ? '<p class="report-note">For a new API key or password, open the report and choose Update sign-in. It reaches every site of this controller.</p>'
-    : d.merakiNetwork ? '<p class="report-note">For a new API key, open the report and choose Update API key. It reaches every network that uses the old one.</p>'
+    : d.merakiNetwork ? '<p class="report-note">For a new API key, open the report and choose Access. A new key reaches every network that uses the old one.</p>'
     : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
       secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
   // FortiGate: an optional REST API token for routing, FortiSwitches and FortiAPs.

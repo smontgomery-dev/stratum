@@ -4739,6 +4739,13 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .mk-why>div {border:1px solid var(--line);border-radius:9px;padding:11px 14px;font-size:12.5px;line-height:1.55}
 .mk-why b {display:block;font-size:13.5px}
 .mk-why span {color:var(--secondary)}
+.mk-plan {list-style:none;margin:8px 0 0;padding:0;display:grid;gap:5px;font-size:12.5px;color:var(--secondary)}
+#mk-body .mk-plan li {display:flex;gap:8px;align-items:flex-start;border:0;padding:0;background:none}
+.mk-plan svg {width:13px;height:13px;flex:none;margin-top:3px}
+.mk-full {margin:14px 0}
+#mk-body label.check,.mk-report label.check {display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:13px;font-weight:400;line-height:1.5}
+#mk-body label.check input,.mk-report label.check input {width:16px;height:16px;flex:none;margin:2px 0 0;accent-color:var(--accent)}
+.mk-act {display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
 .mk-report section {border:1px solid var(--line);border-radius:9px;padding:13px 16px;margin:12px 0}
 .mk-report section h3 {display:flex;align-items:center;gap:9px;margin:0 0 6px;font-size:14px;text-transform:none;letter-spacing:0;color:var(--text)}
 .mk-report section h3>span {display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--tint);font-size:12px;flex:none}

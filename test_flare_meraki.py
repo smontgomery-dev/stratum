@@ -97,7 +97,7 @@ def test_review_confirm_and_remove(client, mx):
     assert refused["key"] and mx.rules[OFFICE] == OWN and kept() is None
     turn_on(client, mx)
     assert blocked(mx) == ["45.9.20.5", "91.240.118.7"]  # IPv4 only
-    assert mx.logs_default is True
+    assert mx.logs[OFFICE] is True
     assert WRITE_KEY not in str(dict(kept()))
     with db.engine.connect() as c:
         text = str(db.run(c, "SELECT * FROM audit").all())
@@ -161,7 +161,7 @@ def test_the_old_rules_come_back(client, mx):
     mx.spoil = True
     failed = ask(client, mx, approve=seen["approve"], password=WRITE_KEY)
     assert "old rules were put back" in failed["error"]
-    assert mx.rules[OFFICE] == OWN and mx.logs_default is True and kept() is None
+    assert mx.rules[OFFICE] == OWN and mx.logs.get(OFFICE, True) is True and kept() is None
     # Changed between the review and the confirmation.
     mx.rules[OFFICE] = OWN[:1]
     failed = ask(client, mx, approve=seen["approve"], password=WRITE_KEY)
