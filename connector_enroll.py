@@ -89,7 +89,7 @@ def problem(error, host):
         )
     if isinstance(error, TunnelRefused):
         return (
-            f"{host} answered, but it is not Stratum Core this setup code "
+            f"{host} answered, but it is not the Stratum Core this setup code "
             "belongs to. Check the address, or create a new setup code."
         )
     if isinstance(error, ssl.SSLError):
@@ -421,7 +421,7 @@ def fetch(host, folder, out, names, port=PORT):
                 check_file(folder, host, path, signed["X-Stratum-Time"], data, answer)
             except TunnelRefused:
                 raise Failed(
-                    f"{name} was not signed by Stratum Core this site is paired "
+                    f"{name} was not signed by the Stratum Core this site is paired "
                     "with. Nothing was changed. Update Stratum Core, or check "
                     f"for a proxy changing downloads from {host}."
                 ) from None

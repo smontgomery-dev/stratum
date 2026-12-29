@@ -5,12 +5,12 @@
   "box_guard.py": "ce7495b888fbb650e4e526044e2cae58d67322953cf952e2e5892324c45823df",
   "box_screen.py": "6802975eb0a87f8140fe4f0f0104bc0bd715db9162d26b69924be6475b37c483",
   "compose.connector.yaml": "f254bcbf72d6cb8a4abddfacbfca1c166fff84873fcd0779b4d86b554a98d684",
-  "connector_enroll.py": "5f033b3aa603837c63ef5a5e809032d5c57cd17fd755f4e55b44d1e9519f3202",
+  "connector_enroll.py": "e4f40a1d41a3527a8dad7c2c80ca0c9049b7f321817e65aa5bca426fee8e68f2",
   "connector_runtime.py": "085a1d6ff27837a4bf55141dacf68cc6e9da29d54d13883e00a41b0df991a434",
   "decoy.py": "5686ce312ba87324a0018a1eb6d51b3d5113e1b30b4a9006ca9716e69550afd4",
   "dns_block.py": "45daee546974de3babb0c841753a50e3ecddd56421c984772fdac7c994b9ed64",
   "events.py": "fd5553772ece23096cc98b90f821673eebec41c9538a70f7a968c32067a0d2a4",
-  "outer_update.py": "7e0dacfbad814b318828afa0e302c3026d9d5e62f003d1b0f7934538dc178b2f",
+  "outer_update.py": "e141fd04d66b0ef1bcb282ab5f3ef5f844e4c6cb0fc37b9affc5b7d0daf6effa",
   "outer_version.py": "03e27f504c834088bca4eb3a2d8a54e25b008623e2983aa2b3e757768ccd7e7b",
   "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
   "site-firewall.sh": "e9e16415cc0c30943fbf940412333d787800517e9d035ea6b025cab6e0ac1ab1",
@@ -20,8 +20,8 @@
  "manifest": {
   "files": {
    "outer.tar.gz": {
-    "sha256": "11e3e9e87ab19137f366cc5ecd14c0791f5195f12d208b2c91c46a01bfdebcee",
-    "size": 572956
+    "sha256": "a444dbd788156d5b1cb520ca9dba81fc800592b320c291c81136b767c51910e0",
+    "size": 572955
    }
   },
   "format": 1,

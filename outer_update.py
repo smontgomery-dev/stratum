@@ -144,7 +144,7 @@ def check_offer(
         )
     except (InvalidSignature, TypeError, ValueError):
         raise Refused(
-            "The update is not signed by Stratum Core this computer is paired "
+            "The update is not signed by the Stratum Core this computer is paired "
             "with. If the server was reinstalled, run the installer once by hand."
         ) from None
     if at < issued:
