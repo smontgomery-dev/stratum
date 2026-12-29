@@ -136,7 +136,7 @@ const monitor = (() => {
         <span>${esc(n.protocol||'Neighbor')}</span></div>`;
     }).join('');
     let body='';
-    if (!report.current) body=isFirewall(d)?'No current MAC table from this firewall. Wired clients come from switches at the site.':'No current MAC table for this switch.';
+    if (!report.current) body=isGateway(d)?'No current MAC table from this firewall. Wired clients come from switches at the site.':'No current MAC table for this switch.';
     else if (!mayRead()) body=`${p.mac_count} learned · Sign in as an administrator for addresses.`;
     else if (typeof report.state!=='number') body='Client report unavailable. Waiting for the next refresh.';
     else if (rows.length) {

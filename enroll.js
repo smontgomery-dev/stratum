@@ -36,7 +36,7 @@ const enroll = (() => {
     aos8:{vendor:'aruba',kind:'controller',name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
       requirement:'Allow read-only SSID profile access on the local controller node. AP and client telemetry are unavailable.'},
     // Opens its own walkthrough (fortigate_setup.js): one API key, and Stratum sets up the rest.
-    fortigateauto:{vendor:'fortinet',kind:'firewall',guided:true,scoped:true,name:'FortiGate, set up by Stratum',os:'recommended',protocol:'Guided setup',steps:'One API key. Stratum turns on SNMP, logs and blocking',example:'',
+    fortigateauto:{vendor:'fortinet',kind:'firewall',guided:true,sites:true,name:'FortiGate, set up by Stratum',os:'recommended',protocol:'Guided setup',steps:'One API key. Stratum turns on SNMP, logs and blocking',example:'',
       requirement:''},
     fortigate:{vendor:'fortinet',kind:'firewall',name:'FortiGate, set up by hand',os:'FortiOS',protocol:'SNMP',port:161,example:'edge-fw-01',
       requirement:'Create a read-only SNMPv3 user on the FortiGate (System, SNMP: security level Authentication and Private, SHA-256 and AES, queries enabled) and tick SNMP under Administrative Access on the interface that faces the Stratum Relay. Create the API key under System, Administrators, REST API Admin. The last step has the syslog commands.'},
@@ -94,11 +94,12 @@ const enroll = (() => {
     'snmp-juniper':{vendor:'juniper',platform:'snmp',name:'Juniper switch',os:'Any Junos release',protocol:'SNMP',port:161,example:'campus-ex-01',requirement:SNMP_SWITCH},
     snmp:{vendor:'other',name:'Any switch',os:'Standard MIBs',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     // Opens its own walkthrough (meraki_networks.js): one API key, then match networks to sites.
-    merakinetworks:{vendor:'meraki',kind:['switch','firewall','controller'],guided:true,name:'Match networks to sites',os:'MS, MX, MR, clients and VLANs',protocol:'Guided setup',example:'',steps:'One API key for all customers',
+    merakinetworks:{vendor:'meraki',kind:['switch','firewall','controller'],guided:true,name:'Cisco Meraki',os:'Only a firewall, or the whole stack',protocol:'Guided setup',example:'',steps:'One API key',
       requirement:''},
-    // A whole Meraki organization as one entry: the hub reads its MS switches and MX appliances from the cloud.
-    meraki:{vendor:'meraki',kind:['switch','firewall'],name:'One whole organization',os:'MS and MX only, all at one site',protocol:'Dashboard API',example:'meraki-hq',
-      requirement:'For customers with their own Stratum sites, use Match networks to sites instead. Create an API key in the Meraki dashboard under Organization, API & Webhooks, API keys and access. A read-only organization administrator is enough. '+
+    // A whole Meraki organization as one entry, from before the guided setup. Offered only to
+    // administrators of one site, who cannot run the guided setup. Existing entries keep working.
+    meraki:{vendor:'meraki',kind:['switch','firewall'],scoped:true,name:'One whole organization',os:'MS and MX only, all at one site',protocol:'Dashboard API',example:'meraki-hq',
+      requirement:'Create an API key in the Meraki dashboard under Organization, API & Webhooks, API keys and access. A read-only organization administrator is enough. '+
         'Stratum reads the organization from its own server over HTTPS (allow outbound access to the API host); a Stratum Relay is not needed. Every MS switch and MX appliance appears on Devices. Nothing is changed in the dashboard.'},
     c9800:{vendor:'cisco',kind:'controller',name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
       requirement:'Enable read-only access to the controller inventory, WLAN configuration, AP and client statistics.'}
@@ -115,6 +116,9 @@ const enroll = (() => {
   // What is being added: a switch or a wireless controller. A UniFi console is both.
   let kind='switch';
   const fits=p=>(p.kind==='both'&&kind!=='ups'&&kind!=='host')||(Array.isArray(p.kind)?p.kind.includes(kind):(p.kind||'switch')===kind);
+  // Guided setups need Stratum Core, and administrators of every site unless they say sites.
+  // Profiles marked scoped are only for administrators of one site.
+  const offered=p=>p.guided?!demo&&(p.sites||!currentUser.scope):!p.scoped||!!currentUser.scope;
   // Dedicated wireless controllers: they open under Wireless.
   const controller=()=>profile()?.kind==='controller';
   const firewall=()=>profile()?.kind==='firewall';
@@ -321,7 +325,7 @@ const enroll = (() => {
       b.hidden=!Object.values(profiles).some(p=>p.vendor===b.dataset.vendor && fits(p)) || (demo && b.dataset.vendor==='meraki');
     }
     decorate();
-    const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p) && !(p.guided && (demo || (currentUser.scope && !p.scoped))));
+    const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p) && offered(p));
     // Under Firewall, a UniFi console brings its gateway.
     const shown=(id,p)=>kind!=='firewall'?p:id==='unifi'?{...p,name:'UniFi gateway',os:'Cloud Gateway, Dream Machine or UXG, through its UniFi console'}:
       p;
@@ -475,13 +479,15 @@ const enroll = (() => {
     kind=b.dataset.kind;
     // Keep the vendor when it makes this kind of device, else start at the first one that does.
     const keys=Object.keys(profiles).filter(k=>fits(profiles[k]));
-    selectPlatform(keys.find(k=>profiles[k].vendor===profile().vendor) || keys[0]);
+    const ours=keys.filter(k=>profiles[k].vendor===profile().vendor);
+    selectPlatform(ours.find(k=>offered(profiles[k])) || ours[0] || keys[0]);
     $('enroll-kinds').querySelector('[aria-pressed=true]').focus({preventScroll:true});
   };
   $('enroll-vendors').onclick=event=>{
     const b=event.target.closest('[data-vendor]');
     if (b && profile().vendor!==b.dataset.vendor)
-      selectPlatform(Object.keys(profiles).find(k=>profiles[k].vendor===b.dataset.vendor && fits(profiles[k])));
+      selectPlatform(Object.keys(profiles).find(k=>profiles[k].vendor===b.dataset.vendor && fits(profiles[k]) && offered(profiles[k])) ||
+        Object.keys(profiles).find(k=>profiles[k].vendor===b.dataset.vendor && fits(profiles[k])));
   };
   $('enroll-profiles').onclick=event=>{
     const way=event.target.closest('[data-way]');

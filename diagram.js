@@ -23,7 +23,7 @@ const glyphs = {
   ups:`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" class="g-body"/><path d="m13 6.5-4 6h6l-4 5.5" class="g-wave"/></svg>`,
   ap:`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" class="g-body"/><circle cx="12" cy="12" r="4.5" class="g-ring"/><circle cx="12" cy="12" r="1.7" class="g-led"/></svg>`
 };
-const topoGlyph = d => glyphs[isController(d) ? 'controller' : isFirewall(d) ? 'firewall' : isUps(d) ? 'ups' : isHost(d) ? 'host' : 'switch'];
+const topoGlyph = d => glyphs[isController(d) ? 'controller' : isGateway(d) ? 'firewall' : isUps(d) ? 'ups' : isHost(d) ? 'host' : 'switch'];
 
 /* ---------------------------------------------------------------- names and ports */
 // Host names compare without their domain or the serial number NX-OS appends in CDP.
@@ -383,7 +383,7 @@ function topoAuto(items,links,groups) {
     seen.add(first.id);
     for (const id of group) for (const next of adj.get(id)) if (!seen.has(next)) { seen.add(next); group.push(next) }
     const device = id => byId.get(id).d, near = id => adj.get(id), local = new Map();
-    const switches = group.filter(id=>!isController(device(id)) && !isFirewall(device(id)) && !isHost(device(id)));
+    const switches = group.filter(id=>!isController(device(id)) && !isGateway(device(id)) && !isHost(device(id)));
     const pool = switches.length ? switches : group;
     // The core is the switch closest to everything else. Port count alone would pick a busy
     // distribution switch over the core that joins them.
@@ -403,13 +403,13 @@ function topoAuto(items,links,groups) {
     const gateway = group.find(id=>device(id).platform==='unifi');
     // Without redundant links the switch behind the firewall is the top of the tree.
     const tree = group.reduce((t,id)=>t+near(id).size,0)/2===group.length-1;
-    const behind = tree && switches.filter(id=>[...near(id)].some(n=>isFirewall(device(n))));
+    const behind = tree && switches.filter(id=>[...near(id)].some(n=>isGateway(device(n))));
     const queue = gateway ? [gateway] : behind?.length===1 ? behind : pool.filter(id=>best.includes(id) || twin(id));
     queue.forEach(id=>local.set(id,0));
     for (const id of queue) for (const next of near(id)) if (!local.has(next)) { local.set(next,local.get(id)+1); queue.push(next) }
     // A firewall on the core is the way out of the site, so it sits above the core.
-    if (!gateway) for (const id of group) if (isFirewall(device(id)) && local.get(id)===1 &&
-      [...near(id)].every(n=>isFirewall(device(n)) || local.get(n)===0)) local.set(id,-1);
+    if (!gateway) for (const id of group) if (isGateway(device(id)) && local.get(id)===1 &&
+      [...near(id)].every(n=>isGateway(device(n)) || local.get(n)===0)) local.set(id,-1);
     const low = Math.min(...local.values());
     for (const [id,n] of local) depth.set(id,n-low);
   }
@@ -943,11 +943,12 @@ function diagramPage() {
   if (topoEdit) topoView.card = {...topoView.card,edit:true};
   readLayout(chosen.name);
   const saved = topoLayouts.get(topoScope(chosen.name)), r = siteHealth(chosen);
+  r.local = r.local.filter(d=>!isMxSnmp(d));
   topo = r.local.length && saved.layout ? topoScene(chosen,r) : null;
   const links = topo?.links || [], foundCount = topo ? discovery.ghosts(chosen.name).length : 0, checks = links.filter(topoDoubt).length;
   const apCount = r.local.filter(isController).reduce((n,d)=>n+(!noReport(d) && Array.isArray(d.latest.access_points) ? d.latest.access_points.length : 0),0);
   const of = test => r.local.filter(test).length;
-  const stats = [[of(d=>!isController(d) && !isFirewall(d) && !isUps(d) && !isHost(d)),'switch','switches'],[of(isFirewall),'firewall','firewalls'],[of(isController),'controller','controllers'],
+  const stats = [[of(d=>!isController(d) && !isGateway(d) && !isUps(d) && !isHost(d)),'switch','switches'],[of(isGateway),'firewall','firewalls'],[of(isController),'controller','controllers'],
     [apCount,'access point','access points'],[topo?.virtual?.switches || 0,'virtual switch','virtual switches'],[topo?.virtual?.running || 0,'virtual machine','virtual machines'],[links.length,'link','links']].filter(([n],i)=>n || i===0)
     .map(([n,one,many])=>`<span><strong>${formatCount(n)}</strong> ${n===1 ? one : many}</span>`).join('');
   const path = collection(chosen), showPath = topoView.path ?? !links.length, edits = topoEdit, moving = links.some(l=>l.ab>0 || l.ba>0);

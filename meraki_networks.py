@@ -61,6 +61,7 @@ FILTERED = 100
 CLIENT_WINDOW = (
     1800  # Clients seen in the last half hour, of which the online ones count.
 )
+EVENTS = 300  # Seconds between two reads of a network's security events.
 SLOW = 900  # Seconds that VLANs, neighbors and names are kept.
 KINDS = {
     "switch": "switches",
@@ -244,6 +245,11 @@ class Networks(meraki.Dashboard):
                             {"timespan": 300},
                         ),
                     )
+                data["vpn"] = await extra(
+                    "VPN tunnels",
+                    root + "/appliance/vpn/statuses",
+                    only | {"perPage": 300},
+                )
             if "switch" in has:
                 data["ports"] = await extra(
                     "switch ports",
@@ -355,6 +361,34 @@ class Networks(meraki.Dashboard):
         raise MerakiProblem("The organization is being read. The next poll retries.")
 
     # ------------------------------------------------------------- one network
+    async def security(self, client, network, mark, **args):
+        """(events, state) of the network's MX, every EVENTS seconds. Events is None when
+        there is nothing new to store. A network without the Advanced Security license
+        has no such list, which is no fault of the poll."""
+        name = (mark, "security", network)
+        held = KEPT.get(name)
+        if held and held[0] > time.monotonic():
+            return None, held[1]
+        rows = await self.optional(
+            self.get(
+                client,
+                f"/networks/{network}/appliance/security/events",
+                {
+                    # Whole hours, because hits are counted by the hour. A day the
+                    # first time, so a restart leaves no gap.
+                    "timespan": 7200 if held else 86400,
+                    "perPage": 1000,
+                    "sortOrder": "descending",
+                },
+                **args,
+            )
+        )
+        state = "ok" if isinstance(rows, list) else "unavailable"
+        KEPT[name] = (time.monotonic() + EVENTS, state)
+        if state != "ok":
+            return None, state
+        return [r for r in rows if isinstance(r, dict)], state
+
     async def vlans(self, client, network, **args):
         """VLANs of the network's MX. A network without VLANs has a single LAN."""
         root = f"/networks/{network}/appliance"
@@ -416,6 +450,7 @@ class Networks(meraki.Dashboard):
         loop = asyncio.get_running_loop()
         args = {"host": host, "deadline": loop.time() + 12}
         clients = vlans = None
+        security: tuple = (None, None)
         try:
             async with self.client(host, password) as client:
                 if kinds & {"switch", "wireless", "appliance"}:
@@ -436,12 +471,39 @@ class Networks(meraki.Dashboard):
                     )
                     if vlans is None:
                         missing.append("VLANs")
+                    security = await self.security(
+                        client,
+                        network,
+                        fingerprint(host, organization, password),
+                        **args,
+                    )
         except httpx.HTTPStatusError as exc:
             raise MerakiProblem(explain(exc.response.status_code)) from exc
-        return self.shape(data, named, inventory, clients, vlans, missing)
+        return self.shape(data, named, inventory, clients, vlans, missing, security)
 
     # ----------------------------------------------------------------- shaping
-    def shape(self, data, named, inventory, clients, vlans, missing):
+    @staticmethod
+    def tunnels(entry):
+        """Auto VPN peers and other IPsec peers of an MX, as vpn_tunnels keeps them."""
+        found: dict = {}
+        for key, kind in (("merakiVpnPeers", "auto"), ("thirdPartyVpnPeers", "ipsec")):
+            for p in entry.get(key) or []:
+                name = isinstance(p, dict) and text(p.get("networkName") or p.get("name"))  # fmt: skip
+                state = str(p.get("reachability")) if name else ""
+                if state not in ("reachable", "unreachable"):
+                    continue
+                found.setdefault(
+                    name,
+                    {
+                        "name": name,
+                        "peer": address_of(p.get("publicIp")),
+                        "kind": kind,
+                        "status": "up" if state == "reachable" else "down",
+                    },
+                )
+        return list(found.values())[:500]
+
+    def shape(self, data, named, inventory, clients, vlans, missing, security=(None, None)):  # fmt: skip
         serials = {d.get("serial") for d in inventory}
 
         def own(name):
@@ -452,6 +514,7 @@ class Networks(meraki.Dashboard):
         # Labels of reads this network has no use for say nothing about it.
         needs = {
             "MX uplinks": "appliance",
+            "VPN tunnels": "appliance",
             "switch ports": "switch",
             "port names and VLANs": "switch",
             "Wi-Fi networks and radios": "wireless",
@@ -512,11 +575,31 @@ class Networks(meraki.Dashboard):
         ][:200]
         info["vlans"] = self.merged_vlans(vlans, info["devices"])
         self.neighbors(own("neighbors"), inventory, info["devices"])
+        self.firewalls(result, data.get("vpn"), named["id"], security)
         self.alerts(result, data.get("alerts"), named["id"], inventory)
         everything = [*info["devices"], *info["aps"], *info["others"]]
         for key in ("online", "alerting", "offline"):
             info[key] = sum(d["state"] == key for d in everything)
         return result
+
+    def firewalls(self, result, vpn, network, security):
+        """VPN tunnels and security events on the MX in charge of the network."""
+        heads = [
+            d
+            for d in result["meraki"]["devices"]
+            if d["role"] == "appliance" and d["warm_spare"] != "spare"
+        ]
+        if not heads:
+            return
+        head = heads[0]
+        head["security_read"] = security[1]
+        # Apart from the sample: poll.py hands them to meraki.sync and stores no copy.
+        if security[0] is not None:
+            result["_security"] = {head["serial"]: security[0]}
+        if vpn is None:
+            return
+        entry = next((r for r in vpn if r.get("networkId") == network), None)
+        head["vpn"] = self.tunnels(entry) if entry else []
 
     def wireless(self, result, data, inventory, wifi, listed, state, own):
         """Access points, radios, SSIDs and wireless clients, shaped as for any controller."""
@@ -806,12 +889,18 @@ class Networks(meraki.Dashboard):
             )
         if len(networks) > MAX_NETWORKS:
             notes.append(f"Only the first {MAX_NETWORKS} networks are listed.")
+        empty = sum(n.pop("empty") for n in networks)
+        if empty and empty == len(networks):
+            raise MerakiProblem(
+                "This API key works, but its networks have no devices yet. Add them in the Meraki dashboard first."
+            )
         if not networks:
             raise MerakiProblem(
                 notes[0]
                 if notes
                 else "This API key sees no networks with switches, access points or security appliances."
             )
+        networks = [n for n in networks if n["devices"] != 0]
         networks.sort(key=lambda n: (n["organization"].lower(), n["name"].lower()))
         return {
             "account": {
@@ -820,6 +909,7 @@ class Networks(meraki.Dashboard):
             },
             "networks": networks[:MAX_NETWORKS],
             "notes": notes[:8],
+            "empty": empty,
         }
 
     async def listed(self, client, host, org, deadline):
@@ -874,8 +964,11 @@ class Networks(meraki.Dashboard):
             for r in seen or []
         }
         counts: dict = {n["id"]: dict.fromkeys(KINDS.values(), 0) for n in rows}
+        devices = dict.fromkeys(counts, 0)
         for d in inventory or []:
             held = counts.get(d.get("networkId"))
+            if held is not None:
+                devices[d["networkId"]] += 1
             if held is not None and d.get("productType") in KINDS:
                 held[KINDS[d["productType"]]] += 1
         down: dict = {}
@@ -894,6 +987,9 @@ class Networks(meraki.Dashboard):
                     if inventory is not None
                     else dict.fromkeys(KINDS.values())
                 ),
+                # A network without devices has nothing to read: it is only counted.
+                "devices": devices[n["id"]] if inventory is not None else None,
+                "empty": inventory is not None and not devices[n["id"]],
                 "offline": down.get(n["id"], 0) if states is not None else None,
                 "clients": clients.get(n["id"])
                 if type(clients.get(n["id"])) is int
@@ -1077,6 +1173,59 @@ def sharing(c, tenant, uid):
         if r.id == uid
         or (key is not None and split(r.address)[0] == host and stored(r) == key)
     }
+
+
+def stored_key(c, tenant, uid):
+    """(host, API key) of a matched network, for work on the server. Never sent out."""
+    from db import run, vault
+
+    row = run(
+        c,
+        """SELECT address,secret FROM devices WHERE id=:i AND tenant=:t
+        AND platform='meraki'""",
+        i=uid,
+        t=tenant,
+    ).first()
+    place = split(row.address) if row else None
+    if not place:
+        return None
+    try:
+        return place[0], json.loads(vault().decrypt(row.secret.encode()))[1]
+    except Exception:  # noqa: BLE001 - an unreadable key is like none
+        return None
+
+
+def saved_keys(c, tenant):
+    """The API keys this organization already uses, each named by a network that has it.
+
+    Adding the next site then needs no key. The key itself stays on the server."""
+    from db import run
+
+    found: dict = {}
+    for row in run(
+        c,
+        """SELECT id,address,latest FROM devices WHERE tenant=:t AND platform='meraki'
+        ORDER BY name""",
+        t=tenant,
+    ).all():
+        held = stored_key(c, tenant, row.id)
+        if not held:
+            continue
+        entry = found.setdefault(
+            held, {"id": row.id, "host": held[0], "networks": 0, "customers": set()}
+        )
+        entry["networks"] += 1
+        with contextlib.suppress(ValueError, AttributeError, KeyError):
+            latest = json.loads(row.latest or "{}")
+            if latest.get("status") in ("online", "partial"):
+                entry["id"] = row.id  # One that works speaks for the key.
+            name = latest["meraki"]["organization"]
+            if name:
+                entry["customers"].add(name)
+    return [
+        k | {"customers": sorted(k["customers"], key=str.lower)[:50]}
+        for k in sorted(found.values(), key=lambda k: -k["networks"])
+    ]
 
 
 def rekey(c, user, uid, key, reached, audit):

@@ -17,7 +17,16 @@ import db
 from db import now, run
 
 OBSERVED = frozenset(
-    {"fortigate", "panos", "sophos", "checkpoint", "srx", "sonicwall", "firewall"}
+    {
+        "fortigate",
+        "panos",
+        "sophos",
+        "checkpoint",
+        "srx",
+        "sonicwall",
+        "firewall",
+        "meraki-mx",
+    }
 )
 KEEP_DAYS = 14
 # FortiGate (FORTINET-FORTIGATE-MIB has no tunnel uptime) and Palo Alto (tunnel

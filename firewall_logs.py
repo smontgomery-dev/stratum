@@ -33,12 +33,14 @@ Raw lines are never stored. Formats (auto-detected per line):
 from __future__ import annotations
 
 import csv
+import hashlib
 import ipaddress
 import json
 import logging
 import re
 import secrets
 from collections import Counter, defaultdict
+from datetime import datetime
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -1210,7 +1212,8 @@ def addresses(c, tenant, site) -> list[str]:
     try:
         rows = run(
             c,
-            "SELECT address FROM firewalls WHERE tenant=:t AND site=:s ORDER BY address",
+            """SELECT address FROM firewalls WHERE tenant=:t AND site=:s AND cloud=0
+            ORDER BY address""",
             t=tenant,
             s=site,
         ).all()
@@ -1286,6 +1289,29 @@ def add(user, data: Firewall):
     return {"id": uid}
 
 
+def _erase(c, uid):
+    for table in (
+        "firewall_flows",
+        "firewall_dns",
+        "firewall_apps",
+        "firewall_names",
+        "firewall_leases",
+        "firewall_events",
+    ):
+        run(c, f"DELETE FROM {table} WHERE firewall=:i", i=uid)
+    vpn_clients.forget(c, uid)
+    run(c, "DELETE FROM firewalls WHERE id=:i", i=uid)
+
+
+def forget_device(c, device):
+    """Its Meraki MX was removed. An entry that receives syslog stays, like any other."""
+    for (uid,) in run(
+        c, "SELECT id FROM firewalls WHERE device=:d AND cloud=1", d=device
+    ).all():
+        _erase(c, uid)
+    run(c, "UPDATE firewalls SET device=NULL WHERE device=:d", d=device)
+
+
 def remove(user, uid):
     from tenancy import audit, require_admin
 
@@ -1293,7 +1319,7 @@ def remove(user, uid):
     with db.engine.begin() as c:
         row = run(
             c,
-            """SELECT id,site,name,address FROM firewalls WHERE id=:i AND tenant=:t
+            """SELECT id,site,name,address,device FROM firewalls WHERE id=:i AND tenant=:t
             AND (:scope='' OR site=:scope)""",
             i=uid,
             t=user["tenant"],
@@ -1301,17 +1327,13 @@ def remove(user, uid):
         ).first()
         if not row:
             raise HTTPException(404, "Firewall unavailable")
-        for table in (
-            "firewall_flows",
-            "firewall_dns",
-            "firewall_apps",
-            "firewall_names",
-            "firewall_leases",
-            "firewall_events",
-        ):
-            run(c, f"DELETE FROM {table} WHERE firewall=:i", i=uid)
-        vpn_clients.forget(c, uid)
-        run(c, "DELETE FROM firewalls WHERE id=:i", i=uid)
+        if row.device:
+            raise HTTPException(
+                409,
+                "Stratum reads this firewall from the Meraki dashboard. To stop, remove "
+                "its Meraki network on Devices.",
+            )
+        _erase(c, uid)
         audit(c, user, "remove firewall", f"{row.name} {row.address}", row.site)
     return True
 
@@ -1325,7 +1347,7 @@ def split(c, remote, records):
     try:
         rows = run(
             c,
-            "SELECT id,address FROM firewalls WHERE tenant=:t AND site=:s",
+            "SELECT id,address FROM firewalls WHERE tenant=:t AND site=:s AND cloud=0",
             t=remote["tenant"],
             s=remote["site"],
         ).all()
@@ -1602,6 +1624,130 @@ def ingest(c, tenant, site, firewall, records):
     return dict(counts)
 
 
+def _dashboard_event(raw):
+    """(stamp, event) of one Meraki dashboard security event, or None."""
+    try:
+        at = datetime.fromisoformat(str(raw.get("ts")))
+    except ValueError:
+        return None
+    kind = str(raw.get("eventType") or "")
+    ends = {}
+    for side in ("srcIp", "destIp"):
+        value = str(raw.get(side) or "")
+        host, _, port = value.rpartition(":")
+        ends[side] = (host, port) if value.count(":") == 1 else (value, None)
+    blocked = raw.get("blocked")
+    if isinstance(blocked, bool):
+        action = "block" if blocked else "allow"
+    else:
+        action = _outcome(raw.get("action"))
+    name = raw.get("message")
+    type_, severity = (
+        "ips",
+        {"1": "high", "2": "medium", "3": "low"}.get(str(raw.get("priority") or "")),
+    )
+    if kind == "File Scanned":
+        disposition = str(raw.get("disposition") or "")
+        if disposition.lower() == "clean":
+            return None
+        type_ = "virus"
+        severity = "high" if disposition.lower() == "malicious" else "low"
+        name = raw.get("canonicalName") or f"{disposition or 'Scanned'} file"
+    elif kind == "TLS Decrypt Alert":
+        type_, severity = "ssl", "info"
+    name = name or kind or "Security event"
+    return int(at.timestamp()), _event(
+        "threat",
+        name,
+        type_,
+        severity,
+        name,
+        ends["srcIp"][0],
+        ends["destIp"][0],
+        ends["destIp"][1] or raw.get("destinationPort"),
+        action,
+    )
+
+
+def dashboard(c, tenant, site, firewall, rows, t):
+    """Keep the security events the Meraki dashboard lists for one MX.
+
+    Reads overlap, so each event is counted by the hour under an id made from what it
+    says: reading it again changes nothing. An event the MX also sent by syslog is
+    already here and is left out."""
+    from syslog_intake import sanitize
+
+    found: dict[str, dict] = {}
+    for raw in rows:
+        read = _dashboard_event(raw)
+        if not read or read[0] < t - days() * 86400:
+            continue
+        stamp, parsed = read
+        event = {k: parsed[k] for k in _EVENT_COLUMNS}
+        hour = stamp - stamp % 3600
+        mark = json.dumps([firewall, hour, list(event.values())])
+        uid = "mk" + hashlib.sha256(mark.encode()).hexdigest()[:18]
+        held = found.setdefault(
+            uid,
+            dict(
+                event,
+                stamp=stamp,
+                hour=hour,
+                hits=0,
+                message=sanitize(parsed["text"])[:512],
+            ),
+        )
+        held["hits"] += 1
+        held["stamp"] = max(held["stamp"], stamp)
+    new = 0
+    for uid, event in list(found.items())[:EVENT_LIMIT]:
+        hour = event.pop("hour")
+        prior = run(c, "SELECT hits FROM firewall_events WHERE id=:i", i=uid).scalar()
+        if prior is not None:
+            if event["hits"] > prior:
+                new += event["hits"] - prior
+                run(
+                    c,
+                    "UPDATE firewall_events SET hits=:h,stamp=:s WHERE id=:i",
+                    h=event["hits"],
+                    s=event["stamp"],
+                    i=uid,
+                )
+            continue
+        if run(
+            c,
+            """SELECT 1 FROM firewall_events WHERE firewall=:f AND category='threat'
+            AND id NOT LIKE 'mk%' AND src=:src AND dst=:dst AND stamp BETWEEN :a AND :b""",
+            f=firewall,
+            src=event["src"],
+            dst=event["dst"],
+            a=hour - 120,
+            b=hour + 3720,
+        ).first():
+            continue
+        new += event["hits"]
+        run(
+            c,
+            """INSERT INTO firewall_events(id,tenant,site,firewall,stamp,category,message,
+            type,severity,name,src,dst,dport,action,rule,account,hits)
+            VALUES(:id,:tenant,:site,:firewall,:stamp,'threat',:message,
+            :type,:severity,:name,:src,:dst,:dport,:action,:rule,:account,:hits)""",
+            id=uid,
+            tenant=tenant,
+            site=site,
+            firewall=firewall,
+            **event,
+        )
+    run(
+        c,
+        "UPDATE firewalls SET cloud_read=:t,events=events+:n WHERE id=:i",
+        t=t,
+        n=new,
+        i=firewall,
+    )
+    return new
+
+
 def _count_lookup(lookup, bucket, queries, asked, answered):
     """Count one DNS lookup. A FortiGate that logs every lookup writes the question and
     the answer: the answer counts, because it says whether the name was blocked."""
@@ -1694,7 +1840,7 @@ def listing(user, site=""):
         rows = run(
             c,
             f"""SELECT f.id,f.site,f.name,f.address,f.vendor,f.created,f.last_seen,f.messages,
-            f.traffic,f.dns,f.dhcp,f.events,f.profiles FROM firewalls f WHERE {where} ORDER BY f.site,f.name""",
+            f.traffic,f.dns,f.dhcp,f.events,f.profiles,f.device,f.cloud,f.cloud_read FROM firewalls f WHERE {where} ORDER BY f.site,f.name""",
             **params,
         ).mappings()
         out = [dict(r) for r in rows]

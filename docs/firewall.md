@@ -44,7 +44,7 @@ firewall ──syslog UDP 514 / TLS 6514──▶ site connector ══ encrypte
 | Check Point (Log Exporter, syslog format) | yes, with bytes when logged | | | |
 | SonicWall | yes | | | |
 | Sophos Firewall | yes | | | IPS, antivirus, web filter, ATP, sign-in |
-| Cisco Meraki MX | flows | | DHCP leases | security_event (IDS and malware) |
+| Cisco Meraki MX | flows | | DHCP leases | security_event (IDS and malware); without syslog also from the Meraki dashboard ([meraki.md](meraki.md)) |
 
 Other firewalls still show their messages counted on the firewall card; open an issue with a sample line (documentation addresses only) to add a format.
 

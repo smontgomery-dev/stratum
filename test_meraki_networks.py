@@ -9,7 +9,7 @@ import pytest
 import meraki
 import meraki_lab
 import meraki_networks
-from meraki_lab import HARBOR, KEY, LAKESIDE, SMALL_KEY, SUMMIT
+from meraki_lab import HARBOR, KEY, LAKESIDE, SMALL_KEY, SUMMIT, WRITE_KEY
 
 HOST = "api.meraki.com"
 
@@ -437,3 +437,468 @@ def test_only_known_hosts_and_networks_are_accepted(client):
             json={"password": KEY, "networks": [{"address": bad, "site": "HQ"}]},
         )
         assert response.status_code == 422, bad
+
+
+# ------------------------------------------------------- only a firewall at a site
+
+OFFICE = "N_3001"  # One MX, one LAN without VLANs, no switch and no access point.
+
+
+def sql(text, **values):
+    import db
+
+    with db.engine.begin() as c:
+        found = db.run(c, text, **values)
+        return found.mappings().all() if found.returns_rows else None
+
+
+def move_to_another_organization():
+    # Every organization has its own collector.
+    sql("INSERT INTO organizations(id,name,collector) VALUES('other','Other','x')")
+    sql("INSERT INTO sites(tenant,name) SELECT 'other',name FROM sites")
+    sql("UPDATE devices SET tenant='other',collector='x'")
+
+
+def poll_now(client, times=1):
+    import poll
+
+    sql("UPDATE devices SET due=0,lease=NULL WHERE platform='meraki'")
+    for _ in range(times):
+        assert asyncio.run(poll.once())
+
+
+@pytest.fixture
+def lab(client, monkeypatch):
+    import poll
+    from test_app import login
+
+    login(client)
+    lab = meraki_lab.Dashboard()
+    lab.no_lan_ip = True
+    monkeypatch.setattr(meraki_networks, "TRANSPORT", lab.transport())
+    monkeypatch.setitem(
+        poll.DRIVERS, "meraki", lambda: meraki.Dashboard(lab.transport())
+    )
+    return lab
+
+
+def add(client, network=OFFICE, organization=SUMMIT, site="Summit Law", **more):
+    body = {"password": KEY} | more
+    body["networks"] = [{"address": address(organization, network), "site": site}]
+    response = client.post("/meraki/networks", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()["added"][0]["id"]
+
+
+def wall(client):
+    (one,) = client.get("/firewalls").json()["firewalls"]
+    return one
+
+
+def test_a_site_with_only_a_firewall(client, lab):
+    network = add(client)
+    poll_now(client)
+    devices = client.get("/inventory").json()["devices"]
+    (mx,) = [d for d in devices if d["platform"] == "meraki-mx"]
+    parent = next(d for d in devices if d["id"] == network)
+    assert (mx["parent"], mx["site"]) == (network, "Summit Law")
+    assert parent["latest"]["status"] == "online", parent["latest"].get("reason")
+    # Nothing raw of the security events is kept with a device.
+    assert "_security" not in json.dumps(devices)
+    assert "token=private" not in json.dumps(devices)
+    # The clients of the firewall are listed without a switch.
+    clients = client.get("/wired?site=Summit%20Law").json()[mx["id"]]["entries"]
+    assert clients and all(c["mac"] for c in clients)
+    # VPN tunnels, as of any firewall.
+    tunnels = {t["name"]: t for t in client.get("/vpn/tunnels").json()["tunnels"]}
+    assert tunnels["Billing provider"]["status"] == "down"
+    assert tunnels["Billing provider"]["peer"] == "198.51.100.200"
+    assert tunnels["Billing provider"]["device"] == mx["id"]
+    assert mx["latest"]["health"]["tunnels_down"] == 1
+    # Firewall logs have the MX, with the events of the dashboard, and no Relay.
+    one = wall(client)
+    assert (one["device"], one["vendor"], one["cloud"]) == (mx["id"], "meraki", 1)
+    assert one["cloud_read"] and one["last_seen"] is None and one["events"] == 3
+    rows = client.get("/firewalls/events/security?hours=24").json()["rows"]
+    named = {r["name"]: r for r in rows}
+    assert len(named) == 2, rows  # A clean file is not an event.
+    attack = named["SERVER-WEBAPP JBoss JMX console access attempt"]
+    assert (attack["src"], attack["dst"], attack["action"]) == (
+        "198.51.100.77",
+        "172.16.5.50",
+        "block",
+    )
+    assert "token=private" not in json.dumps(rows)
+    assert (
+        client.post(f"/firewalls/{one['id']}/remove", json={}).status_code == 409
+    )  # It would only come back.
+
+
+def test_security_events_are_counted_once(client, lab):
+    import time
+
+    at = time.time() - 7200
+    lab.now = lambda: at
+    add(client)
+    poll_now(client)
+    held = sql("SELECT id,hits,stamp FROM firewall_events ORDER BY id")
+    assert sum(r["hits"] for r in held) == 3
+    asked = len([p for p in paths(lab) if p.endswith("/security/events")])
+    # Between two reads of the events nothing is asked.
+    poll_now(client)
+    assert len([p for p in paths(lab) if p.endswith("/security/events")]) == asked
+    # A restart reads the same events again, and they are the same events.
+    meraki_networks.forget()
+    poll_now(client)
+    assert len([p for p in paths(lab) if p.endswith("/security/events")]) > asked
+    assert sql("SELECT id,hits,stamp FROM firewall_events ORDER BY id") == held
+    assert wall(client)["events"] == 3
+
+
+def test_an_mx_without_the_license_is_no_failure(client, lab):
+    lab.unlicensed.add(OFFICE)
+    network = add(client)
+    poll_now(client)
+    devices = client.get("/inventory").json()["devices"]
+    (mx,) = [d for d in devices if d["platform"] == "meraki-mx"]
+    assert next(d for d in devices if d["id"] == network)["latest"]["status"] == (
+        "online"
+    )
+    assert mx["latest"]["meraki_member"]["security_read"] == "unavailable"
+    assert wall(client)["events"] == 0
+
+
+def test_the_next_site_needs_no_key(client, lab):
+    assert client.get("/meraki/keys").json() == {"keys": []}
+    network = add(client)
+    poll_now(client)
+    (held,) = client.get("/meraki/keys").json()["keys"]
+    assert held["customers"] == ["Summit Law"] and held["networks"] == 1
+    assert KEY not in json.dumps(held)
+    found = client.post(
+        "/meraki/networks/discover", json={"host": held["host"], "saved": held["id"]}
+    ).json()
+    assert found["status"] == "online"
+    assert pick(found, "Summit Law - appliance")[0]["mapped"]
+    second = add(client, "L_1001", HARBOR, "Harbor", password="", saved=network)
+    assert client.get("/meraki/keys").json()["keys"][0]["networks"] == 2
+    assert second != network
+    # Not without a key, and not with somebody else's.
+    for bad, code in (({}, 422), ({"saved": "unknown"}, 404)):
+        body = {"networks": [{"address": address(SUMMIT, "N_3002"), "site": "HQ"}]}
+        assert client.post("/meraki/networks", json=bad | body).status_code == code
+    move_to_another_organization()
+    assert (
+        client.post("/meraki/networks/discover", json={"saved": network}).status_code
+        == 404
+    )
+
+
+def test_networks_without_devices_are_only_counted():
+    lab = meraki_lab.Dashboard()
+    lab.networks["N_9"] = (SUMMIT, "Not built yet", "10.9.9", 0, 0, False)
+    found = asyncio.run(meraki_networks.discover(HOST, KEY, lab.transport()))
+    assert found["empty"] == 1
+    assert "Not built yet" not in {n["name"] for n in found["networks"]}
+
+
+def test_a_removed_network_takes_its_firewall_along(client, lab):
+    import db
+    import firewall_logs
+
+    add(client)
+    poll_now(client)
+    device = wall(client)["device"]
+    with db.engine.begin() as c:
+        firewall_logs.forget_device(c, device)
+    assert client.get("/firewalls").json()["firewalls"] == []
+    assert not sql("SELECT id FROM firewall_events")
+
+
+# ---------------------------------------------------------------- syslog and SNMP
+
+
+@pytest.fixture
+def relay(client, lab, monkeypatch):
+    """A Stratum Relay at the site that is ready to receive."""
+    import port_config
+    import receiver_ports
+
+    network = add(client)
+    there = {
+        "name": "Summit relay",
+        "address": "172.16.5.20",
+        "syslog": {"port": 514, "ready": True, "text": "Ready"},
+    }
+    monkeypatch.setattr(receiver_ports, "receivers", lambda *a, **k: [there])
+    monkeypatch.setattr(port_config, "enabled", lambda c: True)
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24,172.16.5.0/24")
+    sql("UPDATE sites SET networks='172.16.5.0/24' WHERE name='Summit Law'")
+    poll_now(client)
+    return f"/meraki/networks/{network}/reporting", there
+
+
+def snmp_device():
+    import db
+
+    (row,) = sql("SELECT * FROM devices WHERE platform='firewall'")
+    return row, json.loads(db.vault().decrypt(row["secret"].encode()))
+
+
+def nowhere(secret):
+    """Not in the audit log, and not in any device as plain text."""
+    rows = [*sql("SELECT * FROM audit"), *sql("SELECT * FROM devices")]
+    return secret not in json.dumps([dict(r) for r in rows])
+
+
+def test_syslog_and_snmp_are_reviewed_set_and_read_back(client, lab, relay):
+    at, _ = relay
+    other = {"host": "10.0.0.9", "port": 1514, "roles": ["applianceUrlLog"]}
+    lab.syslog[OFFICE] = [other]
+    before = client.get(at).json()
+    assert before["ready"] is True and before["mx_address"] == "172.16.5.1"
+    review = client.post(at, json={}).json()
+    assert review["status"] == "review", review
+    plan = review["plan"]
+    syslog = plan["syslog"]
+    assert syslog["server"] == "172.16.5.20:514"
+    assert syslog["keeps"] == ["10.0.0.9:1514"]
+    assert "applianceIpfilter" in syslog["roles"]
+    assert "switchEventLog" not in syslog["roles"]  # It has no switch.
+    assert not any("wireless" in r or "Marshal" in r for r in syslog["roles"])
+    assert plan["snmp"]["way"] == "add" and plan["writes"] is True
+    # Nothing was sent, and a read-only key cannot send it.
+    approve = {"approve": plan["digest"]}
+    refused = client.post(at, json=approve).json()
+    assert refused["needs_key"] is True
+    assert lab.syslog[OFFICE] == [other] and not lab.snmp
+    done = client.post(at, json=approve | {"password": WRITE_KEY})
+    assert done.json()["status"] == "done", done.text
+    assert lab.syslog[OFFICE][0] == other
+    assert lab.syslog[OFFICE][1]["host"] == "172.16.5.20"
+    sent = lab.snmp[OFFICE]
+    assert sent["access"] == "users"
+    assert sent["privacy"] == {"protocol": "AES-128"}
+    # The Relay polls the MX with the user that was made for it.
+    row, login = snmp_device()
+    assert (row["address"], row["site"]) == ("172.16.5.1", "Summit Law")
+    assert row["id"] == done.json()["device"]
+    passphrase = sent["users"][0]["passphrase"]
+    assert login == ["stratum;auth=sha", passphrase]
+    # Neither secret is anywhere a person or a log could see it.
+    assert nowhere(WRITE_KEY) and nowhere(passphrase)
+    assert passphrase not in done.text
+    again = client.post(at, json={}).json()
+    assert again["status"] == "done" and again["plan"]["snmp"]["way"] == "done"
+    # The MX and the entry for its SNMP live side by side after the next poll.
+    poll_now(client)
+    names = {d["platform"]: d["name"] for d in client.get("/inventory").json()["devices"]}  # fmt: skip
+    assert names["firewall"].endswith("-snmp") and "meraki-mx" in names
+
+
+@pytest.mark.parametrize("auth", [None, "SHA-256"])
+def test_snmp_that_is_on_is_used_and_not_changed(client, lab, relay, auth):
+    at, _ = relay
+    held = {
+        "access": "users",
+        "users": [{"username": "noc", "passphrase": "already-there-1"}],
+        "privacy": {"protocol": "AES-128"},
+    }
+    if auth:
+        held["authentication"] = {"protocol": auth}
+    lab.snmp[OFFICE] = held
+    lab.syslog[OFFICE] = []
+    plan = client.post(at, json={}).json()["plan"]
+    assert (plan["snmp"]["way"], plan["snmp"]["user"]) == ("use", "noc")
+    assert "already-there-1" not in json.dumps(plan)
+    body = {"approve": plan["digest"], "password": WRITE_KEY}
+    assert client.post(at, json=body).json()["status"] == "done"
+    assert lab.snmp[OFFICE] is held
+    kind = "sha256" if auth else "sha"
+    assert snmp_device()[1] == [f"noc;auth={kind}", "already-there-1"]
+
+
+def test_a_password_meraki_does_not_show_is_asked_for(client, lab, relay):
+    at, _ = relay
+    lab.snmp[OFFICE] = {"access": "community"}
+    lab.syslog[OFFICE] = [
+        {
+            "host": "172.16.5.20",
+            "port": 514,
+            "roles": client.post(at, json={}).json()["plan"]["syslog"]["roles"],
+        }
+    ]
+    plan = client.post(at, json={}).json()["plan"]
+    assert plan["snmp"]["way"] == "ask" and plan["writes"] is False
+    body = {"approve": plan["digest"]}
+    assert "Enter the SNMP password" in client.post(at, json=body).json()["reason"]
+    # With it no key of a full administrator is needed: nothing is written.
+    body["passphrase"] = "read-me"
+    assert client.post(at, json=body).json()["status"] == "done"
+    assert snmp_device()[1] == ["v2c", "read-me"]
+
+
+def test_weak_snmp_is_refused_with_what_to_change(client, lab, relay):
+    at, _ = relay
+    lab.snmp[OFFICE] = {
+        "access": "users",
+        "users": [{"username": "noc", "passphrase": "x" * 8}],
+        "privacy": {"protocol": "DES"},
+    }
+    snmp = client.post(at, json={}).json()["plan"]["snmp"]
+    assert snmp["way"] == "no" and "AES-128" in snmp["why"]
+
+
+def test_snmp_is_not_turned_on_where_it_cannot_be_read(client, lab, relay, monkeypatch):
+    at, _ = relay
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    plan = client.post(at, json={}).json()["plan"]
+    assert plan["snmp"]["way"] == "no" and "MANAGEMENT_CIDRS" in plan["snmp"]["why"]
+    send = {"approve": plan["digest"], "password": WRITE_KEY}
+    assert client.post(at, json=send).json()["status"] == "done"
+    assert lab.syslog[OFFICE] and not lab.snmp
+
+
+def test_nothing_is_sent_when_something_changed(client, lab, relay):
+    at, _ = relay
+    plan = client.post(at, json={}).json()["plan"]
+    lab.syslog[OFFICE] = [{"host": "10.0.0.9", "port": 514, "roles": []}]
+    late = {"approve": plan["digest"], "password": WRITE_KEY}
+    assert "changed since" in client.post(at, json=late).json()["reason"]
+    assert len(lab.syslog[OFFICE]) == 1 and not lab.snmp
+
+
+def test_the_old_settings_come_back_when_meraki_saves_something_else(
+    client, lab, relay
+):
+    at, _ = relay
+    old = [{"host": "10.0.0.9", "port": 514, "roles": ["applianceUrlLog"]}]
+    lab.syslog[OFFICE] = list(old)
+    plan = client.post(at, json={}).json()["plan"]
+    lab.spoil = True
+    send = {"approve": plan["digest"], "password": WRITE_KEY}
+    out = client.post(at, json=send).json()
+    assert out["status"] == "error" and "put back" in out["reason"]
+    assert lab.syslog[OFFICE] == old and not lab.snmp
+    # Now only SNMP goes wrong: it is off again, and no entry polls it.
+    lab.syslog[OFFICE] = []
+    plan = client.post(at, json={}).json()["plan"]
+    lab.syslog[OFFICE] = [
+        {"host": "172.16.5.20", "port": 514, "roles": plan["syslog"]["roles"]}
+    ]
+    send["approve"] = client.post(at, json={}).json()["plan"]["digest"]
+    lab.spoil = True
+    assert "put back" in client.post(at, json=send).json()["reason"]
+    assert lab.snmp[OFFICE] == {"access": "none"}
+    assert not sql("SELECT id FROM devices WHERE platform='firewall'")
+
+
+def test_without_device_changes_the_steps_are_given_and_checked(
+    client, lab, relay, monkeypatch
+):
+    import approvals
+    import port_config
+
+    at, _ = relay
+    monkeypatch.setattr(approvals, "required", lambda c, t: True)
+    assert "second administrator" in client.get(at).json()["by_hand"]
+    monkeypatch.setattr(port_config, "enabled", lambda c: False)
+    out = client.post(at, json={}).json()
+    assert out["status"] == "by_hand" and "turned off" in out["reason"]
+    roles = out["plan"]["syslog"]["roles"]
+    # Approving does not get around it.
+    send = {"approve": out["plan"]["digest"], "password": WRITE_KEY}
+    assert client.post(at, json=send).json()["status"] == "by_hand"
+    assert not lab.syslog and not lab.snmp
+    # The administrator did it in the dashboard. Reading the MX is no device change.
+    lab.syslog[OFFICE] = [{"host": "172.16.5.20", "port": 514, "roles": roles}]
+    lab.snmp[OFFICE] = {
+        "access": "users",
+        "users": [{"username": "stratum", "passphrase": "chosen-by-hand"}],
+    }
+    out = client.post(at, json={}).json()
+    assert out["status"] == "review" and out["plan"]["writes"] is False
+    done = client.post(at, json={"approve": out["plan"]["digest"]}).json()
+    assert done["status"] == "done" and done["device"]
+
+
+def test_it_says_what_is_missing_first(client, lab, relay, monkeypatch):
+    import receiver_ports
+    from test_app import login
+
+    at, there = relay
+    before = len(lab.requests)
+
+    def why():
+        assert client.post(at, json={}).status_code == 409
+        return client.get(at).json()
+
+    there["syslog"] = {"port": 514, "ready": False, "text": "Not listening yet."}
+    assert why()["why"] == "Not listening yet."
+    monkeypatch.setattr(receiver_ports, "receivers", lambda *a, **k: [])
+    assert why()["needs"] == "relay"
+    assert len(lab.requests) == before
+    move_to_another_organization()
+    assert client.get(at).status_code == 404
+    client.post("/logout")
+    login(client, "viewer")
+    assert client.get(at).status_code == 403
+    assert client.get("/meraki/keys").status_code == 403
+
+
+def test_a_network_with_only_switches_gets_syslog(client, lab, relay):
+    network = add(client, "N_3002")
+    poll_now(client, 2)
+    at = f"/meraki/networks/{network}/reporting"
+    plan = client.post(at, json={}).json()["plan"]
+    assert plan["snmp"] is None and plan["syslog"]["done"] is False
+
+
+def test_an_mx_that_answers_only_what_it_knows(monkeypatch):
+    """It stays silent about anything outside the system group and IF-MIB."""
+    import drivers
+    from test_firewall_vendors import Session, interfaces, system
+
+    data = interfaces(
+        system("1.3.6.1.4.1.29671.2.113", "Meraki MX67 Cloud Managed Router"),
+        [("wan1", True), ("port3", False)],
+    )
+
+    class Quiet(Session):
+        def known(self, oid):
+            if not oid.startswith(("1.3.6.1.2.1.1.", "1.3.6.1.2.1.2.", "1.3.6.1.2.1.31.")):  # fmt: skip
+                raise drivers.QueryError("The device stopped answering SNMP")
+
+        async def get(self, oids):
+            oids = list(oids)
+            for oid in oids:
+                self.known(oid)
+            return await super().get(oids)
+
+        async def walk(self, root, *a, **k):
+            self.known(root + ".")
+            return await super().walk(root, *a, **k)
+
+    real = asyncio.sleep
+    monkeypatch.setattr(drivers.asyncio, "sleep", lambda s: real(0))
+    found = asyncio.run(drivers.SnmpFirewall().read(Quiet(data)))
+    assert found["status"] == "online", found.get("reason")
+    assert {p["port"]: p["state"] for p in found["ports"]} == {
+        "wan1": "connected",
+        "port3": "notconnect",
+    }
+
+
+def test_a_relay_only_gets_firewalls_that_send_to_it(client, lab, relay):
+    import db
+    import firewall_logs
+
+    one = wall(client)
+    assert (one["cloud"], one["address"]) == (0, "172.16.5.1")
+    with db.engine.connect() as c:
+        tenant = sql("SELECT tenant FROM firewalls")[0]["tenant"]
+        assert firewall_logs.addresses(c, tenant, "Summit Law") == ["172.16.5.1/32"]
+    sql("UPDATE sites SET networks='10.99.0.0/24' WHERE name='Summit Law'")
+    poll_now(client)
+    with db.engine.connect() as c:
+        assert firewall_logs.addresses(c, tenant, "Summit Law") == []

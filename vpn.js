@@ -1,6 +1,6 @@
 'use strict';
 
-// Network › VPN tunnels: every site-to-site tunnel the site's firewalls report over SNMP
+// Network › VPN tunnels: every site-to-site tunnel the site's firewalls report
 // (vpn_tunnels.py on the hub). Cisco ASA, Firepower and WatchGuard list only tunnels that
 // are up, so a tunnel Stratum saw before and that is missing now shows as down from that
 // poll on. FortiGate reports each tunnel's state; Palo Alto's tunnel.N interfaces follow
@@ -22,11 +22,12 @@ const vpnView = (() => {
     const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60);
     return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${Math.max(m, 1)} min`;
   };
-  const kinds = {ipsec:'IPsec', interface:'Tunnel interface'};
+  const kinds = {auto:'Auto VPN', ipsec:'IPsec', interface:'Tunnel interface'};
   const vendorNote = {
     asa:'Lists only tunnels that are up', ftd:'Lists only tunnels that are up', watchguard:'Lists only tunnels that are up',
     fortigate:'Reports each tunnel as up or down', panos:'Tunnel interface state',
     sonicwall:'Lists only tunnels that are up', sophos:'Reports each connection as up or down', checkpoint:'Reports each tunnel as up or down', srx:'Tunnel interface state (st0)',
+    'meraki-mx':'Reports each Auto VPN and IPsec peer as reachable or not',
   };
 
   function row(t, firewall) {
@@ -50,7 +51,7 @@ const vpnView = (() => {
   }
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = demoOnly('VPN tunnels','VPN tunnels are read from firewalls over SNMP through a Stratum Relay.'); return }
+    if (preview()) { root.innerHTML = demoOnly('VPN tunnels','VPN tunnels are read from firewalls: over SNMP through a Stratum Relay, or from the Meraki dashboard.'); return }
     const site = $('site').value;
     const data = await api('vpn/tunnels' + (site ? '?site=' + encodeURIComponent(site) : ''));
     if (!current()) return;
@@ -58,7 +59,7 @@ const vpnView = (() => {
     if (root.key === key && root.children.length) return;
     root.key = key;
     const firewalls = Object.fromEntries(data.firewalls.map(f => [f.id, f]));
-    const polled = devices.filter(d => isFirewall(d) && (!site || d.site === site));
+    const polled = devices.filter(d => isGateway(d) && !isMxSnmp(d) && (!site || d.site === site));
     const all = data.tunnels;
     const up = all.filter(t => t.status === 'up').length, down = all.length - up;
     const q = state.q.trim().toLowerCase();
@@ -73,10 +74,10 @@ const vpnView = (() => {
         <small>${ok ? esc(vendorNote[d.platform] || 'Reads tunnels when the firewall reports them') : 'Not answering: '+esc(d.latest?.reason || 'no poll yet')}${f ? '' : ok ? ' · no tunnels reported' : ''}</small></span></li>`;
     }).join('');
     const empty = !polled.length
-      ? `<section class="op-box"><p>No firewall at ${site ? 'this site' : 'any site'} is polled over SNMP yet. Add one on Devices (Add device, Firewall: Cisco ASA or Firepower, Palo Alto Networks, WatchGuard Firebox or FortiGate) and its VPN tunnels appear here after the first poll.</p>
+      ? `<section class="op-box"><p>No firewall at ${site ? 'this site' : 'any site'} is read yet. Add one on Devices (Add device, Firewall: Cisco Meraki, Cisco ASA or Firepower, Palo Alto Networks, WatchGuard Firebox or FortiGate) and its VPN tunnels appear here after the first poll.</p>
          ${admin ? '<button class="primary" data-goto="devices">Open Devices</button>' : ''}</section>`
       : !all.length ? '<section class="op-box"><p>The polled firewalls report no VPN tunnels.</p></section>' : '';
-    root.innerHTML = `<p>Site-to-site VPN tunnels read from your firewalls over SNMP at each poll. Stratum only reads; it never changes a tunnel.</p>
+    root.innerHTML = `<p>Site-to-site VPN tunnels read from your firewalls at each poll. Stratum only reads; it never changes a tunnel.</p>
       <div class="fw-tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0">
         ${tile('Tunnels up', number(up), up ? 'online' : '')}${tile('Tunnels down', number(down), down ? 'error' : '')}${tile('Firewalls polled', number(polled.length))}</div>
       ${empty}

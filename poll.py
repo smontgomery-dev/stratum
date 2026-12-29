@@ -318,6 +318,7 @@ def record(d, result, *, connection=None):
     insight = result.pop("_rf", None)
     details = result.pop("_ap_reports", {})
     wired_clients = result.pop("_wired", None)
+    security = result.pop("_security", None)
     routing_report = result.pop("_routing", None)
     vpn = result.pop("_vpn", None)
     remote_users = result.pop("_vpn_clients", None)
@@ -443,7 +444,8 @@ def record(d, result, *, connection=None):
                     )
             if d["platform"] in ("unifi", "meraki"):
                 members = unifi_members if d["platform"] == "unifi" else meraki
-                notes = members.sync(c, d["id"], result, t, wired_clients, due)
+                more = {"security": security} if security else {}
+                notes = members.sync(c, d["id"], result, t, wired_clients, due, **more)
                 if notes:
                     reason = "; ".join(filter(None, [result.get("reason"), *notes[:5]]))
                     payload = json.dumps(dict(result, reason=reason[:500]))
