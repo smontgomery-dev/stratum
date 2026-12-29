@@ -9,7 +9,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 - Branch `claude/relay-install-parity` · on top of `3be7fd7` · tip is the commit adding this entry. Carries `e863a9f` of `claude/relay-box-network` (box_screen.py reads `network-request.json`, see that commit).
 - Fix — A folder where the relay's restart request belongs no longer stops the security check of a relay from the installer.
-- How — `box_guard.asked()` looks at the kind of file before it opens it as one. `DOCKER` in `outer_version.py` and `VERSION` in `outer_linux.py` are 2026.12.29.21 and both archives are rebuilt. `WINDOWS` stays 2026.12.29.20.
+- How — `box_guard.asked()` looks at the kind of file before it opens it as one. `DOCKER` in `outer_version.py` and `VERSION` in `outer_linux.py` are 2026.12.29.21 and both archives are rebuilt. `WINDOWS` is 2026.12.29.21 too, so that one number names all three.
 - API and data — none. Migrations: none.
 - Checks — `test_box.py`, `test_box_screen.py`, `test_site_install.py` pass; `test_outer_build.py` fails only on the three signatures.
 - Watch — `outer_version.py` is an input of the Windows installers too, so MSIs built from `3be7fd7` do not match this commit: build them again from this one, or sign 2026.12.29.20 at `3be7fd7` first and this one afterwards. Nothing is signed.

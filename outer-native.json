@@ -7,7 +7,7 @@
   "events.py": "fd5553772ece23096cc98b90f821673eebec41c9538a70f7a968c32067a0d2a4",
   "outer_linux.py": "0fd34505ba31d3f92040e217825fb4631a996dbaa5f93a4b0b47a30976f1c6cb",
   "outer_update.py": "e141fd04d66b0ef1bcb282ab5f3ef5f844e4c6cb0fc37b9affc5b7d0daf6effa",
-  "outer_version.py": "b119d881ca336d1585935c9ebbcb509eb43f832acf7500b58b30c95c103bcd5f",
+  "outer_version.py": "9eac49cdbf2de9a0d33e9aa62a123b72cfc6eaba6ea2242bb6a25d1f1ee2ae59",
   "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
   "site-firewall.sh": "dbc125701e541cfe15832fb8d40282bcb8352539959069d54aaf7901eb2ae703",
   "site-service.sh": "46c97013203798587c204c3215f6e4c5aaba030bda883b33fe31a51efcb308b9"
@@ -15,8 +15,8 @@
  "manifest": {
   "files": {
    "linux.tar.gz": {
-    "sha256": "c06332f17bb095cd9a8d0a8d029790a5af24711f1b5875046444e8b08e8b5aa4",
-    "size": 584625
+    "sha256": "708493ddac0c504089518e591e6e76db2874014e7a78d495842fd3143b682c57",
+    "size": 584623
    }
   },
   "format": 1,

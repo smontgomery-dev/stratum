@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.17",
+    "date": "2026-12-29",
+    "id": "88c8520b214a",
+    "features": [],
+    "fixes": [
+      "A folder where the relay's restart request belongs no longer stops the security check of a relay from the installer."
+    ]
+  },
+  {
     "version": "2026.12.29.16",
     "date": "2026-12-29",
     "id": "bd1393b46f39",
