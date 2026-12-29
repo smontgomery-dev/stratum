@@ -51,7 +51,10 @@ class Step(Record):
 class SetupLine(Record):
     """One part of a FortiGate that is set up by Stratum (fortigate_setup.py)."""
 
-    part: Literal["user", "agent", "access", "syslog", "quarantine", "snmp"]
+    part: Literal[
+        *("user", "agent", "access", "syslog", "quarantine", "snmp"),
+        *("list", "inbound", "outbound", "local"),  # flare_fortigate.py
+    ]
     state: Literal["ready", "change", "done", "fail", "skip"]
     detail: str = Field(max_length=500)
 

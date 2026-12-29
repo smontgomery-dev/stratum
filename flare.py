@@ -549,6 +549,8 @@ def _logs(c, tenant, site, now):
 def listing(user, site=""):
     """The page: the list, what the own firewalls added, and how each site takes part."""
     import firewall_feeds
+    import flare_fortigate
+    import flare_link
     import threat_feeds
     from tenancy import require_admin
 
@@ -584,8 +586,15 @@ def listing(user, site=""):
                         "last": r.last_seen,
                     }
                 )
+        links = flare_link.links(c, tenant)
+        gates = flare_fortigate.firewalls(c, tenant)
         parts = [
-            {**p, "logs": _logs(c, tenant, p["site"], now)}
+            {
+                **p,
+                "logs": _logs(c, tenant, p["site"], now),
+                "link": links.get(p["site"]),
+                "fortigates": gates.get(p["site"], []),
+            }
             for p in firewall_feeds.places(c, tenant, site)
             if p["site"] in here
         ]
@@ -614,6 +623,7 @@ def listing(user, site=""):
         "sites": parts,
         "labels": labels,
         "platform": platform,
+        "direct": bool(flare_link.origin()),
     }
 
 

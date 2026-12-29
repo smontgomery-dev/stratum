@@ -91,7 +91,7 @@ PLUGINS = {
                 "A warning when an address that attacked elsewhere gets in here",
                 "Nobody sees whose firewall reported an address. Your own addresses are never listed",
             ),
-            needs="Firewall logs in Stratum, with blocked connections, to report. A Stratum Relay and a firewall that reads block lists from a web address, to block.",
+            needs="Firewall logs in Stratum, with blocked connections, to report. A firewall that reads block lists from a web address, to block: from the site's Stratum Relay, or straight from Stratum.",
             pages=("flare",),
             module="flare",
             guide="flare.md",

@@ -89,6 +89,8 @@ import firewall_web
 import firmware
 import firmware_rollouts
 import flare
+import flare_fortigate
+import flare_link
 import flow_analysis
 import fortigate_setup
 import gateway
@@ -3795,6 +3797,29 @@ def dns_blocking_allow(data: dns_blocking.Allow, user: ScopedUser):
 @app.get("/flare")
 def flare_list(user: ScopedUser, site: str = ""):
     return flare.listing(user, site)
+
+
+@app.post("/flare/link")
+def flare_link_save(data: flare_link.Choice, user: ScopedUser):
+    """A secret address for the firewall of a site without a Stratum Relay."""
+    return flare_link.save(user, data)
+
+
+@app.post("/flare/fortigate")
+async def flare_fortigate_ask(
+    data: flare_fortigate.Ask, user: ScopedUser, request: Request
+):
+    """Review Flare's list and rules on a FortiGate, then make or remove them."""
+    return await flare_fortigate.ask(
+        user, token(security.cookie(request, "session")), data, request
+    )
+
+
+@app.api_route(
+    "/stratum/flare/{secret}/flare.txt", methods=["GET", "HEAD"], include_in_schema=False
+)
+def flare_file(secret: str, request: Request):
+    return flare_link.serve(secret, request)
 
 
 # Lists for a site's firewalls (firewall_feeds.py, served by feed_serve.py)

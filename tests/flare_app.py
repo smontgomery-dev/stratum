@@ -6,18 +6,24 @@ administrator and of another client, the steps for a firewall, and never listing
 CHROMIUM names another browser binary, SHOTS a folder for screenshots.
 """
 
+import asyncio
 import os
 import socket
 import threading
 import time
 
+import httpx
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 import api
+import connection_checks
 import db
 import firewall_feeds as ff
 import flare
+import flare_link
+import fortigate_setup
+import port_config
 import threat_feeds as tf
 from conftest import site_exchange
 from test_connectors import EMPTY, SITE
@@ -33,13 +39,15 @@ from test_flare import (
     scan,
     told,
 )
+from test_flare_fortigate import ACCOUNT, Forti
 from test_receiver_ports import paired
 
 SHOTS = os.getenv("SHOTS")
 expect.set_options(timeout=8000)
 
 
-def test_flare(client):
+def test_flare(client, monkeypatch):
+    monkeypatch.setattr(flare_link, "origin", lambda: "https://stratum.example.net")
     _, identity = paired(client)
     firewall = client.post(
         "/firewalls", json={"site": SITE, "name": "FG", "address": "192.0.2.1"}
@@ -127,6 +135,79 @@ def test_flare(client):
         expect(guide).to_contain_text("Cisco ASA, Meraki MX")
         shot(guide, "flare-other")
         g.evaluate("document.getElementById('guide').close()")
+
+        # A site without a Stratum Relay reads the list from this server.
+        with db.engine.begin() as c:
+            db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','Branch')")
+        g.evaluate("showOperation()")
+        branch = sites.locator("tr", has=g.locator("text=Branch"))
+        expect(branch).to_contain_text("Not set up")
+        branch.locator("[data-steps]").click()
+        expect(guide).to_contain_text("at a secret address made for this site only")
+        shot(guide, "flare-direct")
+        guide.locator("footer [type=submit], footer button.primary").first.click()
+        expect(guide).to_contain_text("Copy the address now")
+        guide.locator("[data-brand]").select_option("fortigate")
+        cli = guide.locator("pre").first.inner_text()
+        assert 'resource "https://stratum.example.net/stratum/flare/' in cli
+        shot(guide, "flare-direct-steps")
+        guide.locator("[data-brand]").select_option("other")
+        expect(guide).not_to_contain_text("a certificate of its own")
+        g.evaluate("document.getElementById('guide').close()")
+        expect(branch).to_contain_text("One step left")
+        link = cli.split("stratum.example.net")[1].split('"')[0]
+        assert GUESSER in g.request.get(f"http://127.0.0.1:{port}{link}").text()
+        g.evaluate("showOperation()")
+        expect(branch).to_contain_text("Reads the list")
+        branch.locator("[data-steps]").click()
+        expect(guide).to_contain_text("A new one ends the old one")
+        shot(guide, "flare-direct-again")
+        g.once("dialog", lambda d: d.accept())
+        guide.locator("[data-end]").click()
+        expect(branch).to_contain_text("Not set up")
+        assert g.request.get(f"http://127.0.0.1:{port}{link}").status == 404
+
+        # A FortiGate there with an API key: Stratum makes the list and the rules.
+        gate, run = Forti(), fortigate_setup.run
+        monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+        monkeypatch.setattr(port_config, "enabled", lambda c: True)
+        monkeypatch.setattr(fortigate_setup, "run", lambda *a: run(*a, httpx.MockTransport(gate)))  # fmt: skip
+        body = {"name": "edge-fw", "address": "192.0.2.200", "site": "Branch", "platform": "fortigate", "username": ACCOUNT[0], "password": ACCOUNT[1]}  # fmt: skip
+        added = client.post("/devices", json=body)
+        assert added.is_success, added.text
+        done = threading.Event()
+
+        def worker():
+            while not done.is_set():
+                asyncio.run(connection_checks.once())
+                done.wait(0.1)
+
+        threading.Thread(target=worker, daemon=True).start()
+        g.evaluate("showOperation()")
+        g.wait_for_timeout(500)
+        branch.locator("[data-steps]").click()
+        expect(guide).to_contain_text("You see every change before it is made")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("Nothing has been changed yet")
+        assert not gate.sent
+        shot(guide, "flare-fortigate-review")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("Done. The FortiGate reads the list")
+        shot(guide, "flare-fortigate-done")
+        g.evaluate("document.getElementById('guide').close()")
+        gate.refused = {("DELETE", "cmdb/firewall/policy")}
+        branch.locator("[data-steps]").click()
+        guide.locator("[data-remove]").click()
+        expect(guide).to_contain_text("Delete the policy stratum-flare-in")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("Read/Write on Firewall")
+        guide.locator("summary").click()
+        expect(guide).to_contain_text("set fwgrp read-write")
+        shot(guide, "flare-fortigate-refused")
+        guide.locator("[data-hand]").click()
+        expect(guide).to_contain_text("at a secret address made for this site only")
+        g.evaluate("document.getElementById('guide').close()")
+        done.set()
 
         known["readers"] = [{"address": "192.0.2.1", "lists": {"flare": db.now()}, "count": 3, "at": db.now(), "code": 200}]  # fmt: skip
         site_exchange(identity, said)
