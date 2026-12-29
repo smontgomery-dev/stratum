@@ -1,39 +1,39 @@
 {
  "inputs": {
-  "connector_enroll.py": "432ad7f68c423ec0ce2461f8d1c4b606b430feb221d26cfc99fa3292dfbf8674",
-  "connector_runtime.py": "4f9144fc73234328de2724218081c60d58c837fa03b114204b6a04a27bfde39b",
-  "events.py": "1cdeaca290e3397d0b9f4ae01dd940c19bfd98fcdb681b7887b9a6fb45d66c2c",
-  "outer_update.py": "28ba8dc2db0e6dea4b9ebe2db2e5310c0729dec3ea521a5730349297cb624bd2",
-  "outer_version.py": "ff304c961e93a05fe36a9fc6a8a4a921b6760dffc88e16c4bc2a0dda054f557b",
+  "connector_enroll.py": "e4f40a1d41a3527a8dad7c2c80ca0c9049b7f321817e65aa5bca426fee8e68f2",
+  "connector_runtime.py": "085a1d6ff27837a4bf55141dacf68cc6e9da29d54d13883e00a41b0df991a434",
+  "events.py": "fd5553772ece23096cc98b90f821673eebec41c9538a70f7a968c32067a0d2a4",
+  "outer_update.py": "e141fd04d66b0ef1bcb282ab5f3ef5f844e4c6cb0fc37b9affc5b7d0daf6effa",
+  "outer_version.py": "03e27f504c834088bca4eb3a2d8a54e25b008623e2983aa2b3e757768ccd7e7b",
   "requirements-connector.txt": "8608fd51cff096c525fefdd9b74dacf4f230f28bdc0a859db7fea87e7d9cb04f",
   "windows/build.py": "2fadb7b07f9b032080e139fd696f6ca5ae99ab632c0ef356002353752d3ef7a6",
-  "windows/installer.py": "1819624e6d03dbaa61264ed6119a57dd3c90cca9a59258ca0f9890e4206b532c",
+  "windows/installer.py": "d5ad601c8f3f6df9d0af26b2a3b075ce432d55fab9e4792e5f4005e10438d8b0",
   "windows/installer_names.py": "45208d086968acaa68a816d584a06221147e07991609eee3238284f792993e8b",
   "windows/requirements-build.txt": "c07f1f7708cf8df7daaffde978526e71a93698d77bab0f2ea4b5242cb8b612f5",
-  "windows/site_firewall.py": "01482ef4304e00f6be4b09617095364412b07b2de823666dd2c93e1bf6a94ae3",
+  "windows/site_firewall.py": "5611af9d125ea434bc6b5f9940ad463049e38a309bd7887238396e927bf3dee7",
   "windows/site_icons.py": "5dae595393131a203f983823231765caeb9917085095da858bd77e295c206e78",
-  "windows/site_menu.py": "bc3113fd29c7cc521e0abb2aa0cc5c27482d3a679f4545d794f02b83c7f1e90c",
-  "windows/site_pairing.py": "8bbe36a40ccd3fe64174340cc2dbc1d380fc0bf9db56ec0dd376e936ac3522cf",
-  "windows/site_service.py": "690396108e3d93c760db40c8283d7983b947f555cf2308230d339f5ed4768ba9",
-  "windows/site_setup.py": "1b46fd6398d424a33e20e16a0c8d443908c62500f924184701fd29321cde36d1",
-  "windows/site_status.py": "11710d86d609cb1667596f809b97c72b4761be913fb50a89af62a1640f80d65b",
-  "windows/site_tray.py": "1c3a6ac57d123dca1d9365d206375cc2576452e4283949affdaeaac936187985",
+  "windows/site_menu.py": "8c510d7322f5977a7077b033a61670253ee6133fe7e732de41509c6dc08a2f44",
+  "windows/site_pairing.py": "b9feade11561b1e079050714cb1a93273f8a338b87716b4d3768672cd019d8ef",
+  "windows/site_service.py": "9a550cf7efda0a111dfad4110a054c1a1ec3ef84b29e67001b403888afae46de",
+  "windows/site_setup.py": "19aeaf431688b5b3bdf21d1d6fbba540abd761dab78d7397e75daafe0a8fbe55",
+  "windows/site_status.py": "adcb4e829c6a93f13b1a0520e1f48d5583b8f923365347958b06aff1c9bcbc37",
+  "windows/site_tray.py": "4450f27c2287488a4d3362e7c72e747b1683a63c72b7f11d74bb1701012011b9",
   "windows/site_updater.py": "1100f5ff0b6e512a9b080b6fd1eef31e89624a30391fa44b5a8cc7b35f4b4dfc"
  },
  "manifest": {
   "files": {
    "agent.msi": {
-    "sha256": "74e16d0351422ba7b6f1d53fc712a383b3b746707acf9edeb4c4fc4122a957ae",
-    "size": 24154112
+    "sha256": "1ca76b465c8cc32b88baa2f22672d518da5bcc346b0bda878177eba11fed8b4f",
+    "size": 24408064
    },
    "connector.msi": {
-    "sha256": "63cf32db2049f224b040e6fc8e1254d44b44a1dee5c4651b2ca713445b31bcfa",
-    "size": 24150016
+    "sha256": "eb948a49c45782ae4a93aa8b28df759c0e4aac755304cb704a32de4b4140170b",
+    "size": 24403968
    }
   },
   "format": 1,
   "kind": "windows",
-  "version": "2026.12.26.20"
+  "version": "2026.12.29.2"
  },
- "signature": "MEYCIQCiS3t5Xdn/om50K3wn4Z+X677s/R+LgStLDC13T8HVNQIhALPFhVM2/Ec8/MQk+3GVEMCX9tXlsy82aL7NrKJIBzpb"
+ "signature": "MEQCIGQ7K7aZ+Ioepli4JxZXUDKFWtTnW+lJWHfD083yUqYQAiBJkM7XI800RRDJEeQ6sqddgEHpJaZ1vaEB98QNbpi60A=="
 }
