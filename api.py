@@ -89,9 +89,9 @@ import firewall_web
 import firmware
 import firmware_rollouts
 import flare
-import flare_fortigate
 import flare_hits
 import flare_link
+import flare_setup
 import flow_analysis
 import fortigate_setup
 import gateway
@@ -3823,12 +3823,12 @@ def flare_link_save(data: flare_link.Choice, user: ScopedUser):
     return flare_link.save(user, data)
 
 
-@app.post("/flare/fortigate")
-async def flare_fortigate_ask(
-    data: flare_fortigate.Ask, user: ScopedUser, request: Request
+@app.post("/flare/firewall")
+async def flare_firewall(
+    data: flare_setup.Ask, user: ScopedUser, request: Request
 ):
-    """Review Flare's list and rules on a FortiGate, then make or remove them."""
-    return await flare_fortigate.ask(
+    """Review Flare's list and rules on a firewall, then make or remove them."""
+    return await flare_setup.ask(
         user, token(security.cookie(request, "session")), data, request
     )
 

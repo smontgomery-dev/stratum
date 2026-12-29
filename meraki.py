@@ -36,7 +36,7 @@ reference (developer.cisco.com/meraki/api-v1) in December 2026:
 Paging follows the ``Link`` header. The organization limit is 10 requests a
 second, shared by every application that reads it: ``Pace`` keeps Stratum at half
 of that. A 429 is retried after ``Retry-After`` and otherwise ends the poll with
-what was read. Nothing is ever written to the dashboard.
+what was read. This module writes nothing to the dashboard.
 
 An address with a network ID, ``<api host>/<organization id>/<network id>``, is one
 network matched to a Stratum site and is read by meraki_networks.py.

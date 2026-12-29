@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.10 · 2026-12-29 · `df1039cef22d`
+
+### Features and improvements
+
+- Stratum can set up Stratum Flare on a Palo Alto for you: it shows every change first, then adds the list and rules that block inbound and outbound, and commits. It does not start while somebody else's changes wait for a commit, and it can remove everything again.
+- Stratum Flare on a Meraki MX: Stratum writes the addresses into the MX's outbound rules and keeps them up to date. Outbound only; inbound is not blocked there.
+
 ## 2026.12.29.9 · 2026-12-29 · `d43f2f653a0c`
 
 ### Features and improvements

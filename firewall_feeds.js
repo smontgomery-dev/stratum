@@ -119,7 +119,7 @@ const firewallFeeds = (() => {
   const MAKES = [['Check Point', 'Network feed, R81.20 or later'], ['Cisco Secure Firewall (with Management Center)', 'Custom Security Intelligence feed. The Management Center must reach the Stratum Relay'],
     ['OPNsense, pfSense', 'Alias of the type URL Table (IPs). pfSense reads it once a day only'], ['SonicWall', 'Dynamic external address group, SonicOS 7'], ['Sophos Firewall', 'Third-party threat feed, version 21 or later, needs the Xstream Protection license'],
     ['UniFi', 'Network list from a web address, UniFi Network 11 or later. It reads once a day at most'], ['WatchGuard', 'Custom dynamic alias, Fireware 2026.4 or later'],
-    ['Cisco ASA, Meraki MX', 'Cannot read a list from a web address']];
+    ['Cisco ASA, Meraki MX', 'Cannot read a list from a web address. For an MX that Stratum reads from the Meraki dashboard, Security › Flare can write outbound rules']];
   function other(names, base) {
     return `<p>Add these addresses where your firewall reads a block list from a web address. They are plain text with one entry per line. Read them once an hour${names.includes('flare') ? ', and Stratum Flare as often as the firewall allows, every 5 minutes at best' : ''}.</p>
       <div class="ip-table">${table(['List', 'Address'], names.map(n => [esc(state.labels[n]), mono(base + n + '.txt')]))}</div>

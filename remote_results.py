@@ -54,6 +54,7 @@ class SetupLine(Record):
     part: Literal[
         *("user", "agent", "access", "syslog", "quarantine", "snmp"),
         *("list", "inbound", "outbound", "local"),  # flare_fortigate.py
+        "commit",  # flare_paloalto.py
     ]
     state: Literal["ready", "change", "done", "fail", "skip"]
     detail: str = Field(max_length=500)
@@ -64,6 +65,7 @@ class Check(Identity):
 
     steps: list[Step] | None = Field(default=None, max_length=8)
     setup: list[SetupLine] | None = Field(default=None, max_length=10)
+    job: int | None = Field(default=None, ge=1, lt=2**31)  # a commit under way
 
 
 class SecureAddress(Record):

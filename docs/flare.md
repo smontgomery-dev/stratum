@@ -38,6 +38,41 @@ Every change is read back, and all are taken back if one fails. Your own rules s
 - The rules are for IPv4 and any interface, so the policy list no longer offers the view **Interface Pair**.
 - FortiOS lets the first packets of an IPsec VPN past a local-in policy [unless you change a setting](https://community.fortinet.com/fortigate-3/technical-tip-unable-to-block-ike-negotiation-with-threat-feed-list-207821) that Stratum leaves alone.
 
+### A Palo Alto that Stratum manages
+
+For a Palo Alto that was added with an API key (**Edit** on its page), **Set up the firewall** works the same way: it lists every change, writes nothing until you confirm, and can take all of it away again. It adds:
+
+- the external dynamic list `stratum-flare`, read every 5 minutes,
+- the security rule `stratum-flare-in`, which denies everything from these addresses. It is for all zones, so it also covers the firewall's own outside address with GlobalProtect,
+- the security rule `stratum-flare-out`, which denies everything to them. Both stand above all other rules, log, and forward their logs with the Log Forwarding profile that most of your rules use.
+
+A Palo Alto applies changes only with a **commit**, and a commit takes along whatever waits there from anybody. So Stratum:
+
+- does not start while changes of somebody else wait, or while a commit runs. Commit or revert them on the firewall first,
+- locks the configuration while it writes, so nobody else's change gets into its commit,
+- follows the commit, which can take some minutes. When the firewall refuses it, nothing changed, and Stratum takes its changes back. The page then names the job under **Tasks** on the firewall. If you closed the page before that, the next check clears what is left.
+
+What it needs, and where it stops:
+
+- **The API key's administrator** needs a role with **Configuration**, **Operational Requests** and **Commit** under XML API, or must be a superuser. A key made for GlobalProtect users only has Operational Requests. When the firewall refuses, the page says what to change.
+- **The management port** must reach the list, unless a service route says otherwise. The firewall reads the list itself.
+- It stops, without writing, at a firewall that a **Panorama** runs, one with several virtual systems, and the passive one of a pair. Use the steps by hand there.
+- **Device writes** must be on in Settings, as for a FortiGate.
+
+### A Meraki MX
+
+A Meraki MX cannot read a list. For an MX that Stratum reads through the Meraki dashboard, **Set up the firewall** writes the addresses into the MX's **layer 3 outbound rules** instead, and Stratum keeps them up to date.
+
+- **Outbound only.** Devices inside cannot reach these addresses. **Inbound is not blocked:** an MX lets nobody in except through port forwards, 1:1 NAT and client VPN, and Cisco documents no rule that stops single addresses there. To limit who gets in, set **Allowed remote IPs** on each port forward. The [layer 7 rules do not stop client VPN](https://documentation.meraki.com/SASE_and_SD-WAN/MX/Design_and_Configure/Configuration_Guides/Firewall_and_Traffic_Shaping/MX_Firewall_Settings) either.
+- **At most 500 addresses**, IPv4 only, attackers first and the latest first, in rules named `Stratum Flare 1` to `5` above all others.
+- **You confirm once for each MX.** From then on Stratum renews these rules by itself when the list changes, every 30 minutes at most, and at once after a false positive. It stops when you press **Remove Flare from it**, or when you delete the rules in the Meraki dashboard.
+- **Your own rules stay.** Meraki's API takes all outbound rules of a network at once, so Stratum reads them, writes them back unchanged below its own, reads again, and puts the old ones back if Meraki saved something else. If somebody saves rules in the dashboard in the same second, one of the two changes can be lost.
+- **It needs an API key that may write.** Most keys in Stratum may only read. The page then asks for one: give an administrator **Full** access to that network only, and create a key as them. Stratum keeps it encrypted, uses it for these rules only and deletes it when you remove Flare.
+- It stops at a network whose rules come from a configuration template.
+- Without the plugin at that site the rules go away with the next renewal.
+- **Remove Flare from it before you delete the MX from Stratum.** Otherwise the last addresses stay in its rules until you delete those in the Meraki dashboard.
+- For [hits](#hits) the MX must send **Flows** to a Stratum Relay by syslog.
+
 ### A site without a Stratum Relay
 
 The firewall can read the list straight from Stratum over the internet. **Set up the firewall** then makes a secret address for that site, `https://<your Stratum>/stratum/flare/<secret>/flare.txt`, and shows it once inside the same steps. Make a new one when it got out: the old one ends at once.
@@ -122,12 +157,12 @@ At sites with Flare, an allowed connection from or any connection to an attacker
 | UniFi | Yes by a [guide](https://lazyadmin.nl/home-network/unifi-network-11-heres-what-actually-changed/), UniFi Network 11 or later | Network list with a dynamic source. It reads the list every 24 hours at best, so new scanners arrive late. The guide shows a list of names; one of addresses is not confirmed |
 | OPNsense | Yes | Alias of the type URL Table (IPs) |
 | pfSense | Yes, but once a day | [URL Table alias](https://docs.netgate.com/pfsense/en/latest/firewall/aliases-types.html), which is checked once a day |
-| Cisco Meraki MX | **No** | [It uses Cisco's own feeds only](https://community.cisco.com/t5/routing-and-sd-wan/mx-ingestion-of-external-threat-feed/td-p/5538414) |
+| Cisco Meraki MX | **No**, but Stratum can write outbound rules | [It uses Cisco's own feeds only](https://community.cisco.com/t5/routing-and-sd-wan/mx-ingestion-of-external-threat-feed/td-p/5538414). See [A Meraki MX](#a-meraki-mx) |
 | Cisco ASA | **No** | [Only Cisco's newer firewalls have this](https://community.cisco.com/t5/network-security/using-custom-feed-for-block-ip-on-asa-9-14/m-p/5294405) |
 
-This comes from the makers' documentation and, for Meraki, ASA, Sophos and OPNsense, from forums and guides of others, read on 2026-12-29. None was tried with a real firewall. A Meraki or an ASA still reports what it sees, and Stratum still warns at its site.
+This comes from the makers' documentation and, for Meraki, ASA, Sophos and OPNsense, from forums and guides of others, read on 2026-12-29. None was tried with a real firewall. An ASA still reports what it sees, and Stratum still warns at its site.
 
-A Meraki MX could block traffic *to* these addresses through rules that Stratum writes with Cisco's API. Whether it can block traffic *from* them is unclear: people [say](https://community.cisco.com/t5/routing-and-sd-wan/meraki-mx-how-to-block-malicious-ips-inbound-on-an-active-port/m-p/5540789) both [yes and no](https://community.cisco.com/t5/routing-and-sd-wan/l7-rules-for-inbound-traffic/td-p/5540613). Stratum does not do this.
+Whether a Meraki MX can block traffic *from* single addresses is unclear: people [say](https://community.cisco.com/t5/routing-and-sd-wan/meraki-mx-how-to-block-malicious-ips-inbound-on-an-active-port/m-p/5540789) both [yes and no](https://community.cisco.com/t5/routing-and-sd-wan/l7-rules-for-inbound-traffic/td-p/5540613). It needs a try on a real one.
 
 The Stratum Relay's certificate is its own. A firewall that checks certificates needs that turned off for this address, or the certificate imported.
 
@@ -152,10 +187,13 @@ The Stratum Relay's certificate is its own. A firewall that checks certificates 
 | Older Stratum Relays | `feed_serve.settings` refuses every list because of one unknown name. So a Stratum Relay says which lists it `knows`, and the hub names `flare` only to one that does |
 | Matches | `threat_sources.FLARE` and `threat_feeds._flare`: hits only for sites with the plugin. `match_ips` leaves them out |
 | Straight from the server | `flare_link.py`: `serve` for a firewall, `save` for an administrator. Migration 179, `flare_links`, one row per site with the checksum of its secret |
-| On a FortiGate | `flare_fortigate.py`: `Flare` plans, writes and takes back; `ask` serves the page. It rides on `fortigate_setup.run` with `op` `flare-read` and `flare-apply`, on this server or on the Stratum Relay |
+| Setting up a firewall | `flare_setup.py`: `ask` serves the page for every make, checks who may, and writes down what was done |
+| On a FortiGate | `flare_fortigate.py`: `Flare` plans, writes and takes back. It rides on `fortigate_setup.run` with `op` `flare-read` and `flare-apply`, on this server or on the Stratum Relay |
+| On a Palo Alto | `flare_paloalto.py`: `Gate` plans, locks, writes, commits and takes back, over the XML API. `op` `paloalto-read`, `paloalto-apply` and `paloalto-watch` of the same job; `watch` follows the commit, whose number is `job` in the answer |
+| On a Meraki MX | `flare_meraki.py`: `Writer.put` for the rules, `ask` for the page, `run_due` renews them, called by the worker in `threat_feeds.py`. Migration 181, `flare_meraki` |
 | Hits and false positives | `flare_hits.py`: `count` in each round of `flare.make`, `save` takes an address off or lets it on, `detail` for one address. Migration 180: `flare_hits` (organization, site, address, direction, day), `flare_false`, `flare_reports.listed` |
 | Table (migration 178) | `flare_reports`, one row per organization, address and kind |
-| API | `GET /flare?site=&days=`, `GET /flare/address?address=`, `POST /flare/false`, `POST /flare/link` and `POST /flare/fortigate`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
-| Tests | `test_flare.py`, `test_flare_hits.py`, `test_flare_link.py`, `test_flare_fortigate.py` (a simulated FortiGate), `tests/flare_app.py` (Chromium) |
+| API | `GET /flare?site=&days=`, `GET /flare/address?address=`, `POST /flare/false`, `POST /flare/link` and `POST /flare/firewall`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
+| Tests | `test_flare.py`, `test_flare_hits.py`, `test_flare_link.py`, `test_flare_fortigate.py`, `test_flare_paloalto.py` and `test_flare_meraki.py` (simulated firewalls), `tests/flare_app.py` (Chromium) |
 
 A round over a million log rows of three days takes about 7 seconds on SQLite and 5 on PostgreSQL, 1.5 of them for the hits.

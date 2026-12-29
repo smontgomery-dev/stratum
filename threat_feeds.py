@@ -722,6 +722,12 @@ async def worker():
         except Exception:
             log.exception("The list of Stratum Flare could not be made.")
         try:
+            import flare_meraki  # it reads flare.py
+
+            await asyncio.to_thread(flare_meraki.run_due)
+        except Exception:
+            log.exception("Stratum Flare's rules on Meraki could not be renewed.")
+        try:
             import firewall_feeds  # it reads this module
 
             await asyncio.to_thread(firewall_feeds.run_due)

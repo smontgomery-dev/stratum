@@ -22,9 +22,15 @@ import db
 import firewall_feeds as ff
 import flare
 import flare_link
+import flare_meraki
 import fortigate_setup
+import meraki
+import meraki_lab
+import meraki_networks
+import poll
 import port_config
 from conftest import site_exchange
+from meraki_lab import WRITE_KEY
 from test_connectors import EMPTY, SITE
 from test_flare import (
     ATTACKER,
@@ -39,6 +45,11 @@ from test_flare import (
     told,
 )
 from test_flare_fortigate import ACCOUNT, Forti
+from test_flare_meraki import OWN
+from test_flare_paloalto import ACCOUNT as PALO
+from test_flare_paloalto import Palo
+from test_meraki_networks import OFFICE, poll_now
+from test_meraki_networks import add as add_network
 from test_receiver_ports import paired
 
 SHOTS = os.getenv("SHOTS")
@@ -206,7 +217,80 @@ def test_flare(client, monkeypatch):
         guide.locator("[data-hand]").click()
         expect(guide).to_contain_text("at a secret address made for this site only")
         g.evaluate("document.getElementById('guide').close()")
+
+        # A Palo Alto, which also has to commit.
+        palo = Palo()
+        both = {"192.0.2.200": gate, "192.0.2.201": palo}
+        monkeypatch.setattr(fortigate_setup, "run", lambda *a: run(*a, httpx.MockTransport(both[a[0]])))  # fmt: skip
+        with db.engine.begin() as c:
+            db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','Lab')")
+        body |= {"name": "pa-edge", "address": "192.0.2.201", "site": "Lab", "platform": "panos", "password": PALO[1]}  # fmt: skip
+        added = client.post("/devices", json=body)
+        assert added.is_success, added.text
+        g.evaluate("showOperation()")
+        lab = sites.locator("tr", has=g.locator("text=Lab"))
+        lab.locator("[data-steps]").click()
+        expect(guide).to_contain_text("pa-edge (Palo Alto firewall)")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("Nobody else has changes waiting")
+        assert not palo.sent
+        shot(guide, "flare-paloalto-review")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("it is committing them")
+        shot(guide, "flare-paloalto-commit")
+        expect(guide).to_contain_text("Done. The Palo Alto firewall reads the list", timeout=20000)  # fmt: skip
+        assert len(palo.names()[1]) == 4
+        g.evaluate("document.getElementById('guide').close()")
+        palo.outcome = "FAIL"
+        lab.locator("[data-steps]").click()
+        guide.locator("[data-remove]").click()
+        expect(guide).to_contain_text("Delete the rule stratum-flare-in")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("refused the commit", timeout=20000)
+        assert palo.names() == palo.names("candidate")
+        shot(guide, "flare-paloalto-failed")
+        palo.edited = True
+        g.evaluate("document.getElementById('guide').close()")
+        lab.locator("[data-steps]").click()
+        guide.locator("[data-remove]").click()
+        expect(guide).to_contain_text("Commit or revert them there first")
+        g.evaluate("document.getElementById('guide').close()")
         done.set()
+
+        # A Meraki MX, whose rules Stratum writes itself.
+        lab = meraki_lab.Dashboard()
+        lab.rules[OFFICE] = [dict(r) for r in OWN]
+        monkeypatch.setattr(meraki_networks, "TRANSPORT", lab.transport())
+        monkeypatch.setattr(flare_meraki, "TRANSPORT", lab.transport())
+        monkeypatch.setitem(poll.DRIVERS, "meraki", lambda: meraki.Dashboard(lab.transport()))  # fmt: skip
+        with db.engine.begin() as c:
+            db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','Clinic')")
+            db.run(c, "UPDATE devices SET due=:n", n=db.now() + 9999)
+        add_network(client, site="Clinic")
+        side = threading.Thread(target=poll_now, args=(client,))
+        side.start()
+        side.join()
+        g.evaluate("showOperation()")
+        clinic = sites.locator("tr", has=g.locator("text=Clinic"))
+        clinic.locator("[data-steps]").click()
+        expect(guide).to_contain_text("(Meraki MX)")
+        expect(guide).to_contain_text("outbound only")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("Your 2 own rules below stay as they are")
+        expect(guide).to_contain_text("Not blocked. Cisco documents no rule")
+        shot(guide, "flare-meraki-review")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("The API key in Stratum may only read")
+        shot(guide, "flare-meraki-key")
+        guide.locator("[name=password]").fill(WRITE_KEY)
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("Nothing has been changed yet")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("Done. The MX blocks these addresses outbound")
+        g.evaluate("document.getElementById('guide').close()")
+        expect(clinic).to_contain_text("Outbound only")
+        assert lab.rules[OFFICE][-2:] == OWN and len(lab.rules[OFFICE]) == 3
+        shot(sites, "flare-sites")
 
         known["readers"] = [{"address": "192.0.2.1", "lists": {"flare": db.now()}, "count": 3, "at": db.now(), "code": 200}]  # fmt: skip
         site_exchange(identity, said)

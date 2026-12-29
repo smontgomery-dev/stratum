@@ -386,6 +386,10 @@ async def run(address, account, task, transport=None, opener=None):
 
     task: {"op": "read"|"apply", "syslog": {"address", "port"} or None, "approve",
     "partial"}. account is the sign-in Stratum stores for the firewall afterwards."""
+    if task["op"].startswith("paloalto-"):  # the same kind of job for another make
+        import flare_paloalto
+
+        return await flare_paloalto.run(address, account, task, transport)
     empty = dict.fromkeys(("model", "serial", "release", "hostname"))
 
     def failed(reason, **more):

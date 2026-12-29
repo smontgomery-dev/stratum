@@ -237,7 +237,7 @@ def snmp_plan(now_, passphrase=""):
 
 
 class Writer(meraki.Dashboard):
-    """The only writes Stratum ever sends to a Meraki dashboard."""
+    """Reads and writes these two settings. The only other writes: flare_meraki.py."""
 
     async def servers(self, client, organization, network, **args):
         rows = await self.pages(

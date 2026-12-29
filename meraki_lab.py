@@ -60,6 +60,9 @@ class Dashboard:
         self.unlicensed: set = set()  # Networks without Advanced Security.
         self.syslog: dict = {}
         self.snmp: dict = {}
+        self.rules: dict = {}  # network: its outbound rules, without the default one
+        self.logs_default = True
+        self.templates: set = set()
         self.spoil = False  # Saves something else than it was asked for.
         self.now = time.time
 
@@ -148,7 +151,7 @@ class Dashboard:
 
     def answer(self, request):
         self.requests.append(request)
-        writes = request.method == "PUT" and request.url.path.endswith(("/devices/syslog/servers", "/snmp"))  # fmt: skip
+        writes = request.method == "PUT" and request.url.path.endswith(("/devices/syslog/servers", "/snmp", "/l3FirewallRules"))  # fmt: skip
         assert request.method == "GET" or writes
         if request.url.host != "api.meraki.com":
             return self.error(401, "Invalid API key")
@@ -188,6 +191,12 @@ class Dashboard:
                 self.snmp[uid] = {"access": "none"} if self.spoil else body
                 self.spoil = False
                 return httpx.Response(200, json=body)
+            if rest == "/appliance/firewall/l3FirewallRules":
+                assert all(r["comment"] != "Default rule" for r in body["rules"])
+                self.rules[uid] = body["rules"][:-1] if self.spoil else body["rules"]
+                self.logs_default = body["syslogDefaultRule"]
+                self.spoil = False
+                return httpx.Response(200, json=body)
             servers = body["servers"]
             self.syslog[uid] = servers[:-1] if self.spoil else servers
             self.spoil = False
@@ -217,6 +226,13 @@ class Dashboard:
                     for n, name, third in VLANS
                 ],
             )
+        if rest == "":
+            return httpx.Response(200, json={"id": uid, "isBoundToConfigTemplate": uid in self.templates})  # fmt: skip
+        if rest == "/syslogServers":
+            return httpx.Response(200, json={"servers": self.syslog.get(uid, [])})
+        if rest == "/appliance/firewall/l3FirewallRules" and appliance:
+            last = {"comment": "Default rule", "policy": "allow", "protocol": "Any", "srcPort": "Any", "srcCidr": "Any", "destPort": "Any", "destCidr": "Any", "syslogEnabled": self.logs_default}  # fmt: skip
+            return httpx.Response(200, json={"rules": [*self.rules.get(uid, []), last]})
         if rest == "/snmp":
             return httpx.Response(200, json=self.snmp.get(uid, {"access": "none"}))
         if rest == "/appliance/security/events" and appliance:

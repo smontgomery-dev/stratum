@@ -10883,7 +10883,7 @@ class Xml:
     beyond XML's own five and character references is ever expanded.
     """
 
-    __slots__ = ("kids", "kind", "name", "text")
+    __slots__ = ("kids", "kind", "name", "tag", "text")
     TOKEN = re.compile(
         r"<!\[CDATA\[(.*?)\]\]>|<!--.*?-->|<\?.*?\?>"
         r"|<((?:[^<>\"']|\"[^\"<]*\"|'[^'<]*')*)>",
@@ -10903,6 +10903,7 @@ class Xml:
     def __init__(self, name, kind=None):
         self.name = name
         self.kind = kind  # The type attribute: xsi:type or a reference's type.
+        self.tag = ""  # The opening tag as it came, for the other attributes.
         self.kids: list[Xml] = []
         self.text = ""
 
@@ -10946,6 +10947,7 @@ class Xml:
             # A reference's own type names the object; its xsi:type only says it is one.
             kinds = sorted(cls.KIND.findall(tag))
             node = cls(name, kinds[0][1].split(":")[-1] if kinds else None)
+            node.tag = tag
             here.kids.append(node)
             if not closed:
                 if len(stack) > cls.DEPTH:

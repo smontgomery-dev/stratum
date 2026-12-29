@@ -16,6 +16,7 @@ import firewall_feeds as ff
 import flare
 import flare_fortigate as fg
 import flare_link
+import flare_setup
 import fortigate_setup as setup
 from test_app import login
 from test_connectors import SITE
@@ -226,19 +227,19 @@ def ask(client, gate, **more):
     side = threading.Thread(target=worker)
     side.start()
     try:
-        return client.post("/flare/fortigate", json={"device": gate.uid, **more})
+        return client.post("/flare/firewall", json={"device": gate.uid, **more})
     finally:
         stop.set()
         side.join()
 
 
 def writes(monkeypatch, on=True):
-    monkeypatch.setattr(fg.port_config, "enabled", lambda c: on)
+    monkeypatch.setattr(flare_setup.port_config, "enabled", lambda c: on)
 
 
 def test_from_the_page(client, edge, monkeypatch):
     writes(monkeypatch)
-    assert client.get("/flare").json()["sites"][0]["fortigates"] == [{"id": edge.uid, "name": "edge-fw"}]  # fmt: skip
+    assert client.get("/flare").json()["sites"][0]["firewalls"] == [{"id": edge.uid, "name": "edge-fw", "platform": "fortigate"}]  # fmt: skip
     seen = ask(client, edge).json()
     assert {x["state"] for x in seen["lines"]} == {"change"} and not edge.sent
     assert "stratum/flare/" not in json.dumps(seen)  # the secret is not shown
@@ -266,9 +267,9 @@ def test_who_may_and_when(client, edge, monkeypatch):
     writes(monkeypatch, False)
     assert "Device changes are turned off" in ask(client, edge).text
     writes(monkeypatch)
-    monkeypatch.setattr(fg.approvals, "required", lambda c, t: True)
+    monkeypatch.setattr(flare_setup.approvals, "required", lambda c, t: True)
     assert "second administrator" in ask(client, edge).text
-    monkeypatch.setattr(fg.approvals, "required", lambda c, t: False)
+    monkeypatch.setattr(flare_setup.approvals, "required", lambda c, t: False)
     edge.refused = {("POST", fg.POLICY)}
     seen = ask(client, edge).json()
     failed = ask(client, edge, approve=seen["approve"]).json()
@@ -288,4 +289,4 @@ def test_an_older_relay_is_not_mistaken(client, edge, monkeypatch):
         return {"status": "online", "setup": [{"part": "user", "state": "change", "detail": "x"}]}  # fmt: skip
 
     monkeypatch.setattr(connection_checks, "run_check", old)
-    assert "too old" in client.post("/flare/fortigate", json={"device": edge.uid}).json()["error"]  # fmt: skip
+    assert "too old" in client.post("/flare/firewall", json={"device": edge.uid}).json()["error"]  # fmt: skip

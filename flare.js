@@ -22,7 +22,13 @@ const flareView = (() => {
     : [['online', 'Reports'], `Last blocked connection from the internet ${ago(l.blocked)} ago.`];
   const reading = s => [...s.boxes.flatMap(b => b.readers.filter(r => r.lists.flare).map(r => ({address:r.address, at:r.lists.flare}))),
     ...(s.link?.read ? [{address:s.link.reader, at:s.link.read}] : [])];
+  const kept = s => s.meraki.filter(m => m.written && !m.error);
   function blocks(s) {
+    if (s.meraki.length) {
+      const bad = s.meraki.find(m => m.error);
+      if (bad) return [['error', 'Not renewed'], `${bad.name}: ${bad.error}`];
+      return [['online', 'Outbound only'], s.meraki.map(m => `${m.name}: ${formatCount(m.items)} addresses`).join('; ')];
+    }
     const all = reading(s), fresh = all.filter(r => r.at > now() - DAY);
     if (fresh.length) return [['online', 'Reads the list'], fresh.map(r => `${r.address}, ${ago(r.at)} ago`).join('; ')];
     if (all.length) return [['partial', 'Stopped reading'], `Last read ${ago(Math.max(...all.map(r => r.at)))} ago.`];
@@ -36,7 +42,7 @@ const flareView = (() => {
     return `<section class="panel"><div class="panel-title"><h2>Your sites</h2><button type="button" data-plugins>Choose sites</button></div>
       <p class="wclient-meta">A site helps the others when its firewall sends logs with blocked connections, and is protected when its firewall reads the list and uses it in a rule.</p>
       <div class="ip-table">${table(['Site', 'Sees attackers', 'Blocks them', ''], d.sites.map(s => [esc(s.site), cell(reports(s.logs)), cell(blocks(s)),
-        s.connector || s.link || d.direct ? `<span class="op-row"><button type="button" class="link" data-steps="${esc(s.site)}">Set up the firewall</button></span>` : '']))}</div></section>`;
+        s.connector || s.link || d.direct || s.firewalls.length ? `<span class="op-row"><button type="button" class="link" data-steps="${esc(s.site)}">Set up the firewall</button></span>` : '']))}</div></section>`;
   }
 
   // A site without a Stratum Relay: its firewall reads the list from this server, at an
@@ -59,42 +65,80 @@ const flareView = (() => {
     };
   }
   const byHand = (s, d) => s.connector ? firewallFeeds.flare(s, d.labels) : direct(s, d.labels);
-  const setup = (s, d) => s.fortigates.length ? choose(s, d) : byHand(s, d);
+  const setup = (s, d) => s.firewalls.length ? choose(s, d) : byHand(s, d);
 
-  // A FortiGate that Stratum manages: Stratum makes the list and the rules over its API,
-  // after a review of every change (flare_fortigate.py).
-  const PARTS = {list:'The list', inbound:'Inbound', outbound:'Outbound', local:'The FortiGate itself'};
+  // A firewall that Stratum manages: Stratum makes the list and the rules over its API,
+  // after a review of every change (flare_setup.py). A Palo Alto also needs a commit, which
+  // takes minutes, so the page asks how it goes until it is done.
+  const PARTS = {list:'The list', inbound:'Inbound', outbound:'Outbound', local:'The FortiGate itself', commit:'Commit'};
   const MARKS = {ready:['ok', 'check', 'Ready'], change:['change', 'edit', 'Will change'], done:['ok', 'check', 'Done'], skip:['skip', 'dots', 'Left as it is'], fail:['fail', 'warning', 'Problem']};
+  const MAKES = {
+    fortigate:{name:'FortiGate', covers:"inbound, outbound and at the firewall's own VPN and sign-in pages",
+      safe:'Every change is read back, and all are taken back if one fails. Your own rules stay as they are. Rules for any interface end the view <b>Interface Pair</b> of the policy list; the view <b>By Sequence</b> shows them all.',
+      rights:"A key that Stratum's own setup made can read policies and not change them. To let Stratum make these rules, paste this in the FortiGate's CLI as a super administrator:"},
+    panos:{name:'Palo Alto firewall', covers:"inbound, outbound and at the firewall's own outside address with GlobalProtect",
+      safe:'Stratum locks the configuration for these changes and commits only them. If something fails, it takes its changes back. Your own rules stay as they are.',
+      rights:'The API key works with the rights of its administrator. To let Stratum make these rules, a superuser changes that administrator\'s role:'},
+    'meraki-mx':{name:'Meraki MX', covers:'outbound only, because it is unproven that a Meraki MX can stop single addresses inbound', renewed:true,
+      safe:'Your own rules are written back exactly as they are, and Stratum reads all of them again afterwards. Confirming lets Stratum renew its own rules by itself from now on.'},
+  };
   const parts = lines => `<ul class="test-steps">${lines.map(x => { const [tone, image, said] = MARKS[x.state];
     return `<li data-state="${tone}">${icon(image)}<div><b>${PARTS[x.part]}</b><span class="guide-sr">${said}</span><p>${esc(x.detail)}</p></div></li>` }).join('')}</ul>`;
   const bindHand = (s, d) => $('guide').querySelectorAll('[data-hand]').forEach(b => b.onclick = () => { $('guide').close(); byHand(s, d) });
   function choose(s, d) {
-    panel(`Set up the firewall · ${s.site}`, `<p>Stratum can set this up on ${s.fortigates.length > 1 ? 'a' : 'the'} FortiGate itself: it adds the list, and rules that block these addresses inbound, outbound and at the FortiGate's own VPN and sign-in pages. You see every change before it is made.</p>
-      <label>FortiGate<select name="device">${s.fortigates.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label>
-      <footer><button type="button" data-hand>Steps by hand</button><button type="button" data-remove>Remove Flare from it</button>${action('Check the FortiGate', true)}</footer>`,
+    const covers = [...new Set(s.firewalls.map(f => MAKES[f.platform].covers))];
+    panel(`Set up the firewall · ${s.site}`, `<p>Stratum can set this up on ${s.firewalls.length > 1 ? 'a firewall' : `the ${MAKES[s.firewalls[0].platform].name}`} itself: it adds the list, and rules that block these addresses ${covers.length > 1 ? 'inbound and outbound (a Meraki MX only outbound)' : covers[0]}. You see every change before it is made.</p>
+      <label>Firewall<select name="device">${s.firewalls.map(f => `<option value="${esc(f.id)}">${esc(f.name)} (${MAKES[f.platform].name})</option>`).join('')}</select></label>
+      <footer><button type="button" data-hand>Steps by hand</button><button type="button" data-remove>Remove Flare from it</button>${action('Check the firewall', true)}</footer>`,
       v => review(s, d, v.device, false));
     bindHand(s, d);
     const remove = $('guide').querySelector('[data-remove]');
-    remove.onclick = async () => { remove.disabled = true; remove.textContent = 'Reading the FortiGate…'; await review(s, d, $('guide').querySelector('[name=device]').value, true) };
+    remove.onclick = async () => { remove.disabled = true; remove.textContent = 'Reading the firewall…'; await review(s, d, $('guide').querySelector('[name=device]').value, true) };
   }
-  async function review(s, d, device, remove) {
-    const name = s.fortigates.find(f => f.id === device).name, title = `${remove ? 'Remove Stratum Flare' : 'Block with Stratum Flare'} · ${name}`;
+  async function review(s, d, device, remove, password = '') {
+    const gate = s.firewalls.find(f => f.id === device), make = MAKES[gate.platform], title = `${remove ? 'Remove Stratum Flare' : 'Block with Stratum Flare'} · ${gate.name}`;
     let found;
-    try { found = await api('flare/fortigate', {device, remove}) } catch (error) { found = {error:error.message} }
-    if (found.error) return trouble(s, d, title, found);
+    try { found = await api('flare/firewall', {device, remove, password}) } catch (error) { found = {error:error.message} }
+    if (found.key) return ask(s, d, device, remove, title, found);
+    if (found.error) return trouble(s, d, title, make, found);
     const work = found.lines.some(x => x.state === 'change');
-    panel(title, `<p>${!work ? 'There is nothing to change.' : 'Nothing has been changed yet. Stratum makes these changes on the FortiGate:'}</p>${parts(found.lines)}
-      ${work ? `<p><small>${remove ? 'The firewall then lets these addresses through again.' : 'Every change is read back, and all are taken back if one fails. Your own rules stay as they are. Rules for any interface end the view <b>Interface Pair</b> of the policy list; the view <b>By Sequence</b> shows them all.'}</small></p>` : ''}
+    panel(title, `<p>${!work ? 'There is nothing to change.' : `Nothing has been changed yet. Stratum makes these changes on the ${make.name}:`}</p>${parts(found.lines)}
+      ${work ? `<p><small>${remove ? 'The firewall then lets these addresses through again.' : make.safe}</small></p>` : ''}
       <footer>${work ? action(remove ? 'Remove it' : 'Make these changes', true) : ''}</footer>`,
       async () => {
-        const made = await api('flare/fortigate', {device, remove, approve:found.approve});
+        const made = await api('flare/firewall', {device, remove, password, approve:found.approve});
         again();
-        if (made.error) return trouble(s, d, title, made);
-        panel(title, `<p>${remove ? 'Removed.' : 'Done. The FortiGate reads the list within about 5 minutes and blocks from then on.'}</p>${parts(made.lines)}`, null);
+        if (made.key) return ask(s, d, device, remove, title, made);
+        if (made.error) return trouble(s, d, title, make, made);
+        const end = () => { panel(title, `<p>${remove ? 'Removed.' : make.renewed ? 'Done. The MX blocks these addresses outbound as soon as it has fetched its new rules, usually within a minute or two.' : `Done. The ${make.name} reads the list within about 5 minutes and blocks from then on.`}</p>${parts(made.lines.map(x => x.state === 'change' ? {...x, state:'done'} : x))}`, null) };
+        return made.job ? follow(s, d, device, remove, title, make, made, end) : end();
       });
   }
-  function trouble(s, d, title, found) {
-    panel(title, `<p class="alert" role="alert">${esc(found.error)}</p>${found.rights ? `<details><summary>The API key may not change policies</summary><p>A key that Stratum's own setup made can read policies and not change them. To let Stratum make these rules, paste this in the FortiGate's CLI as a super administrator:</p><div class="cap-command"><pre>${esc(found.rights)}</pre></div></details>` : ''}
+  // A key that may write. It is kept for these rules only.
+  function ask(s, d, device, remove, title, found) {
+    panel(title, `<p class="alert" role="alert">${esc(found.error)}</p>
+      <label>Dashboard API key<input name="password" type="password" required maxlength="512" autocomplete="off"></label>
+      <p><small>In the Meraki dashboard, give an administrator <b>Full</b> access to this network only, sign in as them and create a key under <b>My profile</b>, <b>API access</b>. Stratum needs it for as long as it renews the rules, and deletes it when you remove Flare from this MX.</small></p>
+      <footer>${action('Check again with this key', true)}</footer>`, v => review(s, d, device, remove, v.password));
+  }
+  async function follow(s, d, device, remove, title, make, made, end) {
+    panel(title, `<p role="status">The changes are on the firewall and it is committing them. That can take some minutes.</p>${parts(made.lines)}
+      <p><small>If you close this, the commit goes on. Whether it worked is then under Tasks on the firewall, job ${esc(made.job)}. If it fails, check the firewall here again and Stratum clears what is left.</small></p>`, null);
+    const mark = $('guide').querySelector('.test-steps'), until = now() + 1800;
+    let missed = 0;
+    while (now() < until) {
+      let seen;
+      try { seen = await api('flare/firewall', {device, remove, job:made.job}); missed = 0 }
+      catch (error) { if (++missed > 5) seen = {error:error.message} }
+      if (!mark.isConnected || !$('guide').open) return again();
+      if (seen?.error) return trouble(s, d, title, make, seen);
+      if (seen && !seen.job) { again(); return end() }
+      await new Promise(done => setTimeout(done, 5000));
+    }
+    trouble(s, d, title, make, {error:`The commit still runs after 30 minutes. Look at job ${made.job} under Tasks on the firewall.`});
+  }
+  function trouble(s, d, title, make, found) {
+    panel(title, `<p class="alert" role="alert">${esc(found.error)}</p>${found.rights ? `<details><summary>What the API key needs</summary><p>${make.rights}</p><div class="cap-command"><pre>${esc(found.rights)}</pre></div></details>` : ''}
       <footer><button type="button" data-hand>Steps by hand</button></footer>`, null);
     bindHand(s, d);
   }
@@ -186,7 +230,7 @@ const flareView = (() => {
   function draw(root, d) {
     state.direct = d.direct; state.platform = d.platform;
     const tile = (label, value) => `<div class="metric"><span>${label}</span><strong>${value}</strong></div>`;
-    const guarded = d.sites.filter(s => reading(s).some(r => r.at > now() - DAY)).length;
+    const guarded = d.sites.filter(s => kept(s).length || reading(s).some(r => r.at > now() - DAY)).length;
     root.innerHTML = `<div class="ipam lan-threats flare">${d.enabled ? '' : `<section class="panel"><p class="alert" role="alert">Threat intelligence is turned off on this server, so Flare makes no list.</p></section>`}
       <section class="panel"><div class="wclient-stats">${tile('Attackers', formatCount(d.attackers))}${tile('Scanners', formatCount(d.scanners))}${tile('Reported by you', formatCount(d.mine.total))}${tile('Blocked connections', `${formatCount(d.hits.blocked_in + d.hits.blocked_out)} <small>${d.hits.days === 1 ? 'today' : `in ${d.hits.days} days`}</small>`)}${tile('Firewalls that read it', `${formatCount(guarded)} <small>of ${plural(d.sites.length, 'site')}</small>`)}</div>
         ${state.note ? `<p class="wclient-meta" role="alert">${esc(state.note)}</p>` : ''}

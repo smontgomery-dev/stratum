@@ -2,7 +2,7 @@
 
 Stratum reads Meraki through the Meraki Dashboard API. Paste one API key, choose the site of each Meraki network, and its firewall, switches, access points, clients and VLANs appear there. The setup is the same whether a site has only an MX firewall or the whole stack. Its last step guides you through syslog and SNMP.
 
-Stratum changes nothing in the Meraki dashboard, with one exception that you start and confirm yourself: [syslog and SNMP](#syslog-and-snmp).
+Stratum changes nothing in the Meraki dashboard, with two exceptions that you start and confirm yourself: [syslog and SNMP](#syslog-and-snmp), and the outbound rules of [Stratum Flare](flare.md#a-meraki-mx).
 
 ## Add Meraki
 

@@ -600,9 +600,10 @@ def _logs(c, tenant, site, now):
 def listing(user, site="", days=7):
     """The page: the list, what the own firewalls added, and how each site takes part."""
     import firewall_feeds
-    import flare_fortigate
     import flare_hits
     import flare_link
+    import flare_meraki
+    import flare_setup
     import threat_feeds
     from tenancy import require_admin
 
@@ -639,13 +640,15 @@ def listing(user, site="", days=7):
                     }
                 )
         links = flare_link.links(c, tenant)
-        gates = flare_fortigate.firewalls(c, tenant)
+        gates = flare_setup.firewalls(c, tenant)
+        kept = flare_meraki.states(c, tenant)
         parts = [
             {
                 **p,
                 "logs": _logs(c, tenant, p["site"], now),
                 "link": links.get(p["site"]),
-                "fortigates": gates.get(p["site"], []),
+                "firewalls": gates.get(p["site"], []),
+                "meraki": kept.get(p["site"], []),
             }
             for p in firewall_feeds.places(c, tenant, site)
             if p["site"] in here
