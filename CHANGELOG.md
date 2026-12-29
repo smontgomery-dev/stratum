@@ -2,6 +2,40 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.1 · 2026-12-29 · `a93088be56cf`
+
+### Features and improvements
+
+- The parts of Stratum have their own names now. The program at a site is a Stratum Relay (before: Stratum Sensor, connector or box), and in a virtual machine a Stratum VRelay. The server is Stratum Core. Monitoring is Stratum Pulse, Automations is Stratum Flow, discovered devices are under Stratum Discover, Local AI is Stratum Intelligence, HA setup is Stratum Continuity, and ChangeGuard is Stratum ChangeGuard. Searching for the old page names still finds them.
+- Relays is a section of the main menu, with All relays, Stock, Updates and Plugins. The list finds a Stratum Relay by name, site, version or serial number, and what needs attention at any site stands above it.
+- Every Stratum Relay has its own page with Status, Activity, Devices and Features. It shows what happened in the last 30 days, how much of the last week it was connected, and every device that sends logs or traps to it.
+- The Features tab switches DNS blocking, threat lists for the firewall, intrusion detection and plugins on and off for the site.
+- Plugins add a feature to the Stratum Relays of every site or of some. Removing one keeps its settings and history.
+- Decoys are now the plugin Stratum Deception. It describes each visit: when, how long, what the visitor tried, with which program and which accounts, and whether it showed up at your other sites. Passwords are still never kept. Sites that had decoys on keep them.
+- Reading a copy of a site's traffic is now the plugin Stratum Intake, with the port mirror setup, Decrypted traffic and Call quality. Sites that use a copy keep it.
+- There are two installers for a site now: Stratum Relay for a mini PC, and Stratum VRelay for a virtual machine on Hyper-V, VMware or another host. A mini PC without a security chip (TPM) can be installed too. Its disk is then not encrypted, and Stratum shows that.
+- A Stratum Relay on a mini PC can be repaired on site with a screen and a keyboard: set the network address, test the connection and restart. Network settings that do not reach Stratum are taken back by themselves.
+- Ubuntu on a Stratum Relay is hardened further, and Docker there gets its security updates by itself.
+- Updates can go to a test group of sites first. The other sites follow after a time you choose, if the test group ran the version without a problem.
+- A Stratum Relay can answer DNS for its site and leave out the names on the threat lists. It is off until you turn it on under Security › DNS lookups, which shows what was blocked and for which device.
+- A Stratum Relay can offer the threat lists to the site's firewall, which blocks what is on them. It works with FortiGate and Palo Alto. Turn it on under Security › Threat intelligence.
+- A client can be quarantined at the FortiGate, on any make of switch or access point. It is off until you allow it for that firewall under Configure › Access. Stratum Flow can do it too, with a new trigger, action and template.
+- The red number on Security leads to its cause: each page in the menu has its own number and starts with a list of its alerts. Alerts can be dismissed and brought back.
+- The NOC dashboard starts with what needs attention, worst first, and shows every device and the internet link of the site. The wall display fits one screen without scrolling.
+- The main menu has no submenus any more. Opening a section shows all its pages.
+- The sign-in page has a cleaner layout and a calm moving background. Other scenes, or a still picture, are under Appearance.
+- The network diagram has a 3D view that you can turn with the mouse. History › Interfaces has a Replay of the busiest ports over time.
+- Buttons show when they are working, and show a check when your change is saved.
+
+### Bug fixes
+
+- Exposure scan, Firewall logs, Decrypted traffic and Intrusion detection had no mark in the menu, and a client held in quarantine counted as a red alert.
+- The mini PC installer checks the network and your Stratum server before it erases the disk, and names what is missing. Before, it stopped with "An error occurred".
+- The SysRq keys still worked on the keyboard of a mini PC. They are off now.
+- An automation run that worked on Retry failed steps is shown as succeeded, and on a phone the summary of a new automation no longer covers the form.
+- A site with only a wireless controller gets a NOC dashboard, and the dashboard says when issues could not be read.
+- The network diagram stays smooth on very large sites.
+
 ## 2026.12.28.7 · 2026-12-28 · `ba96667fd89b`
 
 ### Features and improvements
