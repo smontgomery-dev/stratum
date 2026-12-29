@@ -42,12 +42,22 @@ import platforms
 import port_config
 import site_vpn_fortigate
 import site_vpn_paloalto
+import site_vpn_shells as shells
 import site_vpn_side as ends
 import tenancy
 from fortigate_setup import Problem
 
-MAKES = {"fortigate": site_vpn_fortigate, "panos": site_vpn_paloalto}
-PARTS = {"tunnel", "routes", "policy", "commit"}
+# Each has lines(), run(), ROUTED (it can send everything into the tunnel by routes) and SIGN
+# (Stratum stores nothing that may change it, so an administrator signs in for each job).
+MAKES = {
+    "fortigate": site_vpn_fortigate,
+    "panos": site_vpn_paloalto,
+    "asa": shells.Asa,
+    "srx": shells.Srx,
+    "mikrotik": shells.MikroTik,
+}
+PARTS = {"tunnel", "routes", "nat", "policy", "commit"}
+SIGN_IN = "Sign in as an administrator of this firewall. Stratum has no sign-in that may change it."
 LEASE = 100  # longer than any job
 NETWORKS, PAIRS = 10, 32
 OLD = "The Stratum Relay of this site is too old for this. It updates itself; try again later."
@@ -77,6 +87,11 @@ class Model(BaseModel):
 class Sign(Model):
     username: str = Field(min_length=1, max_length=100)
     password: SecretStr = Field(min_length=1, max_length=256)
+    # Over SSH: the enable password of an ASA, the key of the firewall as it was compared
+    # by the administrator, and the port when it is not 22.
+    enable: SecretStr = Field(default=SecretStr(""), max_length=128)
+    pin: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    port: int | None = Field(default=None, ge=1, le=65535)
 
 
 class Read(Model):
@@ -110,6 +125,12 @@ class Step(Model):
     sign: Sign | None = None
 
 
+class Test(Model):
+    """The sign-ins the page still has, by firewall."""
+
+    signs: dict[str, Sign] = Field(default_factory=dict, max_length=2)
+
+
 # ------------------------------------------------------------------ who, and which
 
 
@@ -136,6 +157,8 @@ def _firewall(user, uid):
     data = connection_checks.enrolled(user, uid)
     if data.platform not in MAKES:
         raise HTTPException(409, "Stratum cannot build a tunnel on this make yet.")
+    if MAKES[data.platform].SIGN:
+        return data
     if not drivers.api_login(data.username, data.password.get_secret_value())[0]:
         raise HTTPException(409, "This firewall was added without an API key, so Stratum cannot change it. Add a key under Edit on its page.")  # fmt: skip
     return data
@@ -156,6 +179,8 @@ def _firewalls(c, user):
         why = ""
         if r.platform not in MAKES or r.parent:
             why = "hand"
+        elif MAKES[r.platform].SIGN:
+            item |= {"sign": True, "enable": r.platform == "asa"}
         elif not drivers.api_login(*json.loads(db.vault().decrypt(r.secret.encode())))[0]:  # fmt: skip
             why = "key"
         out.append({**item, "why": why})
@@ -227,8 +252,11 @@ async def _job(user, session, request, data, device, sign, task):
     """The answer of a firewall. An error has "reason", and "left" when something may be
     on it."""
     task = {**task, "make": data.platform}
+    if MAKES[data.platform].SIGN and not sign:
+        return {"status": "error", "reason": SIGN_IN, "left": False}
     if sign:
         task["sign"] = [sign.username, sign.password.get_secret_value()]
+        task |= {"pin": sign.pin, "port": sign.port, "enable": sign.enable.get_secret_value()}  # fmt: skip
     found = await connection_checks.run_check(
         user, session, SimpleNamespace(**vars(data)), request, device=device, task=task
     )
@@ -247,14 +275,24 @@ async def _job(user, session, request, data, device, sign, task):
 def _refused(found):
     """Whether another sign-in would help."""
     why = found.get("reason") or ""
-    return any(x in why for x in ("may not", "needs Read/Write", "refuses the sign-in", "refuses this user name"))  # fmt: skip
+    return any(x in why for x in ("may not", "needs Read/Write", "refuses the sign-in", "refuses this user name", "Sign in as an administrator", "enable password", "Compare the SSH key"))  # fmt: skip
+
+
+def _asks(found, platform):
+    """What the page needs to ask for another sign-in."""
+    out = {"rights": RIGHTS[platform]} if platform in RIGHTS else {}
+    if found.get("fingerprint") and "Compare the SSH key" in (
+        found.get("reason") or ""
+    ):
+        out["fingerprint"] = found["fingerprint"]
+    return out
 
 
 async def _facts(user, session, request, x):
     data = await asyncio.to_thread(_firewall, user, x.device)
     found = await _job(user, session, request, data, x.device, x.sign, {"op": "vpn-read"})  # fmt: skip
     if found["status"] == "error":
-        more = {"rights": RIGHTS[data.platform]} if _refused(found) else {}
+        more = {"sign": True, **_asks(found, data.platform)} if _refused(found) else {}
         return data, {"error": found["reason"], **more}
     return data, found["vpn"]
 
@@ -310,8 +348,9 @@ def _overlap(ours, theirs):
                 raise HTTPException(422, f"{a} and {b} are on different sites and overlap. A tunnel needs different addresses at both sites.")  # fmt: skip
 
 
-def _tasks(x: Plan, name):
-    """What each end gets, from the two choices alone."""
+def _tasks(x: Plan, name, routed):
+    """What each end gets, from the two choices alone. ``routed``: both ends can send
+    everything into the tunnel by routes."""
     if len(x.sides) + bool(x.other) != 2:
         raise HTTPException(422, "Choose two firewalls.")
     both = [*x.sides, *([x.other] if x.other else [])]
@@ -332,7 +371,7 @@ def _tasks(x: Plan, name):
         if any(both[far].public in n for n in nets[near]):
             raise HTTPException(422, f"The address {both[far].public} of the other firewall lies in a network of this site. Leave that network out.")  # fmt: skip
     pairs = [[str(ends.EVERY)] * 2]
-    if x.other:  # other makes want one selector for each pair of networks
+    if not routed:  # the other end wants one selector for each pair of networks
         pairs = [[str(a), str(b)] for a in nets[0] for b in nets[1]]
         if len(pairs) > PAIRS:
             raise HTTPException(422, f"These are {len(pairs)} pairs of networks, and {PAIRS} are the most. Join some networks into larger ones.")  # fmt: skip
@@ -374,7 +413,7 @@ async def plan(user, session, request, x: Plan):
     datas = [await asyncio.to_thread(_named, user, s.device) for s in x.sides]
     places = [d.site for d in datas] + ([x.other.name] if x.other else [])
     name = x.name or f"st-{_slug(places[0])}-{_slug(places[-1])}-{secrets.token_hex(2)}"
-    tasks = _tasks(x, name)
+    tasks = _tasks(x, name, _routed(x, datas))
     out, found, good = [], [], True
     for side, task, named in zip(x.sides, tasks, datas, strict=True):
         data, facts = await _facts(user, session, request, side)
@@ -393,6 +432,10 @@ async def plan(user, session, request, x: Plan):
             continue
         out.append({**item, "lines": lines, "approve": setup.digest(lines)})
     return {"name": name, "sides": out, "warnings": _warnings(x, found) if good else [], "ready": good}  # fmt: skip
+
+
+def _routed(x, datas):
+    return not x.other and all(MAKES[d.platform].ROUTED for d in datas)
 
 
 def _named(user, uid):
@@ -414,9 +457,9 @@ def create(user, x: Plan):
     _may(user)
     if not x.name or not all(s.approve for s in x.sides):
         raise HTTPException(422, "Review the tunnel first.")
-    tasks, sides, key = _tasks(x, x.name), [], _psk()
-    for side, task in zip(x.sides, tasks, strict=True):
-        data = _named(user, side.device)
+    datas = [_named(user, s.device) for s in x.sides]
+    tasks, sides, key = _tasks(x, x.name, _routed(x, datas)), [], _psk()
+    for side, task, data in zip(x.sides, tasks, datas, strict=True):
         sides.append({"device": side.device, "name": data.name, "site": data.site, "platform": data.platform, "task": task, "stage": "todo"})  # fmt: skip
     first = sides[0]["site"]
     sides.sort(key=lambda s: s["platform"] == "panos")  # its commit takes minutes
@@ -541,7 +584,7 @@ async def step(user, session, request, uid, x: Step):
         key = db.vault().decrypt(row["secret"].encode()).decode()
         task = {**side["task"], "op": "vpn-apply", "key": key}
     else:
-        task = {"op": "vpn-remove", "name": row["name"]}
+        task = {"op": "vpn-remove", "name": row["name"], "peer": side["task"]["peer"]}
     if not follow:
         side["stage"] = "busy"
         await asyncio.to_thread(_save, row, free=False)
@@ -559,7 +602,7 @@ async def step(user, session, request, uid, x: Step):
     signed = bool(x.sign)
     if found["status"] == "error":
         return await _went_wrong(user, row, n, found, before, follow)
-    if place := (found.get("vpn") or {}).get("place"):
+    if side["platform"] == "panos" and (place := (found.get("vpn") or {}).get("place")):
         side["unit"] = place["unit"]
     job = found.get("job")
     if job:
@@ -583,8 +626,8 @@ async def _went_wrong(user, row, n, found, before, follow):
         side["stage"] = before if not left else "busy"
     if _refused(found) and not left:
         await asyncio.to_thread(_save, row)
-        rights = RIGHTS[side["platform"]]
-        return await asyncio.to_thread(_shown, user, row, need=n, why=why, rights=rights)  # fmt: skip
+        asks = _asks(found, side["platform"])
+        return await asyncio.to_thread(_shown, user, row, need=n, why=why, **asks)
     text = f"{side['name']}: {why}"
     if building and side["stage"] != "commit":
         await asyncio.to_thread(_save, row, state="undoing", error=text, secret=None)
@@ -623,7 +666,7 @@ def remove(user, uid):
     return _shown(user, row)
 
 
-async def test(user, session, request, uid):
+async def test(user, session, request, uid, x: Test | None = None):
     """Ask both firewalls whether the tunnel is up. A Palo Alto firewall starts it too."""
     tenancy.require_admin(user)
 
@@ -638,7 +681,9 @@ async def test(user, session, request, uid):
     out = []
     for s in reversed(sides):
         data = await asyncio.to_thread(_firewall, user, s["device"])
-        found = await _job(user, session, request, data, s["device"], None, {"op": "vpn-state", "name": name})  # fmt: skip
+        sign = x.signs.get(s["device"]) if x else None
+        task = {"op": "vpn-state", "name": name, "peer": s["task"]["peer"]}
+        found = await _job(user, session, request, data, s["device"], sign, task)
         good = found["status"] != "error"
-        out.append({"device": s["device"], "name": s["name"], "state": found["setup"][0]["detail"] if good else "unknown", "error": "" if good else found["reason"]})  # fmt: skip
+        out.append({"device": s["device"], "name": s["name"], "state": found["setup"][0]["detail"] if good else "unknown", "error": "" if good else found["reason"], "sign": not good and _refused(found)})  # fmt: skip
     return {"sides": out[::-1]}

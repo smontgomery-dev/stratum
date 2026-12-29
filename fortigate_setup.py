@@ -82,7 +82,7 @@ def seconds(task):
         import watchguard_setup
 
         return watchguard_setup.SECONDS
-    if task["op"].startswith("firewall-"):
+    if task["op"].startswith(("firewall-", "vpn-")):
         import firewall_makes
 
         return firewall_makes.SECONDS
@@ -421,8 +421,15 @@ async def run(address, account, task, transport=None, opener=None):
     if task["op"].startswith("vpn-"):  # one end of a site-to-site tunnel
         import site_vpn_fortigate
         import site_vpn_paloalto
+        import site_vpn_shells as shells
 
-        ends = {"fortigate": site_vpn_fortigate, "panos": site_vpn_paloalto}
+        ends = {
+            "fortigate": site_vpn_fortigate,
+            "panos": site_vpn_paloalto,
+            "asa": shells.Asa,
+            "srx": shells.Srx,
+            "mikrotik": shells.MikroTik,
+        }
         return await ends[task["make"]].run(address, account, task, transport)
     empty = dict.fromkeys(("model", "serial", "release", "hostname"))
 

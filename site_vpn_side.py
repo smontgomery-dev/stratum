@@ -1,10 +1,10 @@
-"""What the two makes of a site-to-site VPN share (site_vpn_fortigate.py and
-site_vpn_paloalto.py): where a network is, what is in the way, and the shape of an answer.
+"""What the makes of a site-to-site VPN share (site_vpn_fortigate.py, site_vpn_paloalto.py
+and site_vpn_shells.py): where a network is, what is in the way, and the shape of an answer.
 
 A job is one of
   vpn-read    what the firewall has, in "vpn". Writes nothing.
   vpn-apply   makes this end, only when the review ("approve") still holds.
-  vpn-watch   follows the commit "job" of a Palo Alto firewall.
+  vpn-watch   follows the commit "job" of a Palo Alto firewall, or confirms that of an SRX.
   vpn-remove  takes this end away, by its name.
   vpn-state   whether the tunnel is up.
 "left" in an answer that failed says that something may still be on the firewall.
@@ -13,6 +13,7 @@ A job is one of
 import asyncio
 from ipaddress import IPv4Address, IPv4Network
 
+import asyncssh
 import httpx
 
 import drivers
@@ -107,7 +108,9 @@ async def answer(title, where, port, task, work):
     try:
         found = await work
     except Problem as exc:
-        return failed(str(exc), getattr(exc, "left", False))
+        # An SSH key nobody confirmed yet: nothing was sent.
+        key = {"fingerprint": exc.fingerprint} if hasattr(exc, "fingerprint") else {}
+        return failed(str(exc), getattr(exc, "left", False), **key)
     except drivers.Denied:
         return failed(f"The {title} refuses the sign-in. It is wrong or expired, or not allowed from the address Stratum connects from.")  # fmt: skip
     except TimeoutError:
@@ -124,6 +127,8 @@ async def answer(title, where, port, task, work):
             )
         connected = isinstance(exc, httpx.ReadError | httpx.ReadTimeout | httpx.RemoteProtocolError)  # fmt: skip
         return failed(f"The {title} does not answer HTTPS at {where}, port {port}.", risky and connected)  # fmt: skip
+    except (OSError, asyncssh.Error):
+        return failed(f"The {title} does not answer at {where}, port {port}.", risky)
     except asyncio.CancelledError:
         raise
     except Exception:  # noqa: BLE001 - a fixed sentence, no device replies

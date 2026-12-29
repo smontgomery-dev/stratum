@@ -46,6 +46,9 @@ ROUTERS = NET + "/virtual-router"
 READING, FORWARD, BACK, WATCH, PAUSE = 25, 38, 14, 25, 4
 APPS = ("ike", "ipsec-esp", "ipsec-esp-udp")
 
+ROUTED = True  # one selector for everything, with routes into the tunnel
+SIGN = False  # works with the key Stratum stores, when that may write
+
 
 def pan():  # it imports fortigate_setup, which imports this module
     import flare_paloalto

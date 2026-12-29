@@ -43,6 +43,9 @@ ADDRESS = "cmdb/firewall/address"
 POLICY = "cmdb/firewall/policy"
 FORWARD, BACK = 38, 14
 
+ROUTED = True  # one selector for everything, with routes into the tunnel
+SIGN = False  # works with the key Stratum stores, when that may write
+
 
 def mask(network):
     network = IPv4Network(network)

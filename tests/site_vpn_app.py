@@ -19,7 +19,7 @@ import site_vpn
 import site_vpn_fortigate as fg
 import site_vpn_paloalto as pa
 from test_app import login
-from test_site_vpn import ACCOUNT, ADMIN, FORTI, PALO, Forti, Palo, add
+from test_site_vpn import ACCOUNT, ADMIN, FORTI, PALO, Forti, Palo, add, stored
 
 
 @pytest.fixture
@@ -166,3 +166,60 @@ def test_the_other_side_by_hand_and_from_the_firewall(boxes):
                 return str(db.run(c, "SELECT * FROM site_vpns").mappings().all())
 
         assert key not in side.submit(rows).result()
+
+
+def test_firewalls_over_ssh_sign_in_first(boxes, monkeypatch):
+    """A Cisco ASA and a MikroTik: Stratum stores no sign-in that may change them."""
+    import test_site_vpn_shells as ssh
+
+    asa, tik = ssh.Asa(), ssh.Router()
+    by = {ssh.ASA: asa, ssh.TIK: tik}
+    with db.engine.begin() as c:
+        db.run(c, "DELETE FROM devices")
+    add("houston-fw", "Houston", "asa", ssh.ASA, key=None)
+    add("waco-fw", "Waco", "mikrotik", ssh.TIK, key=None)
+
+    async def run_check(user, session, data, request, device=None, task=None):
+        listeners = await ssh.serve(monkeypatch, [by[data.address]])
+        try:
+            found = await setup.run(data.address, ACCOUNT, task)
+        finally:
+            for x in listeners:
+                x.close()
+        return json.loads(json.dumps(found))
+
+    monkeypatch.setattr(site_vpn.connection_checks, "run_check", run_check)
+    with console() as g:
+        shot, page = shooter(g), g.locator("#sv-body")
+        g.evaluate("navigate('vpn')")
+        g.click("#vpn-connect")
+        expect(g.locator("#sv-body [name=device1]")).not_to_have_value("")
+        g.click("#sv-body button[type=submit]")
+        for name, box in (("houston-fw", asa), ("waco-fw", tik)):
+            expect(page).to_contain_text("Sign in to " + name)
+            expect(page.locator("[name=sign-enable]")).to_have_count(int(box is asa))
+            g.fill("[name=sign-user]", ssh.ADMIN[0])
+            g.fill("[name=sign-password]", ssh.ADMIN[1])
+            if box is asa:
+                g.fill("[name=sign-enable]", ssh.Asa.enable)
+                shot("12-ssh-sign-in")
+                phone(g, shot, "12-ssh-sign-in-phone")
+            g.click("[data-sv=sign]")
+            # Nothing is sent before the key of the firewall was compared.
+            expect(page).to_contain_text(f"Is this {name}?")
+            expect(page).to_contain_text("SHA256:")
+            assert not box.seen
+            if box is asa:
+                shot("13-ssh-key")
+                phone(g, shot, "13-ssh-key-phone")
+            g.click("[data-sv=trust]")
+        expect(page).to_contain_text("Nothing has been changed yet")
+        expect(page).to_contain_text("NAT exemption")
+        expect(page).to_contain_text("NAT bypass")
+        shot("14-review-asa-mikrotik")
+        phone(g, shot, "14-review-asa-mikrotik-phone")
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("The tunnel is built", timeout=30000)
+        name = stored()[0]["name"]
+        assert name in ssh.text(asa) and name in ssh.text(tik)
+        shot("15-built-asa-mikrotik")

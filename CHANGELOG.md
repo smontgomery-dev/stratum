@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.17 · 2026-12-29 · `951921347e66`
+
+### Features and improvements
+
+- Connect two firewalls now also builds the tunnel on Cisco ASA, Juniper SRX and MikroTik, with each other and with FortiGate and Palo Alto.
+- For a firewall that Stratum reaches over SSH, the dialog asks for an administrator's sign-in and shows the firewall's SSH key to compare before anything is sent. The sign-in is used for the tunnel and not stored.
+
 ## 2026.12.29.16 · 2026-12-29 · `48845d03f51b`
 
 ### Features and improvements

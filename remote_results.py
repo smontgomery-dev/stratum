@@ -57,7 +57,7 @@ class SetupLine(Record):
         "commit",  # flare_paloalto.py
         *("account", "policy"),  # watchguard_setup.py
         *("plugin", "traffic"),  # firewall_makes.py
-        *("tunnel", "routes"),  # site_vpn_side.py
+        *("tunnel", "routes", "nat"),  # site_vpn_side.py
     ]
     state: Literal["ready", "change", "choose", "done", "fail", "skip"]
     detail: str = Field(max_length=500)
@@ -93,8 +93,11 @@ class VpnRoute(Record):
 
 
 class VpnPlace(Record):
-    unit: int = Field(ge=1, le=9999)
-    log: Named | None
+    unit: int | None = Field(default=None, ge=1, le=9999)
+    log: Named | None = None
+    # RouterOS: how many NAT and filter rules there are (site_vpn_shells.py)
+    nat: int | None = Field(default=None, ge=0, le=10**6)
+    filter: int | None = Field(default=None, ge=0, le=10**6)
 
 
 class Vpn(Record):
@@ -102,6 +105,10 @@ class Vpn(Record):
     routes: list[VpnRoute] = Field(max_length=300)
     tunnels: list[Named] = Field(max_length=300)
     place: VpnPlace | None
+    # Lines of the configuration that say where a tunnel fits. No secrets among them.
+    config: list[Annotated[str, Field(max_length=200)]] | None = Field(
+        default=None, max_length=300
+    )
 
 
 class Check(Identity):

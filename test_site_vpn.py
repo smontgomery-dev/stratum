@@ -8,6 +8,7 @@ import copy
 import json
 import re
 import threading
+import typing
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 from urllib.parse import parse_qsl, unquote
@@ -34,7 +35,7 @@ WAN = {FORTI: "8.8.4.10", PALO: "8.8.8.20"}
 class Forti:
     """A FortiGate's REST API, over tables."""
 
-    KEYS = {fg.ONE: "name", fg.TWO: "name", fg.ADDRESS: "name", fg.POLICY: "policyid", fg.ROUTE: "seq-num"}  # fmt: skip
+    KEYS: typing.ClassVar = {fg.ONE: "name", fg.TWO: "name", fg.ADDRESS: "name", fg.POLICY: "policyid", fg.ROUTE: "seq-num"}  # fmt: skip
 
     def __init__(self, wan=WAN[FORTI], lan="10.1.0", name="austin-fw"):
         self.name, self.glob, self.own, self.boss = name, {"vdom-mode": "no-vdom"}, {"ngfw-mode": "profile-based"}, {"type": "none"}  # fmt: skip

@@ -7161,10 +7161,15 @@ def site_vpn_remove(uid: str, user: ScopedUser):
 
 
 @app.post("/site-vpn/{uid}/test")
-async def site_vpn_test(uid: str, user: ScopedUser, request: Request):
+async def site_vpn_test(
+    uid: str,
+    user: ScopedUser,
+    request: Request,
+    data: site_vpn.Test | None = None,
+):
     """Whether the tunnel is up, asked at both firewalls."""
     return await site_vpn.test(
-        user, token(security.cookie(request, "session")), request, uid
+        user, token(security.cookie(request, "session")), request, uid, data
     )
 
 

@@ -12,11 +12,11 @@ const siteVpn = (() => {
   const e = escapeText;
   const dialog = () => $('site-vpn'), body = () => $('sv-body');
   const HAND = 'hand', STEPS = ['Firewalls','Review','Build'];
-  const PARTS = {tunnel:'Tunnel', routes:'Routes', policy:'Traffic', commit:'Commit'};
+  const PARTS = {tunnel:'Tunnel', routes:'Routes', nat:'NAT', policy:'Traffic', commit:'Commit'};
   const MARKS = {ready:'ok', change:'change', done:'ok', fail:'fail', skip:'skip'};
   let state = null, run = 0;
 
-  const side = device => ({device:device || '', found:null, link:'', public:'', networks:[], more:'', sign:null, need:null});
+  const side = device => ({device:device || '', found:null, link:'', public:'', networks:[], more:'', sign:null, held:null, need:null});
   const fresh = () => ({step:0, view:'choose', info:null, sides:[side(),side()], other:{name:'', public:'', networks:''},
     plan:null, vpn:null, key:'', need:null, live:null, busy:'', error:'', stuck:false, removing:false, confirm:false});
   const firewall = id => state.info?.firewalls.find(f=>f.id===id);
@@ -38,13 +38,21 @@ const siteVpn = (() => {
       ${state.removing ? '<div class="sv-gap"></div>' : `<ol class="uh-steps" aria-label="Progress">${STEPS.map((name,i)=>
         `<li class="${i<state.step?'done':''}"${i===state.step?' aria-current="step"':''}><span>${i<state.step?icon('check'):i+1}</span>${name}</li>`).join('')}</ol>`}`;
   }
-  const signForm = (name,why,rights) => `<div class="uh-cert" role="group" aria-label="Sign in to ${e(name)}"><b>${icon('lock')}Sign in to ${e(name)}</b>
-      <p>${/may not|needs Read/.test(why) ? `Stratum's key for this firewall is not allowed to build a tunnel. Sign in once as an administrator, and Stratum goes on.` : e(why)}</p>
+  const sshPin = pin => 'SHA256:'+btoa(String.fromCharCode(...pin.match(/../g).map(x=>parseInt(x,16)))).replace(/=+$/,'');
+  // ``f``: the firewall (platform, sign, enable). ``need``: {why, rights, fingerprint}.
+  const signForm = (name,f,need) => need.fingerprint ? `<div class="uh-cert" role="group" aria-label="SSH key of ${e(name)}"><b>${icon('lock')}Is this ${e(name)}?</b>
+      <p>Your sign-in has not been sent yet. To compare, sign in to the firewall over SSH from a computer beside it. It shows the same fingerprint of its SSH key:</p>
+      <code>${e(sshPin(need.fingerprint))}</code>
+      <button type="button" class="primary" data-sv="trust"${off()}>It matches, continue</button></div>` :
+    `<div class="uh-cert" role="group" aria-label="Sign in to ${e(name)}"><b>${icon('lock')}Sign in to ${e(name)}</b>
+      <p>${/may not|needs Read/.test(need.why) ? `Stratum's key for this firewall is not allowed to build a tunnel. Sign in once as an administrator, and Stratum goes on.` :
+        /^Sign in as/.test(need.why) ? 'Stratum only reads this firewall, so it has no sign-in that may change it. Sign in as an administrator, and Stratum goes on.' : e(need.why)}</p>
       <div class="pair"><label>Administrator<input name="sign-user" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value="admin"></label>
         <label>Password<input name="sign-password" type="password" maxlength="256" autocomplete="new-password"></label></div>
-      <p>Used for this only and never stored. It must be an administrator without two-factor sign-in.</p>
+      ${f?.platform==='asa' ? `<label>Enable password<input name="sign-enable" type="password" maxlength="128" autocomplete="new-password" placeholder="Empty when it is the same"></label>` : ''}
+      <p>Used for this only and never stored. ${f?.sign ? 'Stratum signs in over SSH, port 22.' : 'It must be an administrator without two-factor sign-in.'}</p>
       <button type="button" class="primary" data-sv="sign"${off()}>Sign in and continue</button>
-      ${rights ? `<details class="fg-less"><summary>Or give Stratum's key the rights</summary><p>${e(why)}</p><pre tabindex="0"><code>${e(rights)}</code></pre></details>` : ''}</div>`;
+      ${need.rights ? `<details class="fg-less"><summary>Or give Stratum's key the rights</summary><p>${e(need.why)}</p><pre tabindex="0"><code>${e(need.rights)}</code></pre></details>` : ''}</div>`;
 
   // ------------------------------------------------------------- step 1
   function choose() {
@@ -54,7 +62,7 @@ const siteVpn = (() => {
       ${n ? `<option value="${HAND}"${s.device===HAND?' selected':''}>Another firewall, not in Stratum</option>` : ''}</select></label>`;
     const o = state.other, hand = b.device && byHand(b);
     const stop = state.info?.why ? `<div class="alert" role="alert">${e(state.info.why)}</div>` : '';
-    const none = state.info && !list.some(f=>!f.why) ? `<p class="uh-note">${icon('warning')}<span>Stratum builds tunnels on FortiGate and Palo Alto firewalls that were added with an admin sign-in or an API key. There is none here yet.</span></p>` : '';
+    const none = state.info && !list.some(f=>!f.why) ? `<p class="uh-note">${icon('warning')}<span>Stratum builds tunnels on FortiGate, Palo Alto, Cisco ASA, Juniper SRX and MikroTik firewalls. There is none here yet.</span></p>` : '';
     return `<p class="fg-lead">Choose the two firewalls. Stratum builds an IPsec tunnel between them, with the routes and rules it needs.</p>
       ${stop}${none}<div class="pair">${pick(a,0)}${pick(b,1)}</div>
       ${hand ? `<p class="fg-lead sv-hand">Stratum builds its own side and shows you what to enter on this one.</p>
@@ -67,7 +75,7 @@ const siteVpn = (() => {
   }
   const need = () => {
     const s = state.sides.find(x=>x.need);
-    return s ? signForm(firewall(s.device).name,s.need.why,s.need.rights) : '';
+    return s ? signForm(firewall(s.device).name,firewall(s.device),s.need) : '';
   };
   // What Stratum took from the firewalls, to change it.
   function edit() {
@@ -104,7 +112,7 @@ const siteVpn = (() => {
     return `<ul class="test-steps" aria-live="polite">${v.sides.map((s,n)=>{
       const live = state.live?.[n];
       const [kind,image,text] = v.state==='active' ? (!live ? ['ok','check','Built.'] : live.state==='up' ? ['ok','check','Built, and the tunnel is up.'] :
-          live.state==='unknown' ? ['warn','warning','Built. '+live.error] : ['wait','sync','Built. The tunnel is not up yet.']) :
+          live.state==='unknown' ? ['warn','warning',live.sign ? 'Built. Stratum needs a sign-in to ask this firewall whether the tunnel is up.' : 'Built. '+live.error] : ['wait','sync','Built. The tunnel is not up yet.']) :
         s.stage==='done' ? [build?'ok':'wait',build?'check':'sync',build?'Built.':'Waiting to be taken back.'] :
         s.stage==='commit' || s.stage==='leaving' ? ['wait','sync','The firewall is committing. This can take some minutes.'] :
         s.stage==='busy' ? ['wait','sync','Stratum is working on it.'] :
@@ -134,7 +142,7 @@ const siteVpn = (() => {
       ${v.error ? `<div class="alert" role="alert">${e(v.error)}</div>` : ''}${ends()}
       ${done && !up && !state.busy && !v.other ? `<p class="uh-hint">${icon('guide')}<span>It can take a minute to come up. If it stays down, check that the internet provider or a router in front lets UDP 500 and 4500 through.</span></p>` : ''}
       ${done ? values() : ''}
-      ${state.need ? signForm(v.sides[state.need.n].name,state.need.why,state.need.rights) : ''}${alert()}${progress()}
+      ${state.need ? signForm(v.sides[state.need.n].name,v.sides[state.need.n],state.need) : ''}${alert()}${progress()}
       <div class="actions">${done ? `<button type="button" data-sv="test"${off()}>Test again</button><button type="button" class="primary" data-sv="close">Done</button>` :
         `${undo ? '' : `<button type="button" data-sv="drop"${off()}>Take it back</button>`}${state.busy ? '<small class="sv-keep">Keep this window open.</small>' : state.need ? '' : `<button type="button" class="primary" data-sv="go">${state.stuck || state.error ? 'Try again' : 'Continue'}</button>`}`}</div>`;
   }
@@ -180,8 +188,11 @@ const siteVpn = (() => {
       if (!state) return;
       if (!found) return draw();
       if (found.error) {
+        // The sign-in stays in this page until the key of the firewall was compared.
+        if (found.fingerprint) s.held = s.sign;
+        const user = s.sign?.username;
         s.sign = null;
-        if (found.rights) s.need = {why:found.error, rights:found.rights}; else state.error = `${firewall(s.device).name}: ${found.error}`;
+        if (found.sign) s.need = {why:found.error, rights:found.rights, fingerprint:found.fingerprint, user}; else state.error = `${firewall(s.device).name}: ${found.error}`;
         return draw();
       }
       const link = found.links[0];
@@ -234,12 +245,12 @@ const siteVpn = (() => {
       const found = await send(`/${v.id}/step`,mine ? signed(mine) : {},said);
       if (!state) return;
       if (!found) return draw();
-      const {need,why,rights,stuck,...vpn} = found;
+      const {need,why,rights,fingerprint,stuck,...vpn} = found;
       state.vpn = vpn;
       if (need!==undefined) {
         const s = state.sides.find(x=>x.device===vpn.sides[need].device);
-        if (s) s.sign = null;
-        state.need = {n:need,why,rights};
+        if (s) { s.held = fingerprint ? s.sign : null; s.sign = null }
+        state.need = {n:need,why,rights,fingerprint,user:s?.held?.username};
         return draw();
       }
       if (stuck) { state.stuck = true; return draw() }
@@ -253,7 +264,8 @@ const siteVpn = (() => {
     for (let n=0; n<tries; n++) {
       if (n) await new Promise(done=>setTimeout(done,6000));
       if (!state) return;
-      const found = await send(`/${state.vpn.id}/test`,{},'Asking both firewalls whether it is up…');
+      const signs = Object.fromEntries(state.sides.filter(s=>s.sign && s.device).map(s=>[s.device,s.sign]));
+      const found = await send(`/${state.vpn.id}/test`,{signs},'Asking both firewalls whether it is up…');
       if (!state) return;
       if (found) state.live = found.sides;
       draw();
@@ -263,16 +275,26 @@ const siteVpn = (() => {
   function sign() {
     const el = body().elements, given = {username:el['sign-user'].value.trim(), password:el['sign-password'].value};
     if (!given.username || !given.password) { state.error = 'Enter the administrator and the password.'; return draw() }
+    if (el['sign-enable']?.value) given.enable = el['sign-enable'].value;
+    return signedIn(given);
+  }
+  // The key of the firewall was compared: the sign-in goes there, and only there.
+  function trust() {
+    const s = state.step===2 ? state.sides.find(x=>x.device===state.vpn.sides[state.need.n].device) : state.sides.find(x=>x.need);
+    const pin = (state.step===2 ? state.need : s.need).fingerprint;
+    return signedIn({...s.held, pin});
+  }
+  function signedIn(given) {
     if (state.step===2) {
       const id = state.vpn.sides[state.need.n].device;
       let s = state.sides.find(x=>x.device===id);
       if (!s) { s = state.sides.find(x=>!x.device) || state.sides[0]; s.device = id }
-      s.sign = given;
+      Object.assign(s,{sign:given, held:null});
       return go();
     }
     const s = state.sides.find(x=>x.need);
     keep();
-    Object.assign(s,{sign:given, need:null});
+    Object.assign(s,{sign:given, held:null, need:null});
     return proceed();
   }
   async function remove() {
@@ -288,6 +310,7 @@ const siteVpn = (() => {
     if (state.busy) return;
     if (name==='copy') return navigator.clipboard?.writeText(state.key);
     if (name==='sign') return sign();
+    if (name==='trust') return trust();
     if (name==='go') return go();
     if (name==='test') return test();
     if (name==='drop' || name==='remove') return remove();
@@ -333,7 +356,7 @@ const siteVpn = (() => {
   }
   function show() { mount(); state = fresh(); dialog().showModal() }
   return {
-    capable: d => ['fortigate','panos'].includes(d?.platform),
+    capable: d => ['fortigate','panos','asa','srx','mikrotik'].includes(d?.platform),
     // ``device``: the first firewall, already chosen.
     async open(device='') {
       if (!admin) return;

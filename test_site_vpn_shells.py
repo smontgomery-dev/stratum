@@ -1,0 +1,731 @@
+"""One end of a site-to-site VPN on a Cisco ASA, a Juniper SRX and a MikroTik router
+(site_vpn_shells.py), and tunnels between makes (site_vpn.py).
+
+The firewalls are simulations of their command lines, written from the vendors' command
+references. Nothing here was captured from a device, and no key here opens anything."""
+
+import asyncio
+import json
+import re
+
+import pytest
+
+import drivers
+import fortigate_setup as setup
+import remote_results
+import site_vpn
+import site_vpn_shells as shells
+import test_firewall_setup as base
+import test_site_vpn as two
+from test_firewall_setup import ADMIN, PIN
+from test_site_vpn import post
+
+NAME = "st-aus-dal-4f1a"
+KEY = "presharedkeyfortestingonly"
+ASA, SRX, TIK = "192.0.2.30", "192.0.2.40", "192.0.2.50"
+WAN = {ASA: "8.8.4.30", SRX: "8.8.4.40", TIK: "8.8.4.50"}
+PEER = "8.8.8.20"
+
+
+class Asa(base.Asa):
+    address = ASA
+    up = False
+    fail = ""  # the beginning of a command it loses the session at
+
+    async def shell(self, process):
+        self.process = process
+        await super().shell(process)
+
+    def start(self):
+        return [
+            "crypto ikev2 policy 1",
+            " encryption aes-256",
+            " integrity sha",
+            " group 5",
+            " prf sha",
+            "nat (inside,outside) source dynamic any interface",
+            "access-list outside_in extended permit icmp any any",
+        ]
+
+    def run(self, command):
+        if self.mode == ">":
+            assert command == "enable"
+            self.asked = "Password: "
+            return ""
+        if self.fail and command.startswith(self.fail):
+            self.process.channel.get_connection().abort()
+            return ""
+        if command.startswith("show "):
+            return self.show(command[5:])
+        if command == "terminal pager 0":
+            return ""
+        if command == "configure terminal":
+            self.mode, self.under = "c", None
+            return ""
+        if command == "end":
+            self.mode, self.under = "#", None
+            return ""
+        if command == "write memory":
+            self.saved = list(self.state)
+            return "Building configuration...\n[OK]"
+        assert self.mode == "c", command
+        s = self.state
+        if command.startswith("clear configure tunnel-group "):
+            self.drop(command.removeprefix("clear configure "))
+            return ""
+        if command.startswith("no "):
+            what = command[3:]
+            if what.startswith("object-group") and any(f" {what.split()[-1]} " in r + " " for r in s if r.startswith("nat ")):  # fmt: skip
+                return "ERROR: unable to delete object-group. It is being used."
+            self.drop(what)
+            return ""
+        head = re.match(r"(object-group network \S+|crypto ipsec ikev2 ipsec-proposal \S+|crypto ikev2 policy \d+|tunnel-group \S+ ipsec-attributes)$", command)  # fmt: skip
+        if head:
+            self.under = command
+            if command not in s:
+                s.append(command)
+            return ""
+        if re.match(r"(network-object|protocol esp|encryption|integrity|prf|group|lifetime|ikev2 (local|remote)-authentication) ", command):  # fmt: skip
+            assert self.under, command
+            if command.startswith("ikev2 "):
+                command = command.rsplit(" ", 1)[0] + " *****"
+            at = s.index(self.under) + 1
+            while at < len(s) and s[at].startswith(" "):
+                at += 1
+            s.insert(at, " " + command)
+            return ""
+        self.under = None
+        if command.startswith("nat ("):
+            words = command.split()
+            assert words[2] == "1", "above the other NAT rules"
+            assert f"object-group network {words[5]}" in s
+            s.insert(next(n for n, r in enumerate(s) if r.startswith("nat ")), " ".join(words[:2] + words[3:]))  # fmt: skip
+            return ""
+        if " match address " in command:
+            assert any(r.startswith(f"access-list {command.split()[-1]} ") for r in s)
+        if " set ikev2 ipsec-proposal " in command:
+            assert f"crypto ipsec ikev2 ipsec-proposal {command.split()[-1]}" in s
+        assert re.match(r"(access-list \S+ extended permit ip|crypto map \S+ (\d+ (match|set)|interface) |crypto ikev2 enable |tunnel-group \S+ type ipsec-l2l)", command), command  # fmt: skip
+        if command not in s:
+            s.append(command)
+        return ""
+
+    def drop(self, what):
+        s, keep, gone = self.state, [], False
+        for r in s:
+            if r.startswith(" "):
+                if not gone:
+                    keep.append(r)
+                continue
+            gone = r == what or r.startswith(what + " ")
+            if not gone:
+                keep.append(r)
+        self.state = keep
+
+    def show(self, what):
+        if what == "mode":
+            return "Security context mode: single"
+        if what == "failover":
+            return "Failover Off"
+        if what == "ip":
+            return f"System IP Addresses:\nInterface   Name    IP address   Subnet mask    Method\nEthernet1/1 outside {WAN[ASA]} 255.255.255.0 CONFIG\nEthernet1/2 inside  10.3.0.1    255.255.255.0 CONFIG\nCurrent IP Addresses:\nInterface   Name    IP address   Subnet mask    Method\nEthernet1/1 outside {WAN[ASA]} 255.255.255.0 CONFIG\nEthernet1/2 inside  10.3.0.1    255.255.255.0 CONFIG"  # fmt: skip
+        if what == "route":
+            return "Codes: L - local, C - connected, S - static\nGateway of last resort is 8.8.4.1 to network 0.0.0.0\n\nS*       0.0.0.0 0.0.0.0 [1/0] via 8.8.4.1, outside\nC        8.8.4.0 255.255.255.0 is directly connected, outside\nC        10.3.0.0 255.255.255.0 is directly connected, inside\nL        10.3.0.1 255.255.255.255 is directly connected, inside\nS        10.3.9.0 255.255.255.0 [1/0] via 10.3.0.254, inside"  # fmt: skip
+        if what.startswith("crypto ipsec sa peer"):
+            return "    current outbound spi: 0A1B2C3D" if self.up else f"There are no ipsec sas for peer {what.split()[-1]}"  # fmt: skip
+        part, out, inside = what.removeprefix("running-config "), [], False
+        for r in self.state:
+            if not r.startswith(" "):
+                inside = r.removeprefix("no ").startswith(part)
+            if inside:
+                out.append(r)
+        return "\n".join(out)
+
+
+class Srx(base.Srx):
+    address = SRX
+    up = False
+
+    def start(self):
+        self.draft = self.before = None
+        return [
+            "set interfaces ge-0/0/0 unit 0 family inet address 8.8.4.40/24",
+            "set interfaces ge-0/0/1 unit 0 family inet address 10.4.0.1/24",
+            "set interfaces st0 unit 1 family inet",
+            "set security zones security-zone untrust interfaces ge-0/0/0.0",
+            "set security zones security-zone untrust host-inbound-traffic system-services ssh",
+            "set security zones security-zone trust interfaces ge-0/0/1.0",
+            "set security zones security-zone trust host-inbound-traffic system-services all",
+        ]
+
+    def run(self, command):
+        if command.startswith("set cli"):
+            return "Screen length set to 0"
+        if command == "configure exclusive":
+            self.mode, self.draft = "e", list(self.state)
+            return "warning: uncommitted changes will be discarded on exit\nEntering configuration mode"  # fmt: skip
+        if command.startswith("show"):
+            return self.show(command)
+        assert self.mode, command
+        if command.startswith("set "):
+            assert re.match(r"set (interfaces st0 unit \d+ family inet$|security (ike|ipsec|zones|policies|address-book) |routing-options static route )", command), command  # fmt: skip
+            if command not in self.draft:
+                self.draft.append(command)
+            return ""
+        if command.startswith("delete "):
+            what = "set " + command[7:]
+            self.draft = [r for r in self.draft if r != what and not r.startswith(what + " ")]  # fmt: skip
+            return ""
+        if command == "rollback 0":
+            self.draft = list(self.state)
+            return "load complete"
+        if command == "commit confirmed 5":
+            if "error" in self.outcome:
+                return self.outcome
+            self.before, self.state = self.state, list(self.draft)
+            return "commit confirmed will be automatically rolled back in 5 minutes unless confirmed\n" + self.outcome  # fmt: skip
+        assert command == "commit", command
+        if "error" in self.outcome:
+            return self.outcome
+        self.before, self.state = None, list(self.draft)
+        return "commit complete"
+
+    def late(self):
+        """Five minutes without the second commit."""
+        self.state, self.before = self.before, None
+
+    def show(self, command):
+        if "terse" in command and "interfaces" in command:
+            return "Interface               Admin Link Proto    Local                 Remote\nge-0/0/0                up    up\nge-0/0/0.0              up    up   inet     8.8.4.40/24\nge-0/0/1.0              up    up   inet     10.4.0.1/24\nlo0.16384               up    up   inet     127.0.0.1           --> 0/0\nst0.1                   up    down inet"  # fmt: skip
+        if "show route" in command:
+            return "inet.0: 5 destinations, 5 routes (5 active, 0 holddown, 0 hidden)\n+ = Active Route, - = Last Active, * = Both\n\nA V Destination        P Prf   Metric 1   Metric 2  Next hop        AS path\n* ? 0.0.0.0/0          S   5                       >8.8.4.1\n* ? 8.8.4.0/24         D   0                       >ge-0/0/0.0\n* ? 8.8.4.40/32        L   0                        Local\n* ? 10.4.0.0/24        D   0                       >ge-0/0/1.0\n* ? 10.4.9.0/24        S   5                       >10.4.0.254"  # fmt: skip
+        if "security-associations" in command:
+            return "  Total active tunnels: 1\n  ID    Algorithm       SPI      Life:sec/kb  Mon lsys Port  Gateway\n  <131073 ESP:aes-cbc-256/sha256 6f2b 3402/ unlim - root 500 8.8.8.20" if self.up else "  Total active tunnels: 0"  # fmt: skip
+        if found := re.match(r"show configuration ?(.*?) ?\| display set", command):
+            return "\n".join(r for r in self.state if r.startswith(("set " + found[1]).strip()))  # fmt: skip
+        assert self.mode, command  # in configuration mode: the candidate
+        return "\n".join(r for r in self.draft if r.startswith("set " + command[5:] + " "))  # fmt: skip
+
+
+class Router(base.Router):
+    address = TIK
+    up = False
+
+    def start(self):
+        return {
+            "/ip address": [
+                {"address": "8.8.4.50/24", "interface": "ether1", "actual-interface": "ether1"},
+                {"address": "10.5.0.1/24", "interface": "bridge", "actual-interface": "bridge"},
+            ],
+            "/ip route": [
+                {".flags": "As", "dst-address": "0.0.0.0/0", "gateway": "8.8.4.1", "immediate-gw": "8.8.4.1%ether1"},
+                {".flags": "Ac", "dst-address": "10.5.0.0/24", "gateway": "bridge", "immediate-gw": "bridge"},
+                {".flags": "As", "dst-address": "10.5.9.0/24", "gateway": "10.5.0.254", "immediate-gw": "10.5.0.254%bridge"},
+            ],
+            "/ip firewall nat": [{"chain": "srcnat", "action": "masquerade", "out-interface": "ether1"}],
+            "/ip firewall filter": [{"chain": "forward", "action": "fasttrack-connection"}, {"chain": "input", "action": "drop"}],
+            "/ip ipsec profile": [{"name": "default"}],
+            "/ip ipsec proposal": [{"name": "default"}],
+            "/ip ipsec peer": [],
+            "/ip ipsec identity": [],
+            "/ip ipsec policy": [{"template": "yes"}],
+        }  # fmt: skip
+
+    def run(self, command):
+        s = self.state
+        if command.startswith("/system resource"):
+            return f"                   uptime: 1d\r\n                  version: {getattr(self, 'release', '7.16.1')} (stable)\r\n               board-name: RB5009\r\n"  # fmt: skip
+        if found := re.fullmatch(r"(/ip [a-z ]+) print terse", command):
+            return "".join(
+                f"{n:2} {r.get('.flags', '')} " + " ".join(f"{k}={v}" for k, v in r.items() if k != ".flags") + "\r\n"
+                for n, r in enumerate(s[found[1]])
+            )  # fmt: skip
+        if found := re.fullmatch(
+            r":put \[:len \[(/ip [a-z ]+) find ?(.*)\]\]", command
+        ):
+            return f"{len(self.find(found[1], found[2]))}\r\n"
+        if found := re.fullmatch(r"(/ip [a-z ]+) remove \[find (.*)\]", command):
+            for row in self.find(found[1], found[2]):
+                if row.get("name") and any(row["name"] in (x.get("peer"), x.get("profile"), x.get("proposal")) for t in s.values() for x in t if x is not row):  # fmt: skip
+                    return "failure: it is in use\r\n"
+                s[found[1]].remove(row)
+            return ""
+        found = re.fullmatch(r"(/ip [a-z ]+) add (.*)", command)
+        assert found, command
+        row = dict(re.findall(r'([\w-]+)="?([^"\s]*)"?', found[2]))
+        table = s[found[1]]
+        for k, there in (("peer", "/ip ipsec peer"), ("profile", "/ip ipsec profile"), ("proposal", "/ip ipsec proposal")):  # fmt: skip
+            if k in row and not any(x.get("name") == row[k] for x in s[there]):
+                return f"input does not match any value of {k}\r\n"
+        if row.get("dh-group") == "ecp384" and getattr(self, "old", False):
+            return "input does not match any value of dh-group\r\n"
+        if "place-before" in row:
+            assert table, "place-before needs a rule to be before"
+            table.insert(int(row.pop("place-before")), row)
+        else:
+            table.append(row)
+        if found[1] == "/ip ipsec policy":
+            row["ph2-state"] = "established" if self.up else "no-phase2"
+        return ""
+
+    def find(self, table, where):
+        want = dict(re.findall(r'([\w-]+)="?([^"\s]*)"?', where))
+        return [r for r in self.state[table] if all(r.get(k) == v for k, v in want.items())]  # fmt: skip
+
+
+BOXES = {"asa": Asa, "srx": Srx, "mikrotik": Router}
+LINK = {"asa": "outside", "srx": "ge-0/0/0.0", "mikrotik": "ether1"}
+NETS = {"asa": "10.3", "srx": "10.4", "mikrotik": "10.5"}
+
+
+def task(make, **more):
+    local = [f"{NETS[make]}.0.0/24", f"{NETS[make]}.9.0/24"]
+    remote = ["10.2.0.0/24", "10.2.8.0/22"]
+    return {
+        "name": NAME,
+        "public": WAN[BOXES[make].address],
+        "peer": PEER,
+        "local": local,
+        "remote": remote,
+        "pairs": [[a, b] for a in local for b in remote],
+        "dh": 14,
+        "link": LINK[make],
+        "key": KEY,
+        **more,
+    }
+
+
+@pytest.fixture(autouse=True)
+def allowed(monkeypatch):
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+
+
+async def serve(monkeypatch, boxes):
+    """SSH to the address of each box goes to its simulation."""
+    ports, listeners = {}, []
+    for box in boxes:
+        listener, ports[box.address] = await box.listen()
+        listeners.append(listener)
+
+    def connect(address, **kw):
+        assert kw["port"] == 22
+        return base.CONNECT("127.0.0.1", **{**kw, "port": ports[address]})
+
+    async def host_key(address, at=22, legacy=False):
+        return await base.HOST_KEY("127.0.0.1", ports[address], legacy)
+
+    monkeypatch.setattr(drivers, "ssh_connect", connect)
+    monkeypatch.setattr(drivers, "host_key", host_key)
+    return listeners
+
+
+def run(monkeypatch, box, op, sign=ADMIN, pin=PIN, **more):
+    job = {**task(box.make), "make": box.make, "op": "vpn-" + op, "approve": "", "sign": sign and list(sign), "pin": pin, "port": None, "enable": Asa.enable, **more}  # fmt: skip
+
+    async def main():
+        listeners = await serve(monkeypatch, [box])
+        try:
+            return await setup.run(box.address, ("stratum", "a\nb"), job)
+        finally:
+            for x in listeners:
+                x.close()
+
+    found = json.loads(json.dumps(asyncio.run(main())))
+    remote_results.Check.model_validate(found)  # what a relay may answer
+    return found
+
+
+def apply(monkeypatch, box, **more):
+    found = run(monkeypatch, box, "read", **more)
+    assert found["status"] == "online", found
+    lines = site_vpn.MAKES[box.make].lines(found["vpn"], {**task(box.make), **more})
+    return run(monkeypatch, box, "apply", approve=setup.digest(lines), **more)
+
+
+def text(box):
+    s = box.state
+    return "\n".join(s) if isinstance(s, list) else json.dumps(s)
+
+
+# ---------------------------------------------------------------- each end
+
+
+def test_what_an_asa_has(monkeypatch):
+    found = run(monkeypatch, Asa(), "read")
+    assert found["status"] == "online", found
+    vpn = found["vpn"]
+    assert [(x["name"], x["address"], x["wan"]) for x in vpn["links"]] == [("outside", "8.8.4.30", True), ("inside", "10.3.0.1", False)]  # fmt: skip
+    assert {"to": "10.3.9.0/24", "link": "inside"} in vpn["routes"]
+    assert not any(r["to"].endswith("/32") for r in vpn["routes"])
+
+
+def test_an_end_on_an_asa(monkeypatch):
+    box = Asa()
+    before = list(box.state)
+    found = apply(monkeypatch, box)
+    assert found["status"] == "online", found
+    assert [(x["part"], x["state"]) for x in found["setup"]] == [("tunnel", "done"), ("nat", "done"), ("policy", "done"), ("commit", "done")]  # fmt: skip
+    assert "IKEv2 policy 100 is added and IKEv2 turned on at outside" in found["setup"][0]["detail"]  # fmt: skip
+    s = box.state
+    for row in (
+        f"access-list {NAME} extended permit ip 10.3.9.0 255.255.255.0 10.2.8.0 255.255.252.0",
+        f"crypto map stratum-map 10 match address {NAME}",
+        f"crypto map stratum-map 10 set peer {PEER}",
+        f"crypto map stratum-map 10 set ikev2 ipsec-proposal {NAME}",
+        "crypto map stratum-map 10 set pfs group14",
+        "crypto map stratum-map interface outside",
+        "crypto ikev2 enable outside",
+        f"tunnel-group {PEER} type ipsec-l2l",
+        " ikev2 remote-authentication pre-shared-key *****",
+        " protocol esp integrity sha-256",
+        " group 14",
+    ):  # fmt: skip
+        assert row in s, row
+    nat = [r for r in s if r.startswith("nat ")]
+    assert nat[0] == f"nat (inside,outside) source static {NAME}-local {NAME}-local destination static {NAME}-remote {NAME}-remote no-proxy-arp route-lookup"  # fmt: skip
+    assert len(nat) == 2 and box.saved == s
+    assert KEY not in json.dumps(found)
+    assert run(monkeypatch, box, "state")["setup"][0]["detail"] == "down"
+    box.up = True
+    assert run(monkeypatch, box, "state")["setup"][0]["detail"] == "up"
+    # A second tunnel uses the crypto map and the policy that are there.
+    again = task("asa", name="st-aus-hou-0b0b", peer="8.8.8.99", remote=["10.7.0.0/24"], pairs=[["10.3.0.0/24", "10.7.0.0/24"]], local=["10.3.0.0/24"])  # fmt: skip
+    found = apply(monkeypatch, box, **again)
+    assert found["status"] == "online", found
+    assert "entry 20 of the crypto map stratum-map" in found["setup"][0]["detail"]
+    assert "policy" not in found["setup"][0]["detail"].split("Stratum.")[1]
+    assert run(monkeypatch, box, "remove", name="st-aus-hou-0b0b")["status"] == "online"
+    assert "crypto map stratum-map interface outside" in box.state
+    # The removal: the policy and IKEv2 stay, as the review said.
+    found = run(monkeypatch, box, "remove")
+    assert found["status"] == "online" and "Deleted" in found["setup"][0]["detail"]
+    assert sorted(box.state) == sorted([*before, "crypto ikev2 policy 100", " encryption aes-256", " integrity sha256", " prf sha256", " group 14", " lifetime seconds 28800", "crypto ikev2 enable outside"])  # fmt: skip
+    assert box.saved == box.state
+    assert run(monkeypatch, box, "state")["setup"][0]["detail"] == "gone"
+    assert "Nothing of this tunnel" in run(monkeypatch, box, "remove")["setup"][0]["detail"]  # fmt: skip
+
+
+@pytest.mark.parametrize("at", ["access-list", "nat", "tunnel-group 8.8.8.20 type", "ikev2 local", "crypto map stratum-map 10 set pfs", "write"])  # fmt: skip
+@pytest.mark.parametrize("how", ["refused", "lost"])
+def test_an_asa_that_fails_is_left_as_it_was(monkeypatch, at, how):
+    box = Asa()
+    before = list(box.state)
+    setattr(box, "refuse" if how == "refused" else "fail", at)
+    found = apply(monkeypatch, box)
+    assert found["status"] == "error", found
+    if at == "write":  # the way back cannot be saved either
+        assert found["left"] is True and "could not take all" in found["reason"]
+        return
+    assert found["left"] is False and "took its changes back" in found["reason"], found
+    assert box.state == before
+    assert KEY not in json.dumps(found)
+
+
+def test_an_asa_that_does_not_fit(monkeypatch):
+    box = Asa()
+    found = run(monkeypatch, box, "read")["vpn"]
+    lines = shells.Asa.lines
+    with pytest.raises(setup.Problem, match="cannot be behind a router"):
+        lines(found, task("asa", public="8.8.4.99"))
+    with pytest.raises(setup.Problem, match="no route to 10.99.0.0/24"):
+        lines(found, task("asa", local=["10.99.0.0/24"]))
+    with pytest.raises(setup.Problem, match="has the network 10.3.0.0/24"):
+        lines(found, task("asa", remote=["10.3.0.0/16"]))
+    box.state += [f"tunnel-group {PEER} type ipsec-l2l", "no sysopt connection permit-vpn"]  # fmt: skip
+    found = run(monkeypatch, box, "read")["vpn"]
+    with pytest.raises(setup.Problem, match="already has a tunnel group"):
+        lines(found, task("asa"))
+    said = lines(found, task("asa", peer="8.8.8.21"))
+    assert said[2]["state"] == "skip" and "yourself" in said[2]["detail"]
+    # Changed after the review.
+    box = Asa()
+    seen = run(monkeypatch, box, "read")["vpn"]
+    approve = setup.digest(lines(seen, task("asa")))
+    box.state.append("crypto map outside_map interface outside")
+    found = run(monkeypatch, box, "apply", approve=approve)
+    assert "changed since you checked" in found["reason"] and found["left"] is False
+
+
+def test_an_end_on_an_srx(monkeypatch):
+    box = Srx()
+    before = list(box.state)
+    found = apply(monkeypatch, box)
+    assert found["status"] == "online" and found["job"] == 1, found
+    assert [(x["part"], x["state"]) for x in found["setup"]] == [("tunnel", "done"), ("routes", "done"), ("policy", "done"), ("commit", "change")]  # fmt: skip
+    assert "st0.2" in found["setup"][0]["detail"] and "IKE is allowed" in found["setup"][0]["detail"]  # fmt: skip
+    s = box.state
+    for row in (
+        "set interfaces st0 unit 2 family inet",
+        f"set security ike gateway {NAME} address {PEER}",
+        f"set security ike gateway {NAME} external-interface ge-0/0/0.0",
+        f"set security ike gateway {NAME} version v2-only",
+        f"set security ike proposal {NAME} dh-group group14",
+        f"set security ipsec vpn {NAME} bind-interface st0.2",
+        f"set security ipsec vpn {NAME} traffic-selector t4 local-ip 10.4.9.0/24 remote-ip 10.2.8.0/22",
+        f"set security zones security-zone {NAME} interfaces st0.2",
+        f"set security policies from-zone trust to-zone {NAME} policy {NAME}-out then permit",
+        f"set security policies from-zone {NAME} to-zone trust policy {NAME}-in match source-address {NAME}-remote-2",
+        "set security zones security-zone untrust host-inbound-traffic system-services ike",
+    ):  # fmt: skip
+        assert row in s, row
+    assert not any("routing-options" in r for r in s), "the selectors make the routes"
+    assert box.before == before, "Junos still waits for the second commit"
+    found = run(monkeypatch, box, "watch", job=1)
+    assert found["status"] == "online" and box.before is None, found
+    assert KEY not in json.dumps(found)
+    box.up = True
+    assert run(monkeypatch, box, "state")["setup"][0]["detail"] == "up"
+    assert run(monkeypatch, box, "remove")["status"] == "online"
+    assert box.state == [*before, "set security zones security-zone untrust host-inbound-traffic system-services ike"]  # fmt: skip
+    assert run(monkeypatch, box, "state")["setup"][0]["detail"] == "gone"
+
+
+def test_an_srx_with_everything_through_the_tunnel(monkeypatch):
+    box = Srx()
+    found = apply(monkeypatch, box, pairs=[["0.0.0.0/0", "0.0.0.0/0"]], dh=20)
+    assert found["status"] == "online", found
+    assert "set routing-options static route 10.2.8.0/22 next-hop st0.2" in box.state
+    assert not any("traffic-selector" in r for r in box.state)
+    assert f"set security ike proposal {NAME} dh-group group20" in box.state
+    run(monkeypatch, box, "watch", job=1)
+    assert run(monkeypatch, box, "remove")["status"] == "online"
+    assert not any(NAME in r or "st0.2" in r or "routing-options" in r for r in box.state)  # fmt: skip
+
+
+def test_an_srx_that_was_not_confirmed_took_it_back(monkeypatch):
+    box = Srx()
+    before = list(box.state)
+    assert apply(monkeypatch, box)["job"] == 1
+    box.late()
+    found = run(monkeypatch, box, "watch", job=1)
+    assert found["status"] == "error" and found["left"] is False
+    assert "took it back" in found["reason"] and box.state == before
+    # A commit that is refused leaves nothing.
+    box.outcome = "error: configuration check-out failed"
+    found = apply(monkeypatch, box)
+    assert found["status"] == "error" and box.state == before, found
+    assert "rollback 0" in box.seen
+
+
+def test_an_end_on_a_mikrotik(monkeypatch):
+    box = Router()
+    before = json.loads(json.dumps(box.state))
+    found = apply(monkeypatch, box)
+    assert found["status"] == "online", found
+    assert [(x["part"], x["state"]) for x in found["setup"]] == [("tunnel", "done"), ("nat", "done"), ("policy", "done")]  # fmt: skip
+    s = box.state
+    assert s["/ip ipsec profile"][1] == {"name": NAME, "dh-group": "modp2048", "enc-algorithm": "aes-256", "hash-algorithm": "sha256", "lifetime": "8h", "nat-traversal": "yes", "dpd-interval": "30s"}  # fmt: skip
+    assert s["/ip ipsec peer"][0] | {"comment": NAME} == {"name": NAME, "address": f"{PEER}/32", "local-address": "8.8.4.50", "exchange-mode": "ike2", "profile": NAME, "comment": NAME}  # fmt: skip
+    assert s["/ip ipsec identity"][0]["secret"] == KEY
+    assert len([p for p in s["/ip ipsec policy"] if p.get("peer") == NAME]) == 4
+    nat = s["/ip firewall nat"]
+    assert [r["action"] for r in nat] == ["accept"] * 4 + ["masquerade"], "the bypass is first"  # fmt: skip
+    rules = s["/ip firewall filter"]
+    assert [r.get("comment") for r in rules] == [NAME] * 10 + [None, None]
+    assert rules[0] == {"chain": "input", "action": "accept", "protocol": "ipsec-esp", "src-address": PEER, "comment": NAME}  # fmt: skip
+    assert KEY not in json.dumps(found)
+    assert run(monkeypatch, box, "state")["setup"][0]["detail"] == "down"
+    for p in s["/ip ipsec policy"]:
+        p["ph2-state"] = "established"
+    assert run(monkeypatch, box, "state")["setup"][0]["detail"] == "up"
+    assert run(monkeypatch, box, "remove")["status"] == "online"
+    for p in before["/ip ipsec policy"]:
+        p["ph2-state"] = "established"
+    assert box.state == before
+    assert run(monkeypatch, box, "state")["setup"][0]["detail"] == "gone"
+
+
+def test_a_mikrotik_behind_a_router_names_itself(monkeypatch):
+    box = Router()
+    assert apply(monkeypatch, box, public="8.8.4.77")["status"] == "online"
+    assert box.state["/ip ipsec identity"][0]["my-id"] == "address:8.8.4.77"
+
+
+@pytest.mark.parametrize("at", ["/ip ipsec proposal add", "/ip ipsec policy add", "/ip firewall nat add", "/ip firewall filter add chain=input"])  # fmt: skip
+def test_a_mikrotik_that_fails_is_left_as_it_was(monkeypatch, at):
+    box = Router()
+    before = json.loads(json.dumps(box.state))
+    box.refuse = at
+    found = apply(monkeypatch, box)
+    assert found["status"] == "error" and found["left"] is False, found
+    assert "took its changes back" in found["reason"] and box.state == before
+
+
+def test_an_old_routeros_is_refused(monkeypatch):
+    box = Router()
+    box.release = "6.40.9"
+    assert "before 6.44" in run(monkeypatch, box, "read")["reason"]
+
+
+# ---------------------------------------------------------------- the sign-in
+
+
+@pytest.mark.parametrize("make", ["asa", "srx", "mikrotik"])
+def test_nothing_is_sent_to_a_key_nobody_compared(monkeypatch, make):
+    box = BOXES[make]()
+    found = run(monkeypatch, box, "read", pin=None)
+    assert found["status"] == "error" and found["fingerprint"] == PIN
+    assert site_vpn._refused(found) and not box.seen
+    found = run(monkeypatch, box, "apply", pin="0" * 64)
+    assert found["fingerprint"] == PIN and found["left"] is False and not box.seen
+    found = run(monkeypatch, box, "read", sign=("netadmin", "wrong"))
+    assert site_vpn._refused(found) and "fingerprint" not in found and not box.seen
+    found = run(monkeypatch, box, "read", sign=None)
+    assert site_vpn._refused(found) and not box.seen
+
+
+def test_the_enable_password_of_an_asa(monkeypatch):
+    found = run(monkeypatch, Asa(), "read", enable="wrong")
+    assert "enable password" in found["reason"] and site_vpn._refused(found)
+
+
+# ---------------------------------------------------------------- between makes
+
+
+@pytest.fixture
+def two_pair(client, monkeypatch):
+    """The pair of test_site_vpn.py, with an ASA, an SRX and a MikroTik beside it."""
+    gen = two.pair.__wrapped__(client, monkeypatch)
+    at = next(gen)
+    at.shells = {ASA: Asa(), SRX: Srx(), TIK: Router()}
+    at.asa = two.add("houston-fw", "Houston", "asa", ASA, key=None)
+    at.srx = two.add("elpaso-fw", "El Paso", "srx", SRX, key=None)
+    at.tik = two.add("waco-fw", "Waco", "mikrotik", TIK, key=None)
+    inner = setup.run  # what the pair put there: the HTTPS simulations
+
+    async def run(address, account, task, transport=None, opener=None):
+        if address not in at.shells:
+            return await inner(address, account, task, transport, opener)
+        at.tasks.append((address, task))
+        listeners = await serve(monkeypatch, [at.shells[address]])
+        try:
+            return await REAL(address, account, task)
+        finally:
+            for x in listeners:
+                x.close()
+
+    monkeypatch.setattr(setup, "run", run)
+    yield at
+    next(gen, None)
+
+
+REAL = setup.run
+SIGN = {"username": ADMIN[0], "password": ADMIN[1], "pin": PIN, "enable": Asa.enable}
+SIDES = {
+    "asa": {"link": "outside", "public": WAN[ASA], "networks": ["10.3.0.0/24", "10.3.9.0/24"]},
+    "srx": {"link": "ge-0/0/0.0", "public": WAN[SRX], "networks": ["10.4.0.0/24"]},
+    "tik": {"link": "ether1", "public": WAN[TIK], "networks": ["10.5.0.0/24"]},
+    "forti": {"link": "wan1", "public": two.WAN[two.FORTI], "networks": ["10.1.0.0/24"]},
+    "palo": {"link": "ethernet1/1", "public": two.WAN[two.PALO], "networks": ["10.2.0.0/24"]},
+}  # fmt: skip
+SIGNED = ("asa", "srx", "tik")
+
+
+def want(at, a, b):
+    return {"sides": [{"device": getattr(at, k), **SIDES[k], **({"sign": SIGN} if k in SIGNED else {})} for k in (a, b)]}  # fmt: skip
+
+
+def go(at, uid, sign=None):
+    """Step after step, as the page does: a sign-in goes to the firewall it is for."""
+    for _ in range(14):
+        now = post(at, f"/{uid}/step")
+        if "need" in now and sign and now["sides"][now["need"]]["platform"] in site_vpn.RIGHTS:  # fmt: skip
+            raise AssertionError(now)
+        if "need" in now and sign:
+            now = post(at, f"/{uid}/step", sign=sign)
+        if now["state"] in ("active", "removed") or "need" in now or now.get("stuck"):
+            return now
+    raise AssertionError(now)
+
+
+def build(at, a, b):
+    body = want(at, a, b)
+    seen = post(at, "/plan", **body)
+    assert seen["ready"], seen
+    for side, found in zip(body["sides"], seen["sides"], strict=True):
+        side["approve"] = found["approve"]
+        side.pop("sign", None)
+    made = post(at, "", **body, name=seen["name"])
+    return seen, go(at, made["id"], SIGN)
+
+
+def test_the_list_says_which_firewalls_sign_in(two_pair):
+    found = {f["name"]: f for f in two_pair.client.get("/site-vpn").json()["firewalls"]}
+    assert found["houston-fw"] == {"id": two_pair.asa, "name": "houston-fw", "site": "Houston", "platform": "asa", "why": "", "sign": True, "enable": True}  # fmt: skip
+    assert found["elpaso-fw"]["sign"] and not found["elpaso-fw"]["enable"]
+    assert "sign" not in found["austin-fw"]
+
+
+def test_a_firewall_over_ssh_asks_for_a_sign_in_and_its_key(two_pair):
+    at = two_pair
+    found = post(at, "/read", device=at.asa)
+    assert found["sign"] is True and "Sign in as an administrator" in found["error"]
+    assert not at.tasks, "no job without a sign-in"
+    found = post(at, "/read", device=at.asa, sign={**SIGN, "pin": None})
+    assert found["sign"] is True and found["fingerprint"] == PIN
+    assert not at.shells[ASA].seen
+    found = post(at, "/read", device=at.asa, sign=SIGN)
+    assert found["links"][0] == {"name": "outside", "address": WAN[ASA], "moves": False, "open": True}  # fmt: skip
+    assert [n["network"] for n in found["networks"] if n["ticked"]] == ["10.3.0.0/24", "10.3.9.0/24"]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [("asa", "forti"), ("palo", "asa"), ("srx", "forti"), ("srx", "palo"), ("tik", "forti"), ("asa", "srx"), ("asa", "tik"), ("srx", "tik")],
+)  # fmt: skip
+def test_any_two_makes(two_pair, a, b):
+    at = two_pair
+    seen, now = build(at, a, b)
+    assert now["state"] == "active", now
+    name = seen["name"]
+    applied = {address: t for address, t in at.tasks if t["op"] == "vpn-apply"}
+    assert len(applied) == 2
+    routed = {a, b} <= {"srx", "forti", "palo"}
+    for t in applied.values():
+        assert (t["pairs"] == [["0.0.0.0/0"] * 2]) is routed
+        assert t["dh"] == 20
+    keys = {t["key"] for t in applied.values()}
+    assert len(keys) == 1 and len(keys.pop()) == 40
+    for address, box in at.shells.items():
+        assert (name in text(box)) is (address in applied)
+    row = two.stored()[0]
+    assert row["secret"] is None and SIGN["password"] not in json.dumps(dict(row))
+    assert PIN not in json.dumps(dict(row))
+    # Asking whether it is up needs the sign-ins again, and says so without them.
+    live = post(at, f"/{now['id']}/test")["sides"]
+    assert sorted(x["sign"] for x in live) == sorted(k in SIGNED for k in (a, b))
+    assert all(x["state"] == "unknown" for x in live if x["sign"])
+    signs = {getattr(at, k): SIGN for k in (a, b) if k in SIGNED}
+    live = post(at, f"/{now['id']}/test", signs=signs)["sides"]
+    assert all(x["state"] in ("up", "down") for x in live), live
+    # The removal asks for the sign-in too.
+    post(at, f"/{now['id']}/remove")
+    gone = go(at, now["id"])
+    assert "need" in gone and "Sign in as an administrator" in gone["why"]
+    assert go(at, now["id"], SIGN)["state"] == "removed"
+    for box in at.shells.values():
+        assert name not in text(box)
+    assert not two.stored()
+
+
+def test_when_the_second_end_fails_the_first_is_taken_back(two_pair):
+    at = two_pair
+    at.shells[TIK].refuse = "/ip ipsec policy add"
+    seen, now = build(at, "asa", "tik")
+    assert now["state"] == "removed" and "waco-fw" in now["error"], now
+    assert seen["name"] not in text(at.shells[ASA]) + text(at.shells[TIK])
+    assert not two.stored()
+
+
+def test_a_key_that_changed_stops_the_build(two_pair):
+    at = two_pair
+    body = want(at, "asa", "forti")
+    seen = post(at, "/plan", **body)
+    for side, found in zip(body["sides"], seen["sides"], strict=True):
+        side["approve"] = found["approve"]
+        side.pop("sign", None)
+    made = post(at, "", **body, name=seen["name"])
+    now = go(at, made["id"], {**SIGN, "pin": "1" * 64})
+    assert now["need"] is not None and now["fingerprint"] == PIN, now
+    assert seen["name"] not in text(at.shells[ASA])
+    assert go(at, made["id"], SIGN)["state"] == "active"
