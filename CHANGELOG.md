@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.12 · 2026-12-29 · `7121949c9546`
+
+### Features and improvements
+
+- On a UniFi controller with several UniFi sites, Stratum Flare is set up for each site by itself, with that site's own addresses. You choose the UniFi site where it is not clear which one is meant.
+- Turning Stratum Flare off at a site takes its policies and list out of that site's UniFi gateway.
+
 ## 2026.12.29.11 · 2026-12-29 · `ddcd09d19845`
 
 ### Features and improvements

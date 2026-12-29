@@ -20,7 +20,7 @@ import connection_checks
 import db
 import flare_link
 from test_connectors import SITE
-from test_flare_unifi import allow, held, mine, unifi
+from test_flare_unifi import allow, held, mine, several, unifi
 
 __all__ = ["unifi"]
 SHOTS = os.getenv("SHOTS")
@@ -104,9 +104,40 @@ def test_unifi_and_watchguard(client, unifi, monkeypatch):
         assert not mine(unifi) and not unifi.lists
         close()
 
+        # A controller with several UniFi sites: the one of Branch by its name, and a
+        # choice where two are left.
+        there, _ = several(client, unifi)
+        g.evaluate("navigate('devices'); navigate('flare')")
+        g.reload()
+        expect(g.locator("#shell")).to_be_visible()
+        g.evaluate("navigate('flare')")
+        row.locator("[data-steps]").click()
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("several UniFi sites")
+        assert guide.locator("[name=place] option").all_inner_texts() == ["Default", "Lab"]  # fmt: skip
+        shot(guide, "unifi-pick")
+        guide.locator("[name=place]").select_option(label="Default")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("UniFi site Default: Add the address list")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("Done. The gateway blocks these addresses")
+        assert len(mine(unifi)) == 11 and not there.writes
+        close()
+        other = sites.locator("tr", has=g.locator("text=Branch"))
+        other.locator("[data-steps]").click()
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("UniFi site Branch: Add the address list")
+        guide.locator("[type=submit]").click()
+        expect(guide).to_contain_text("Done. The gateway blocks these addresses")
+        assert len(held(there)) == 2
+        close()
+        expect(other).to_contain_text("UniFi site Branch: 2 addresses")
+        shot(sites, "unifi-two-sites")
+
         # By hand: a Firebox, and a gateway whose controller Stratum does not read.
         branch = sites.locator("tr", has=g.locator("text=Branch"))
         branch.locator("[data-steps]").click()
+        guide.locator("[data-hand]").click()
         guide.locator("footer [type=submit], footer button.primary").first.click()
         guide.locator("[data-brand]").select_option("watchguard")
         expect(guide).to_contain_text("IP Address/Domain Feed")

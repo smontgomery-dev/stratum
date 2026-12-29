@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.12",
+    "date": "2026-12-29",
+    "id": "7121949c9546",
+    "features": [
+      "On a UniFi controller with several UniFi sites, Stratum Flare is set up for each site by itself, with that site's own addresses. You choose the UniFi site where it is not clear which one is meant.",
+      "Turning Stratum Flare off at a site takes its policies and list out of that site's UniFi gateway."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.11",
     "date": "2026-12-29",
     "id": "ddcd09d19845",

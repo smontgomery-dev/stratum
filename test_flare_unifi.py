@@ -83,7 +83,9 @@ def ask(client, gate, take=lambda: asyncio.run(connection_checks.once()), **more
 
 def turn_on(client, gate, **more):
     seen = ask(client, gate, **more)
-    done = ask(client, gate, approve=seen["approve"], **more)
+    done = ask(
+        client, gate, approve=seen["approve"], **{**more, "place": seen["place"]}
+    )
     assert {x["state"] for x in done["lines"]} <= {"done", "ready"}, done
     return seen, done
 
@@ -105,7 +107,7 @@ def kept():
 
 
 def poll_now(gate, ago=fu.SPACE + 60):
-    """The next poll of the console, half an hour after the last write."""
+    """The next poll of the console, an hour after the last write."""
     with db.engine.begin() as c:
         db.run(
             c,
@@ -144,7 +146,7 @@ def test_review_confirm_and_remove(client, unifi):
     assert "set up on a UniFi gateway" in text and unifi_lab.KEY not in text
     gone = ask(client, unifi, remove=True)
     assert "Delete the 11 policies" in gone["lines"][0]["detail"]
-    ask(client, unifi, remove=True, approve=gone["approve"])
+    ask(client, unifi, remove=True, approve=gone["approve"], place=gone["place"])
     assert not mine(unifi) and not unifi.lists and kept() is None
     left = [o for o in unifi.order.values() if o["beforeSystemDefined"]]
     assert json.dumps([unifi.policies, left]) == before
@@ -175,7 +177,7 @@ def test_everything_is_taken_back(client, unifi, lost):
         return None
 
     unifi.refuse = refuse
-    failed = ask(client, unifi, approve=seen["approve"])["error"]
+    failed = ask(client, unifi, approve=seen["approve"], place=seen["place"])["error"]
     assert "taken back" in failed and "secret" not in failed
     if not lost:
         assert "from External to Hotspot (HTTP 400, api.firewall.no)" in failed
@@ -191,21 +193,21 @@ def test_what_unifi_saves_differently_is_no_success(client, unifi):
         return None
 
     unifi.refuse = refuse
-    assert "did not save the policies" in ask(client, unifi, approve=seen["approve"])["error"]  # fmt: skip
+    assert "did not save the policies" in ask(client, unifi, approve=seen["approve"], place=seen["place"])["error"]  # fmt: skip
     assert not mine(unifi) and not unifi.lists
 
 
 def test_a_key_that_may_only_read(client, unifi):
     seen = ask(client, unifi)
     unifi.refuse = lambda m, p, b: httpx.Response(403) if m != "GET" else None
-    assert "did not let this API key" in ask(client, unifi, approve=seen["approve"])["error"]  # fmt: skip
+    assert "did not let this API key" in ask(client, unifi, approve=seen["approve"], place=seen["place"])["error"]  # fmt: skip
     assert kept() is None
 
 
 def test_changed_since_the_review(client, unifi):
     seen = ask(client, unifi)
     unifi.zones.append({"id": OTHER, "name": "Lab", "networkIds": [], "metadata": {"origin": "USER_DEFINED"}})  # fmt: skip
-    assert "changed since you checked" in ask(client, unifi, approve=seen["approve"])["error"]  # fmt: skip
+    assert "changed since you checked" in ask(client, unifi, approve=seen["approve"], place=seen["place"])["error"]  # fmt: skip
     turn_on(client, unifi)
     assert unifi.between("Lab", "External") == ["Stratum Flare: Lab to External"]
 
@@ -267,20 +269,119 @@ def test_a_controller_with_a_user_name(client, unifi):
     assert "read with a user name" in ask(client, unifi)["error"]
 
 
-def test_several_unifi_sites(client, unifi):
+def several(client, unifi):
+    """A console that reads every UniFi site: Default, Branch, Lab and one without a gateway.
+    Branch is a site of Stratum too."""
     console = unifi.console
-    console.sites.append({"id": OTHER, "internalReference": "b2", "name": "Branch"})
-    console.sites.append({"id": OTHER[:-1] + "8", "internalReference": "c3", "name": "Switches only"})  # fmt: skip
-    console.firewalls[OTHER] = branch = unifi_lab.Firewall(own=())
+    for n, name in enumerate(("Branch", "Lab", "Switches only")):
+        uid = f"{OTHER[:-1]}{n}"
+        console.sites.append({"id": uid, "internalReference": f"b{n}", "name": name})
+        if n < 2:
+            console.firewalls[uid] = unifi_lab.Firewall(own=())
     account(client, unifi, "192.0.2.9", "all", unifi_lab.KEY)
-    seen, _ = turn_on(client, unifi)
-    assert len(seen["lines"]) == 6 and "UniFi site Branch" in seen["lines"][3]["detail"]
-    assert held(branch) == held(unifi) == [ONE, TWO] and kept()["places"] == 2
-    # Taken away at one of them: the other one is kept, and the page says so.
-    branch.policies.clear()
-    report(SCANNER)
+    client.post("/sites", json={"name": "Branch"})
+    client.post("/plugins", json={"plugin": "flare", "sites": {SITE: True, "Branch": True}})  # fmt: skip
+    gates = [{"site": n, "role": "gateway", "id": n} for n in ("Default", "Branch", "Lab")]  # fmt: skip
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET latest=:l WHERE id=:i", l=json.dumps({"unifi": {"devices": gates}}), i=unifi.uid)  # fmt: skip
+    return [console.firewalls[f"{OTHER[:-1]}{n}"] for n in (0, 1)]
+
+
+def rows():
+    with db.engine.connect() as c:
+        return {r["label"]: dict(r) for r in db.run(c, "SELECT * FROM flare_unifi").mappings()}  # fmt: skip
+
+
+def at(client, site):
+    return next(s for s in page(client)["sites"] if s["site"] == site)
+
+
+def test_only_the_unifi_site_of_this_site(client, unifi):
+    branch, lab = several(client, unifi)
+    assert at(client, "Branch")["firewalls"] == [{"id": unifi.uid, "name": "gw", "platform": "unifi", "at": SITE}]  # fmt: skip
+    # Branch has its UniFi site by its name. Nobody has to choose.
+    seen = ask(client, unifi, site="Branch")
+    assert all("UniFi site Branch: " in x["detail"] for x in seen["lines"])
+    more = {"site": "Branch", "place": seen["place"]}
+    ask(client, unifi, approve=seen["approve"], **more)
+    assert held(branch) == [ONE, TWO] and not unifi.writes and not lab.writes
+    assert at(client, "Branch")["unifi"][0]["name"] == "UniFi site Branch"
+    assert at(client, SITE)["unifi"] == []
+    # The console's own site has two left, and the administrator picks.
+    found = ask(client, unifi)
+    assert [p["name"] for p in found["places"]] == ["Default", "Lab"]
+    assert "lines" not in found and not unifi.writes
+    lab_id = found["places"][1]["id"]
+    turn_on(client, unifi, place=lab_id)
+    assert held(lab) == [ONE, TWO] and not unifi.writes
+    assert {k: r["site"] for k, r in rows().items()} == {"Branch": "Branch", "Lab": SITE}  # fmt: skip
+    # Neither site can touch what the other one has.
+    before = len(branch.writes)
+    assert "for another Stratum site" in ask(client, unifi, place=seen["place"])["error"]  # fmt: skip
+    assert "for another Stratum site" in ask(client, unifi, site="Branch", place=lab_id, remove=True)["error"]  # fmt: skip
+    default = found["places"][0]["id"]
+    assert "belongs to Branch" in ask(client, unifi, site="Branch", place=default)["error"]  # fmt: skip
+    gone = ask(client, unifi, remove=True)  # the one that is set up
+    ask(client, unifi, remove=True, approve=gone["approve"], place=gone["place"])
+    assert not lab.policies and not lab.lists and len(branch.writes) == before
+    assert set(rows()) == {"Branch"}
+
+
+def test_a_review_counts_for_one_unifi_site(client, unifi):
+    branch, lab = several(client, unifi)
+    ids = [p["id"] for p in ask(client, unifi)["places"]]
+    seen = ask(client, unifi, place=ids[0])
+    assert "changed since you checked" in ask(client, unifi, approve=seen["approve"], place=ids[1])["error"]  # fmt: skip
+    answer = client.post("/flare/firewall", json={"device": unifi.uid, "approve": seen["approve"]})  # fmt: skip
+    assert answer.status_code == 422
+    assert not (unifi.writes or branch.writes or lab.writes)
+
+
+def test_a_unifi_site_stratum_has_not_read_yet(client, unifi):
+    several(client, unifi)
+    client.post("/sites", json={"name": "Lab"})
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET latest=NULL WHERE id=:i", i=unifi.uid)
+    # Branch and Lab are other sites by their names, so only Default is left here.
+    assert [p["name"] for p in ask(client, unifi)["places"]] == ["Default"]
+
+
+def test_nothing_at_one_site_changes_another(client, unifi, monkeypatch):
+    branch, _ = several(client, unifi)
+    default = ask(client, unifi)["places"][0]["id"]
+    turn_on(client, unifi, place=default)
+    seen = ask(client, unifi, site="Branch")
+    ask(client, unifi, site="Branch", approve=seen["approve"], place=seen["place"])
+    # Each one gets the addresses of its own site.
+    lists = {SITE: [ONE], "Branch": [TWO]}
+    monkeypatch.setattr(fu, "addresses", lambda c, tenant, site: lists[site])
     poll_now(unifi)
-    assert held(unifi) == [SCANNER] and "at 1 of 2 UniFi sites" in kept()["error"]
+    poll_now(unifi, 0)
+    assert (held(unifi), held(branch)) == ([ONE], [TWO])
+    # UniFi refuses at one: the other one goes on.
+    lists |= {SITE: [SCANNER], "Branch": [SCANNER]}
+    branch.refuse = lambda m, p, b: httpx.Response(400) if m == "PUT" else None
+    poll_now(unifi)
+    poll_now(unifi, 0)
+    assert (held(unifi), held(branch)) == ([SCANNER], [TWO])
+    assert rows()["Branch"]["stopped"] == 1 and rows()["Default"]["error"] is None
+    # Flare is off at one: its policies go, although Stratum had stopped there.
+    branch.refuse = lambda m, p, b: None
+    client.post("/plugins", json={"plugin": "flare", "sites": {SITE: True, "Branch": False}})  # fmt: skip
+    poll_now(unifi, fu.AGAIN)
+    poll_now(unifi, 0)
+    assert not branch.policies and not branch.lists and held(unifi) == [SCANNER]
+    # The empty site can go now, and the other one cannot.
+    assert client.post("/sites/remove", json={"name": "Branch"}).is_success
+    assert set(rows()) == {"Default"}
+
+
+def test_a_site_whose_list_is_in_a_gateway_is_not_deleted(client, unifi):
+    several(client, unifi)
+    seen = ask(client, unifi, site="Branch")
+    ask(client, unifi, site="Branch", approve=seen["approve"], place=seen["place"])
+    answer = client.post("/sites/remove", json={"name": "Branch"})
+    assert answer.status_code == 409 and "Remove it first" in answer.json()["detail"]
 
 
 # ------------------------------------------------------------------ keeping it
@@ -293,11 +394,11 @@ def test_kept_up_to_date(client, unifi):
     assert not unifi.writes  # the same list
     report(ONE, SCANNER)
     poll_now(unifi, 0)
-    assert unifi.writes, dict(kept())  # half an hour had passed before
+    assert unifi.writes, dict(kept())  # an hour had passed before
     unifi.writes.clear()
     report(TWO)
     poll_now(unifi, 0)
-    assert not unifi.writes  # not yet half an hour
+    assert not unifi.writes  # not yet an hour
     poll_now(unifi)
     assert held(unifi) == [TWO] and [w[0] for w in unifi.writes] == ["PUT"]
     assert kept()["asked"] is None and kept()["items"] == 1
@@ -317,14 +418,46 @@ def test_a_false_positive_leaves_with_the_next_poll(client, unifi):
     assert held(unifi) == [TWO]
 
 
-def test_without_the_plugin_nothing_is_blocked(client, unifi):
+def test_without_the_plugin_nothing_is_there(client, unifi):
     turn_on(client, unifi)
     client.post("/plugins", json={"plugin": "flare", "sites": {SITE: False}})
+    poll_now(unifi, 0)  # at once, not after an hour
+    assert not mine(unifi) and not unifi.lists and kept()["sum"] == fu.OFF
+    assert unifi.between("External", "Internal") == ["Web server"]
+    unifi.writes.clear()
     poll_now(unifi)
-    assert held(unifi) == [fu.EMPTY] and kept()["items"] == 0
+    assert not unifi.writes
     plug_in(client)
+    assert "with the next poll" in at(client, SITE)["unifi"][0]["error"]
+    poll_now(unifi, 0)
+    assert held(unifi) == [ONE, TWO] and len(mine(unifi)) == 11
+    assert at(client, SITE)["unifi"][0]["error"] is None
+
+
+def test_making_it_again_is_taken_back_when_it_fails(client, unifi):
+    turn_on(client, unifi)
+    client.post("/plugins", json={"plugin": "flare", "sites": {SITE: False}})
+    poll_now(unifi, 0)
+    plug_in(client)
+    unifi.refuse = lambda m, p, b: httpx.Response(400) if m == "POST" and "to Hotspot" in b["name"] else None  # fmt: skip
+    poll_now(unifi, 0)
+    assert not mine(unifi) and not unifi.lists
+    assert "taken back. Stratum stopped" in kept()["error"] and kept()["stopped"] == 1
+
+
+@pytest.mark.parametrize("status", [400, 403, 422])
+def test_it_stops_when_unifi_refuses(client, unifi, status):
+    turn_on(client, unifi)
+    report(SCANNER)
+    unifi.refuse = lambda m, p, b: httpx.Response(status) if m == "PUT" else None
     poll_now(unifi)
-    assert held(unifi) == [ONE, TWO]
+    assert kept()["stopped"] == 1 and "Set it up again" in kept()["error"]
+    unifi.refuse = lambda m, p, b: None
+    unifi.writes.clear()
+    poll_now(unifi, 9 * fu.SPACE)
+    assert not unifi.writes and held(unifi) == [ONE, TWO]
+    turn_on(client, unifi)
+    assert held(unifi) == [SCANNER] and kept()["stopped"] == 0
 
 
 def test_deleted_in_unifi_stays_deleted(client, unifi):
@@ -424,7 +557,7 @@ def test_over_the_relay_of_a_site(client, monkeypatch):
 
     monkeypatch.setattr(site_jobs, "observe", simulated)
     job = site_exchange(identity, EMPTY)["poll"]
-    assert job["flare"] == {"items": [SCANNER]}
+    assert job["flare"] == {"place": unifi_lab.SITE, "do": "fill", "items": [SCANNER]}
     assert site_jobs.limit("poll", job) == site_jobs.LONG_POLL
     done = asyncio.run(site_jobs.perform("poll", job))
     assert done["result"]["_flare"]["code"] == "ok", done["result"]
@@ -440,6 +573,6 @@ def test_the_key_goes_nowhere_else(unifi):
         seen.append(request.url.host)
         return httpx.Response(302, headers={"location": "https://example.net/x"})
 
-    task = {"op": "unifi-read", "remove": False, "approve": "", "items": [ONE]}
+    task = {"op": "unifi-read", "remove": False, "approve": "", "items": [ONE], "site": SITE, "own": True, "skip": [], "place": "", "known": [], "taken": []}  # fmt: skip
     found = asyncio.run(fu.run("192.0.2.9", ["default", unifi_lab.KEY], task, httpx.MockTransport(elsewhere)))  # fmt: skip
     assert found["status"] == "error" and set(seen) == {"192.0.2.9"}

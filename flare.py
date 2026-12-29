@@ -649,7 +649,12 @@ def listing(user, site="", days=7):
                 **p,
                 "logs": _logs(c, tenant, p["site"], now),
                 "link": links.get(p["site"]),
-                "firewalls": gates.get(p["site"], []),
+                # A controller at another site is nothing for a user of this one.
+                "firewalls": [
+                    f
+                    for f in gates.get(p["site"], [])
+                    if not user["scope"] or "at" not in f
+                ],
                 "meraki": kept.get(p["site"], []),
                 "unifi": unifi.get(p["site"], []),
             }

@@ -82,7 +82,7 @@ const flareView = (() => {
       rights:'The API key works with the rights of its administrator. To let Stratum make these rules, a superuser changes that administrator\'s role:'},
     unifi:{name:'UniFi gateway', covers:'inbound, outbound and at the gateway itself',
       done:'Done. The gateway blocks these addresses as soon as it has its new policies, usually within a minute or two.',
-      safe:'Every change is read back, and all are taken back if one fails. Your own policies stay as they are. Confirming lets Stratum renew the addresses in its own list by itself from now on. Whoever is blocked by mistake is let in again with <b>False positive</b> on this page.'},
+      safe:'Every change is read back, and all are taken back if one fails. Your own policies stay as they are. Confirming lets Stratum renew the addresses in its own list at this UniFi site by itself from now on. Whoever is blocked by mistake is let in again with <b>False positive</b> on this page.'},
     'meraki-mx':{name:'Meraki MX', covers:'outbound only, because it is unproven that a Meraki MX can stop single addresses inbound',
       done:'Done. The MX blocks these addresses outbound as soon as it has fetched its new rules, usually within a minute or two.',
       safe:'Your own rules are written back exactly as they are, and Stratum reads all of them again afterwards. Confirming lets Stratum renew its own rules by itself from now on.'},
@@ -100,24 +100,33 @@ const flareView = (() => {
     const remove = $('guide').querySelector('[data-remove]');
     remove.onclick = async () => { remove.disabled = true; remove.textContent = 'Reading the firewall…'; await review(s, d, $('guide').querySelector('[name=device]').value, true) };
   }
-  async function review(s, d, device, remove, password = '') {
+  async function review(s, d, device, remove, password = '', place = '') {
     const gate = s.firewalls.find(f => f.id === device), make = MAKES[gate.platform], title = `${remove ? 'Remove Stratum Flare' : 'Block with Stratum Flare'} · ${gate.name}`;
+    const at = gate.platform === 'unifi' ? {site:s.site, place} : {};
     let found;
-    try { found = await api('flare/firewall', {device, remove, password}) } catch (error) { found = {error:error.message} }
+    try { found = await api('flare/firewall', {device, remove, password, ...at}) } catch (error) { found = {error:error.message} }
     if (found.key) return ask(s, d, device, remove, title, found);
     if (found.error) return trouble(s, d, title, make, found);
+    if (found.places) return pick(s, d, device, remove, title, found.places);
     const work = found.lines.some(x => x.state === 'change');
     panel(title, `<p>${!work ? 'There is nothing to change.' : `Nothing has been changed yet. Stratum makes these changes on the ${make.name}:`}</p>${parts(found.lines)}
       ${work ? `<p><small>${remove ? 'The firewall then lets these addresses through again.' : make.safe}</small></p>` : ''}
       <footer>${work ? action(remove ? 'Remove it' : 'Make these changes', true) : ''}</footer>`,
       async () => {
-        const made = await api('flare/firewall', {device, remove, password, approve:found.approve});
+        const made = await api('flare/firewall', {device, remove, password, ...at, ...(at.site ? {place:found.place} : {}), approve:found.approve});
         again();
         if (made.key) return ask(s, d, device, remove, title, made);
         if (made.error) return trouble(s, d, title, make, made);
         const end = () => { panel(title, `<p>${remove ? 'Removed.' : make.done ? make.done : `Done. The ${make.name} reads the list within about 5 minutes and blocks from then on.`}</p>${parts(made.lines.map(x => x.state === 'change' ? {...x, state:'done'} : x))}`, null) };
         return made.job ? follow(s, d, device, remove, title, make, made, end) : end();
       });
+  }
+  // One controller can hold several UniFi sites. Only the chosen one is touched.
+  function pick(s, d, device, remove, title, places) {
+    if (places.length === 1) return review(s, d, device, remove, '', places[0].id);
+    panel(title, `<p>This controller has several UniFi sites that can belong to ${esc(s.site)}. Which one is it? Stratum ${remove ? 'removes Flare from' : 'changes'} only that one, and does the others when you come back for them.</p>
+      <label>UniFi site<select name="place">${places.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+      <footer>${action('Check this UniFi site', true)}</footer>`, v => review(s, d, device, remove, '', v.place));
   }
   // A key that may write. It is kept for these rules only.
   function ask(s, d, device, remove, title, found) {

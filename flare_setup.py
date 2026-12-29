@@ -43,6 +43,10 @@ class Ask(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device: str = Field(min_length=1, max_length=80)
     remove: bool = False
+    # A UniFi controller can hold UniFi sites of several sites: for which one of ours, and
+    # which one of theirs (its id).
+    site: str = Field(default="", max_length=80)
+    place: str = Field(default="", pattern=r"^[0-9A-Za-z-]{0,64}$")
     # What the review showed. Without it nothing is written.
     approve: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     # The commit that a Palo Alto firewall has under way, to follow it.

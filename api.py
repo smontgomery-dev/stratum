@@ -92,6 +92,7 @@ import flare
 import flare_hits
 import flare_link
 import flare_setup
+import flare_unifi
 import flow_analysis
 import fortigate_setup
 import gateway
@@ -4778,6 +4779,7 @@ def remove_site(data: Site, user: ScopedUser):
             raise HTTPException(
                 409, "People have access to this site. Change their access first."
             )
+        flare_unifi.leave(c, user["tenant"], data.name)
         if not run(
             c,
             "DELETE FROM sites WHERE tenant=:t AND name=:s",

@@ -12,12 +12,25 @@ writes the addresses itself, into a list of its own:
   External. They are logged, and stand above every other policy of that pair;
 - your own policies are never written. Only their order in a pair is sent back, below ours.
 
-An administrator reviews and confirms once for each console, and only on a console where
-changes are allowed (unifi_settings.py). Every step is read back. When one fails, what this
-run made is deleted again. After that Stratum renews only what is in the list, on a poll of
-the console (poll.py, site_jobs.py), when Flare's list changed: every ``SPACE`` seconds at
-most, a false positive with the next poll. If somebody deletes the list or its policies in
-UniFi, Stratum takes that for a stop and does not make them again.
+One console can hold several UniFi sites, for several Stratum sites. So everything here is
+about **one UniFi site**, for one Stratum site (a row of ``flare_unifi``): an administrator
+reviews and confirms it there, it gets the addresses of that Stratum site, and nothing is
+written to the others. A UniFi site belongs to the Stratum site of its name, as its switches
+do (unifi_members.py), and otherwise to the one of the console. Where several belong to one,
+the administrator picks.
+
+Only on a console where changes are allowed (unifi_settings.py). Every step is read back.
+When one fails, what this run made is deleted again. After that Stratum renews only what is
+in the list, on a poll of the console (poll.py, site_jobs.py), one UniFi site with each poll,
+when that site's addresses changed: every ``SPACE`` seconds at most, a false positive with
+the next poll. Where Flare is turned off, the policies and the list are deleted, and made
+again when it is turned on. Stratum stops until somebody confirms again when UniFi refuses a
+change, and when somebody deletes the list or its policies in UniFi.
+
+How much a gateway holds (checked 2026-12-29): Ubiquiti names no number for a list written
+through the API. Others report 10,000 for a list by hand and, on Network 11, 100,000 for one
+read from an address and 500,000 for a gateway. No source has a lower number for a small
+gateway, so ``MOST``, a twentieth of the lowest of these, goes for every model.
 
 Needs an API key and the zone-based firewall: a gateway on Network 10.1 or later. A hosted
 controller that is read with a user name has no such API.
@@ -52,7 +65,7 @@ import tenancy
 import unifi_config
 import unifi_settings
 from db import run as sql
-from flare_meraki import AGAIN, MOST, SPACE, _sum, addresses
+from flare_meraki import AGAIN, MOST, _sum, addresses
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +74,8 @@ NAME = "Stratum Flare"
 LIST = NAME + " (kept by Stratum)"
 ABOUT = "Made and kept up to date by Stratum. Remove it in Stratum, Security, Flare."
 EMPTY = "192.0.2.1"  # a list holds one address at least: this one is nobody's
-PLACES = 3  # UniFi sites with a firewall behind one entry
+OFF = "off"  # flare_unifi.sum: Flare is off at the site, and nothing of it is in UniFi
+SPACE = 3600
 FORWARD, BACK = 40, 14
 RENEW = 45
 STUCK = 600  # a poll that took a renewal and never told
@@ -76,7 +90,12 @@ NO_ZONES = (
 
 
 class Problem(ValueError):
-    """What to tell the administrator. Never text of the console."""
+    """What to tell the administrator. Never text of the console. ``refused``: UniFi said no,
+    so the same request again would be refused again."""
+
+    def __init__(self, text, refused=False):
+        super().__init__(text)
+        self.refused = refused
 
 
 # ------------------------------------------------------------------ one UniFi site
@@ -85,8 +104,9 @@ class Problem(ValueError):
 class Place:
     def __init__(self, reader, client, site):
         self.reader, self.client = reader, client
-        self.name = drivers.UniFi.text(site.get("name"), 40) or "Default"
-        self.root = f"/v1/sites/{site['id']}"
+        self.name = drivers.UniFi.text(site.get("name"), 80) or "Default"
+        self.id = site["id"]
+        self.root = f"/v1/sites/{self.id}"
         self.before: set | None = None  # what was there, while something is being made
 
     async def rows(self, path):
@@ -100,7 +120,7 @@ class Place:
             method, self.root + path, json=body, params=params or None, timeout=20
         )
         if answer.status_code in (401, 403):
-            raise Problem("UniFi did not let this API key make changes. Create the key as an administrator who may change the network, and enter it under Edit on the controller's page.")  # fmt: skip
+            raise Problem("UniFi did not let this API key make changes. Create the key as an administrator who may change the network, and enter it under Edit on the controller's page.", True)  # fmt: skip
         if method == "DELETE" and answer.status_code == 404:
             return {}
         if answer.status_code == 429:
@@ -114,7 +134,10 @@ class Place:
             # Only a code in the documented form is repeated.
             code = str(found.get("code") or "")
             code = f", {code}" if re.fullmatch(r"api\.[a-z0-9.-]{3,80}", code) else ""
-            raise Problem(f"UniFi refused {what} (HTTP {answer.status_code}{code}).")
+            no = answer.status_code < 500 and answer.status_code != 408
+            raise Problem(
+                f"UniFi refused {what} (HTTP {answer.status_code}{code}).", no
+            )
         return found
 
     # What is there
@@ -260,7 +283,7 @@ class Plan:
         out = [
             setup.line("list", "ready", f"{at}The address list {LIST} is there. Stratum writes the addresses into it.")
             if self.list
-            else setup.line("list", "change", f"{at}Add the address list {LIST}. Stratum writes the addresses into it, {MOST} at most, attackers first, and renews them by itself when Flare's list changes, every {SPACE // 60} minutes at most. UniFi's own way to read a list from an address does that once a day at best.")
+            else setup.line("list", "change", f"{at}Add the address list {LIST}. Stratum writes the addresses into it, {MOST} at most, attackers first, and renews them by itself when Flare's list changes, once an hour at most. UniFi's own way to read a list from an address does that once a day at best.")
         ]  # fmt: skip
         for part, side, text in (
             ("inbound", 2, "from these addresses to the zone{} {}"),
@@ -355,42 +378,71 @@ async def fill(place, uid, ips):
     if not _same(await place.held(uid), ips):
         known = [ip.removesuffix("/32") for ip in old]
         await place.send("PUT", path, body | {"items": items(known)}, "the old addresses")  # fmt: skip
-        raise Problem("UniFi saved other addresses than it was given, so the old ones were put back.")  # fmt: skip
+        raise Problem("UniFi saved other addresses than it was given, so the old ones were put back.", True)  # fmt: skip
 
 
-async def _undo(places):
+async def _undo(place):
     """Delete what this run made, also what the console took without an answer."""
     try:
         async with asyncio.timeout(BACK):
-            for place in places:
-                for row in await place.policies():
-                    if row["id"] not in place.before:
-                        await place.send("DELETE", f"/firewall/policies/{row['id']}", None, "")  # fmt: skip
-                held = await place.own()
-                if held and held["id"] not in place.before:
-                    await place.send("DELETE", f"/traffic-matching-lists/{held['id']}", None, "")  # fmt: skip
+            for row in await place.policies():
+                if row["id"] not in place.before:
+                    await place.send("DELETE", f"/firewall/policies/{row['id']}", None, "")  # fmt: skip
+            held = await place.own()
+            if held and held["id"] not in place.before:
+                await place.send("DELETE", f"/traffic-matching-lists/{held['id']}", None, "")  # fmt: skip
     except (Problem, drivers.UniFiProblem, httpx.HTTPError, TimeoutError):
         return f" Not all of it could be taken back. Check here again, or look in UniFi for policies and a list whose names begin with {NAME}."  # fmt: skip
     return " What was made before that was taken back."
 
 
-async def _work(places, task):
-    plans = []
-    for place in places:
-        if zones := await place.zones():
-            plans.append(await Plan(place, zones).look())
-    if not plans:
+def digest(site, place, lines):
+    """What an administrator confirms: these changes, at this UniFi site, for this site."""
+    return setup.digest([site, place, lines])
+
+
+async def _candidates(places, task):
+    """The UniFi sites this job may be about."""
+    if task["place"]:
+        found = [p for p in places if p.id == task["place"]]
+        if not found:
+            raise Problem("Stratum does not read this UniFi site from the controller any more. Check its site under Edit on the controller's page.")  # fmt: skip
+    else:
+        found = places
+    if any(p.id in task["taken"] for p in found) and task["place"]:
+        raise Problem("This UniFi site is set up for another Stratum site. Remove Flare from it there first.")  # fmt: skip
+    found = [
+        p
+        for p in found
+        if p.id in task["known"]
+        or (
+            p.id not in task["taken"]
+            and (p.name not in task["skip"] if task["own"] else p.name == task["site"])
+        )
+    ]
+    if task["remove"] and not task["place"] and task["known"]:
+        found = [p for p in found if p.id in task["known"]]
+    if not found:
+        raise Problem(f"No other UniFi site of this controller belongs to {task['site']}. A UniFi site belongs to the Stratum site of the same name, and otherwise to the site of the controller.")  # fmt: skip
+    ready = [(p, z) for p in found if (z := await p.zones())]
+    if not ready:
         raise Problem(NO_ZONES)
-    if len(plans) > PLACES:
-        raise Problem(f"This entry reads {len(plans)} UniFi sites with a firewall, and Stratum sets up {PLACES} at most in one go. Choose one UniFi site under Edit on the controller's page.")  # fmt: skip
-    lines = [x for p in plans for x in p.lines(task["remove"])]
+    return ready
+
+
+async def _work(ready, task):
+    """The lines of the one UniFi site that this is about."""
+    ((place, zones),) = ready
+    plan = await Plan(place, zones).look()
+    lines = plan.lines(task["remove"])
     if task["op"] != "unifi-apply":
         return lines
-    if setup.digest(lines) != task["approve"]:
+    if digest(task["site"], place.id, lines) != task["approve"]:
         raise Problem("The firewall was changed since you checked it. Check again.")
-    for plan in plans:
-        await (plan.drop() if task["remove"] else plan.make(task["items"]))
-    for plan in plans if not task["remove"] else ():
+    if task["remove"]:
+        await plan.drop()
+    else:
+        await plan.make(task["items"])
         await plan.tidy()
     return [x | {"state": "done"} if x["state"] == "change" else x for x in lines]
 
@@ -414,129 +466,173 @@ def _why(exc):
 
 
 async def run(address, account, task, transport=None):
-    """A job of the page: {"op": "unifi-read"|"unifi-apply", "remove", "approve", "items"}.
-    The shape of a connection test, and never raises."""
+    """A job of the page. The shape of a connection test, and never raises.
+
+    {"op": "unifi-read"|"unifi-apply", "remove", "approve", "items", "site": the Stratum site,
+    "own": whether the console is there, "skip": UniFi sites of other Stratum sites, "place":
+    the id of the UniFi site or "", "known" and "taken": the ids set up for this site and for
+    others}. ``places`` in the answer names the UniFi site it is about, or without ``setup``
+    those to choose from."""
     empty = dict.fromkeys(("model", "serial", "release", "hostname"))
     if unifi_config.by_name(address, account[0]):
         return empty | {"status": "error", "reason": "This controller is read with a user name. UniFi has the firewall in its API only for an API key. Use the steps by hand."}  # fmt: skip
-    places: list[Place] = []
     try:
         async with unifi_config._keyed(address, account, transport or TRANSPORT) as (reader, client, sites):  # fmt: skip
-            places = [Place(reader, client, s) for s in sites]
+            ready = []
             try:
                 async with asyncio.timeout(FORWARD):
-                    lines = await _work(places, task)
+                    ready = await _candidates([Place(reader, client, s) for s in sites], task)  # fmt: skip
+                    found = empty | {"status": "online", "places": [{"id": p.id, "name": p.name} for p, _ in ready]}  # fmt: skip
+                    if len(ready) > 1:
+                        return found
+                    return found | {"setup": await _work(ready, task)}
             except Exception as exc:  # noqa: BLE001 - told below, after the way back
                 why = _why(exc)
-                if half := [p for p in places if p.before is not None]:
-                    why += await _undo(half)
+                if ready and ready[0][0].before is not None:
+                    why += await _undo(ready[0][0])
                 return empty | {"status": "error", "reason": why[:500]}
     except Exception as exc:  # noqa: BLE001 - a fixed sentence, no console text
         return empty | {"status": "error", "reason": _why(exc)}
-    return empty | {"status": "online", "setup": lines}
 
 
 # ------------------------------------------------------------------ keeping it, on a poll
 
 
+async def _renew(place, task):
+    """What became of it: "ok", "off" or "gone"."""
+    if not (zones := await place.zones()):
+        raise Problem(NO_ZONES)  # an upgrade of the console perhaps: no reason to stop
+    plan = await Plan(place, zones).look()
+    if task["do"] == "drop":
+        await plan.drop()
+        return "off"
+    if task["do"] == "make":
+        await plan.make(task["items"])
+        await plan.tidy()
+        return "ok"
+    uid = plan.list and plan.list["id"]
+    if not uid or not any(uid in (_match(p.get("source"))[1], _match(p.get("destination"))[1]) for p in plan.old):  # fmt: skip
+        return "gone"
+    await fill(place, uid, task["items"])
+    return "ok"
+
+
 async def renew(address, account, task, transport=None):
-    """Write the addresses of {"items": [...]} into the lists that are there. Never raises.
-    {"code": "ok"|"gone"|"error", "reason", "sum", "items", "places"}"""
-    ips, done, seen = task["items"], 0, False
-    out = {"sum": _sum(ips), "items": len(ips), "places": 0, "reason": None}
+    """One UniFi site, {"place": its id, "do", "items": [...]}. ``do``: "fill" the list that
+    is there, "drop" everything because Flare is off at the site, or "make" it again after
+    that. Never raises. {"place", "code": "ok"|"off"|"gone"|"refused"|"error", "reason",
+    "sum", "items"}"""
+    ips = task["items"]
+    out = {"place": task["place"], "sum": _sum(ips), "items": len(ips), "reason": None}
+    place = None
     try:
-        async with asyncio.timeout(RENEW), unifi_config._keyed(address, account, transport or TRANSPORT) as (reader, client, sites):  # fmt: skip
-            for place in (Place(reader, client, s) for s in sites):
-                if not await place.zones():
-                    continue
-                seen = True
-                held = await place.own()
-                if not held:
-                    continue
-                uid = held["id"]
-                if not any(uid in (_match(p.get("source"))[1], _match(p.get("destination"))[1]) for p in await place.policies()):  # fmt: skip
-                    continue
-                await fill(place, uid, ips)
-                done += 1
+        async with unifi_config._keyed(address, account, transport or TRANSPORT) as (reader, client, sites):  # fmt: skip
+            try:
+                async with asyncio.timeout(RENEW):
+                    site = next((s for s in sites if s["id"] == task["place"]), None)
+                    if not site:
+                        raise Problem("Stratum does not read this UniFi site from the controller any more.")  # fmt: skip
+                    place = Place(reader, client, site)
+                    return out | {"code": await _renew(place, task)}
+            except Exception as exc:  # noqa: BLE001 - told in fixed words
+                why = _why(exc)
+                if place and place.before is not None:
+                    why += await _undo(place)
+                code = "refused" if getattr(exc, "refused", False) else "error"
+                return out | {"code": code, "reason": why}
     except Exception as exc:  # noqa: BLE001 - told in fixed words
         return out | {"code": "error", "reason": _why(exc)}
-    if not seen:  # an upgrade of the console perhaps: no reason to stop for good
-        return out | {"code": "error", "reason": NO_ZONES}
-    return out | {"code": "ok" if done else "gone", "places": done}
 
 
 def claim(c, device, platform):
     """What the next poll of this console writes, or None. Marks it as under way."""
     if platform != PLATFORM:
         return None
-    r = sql(
-        c,
-        """SELECT m.*,d.site AS at FROM flare_unifi m JOIN devices d ON d.id=m.device
-        WHERE m.device=:i AND m.stopped=0""",
-        i=device,
-    ).first()
-    now = db.now()
-    if (
-        not r
-        or now - r.written < SPACE
-        or (r.error and now - r.tried < AGAIN)
-        or (r.asked and now - r.asked < STUCK)
-        or not port_config.enabled(c)
-        or not unifi_settings.allowed(c, device)
-        or not flare._state(c)[0].get("made")
-    ):
+    rows = sql(
+        c, "SELECT * FROM flare_unifi WHERE device=:i ORDER BY tried,place", i=device
+    ).all()
+    if not rows or not port_config.enabled(c) or not unifi_settings.allowed(c, device):
         return None
-    ips = addresses(c, r.tenant, r.at)
-    if not r.error and _sum(ips) == r.sum:
+    now, made = db.now(), flare._state(c)[0].get("made")
+    if any(r.asked and now - r.asked < STUCK for r in rows):
         return None
-    sql(c, "UPDATE flare_unifi SET asked=:n,tried=:n WHERE device=:i", n=now, i=device)
-    return {"items": ips}
+    for r in rows:
+        if r.error and now - r.tried < AGAIN:
+            continue
+        ips = []
+        if not plugins.on(c, r.tenant, flare.PLUGIN, r.site):
+            if r.sum == OFF:
+                continue
+            do = "drop"  # also where Stratum stopped: nothing may be blocked there
+        elif r.stopped or not made:
+            continue
+        else:
+            do = "make" if r.sum == OFF else "fill"
+            ips = addresses(c, r.tenant, r.site)
+            if do == "fill" and (
+                now - r.written < SPACE or (not r.error and _sum(ips) == r.sum)
+            ):
+                continue
+        sql(
+            c,
+            "UPDATE flare_unifi SET asked=:n,tried=:n WHERE device=:i AND place=:p",
+            n=now,
+            i=device,
+            p=r.place,
+        )
+        return {"place": r.place, "do": do, "items": ips}
+    return None
 
 
 def asked(c, device):
     return bool(
-        sql(c, "SELECT asked FROM flare_unifi WHERE device=:i", i=device).scalar()
+        sql(
+            c,
+            "SELECT 1 FROM flare_unifi WHERE device=:i AND asked IS NOT NULL",
+            i=device,
+        ).first()
     )
 
 
 def record(c, device, outcome, error=False):
     """What became of it. Without an outcome the next poll tries again."""
-    r = sql(
-        c,
-        """SELECT m.*,d.site AS at FROM flare_unifi m JOIN devices d ON d.id=m.device
-        WHERE m.device=:i AND m.asked IS NOT NULL""",
-        i=device,
-    ).first()
-    if not r:
-        return
-    why, stopped = None, 0
     outcome = outcome if isinstance(outcome, dict) and not error else {}
-    if outcome.get("code") == "ok":
-        if outcome["places"] < r.places:
-            why = f"Somebody deleted Stratum's list or policies at {r.places - outcome['places']} of {r.places} UniFi sites. Set it up again, or remove it."  # fmt: skip
+    for r in sql(
+        c,
+        "SELECT * FROM flare_unifi WHERE device=:i AND asked IS NOT NULL",
+        i=device,
+    ).all():
+        _record(c, r, outcome if outcome.get("place") == r.place else {})
+
+
+def _record(c, r, outcome):
+    why, stopped, code = r.error, r.stopped, outcome.get("code")
+    mine = {"i": r.device, "p": r.place}
+    if code in ("ok", "off"):
+        why = None
         sql(
             c,
-            "UPDATE flare_unifi SET sum=:s,items=:n,written=:t WHERE device=:i",
-            s=outcome["sum"],
-            n=outcome["items"],
+            "UPDATE flare_unifi SET sum=:s,items=:n,written=:t WHERE device=:i AND place=:p",
+            s=OFF if code == "off" else outcome["sum"],
+            n=0 if code == "off" else outcome["items"],
             t=db.now(),
-            i=device,
+            **mine,
         )
-    elif outcome.get("code") == "gone":
+    elif code == "gone":
         why, stopped = "Somebody deleted Stratum's list or policies in UniFi, so Stratum stopped.", 1  # fmt: skip
-    elif outcome:
-        why = str(outcome.get("reason") or "UniFi did not take the addresses.")[:300]
-    else:
-        why = r.error
+    elif code:
+        why = str(outcome.get("reason") or "UniFi did not take the addresses.")[:400]
+        if code == "refused":
+            why, stopped = why + " Stratum stopped. Set it up again to go on.", 1
     sql(
         c,
-        "UPDATE flare_unifi SET asked=NULL,error=:e,stopped=:s WHERE device=:i",
+        "UPDATE flare_unifi SET asked=NULL,error=:e,stopped=:s WHERE device=:i AND place=:p",
         e=why,
         s=stopped,
-        i=device,
+        **mine,
     )
     if why and why != r.error:
-        tenancy.log(c, "stratum", "Stratum Flare could not renew a UniFi list", device, r.tenant, r.at)  # fmt: skip
+        tenancy.log(c, "stratum", "Stratum Flare could not renew a UniFi list", r.device, r.tenant, r.site)  # fmt: skip
 
 
 def soon(c):
@@ -561,16 +657,43 @@ def _open(row):
     return json.loads(db.vault().decrypt(row["secret"].encode()))
 
 
+def _belongs(row, sites):
+    """({the Stratum sites this console has a gateway for}, {the other Stratum sites: a UniFi
+    site with such a name belongs there}, {the names of its UniFi sites})."""
+    own = row["site"]
+    known = ((json.loads(row["latest"] or "{}") or {}).get("unifi") or {}).get("devices")  # fmt: skip
+    if drivers.UniFiHosted.applies(row["address"]) or drivers.UniFiTarget(
+        _open(row)[0]
+    ).site.lower() not in ("all", "*"):
+        # Somebody chose one UniFi site for this entry, and the entry for this site.
+        others = set()
+    else:
+        others = sites - {own}
+    gates = {d.get("site") for d in known or [] if d.get("role") == "gateway"}
+    here = gates & others
+    if not known or gates - others:
+        here.add(own)
+    return here, others, {d.get("site") for d in known or []}
+
+
+def _sites(c, tenant):
+    return {r[0] for r in sql(c, "SELECT name FROM sites WHERE tenant=:t", t=tenant)}
+
+
 def firewalls(c, tenant):
-    """{site: the consoles there whose gateway can be set up}"""
+    """{site: the consoles with a gateway of that site}. ``at``: where the console itself is,
+    when that is another site."""
     out: dict[str, list] = {}
+    sites, kept = _sites(c, tenant), {}
+    for r in sql(c, "SELECT device,site FROM flare_unifi WHERE tenant=:t", t=tenant):
+        kept.setdefault(r.device, set()).add(r.site)
     for r in sql(c, _CONSOLE + " ORDER BY name", t=tenant).mappings():
-        known = ((json.loads(r["latest"] or "{}") or {}).get("unifi") or {}).get("devices")  # fmt: skip
-        if known and not any(d.get("role") == "gateway" for d in known):
+        if unifi_config.by_name(r["address"], _open(r)[0]):
             continue
-        if not unifi_config.by_name(r["address"], _open(r)[0]):
-            out.setdefault(r["site"], []).append(
+        for site in sorted(_belongs(r, sites)[0] | kept.get(r["id"], set())):
+            out.setdefault(site, []).append(
                 {"id": r["id"], "name": r["name"], "platform": PLATFORM}
+                | ({"at": r["site"]} if site != r["site"] else {})
             )
     return out
 
@@ -581,15 +704,18 @@ def states(c, tenant):
     for r in sql(
         c,
         """SELECT m.*,d.name,d.site AS at FROM flare_unifi m JOIN devices d ON d.id=m.device
-        WHERE m.tenant=:t ORDER BY d.name""",
+        WHERE m.tenant=:t ORDER BY d.name,m.label,m.place""",
         t=tenant,
     ):
         why = r.error
         if not why and not unifi_settings.allowed(c, r.device):
             why = "Changes are no longer allowed on this controller, so Stratum does not renew the list."  # fmt: skip
-        out.setdefault(r.at, []).append(
+        if not why and r.sum == OFF:
+            why = "Flare was off here. Stratum puts the list back with the next poll of the controller."  # fmt: skip
+        name = r.name if r.label == "Default" else f"{r.name}, UniFi site {r.label}"
+        out.setdefault(r.site, []).append(
             {
-                "name": r.name,
+                "name": name if r.at == r.site else f"UniFi site {r.label}",
                 "items": r.items,
                 "written": r.written,
                 "error": why,
@@ -597,6 +723,21 @@ def states(c, tenant):
             }
         )
     return out
+
+
+def leave(c, tenant, site):
+    """A site is being deleted: not while its addresses are in a gateway."""
+    sql(
+        c,
+        "DELETE FROM flare_unifi WHERE tenant=:t AND site=:s AND sum=:o",
+        t=tenant,
+        s=site,
+        o=OFF,
+    )
+    if sql(
+        c, "SELECT 1 FROM flare_unifi WHERE tenant=:t AND site=:s", t=tenant, s=site
+    ).first():
+        raise HTTPException(409, "Stratum Flare is set up on a UniFi gateway for this site. Remove it first, under Security, Flare.")  # fmt: skip
 
 
 def _asked(user, x):
@@ -614,27 +755,44 @@ def _asked(user, x):
             .mappings()
             .first()
         )
-        if not row:
+        site = row and (x.site or row["site"])
+        if not row or (user["scope"] and site != user["scope"]):
+            raise HTTPException(404, "Device not found")
+        kept = {
+            r.place: r
+            for r in sql(c, "SELECT * FROM flare_unifi WHERE device=:i", i=x.device)
+        }
+        here, others, names = _belongs(row, _sites(c, user["tenant"]))
+        known = [p for p, r in kept.items() if r.site == site]
+        if site not in here and site != row["site"] and not known:
             raise HTTPException(404, "Device not found")
         flare_setup.may(c, user)
         if not unifi_settings.allowed(c, row["id"]):
             raise HTTPException(409, "Stratum may only read this controller. To let it make this change, open the controller's page, Networks and Wi-Fi, and choose Allow changes.")  # fmt: skip
         if not x.remove:
-            plugins.require(c, user, flare.PLUGIN, row["site"])
-        kept = sql(c, "SELECT * FROM flare_unifi WHERE device=:i", i=x.device).first()
-        ips = [] if x.remove else addresses(c, user["tenant"], row["site"])
-    return row, _open(row), kept, ips
+            plugins.require(c, user, flare.PLUGIN, site)
+        if x.approve and not x.place:
+            raise HTTPException(422, "Check the firewall first.")
+        task = {
+            "op": "unifi-apply" if x.approve else "unifi-read",
+            "remove": x.remove,
+            "approve": x.approve or "",
+            "items": [] if x.remove else addresses(c, user["tenant"], site),
+            "site": site,
+            "own": site == row["site"],
+            # Only names this console has itself: a site hears of no other one.
+            "skip": sorted(others & names),
+            "place": x.place,
+            "known": known,
+            "taken": [p for p, r in kept.items() if r.site != site],
+        }
+    return row, _open(row), kept, task, others
 
 
 async def ask(user, session, x, request):
     """Review, set up or remove, for flare_setup.ask."""
-    row, account, kept, ips = await asyncio.to_thread(_asked, user, x)
-    task = {
-        "op": "unifi-apply" if x.approve else "unifi-read",
-        "remove": x.remove,
-        "approve": x.approve or "",
-        "items": ips,
-    }
+    row, account, kept, task, others = await asyncio.to_thread(_asked, user, x)
+    ips = task["items"]
     if drivers.UniFiHosted.applies(
         row["address"]
     ):  # this server reads it, never a relay
@@ -650,18 +808,26 @@ async def ask(user, session, x, request):
         found = await connection_checks.run_check(
             user, session, data, request, device=x.device, task=task
         )
-    lines = found.get("setup")
-    if lines is None:
+    lines, places = found.get("setup"), found.get("places") or []
+    if task["own"]:  # also one that has no device yet, which Stratum knew nothing of
+        places = [p for p in places if p["id"] in task["known"] or p["name"] not in others]  # fmt: skip
+        if found.get("places") and not places:
+            return {"error": "The UniFi sites of this controller belong to other Stratum sites, by their names."}  # fmt: skip
+    if lines is None and places:
+        return {"places": places}
+    if lines is None or len(places) != 1:
         return {"error": found.get("reason") or "The UniFi console gave no answer."}
+    (place,) = places
     if not x.approve:
-        approve = setup.digest(lines)
+        kept = kept.get(place["id"])
+        approve = digest(task["site"], place["id"], lines)
         if not any(n["state"] == "change" for n in lines):
             if x.remove and kept:
                 lines[0] = setup.line("list", "change", "The list is gone from UniFi already. Stratum stops renewing it.")  # fmt: skip
             elif not x.remove and (not kept or kept.stopped or kept.error):
                 lines[0] = setup.line("list", "change", f"The address list {LIST} is there. Stratum fills it and keeps it up to date from now on.")  # fmt: skip
-        return {"lines": lines, "approve": approve}
-    await asyncio.to_thread(_keep, user, x, row, ips, lines)
+        return {"lines": lines, "approve": approve, "place": place["id"]}
+    await asyncio.to_thread(_keep, user, x, task["site"], place, ips)
     if not x.remove:
         for n in lines:
             if n["part"] == "list":
@@ -670,22 +836,28 @@ async def ask(user, session, x, request):
     return {"lines": lines, "job": None}
 
 
-def _keep(user, x, row, ips, lines):
-    places = sum(n["part"] == "list" for n in lines)
+def _keep(user, x, site, place, ips):
     with db.engine.begin() as c:
-        sql(c, "DELETE FROM flare_unifi WHERE device=:i", i=x.device)
+        sql(
+            c,
+            "DELETE FROM flare_unifi WHERE device=:i AND place=:p",
+            i=x.device,
+            p=place["id"],
+        )
         if not x.remove:
             sql(
                 c,
-                """INSERT INTO flare_unifi(device,tenant,created,actor,sum,items,places,
-                written,tried) VALUES(:d,:t,:n,:a,:sum,:i,:p,:n,:n)""",
+                """INSERT INTO flare_unifi(device,place,label,tenant,site,created,actor,sum,
+                items,written,tried) VALUES(:d,:p,:l,:t,:at,:n,:a,:sum,:i,:n,:n)""",
                 d=x.device,
+                p=place["id"],
+                l=place["name"],
                 t=user["tenant"],
+                at=site,
                 n=db.now(),
                 a=user["name"],
                 sum=_sum(ips),
                 i=len(ips),
-                p=places,
             )
         what = "removed from" if x.remove else "set up on"
-        tenancy.audit(c, user, f"Stratum Flare {what} a UniFi gateway", x.device, row["site"])  # fmt: skip
+        tenancy.audit(c, user, f"Stratum Flare {what} a UniFi gateway", x.device, site)
