@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 import connector_keys as keys
@@ -522,10 +522,20 @@ def test_paired_site_moves_to_the_tpm_on_the_direct_port(
                 assert row()["fingerprint"] != original
                 assert row()["key"]["hardware"] and not row()["key"]["moving"]
                 assert row()["state"] == "connected"
-                # No private key of the current identity is in any file.
+                # No private key of the current identity is in any file. The relay's own
+                # page (feed_serve.Page) has a key of its own, which opens nothing at
+                # Stratum: it must be another one, and only the relay may read it.
+                page = state / "page-tls" / "key.pem"
                 for path in state.rglob("*"):
-                    if path.is_file():
+                    if path.is_file() and path != page:
                         assert b"PRIVATE KEY" not in path.read_bytes(), path
+                if page.exists():
+                    assert page.stat().st_mode & 0o077 == 0
+                    alone = serialization.load_pem_private_key(page.read_bytes(), None)
+                    mine = x509.load_pem_x509_certificate(
+                        (rotated / "cert.pem").read_bytes()
+                    )
+                    assert alone.public_key() != mine.public_key()
                 used = vault.signatures
                 # Install files: a signed request, and a file the hub signed.
                 out = tmp_path / "out"

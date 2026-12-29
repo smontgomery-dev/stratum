@@ -86,6 +86,9 @@ def _prints(uid, sealed, generation, first):
 
 def config(c, remote):
     """The part "web" of a relay's settings (connector_hub.site_config)."""
+    known = run(c, "SELECT serial FROM site_connectors WHERE id=:i", i=remote["id"]).first()  # fmt: skip
+    if known is None:
+        return {"on": False}  # deleted a moment ago: nothing can belong to it
     row = _row(c, remote["id"])
     if not row.enabled:
         return {"on": False}
@@ -95,10 +98,7 @@ def config(c, remote):
         "id": remote["id"],
         "name": (remote.get("name") or "")[:80],
         "site": (remote.get("site") or "")[:80],
-        "serial": run(
-            c, "SELECT serial FROM site_connectors WHERE id=:i", i=remote["id"]
-        ).scalar()
-        or "",
+        "serial": known.serial or "",
         # Where the page sends a browser for a Stratum sign-in. Only over HTTPS.
         "url": url
         if re.fullmatch(r"https://[A-Za-z0-9.-]{1,253}(:\d{1,5})?(/[\w./~-]*)?", url)

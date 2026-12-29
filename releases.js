@@ -1,5 +1,24 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.14",
+    "date": "2026-12-29",
+    "id": "33e66ed25587",
+    "features": [
+      "Every Stratum Relay has its own page at its site, at https://its-address:447: whether it reaches Stratum, a connection test that says which step fails, a proxy setting, its log, and a restart.",
+      "An administrator of the site signs in at a relay's page with their Stratum account. The password is typed at Stratum only and never reaches the relay.",
+      "Each relay has its own sign-in for its page, shown under Relays › the relay › Its own page at the site. Its password changes every 12 hours, works while the relay cannot reach Stratum, and can be changed at once.",
+      "Sign-ins, changes and restarts made at a relay's page appear in the relay's history and in the audit log. The page can be turned off for each relay.",
+      "Add a WatchGuard Firebox with its admin sign-in: Stratum shows every change first, then makes its own administrator, sets up SNMP, a policy for it and logging to the Stratum Relay, and tests SNMP. The sign-in you give is not stored.",
+      "Stratum manages the passwords of a Firebox it set up. Access Stratum manages on the firewall's page changes the administrator and SNMP passwords, and keeps the old ones until the new ones are proven.",
+      "Adding Cisco Meraki with the key of a full administrator now sets up syslog, SNMP and logging of connections at every chosen site with one click. Stratum lists what it will change first, reads it back, and puts the old settings back if Meraki saved something else.",
+      "Stratum can turn on logging for the outbound rules of a Meraki firewall, so you see which connections the firewall allowed and which it blocked. This had to be done by hand in the Meraki dashboard.",
+      "Access on a Meraki firewall lets Stratum replace your API key with one that only Stratum knows, and change it and the SNMP password later with one click. The old key stays in use until Meraki accepts the new one everywhere."
+    ],
+    "fixes": [
+      "SNMPv3 on a WatchGuard Firebox works. A Firebox offers only SHA-1 and DES, which Stratum could not speak, and the steps on the page asked for settings a Firebox does not have."
+    ]
+  },
+  {
     "version": "2026.12.29.13",
     "date": "2026-12-29",
     "id": "30a9609aac6c",

@@ -98,6 +98,7 @@ KEPT = (
         WHERE d.tenant=:t""",
         False,
     ),
+    ("SELECT pending FROM managed_logins WHERE tenant=:t", False),
     ("SELECT secret FROM snmp_credentials WHERE tenant=:t", False),
     ("SELECT pending FROM snmp_credentials WHERE tenant=:t", False),
     ("SELECT secret FROM radius_sites WHERE tenant=:t", False),
