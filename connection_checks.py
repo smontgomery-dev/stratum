@@ -23,7 +23,12 @@ from drivers import ConnectionMonitor
 
 LIFETIME = 22
 READ_TIMEOUT = 14
+SETUP_LIFETIME = 70  # of a job that also sets the device up (fortigate_setup.py)
 WAIT_FOR_WORKER = 7
+
+
+def lifetime(task):
+    return SETUP_LIFETIME if task else LIFETIME
 
 
 def enrolled(user, uid):
@@ -90,7 +95,7 @@ def authorized_target(c, user, site, address, device=None):
     return pool
 
 
-def schedule(user, session, data, device=None):
+def schedule(user, session, data, device=None, task=None):
     tenancy.require_admin(user)
     address = str(data.address)
     site = data.site.strip()
@@ -127,6 +132,8 @@ def schedule(user, session, data, device=None):
             "device": device,
             "username": data.username,
             "password": data.password.get_secret_value(),
+            # A firewall that is read or set up instead (fortigate_setup.run).
+            "task": task,
         }
         sealed = db.vault().encrypt(json.dumps(payload).encode()).decode()
         db.run(
@@ -136,7 +143,7 @@ def schedule(user, session, data, device=None):
             id=uid,
             a=user["name"],
             pool=pool,
-            exp=t + LIFETIME,
+            exp=t + lifetime(task),
             body=sealed,
             tenant=user["tenant"],
             site=site,
@@ -259,11 +266,21 @@ async def once():
         return False
     try:
         data = await asyncio.to_thread(unpack, row)
-        monitor = ConnectionMonitor(data["platform"])
-        result = await asyncio.wait_for(
-            monitor.collect(data["address"], data["username"], data["password"]),
-            timeout=min(READ_TIMEOUT, row["expires"] - db.now()),
-        )
+        if data.get("task"):
+            import fortigate_setup
+
+            result = await asyncio.wait_for(
+                fortigate_setup.run(
+                    data["address"], [data["username"], data["password"]], data["task"]
+                ),
+                timeout=min(fortigate_setup.SECONDS, row["expires"] - db.now()),
+            )
+        else:
+            monitor = ConnectionMonitor(data["platform"])
+            result = await asyncio.wait_for(
+                monitor.collect(data["address"], data["username"], data["password"]),
+                timeout=min(READ_TIMEOUT, row["expires"] - db.now()),
+            )
     except (HTTPException, PermissionError):
         result = {
             "status": "error",
@@ -310,7 +327,7 @@ async def worker():
         await asyncio.sleep(0.5)
 
 
-def read_result(uid, user, session):
+def read_result(uid, user, session, lasts=LIFETIME):
     with db.engine.connect() as c:
         row = (
             db.run(
@@ -334,10 +351,7 @@ def read_result(uid, user, session):
             if current["scope"] != user["scope"]:
                 raise HTTPException(403, "Site access changed.")
             return json.loads(row["result"])
-        if (
-            not row["started"]
-            and db.now() >= row["expires"] - LIFETIME + WAIT_FOR_WORKER
-        ):
+        if not row["started"] and db.now() >= row["expires"] - lasts + WAIT_FOR_WORKER:
             raise HTTPException(504, untaken(c, row["tenant"], row["site"]))
         return None
 
@@ -373,13 +387,15 @@ def untaken(c, tenant, site):
     return "The polling worker of Stratum Core did not take the test. Check that it is running."
 
 
-async def run_check(user, session, data, request, device=None):
-    uid = await asyncio.to_thread(schedule, user, session, data, device)
+async def run_check(user, session, data, request, device=None, task=None):
+    uid = await asyncio.to_thread(schedule, user, session, data, device, task)
     try:
         while True:
             if await request.is_disconnected():
                 raise HTTPException(408, "Connection test cancelled.")
-            result = await asyncio.to_thread(read_result, uid, user, session)
+            result = await asyncio.to_thread(
+                read_result, uid, user, session, lifetime(task)
+            )
             if result:
                 return result
             await asyncio.sleep(0.25)

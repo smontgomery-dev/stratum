@@ -48,10 +48,19 @@ class Step(Record):
     detail: str = Field(max_length=500)
 
 
+class SetupLine(Record):
+    """One part of a FortiGate that is set up by Stratum (fortigate_setup.py)."""
+
+    part: Literal["user", "agent", "access", "syslog", "quarantine", "snmp"]
+    state: Literal["ready", "change", "done", "fail", "skip"]
+    detail: str = Field(max_length=500)
+
+
 class Check(Identity):
     """A connection test result. UniFi adds the console certificate fingerprint."""
 
     steps: list[Step] | None = Field(default=None, max_length=8)
+    setup: list[SetupLine] | None = Field(default=None, max_length=10)
 
 
 class SecureAddress(Record):

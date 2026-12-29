@@ -52,9 +52,13 @@ async def rest(reader, writer, gate, seen):
     with contextlib.suppress(asyncio.IncompleteReadError, OSError, ssl.SSLError):
         while True:
             head = (await reader.readuntil(b"\r\n\r\n")).decode()
-            target = head.split()[1]
+            method, target = head.split()[:2]
             fields = [line.split(": ", 1) for line in head.split("\r\n")[1:] if line]
-            asked = httpx.Request("GET", "https://" + GATE + target, headers=fields)
+            sent = {k.lower(): v for k, v in fields}.get("content-length", "0")
+            body = await reader.readexactly(int(sent))
+            asked = httpx.Request(
+                method, "https://" + GATE + target, headers=fields, content=body
+            )
             seen.append((asked.headers.get("authorization"), target))
             reply = gate(asked)
             size = f"HTTP/1.1 {reply.status_code} -\r\nContent-Length: {len(reply.content)}"

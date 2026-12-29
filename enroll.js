@@ -35,8 +35,11 @@ const enroll = (() => {
       requirement:''},
     aos8:{vendor:'aruba',kind:'controller',name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
       requirement:'Allow read-only SSID profile access on the local controller node. AP and client telemetry are unavailable.'},
-    fortigate:{vendor:'fortinet',kind:'firewall',name:'Fortinet FortiGate',os:'FortiOS',protocol:'SNMP',port:161,example:'edge-fw-01',
-      requirement:'Create a read-only SNMPv3 user on the FortiGate (System, SNMP: security level Authentication and Private, SHA-256 and AES, queries enabled) and tick SNMP under Administrative Access on the interface that faces the Stratum Relay. Stratum reads CPU, memory, sessions, uptime and interfaces. To add its FortiSwitches and FortiAPs, open the FortiGate after adding it, choose Edit and enter a REST API token.'},
+    // Opens its own walkthrough (fortigate_setup.js): one API key, and Stratum sets up the rest.
+    fortigateauto:{vendor:'fortinet',kind:'firewall',guided:true,scoped:true,name:'FortiGate, set up by Stratum',os:'recommended',protocol:'Guided setup',steps:'One API key. Stratum turns on SNMP, logs and blocking',example:'',
+      requirement:''},
+    fortigate:{vendor:'fortinet',kind:'firewall',name:'FortiGate, set up by hand',os:'FortiOS',protocol:'SNMP',port:161,example:'edge-fw-01',
+      requirement:'Create a read-only SNMPv3 user on the FortiGate (System, SNMP: security level Authentication and Private, SHA-256 and AES, queries enabled) and tick SNMP under Administrative Access on the interface that faces the Stratum Relay. Create the API key under System, Administrators, REST API Admin. The last step has the syslog commands.'},
     asa:{vendor:'cisco',kind:'firewall',name:'Cisco Secure Firewall ASA',os:'ASA',protocol:'SNMP',port:161,example:'edge-asa-01',
       requirement:'On the ASA: snmp-server group stratum v3 priv, snmp-server user stratum stratum v3 auth sha256 (authentication password) priv aes 128 (privacy password), and snmp-server host (interface) (Stratum Relay address) poll version 3 stratum. Use the address of the interface that faces the Stratum Relay. Stratum only reads: CPU, memory, connections, failover state, interfaces and every site-to-site VPN tunnel.'},
     ftd:{vendor:'cisco',kind:'firewall',name:'Cisco Secure Firewall Threat Defense',os:'FTD (Firepower)',protocol:'SNMP',port:161,example:'edge-ftd-01',
@@ -119,6 +122,8 @@ const enroll = (() => {
   const host=()=>profile()?.kind==='host';
   // No Test connection for these controllers: the first poll reports what is wrong.
   const untested=()=>controller();
+  // A FortiGate set up by hand needs its API key too, unless the administrator leaves it out.
+  const forti=()=>platform()==='fortigate' && !demo;
   const community=()=>snmp() && $('snmp-version').value==='2c';
   const noun=()=>host()?'host':ups()?'UPS':firewall()?'firewall':controller()?'controller':unifi()?'console':meraki()?'Meraki organization':'switch';
   // A Meraki organization: Dashboard API host, organization and API key, read by the hub.
@@ -141,10 +146,18 @@ const enroll = (() => {
     data.platform=driver();
     if (snmp()) {
       // SNMPv3: the user, then both passwords on two lines. v2c: the community.
-      if (community()) { data.username='v2c'; return data }
       const auth=$('snmp-auth').value;
-      data.username=(data.username||'').split(';')[0].trim()+(auth==='sha256'?'':';auth='+auth);
-      data.password=data.password+'\n'+($('snmp-priv').value||data.password);
+      if (community()) data.username='v2c';
+      else {
+        data.username=(data.username||'').split(';')[0].trim()+(auth==='sha256'?'':';auth='+auth);
+        data.password=data.password+'\n'+($('snmp-priv').value||data.password);
+      }
+      if (forti() && !$('forti-none').checked) {
+        // The third line of the password, as Edit stores it (drivers.api_login).
+        const port=Number($('forti-port').value)||443,pin=$('unifi-pin').dataset.pin;
+        data.password+=(community()?'\n\n':'\n')+$('forti-token').value.trim();
+        data.username+=(port===443?'':';https='+port)+(pin?';pin='+pin:'');
+      }
       return data;
     }
     if (meraki()) {
@@ -195,6 +208,10 @@ const enroll = (() => {
     } else if (result.steps) {
       checkState(result.status,result.status==='online'?'Connection verified':result.status==='partial'?'Connected, with a problem':'Connection not verified');
       box.innerHTML=testSteps(result);
+      if (forti() && result.fingerprint) {
+        box.insertAdjacentHTML('beforeend',`<p>Certificate of the FortiGate, SHA-256. Compare it with the one your browser shows on its web page.</p><code class="fingerprint">${e(pinText(result.fingerprint))}</code><button type="button" class="primary" id="forti-trust">Trust this certificate and test again</button>`);
+        $('forti-trust').onclick=()=>{showPin(result.fingerprint);$('test-connection').click()};
+      }
     } else if (result.status==='error') {
       checkState('error','Connection not verified');
       box.textContent=result.reason;
@@ -304,7 +321,7 @@ const enroll = (() => {
       b.hidden=!Object.values(profiles).some(p=>p.vendor===b.dataset.vendor && fits(p)) || (demo && b.dataset.vendor==='meraki');
     }
     decorate();
-    const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p) && !(p.guided && (demo || currentUser.scope)));
+    const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p) && !(p.guided && (demo || (currentUser.scope && !p.scoped))));
     // Under Firewall, a UniFi console brings its gateway.
     const shown=(id,p)=>kind!=='firewall'?p:id==='unifi'?{...p,name:'UniFi gateway',os:'Cloud Gateway, Dream Machine or UXG, through its UniFi console'}:
       p;
@@ -336,6 +353,8 @@ const enroll = (() => {
     message('enroll-error');
   }
   function snmpFields() {
+    $('enroll-forti').hidden=!forti();
+    $('forti-token').disabled=$('forti-port').disabled=$('forti-none').checked;
     $('enroll-snmp').hidden=!snmp()||demo;
     const v2=community();
     $('snmp-auth-row').hidden=$('snmp-priv-row').hidden=v2;
@@ -344,11 +363,13 @@ const enroll = (() => {
     if (snmp()) $('enroll-secret-label').textContent=v2?'Community':'Authentication password';
   }
   $('snmp-version').onchange=snmpFields;
+  $('forti-none').onchange=()=>{clearTest();snmpFields()};
   function review() {
     const rows=[[host()?profile().title:ups()?'UPS':firewall()?'Firewall':controller()?'Controller':unifi()?'Console':meraki()?'Meraki organization':'Switch',fields.name.value],[meraki()?'Dashboard API host':'Management IP',fields.address.value],
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
     if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Meraki organization':'Read-only account',fields.username.value]);
+    if (forti()) rows.push(['REST API key',$('forti-none').checked?'Not given. No firewall rules, FortiSwitches, FortiAPs or blocking.':'Given']);
     if (unifi() && !demo) rows.push(['Console certificate',$('unifi-pin').value||'Not confirmed. Run Test connection.']);
     else if (!demo && $('unifi-pin').value) rows.push([sshKey()?'SSH key':'Device certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
@@ -434,6 +455,10 @@ const enroll = (() => {
     if (!demo) {
       if (community()) fields.username.value='v2c';
       if (snmp() && !community() && fields.password.value.length<8) return invalid(fields.password,'SNMPv3 passwords have at least 8 characters.');
+      if (forti() && !$('forti-none').checked) {
+        if (!/^[A-Za-z0-9]{16,200}$/.test($('forti-token').value.trim())) return invalid($('forti-token'),'Paste the REST API key of the FortiGate, or tick Add it without an API key.');
+        if (!(Number($('forti-port').value)>=1 && Number($('forti-port').value)<=65535)) return invalid($('forti-port'),'Enter the HTTPS port of the FortiGate, usually 443.');
+      }
       if (!fields.username.value) return invalid(fields.username,snmp()?'Enter the SNMPv3 user name.':unifi()?'Enter the UniFi site name, or default.':meraki()?'Enter the organization ID or name, or default.':'Enter a read-only monitoring username.');
       if (platform()==='proxmox' && !/^[^\s:\/!=;]+@[^\s!]+![^\s!=;]+$/.test(fields.username.value.replace(/;pin=[0-9a-f]{64}$/,'')))
         return invalid(fields.username,'Enter the full token ID, such as stratum@pve!monitor.');
@@ -479,7 +504,8 @@ const enroll = (() => {
   fields.site.oninput=updateSite;
   wizard.oninput=event=>{
     if (['site','address','username','password'].includes(event.target.name)) clearTest();
-    if (['address'].includes(event.target.name) || event.target.id==='unifi-port') showPin('');
+    if (['forti-token','forti-port'].includes(event.target.id)) clearTest();
+    if (['address'].includes(event.target.name) || ['unifi-port','forti-port'].includes(event.target.id)) showPin('');
     event.target.removeAttribute('aria-invalid');
     message('enroll-error');
   };
@@ -507,6 +533,7 @@ const enroll = (() => {
     if (step===0 && profile().guided) {
       const site=currentSite(), where=unifiWay==='cloud'?'cloud':unifiWay==='hosted'?'address':'';
       dialog.close();
+      if (platform()==='fortigateauto') return fortigateSetup.open(site);
       return platform()==='merakinetworks'?merakiNetworks.open(site):unifiHosted.open(site,where);
     }
     if (step===0) return show(1);

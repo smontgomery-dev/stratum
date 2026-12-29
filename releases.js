@@ -1,26 +1,5 @@
 const stratumReleases = [
   {
-    "version": "2026.12.29.5",
-    "date": "2026-12-29",
-    "id": "acc371e5746b",
-    "features": [
-      "The sign-in page shows only the animation and the form: the text, the pause button and the note about encryption are gone."
-    ],
-    "fixes": []
-  },
-  {
-    "version": "2026.12.29.4",
-    "date": "2026-12-29",
-    "id": "99fdbd2d4168",
-    "features": [
-      "Checkboxes draw their check, and settings that turn something on or off are switches with a spring now. Buttons give way more clearly when pressed, also in the phone app.",
-      "With a mouse, a soft light follows the pointer along the borders of cards."
-    ],
-    "fixes": [
-      "A switch that saves at once goes back when the server refuses the change."
-    ]
-  },
-  {
     "version": "2026.12.29.3",
     "date": "2026-12-29",
     "id": "e4949fc5f690",
