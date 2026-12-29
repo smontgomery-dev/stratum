@@ -43,6 +43,27 @@ Every request to a device now crosses the site's internet link, so a poll of a f
 
 The quickest way to add one Stratum Relay is **Wizards → Stratum Relay setup**: it asks for the site and the computer, gives you the installer and a one-time code or command, and shows when the Stratum Relay connects. **Sites → Stratum Relays** has the same pairing plus everything else (a second Stratum Relay, failover, updates, certificate rotation, uninstall).
 
+## Three ways to install, one relay
+
+The installer for a mini PC or a virtual machine ([connector-box.md](connector-box.md)) is the first choice. A relay on a computer of your own does the same work, where that computer allows it.
+
+| | Installer (ISO) | Your own Ubuntu or other Linux | Windows |
+|---|---|---|---|
+| Polling, syslog, SNMP traps, flows, RADIUS accounting, DHCP/DNS agents | yes | yes | yes |
+| Updates from your Stratum Core, of the relay and of its install | yes | yes | yes |
+| Serial number | yes | yes | yes |
+| Packet capture | yes | yes, on a new install | no |
+| Intrusion detection | yes, from 4 GB of memory | yes, in Docker from 4 GB of memory | no |
+| Decoys and DNS blocking | allowed, off until turned on in Stratum | the same, unless the server already uses TCP 23, 80, 445 or port 53 | no |
+| Joins with | a claim code on its screen | a setup code | a setup code |
+| Ubuntu hardened, disk encrypted, nobody can sign in, tamper alerts | yes | no: the computer stays as you set it up | no |
+
+What stays different, and why:
+
+- **Windows** has no way for the relay to read other computers' traffic or to hold ports 53, 80 and 445, which Windows uses itself. Packet capture, intrusion detection, decoys and DNS blocking need a relay on Linux.
+- **A computer of your own** is not hardened, encrypted or locked by Stratum. Stratum adds rules to an active ufw or firewalld for its own ports and changes nothing else. The relay kit (`box-setup.sh adopt`) adds the security report of a relay from the installer, without changing the system.
+- **An install from before 2026.12.30** keeps what was chosen then. `sudo STRATUM_CAPTURE=1 STRATUM_DECOYS=1 STRATUM_DNS=1 sh /opt/stratum-site/install.sh` allows the rest, and `STRATUM_IDS=1` adds intrusion detection in Docker.
+
 ## Download a Stratum Relay
 
 Sign in as an administrator and open **Sites → Download Stratum Relay**, even if the site list is empty. The same button is available inside a site's **Stratum Relays** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
