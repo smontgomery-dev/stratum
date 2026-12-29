@@ -81,6 +81,21 @@ PLUGINS = {
             module="intake",
             guide="intake.md",
         ),
+        Plugin(
+            key="flare",
+            name="Stratum Flare",
+            line="When one firewall sees a scan or an attack, every firewall with Flare knows the address and can block it.",
+            about=(
+                "Port scans, password guessing and attacks that any site's firewall reports",
+                "One list for all, renewed every 5 minutes, that your firewalls read and block",
+                "A warning when an address that attacked elsewhere gets in here",
+                "Nobody sees whose firewall reported an address. Your own addresses are never listed",
+            ),
+            needs="Firewall logs in Stratum, with blocked connections, to report. A Stratum Relay and a firewall that reads block lists from a web address, to block.",
+            pages=("flare",),
+            module="flare",
+            guide="flare.md",
+        ),
     )
 }
 

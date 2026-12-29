@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.5",
+    "date": "2026-12-29",
+    "id": "4c502935ae3e",
+    "features": [
+      "New plugin **Stratum Flare** (Relays › Plugins): when one firewall sees an internet address scan or attack, every firewall with Flare gets that address and can block it, at every client. Nobody sees whose firewall reported it.",
+      "Security › Flare shows who is on the list and why, what your own firewalls reported, and the steps to let a FortiGate, a Palo Alto or another firewall read the list."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.4",
     "date": "2026-12-29",
     "id": "2ea1939baee5",

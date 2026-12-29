@@ -23,7 +23,7 @@ COPY unifi_config.py unifi_settings.py unifisetup.js ./
 COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY ping_probe.py pings.py pings.js ./
 COPY call_quality.py call_quality.js ./
-COPY feed_serve.py firewall_feeds.py firewall_feeds.js ./
+COPY feed_serve.py firewall_feeds.py firewall_feeds.js flare.py flare.js ./
 COPY dns_block.py dns_blocking.py dns_blocking.js ./
 COPY plugins.py plugins.js decoy.py decoys.py decoys.js site_scan_probe.py site_scan_findings.py site_scans.py exposure.js ./
 COPY unifi_hosted.py unifi_hosted.js meraki_networks.py meraki_networks.js meraki_reporting.py ./

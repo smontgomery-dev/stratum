@@ -85,6 +85,7 @@ import firewall_rules
 import firewall_web
 import firmware
 import firmware_rollouts
+import flare
 import flow_analysis
 import fortigate_setup
 import gateway
@@ -904,6 +905,11 @@ def call_quality_js():
 @app.get("/plugins.js", include_in_schema=False)
 def plugins_js():
     return FileResponse(ASSETS / "plugins.js", media_type="application/javascript")
+
+
+@app.get("/flare.js", include_in_schema=False)
+def flare_js():
+    return FileResponse(ASSETS / "flare.js", media_type="application/javascript")
 
 
 @app.get("/decoys.js", include_in_schema=False)
@@ -3737,6 +3743,14 @@ def dns_blocking_settings(data: dns_blocking.Setup, user: ScopedUser):
 @app.post("/dns-blocking/allow")
 def dns_blocking_allow(data: dns_blocking.Allow, user: ScopedUser):
     return dns_blocking.allow(user, data)
+
+
+# Stratum Flare, a plugin (flare.py)
+
+
+@app.get("/flare")
+def flare_list(user: ScopedUser, site: str = ""):
+    return flare.listing(user, site)
 
 
 # Lists for a site's firewalls (firewall_feeds.py, served by feed_serve.py)

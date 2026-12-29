@@ -105,6 +105,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [alert-channels.md](alert-channels.md) — Alerts: Teams, Slack, PagerDuty and signed webhooks, and maintenance windows that mute alerts.
 - [email-alerts.md](email-alerts.md) — Alerts › Email delivery: alert and automation email from each organization's Google Workspace or Microsoft 365 mailbox over OAuth, with per-site mailboxes and recipients.
 - [threat-intel.md](threat-intel.md) — Security › Threat intelligence: 36 public lists of bad addresses, domains, web addresses, files and TLS fingerprints, their terms, how they are kept and matched, and the directory of every source that was reviewed.
+- [flare.md](flare.md) — Stratum Flare, a plugin: an address that scans or attacks one firewall is known to every firewall, what counts, what is never listed and which makes can read the list.
 - [dns-blocking.md](dns-blocking.md) — DNS blocking: a Stratum Relay answers the site's DNS without the names on the threat lists, how to send clients there, and what happens when it is away.
 - [firewall-feeds.md](firewall-feeds.md) — Lists for your firewalls: a Stratum Relay offers the threat lists to FortiGate, Palo Alto and other firewalls on the site's own network.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.

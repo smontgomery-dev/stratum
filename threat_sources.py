@@ -245,6 +245,7 @@ FILE = "Malware file"
 TLS = "Malware TLS certificate"
 JA3 = "Malware TLS fingerprint"
 GUARD = "Well-known sites, never flagged"
+ATTACKED = "Attacked a firewall"  # made by Stratum itself (flare.py)
 # Categories that mean a host is infected when it keeps trying, even if blocked.
 BEACON = {C2, MALWARE}
 
@@ -1195,4 +1196,13 @@ PARSERS = {
     "otx": parse_otx,
     "misp": parse_misp,
     "warninglist": parse_warninglist,
+}
+
+
+# What Stratum Flare lists (flare.py). These are not in FEEDS: there is nothing to
+# download or to switch, and only sites with the plugin are told about them.
+FLARE = {
+    "flare": Feed("flare", "Stratum Flare", "", ATTACKED, "medium", ""),
+    # Scanners try every published server, so an allowed connection means little.
+    "flare_scans": Feed("flare_scans", "Stratum Flare", "", SCANNER, "low", ""),
 }

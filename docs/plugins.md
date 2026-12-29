@@ -6,6 +6,7 @@
 |---|---|
 | [Stratum Deception](decoys.md) | Fake services that nobody has a reason to touch, so whoever does stands out |
 | [Stratum Intake](intake.md) | Reads a copy of a site's traffic: the port mirror setup, attacks inside connections, Call quality and Decrypted traffic |
+| [Stratum Flare](flare.md) | An address that scans or attacks one firewall is known to every firewall |
 
 - **Nothing to download.** A plugin is part of Stratum and reaches your Stratum Relays with the normal signed updates. Adding one turns it on, and a Stratum Relay picks that up at its next exchange.
 - **Updates** come with those of the Stratum Relay. The page shows the state and version at each one.
