@@ -4,7 +4,7 @@
   "connector_runtime.py": "085a1d6ff27837a4bf55141dacf68cc6e9da29d54d13883e00a41b0df991a434",
   "events.py": "fd5553772ece23096cc98b90f821673eebec41c9538a70f7a968c32067a0d2a4",
   "outer_update.py": "e141fd04d66b0ef1bcb282ab5f3ef5f844e4c6cb0fc37b9affc5b7d0daf6effa",
-  "outer_version.py": "03e27f504c834088bca4eb3a2d8a54e25b008623e2983aa2b3e757768ccd7e7b",
+  "outer_version.py": "8430d62a48d01ab09e1a10feedaca914fda05a4340629788f35d60ee31c445b3",
   "requirements-connector.txt": "8608fd51cff096c525fefdd9b74dacf4f230f28bdc0a859db7fea87e7d9cb04f",
   "windows/build.py": "2fadb7b07f9b032080e139fd696f6ca5ae99ab632c0ef356002353752d3ef7a6",
   "windows/installer.py": "d5ad601c8f3f6df9d0af26b2a3b075ce432d55fab9e4792e5f4005e10438d8b0",
@@ -23,17 +23,17 @@
  "manifest": {
   "files": {
    "agent.msi": {
-    "sha256": "1ca76b465c8cc32b88baa2f22672d518da5bcc346b0bda878177eba11fed8b4f",
-    "size": 24408064
+    "sha256": "cc45a78b4169f546ddff979cd6292f4e582c1262224af51dda8c13b9ae5c87e2",
+    "size": 24477696
    },
    "connector.msi": {
-    "sha256": "eb948a49c45782ae4a93aa8b28df759c0e4aac755304cb704a32de4b4140170b",
-    "size": 24403968
+    "sha256": "aecd1876f4d21b8f952b15140e80f9b016ed10e86e2998b27f5cce5c9a7058ea",
+    "size": 24473600
    }
   },
   "format": 1,
   "kind": "windows",
-  "version": "2026.12.29.2"
+  "version": "2026.12.29.6"
  },
- "signature": "MEQCIGQ7K7aZ+Ioepli4JxZXUDKFWtTnW+lJWHfD083yUqYQAiBJkM7XI800RRDJEeQ6sqddgEHpJaZ1vaEB98QNbpi60A=="
+ "signature": "MEQCIDd5sxriniW2gI0T5VA4AxsmlvmebkxP5MYOEoNjn5CnAiAHFBR2ZzhytALtUdFBspkCjnTpAIhty2j7Bf5ReimDcQ=="
 }
