@@ -187,6 +187,7 @@ def claim_check(c, remote):
         "address": data["address"],
         "username": data["username"],
         "password": data["password"],
+        "task": data.get("task"),
     }
 
 

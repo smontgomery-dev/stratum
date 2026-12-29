@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.4 · 2026-12-29 · `5c78b83e427b`
+
+### Features and improvements
+
+- Add device can set up a FortiGate for you. Paste one block of commands on the FortiGate and its API key in Stratum. Stratum shows what it will change, then turns on SNMP, sends the firewall's logs to the Stratum Relay and allows blocking clients at that firewall. If a step fails, it takes its changes back.
+- Adding a FortiGate by hand now asks for its API key as well, next to SNMP and the syslog commands.
+
 ## 2026.12.29.3 · 2026-12-29 · `e4949fc5f690`
 
 ### Features and improvements

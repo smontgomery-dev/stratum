@@ -35,7 +35,9 @@ directions.
 ![Block a client at the firewall](quarantine-firewall.png)
 
 This is for a client on a switch or access point that Stratum cannot configure, or for one that
-must lose the internet and the other networks at once. Turn it on once per firewall:
+must lose the internet and the other networks at once. A FortiGate that Stratum sets up when you
+add it has this ticked already ([firewall.md](firewall.md#fortigate-set-up-by-stratum)).
+Otherwise turn it on once per firewall:
 
 1. Give the FortiGate a REST API token in Stratum (**Devices › the FortiGate › Edit**). Its
    administrator profile needs **Read/Write** on **User & Authentication** and **Read** on

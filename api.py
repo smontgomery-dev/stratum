@@ -86,6 +86,7 @@ import firewall_web
 import firmware
 import firmware_rollouts
 import flow_analysis
+import fortigate_setup
 import gateway
 import history
 import hub_traffic
@@ -852,6 +853,13 @@ def sensor_script():
 def packet_captures_js():
     return FileResponse(
         ASSETS / "packet_captures.js", media_type="application/javascript"
+    )
+
+
+@app.get("/fortigate_setup.js", include_in_schema=False)
+def fortigate_setup_script():
+    return FileResponse(
+        ASSETS / "fortigate_setup.js", media_type="application/javascript"
     )
 
 
@@ -2827,6 +2835,46 @@ async def check_enrolled(uid: str, user: ScopedUser, request: Request):
     data = await asyncio.to_thread(connection_checks.enrolled, user, uid)
     return await connection_checks.run_check(
         user, token(security.cookie(request, "session")), data, request, uid
+    )
+
+
+@app.get("/fortigate-setup")
+def fortigate_about(site: str, user: ScopedUser):
+    """What Add device shows before a FortiGate is set up by Stratum."""
+    return fortigate_setup.about(user, site)
+
+
+@app.post("/fortigate-setup/check")
+async def fortigate_check(
+    data: fortigate_setup.Ask, user: ScopedUser, request: Request
+):
+    """Read a FortiGate and say what Stratum would change on it."""
+    return await fortigate_setup.check(
+        user, token(security.cookie(request, "session")), data, request
+    )
+
+
+@app.post("/fortigate-setup")
+async def fortigate_start(
+    data: fortigate_setup.Start, user: ScopedUser, request: Request
+):
+    """Set a FortiGate up as reviewed, and add it."""
+
+    def add(username, password):
+        return enroll(
+            Device(
+                name=data.name,
+                address=str(data.address),
+                site=data.site,
+                platform="fortigate",
+                username=username,
+                password=password,
+            ),
+            user,
+        )["id"]
+
+    return await fortigate_setup.start(
+        user, token(security.cookie(request, "session")), data, request, add
     )
 
 

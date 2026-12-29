@@ -120,6 +120,7 @@
   <script defer src="./offboard.js"></script>
   <script defer src="./unifi_hosted.js"></script>
   <script defer src="./meraki_networks.js"></script>
+  <script defer src="./fortigate_setup.js"></script>
   <link rel="stylesheet" href="./appearance.css">
   <link rel="stylesheet" href="./local_ai.css">
   <link rel="stylesheet" href="./motion.css">
@@ -574,6 +575,13 @@
           <label>Console HTTPS port<input id="unifi-port" type="number" min="1" max="65535" value="443" inputmode="numeric"><small>443 for UniFi consoles. 11443 for UniFi OS Server.</small></label>
           <label>Console certificate<input id="unifi-pin" readonly placeholder="Confirmed by Test connection" spellcheck="false"><small>SHA-256 fingerprint. Stratum sends the API key only to this certificate.</small></label>
         </div>
+        <div id="enroll-forti" hidden>
+          <div class="pair">
+            <label>REST API key<input type="password" id="forti-token" maxlength="200" autocomplete="new-password"><small>For firewall rules, FortiSwitches, FortiAPs, client VPN users and blocking clients.</small></label>
+            <label>HTTPS port<input id="forti-port" type="number" min="1" max="65535" value="443" inputmode="numeric"><small>The port of the FortiGate's web page.</small></label>
+          </div>
+          <label class="enroll-more"><input type="checkbox" id="forti-none">Add it without an API key</label>
+        </div>
         <div id="enroll-guidance"><i data-icon="shield"></i><span id="protocol"></span></div>
       </section>
       <section id="enroll-review" hidden>
@@ -597,6 +605,7 @@
     </form>
   </dialog>
   <dialog id="unifi-hosted" aria-labelledby="uh-title"><form id="uh-body" method="dialog" novalidate></form></dialog>
+  <dialog id="fortigate-setup" aria-labelledby="fg-title"><form id="fg-body" method="dialog" novalidate></form></dialog>
   <dialog id="meraki-networks" aria-labelledby="mk-title"><form id="mk-body" method="dialog" novalidate></form></dialog>
   <dialog id="scope-picker" aria-label="Organizations and sites">
     <div class="scope-tabs" role="tablist" aria-label="Switch scope">

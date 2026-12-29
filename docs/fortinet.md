@@ -6,7 +6,7 @@ Add the FortiGate once and give it a REST API token. Stratum then adds the Forti
 
 ## Set it up
 
-1. Add the FortiGate (**Add device › Fortinet FortiGate**, SNMP) if it is not there yet.
+1. Add the FortiGate if it is not there yet. **Add device › FortiGate, set up by Stratum** makes the profile and the token for you, with **Read** on WiFi & Switch and **Read/Write** on Network and User & Authentication ([firewall.md](firewall.md#fortigate-set-up-by-stratum)). To configure FortiSwitch ports, raise WiFi & Switch in its profile `stratum`. Steps 2 to 5 are for a FortiGate set up by hand.
 2. On the FortiGate, create an administrator profile under **System › Admin Profiles**:
 
    | You want to | WiFi & Switch | Network |

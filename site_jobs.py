@@ -63,6 +63,8 @@ LIMITS = {
 # A poll that also reads a backup, checks the clock or restarts the device gets the longer lease the
 # hub grants it (connector_hub.LONG_POLL).
 LONG_POLL = 150
+# A check that sets a FortiGate up (fortigate_setup.SECONDS and a little more).
+SETUP = 64
 
 
 def limit(kind, job):
@@ -72,6 +74,8 @@ def limit(kind, job):
         and any(job.get(k) for k in ("restart", "clock", "port", "backup"))
     ):
         return LONG_POLL
+    if kind == "check" and isinstance(job, dict) and job.get("task"):
+        return SETUP
     return LIMITS[kind]
 
 
@@ -108,6 +112,13 @@ async def execute(kind, job):
         if not permitted(address):
             return {"status": "error", "reason": "Outside permitted ranges"}
         account = [job["username"], job["password"]]
+        if kind == "check" and isinstance(job.get("task"), dict):
+            import fortigate_setup  # imports most of the server, and through it this module
+
+            return await asyncio.wait_for(
+                fortigate_setup.run(address, account, job["task"]),
+                fortigate_setup.SECONDS,
+            )
         if kind == "check":
             monitor = ConnectionMonitor(job["platform"])
             return await asyncio.wait_for(monitor.collect(address, *account), 14)

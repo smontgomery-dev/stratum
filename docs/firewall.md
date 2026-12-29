@@ -93,6 +93,28 @@ Every polled firewall also gets its interfaces with link state, RX/TX rate (the 
 | WatchGuard | MIB-II ipRouteTable where Fireware answers | BGP4-MIB if published | OSPF-MIB if published |
 | Palo Alto | Unavailable: PAN-OS publishes only the MIB-II system and interfaces groups over SNMP | Unavailable | Unavailable |
 
+### FortiGate: set up by Stratum
+
+**Add device › Firewall › Fortinet › FortiGate, set up by Stratum** needs one thing from you: an API key. Stratum does the rest over the FortiGate's API.
+
+1. Paste the commands the page shows on the FortiGate's command line, as a super administrator. They create the administrator profile and REST API administrator `stratum`, which may be used only from the site's Stratum Relays, and print the key. The profile cannot manage administrators.
+2. Paste the key in Stratum with the address of the FortiGate, and compare its certificate. The key is not sent before that. HTTPS must be allowed on the interface Stratum reaches.
+3. Read what Stratum will change, then choose **Set up and add**.
+
+| What | On the FortiGate |
+|---|---|
+| SNMP | The SNMPv3 user `stratum` (SHA-256, AES, passwords made by Stratum), the SNMP agent on, SNMP allowed on the interface that has the address you gave |
+| Logs | The site's Stratum Relay in the first free one of the four syslog servers. Servers in use stay as they are |
+| Blocking clients | Nothing changes on the FortiGate. The tick allows [quarantine at this firewall](client-quarantine.md#block-it-at-the-firewall) in Stratum. **Block clients on controllers and firewalls** under **Settings › Device writes** has to be on too; a platform administrator can turn it on from the last step |
+
+- The firewall is read again before the first change. Each change is read back. If one fails, or SNMP does not answer with the new user, Stratum takes its changes back and does not add the firewall. **Add it anyway** keeps them when only SNMP does not answer.
+- An SNMP user `stratum` that is already there gets new passwords, which cannot be taken back. The review says so.
+- A site without a Stratum Relay gets no logs. The key is then not limited to one address: add a trusted host yourself.
+- It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **FortiGate, set up by hand** asks for the SNMP user and the API key, and shows the syslog commands in its last step.
+- To see allowed traffic, set **Log Allowed Traffic** to **All Sessions** in your policies. Stratum does not change policies.
+- The key needs **Read/Write** on **System**, **Network** and **Log & Report** only for the setup. The last step has commands that lower them to read. Changing firewall rules, configuring FortiSwitch ports and backing up the configuration need more rights than this profile has: see [firewall-config.md](firewall-config.md), [fortinet.md](fortinet.md) and [config-backups.md](config-backups.md).
+- **Not tried on a real FortiGate.** Built from Fortinet's documentation and tested against a simulated one (`test_fortigate_setup.py`). Try it on a spare FortiGate first.
+
 ### FortiGate: REST API token
 
 The same token also brings in the FortiSwitches and FortiAPs the FortiGate manages and lets administrators configure FortiSwitch ports. See [fortinet.md](fortinet.md) for the permissions that needs; the steps below cover routing.

@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.4",
+    "date": "2026-12-29",
+    "id": "5c78b83e427b",
+    "features": [
+      "Add device can set up a FortiGate for you. Paste one block of commands on the FortiGate and its API key in Stratum. Stratum shows what it will change, then turns on SNMP, sends the firewall's logs to the Stratum Relay and allows blocking clients at that firewall. If a step fails, it takes its changes back.",
+      "Adding a FortiGate by hand now asks for its API key as well, next to SNMP and the syslog commands."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.3",
     "date": "2026-12-29",
     "id": "e4949fc5f690",

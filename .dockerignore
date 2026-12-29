@@ -19,6 +19,7 @@
 !portconfig.js
 !switchsetup.js
 !firewallsetup.js
+!fortigate_setup.js
 !wirelesssetup.js
 !unifisetup.js
 !operations.js
