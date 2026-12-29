@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.8 · 2026-12-29 · `b32e108fe5fa`
+
+### Features and improvements
+
+- Stratum Flare works at sites without a Stratum Relay: the firewall reads the list straight from Stratum, at a secret address made for that site under Security › Flare.
+- Stratum can set up Stratum Flare on a FortiGate for you: it shows every change first, then adds the list and rules that block inbound, outbound and at the FortiGate itself. It can remove them too.
+
 ## 2026.12.29.7 · 2026-12-29 · `5dca778681b3`
 
 ### Features and improvements
