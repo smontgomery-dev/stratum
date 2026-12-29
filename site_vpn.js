@@ -52,7 +52,7 @@ const siteVpn = (() => {
       <div class="pair"><label>${f?.platform==='opnsense' ? 'API key' : 'Administrator'}<input name="sign-user" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value="${f?.platform==='opnsense' ? '' : 'admin'}"></label>
         <label>${f?.platform==='opnsense' ? 'API secret' : 'Password'}<input name="sign-password" type="password" maxlength="256" autocomplete="new-password"></label></div>
       ${f?.platform==='asa' ? `<label>Enable password<input name="sign-enable" type="password" maxlength="128" autocomplete="new-password" placeholder="Empty when it is the same"></label>` : ''}
-      <p>Used for this only and never stored. ${f?.platform==='opnsense' ? 'Make the key under System › Access › Users, for a user who may change IPsec and firewall rules.' : SSH[f?.platform] ? `Stratum signs in over SSH, port ${SSH[f.platform]}.` : 'It must be an administrator without two-factor sign-in.'}</p>
+      <p>Used for this only and never stored. ${f?.platform==='opnsense' ? 'Make the key under System › Access › Users, for a user who may change IPsec and firewall rules.' : SSH[f?.platform] ? `Stratum signs in over SSH, port ${SSH[f.platform]}.` : f?.platform==='sophos' ? 'Stratum uses the API of the firewall on port 4444. Turn it on under Backup & firmware › API, and allow the address of Stratum there.' : 'It must be an administrator without two-factor sign-in.'}</p>
       <button type="button" class="primary" data-sv="sign"${off()}>Sign in and continue</button>
       ${need.rights ? `<details class="fg-less"><summary>Or give Stratum's key the rights</summary><p>${e(need.why)}</p><pre tabindex="0"><code>${e(need.rights)}</code></pre></details>` : ''}</div>`;
 
@@ -359,7 +359,7 @@ const siteVpn = (() => {
   }
   function show() { mount(); state = fresh(); dialog().showModal() }
   return {
-    capable: d => ['fortigate','panos','watchguard','asa','srx','opnsense','mikrotik'].includes(d?.platform),
+    capable: d => ['fortigate','panos','watchguard','asa','srx','opnsense','sophos','mikrotik'].includes(d?.platform),
     // ``device``: the first firewall, already chosen.
     async open(device='') {
       if (!admin) return;

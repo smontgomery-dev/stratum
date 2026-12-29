@@ -423,6 +423,7 @@ async def run(address, account, task, transport=None, opener=None):
         import site_vpn_opnsense
         import site_vpn_paloalto
         import site_vpn_shells as shells
+        import site_vpn_sophos
         import site_vpn_watchguard
 
         ends = {
@@ -433,6 +434,7 @@ async def run(address, account, task, transport=None, opener=None):
             "mikrotik": shells.MikroTik,
             "watchguard": site_vpn_watchguard,
             "opnsense": site_vpn_opnsense.End,
+            "sophos": site_vpn_sophos.End,
         }
         return await ends[task["make"]].run(address, account, task, transport)
     empty = dict.fromkeys(("model", "serial", "release", "hostname"))

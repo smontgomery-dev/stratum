@@ -604,6 +604,8 @@ def two_pair(client, monkeypatch):
     at.wg = two.add("laredo-fw", "Laredo", "watchguard", box.address, key=None)
     at.webs = {Opn.address: Opn()}
     at.opn = two.add("tyler-fw", "Tyler", "opnsense", Opn.address, key=None)
+    at.webs[Xg.address] = Xg()
+    at.sph = two.add("lubbock-fw", "Lubbock", "sophos", Xg.address, key=None)
     inner = setup.run  # what the pair put there: the HTTPS simulations
 
     async def run(address, account, task, transport=None, opener=None):
@@ -636,12 +638,15 @@ SIDES = {
 }  # fmt: skip
 SIDES["wg"] = {"link": "External", "public": "8.8.4.60", "networks": ["10.6.0.0/24"]}
 SIDES["opn"] = {"link": "wan", "public": "8.8.4.70", "networks": ["10.7.0.0/24"]}
-SIGNED = ("asa", "srx", "tik", "wg", "opn")
+SIDES["sph"] = {"link": "PortB", "public": "8.8.4.80", "networks": ["10.8.0.0/24"]}
+SIGNED = ("asa", "srx", "tik", "wg", "opn", "sph")
 OPN = {"username": "apikey0123", "password": "apisecret0123"}
+SPH = {"username": ADMIN[0], "password": ADMIN[1]}
+OWN = {"opn": OPN, "sph": SPH, "opnsense": OPN, "sophos": SPH}  # not the SSH sign-in
 
 
 def want(at, a, b):
-    return {"sides": [{"device": getattr(at, k), **SIDES[k], **({"sign": OPN if k == "opn" else SIGN} if k in SIGNED else {})} for k in (a, b)]}  # fmt: skip
+    return {"sides": [{"device": getattr(at, k), **SIDES[k], **({"sign": OWN.get(k, SIGN)} if k in SIGNED else {})} for k in (a, b)]}  # fmt: skip
 
 
 def go(at, uid, sign=None):
@@ -651,7 +656,7 @@ def go(at, uid, sign=None):
         if "need" in now and sign and now["sides"][now["need"]]["platform"] in site_vpn.RIGHTS:  # fmt: skip
             raise AssertionError(now)
         if "need" in now and sign:
-            mine = OPN if now["sides"][now["need"]]["platform"] == "opnsense" else sign
+            mine = OWN.get(now["sides"][now["need"]]["platform"], sign)
             now = post(at, f"/{uid}/step", sign=mine)
         if now["state"] in ("active", "removed") or "need" in now or now.get("stuck"):
             return now
@@ -691,7 +696,7 @@ def test_a_firewall_over_ssh_asks_for_a_sign_in_and_its_key(two_pair):
 
 @pytest.mark.parametrize(
     "a, b",
-    [("asa", "forti"), ("palo", "asa"), ("srx", "forti"), ("srx", "palo"), ("tik", "forti"), ("asa", "srx"), ("asa", "tik"), ("srx", "tik"), ("wg", "forti"), ("palo", "wg"), ("wg", "asa"), ("srx", "wg"), ("wg", "tik"), ("opn", "forti"), ("palo", "opn"), ("opn", "asa"), ("srx", "opn"), ("opn", "wg")],
+    [("asa", "forti"), ("palo", "asa"), ("srx", "forti"), ("srx", "palo"), ("tik", "forti"), ("asa", "srx"), ("asa", "tik"), ("srx", "tik"), ("wg", "forti"), ("palo", "wg"), ("wg", "asa"), ("srx", "wg"), ("wg", "tik"), ("sph", "forti"), ("palo", "sph"), ("sph", "asa"), ("srx", "sph"), ("sph", "opn"), ("wg", "sph"), ("opn", "forti"), ("palo", "opn"), ("opn", "asa"), ("srx", "opn"), ("opn", "wg")],
 )  # fmt: skip
 def test_any_two_makes(two_pair, a, b):
     at = two_pair
@@ -703,12 +708,13 @@ def test_any_two_makes(two_pair, a, b):
     routed = {a, b} <= {"srx", "forti", "palo"}
     for t in applied.values():
         assert (t["pairs"] == [["0.0.0.0/0"] * 2]) is routed
-        assert t["dh"] == (14 if "opn" in (a, b) else 20)
+        assert t["dh"] == (14 if {"opn", "sph"} & {a, b} else 20)
     keys = {t["key"] for t in applied.values()}
     assert len(keys) == 1 and len(keys.pop()) == 40
     for address, box in at.shells.items():
         assert (name in text(box)) is (address in applied)
     assert (name in json.dumps(at.webs[Opn.address].rows)) is ("opn" in (a, b))
+    assert bool(at.webs[Xg.address].mine()) is ("sph" in (a, b))
     row = two.stored()[0]
     assert row["secret"] is None and SIGN["password"] not in json.dumps(dict(row))
     assert PIN not in json.dumps(dict(row))
@@ -716,9 +722,11 @@ def test_any_two_makes(two_pair, a, b):
     live = post(at, f"/{now['id']}/test")["sides"]
     assert sorted(x["sign"] for x in live) == sorted(k in SIGNED for k in (a, b))
     assert all(x["state"] == "unknown" for x in live if x["sign"])
-    signs = {getattr(at, k): OPN if k == "opn" else SIGN for k in (a, b) if k in SIGNED}
+    signs = {getattr(at, k): OWN.get(k, SIGN) for k in (a, b) if k in SIGNED}
     live = post(at, f"/{now['id']}/test", signs=signs)["sides"]
-    assert all(x["state"] in ("up", "down") or "wg" in (a, b) for x in live), live
+    assert all(x["state"] in ("up", "down") or {"wg", "sph"} & {a, b} for x in live), (
+        live
+    )
     # The removal asks for the sign-in too.
     post(at, f"/{now['id']}/remove")
     gone = go(at, now["id"])
@@ -729,6 +737,7 @@ def test_any_two_makes(two_pair, a, b):
             assert all(not g["enable"] for g in box.vpn["gateway"].values())
         else:
             assert name not in text(box)
+    assert not at.webs[Xg.address].mine()
     assert not two.stored()
 
 
@@ -1063,3 +1072,200 @@ def test_a_certificate_nobody_compared_is_shown_first(two_pair, monkeypatch):
     found = post(at, "/read", device=at.opn, sign=OPN)
     assert found["sign"] is True and found["fingerprint"] == "ab" * 32
     assert found["error"].startswith("Compare the certificate")
+
+
+# ---------------------------------------------------------------- Sophos Firewall
+
+
+class Xg:
+    """The XML API of a Sophos Firewall as far as a tunnel goes: what its API documentation
+    21.5 says of the entities, and Sophos' Ansible module of the replies for a connection."""
+
+    address = "192.0.2.80"
+    make = "sophos"
+    START: typing.ClassVar = {
+        "Interface": {
+            "PortA": "<Name>PortA</Name><Hardware>PortA</Hardware><NetworkZone>LAN</NetworkZone><IPv4Assignment>Static</IPv4Assignment><IPAddress>10.8.0.1</IPAddress><Netmask>255.255.255.0</Netmask>",
+            "PortB": "<Name>PortB</Name><Hardware>PortB</Hardware><NetworkZone>WAN</NetworkZone><IPv4Assignment>Static</IPv4Assignment><IPAddress>8.8.4.80</IPAddress><Netmask>255.255.255.0</Netmask>",
+            "PortC": "<Name>PortC</Name><Hardware>PortC</Hardware><NetworkZone>None</NetworkZone><IPv4Assignment>Static</IPv4Assignment><IPAddress></IPAddress><Netmask></Netmask>",
+        },
+        "UnicastRoute": {"r": "<DestinationIP>10.8.9.0</DestinationIP><Netmask>255.255.255.0</Netmask><Gateway>10.8.0.2</Gateway><Interface>PortA</Interface><Status>ON</Status>"},
+        "IPHost": {"Mail": "<Name>Mail</Name><IPFamily>IPv4</IPFamily><HostType>IP</HostType><IPAddress>10.8.0.9</IPAddress>"},
+        "FirewallRule": {"Out": "<Name>Out</Name><Status>Enable</Status>"},
+        "VPNProfile": {"IKEv2": "<Name>IKEv2</Name>"},
+        "VPNIPSecConnection": {},
+    }  # fmt: skip
+    USES: typing.ClassVar = {"IPHost": ("VPNIPSecConnection", "FirewallRule"), "VPNProfile": ("VPNIPSecConnection",)}  # fmt: skip
+
+    def __init__(self):
+        self.tables = {k: dict(v) for k, v in self.START.items()}
+        self.refuse, self.sent, self.lose = "", [], ""
+
+    def mine(self):
+        return sorted(n for k in ("IPHost", "FirewallRule", "VPNProfile", "VPNIPSecConnection") for n in self.tables[k] if n not in self.START[k])  # fmt: skip
+
+    def check(self, kind, entity):
+        """What the firewall would refuse: a name it cannot take, or something that is not there."""
+        hosts = self.tables["IPHost"]
+        if kind == "VPNIPSecConnection":
+            c = entity.find("Configuration")
+            assert re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,99}", c.findtext("Name"))
+            assert c.findtext("Policy") in self.tables["VPNProfile"]
+            assert c.findtext("LocalWANPort") == c.findtext("AliasLocalWANPort") == "PortB"  # fmt: skip
+            assert 5 <= len(c.findtext("PresharedKey")) <= 64
+            used = [x.text for x in c.findall("LocalSubnet")] + [x.text for x in c.findall("RemoteNetwork/Network")]  # fmt: skip
+            assert used and all(u in hosts for u in used)
+            assert (c.findtext("ConnectionType"), c.findtext("AuthenticationType"), c.findtext("Status")) == ("SiteToSite", "PresharedKey", "Active")  # fmt: skip
+        if kind == "FirewallRule":
+            used = [x.text for x in entity.iter("Network")]
+            assert len(used) >= 2 and all(u in hosts for u in used)
+            assert {z.text for z in entity.iter("Zone")} <= {"LAN", "VPN", "DMZ"}
+            assert entity.findtext("NetworkPolicy/Action") == "Accept"
+        if kind == "VPNProfile":
+            assert entity.findtext("keyexchange") == "ikev2"
+            assert entity.findtext("Phase1/SupportedDHGroups/DHGroup") == "14(DH2048)"
+            assert entity.findtext("Phase1/EncryptionAlgorithm1") == entity.findtext("Phase2/EncryptionAlgorithm1") == "AES256"  # fmt: skip
+        if kind == "IPHost":
+            assert entity.findtext("HostType") == "Network" and entity.findtext("Subnet")  # fmt: skip
+
+    def __call__(self, request):
+        from urllib.parse import parse_qs
+        from xml.etree import ElementTree as ET
+
+        assert request.url.path == "/webconsole/APIController" and request.url.port == 4444  # fmt: skip
+        root = ET.fromstring(parse_qs(request.content.decode())["reqxml"][0])
+
+        def reply(inner):
+            return httpx.Response(200, text=f'<?xml version="1.0"?><Response APIVersion="2105.1" IPS_CAT_VER="1">{inner}</Response>')  # fmt: skip
+
+        if (root.findtext("Login/Username"), root.findtext("Login/Password")) != ADMIN:
+            return reply("<Login><status>Authentication Failure</status></Login>")
+        inner = "<Login><status>Authentication Successful</status></Login>"
+        for ask in list(root)[1:]:
+            entity = ask[0]
+            kind, table = entity.tag, self.tables[entity.tag]
+            if ask.tag == "Get":
+                none = "<Status>No. of records Zero.</Status>"
+                if kind == "VPNIPSecConnection":
+                    none = f"<Configuration>{none}</Configuration>"
+                inner += "".join(f"<{kind}>{row}</{kind}>" for row in table.values()) or f"<{kind}>{none}</{kind}>"  # fmt: skip
+                continue
+            name = entity.findtext("Configuration/Name" if kind == "VPNIPSecConnection" else "Name")  # fmt: skip
+            assert name, "a connection is named in its Configuration"
+            self.sent.append((ask.tag, kind, name))
+            body = "".join(ET.tostring(e, encoding="unicode") for e in entity)
+            code = 200
+            if ask.tag == "Remove":
+                users = "".join(row for k in self.USES.get(kind, ()) for row in self.tables[k].values())  # fmt: skip
+                if name not in table:
+                    code = 500
+                elif f">{name}<" in users:
+                    code = 201  # in use, and still there
+                else:
+                    del table[name]
+            elif kind == self.refuse or name in table:
+                code = 502
+            else:
+                self.check(kind, entity)
+                table[name] = body
+                if kind == self.lose:
+                    raise httpx.ReadError("gone")
+            said = f'<Status code="{code}">said</Status>'
+            if kind != "VPNIPSecConnection":
+                inner += f'<{kind} transactionid="">{said}</{kind}>'
+            elif ask.tag == "Remove":
+                inner += f"<VPNIPSecConnection><Configuration>{said}</Configuration></VPNIPSecConnection>"  # fmt: skip
+            else:
+                inner += f"<Configuration>{said}</Configuration>"
+        return reply(inner)
+
+
+BOXES["sophos"] = Xg
+LINK["sophos"], NETS["sophos"] = "PortB", "10.8"
+WAN[Xg.address] = "8.8.4.80"
+SNAME = NAME.replace("-", "_")
+
+
+def sph(box, op, sign=ADMIN, **more):
+    job = {**task("sophos"), "make": "sophos", "op": "vpn-" + op, "approve": "", "sign": sign and list(sign), "pin": None, "port": None, **more}  # fmt: skip
+    found = asyncio.run(setup.run(box.address, ("stratum", "a\nb"), job, httpx.MockTransport(box)))  # fmt: skip
+    found = json.loads(json.dumps(found))
+    remote_results.Check.model_validate(found)
+    return found
+
+
+def sph_apply(box, **more):
+    found = sph(box, "read")
+    assert found["status"] == "online", found
+    lines = site_vpn.MAKES["sophos"].lines(found["vpn"], {**task("sophos"), **more})
+    return sph(box, "apply", approve=setup.digest(lines), **more)
+
+
+def test_an_end_on_a_sophos_firewall():
+    box = Xg()
+    before = json.dumps(box.tables)
+    found = sph(box, "read")
+    assert [(x["name"], x["address"], x["wan"], x["group"]) for x in found["vpn"]["links"]] == [("PortB", "8.8.4.80", True, "WAN"), ("PortA", "10.8.0.1", False, "LAN")]  # fmt: skip
+    assert found["vpn"]["routes"] == [{"to": "10.8.9.0/24", "link": "PortA"}] and not box.sent  # fmt: skip
+    found = sph_apply(box)
+    assert found["status"] == "online", found
+    assert [x["part"] for x in found["setup"]] == ["tunnel", "policy"]
+    hosts = [f"{SNAME}_{way}_{n}" for way in ("local", "remote") for n in (1, 2)]
+    assert box.mine() == sorted([SNAME, SNAME, *hosts, SNAME + "_in", SNAME + "_out"])
+    assert [k for _, k, _ in box.sent] == ["VPNProfile", *["IPHost"] * 4, "VPNIPSecConnection", "FirewallRule", "FirewallRule"]  # fmt: skip
+    conn = box.tables["VPNIPSecConnection"][SNAME]
+    assert f"<PresharedKey>{KEY}</PresharedKey>" in conn and f"<RemoteHost>{PEER}</RemoteHost>" in conn  # fmt: skip
+    assert f"<LocalSubnet>{hosts[0]}</LocalSubnet><LocalSubnet>{hosts[1]}</LocalSubnet>" in conn  # fmt: skip
+    assert "<LocalID>8.8.4.80</LocalID>" in conn and f"<RemoteID>{PEER}</RemoteID>" in conn  # fmt: skip
+    assert "<IPAddress>10.2.8.0</IPAddress><Subnet>255.255.252.0</Subnet>" in box.tables["IPHost"][hosts[3]]  # fmt: skip
+    out = box.tables["FirewallRule"][SNAME + "_out"]
+    assert "<SourceZones><Zone>LAN</Zone></SourceZones>" in out and "<DestinationZones><Zone>VPN</Zone></DestinationZones>" in out  # fmt: skip
+    assert KEY not in json.dumps(found)
+    assert found["vpn"]["tunnels"] == [] and sph(box, "read")["vpn"]["tunnels"] == [NAME]  # fmt: skip
+    assert sph(box, "state")["setup"][0]["detail"] == "unknown"
+    with pytest.raises(setup.Problem, match="already a tunnel"):
+        sph_apply(box)
+    assert sph(box, "remove")["status"] == "online"
+    assert json.dumps(box.tables) == before
+    assert [k for _, k, _ in box.sent[-8:]] == ["FirewallRule", "FirewallRule", "VPNIPSecConnection", *["IPHost"] * 4, "VPNProfile"]  # fmt: skip
+    assert sph(box, "state")["setup"][0]["detail"] == "gone"
+    assert "Nothing of this tunnel" in sph(box, "remove")["setup"][0]["detail"]
+
+
+@pytest.mark.parametrize("at", ["VPNProfile", "IPHost", "VPNIPSecConnection", "FirewallRule"])  # fmt: skip
+def test_a_sophos_firewall_that_refuses_is_left_as_it_was(at):
+    box = Xg()
+    before = json.dumps(box.tables)
+    box.refuse = at
+    found = sph_apply(box)
+    assert found["status"] == "error", found
+    assert found["left"] is False
+    assert ("took its changes back" in found["reason"]) is (at != "VPNProfile")
+    assert json.dumps(box.tables) == before
+
+
+def test_a_reply_that_got_lost_is_taken_back_too():
+    box = Xg()
+    before = json.dumps(box.tables)
+    box.lose = "VPNIPSecConnection"  # kept by the firewall, and the answer never came
+    found = sph_apply(box)
+    assert found["status"] == "error" and "took its changes back" in found["reason"], found  # fmt: skip
+    assert json.dumps(box.tables) == before
+
+
+def test_a_part_that_something_else_uses_is_said():
+    box = Xg()
+    assert sph_apply(box)["status"] == "online"
+    box.tables["FirewallRule"]["Other"] = f"<Name>Other</Name><Network>{SNAME}_local_1</Network>"  # fmt: skip
+    found = sph(box, "remove")
+    assert found["status"] == "error" and "did not delete all" in found["reason"], found
+
+
+def test_a_sophos_firewall_wants_an_administrator_and_a_lan():
+    box = Xg()
+    assert site_vpn._refused(sph(box, "read", sign=None))
+    found = sph(box, "read", sign=("admin", "wrong"))
+    assert site_vpn._refused(found) and "refuses this user name" in found["reason"]
+    seen = sph(box, "read")["vpn"]
+    with pytest.raises(setup.Problem, match="zone WAN"):
+        site_vpn.MAKES["sophos"].lines(seen, {**task("sophos"), "local": ["8.8.4.0/24"]})  # fmt: skip

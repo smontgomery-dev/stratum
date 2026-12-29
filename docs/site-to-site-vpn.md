@@ -11,10 +11,11 @@ Not yet tried on a real firewall. It was built from the vendors' documentation a
 | FortiGate, Palo Alto Networks | Builds this end, with the key Stratum stores or an administrator's sign-in |
 | Cisco ASA, Juniper SRX, MikroTik | Builds this end over SSH, with an administrator's sign-in that you give for the tunnel |
 | OPNsense | Builds this end over its API, with an API key and secret that you give for the tunnel |
+| Sophos Firewall | Builds this end over its API on port 4444, with an administrator's sign-in that you give for the tunnel |
 | WatchGuard Firebox | Builds this end over SSH on port 4118, with an administrator's sign-in. You name the external interface and type the networks. Stratum can disable this end, not delete it |
 | Any other make, or a firewall that is not in Stratum | Shows what to enter there: addresses, networks, settings and the key. Stratum builds the other end |
 
-Every make in the first four rows pairs with every other. A tunnel cannot be built between two firewalls of the last row. Meraki to Meraki stays with Meraki's own Auto VPN.
+Every make in the first five rows pairs with every other. A tunnel cannot be built between two firewalls of the last row. Meraki to Meraki stays with Meraki's own Auto VPN.
 
 Stratum does not build on a FortiGate with VDOMs, in policy-based or transparent mode, or run by a FortiManager. Nor on a Palo Alto firewall with several virtual systems, run by Panorama, with the advanced routing engine, or the passive one of a pair. Nor on an ASA with several security contexts or the standby unit of a pair, an ASA behind a router that translates its address, or RouterOS before 6.44. It says so before anything is changed.
 
@@ -60,6 +61,15 @@ Everything has the name of the tunnel, such as `st-aus-dal-4f1a`. Nothing of you
 - Diffie-Hellman group 14 with an OPNsense at one end, because that is the proposal every release offers.
 - Needs OPNsense 23.7 or later, where firewall rules can be made over the API.
 
+## Sophos Firewall
+
+- Turn the API on first, under Backup & firmware › API, and allow the address Stratum comes from. Then sign in as an administrator in the dialog. Stratum shows the certificate of the firewall to compare before it sends the sign-in.
+- Stratum adds an IPsec profile (IKEv2, AES-256, SHA2-256, group 14), an IP host for each network of both sites, a site-to-site IPsec connection, and two firewall rules at the top: this site to the other through the zone VPN, and back. Sophos does not take hyphens in these names, so the tunnel `st-aus-dal-4f1a` is `st_aus_dal_4f1a` there.
+- The networks of this site must be behind an interface in a zone other than WAN and VPN.
+- Diffie-Hellman group 14 with a Sophos Firewall at one end.
+- The API reference does not say how a tunnel that is up reads, so **Test** says for this end only that the connection is there. Look under Site-to-site VPN on the firewall, or at the other end.
+- Removing deletes all of it. When something else on the firewall uses one of the IP hosts, Stratum says so and leaves that part.
+
 ## WatchGuard
 
 - Fireware's command line reference does not say what its `show` commands print, so Stratum does not read a Firebox. Enter the name of the external interface as the Firebox shows it (`External` on most), its internet address and the networks behind it.
@@ -87,7 +97,7 @@ If the tunnel is built and does not come up: check that the internet provider or
 | | |
 | --- | --- |
 | Server | `site_vpn.py`: the choice of addresses, the plan, the row in `site_vpns` (migration 197) and the steps |
-| At the firewalls | `site_vpn_fortigate.py`, `site_vpn_paloalto.py`, `site_vpn_shells.py` (ASA, SRX and MikroTik, on the sessions of `firewall_makes.py`), `site_vpn_watchguard.py`, `site_vpn_opnsense.py`, shared parts in `site_vpn_side.py`. They ride on `fortigate_setup.run` with `op` `vpn-read`, `vpn-apply`, `vpn-watch`, `vpn-remove` and `vpn-state` |
+| At the firewalls | `site_vpn_fortigate.py`, `site_vpn_paloalto.py`, `site_vpn_shells.py` (ASA, SRX and MikroTik, on the sessions of `firewall_makes.py`), `site_vpn_watchguard.py`, `site_vpn_opnsense.py`, `site_vpn_sophos.py`, shared parts in `site_vpn_side.py`. They ride on `fortigate_setup.run` with `op` `vpn-read`, `vpn-apply`, `vpn-watch`, `vpn-remove` and `vpn-state` |
 | Page | `site_vpn.js` (the dialog), `vpn.js` (the list) |
 | API | `GET /site-vpn`, `POST /site-vpn/read`, `/plan`, `/site-vpn`, `/{id}/step`, `/{id}/remove`, `/{id}/test` |
 | Tests | `test_site_vpn.py`, `test_site_vpn_shells.py`, `tests/site_vpn_app.py` |

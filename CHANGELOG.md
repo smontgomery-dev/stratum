@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.20 · 2026-12-29 · `16ce0544c60f`
+
+### Features and improvements
+
+- Connect two firewalls builds the tunnel on a Sophos Firewall too, with an administrator's sign-in you give for it, and with every other make Stratum builds on.
+
 ## 2026.12.29.19 · 2026-12-29 · `f601db10d8f2`
 
 ### Features and improvements

@@ -45,6 +45,7 @@ import site_vpn_opnsense
 import site_vpn_paloalto
 import site_vpn_shells as shells
 import site_vpn_side as ends
+import site_vpn_sophos
 import site_vpn_watchguard
 import tenancy
 from fortigate_setup import Problem
@@ -59,6 +60,7 @@ MAKES = {
     "mikrotik": shells.MikroTik,
     "watchguard": site_vpn_watchguard,
     "opnsense": site_vpn_opnsense.End,
+    "sophos": site_vpn_sophos.End,
 }
 PARTS = {"tunnel", "routes", "nat", "policy", "commit", "limit"}
 SIGN_IN = "Sign in as an administrator of this firewall. Stratum has no sign-in that may change it."

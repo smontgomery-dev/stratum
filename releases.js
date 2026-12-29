@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.20",
+    "date": "2026-12-29",
+    "id": "16ce0544c60f",
+    "features": [
+      "Connect two firewalls builds the tunnel on a Sophos Firewall too, with an administrator's sign-in you give for it, and with every other make Stratum builds on."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.19",
     "date": "2026-12-29",
     "id": "f601db10d8f2",
