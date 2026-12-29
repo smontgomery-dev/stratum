@@ -20,6 +20,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 ## Stratum Relays
 - [connectors.md](connectors.md) — outbound Stratum Relays, pairing and redundancy.
 - [plugins.md](plugins.md) — Relays › Plugins: features added to Stratum Relays per organization or site.
+- [relay-web-page.md](relay-web-page.md) — the page a Stratum Relay serves to its own site on TCP 447, and its two sign-ins.
 - [connector-box.md](connector-box.md) — a mini PC at a client's site: hands-off setup with a claim code, disk encryption, tamper alerts and what is kept on it.
 - [connector-security.md](connector-security.md) — how Stratum Relays authenticate, the protocols and dependencies they use, and the security review.
 - [windows-connector.md](windows-connector.md) — the Windows MSI Stratum Relay.

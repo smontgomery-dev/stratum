@@ -66,6 +66,7 @@ import connector_rollout
 import connector_self
 import connector_stock
 import connector_updates
+import connector_web
 import connectors
 import console_relay
 import credential_rotation
@@ -864,6 +865,13 @@ def connector_stock_script():
 def connector_features_js():
     return FileResponse(
         ASSETS / "connector_features.js", media_type="application/javascript"
+    )
+
+
+@app.get("/connector_web.js", include_in_schema=False)
+def connector_web_js():
+    return FileResponse(
+        ASSETS / "connector_web.js", media_type="application/javascript"
     )
 
 
@@ -4663,6 +4671,35 @@ def remove_connector(uid: str, data: connector_removal.Removal, user: ScopedUser
 def restart_connector(uid: str, data: connector_self.Restart, user: ScopedUser):
     """Start the connector's program again, or the computer it runs on."""
     return connector_self.ask(user, uid, data)
+
+
+@app.get("/connectors/{uid}/page/sign-in")
+def connector_page_asked(uid: str, user: ScopedUser):
+    """Which relay a sign-in at a relay's own page is for, before somebody says yes."""
+    return connector_web.asked(user, uid)
+
+
+@app.post("/connectors/{uid}/page/sign-in")
+def connector_page_approve(uid: str, data: connector_web.Yes, user: ScopedUser):
+    """Say yes to a sign-in at the relay's own page with this Stratum sign-in."""
+    return connector_web.approve(user, uid, data)
+
+
+@app.post("/connectors/{uid}/page/reveal")
+def connector_page_reveal(uid: str, user: ScopedUser):
+    """The relay's own sign-in for its page, which changes every 12 hours."""
+    return connector_web.reveal(user, uid)
+
+
+@app.post("/connectors/{uid}/page/renew")
+def connector_page_renew(uid: str, user: ScopedUser):
+    return connector_web.renew(user, uid)
+
+
+@app.post("/connectors/{uid}/page")
+def connector_page_switch(uid: str, data: connector_web.Switch, user: ScopedUser):
+    """Turn the relay's own page on or off."""
+    return connector_web.switch(user, uid, data)
 
 
 @app.get("/connectors/{uid}/log")

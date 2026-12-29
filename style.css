@@ -5155,3 +5155,10 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .flare-from label {display:flex;align-items:center;gap:10px;margin:0}
 .flare-from select {width:auto;margin:0}
 .port-sub.flare-wrap{white-space:normal}
+
+/* The page a Stratum Relay serves at its site (connector_web.js) */
+.sensor-web .panel-title .row-actions {margin-left:auto}
+.sensor-print {font-size:12px;word-spacing:.15em;overflow-wrap:anywhere}
+.relay-sign-in {display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:4px 0 10px;align-items:baseline}
+.relay-sign-in dt {color:var(--muted)}
+.relay-sign-in dd {margin:0;font-size:20px;letter-spacing:.04em;user-select:all}

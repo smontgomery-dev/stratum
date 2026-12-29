@@ -32,6 +32,8 @@ STATES = (
     "connector_health_history",
     "connector_listeners",
     "connector_self",
+    "connector_web",
+    "connector_web_grants",
     "connector_lines",
     "decoy_status",
     "feed_status",

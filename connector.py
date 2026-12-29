@@ -13,6 +13,7 @@ import logging
 import os
 import random
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -619,6 +620,11 @@ DECOYS = decoy.Link() if decoy else None
 FEEDS = feed_serve.Server() if feed_serve else None
 # DNS for this site beside this connector, in a process of its own (dns_block.py).
 DNS = dns_block.Link() if dns_block else None
+# The relay's own page for the site it stands in, on TCP 447 (feed_serve.Page). It
+# listens once the hub turned it on. A feed_serve from before it has none.
+WEB = feed_serve.Page() if feed_serve and hasattr(feed_serve, "Page") else None
+# What the page shows about the link: its state in one word, and the last trouble.
+LINK: dict = {"state": "starting", "trouble": "", "watch": None}
 # RADIUS accounting from this site's servers and switches, and checks of its RADIUS
 # servers. Its settings hold a shared secret: they are kept in memory only.
 RADIUS = radius_collector.Collector() if radius_collector else None
@@ -718,6 +724,12 @@ def apply_config(data, intake=None, save=True):
             FEEDS.configure(feed_serve.settings(feeds))
         except (ValueError, TypeError):
             feeds = None  # what is served stays as it was
+    page = data.get("web")
+    if WEB is not None:
+        try:
+            WEB.configure(feed_serve.page_settings(page))
+        except (ValueError, TypeError):
+            page = None  # the page stays as it was
     # Only when the hub says something about it, and never off because of a mistake: the
     # site's clients may depend on it.
     names = {"dns": data["dns"]} if "dns" in data else {}
@@ -761,6 +773,7 @@ def apply_config(data, intake=None, save=True):
                         "watch": watched,
                         "decoys": baits,
                         "feeds": feeds,
+                        "web": page,
                         **names,
                     }
                 ),
@@ -785,6 +798,7 @@ def load_config():
             "seal",
             "decoys",
             "feeds",
+            "web",
         } <= saved.keys()
         if apply_config(saved, save=False) and not kept:
             # Saved by a version that dropped one of these: ask the hub again.
@@ -1052,7 +1066,7 @@ async def _channel(
             # The LAN address lets Switch setup aim syslog and SNMP here, never at the hub.
             lan = spared("lan", lan_address, ws)
             if lan:
-                message["lan"] = lan
+                message["lan"] = LAN["said"] = lan
             if runtime is not None:
                 # Lets the hub keep every connector on the central version.
                 message["version"] = runtime.describe()
@@ -1198,6 +1212,10 @@ async def _channel(
             told = spared("log", self_message)
             if told:
                 message["self"] = told
+            # Who signed in at the relay's own page, and sign-ins waiting for Stratum.
+            paged = spared("web", WEB.message) if WEB and not leaving else None
+            if paged:
+                message["web"] = paged
             await asyncio.wait_for(ws.send(json.dumps(message)), REPLY_SECONDS)
             jobs = json.loads(await asyncio.wait_for(ws.recv(), REPLY_SECONDS))
             if not isinstance(jobs, dict):
@@ -1279,6 +1297,8 @@ async def _channel(
             if told:
                 trial = runtime is not None and runtime.mode == "trial"
                 spared("log", self_answered, told, jobs.pop("self", None), trial)
+            if WEB is not None and "web" in jobs:
+                spared("web", WEB.apply, jobs.pop("web"))
             exchanges += 1
             PULSE["good"] = time.monotonic()
             if exchanges >= CONFIRM_AFTER and steady is not None:
@@ -1404,6 +1424,15 @@ def decommission(folder, runtime):
             shutil.rmtree(Path(runtime.state) / log_spool.FOLDER, ignore_errors=True)
         if feed_serve is not None:
             shutil.rmtree(Path(runtime.state) / feed_serve.FOLDER, ignore_errors=True)
+            if hasattr(feed_serve, "PAGE_TLS"):
+                # The page's certificate and what somebody set on the page.
+                shutil.rmtree(
+                    Path(runtime.state) / feed_serve.PAGE_TLS, ignore_errors=True
+                )
+                with suppress(OSError):
+                    (Path(runtime.state) / feed_serve.PAGE_SETTINGS).unlink(
+                        missing_ok=True
+                    )
         if site_self is not None:
             shutil.rmtree(Path(runtime.state) / site_self.JOURNAL, ignore_errors=True)
     if DNS is not None:
@@ -1488,6 +1517,10 @@ async def stay_down(runtime):
 
 def note(event, text, level=logging.WARNING, **fields):
     """A catalogued event when events.py is installed, else a plain log line."""
+    if event.startswith("connector.link"):
+        LINK["trouble"] = text
+    elif event == "connector.connected":
+        LINK["trouble"] = ""
     # An events.py installed before this event existed would reject the name.
     if events is not None and event in getattr(events, "CATALOG", {}):
         events.emit(event, text, **fields)
@@ -1662,6 +1695,7 @@ class Watch:
     def __init__(self):
         self.link = None
         self.stalled = False
+        self.again = False  # asked for on the relay's own page
         self.stalls = 0
         PULSE.update(at=time.monotonic(), loop=time.monotonic())
         self.stop = threading.Event()
@@ -1677,6 +1711,8 @@ class Watch:
         try:
             return await self.link
         except asyncio.CancelledError:
+            if self.again:
+                raise StartAgain() from None
             if not self.stalled:
                 self.link.cancel()
                 raise
@@ -1718,9 +1754,241 @@ class Watch:
                 leave(f"stood still for {BLOCKED_SECONDS // 60} minutes")
                 return
 
+    def start_again(self):
+        """Somebody at the site asked for it. Not through the hub: it may be away."""
+        self.again = True
+        if self.link is not None:
+            self.link.cancel()
+
     def close(self):
         self.stop.set()
         self.task.cancel()
+
+
+LISTENS = {
+    "udp": "Syslog, UDP",
+    "tcp": "Syslog, TCP",
+    "tls": "Syslog over TLS, TCP",
+    "snmp": "SNMP traps, UDP",
+    "dhcp": "DHCP copies, UDP",
+}
+
+
+class PageHost:
+    """What the relay's own page (feed_serve.Page) may see and do here. No certificate,
+    key or pairing code passes through it."""
+
+    def __init__(self, host, folder, runtime, intake):
+        self.hub, self.folder, self.runtime, self.intake = host, folder, runtime, intake
+        self.began = int(time.time())
+
+    def linked(self):
+        return time.monotonic() - PULSE.get("good", -1e9) < 30
+
+    def lan(self):
+        fixed = os.getenv("CONNECTOR_LAN_ADDRESS", "").strip()
+        if fixed and ":" not in fixed:
+            return fixed
+        return LAN.get("said") or next(
+            iter(_routed(os.getenv("MANAGEMENT_CIDRS", ""))), None
+        )
+
+    def box(self):
+        """Whether the box guard of a relay from Stratum's image restarts it."""
+        if site_self is None:
+            return False
+        with suppress(ValueError, AttributeError, TypeError, LookupError, OSError):
+            raw = site_self._read(site_self.REPORT, site_self.REPORT_BYTES)
+            return json.loads(raw or b"{}")["reboot"]["able"] is True
+        return False
+
+    def about(self):
+        runtime, label = self.runtime, ""
+        if runtime is not None and runtime.version:
+            with suppress(OSError, ValueError, AttributeError):
+                place = Path(runtime.state) / "releases" / runtime.version
+                label = json.loads((place / "manifest.json").read_text("utf-8")).get(
+                    "label"
+                )
+        code = (runtime.describe().get("code") or "")[:12] if runtime else ""
+        listening = getattr(self.intake, "listening", {}) or {}
+        return {
+            "now": int(time.time()),
+            "state": LINK["state"]
+            if not self.linked() or LINK["state"] != "retrying"
+            else "connected",
+            "trouble": LINK["trouble"],
+            "hub": self.hub,
+            "lan": self.lan(),
+            "version": str(label or code or "as installed")[:40],
+            "kind": runtime.kind if runtime is not None else "native",
+            "since": self.began,
+            "box": self.box(),
+            "networks": os.getenv("MANAGEMENT_CIDRS", "")[:400],
+            "listening": {
+                LISTENS.get(kind, kind): port for kind, port in listening.items()
+            },
+            "installed_proxy": getattr(feed_serve, "_INSTALLED", {}).get(
+                "CONNECTOR_PROXY"
+            )
+            or "",
+        }
+
+    async def test(self):
+        """Every step from this computer to Stratum, until the first that fails."""
+        steps = []
+
+        def step(name, ok, text=""):
+            steps.append({"name": name, "ok": ok, "text": text})
+            return ok
+
+        lan = self.lan()
+        if not step(
+            "This relay has a network address",
+            bool(lan),
+            lan or "No address was found. Check the cable and DHCP.",
+        ):
+            return steps
+        try:
+            proxy = proxy_address()
+        except ValueError:
+            proxy = None
+        loop = asyncio.get_running_loop()
+        if proxy:
+            where = re.fullmatch(r"https?://([^\s/:@]+)(?::(\d{1,5}))?/?", proxy)
+            target = (where[1], int(where[2] or 80)) if where else None
+            try:
+                sock = await asyncio.wait_for(
+                    asyncio.to_thread(socket.create_connection, target, 8), 12
+                )
+                sock.close()
+                step("The proxy answers", True, proxy)
+            except (OSError, TimeoutError, TypeError):
+                step("The proxy answers", False, f"{proxy} does not answer from here.")
+                return steps
+        else:
+            try:
+                found = await asyncio.wait_for(
+                    loop.getaddrinfo(self.hub, PORT, type=socket.SOCK_STREAM), 12
+                )
+                address = found[0][4][0]
+                step(
+                    "The name of Stratum Core is found",
+                    True,
+                    f"{self.hub} is {address}",
+                )
+            except (OSError, TimeoutError, IndexError):
+                step(
+                    "The name of Stratum Core is found",
+                    False,
+                    f"{self.hub} was not found. Check the DNS server of this network. "
+                    "The firewall may block DNS (port 53).",
+                )
+                return steps
+            if not tunnel_mode():
+                try:
+                    sock = await asyncio.wait_for(
+                        asyncio.to_thread(socket.create_connection, (address, PORT), 8),
+                        12,
+                    )
+                    sock.close()
+                    step("Stratum Core answers on TCP 443", True)
+                except ConnectionRefusedError:
+                    step(
+                        "Stratum Core answers on TCP 443",
+                        False,
+                        "The connection was refused. Check that Stratum Core runs.",
+                    )
+                    return steps
+                except (OSError, TimeoutError):
+                    step(
+                        "Stratum Core answers on TCP 443",
+                        False,
+                        "No answer. Allow outgoing TCP 443 from this relay in the firewall.",
+                    )
+                    return steps
+        name = "Stratum knows this relay"
+        state = self.runtime.state if self.runtime is not None else None
+        try:
+            ident = connector_link.active_identity(self.folder, state)
+            await asyncio.wait_for(probe(self.hub, ident), 25)
+            step(name, True, "The connection is encrypted and both sides were checked.")
+        except (ssl.SSLCertVerificationError, TunnelRefused):
+            step(
+                name,
+                False,
+                "Something else answers in place of Stratum Core, or the clock of this "
+                "relay is wrong. Turn off web filtering (HTTPS inspection) for this "
+                f"relay. Its clock says {time.strftime('%Y-%m-%d %H:%M', time.gmtime())} UTC.",
+            )
+        except InvalidStatus as error:
+            step(name, False, refusal(error)[1])
+        except (PermissionError, ConnectionClosed):
+            step(
+                name,
+                False,
+                "Stratum does not accept this relay. It may have been removed there.",
+            )
+        except (OSError, WebSocketException, ValueError, TypeError, TimeoutError):
+            step(name, False, "Stratum Core did not answer in time. Test again.")
+        return steps
+
+    def restart(self, what):
+        """Restart as asked on the page. The sentence is shown there."""
+        runtime, state = self.runtime, STATE["path"]
+        if runtime is None or state is None or site_self is None:
+            raise ValueError("This relay cannot be restarted from its page.")
+        if runtime.mode == "trial":
+            raise ValueError("It is trying out an update. Try again in a few minutes.")
+        log = logging.getLogger(__name__)
+        if what == "computer":
+            if not self.box():
+                raise ValueError(
+                    "Only a relay that was installed from Stratum's own image can "
+                    "restart its computer."
+                )
+            try:
+                # The same request as an order from Stratum. The box guard decides.
+                site_self._write(
+                    Path(state) / site_self.REQUEST,
+                    json.dumps({"id": secrets.token_hex(16), "at": int(time.time())}),
+                )
+            except OSError:
+                raise ValueError("Its disk does not take new files.") from None
+            log.warning("A restart of the whole relay was asked for on its own page.")
+            return (
+                "The relay restarts within two minutes. This page is back after that."
+            )
+        if not site_self.by_service():
+            raise ValueError(
+                "This relay was started by hand, so nothing would start it again."
+            )
+        watch = LINK["watch"]
+        if watch is None:
+            raise ValueError("It is still starting. Try again in a minute.")
+        log.warning("A restart of the relay software was asked for on its own page.")
+        # After the answer has left for the browser.
+        asyncio.get_running_loop().call_later(1.5, watch.start_again)
+        return "The relay software restarts. Sign in again in a minute."
+
+    def log(self):
+        journal, rows = SELF["log"], []
+        if journal is None:
+            return rows
+        for name in ("previous.log", "current.log"):
+            with suppress(OSError):
+                text = (journal.folder / name).read_text("utf-8", "replace")
+                for line in text.splitlines()[-400:]:
+                    with suppress(ValueError, KeyError, TypeError):
+                        row = json.loads(line)
+                        rows.append(
+                            {
+                                "t": int(row["t"]),
+                                "l": str(row["l"]),
+                                "m": str(row["m"])[:500],
+                            }
+                        )
+        return rows[-300:]
 
 
 async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=None):
@@ -1734,6 +2002,15 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
         return await stay_down(runtime)
     state = runtime.state if runtime is not None else None
     STATE["path"] = state
+    told = notify
+
+    def notify(word):
+        LINK["state"] = word
+        told(word)
+
+    if WEB is not None and state is not None and getattr(runtime, "writable", False):
+        # A proxy or address that somebody set on the relay's own page.
+        spared("web", feed_serve.local_start, state)
     # Networks the hub sent last time replace the ones from the install.
     load_config()
     validate(host, os.getenv("MANAGEMENT_CIDRS", ""))
@@ -1762,11 +2039,20 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
         RADIUS.hear = edge.hear  # the server checks and answers accounting
     relayed = asyncio.create_task(relay_link(host, port, folder, state, edge))
     stopping = stop_quietly() if runtime is not None else []
-    watch = Watch()
+    watch = LINK["watch"] = Watch()
+    paging = None
+    if WEB is not None and state is not None and getattr(runtime, "writable", False):
+        paging = asyncio.create_task(
+            WEB.keep(state, PageHost(host, folder, runtime, intake))
+        )
     again = False
     ending = "The relay software stopped."
     try:
         while True:
+            if watch.again:
+                again = True
+                ending = "The relay software starts again, as asked on its own page."
+                break
             connected = asyncio.Event()
             # Set once the link has carried a few exchanges, not just opened.
             steady = asyncio.Event()
@@ -1822,7 +2108,11 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                 break
             except StartAgain:
                 again = True
-                ending = "The relay software starts again, as asked in Stratum."
+                ending = (
+                    "The relay software starts again, as asked on its own page."
+                    if watch.again
+                    else "The relay software starts again, as asked in Stratum."
+                )
                 break
             except Rotated:
                 quick = True
@@ -1912,6 +2202,12 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             delay = min(30, delay * 2)
     finally:
         watch.close()
+        LINK["watch"] = None
+        if paging is not None:
+            paging.cancel()
+            await asyncio.gather(paging, return_exceptions=True)
+        if WEB is not None:
+            WEB.close()
         relayed.cancel()
         await asyncio.gather(relayed, return_exceptions=True)
         if PROBER is not None:

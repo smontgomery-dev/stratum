@@ -608,6 +608,8 @@ function showConsole(result) {
   if (tenant && location.protocol !== 'file:') sessionStorage.setItem('stratum.org',tenant);
   applyRoute();
   showRelease(result.release_seen);
+  // Somebody came from a relay's own page to sign in there (connector_web.js).
+  connectorWeb.answer().catch(() => {});
 }
 
 // The installed bundle supplies public notes without contacting an update service.
