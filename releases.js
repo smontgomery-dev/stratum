@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.13",
+    "date": "2026-12-29",
+    "id": "30a9609aac6c",
+    "features": [
+      "Click an address in Stratum Flare to see what it tried: the ports and their usual service, which of your addresses, when, and whether anything got through.",
+      "A device inside that tries to reach an address on Stratum Flare's list is an incident with the name of the device.",
+      "Stratum opens an incident when a firewall stops reading the Stratum Flare list, or when its block rule is turned off or gone.",
+      "The threat level in Stratum Flare also counts whether an address attacked or guessed passwords, and whether other threat lists name it.",
+      "A site can begin Stratum Flare with a trial of 7 days that blocks nothing and shows what would have been blocked. Sites that block today go on.",
+      "A monthly PDF about Stratum Flare: how many attackers were blocked, and which ones other clients caught first, without naming them."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.12",
     "date": "2026-12-29",
     "id": "06e7e87aa9eb",

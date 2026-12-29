@@ -9283,6 +9283,17 @@ class SnmpFirewall:
             self.host, token, port, pin
         )
         result["api_read"] = status
+        if status["state"] == "ok" and rules_due(self.host):
+            import flare_paloalto  # it reads this module
+
+            # Beside the users: a slow answer must not cost them.
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(3):
+                    rules = await flare_paloalto.standing(
+                        self.host, token, port, pin, self.api_transport
+                    )
+                    if rules:
+                        result["_flare_rules"] = rules
         return found, status["state"], "api"
 
     async def forti_clients(self, session, _result):

@@ -50,6 +50,8 @@ class Plugin:
     guide: str
     # Chosen for each site by itself. There is no "every site", now or for later ones.
     single: bool = False
+    # Days of trial that somebody can begin with (``plugin_trial`` of its module).
+    trial: int = 0
 
 
 PLUGINS = {
@@ -100,6 +102,7 @@ PLUGINS = {
             module="flare",
             guide="flare.md",
             single=True,
+            trial=7,
         ),
     )
 }
@@ -273,6 +276,8 @@ class Choice(BaseModel):
     plugin: str = Field(max_length=40)
     everywhere: bool | None = None
     sites: dict[str, bool] = Field(default_factory=dict, max_length=5000)
+    # Sites that get it with this choice begin with so many days of trial.
+    trial: int | None = Field(default=None, ge=1, le=30)
 
 
 def save(user, data: Choice):
@@ -331,6 +336,9 @@ def save(user, data: Choice):
         hook = getattr(_module(plugin), "plugin_changed", None)
         if hook and before != after:
             hook(c, user, tenant, plugin.key, before, after)
+        begin = getattr(_module(plugin), "plugin_trial", None)
+        if data.trial and begin:
+            begin(c, tenant, sorted(after - before), data.trial)
         if said := getattr(_module(plugin), "plugin_chosen", None):
             said(c, tenant, sorted(data.sites))
         for word, changed in (("add", after - before), ("remove", before - after)):

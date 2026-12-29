@@ -7,6 +7,7 @@ import flare_known as fk
 import flare_meraki
 from test_app import login
 from test_connectors import SITE
+from test_firewall_feeds import FEEDS, listed
 from test_flare import (
     ATTACKER,
     DAY,
@@ -25,6 +26,7 @@ from test_flare import (
 from test_flare_hits import off, page
 
 __all__ = ["firewall"]
+ONCE = "185.220.101.40"
 SITES = ("Bravo HQ", "Bravo North", "Bravo South")
 
 
@@ -48,15 +50,15 @@ def test_the_level_is_the_number_of_sites(client, firewall):
     plug(other, *SITES)
     told(firewall, [*scan(SCANNER), *scan(ATTACKER), *guesses(GUESSER)])
     flare.make()
-    assert set(levels(client).values()) == {"low"}
+    assert levels(client) == {SCANNER: "low", ATTACKER: "low", GUESSER: "medium"}
     scanned("Bravo HQ", SCANNER, other)
     scanned("Bravo HQ", ATTACKER, other)
     scanned("Bravo North", ATTACKER, other)
     flare.make()
-    assert levels(client) == {ATTACKER: "high", SCANNER: "medium", GUESSER: "low"}
-    assert [x["address"] for x in known(client)["rows"]] == [ATTACKER, SCANNER, GUESSER]
-    assert page(client)["levels"] == {"low": 1, "medium": 1, "high": 1}
-    assert levels(client, level="medium") == {SCANNER: "medium"}
+    assert levels(client) == {ATTACKER: "high", SCANNER: "medium", GUESSER: "medium"}
+    assert known(client)["rows"][0]["address"] == ATTACKER
+    assert page(client)["levels"] == {"low": 0, "medium": 2, "high": 1}
+    assert set(levels(client, level="medium")) == {SCANNER, GUESSER}
     assert levels(client, q="45.9") == {ATTACKER: "high"}
     assert known(client, q="'; DROP")["total"] == 0
     assert client.get("/flare/known?level=worst").status_code == 422
@@ -94,30 +96,51 @@ def test_it_remembers_after_an_address_left_the_list(client, firewall):
     assert known(client, show="all")["total"] == 0
 
 
+def test_an_attack_and_other_threat_lists_count_more(client, firewall):
+    told(firewall, [*scan(SCANNER), *scan(ONCE), *guesses(GUESSER), *[attack(ATTACKER)] * 3])  # fmt: skip
+    flare.make()
+    assert levels(client) == {SCANNER: "low", ONCE: "low", GUESSER: "medium", ATTACKER: "medium"}  # fmt: skip
+    listed(FEEDS)  # SCANNER on one list, GUESSER and ATTACKER on two
+    flare.make()
+    assert levels(client) == {SCANNER: "medium", ONCE: "low", GUESSER: "high", ATTACKER: "high"}  # fmt: skip
+    assert page(client)["levels"] == {"low": 1, "medium": 1, "high": 2}
+    names = {x["address"]: x["lists"] for x in known(client)["rows"]}
+    assert len(names[GUESSER]) == 2 and names[ONCE] == []
+    one = client.get("/flare/address", params={"address": GUESSER}).json()
+    assert (one["level"], one["lists"]) == ("high", names[GUESSER])
+    # A list that only adds context says nothing about a threat.
+    with db.engine.connect() as c:
+        assert fk.lists(c, ["151.101.1.1"]) == {}
+    # It goes down again when the list drops it.
+    listed({**FEEDS, "blocklist_de": []})
+    flare.make()
+    assert levels(client)[SCANNER] == "low"
+
+
 def test_the_firewalls_block_from_a_level(client, firewall):
     other = bravo(client, SITES)
     plug(other, *SITES)
-    told(firewall, [*scan(SCANNER), *guesses(GUESSER)])
+    told(firewall, [*scan(SCANNER), *scan(ONCE)])
     scanned("Bravo HQ", SCANNER, other)
     flare.make()
     ff.run_due()
-    assert packed() == (sorted([SCANNER, GUESSER]), 2)  # every level, as before
+    assert packed() == (sorted([SCANNER, ONCE]), 2)  # every level, as before
     assert page(client)["sites"][0]["level"] == "low"
     assert client.post("/flare/site", json={"site": SITE, "level": "medium"}).is_success
     assert "flare:medium:30" in ff.run_due()
     assert packed("flare:medium:30") == ([SCANNER], 1)
-    assert packed() == (sorted([SCANNER, GUESSER]), 2)  # Bravo's sites, as before
+    assert packed() == (sorted([SCANNER, ONCE]), 2)  # Bravo's sites, as before
     with db.engine.connect() as c:
         assert flare_meraki.addresses(c, "default", SITE) == [SCANNER]
-        assert set(flare.hits(c)) == {SCANNER, GUESSER}  # still a warning
+        assert set(flare.hits(c)) == {SCANNER, ONCE}  # still a warning
     got = page(client)
-    assert (got["total"], got["attackers"], got["scanners"]) == (1, 1, 1)
+    assert (got["total"], got["attackers"], got["scanners"]) == (1, 0, 2)
     states = {x["address"]: x["state"] for x in known(client)["rows"]}
-    assert states == {SCANNER: "blocked", GUESSER: "below"}
+    assert states == {SCANNER: "blocked", ONCE: "below"}
     # Seen at a second site it is blocked by itself.
     with db.engine.begin() as c:
         flare.stamp(c)
-    scanned("Bravo HQ", GUESSER, other, (3389,))
+    scanned("Bravo HQ", ONCE, other, (3389,))
     flare.make()
     assert "flare:medium:30" in ff.run_due() and packed("flare:medium:30")[1] == 2
     client.post("/flare/site", json={"site": SITE, "level": "high"})
@@ -136,7 +159,7 @@ def test_clients_share_it_and_learn_nothing_about_each_other(client, firewall):
     told(firewall, [*scan(SCANNER), *guesses(GUESSER)])
     scanned("Bravo HQ", SCANNER, other)
     flare.make()
-    row = known(client)["rows"][0]
+    [row] = known(client, q=SCANNER)["rows"]
     assert row["seen"] == 2 and len(row["by"]) == 2 and "Bravo › Bravo HQ" in row["by"]
     login(client, "bravo-admin")
     answer = known(client)

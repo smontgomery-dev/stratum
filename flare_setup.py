@@ -19,6 +19,7 @@ import connection_checks
 import db
 import drivers
 import flare
+import flare_guard
 import flare_link
 import flare_meraki
 import flare_unifi
@@ -248,6 +249,8 @@ def _written(user, x, data, lines, secret, job):
             flare_link.forget(c, user["tenant"], data.site)
         elif "list" in changed and secret and not x.remove:
             flare_link.keep(c, user, data.site, secret)
+        if changed and x.remove:
+            flare_guard.forget(c, user["tenant"], x.device, data.site)
         if changed:
             what = "removed from a " if x.remove else "set up on a "
             _log(c, user, x, data, "Stratum Flare " + what, " ".join(changed.values()))

@@ -641,14 +641,18 @@ def _record(c, r, outcome):
         tenancy.log(c, "stratum", "Stratum Flare could not renew a UniFi list", r.device, r.tenant, r.site)  # fmt: skip
 
 
-def soon(c):
-    """An address was taken off by hand: do not wait for the next turn."""
-    sql(c, "UPDATE flare_unifi SET written=0 WHERE stopped=0")
+def soon(c, tenant="", site=""):
+    """An address was taken off by hand, or a site's settings changed: do not wait for the
+    next turn."""
+    here = "stopped=0 AND (:x='' OR tenant=:x) AND (:s='' OR site=:s)"
+    sql(c, f"UPDATE flare_unifi SET written=0 WHERE {here}", x=tenant, s=site)
     sql(
         c,
-        """UPDATE devices SET due=0 WHERE until_at<=:t AND id IN
-        (SELECT device FROM flare_unifi WHERE stopped=0)""",
+        f"""UPDATE devices SET due=0 WHERE until_at<=:t AND id IN
+        (SELECT device FROM flare_unifi WHERE {here})""",
         t=db.now(),
+        x=tenant,
+        s=site,
     )
 
 

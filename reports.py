@@ -12,7 +12,8 @@ through the organization's mailbox (mail.py). A report can also be made by hand.
 * gather() reads what Stratum already keeps: hourly history, internet pings, issues, the
   recommendation rules and CVE matches. No device is contacted.
 
-report_layout.py draws the pages.
+report_layout.py draws the pages. The monthly report about Stratum Flare (kind ``flare``)
+has its own contents in flare_report.py and shares everything else.
 """
 
 from __future__ import annotations
@@ -26,12 +27,14 @@ import traceback
 import uuid
 from bisect import bisect_right
 from datetime import datetime, timedelta
+from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 import db
 import events
+import flare_report
 import history
 import mail
 import reboots
@@ -62,11 +65,14 @@ class Schedule(BaseModel):
     hour: int = Field(ge=1, le=23)
     timezone: str = Field(min_length=1, max_length=64)
     recipients: list[str] = Field(default=[], max_length=100)
+    # A report about Stratum Flare on the first of each month (flare_report.py).
+    flare: bool = False
 
 
 class Create(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     timezone: str = Field(min_length=1, max_length=64)
+    kind: Literal["weekly", "flare"] = "weekly"
 
 
 # ================================================================ time
@@ -119,11 +125,12 @@ def view(user):
     with db.engine.connect() as c:
         saved = _schedule(c, tenant)
         sender, people = mail.effective(c, tenant)
+        shines = flare_report.available(c, tenant)
         rows = [
             dict(r)
             for r in run(
                 c,
-                """SELECT id,started,ended,timezone,created,actor,scheduled,state,recipients,
+                """SELECT id,kind,started,ended,timezone,created,actor,scheduled,state,recipients,
                 emailed,problem,summary,bytes FROM reports WHERE tenant=:t
                 ORDER BY created DESC,id LIMIT 60""",
                 t=tenant,
@@ -142,9 +149,13 @@ def view(user):
             "timezone": saved["timezone"],
             "recipients": json.loads(saved["recipients"]),
             "due": saved["due"] if saved["enabled"] else None,
+            "flare": bool(saved["flare"]),
+            "flare_due": saved["flare_due"] if saved["flare"] else None,
             "actor": saved["actor"],
             "updated": saved["updated"],
         },
+        # Whether there is anything to report about Stratum Flare.
+        "flare": shines,
         "mailbox": bool(sender),
         "sender": sender["sender"] if sender else "",
         "suggested": people,
@@ -161,11 +172,11 @@ def save(user, data: Schedule):
         run(
             c,
             """INSERT INTO report_schedules(tenant,enabled,weekday,hour,timezone,recipients,
-            due,updated,actor) VALUES(:t,:e,:w,:h,:z,:r,:due,:n,:a)
+            due,updated,actor,flare,flare_due) VALUES(:t,:e,:w,:h,:z,:r,:due,:n,:a,:f,:fd)
             ON CONFLICT(tenant) DO UPDATE SET enabled=excluded.enabled,
             weekday=excluded.weekday,hour=excluded.hour,timezone=excluded.timezone,
             recipients=excluded.recipients,due=excluded.due,updated=excluded.updated,
-            actor=excluded.actor""",
+            actor=excluded.actor,flare=excluded.flare,flare_due=excluded.flare_due""",
             t=user["tenant"],
             e=int(data.enabled),
             w=data.weekday,
@@ -173,6 +184,8 @@ def save(user, data: Schedule):
             z=data.timezone,
             r=json.dumps(people),
             due=next_due(data.weekday, data.hour, tz, t),
+            f=int(data.flare),
+            fd=flare_report.next_due(data.hour, tz, t),
             n=t,
             a=user["name"],
         )
@@ -182,22 +195,27 @@ def save(user, data: Schedule):
             "Weekly report schedule",
             f"{WEEKDAYS[data.weekday]} {data.hour:02d}:00 {data.timezone}, "
             f"{len(people)} recipients"
+            + (", and about Stratum Flare each month" if data.flare else "")
             if data.enabled
-            else "off",
+            else "off" + (", but about Stratum Flare each month" if data.flare else ""),
         )
     return view(user)
 
 
-def _queue(c, tenant, at, tz, actor, recipients=(), scheduled=False):
-    marks = period(at, zone(tz))
+def _queue(c, tenant, at, tz, actor, recipients=(), scheduled=False, kind="weekly"):
+    if kind == "flare":
+        marks = (flare_report.month if scheduled else flare_report.last_days)(at, zone(tz))  # fmt: skip
+    else:
+        marks = period(at, zone(tz))
     uid = uuid.uuid4().hex
     added = run(
         c,
-        """INSERT INTO reports(id,tenant,started,ended,timezone,created,actor,scheduled,
-        state,recipients) VALUES(:i,:t,:s,:e,:z,:n,:a,:auto,'queued',:r)
+        """INSERT INTO reports(id,tenant,kind,started,ended,timezone,created,actor,scheduled,
+        state,recipients) VALUES(:i,:t,:k,:s,:e,:z,:n,:a,:auto,'queued',:r)
         ON CONFLICT DO NOTHING""",
         i=uid,
         t=tenant,
+        k=kind,
         s=marks[0],
         e=marks[-1],
         z=tz,
@@ -214,6 +232,8 @@ def create(user, data: Create):
     require_admin(user, organization=True)
     zone(data.timezone)
     with db.engine.begin() as c:
+        if data.kind == "flare" and not flare_report.available(c, user["tenant"]):
+            raise HTTPException(409, "Stratum Flare is not on at any site")
         # One at a time, also when two people click at the same moment.
         run(c, "UPDATE organizations SET name=name WHERE id=:t", t=user["tenant"])
         if run(
@@ -222,8 +242,10 @@ def create(user, data: Create):
             t=user["tenant"],
         ).first():
             raise HTTPException(409, "A report is already being made")
-        uid = _queue(c, user["tenant"], now(), data.timezone, user["name"])
-        audit(c, user, "Weekly report created", "by hand")
+        uid = _queue(
+            c, user["tenant"], now(), data.timezone, user["name"], kind=data.kind
+        )
+        audit(c, user, f"{WORDS[data.kind]} report created", "by hand")
     return {"id": uid}
 
 
@@ -278,10 +300,13 @@ def email(user, uid):
             r=json.dumps(people),
         ).rowcount:
             raise HTTPException(409, "This report is still being made or sent")
-        audit(c, user, "Weekly report emailed", f"{len(people)} recipients")
+        audit(
+            c, user, f"{WORDS[row['kind']]} report emailed", f"{len(people)} recipients"
+        )
     return {"sending": len(people), "ended": row["ended"]}
 
 
+WORDS = {"weekly": "Weekly", "flare": "Stratum Flare"}
 NO_MAILBOX = "No mailbox is set up. Connect one under Alerts › Email delivery."
 
 
@@ -298,7 +323,8 @@ def _organization(c, tenant):
 def filename(name, row):
     day = datetime.fromtimestamp(row["ended"] - 1, zone(row["timezone"])).date()
     plain = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-")[:60] or "organization"
-    return f"{plain}-weekly-report-{day.isoformat()}.pdf"
+    kind = "stratum-flare" if row["kind"] == "flare" else "weekly"
+    return f"{plain}-{kind}-report-{day.isoformat()}.pdf"
 
 
 def reader(tenant):
@@ -608,7 +634,7 @@ def gather(tenant, at, timezone, pause=0.01):
         previous = run(
             c,
             """SELECT summary FROM reports WHERE tenant=:t AND ended=:e
-            AND summary IS NOT NULL ORDER BY created DESC LIMIT 1""",
+            AND kind='weekly' AND summary IS NOT NULL ORDER BY created DESC LIMIT 1""",
             t=tenant,
             e=start,
         ).scalar()
@@ -705,6 +731,48 @@ def due(t=None):
                 scheduled=True,
             ):
                 made += 1
+        made += _due_flare(c, t)
+    return made
+
+
+def _due_flare(c, t):
+    """The same for the monthly report about Stratum Flare, where it is on."""
+    made = 0
+    for r in (
+        run(
+            c,
+            """SELECT s.*,o.status FROM report_schedules s
+            JOIN organizations o ON o.id=s.tenant WHERE s.flare=1 AND s.flare_due<=:t""",
+            t=t,
+        )
+        .mappings()
+        .all()
+    ):
+        tz = zone(r["timezone"])
+        if not run(
+            c,
+            """UPDATE report_schedules SET flare_due=:next WHERE tenant=:t
+            AND flare_due=:due AND flare=1""",
+            next=flare_report.next_due(r["hour"], tz, t),
+            t=r["tenant"],
+            due=r["flare_due"],
+        ).rowcount:
+            continue
+        if (
+            r["status"] == "active"
+            and flare_report.available(c, r["tenant"])
+            and _queue(
+                c,
+                r["tenant"],
+                r["flare_due"],
+                r["timezone"],
+                "Schedule",
+                json.loads(r["recipients"]),
+                scheduled=True,
+                kind="flare",
+            )
+        ):
+            made += 1
     return made
 
 
@@ -726,8 +794,14 @@ def _finish(row, state, **fields):
 def _build(row):
     import report_layout
 
-    data = gather(row["tenant"], row["ended"], row["timezone"])
-    pdf = report_layout.draw(data)
+    if row["kind"] == "flare":
+        data = flare_report.gather(
+            row["tenant"], row["started"], row["ended"], row["timezone"]
+        )
+        pdf, summary = flare_report.draw(data), flare_report.summarize(data)
+    else:
+        data = gather(row["tenant"], row["ended"], row["timezone"])
+        pdf, summary = report_layout.draw(data), summarize(data)
     people = json.loads(row["recipients"])
     with db.engine.begin() as c:
         if not run(
@@ -735,7 +809,7 @@ def _build(row):
             """UPDATE reports SET state=:s,summary=:m,bytes=:b,problem=NULL,attempts=0,due=0
             WHERE id=:i AND attempts=:a AND state='queued'""",
             s="sending" if people else "done",
-            m=json.dumps(summarize(data)),
+            m=json.dumps(summary),
             b=len(pdf),
             i=row["id"],
             a=row["attempts"],
@@ -759,6 +833,8 @@ def _span(row):
 
 def message(name, row, summary):
     """Subject and text of the email."""
+    if row["kind"] == "flare":
+        return flare_report.message(name, _span(row), summary)
 
     def percent(value):
         return "not measured" if value is None else f"{value:g}%"

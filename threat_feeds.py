@@ -728,6 +728,12 @@ async def worker():
         except Exception:
             log.exception("Stratum Flare's rules on Meraki could not be renewed.")
         try:
+            import flare_guard  # it reads flare.py
+
+            await asyncio.to_thread(flare_guard.run_due)
+        except Exception:
+            log.exception("Whether firewalls still use Stratum Flare was not checked.")
+        try:
             import firewall_feeds  # it reads this module
 
             await asyncio.to_thread(firewall_feeds.run_due)
@@ -1508,6 +1514,8 @@ def incident_events(c, tenant, since, until):
     found = scan(c, {"tenant": tenant, "scope": ""}, "", window, agent=False)
     merged: dict[str, dict] = {}
     for row in found["flows"] + found["dns"]:
+        if row.get("direction") == "out" and all(f in FLARE for f, _ in row["hits_list"]):  # fmt: skip
+            continue  # flare_watch.py reports these, scanners too and by device
         name = row.get("name")
         target = name or row["external"]
         key = f"{row['site']}|{row['internal']}|{target}"

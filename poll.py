@@ -28,6 +28,7 @@ import dns_lookups
 import events
 import firewall_rules
 import firmware_rollouts
+import flare_guard
 import flare_unifi
 import fortinet
 import history
@@ -330,6 +331,7 @@ def record(d, result, *, connection=None):
     vpn = result.pop("_vpn", None)
     remote_users = result.pop("_vpn_clients", None)
     policies = result.pop("_rules", None)
+    standing = result.pop("_flare_rules", None)
     host = result.pop("_esxi", None)
     links = result.pop("_links", None)
     if host is not None:
@@ -602,6 +604,22 @@ def record(d, result, *, connection=None):
                             firewall_rules.sync(c, dict(named), policies, result, t)
                 except Exception:  # noqa: BLE001 - rules must not cost the poll result
                     logging.getLogger(__name__).warning("Firewall rules skipped")
+            if standing is not None:
+                try:
+                    with c.begin_nested():
+                        named = (
+                            run(
+                                c,
+                                "SELECT id,tenant,site,name FROM devices WHERE id=:i",
+                                i=d["id"],
+                            )
+                            .mappings()
+                            .first()
+                        )
+                        if named:
+                            flare_guard.note(c, dict(named), standing, t)
+                except Exception:  # noqa: BLE001 - Flare must not cost the poll result
+                    logging.getLogger(__name__).warning("Stratum Flare's rules skipped")
             if routing_report:
                 run(
                     c,

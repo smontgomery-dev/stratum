@@ -12,6 +12,10 @@
 
 Everyone on the list gets the whole report, with device names and open risks. Take people off the list when they leave.
 
+## The monthly report about Stratum Flare
+
+Where [Stratum Flare](flare.md#the-monthly-report) is on, **Make a Stratum Flare report on the 1st of every month** adds a second PDF about the calendar month before, at the same time and for the same people. It also works with the weekly report turned off. The figures are kept for 65 days, so the month before is always whole.
+
 ## What is in it
 
 A report covers the seven full days before the day it is made, in the chosen time zone.
@@ -45,7 +49,7 @@ A report covers the seven full days before the day it is made, in the chosen tim
 | Request | What it does |
 | --- | --- |
 | `GET /reports` | The schedule and the last 60 reports |
-| `POST /reports/schedule` | Save `enabled`, `weekday` (0 is Monday), `hour` (1 to 23), `timezone`, `recipients` |
-| `POST /reports` | Make a report now, with `timezone` |
+| `POST /reports/schedule` | Save `enabled`, `weekday` (0 is Monday), `hour` (1 to 23), `timezone`, `recipients`, `flare` for the monthly report |
+| `POST /reports` | Make a report now, with `timezone`. `kind` `flare` makes the one about Stratum Flare |
 | `GET /reports/{id}/pdf` | Download it |
 | `POST /reports/{id}/email` | Email it to the people on the schedule |

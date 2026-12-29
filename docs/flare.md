@@ -26,8 +26,9 @@ A site without the plugin adds nothing, gets nothing and is not told that others
 
 Turning Flare on at one site changes nothing at another, also not in the same organization. What all sites share is the [address database](#the-address-database). How it is used belongs to each site, under **Settings** beside it:
 
-- **Its firewall blocks** every level, medium and high, or only high. It is every level until somebody changes it. Addresses below the level still cause [warnings](#warnings). Above low, an address that guessed passwords at a single site gets through, until a second site sees it.
+- **Its firewall blocks** every level, medium and high, or only high. It is every level until somebody changes it. Addresses below the level still cause [warnings](#warnings).
 - **An address leaves its list after** 30 days in which no firewall with Flare saw it, or another number from 1 to 90. A blocked try counts as seen, on every port and at every site with Flare. So an address that keeps trying stays, and one that was listed by mistake may too, until somebody [takes it off](#take-one-off-the-list).
+- **Trial.** Tick **Begin with a trial of 7 days** when you add sites. Their firewalls then get an empty list, so nothing is blocked yet, and the page shows which connections the list would have stopped. Take off what you need as a false positive. Blocking begins by itself when the trial ends, or at once with **Block from now on**. Sites that block today are not changed, and **Back to a trial** works at any site that had one. A site in its trial still reports for the others.
 - The secret address of the list, the firewall's setup and the confirmation of a Meraki MX are the site's own as well.
 
 **Turn Flare off here** ends both for that site: it reports nothing, and its firewall gets an empty list, so its rules stop blocking. Without that, a firewall would go on with its last copy. The rules themselves stay until you delete them. On a UniFi gateway that Stratum manages, Stratum deletes them with the next poll.
@@ -152,13 +153,15 @@ Stratum makes the list again every 5 minutes. Palo Alto and FortiGate read it ev
 
 **Address database** on the page holds every address that the firewalls of all clients reported, in one place, for 90 days. Search it, or show only what is on the list now or what your own sites saw.
 
-Each address has a **threat level**, by the number of sites that saw it in the last 30 days, all clients together:
+Each address has a **threat level**, by points from the last 30 days:
 
-| Level | Seen at |
+| What | Points |
 |---|---|
-| **High** | 3 or more sites |
-| **Medium** | 2 sites |
-| **Low** | 1 site |
+| Each site that saw it, all clients together | 1 |
+| It attacked a firewall or guessed passwords, which is worse than a scan | 1 more |
+| At least one of the other [threat lists](threat-intel.md) that Stratum reads names it as an attacker or worse | 1 more |
+
+**High** is 3 points or more, **medium** 2, **low** 1. So an address that guesses passwords at one site is medium, and high when a public list knows it too. Lists that only add context, such as Tor exits, do not count. The page names the lists.
 
 A site counts when its firewall reported the address by the rules above. Once an address is reported somewhere, a single blocked try at another site counts too, if it was at a service nobody uses by mistake, such as remote desktop. Blocked web and mail connections do not count: that may be Flare's own rule at work, and one wrong entry would then raise itself.
 
@@ -190,7 +193,15 @@ One organization can add at most 1,000 attackers and 5,000 scanners, the latest 
 
 This is for Flare only. An address on the allowlist of [Threat intelligence](threat-intel.md) is also left out of the public lists.
 
-Click an address, or enter one under **Look up an address**, to judge it: why and since when it is listed, its hits, which of your devices it met on which ports, and whether one of your people signed in to a VPN from there.
+Click an address, or enter one under **Look up an address**, to judge it: why and since when it is listed, what it tried, its hits, which devices inside tried to reach it, and whether one of your people signed in to a VPN from there.
+
+### What an address tried
+
+**What it tried** lists every port with the service that usually listens there, which of your addresses it went for, when, and whether anything got through. For password guessing and attacks it shows the accounts and what the firewall called the attack.
+
+- It comes from the firewalls' logs, so it goes back as far as Stratum keeps those: 7 to 30 days, by **Settings › History**. For an older entry the page says that the logs are gone.
+- You see what it tried at your own sites. Only platform administrators see other clients.
+- The service is a name for the port. Nobody looked at what really listens there.
 
 ## Hits
 
@@ -201,7 +212,7 @@ Click an address, or enter one under **Look up an address**, to judge it: why an
 - **Blocked** means that the firewall blocked it, by the rules for Flare or by another rule.
 - **Got through** should stay near zero. More means that this site's firewall does not use the list in its rules.
 - "3 devices inside tried to reach it" is a hint: either it is a service you use, so a false positive, or something inside is infected.
-- Kept for 30 days, also after an address left the list. You see your own organization; platform administrators see all.
+- Kept for 65 days, also after an address left the list. You see your own organization; platform administrators see all.
 
 ## What clients see of each other
 
@@ -212,6 +223,24 @@ The file can be read from the site's own networks without a password, as the [ot
 ## Warnings
 
 At sites with Flare, an allowed connection from or any connection to an attacker is a finding under **Suspicious clients** and in **Incidents**. A scanner is context only: it tries every published server, so a connection alone means little. Flare never puts a client in quarantine by itself.
+
+### A device inside that wants out
+
+When a device inside tries to reach a listed address, blocked or not, that is an incident with the name of the device: it may be infected. It is high when the connection to an attacker got through, otherwise medium. **Devices inside that tried to reach a listed address** on the page shows the last two days. A late answer to somebody who knocked first does not count.
+
+### A firewall that stops protecting
+
+Stratum opens an incident, and shows it on top of the page, when something that worked before no longer does:
+
+- **A firewall stops reading the list:** nothing for an hour, or three times its usual pause when that is longer. It must have read it at least 6 times over an hour before. Time in which its Stratum Relay was away does not count, because that is an incident of its own.
+- **The block rule is turned off or gone** on a FortiGate or Palo Alto that Stratum reads with an API key. Stratum looks every half hour. On a Palo Alto it looks for the two rules by the names `stratum-flare-in` and `stratum-flare-out`, on a FortiGate for any policy that denies `stratum-flare`.
+- **A Meraki MX or a UniFi gateway is no longer renewed,** because Meraki or UniFi refused, somebody deleted the rules there, or it failed for a day.
+
+The incident ends by itself when it works again. **This is intended** stops the watch for what you took away on purpose. **Remove Flare from it** and turning Flare off at the site do the same.
+
+## The monthly report
+
+**Overview › Reports** makes a PDF about Flare on the 1st of every month, when you tick it there: how many attackers your firewalls blocked, which ones the firewalls of other clients caught first, what got through and what needs attention, by site. Other clients are never named, and neither is how many there were. It goes to the same people as the [weekly report](reports.md). **Stratum Flare, last 30 days** makes one at once.
 
 ## Which firewalls can read the list
 
@@ -265,8 +294,14 @@ The Stratum Relay's certificate is its own. A firewall that checks certificates 
 | Logs of UniFi and WatchGuard | `firewall_logs.py`: `_unifi` (CEF), `_watchguard_path`, `_watchguard_scan` |
 | Hits and false positives | `flare_hits.py`: `count` in each round of `flare.make`, `save` takes an address off or lets it on, `detail` for one address. Migration 180: `flare_hits` (organization, site, address, direction, day), `flare_false`, `flare_reports.listed` |
 | Address database | `flare_known.py`: `note` in each round of `flare.make`, `listing` for the page, `choice` and `save` for the settings of a site. Sites with the same settings share a file: `flare`, or `flare:<level>:<days>`, and `flare:off` for a site that had the plugin. Migration 182: `flare_known`, one row per address and site, `flare_reports.seen`, and `flare_sites`, a row for each site that has or had the plugin |
+| Threat level | `flare_known.grade` after `note` in each round. Migration 191: `flare_grades`, a row per address |
+| Trial | `flare_known.settings` is what somebody set, `choice` what counts now: level `none` during a trial, so the site reads the file `flare:off`. `would` adds up what got through. Migration 192: `flare_sites.trial` |
+| What an address tried | `flare_tries.read`, in the answer of `GET /flare/address` as `tried` |
+| Devices inside | `flare_watch.py`: `incident_events` for `incidents.py`, `page` for the page |
+| What stopped protecting | `flare_guard.py`: `run_due` every 5 minutes, `note` with the rules a poll read, `missing` for the page and the incidents. A Palo Alto poll brings them as `_flare_rules` (`flare_paloalto.standing`), a FortiGate poll through `firewall_rules`. Migration 190: `flare_guard` |
+| Monthly report | `flare_report.py`, kept and sent by `reports.py` with `kind` `flare`. Migration 193 |
 | Table (migration 178) | `flare_reports`, one row per organization, address and kind |
-| API | `GET /flare?site=&days=`, `GET /flare/address?address=`, `POST /flare/false`, `GET /flare/known`, `POST /flare/site`, `POST /flare/link` and `POST /flare/firewall`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
-| Tests | `test_flare.py`, `test_flare_hits.py`, `test_flare_known.py`, `test_flare_link.py`, `test_flare_fortigate.py`, `test_flare_paloalto.py`, `test_flare_meraki.py` and `test_flare_unifi.py` (simulated firewalls), `test_flare_logs.py`, `tests/flare_app.py` and `tests/flare_unifi_app.py` (Chromium) |
+| API | `GET /flare?site=&days=`, `GET /flare/address?address=`, `POST /flare/false`, `GET /flare/known`, `POST /flare/site`, `POST /flare/intended`, `POST /flare/link` and `POST /flare/firewall`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
+| Tests | `test_flare.py`, `test_flare_sites.py`, `test_flare_trial.py`, `test_flare_tries.py`, `test_flare_watch.py`, `test_flare_guard.py`, `test_flare_report.py`, `test_flare_hits.py`, `test_flare_known.py`, `test_flare_link.py`, `test_flare_fortigate.py`, `test_flare_paloalto.py`, `test_flare_meraki.py` and `test_flare_unifi.py` (simulated firewalls), `test_flare_logs.py`, `tests/flare_app.py` and `tests/flare_unifi_app.py` (Chromium) |
 
 A round over a million log rows of three days takes about 7 seconds on SQLite and 5 on PostgreSQL, 1.5 of them for the hits.

@@ -30,7 +30,7 @@ import threat_sources
 from db import run
 
 DAY = flare.DAY
-KEEP = 30 * DAY
+KEEP = 65 * DAY  # the monthly report needs the whole month before (flare_report.py)
 SHOWN = 100
 DOUBT = 3  # so many devices inside want to reach it: perhaps a service they use
 PEERS = 20
@@ -46,7 +46,8 @@ def count(c, places, now):
     found = {}
     for tenant, sites in places.items():
         for site in sorted(sites):
-            level, days = flare_known.choice(c, tenant, site)
+            # During a trial what the site is set to block, though it does not yet.
+            level, days, _ = flare_known.setting(c, tenant, site)
             for way, ours, theirs in (("in", "dst", "src"), ("out", "src", "dst")):
                 for day in (today - DAY, today):
                     for r in run(
@@ -55,8 +56,9 @@ def count(c, places, now):
                         SUM(CASE WHEN e.action='block' THEN e.hits ELSE 0 END) AS blocked,
                         SUM(CASE WHEN e.action='block' THEN 0 ELSE e.hits END) AS passed,
                         MAX(e.bucket) AS last FROM firewall_flows e JOIN
-                        (SELECT address,MIN(listed) AS listed FROM flare_reports
-                        GROUP BY address HAVING MAX(seen)>=:g AND MAX(last_seen)>=:u) r ON r.address=e.{theirs}
+                        (SELECT x.address,MIN(x.listed) AS listed FROM flare_reports x
+                        LEFT JOIN flare_grades g ON g.address=x.address GROUP BY x.address
+                        HAVING COALESCE(MAX(g.grade),1)>=:g AND MAX(x.last_seen)>=:u) r ON r.address=e.{theirs}
                         WHERE e.tenant=:t AND e.site=:s AND e.bucket>=:a AND e.bucket<:b
                         AND e.bucket>=r.listed GROUP BY e.{theirs}""",
                         t=tenant,
@@ -274,6 +276,7 @@ def summary(c, user, site, days, good, held, now):
 def detail(user, address, site=""):
     """One address: whether it is listed and why, its hits by day, and who it met."""
     import flare_known
+    import flare_tries
 
     platform = _allowed(user)
     ip = _address(address)
@@ -316,6 +319,18 @@ def detail(user, address, site=""):
                 **params,
             )
         ]  # fmt: skip
+        tried = flare_tries.read(
+            c,
+            ip,
+            where,
+            params,
+            lambda r: (
+                r.site
+                if "t" in params
+                else f"{names.get(r.tenant, r.tenant)} › {r.site}"
+            ),
+            now,
+        )
         people = sorted(
             r.username
             for r in run(
@@ -328,30 +343,32 @@ def detail(user, address, site=""):
             )
         )
         off = [r for r in removed(c, user) if r["address"] == ip]
+        graded = run(c, "SELECT * FROM flare_grades WHERE address=:a", a=ip).first()
+        level = flare_known.level(graded.grade if graded else 1)
         choices = {
             s: v
             for (_, s), v in flare_known.choices(c, user["tenant"]).items()
             if site in ("", s)
         }
     listed = bool(reports) and not spared
-    seen = max((r.seen for r in reports), default=0)
     return {
         "address": ip,
         "listed": listed,
         # Which addresses belong to other clients is nobody else's business.
         "spared": platform and spared and not off,
-        "level": flare_known.level(seen) if listed else None,
+        "level": level if listed else None,
         # The sites, of those shown, whose firewalls block it by their own settings.
         "blocked": sorted(
             s
             for s, (least, days) in choices.items()
             if listed
-            and flare_known.LEVELS[flare_known.level(seen)] >= flare_known.LEVELS[least]
+            and flare_known.LEVELS[level] >= flare_known.FLOOR[least]
             and max(r.last_seen for r in reports) >= now - days * DAY
         ),
         "of": len(choices),
         "kind": min(r.kind for r in reports) if listed else None,
         "why": sorted({w for r in reports for w in r.reasons.split("\n")}) if listed else [],
+        "lists": graded.lists.split("\n") if listed and graded and graded.lists else [],
         "since": min(r.listed for r in reports) if listed else None,
         "own": any(r.tenant == user["tenant"] for r in reports),
         "removed": off,
@@ -369,5 +386,6 @@ def detail(user, address, site=""):
             }
             for r in hits[:200]
         ],
+        "tried": tried,
         "peers": peers,
     }  # fmt: skip
