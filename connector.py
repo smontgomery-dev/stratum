@@ -1429,10 +1429,9 @@ def decommission(folder, runtime):
                 shutil.rmtree(
                     Path(runtime.state) / feed_serve.PAGE_TLS, ignore_errors=True
                 )
-                with suppress(OSError):
-                    (Path(runtime.state) / feed_serve.PAGE_SETTINGS).unlink(
-                        missing_ok=True
-                    )
+                for name in (feed_serve.PAGE_SETTINGS, "network-request.json"):
+                    with suppress(OSError):
+                        (Path(runtime.state) / name).unlink(missing_ok=True)
         if site_self is not None:
             shutil.rmtree(Path(runtime.state) / site_self.JOURNAL, ignore_errors=True)
     if DNS is not None:
@@ -1774,6 +1773,15 @@ LISTENS = {
 }
 
 
+# Between the page and the screen program of a relay from Stratum's image (box_screen.py).
+NETWORK_ASKED, NETWORK_SAID = "network-request.json", "box-network.json"
+
+
+def _plain(value, limit):
+    kept = "".join(ch for ch in str(value or "") if ch.isprintable())
+    return kept.strip()[:limit]
+
+
 class PageHost:
     """What the relay's own page (feed_serve.Page) may see and do here. No certificate,
     key or pairing code passes through it."""
@@ -1970,6 +1978,67 @@ class PageHost:
         # After the answer has left for the browser.
         asyncio.get_running_loop().call_later(1.5, watch.start_again)
         return "The relay software restarts. Sign in again in a minute."
+
+    def network(self):
+        """What the screen program of a relay from Stratum's image says about its
+        network (box_screen.py), checked. None elsewhere and on an older install."""
+        if site_self is None:
+            return None
+        try:
+            said = json.loads(site_self._read(NETWORK_SAID, 8192) or b"null")
+            now, last = said["now"], said.get("order") or {}
+
+            def text(value, limit):
+                return _plain(value, limit) if isinstance(value, str) else ""
+
+            return {
+                # Without a fresh word from it, nothing would hear a request.
+                "able": said["able"] is True and abs(time.time() - said["at"]) < 300,
+                "now": {
+                    "card": text(now["card"], 15),
+                    "address": text(now["address"], 18),
+                    "router": text(now["router"], 15),
+                    "dns": [text(item, 15) for item in now["dns"][:2]],
+                    "fixed": now["fixed"] is True,
+                },
+                "cards": [
+                    {
+                        "name": text(card["name"], 15),
+                        "cable": card["cable"] is True,
+                        "mac": text(card["mac"], 17),
+                    }
+                    for card in said["cards"][:8]
+                    if re.fullmatch(r"[A-Za-z0-9_-]{1,15}", str(card["name"]))
+                ],
+                "order": {
+                    "id": text(last.get("id"), 32),
+                    "state": text(last.get("state"), 10),
+                    "why": text(last.get("why"), 200),
+                    "at": last["at"] if type(last.get("at")) is int else 0,
+                }
+                if last
+                else {},
+            }
+        except (ValueError, LookupError, TypeError, AttributeError, OSError):
+            return None
+
+    def network_ask(self, chosen):
+        """Leave a request for the screen program, which checks all of it again."""
+        state = STATE["path"]
+        if state is None or site_self is None:
+            raise ValueError("The network address of this relay is not set here.")
+        number = secrets.token_hex(16)
+        try:
+            site_self._write(
+                Path(state) / NETWORK_ASKED,
+                json.dumps({"id": number, "at": int(time.time()), **chosen}),
+            )
+        except OSError:
+            raise ValueError("Its disk does not take new files.") from None
+        logging.getLogger(__name__).warning(
+            "A new network address for the relay was asked for on its own page."
+        )
+        return number
 
     def log(self):
         journal, rows = SELF["log"], []

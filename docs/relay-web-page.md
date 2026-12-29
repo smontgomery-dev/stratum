@@ -23,10 +23,23 @@ The own sign-in also works while the relay cannot reach Stratum, which is when t
 | Status | Connected or not and since when, Stratum Core, site, serial number, address, version, what it listens on |
 | Connection test | Address, DNS or proxy, the TCP connection and TLS to Stratum, one after the other, and which step fails |
 | Settings | A proxy to reach Stratum, and the address devices send their logs to. In force after the next restart of the relay software |
+| Network address | On a relay from Stratum's image: automatic (DHCP) or a fixed address with subnet mask, router, DNS servers and the network socket. See below |
 | Log | What the relay software says about itself, the same lines as **Logs** in Stratum |
 | Restart | The relay software, and on a relay from Stratum's image the whole relay |
 
-Not on the page, on purpose: which Stratum Core the relay belongs to, passwords of devices (the relay has none), a command line, and the network address of a relay from Stratum's image (that is set at its own screen, see [connector-box.md](connector-box.md)).
+Not on the page, on purpose: which Stratum Core the relay belongs to, passwords of devices (the relay has none) and a command line. What a relay does at its site (which devices it reads, the ports it receives on, DNS blocking, lists for firewalls) is set in Stratum and reaches the relay by itself.
+
+### The network address of a relay from Stratum's image
+
+Such a relay has no accounts and no command line, so until now its address could only be set with a keyboard at its own screen ([connector-box.md](connector-box.md)). The page does the same, with the same checks:
+
+1. Choose **Fixed address** or **Automatic (DHCP)** and **Use these settings**.
+2. The relay tries the settings for up to a minute. They stay only if it reaches Stratum with them. Otherwise the old ones come back by themselves, also after a power cut in the middle, and the page says why.
+3. With a new address the page is at `https://<new address>:447`. Sign in again there; the browser warns once more, because the certificate names the new address.
+
+On Ubuntu and Windows the network belongs to the computer and is not shown. A relay from the image whose install is from before 2026.12.29.21 says that the setting comes with its next update.
+
+How it works: the relay software has no rights on its computer. It leaves a request file in its own folder; the program behind the relay's screen (`box_screen.py`, part of the signed install) reads it as text from a stranger, checks every value the way it checks the keyboard, uses each request once and within ten minutes, and refuses during an update of the install. The change is reported to Stratum like one made at the screen.
 
 Sign-ins, changed settings, restarts and addresses that were locked out show up in Stratum: in **What happened** of the relay and in the audit log.
 
@@ -60,4 +73,5 @@ A relay whose install is from before the page says so in Stratum: "The install o
 - Relay: `feed_serve.Page` (in `feed_serve.py`, because launchers from before 2026-12-26 take at most 32 files in a release), started from `connector.run`, `PageHost` in `connector.py`.
 - Stratum: `connector_web.py`, `connector_web.js`, migration 196. Routes under `/connectors/{id}/page`.
 - The relay's settings carry `web`: `on`, the Stratum address, and `keys` (window of 12 hours → fingerprint). An exchange carries `web` from the relay (port, certificate fingerprint, events) and back (`have`, `grants`).
-- Tests: `test_connector_web.py`.
+- Network address: `feed_serve.network_check`, `PageHost.network` and `network_ask` write `network-request.json`; `box_screen.Remote` answers in `updater/box-network.json`.
+- Tests: `test_connector_web.py`, `test_box_screen.py`.

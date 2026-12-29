@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import ssl
+import time
 from contextlib import asynccontextmanager
 
 import pytest
@@ -447,6 +448,146 @@ async def test_a_taken_port_is_said_and_tried_again(tmp_path, monkeypatch):
         other.close()
 
 
+# ------------------------------------- the network address of a relay from the image
+
+CARDS = [
+    {"name": "enp1s0", "cable": True, "mac": "52:54:00:00:00:01"},
+    {"name": "enp2s0", "cable": False, "mac": "52:54:00:00:00:02"},
+]
+FIXED = {"mode": "fixed", "card": "enp1s0", "address": "192.168.1.20", "mask": "255.255.255.0", "router": "192.168.1.1", "dns": "192.168.1.1, 9.9.9.9"}  # fmt: skip
+
+
+class Box(Host):
+    """A relay from Stratum's image: the program behind its screen sets the network."""
+
+    def __init__(self):
+        super().__init__()
+        self.said = {
+            "able": True,
+            "now": {
+                "card": "enp1s0",
+                "address": "192.168.1.57/24",
+                "router": "192.168.1.1",
+                "dns": ["192.168.1.1"],
+                "fixed": False,
+            },
+            "cards": CARDS,
+            "order": {},
+        }
+        self.requests = []
+
+    def network(self):
+        return self.said
+
+    def network_ask(self, chosen):
+        self.requests.append(chosen)
+        return "ab" * 16
+
+
+def test_a_network_address_is_checked_like_at_the_relays_screen():
+    cards = ["enp1s0", "enp2s0"]
+    assert feed_serve.network_check(FIXED, cards) == {"mode": "fixed", "card": "enp1s0", "address": "192.168.1.20/24", "mask": "", "router": "192.168.1.1", "dns": "192.168.1.1 9.9.9.9"}  # fmt: skip
+    assert feed_serve.network_check(FIXED | {"address": "192.168.1.20/25", "mask": ""}, cards)["address"] == "192.168.1.20/25"  # fmt: skip
+    assert feed_serve.network_check(FIXED | {"mask": "/23"}, cards)["address"] == "192.168.1.20/23"  # fmt: skip
+    # Whatever else is typed with it, an automatic address is only that.
+    assert feed_serve.network_check({"mode": "automatic", "address": "; reboot"}, cards) == {"mode": "automatic"}  # fmt: skip
+    for wrong, words in (
+        ({"address": "192.168.1.20; reboot"}, "Address: type four numbers"),
+        ({"address": "192.168.1.255"}, "is not for a device"),
+        ({"address": "127.0.0.1"}, "cannot be used here"),
+        ({"address": "169.254.1.1"}, "cannot be used here"),
+        ({"mask": "255.0.255.0"}, "Subnet mask"),
+        ({"mask": "31"}, "Subnet mask"),
+        ({"router": "192.168.2.1"}, "is not in the relay's network"),
+        ({"router": "192.168.1.20"}, "the relay's own address"),
+        ({"dns": ""}, "DNS server"),
+        ({"dns": "1.1.1.1 8.8.8.8 9.9.9.9"}, "DNS server"),
+        ({"dns": "dns.example"}, "DNS server"),
+        ({"card": "docker0"}, "Choose a network socket"),
+        ({"card": ["enp1s0"]}, "Choose a network socket"),
+        ({"mode": "bridge"}, "Choose an automatic or a fixed address"),
+    ):
+        with pytest.raises(ValueError, match=re.escape(words)):
+            feed_serve.network_check(FIXED | wrong, cards)
+    with pytest.raises(ValueError):
+        feed_serve.network_check("fixed", cards)
+
+
+@sync
+async def test_the_page_asks_the_box_for_a_network_address(tmp_path, monkeypatch):
+    async with serving(tmp_path, monkeypatch) as (page, clock, _):
+        box = page.host = Box()
+        # Not without a sign-in, and not from another site.
+        assert await Browser(page).ask("POST", "/api/network", FIXED) == 401
+        browser = await signed_in(page, clock)
+        assert await browser.ask("POST", "/api/network", FIXED, headers={}) == 403
+        assert await browser.ask("GET", "/api/state") == 200
+        assert browser.json()["network"] == box.said
+        assert await browser.ask("POST", "/api/network", FIXED | {"router": "10.0.0.1"}) == 422  # fmt: skip
+        assert "is not in the relay" in browser.text and not box.requests
+        assert await browser.ask("POST", "/api/network", FIXED) == 200
+        assert browser.json() == {"ok": True, "id": "ab" * 16, "address": "192.168.1.20/24"}  # fmt: skip
+        assert box.requests == [feed_serve.network_check(FIXED, ["enp1s0", "enp2s0"])]
+        assert [e["kind"] for e in page.events][-1] == "network"
+        # One at a time: not while the box tries the settings, nor right after.
+        assert await browser.ask("POST", "/api/network", {"mode": "automatic"}) == 409
+        clock[0] += 91
+        box.said["order"] = {"id": "ab" * 16, "state": "taken", "why": "", "at": 1}
+        assert await browser.ask("POST", "/api/network", {"mode": "automatic"}) == 409
+        box.said["order"]["state"] = "undone"
+        assert await browser.ask("POST", "/api/network", {"mode": "automatic"}) == 200
+        assert box.requests[-1] == {"mode": "automatic"}
+        # A box that is still being set up, or whose screen program is silent.
+        clock[0] += 91
+        box.said["able"] = False
+        assert await browser.ask("POST", "/api/network", FIXED) == 409
+        # Ubuntu and Windows: the network is the computer's own.
+        page.host = Host()
+        assert await browser.ask("POST", "/api/network", FIXED) == 409
+        assert "belongs to its computer" in browser.text
+        assert await browser.ask("GET", "/api/state") == 200
+        assert browser.json()["network"] is None
+        assert len(box.requests) == 2
+
+
+def test_the_relay_reads_and_asks_the_screen_program_through_files(tmp_path, monkeypatch):  # fmt: skip
+    import connector
+
+    updater, state = tmp_path / "updater", tmp_path / "state"
+    updater.mkdir()
+    state.mkdir()
+    monkeypatch.setenv("OUTER_STATUS", str(updater / "status.json"))
+    monkeypatch.setitem(connector.STATE, "path", state)
+    host = connector.PageHost("hub.example", tmp_path, None, None)
+    assert host.network() is None  # Ubuntu, Windows, and a box with an older install
+    said = {"v": 1, "at": int(time.time()), "able": True, "cards": CARDS, "order": {"id": "cd" * 16, "at": 5, "state": "undone", "why": "The relay did not reach Stratum: Stratum Core does not answer (N5)."}, "now": {"card": "enp1s0", "address": "192.168.1.57/24", "router": "192.168.1.1", "dns": ["192.168.1.1"], "fixed": False}}  # fmt: skip
+    place = updater / connector.NETWORK_SAID
+    place.write_text(json.dumps(said))
+    shown = host.network()
+    assert shown == {k: said[k] for k in ("able", "now", "cards", "order")}
+    # What it says is from another program: only what has the right shape is shown.
+    place.write_text(json.dumps(said | {"at": int(time.time()) - 600}))
+    assert host.network()["able"] is False  # nothing would hear a request
+    odd = said | {"cards": [*CARDS, {"name": "<script>", "cable": True, "mac": ""}], "now": said["now"] | {"address": "x" * 500, "router": 7}}  # fmt: skip
+    place.write_text(json.dumps(odd))
+    shown = host.network()
+    assert [c["name"] for c in shown["cards"]] == ["enp1s0", "enp2s0"]
+    assert len(shown["now"]["address"]) == 18 and shown["now"]["router"] == ""
+    for broken in ("", "[]", "{}", '{"now": 1, "able": true, "at": 1}', "x" * 9000):
+        place.write_text(broken)
+        assert host.network() is None
+    # The request holds values only, in the shape box_screen.asked() takes.
+    chosen = feed_serve.network_check(FIXED, ["enp1s0", "enp2s0"])
+    number = host.network_ask(chosen)
+    request = json.loads((state / connector.NETWORK_ASKED).read_text())
+    assert request.pop("id") == number and re.fullmatch(r"[0-9a-f]{32}", number)
+    assert abs(request.pop("at") - time.time()) < 5
+    assert request == chosen
+    assert all(isinstance(v, str) and len(v) <= 64 for v in request.values())
+    assert len((state / connector.NETWORK_ASKED).read_bytes()) < 2000
+    assert host.network_ask({"mode": "automatic"}) != number
+
+
 def test_where_the_page_listens_in_each_install(monkeypatch):
     for name in ("CONNECTOR_KIND", "CONNECTOR_WEB_PORT", "CONNECTOR_WEB_PUBLISHED"):
         monkeypatch.delenv(name, raising=False)
@@ -786,8 +927,13 @@ def test_what_happened_at_the_page_is_kept_once(client):
     # What a relay says is checked: a broken report changes nothing and breaks nothing.
     reply = site_exchange(identity, EMPTY | {"web": {"now": 1, "port": 447, "listening": "yes", "sessions": -1, "events": [{"kind": "<script>"}]}})  # fmt: skip
     assert "web" not in reply
-    reply = said(identity, events=[{"n": 15, "at": 1, "kind": "signed-in", "address": "not an address <b>", "user": "x\x00y", "how": "stratum"}])  # fmt: skip
-    assert reply["web"] == {"have": 15}
+    network = {"n": 16, "at": db.now(), "kind": "network", "address": "192.0.2.9", "user": "sam", "how": "stratum"}  # fmt: skip
+    assert said(identity, events=[network])["web"] == {"have": 16}
+    texts = [e["text"] for e in client.get(f"/connectors/{uid}/health").json()["log"]]
+    assert any("sam asked for a new network address of the relay on its page, from 192.0.2.9" in t for t in texts)  # fmt: skip
+    assert "change relay network address at its page" in json.dumps(client.get("/audit").json())  # fmt: skip
+    reply = said(identity, events=[{"n": 17, "at": 1, "kind": "signed-in", "address": "not an address <b>", "user": "x\x00y", "how": "stratum"}])  # fmt: skip
+    assert reply["web"] == {"have": 17}
     texts = [e["text"] for e in client.get(f"/connectors/{uid}/health").json()["log"]]
     assert any("from an unknown address" in t for t in texts)
     assert not any("<b>" in t or "\x00" in t for t in texts)

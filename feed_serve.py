@@ -403,6 +403,7 @@ from collections import deque
 from urllib.parse import parse_qs, urlsplit
 
 PAGE_PORT = 447
+NETWORK_AGAIN = 90  # seconds until the page may ask for another network address
 PAGE_INSIDE = 8447  # where it listens in a container, published as 447
 PAGE_USER = "relay"
 ROTATE = 12 * 3600  # a password of the relay's own sign-in counts this long
@@ -521,6 +522,80 @@ def local_check(given):
             )
         lan = str(address)
     return {"proxy": proxy[:200] or None, "lan": lan or None}
+
+
+def _address(words, name):
+    try:
+        value = ipaddress.IPv4Address(str(words).strip())
+    except ValueError:
+        raise ValueError(
+            f"{name}: type four numbers with dots, like 192.168.1.20."
+        ) from None
+    if (
+        value.is_multicast
+        or value.is_loopback
+        or value.is_unspecified
+        or value.is_link_local
+        or value.is_reserved
+    ):
+        raise ValueError(f"{name}: {value} cannot be used here.")
+    return value
+
+
+def network_check(given, cards):
+    """The network address of a relay from Stratum's image as typed on the page,
+    checked the way its own screen checks it (box_screen.settings). That program checks
+    again before it uses anything: this is for a sentence about the first mistake.
+    ValueError has that sentence."""
+    if not isinstance(given, dict):
+        raise ValueError("These settings could not be read.")  # noqa: TRY004
+    if given.get("mode") == "automatic":
+        return {"mode": "automatic"}
+    if given.get("mode") != "fixed":
+        raise ValueError("Choose an automatic or a fixed address.")
+    card = given.get("card")
+    if card not in cards:
+        raise ValueError("Choose a network socket.")
+    typed, _, size = str(given.get("address") or "").strip().partition("/")
+    own = _address(typed, "Address")
+    mask = (size or str(given.get("mask") or "")).strip().lstrip("/")
+    try:
+        if re.fullmatch(r"\d{1,2}", mask):
+            bits = int(mask)
+        else:
+            number = int(ipaddress.IPv4Address(mask))
+            bits = number.bit_count()
+            if number != (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF:
+                raise ValueError
+    except ValueError:
+        raise ValueError("Subnet mask: type it like 255.255.255.0 or 24.") from None
+    if not 8 <= bits <= 30:
+        raise ValueError("Subnet mask: between 255.0.0.0 (8) and 255.255.255.252 (30).")
+    net = ipaddress.IPv4Network((own, bits), strict=False)
+    if own in (net.network_address, net.broadcast_address):
+        raise ValueError(f"Address: {own} is not for a device in {net}.")
+    router = _address(given.get("router") or "", "Router")
+    if router not in net or router in (net.network_address, net.broadcast_address):
+        raise ValueError(f"Router: {router} is not in the relay's network {net}.")
+    if router == own:
+        raise ValueError("Router: this is the relay's own address.")
+    dns = [
+        _address(item, "DNS server")
+        for item in re.split(r"[ ,]+", str(given.get("dns") or "").strip())
+        if item
+    ]
+    if not 1 <= len(dns) <= 2:
+        raise ValueError(
+            "DNS server: type one address, or two with a space between them."
+        )
+    return {
+        "mode": "fixed",
+        "card": card,
+        "address": f"{own}/{bits}",
+        "mask": "",
+        "router": str(router),
+        "dns": " ".join(str(item) for item in dns),
+    }
 
 
 def local_read(state):
@@ -693,6 +768,13 @@ class Quiet:
     def log(self):
         return []
 
+    def network(self):
+        """How the network of a relay from Stratum's image is set, or None elsewhere."""
+        return
+
+    def network_ask(self, chosen):
+        raise ValueError("The network address of this relay is not set here.")
+
 
 def _private(address) -> bool:
     try:
@@ -729,6 +811,7 @@ class Page:
         self.said = 0.0
         self.fresh = True
         self.testing = False
+        self.networked = -1e9  # when a new network address was last asked for
 
     # ------------------------------------------------------- settings and listening
 
@@ -1209,6 +1292,29 @@ class Page:
                 ) from None
             self.note("settings", request["peer"], session["user"], session["how"])
             return self.json({"ok": True, "settings": chosen})
+        if path == "/api/network":
+            now = await asyncio.to_thread(self.host.network)
+            if not now or not now.get("able"):
+                raise Refused(
+                    409,
+                    "The network address of this relay is not set here. On a relay "
+                    "that was not installed from Stratum's image it belongs to its "
+                    "computer.",
+                )
+            if (now.get("order") or {}).get("state") == "taken" or (
+                self.clock() - self.networked < NETWORK_AGAIN
+            ):
+                raise Refused(409, "The relay is changing its address. Wait a minute.")
+            try:
+                chosen = network_check(data, [c["name"] for c in now["cards"]])
+                asked = await asyncio.to_thread(self.host.network_ask, chosen)
+            except ValueError as wrong:
+                raise Refused(422, str(wrong)) from None
+            self.networked = self.clock()
+            self.note("network", request["peer"], session["user"], session["how"])
+            return self.json(
+                {"ok": True, "id": asked, "address": chosen.get("address", "")}
+            )
         if path == "/api/restart":
             what = data.get("what")
             if what not in ("software", "computer"):
@@ -1254,6 +1360,7 @@ class Page:
                 ),
                 about=self.host.about(),
                 settings=local_read(self.state) if self.state else {},
+                network=self.host.network(),
                 print=self.print_,
             )
         return out
@@ -1407,6 +1514,7 @@ main{max-width:920px;margin:0 auto;padding:20px;display:grid;gap:16px}
 .card,section{background:var(--raised);border:1px solid var(--border);border-radius:10px;padding:18px}
 main.card{max-width:440px;margin:60px auto;display:grid;gap:12px}
 h1{font-size:18px;font-weight:650}h2{font-size:15px;font-weight:650;margin-bottom:10px}
+select{appearance:auto;width:100%;background:var(--input)}
 button,input,select{font:inherit;color:inherit;border:1px solid var(--border);background:var(--base);border-radius:8px;min-height:37px;padding:0 14px}
 button{cursor:pointer;font-weight:550;white-space:nowrap}button:hover:not(:disabled){border-color:var(--muted)}button:disabled{opacity:.5;cursor:default}
 button.primary{background:var(--orange);color:#17120c;border-color:transparent;font-weight:620}
@@ -1415,7 +1523,7 @@ input{width:100%;background:var(--input);padding:9px 12px}input:focus{outline:0;
 label{display:grid;gap:5px;font-size:13px;color:var(--muted)}label input{color:var(--text);font-size:14px}
 .sign{max-width:820px;margin:40px auto 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
 .sign section{display:grid;gap:12px;align-content:start}.sign-form{display:grid;gap:12px}.sign button,#settings button{justify-self:start}
-section>p.quiet{margin-bottom:10px}
+section>p.quiet{margin-bottom:10px}section>.alert,section>form{margin:12px 0}.grid{align-items:start}
 dl{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:7px 18px}dt{color:var(--muted)}dd{min-width:0;overflow-wrap:anywhere}
 .mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:13px}
 .badge{display:inline-block;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:600;border:1px solid}
@@ -1477,6 +1585,7 @@ PAGE_JS = r"""'use strict';
       <dt>Address</dt><dd class="mono">${esc(a.lan || 'not known')}</dd>
       <dt>Version</dt><dd>${esc(a.version || '—')}</dd>
       <dt>Runs as</dt><dd>${esc(runs[a.kind] || a.kind || '—')}${a.box ? ', on a relay installed from Stratum’s image' : ''}</dd>
+      <dt>Clock</dt><dd>${esc(new Date(a.now * 1000).toLocaleString())}${Math.abs(Date.now() / 1000 - a.now) > 120 ? ' <span class="bad">differs from this computer’s clock. A wrong clock stops the connection to Stratum.</span>' : ''}</dd>
       <dt>Running for</dt><dd>${a.since ? esc(lasted(Math.max(0, a.now - a.since))) : '—'}</dd>
       ${listening ? `<dt>Receives on</dt><dd>${listening}</dd>` : ''}
       ${a.networks ? `<dt>Networks of the site</dt><dd class="mono">${esc(a.networks)}</dd>` : ''}
@@ -1488,7 +1597,8 @@ PAGE_JS = r"""'use strict';
       <label>Proxy to reach Stratum<input name="proxy" placeholder="None" value="${esc(set.proxy || '')}" spellcheck="false"><small>Like http://proxy.example.net:3128, without a password. Empty: ${esc(a.installed_proxy || 'no proxy')}.</small></label>
       <label>Address that devices send to<input name="lan" placeholder="Found automatically" value="${esc(set.lan || '')}" spellcheck="false"><small>Stratum tells switches and firewalls to send their logs here. Empty: found automatically.</small></label>
       <div class="row"><button class="primary">Save</button></div></form>
-      <p class="quiet">Which Stratum this relay belongs to cannot be changed here. The network address of a relay from Stratum’s image is set at its own screen.</p></section>
+      <p class="quiet">Which Stratum this relay belongs to cannot be changed here.</p></section>
+    ${networkPart()}
     <section><h2>Log</h2><p class="quiet">What the relay software says about itself. It holds no passwords and nothing a device sent.</p>
       <div class="row"><button type="button" data-do="log">${lines ? 'Read again' : 'Show the log'}</button></div>
       ${lines ? `<div class="log" tabindex="0">${lines.length ? lines.map(l => `<div><time>${esc(new Date(l.t * 1000).toLocaleString())}</time><span class="${l.l === 'info' ? '' : l.l === 'warning' ? 'warn' : 'bad'}">${esc(l.m)}</span></div>`).join('') : 'Nothing yet.'}</div>` : ''}</section>
@@ -1496,23 +1606,54 @@ PAGE_JS = r"""'use strict';
       <div class="row"><button type="button" data-do="software">Restart the relay software</button>${a.box ? '<button type="button" data-do="computer">Restart the whole relay</button>' : ''}</div></section>`;
   }
 
+  // The network address of a relay from Stratum's image. The relay asks the program
+  // behind its screen, which checks everything again and goes back by itself.
+  const mask = size => { const n = size ? (0xffffffff << (32 - size)) >>> 0 : 0; return [24, 16, 8, 0].map(s => (n >>> s) & 255).join('.'); };
+  function networkPart() {
+    const n = state.network;
+    if (!n) return state.about?.box ? '<section><h2>Network address</h2><p class="quiet">This relay cannot change its address from this page yet. That comes with the next update of its install. Until then it is set at the relay’s own screen, with a keyboard.</p></section>' : '';
+    const now = n.now, [own, size] = (now.address || '').split('/'), last = n.order || {};
+    const told = last.state === 'taken' ? ['info', 'The relay is trying the new settings. This takes up to a minute.']
+      : last.state === 'kept' ? ['info', `The settings asked for ${esc(new Date(last.at * 1000).toLocaleString())} are in use.`]
+      : last.state === 'undone' ? ['', `The settings asked for ${esc(new Date(last.at * 1000).toLocaleString())} were not kept, and the old ones are back. ${esc(last.why)}`]
+      : last.state === 'refused' ? ['', `The relay did not take the settings. ${esc(last.why)}`] : null;
+    const fixed = (edited.has('mode') ? chosenMode : now.fixed ? 'fixed' : 'automatic') === 'fixed';
+    return `<section><h2>Network address</h2>
+      <dl><dt>In use now</dt><dd><span class="mono">${esc(now.address || 'no address')}</span> · ${now.fixed ? 'fixed' : 'automatic (DHCP)'}</dd>
+        <dt>Router</dt><dd class="mono">${esc(now.router || '—')}</dd><dt>DNS server</dt><dd class="mono">${esc(now.dns.join(', ') || '—')}</dd>
+        <dt>Socket</dt><dd class="mono">${esc(now.card || '—')}</dd></dl>
+      ${told ? `<p class="alert ${told[0]}" role="status">${told[1]}</p>` : ''}
+      ${n.able ? `<form id="network" class="grid" autocomplete="off">
+        <label>How it gets its address<select name="mode"><option value="automatic"${fixed ? '' : ' selected'}>Automatic (DHCP)</option><option value="fixed"${fixed ? ' selected' : ''}>Fixed address</option></select></label>
+        ${fixed ? `<label>Address<input name="address" value="${esc(own || '')}" placeholder="192.168.1.20" spellcheck="false" inputmode="decimal" required></label>
+        <label>Subnet mask<input name="mask" value="${esc(size ? mask(Number(size)) : '255.255.255.0')}" spellcheck="false" inputmode="decimal" required></label>
+        <label>Router (gateway)<input name="router" value="${esc(now.router || '')}" spellcheck="false" inputmode="decimal" required></label>
+        <label>DNS server<input name="dns" value="${esc(now.dns.join(' '))}" spellcheck="false" required><small>One address, or two with a space between them.</small></label>
+        <label>Socket<select name="card">${n.cards.map(c => `<option value="${esc(c.name)}"${c.name === now.card ? ' selected' : ''}>${esc(c.name)} · ${esc(c.mac)} · ${c.cable ? 'cable in' : 'no cable'}</option>`).join('')}</select></label>` : ''}
+        <div class="row"><button class="primary"${last.state === 'taken' ? ' disabled' : ''}>Use these settings</button></div></form>
+      <p class="quiet">The relay tries the new settings for about a minute. If it does not reach Stratum with them, it goes back to the old ones by itself, so a mistake here cannot cut it off.</p>`
+      : '<p class="quiet">The address cannot be changed right now: the relay is still being set up, or the program behind its screen does not answer.</p>'}</section>`;
+  }
+  let chosenMode = '';
+
   function draw() {
     if (!state) return;
     $('name').textContent = state.name; $('site').textContent = state.site;
     $('who').hidden = $('out').hidden = !state.signed;
     if (state.signed) $('who').textContent = state.how === 'own' ? 'The relay’s sign-in' : state.user;
-    const typed = {}; main.querySelectorAll('input').forEach(i => { if (i.name && i.type !== 'password') typed[i.name] = i.value; });
+    const typed = {}; main.querySelectorAll('input,select').forEach(i => { if (i.name && i.type !== 'password') typed[i.name] = i.value; });
     const at = document.activeElement?.name;
     main.innerHTML = state.signed ? signedIn() : signIn();
-    if (at || Object.keys(typed).length) main.querySelectorAll('input').forEach(i => { if (i.name in typed && edited.has(i.name)) i.value = typed[i.name]; if (i.name === at) i.focus(); });
+    if (at || Object.keys(typed).length) main.querySelectorAll('input,select').forEach(i => { if (i.name in typed && edited.has(i.name)) i.value = typed[i.name]; if (i.name === at) i.focus(); });
   }
   const edited = new Set();
   main.addEventListener('input', e => { if (e.target.name) edited.add(e.target.name); });
+  main.addEventListener('change', e => { if (e.target.name === 'mode') { edited.add('mode'); chosenMode = e.target.value; draw(); } });
 
   async function load(quiet) {
     try { const was = state?.signed; state = await call('/api/state'); if (was && !state.signed) { note = 'You were signed out. Sign in again.'; steps = lines = null; } }
     catch (error) { if (!quiet) note = error.message; }
-    if (!quiet || !main.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') draw();
+    if (!quiet || !main.contains(document.activeElement) || !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) draw();
   }
 
   main.addEventListener('click', async e => {
@@ -1535,6 +1676,14 @@ PAGE_JS = r"""'use strict';
     const data = Object.fromEntries(new FormData(e.target)); note = '';
     try {
       if (e.target.id === 'own') await call('/api/sign-in', data);
+      if (e.target.id === 'network') {
+        const fixed = data.mode === 'fixed', to = fixed ? data.address.split('/')[0].trim() : '';
+        if (!confirm(fixed ? `Give the relay the address ${to}? If it does not reach Stratum with it within a minute, it goes back to the old one. This page is then at https://${to}${location.port ? ':' + location.port : ''}, and you sign in again there.`
+          : 'Let the relay get its address by itself (DHCP)? Its address can change, and this page moves with it. Stratum shows the new address on the relay’s page. If the relay does not reach Stratum within a minute, it goes back.')) return;
+        await call('/api/network', data); ['mode', 'address', 'mask', 'router', 'dns', 'card'].forEach(n => edited.delete(n));
+        note = {good:true, text:fixed ? `The relay is changing its address. In a minute, open https://${to}${location.port ? ':' + location.port : ''} and sign in again. If that does not open, the relay went back to this address.`
+          : 'The relay is asking the network for an address. If this page stops answering, look up the new address in Stratum, on this relay’s page.'};
+      }
       if (e.target.id === 'settings') { await call('/api/settings', data); edited.clear(); note = {good:true, text:'Saved. The relay uses it from its next connection.'}; }
     } catch (error) { note = error.message; }
     await load();
