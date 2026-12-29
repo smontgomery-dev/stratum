@@ -34,6 +34,8 @@ def add_device(g, kind):
     g.evaluate("navigate('devices')")
     g.evaluate("enroll()")
     g.click(f"#enroll-kinds [data-kind={kind}]")
+    if kind == "firewall":  # it has a form of its own, which opens the Meraki setup
+        return g.click("#af-makes [data-make=meraki]")
     g.click("#enroll-vendors [data-vendor=meraki]")
     # One choice, wherever an administrator looks for it.
     expect(g.locator("#enroll-profiles button")).to_have_count(1)
@@ -47,8 +49,6 @@ def test_a_firewall_then_a_whole_stack(client, lab, monkeypatch):  # noqa: F811
 
         add_device(g, "switch")
         add_device(g, "firewall")
-        shot("01-add-device")
-        g.click("#save")
         expect(body).to_contain_text("Paste a Meraki Dashboard API key")
         g.fill("#mk-secret", KEY)
         shot("02-api-key")
@@ -204,8 +204,7 @@ def test_add_firewall_leads_to_the_same_setup(client, lab):  # noqa: F811
     with console() as g:
         g.evaluate("navigate('firewall')")
         g.click("#firewall-add")
-        g.select_option("#guide [name=vendor]", "meraki")
-        g.locator("#guide button", has_text="Set up Cisco Meraki").click()
+        g.click("#af-makes [data-make=meraki]")
         expect(g.locator("#mk-body")).to_contain_text("Paste a Meraki Dashboard")
 
 
@@ -239,7 +238,6 @@ def test_one_full_key_sets_up_every_site(client, lab, monkeypatch):  # noqa: F81
         shot = shooter(g)
         body = g.locator(box)
         add_device(g, "firewall")
-        g.click("#save")
         g.fill("#mk-secret", WRITE_KEY)
         shot("20-full-key")
         body.locator("button.primary").click()

@@ -79,6 +79,10 @@ def seconds(task):
         import watchguard_setup
 
         return watchguard_setup.SECONDS
+    if task["op"].startswith("firewall-"):
+        import firewall_makes
+
+        return firewall_makes.SECONDS
     return SECONDS
 
 
@@ -399,6 +403,10 @@ async def run(address, account, task, transport=None, opener=None):
         import watchguard_setup
 
         return await watchguard_setup.run(address, account, task, opener)
+    if task["op"].startswith("firewall-"):
+        import firewall_makes
+
+        return await firewall_makes.run(address, account, task, transport, opener)
     if task["op"].startswith("paloalto-"):  # the same kind of job for another make
         import flare_paloalto
 

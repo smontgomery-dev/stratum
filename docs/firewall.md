@@ -94,11 +94,40 @@ Every polled firewall also gets its interfaces with link state, RX/TX rate (the 
 | WatchGuard | MIB-II ipRouteTable where Fireware answers | BGP4-MIB if published | OSPF-MIB if published |
 | Palo Alto | Unavailable: PAN-OS publishes only the MIB-II system and interfaces groups over SNMP | Unavailable | Unavailable |
 
+### Add a firewall with one sign-in
+
+**Add device › Firewall**, or **Add firewall** on Firewall logs. Choose the make, type its address and give one sign-in. Stratum reads the firewall, shows every change it would make, and after **Set up and add** does all of it: SNMP, syslog to the site's Stratum Relay, the test, and the entry in Stratum with the name the firewall has.
+
+| Make | What you give | What Stratum sets up |
+|---|---|---|
+| FortiGate | Admin sign-in, or an [API key](#fortigate-set-up-by-stratum) | An API administrator of its own, SNMP user and agent, SNMP on the interface, a free syslog server, and blocking clients if ticked |
+| Palo Alto Networks | Admin sign-in or API key | SNMP user and view, SNMP on the management port or the interface's management profile, syslog server, system and configuration logs, log forwarding for traffic and threats, commit |
+| Cisco ASA | Admin sign-in, and the enable password if it is another one | SNMP user and hosts, syslog host, level informational, `write memory` |
+| Cisco Meraki | API key | [Its own setup](meraki.md) |
+| [WatchGuard Firebox](#watchguard-set-up-by-stratum) | Admin sign-in | Its own administrator, SNMP, a policy and syslog |
+| Sophos Firewall | Admin sign-in. Turn on the API first and allow the Stratum Relay's address | SNMP user and agent, a local service rule for SNMP, a syslog server with every kind of log |
+| Juniper SRX | Admin sign-in | SNMP user and view, SNMP on the zone or interface, system and security logs, commit |
+| Check Point | Gaia admin sign-in of the gateway | SNMP user and agent, system logs. The rule for SNMP and the connection logs belong to your management server |
+| MikroTik | Admin sign-in | SNMP user, one input rule for SNMP, logs of firewall, DHCP, DNS and system |
+| OPNsense | API key and secret | The plugin `os-net-snmp`, SNMP user, a syslog target. A rule for SNMP on another interface than LAN is yours |
+| UniFi gateway | Its console | [The UniFi setup](unifi.md) |
+| Firepower (FTD), SonicWall, pfSense, Barracuda, others | An SNMP user you make | By hand, with the steps on the page |
+
+- **The sign-in is used for the setup and not stored.** It is sent only after you compared the certificate or the SSH key. Afterwards Stratum reads with an SNMPv3 user whose passwords it made. An API key given for a FortiGate or a Palo Alto is kept, encrypted, because Stratum reads more with it.
+- **Nothing is written before the review**, and the firewall is read again before the first change. If a step fails, or SNMP does not answer, Stratum takes its changes back, says what it could not take back, and does not add the firewall. **Add it anyway** keeps them when only SNMP does not answer. A Palo Alto is added all the same once its commit is done.
+- SNMP uses SHA-256 and AES. Where a release refuses SHA-256, Stratum uses SHA-1. OPNsense's plugin always uses SHA-1.
+- A commit on a Palo Alto and the plugin on OPNsense can take some minutes. Keep the window open until then. If you close it, the firewall may be set up but is not added: add it again. Junos takes the setup back by itself after five minutes unless Stratum confirmed it.
+- Stratum refuses, and says why: a Palo Alto run by Panorama, with several virtual systems, or with changes of others waiting for a commit; an ASA with several contexts or a standby unit; an SRX that somebody else is configuring.
+- It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **Set up by hand** is always there.
+- Stratum does not change what your rules allow. To see allowed traffic, the rules have to log it.
+
+**Not tried on real firewalls.** Built from the vendors' documentation and tested against simulated ones (`test_firewall_setup.py`). Try a spare firewall of each make first.
+
 ### FortiGate: set up by Stratum
 
-**Add device › Firewall › Fortinet › FortiGate, set up by Stratum** needs one thing from you: an API key. Stratum does the rest over the FortiGate's API.
+With an admin sign-in Stratum makes the API administrator itself: see [above](#add-a-firewall-with-one-sign-in). If you would rather not give one, choose **API key**. Stratum does the rest over the FortiGate's API.
 
-1. Paste the commands the page shows on the FortiGate's command line, as a super administrator. They create the administrator profile and REST API administrator `stratum`, which may be used only from the site's Stratum Relays, and print the key. The profile cannot manage administrators.
+1. Open **How to make one** and paste its commands on the FortiGate's command line, as a super administrator. They create the administrator profile and REST API administrator `stratum`, which may be used only from the site's Stratum Relays, and print the key. The profile cannot manage administrators.
 2. Paste the key in Stratum with the address of the FortiGate, and compare its certificate. The key is not sent before that. HTTPS must be allowed on the interface Stratum reaches.
 3. Read what Stratum will change, then choose **Set up and add**.
 
@@ -111,7 +140,7 @@ Every polled firewall also gets its interfaces with link state, RX/TX rate (the 
 - The firewall is read again before the first change. Each change is read back. If one fails, or SNMP does not answer with the new user, Stratum takes its changes back and does not add the firewall. **Add it anyway** keeps them when only SNMP does not answer.
 - An SNMP user `stratum` that is already there gets new passwords, which cannot be taken back. The review says so.
 - A site without a Stratum Relay gets no logs. The key is then not limited to one address: add a trusted host yourself.
-- It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **FortiGate, set up by hand** asks for the SNMP user and the API key, and shows the syslog commands in its last step.
+- It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **Set up by hand** asks for the SNMP user and the API key, and shows the syslog commands in its last step.
 - To see allowed traffic, set **Log Allowed Traffic** to **All Sessions** in your policies. Stratum does not change policies.
 - The key needs **Read/Write** on **System**, **Network** and **Log & Report** only for the setup. The last step has commands that lower them to read. Changing firewall rules, configuring FortiSwitch ports and backing up the configuration need more rights than this profile has: see [firewall-config.md](firewall-config.md), [fortinet.md](fortinet.md) and [config-backups.md](config-backups.md).
 - **Not tried on a real FortiGate.** Built from Fortinet's documentation and tested against a simulated one (`test_fortigate_setup.py`). Try it on a spare FortiGate first.
@@ -128,7 +157,7 @@ When SNMP gives no answer, a FortiGate with a token is read over the REST API al
 
 ### WatchGuard: set up by Stratum
 
-**Add device › Firewall › WatchGuard › WatchGuard Firebox, set up by Stratum** needs the sign-in of a Device Administrator, once. Stratum uses it over the Firebox's command line (SSH, TCP 4118), then works with an administrator of its own and does not store the one you gave.
+**Add device › Firewall › WatchGuard Firebox** needs the sign-in of a Device Administrator, once. Stratum uses it over the Firebox's command line (SSH, TCP 4118), then works with an administrator of its own and does not store the one you gave.
 
 1. Enter the address of a trusted or optional interface and the administrator's user name and password. Compare the SSH key of the Firebox. The password is not sent before that.
 2. Read what Stratum will change, then choose **Set up and add**.
@@ -146,7 +175,7 @@ When SNMP gives no answer, a FortiGate with a token is read over the REST API al
 - It needs Fireware 12.4 or later, and the policy **WatchGuard** has to allow TCP 4118 from the Stratum Relay. In a FireCluster, use the address of the cluster, not of a member. By default only one Device Administrator can be signed in for changes: sign out elsewhere first.
 - Fireware's command line sends syslog to UDP 514 only. With a Stratum Relay on another port, the review skips the logs: set the port by hand under **System › Logging › Syslog Server**.
 - A logon disclaimer on the Firebox is accepted for you.
-- It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **WatchGuard Firebox, set up by hand** asks for the SNMP user instead.
+- It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **Set up by hand** asks for the SNMP user instead.
 - To see allowed traffic, turn on **Send a log message** in the policies you care about. [Stratum Flare](flare.md#a-watchguard-firebox) stays a setup by hand.
 
 **Change the passwords later.** On the page of the Firebox, **Access Stratum manages** shows when they were last changed, and **Change it now** gives the administrator and the SNMP user new ones. Only an administrator can do it, and nothing changes them on a schedule. Stratum keeps the new passwords beside the old ones until it has signed in with them. If the connection breaks in between, the page says so and **Find out** tries both. Nobody is ever shown a password.

@@ -98,7 +98,7 @@ const firewallView = (() => {
 
   function addForm(sites, vendors) {
     const {panel, field, action} = opUI;
-    const form = panel('Add firewall',
+    const form = panel('Receive logs of a firewall',
       field('site', 'Site', sites.map(s => [s, s]), $('site').value || sites[0] || '') +
       `<label>Name<input name="name" maxlength="64" required pattern="[\\w .()/\\-]{1,64}" placeholder="Main firewall"></label>
        <label>Address the firewall sends syslog from<input name="address" maxlength="15" required placeholder="192.168.1.1" inputmode="decimal"></label>` +
@@ -362,13 +362,14 @@ const firewallView = (() => {
     const body = data.error ? `<p class="error" role="alert">${esc(data.error)}</p>` : tab === 'traffic' ? trafficTab(data, views.traffic)
       : isLog(tab) ? eventsTab(data, views[tab], tab, list) : {overview:overviewTab, dns:dnsTab, dhcp:dhcpTab}[tab](data);
     const sites = locations.map(s => s.name).filter(n => !$('site').value || n === $('site').value);
+    const add = () => addFirewall.open({site:sites.length === 1 ? sites[0] : ''}, () => addForm(sites, list.vendors));
     // First run: one explanation and one button, not empty tabs.
     if (!list.firewalls.length) {
       root.innerHTML = `<section class="panel fwlog-none">${empty('shield', 'No firewall yet',
         `Add a firewall and point its syslog at the Stratum Relay of its site. Stratum then shows its traffic, security events, VPN, sign-ins and changes, DNS lookups and DHCP leases, kept for ${list.days} days.`,
         admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : '')}</section>`;
       const first = root.querySelector('#firewall-add');
-      if (first) first.onclick = () => addForm(sites, list.vendors);
+      if (first) first.onclick = () => add();
       return;
     }
     const receiving = list.firewalls.filter(f => recent(f.last_seen) || recent(f.cloud_read)).length, all = list.firewalls.length;
@@ -406,8 +407,8 @@ const firewallView = (() => {
     });
     const seek = root.querySelector('[data-seek]');
     if (seek) seek.onsubmit = e => { e.preventDefault(); views[tab].q = seek.elements.q.value.trim(); redraw() };
-    const add = root.querySelector('#firewall-add');
-    if (add) add.onclick = () => addForm(sites, list.vendors);
+    const another = root.querySelector('#firewall-add');
+    if (another) another.onclick = () => add();
     on('[data-logs-for]', b => setupPanel(list.firewalls.find(f => f.id === b.dataset.logsFor)));
     on('[data-remove]', async b => {
       b.disabled = true;

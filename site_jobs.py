@@ -75,8 +75,9 @@ def limit(kind, job):
     ):
         return LONG_POLL
     if kind == "check" and isinstance(job, dict) and job.get("task"):
-        # A Firebox takes longer (watchguard_setup.SECONDS).
-        return SETUP + 18 * str(job["task"].get("op")).startswith("watchguard-")
+        # Over a command line it takes longer (SECONDS of these two modules).
+        long = ("watchguard-", "firewall-")
+        return SETUP + 18 * str(job["task"].get("op")).startswith(long)
     return LIMITS[kind]
 
 

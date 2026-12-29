@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.15",
+    "date": "2026-12-29",
+    "id": "7f30738abd27",
+    "features": [
+      "Add a firewall in one form: choose the make, give its address and an admin sign-in or API key. Stratum shows what it will change, then sets up SNMP and logging, tests SNMP and adds the firewall. For FortiGate, Palo Alto, Cisco ASA, Juniper SRX, Check Point, MikroTik, OPNsense, Sophos and WatchGuard.",
+      "The sign-in you give for a firewall is used once and not stored. When a step fails, Stratum takes its changes back and says what it could not."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.14",
     "date": "2026-12-29",
     "id": "33e66ed25587",

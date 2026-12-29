@@ -10,8 +10,8 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from add_firewall_app import choose, fits
 from firewall_quarantine_app import console, shooter, side
-from fortigate_setup_app import choose, fits
 from playwright.sync_api import expect
 
 import db
@@ -56,45 +56,39 @@ def test_set_up_by_stratum_and_managed_later(net):
             shot(name)
             g.set_viewport_size({"width": 1376, "height": 900})
 
-        g.evaluate("enroll()")
-        g.locator("#enroll-kinds button", has_text="Firewall").click()
-        g.locator("#enroll-vendors button", has_text="WatchGuard").click()
-        automatic = g.locator("#enroll-profiles button", has_text="set up by Stratum")
-        expect(automatic).to_have_attribute("aria-pressed", "true")
-        shot("0-add-a-firewall")
-        g.click("#save")
-        page = g.locator("#wg-body")
-        g.select_option("#wg-body [name=site]", SITE)
-        g.fill("#wg-body [name=name]", "edge-firebox-01")
-        g.fill("#wg-body [name=address]", BOX)
-        g.fill("#wg-body [name=password]", ADMIN[1])
+        page = g.locator("#af-body")
+        choose(g, "watchguard")
+        g.select_option("#af-body [name=site]", SITE)
+        g.fill("#af-body [name=address]", BOX)
+        g.fill("#af-body [name=username]", ADMIN[0])
+        g.fill("#af-body [name=password]", ADMIN[1])
         shot("1-sign-in")
         phone("1-sign-in-phone")
-        g.click("#wg-body button[type=submit]")
-        expect(page).to_contain_text("Confirm the SSH key of the Firebox")
+        g.click("#af-body button[type=submit]")
+        expect(page).to_contain_text("Is this your firewall?")
         assert not box.seen
         shot("2-ssh-key")
-        g.click("[data-wg=trust]")
+        g.click("[data-af=trust]")
         expect(page).to_contain_text("Nothing has been changed yet")
         expect(page).to_contain_text("192.0.2.77")
-        expect(g.locator("#wg-body button[type=submit]")).to_be_disabled()
+        expect(g.locator("#af-body button[type=submit]")).to_be_disabled()
         shot("3-other-syslog-server")
-        g.select_option("#wg-body [name=slot]", "2")
-        expect(g.locator("#wg-body button[type=submit]")).to_be_enabled(timeout=15000)
+        g.select_option("#af-body [name=slot]", "2")
+        expect(g.locator("#af-body button[type=submit]")).to_be_enabled(timeout=15000)
         assert not box.writes()
         shot("4-review")
         phone("4-review-phone")
         # SNMP does not answer: everything is taken back, and the reason stands there.
-        g.click("#wg-body button[type=submit]")
+        g.click("#af-body button[type=submit]")
         expect(page).to_contain_text("took its changes back", timeout=60000)
-        expect(g.locator("[data-wg=anyway]")).to_be_visible()
+        expect(g.locator("[data-af=anyway]")).to_be_visible()
         assert not box.rules and box.logs[2] is None
         shot("5-snmp-fails")
         # The review was read again: the disabled account is there now.
         expect(page).to_contain_text("Replace", timeout=15000)
         say.snmp = True
-        g.locator("#wg-body button", has_text="Try again").click()
-        expect(page).to_contain_text("edge-firebox-01 is added", timeout=30000)
+        g.locator("#af-body button", has_text="Try again").click()
+        expect(page).to_contain_text("edge-box is added", timeout=30000)
         expect(page).to_contain_text("Waiting for the first message")
         assert box.logs == {1: "192.0.2.77", 2: "192.0.2.5", 3: None}
         shot("6-added")
@@ -108,9 +102,10 @@ def test_set_up_by_stratum_and_managed_later(net):
         expect(page).to_contain_text("Logs are arriving", timeout=12000)
         phone("6-added-phone")
         assert ADMIN[1] not in g.content()
-        g.click("[data-wg=finish]")
-        expect(g.locator("#watchguard-setup")).to_be_hidden()
-        expect(g.locator("#device-title")).to_contain_text("edge-firebox-01")
+        g.click("[data-af=finish]")
+        expect(g.locator("#add-firewall")).to_be_hidden()
+        expect(g.locator("#device-title")).to_contain_text("edge-box")
+        page = g.locator("#wg-body")
         # The passwords later, from the page of the Firebox.
         link = g.locator("[data-managed-passwords]")
         expect(link).to_be_visible()
@@ -138,6 +133,8 @@ def test_by_hand_names_what_a_firebox_offers(net):
     with console() as g:
         shot = shooter(g)
         choose(g, "watchguard")
+        g.select_option("#af-body [name=site]", SITE)
+        g.click("[data-af=hand]")
         assert fits(g)
         shot("11-by-hand")
         expect(g.locator("#enroll")).to_contain_text("DES")

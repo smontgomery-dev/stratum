@@ -86,6 +86,7 @@ import firewall_config
 import firewall_feeds
 import firewall_logs
 import firewall_rules
+import firewall_setup
 import firewall_web
 import firmware
 import firmware_rollouts
@@ -903,11 +904,9 @@ def watchguard_setup_script():
     )
 
 
-@app.get("/fortigate_setup.js", include_in_schema=False)
-def fortigate_setup_script():
-    return FileResponse(
-        ASSETS / "fortigate_setup.js", media_type="application/javascript"
-    )
+@app.get("/add_firewall.js", include_in_schema=False)
+def add_firewall_script():
+    return FileResponse(ASSETS / "add_firewall.js", media_type="application/javascript")
 
 
 @app.get("/unifi_hosted.js", include_in_schema=False)
@@ -1319,6 +1318,8 @@ class Device(Credentials):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
     # A management IPv4 address; for Meraki, the Dashboard API host.
     address: str = Field(min_length=1, max_length=64)
+    # The third line can be a PAN-OS API key, which can be long.
+    password: SecretStr = Field(min_length=1, max_length=2100)
     site: str = Field(min_length=1, max_length=80)
     platform: Literal[platforms.ENROLLABLE] = "nxos"  # type: ignore[valid-type]
 
@@ -2935,6 +2936,61 @@ async def fortigate_start(
     )
 
 
+@app.post("/firewall-setup/check")
+async def firewall_check(data: firewall_setup.Ask, user: ScopedUser, request: Request):
+    """Read a firewall and say what Stratum would change on it."""
+    return await firewall_setup.check(
+        user, token(security.cookie(request, "session")), data, request
+    )
+
+
+def firewall_adder(user, data):
+    """What puts a firewall in the inventory after Stratum set it up."""
+
+    def add(name, username, password):
+        return enroll(
+            Device(
+                name=name,
+                address=str(data.address),
+                site=data.site,
+                platform=data.make,
+                username=username,
+                password=password,
+            ),
+            user,
+        )["id"]
+
+    return add
+
+
+@app.post("/firewall-setup")
+async def firewall_start(
+    data: firewall_setup.Start, user: ScopedUser, request: Request
+):
+    """Set a firewall up as reviewed, and add it."""
+    return await firewall_setup.start(
+        user,
+        token(security.cookie(request, "session")),
+        data,
+        request,
+        firewall_adder(user, data),
+    )
+
+
+@app.post("/firewall-setup/finish")
+async def firewall_finish(
+    data: firewall_setup.Finish, user: ScopedUser, request: Request
+):
+    """Go on with a setup that waits for a commit or an installation."""
+    return await firewall_setup.finish(
+        user,
+        token(security.cookie(request, "session")),
+        data,
+        request,
+        firewall_adder(user, data),
+    )
+
+
 @app.get("/watchguard-setup")
 def watchguard_about(site: str, user: ScopedUser):
     """What Add device shows before a Firebox is set up by Stratum."""
@@ -3938,9 +3994,7 @@ def flare_link_save(data: flare_link.Choice, user: ScopedUser):
 
 
 @app.post("/flare/firewall")
-async def flare_firewall(
-    data: flare_setup.Ask, user: ScopedUser, request: Request
-):
+async def flare_firewall(data: flare_setup.Ask, user: ScopedUser, request: Request):
     """Review Flare's list and rules on a firewall, then make or remove them."""
     return await flare_setup.ask(
         user, token(security.cookie(request, "session")), data, request
@@ -3948,7 +4002,9 @@ async def flare_firewall(
 
 
 @app.api_route(
-    "/stratum/flare/{secret}/flare.txt", methods=["GET", "HEAD"], include_in_schema=False
+    "/stratum/flare/{secret}/flare.txt",
+    methods=["GET", "HEAD"],
+    include_in_schema=False,
 )
 def flare_file(secret: str, request: Request):
     return flare_link.serve(secret, request)

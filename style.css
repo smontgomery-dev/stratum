@@ -1451,11 +1451,11 @@ input[readonly] {color:var(--muted)}
 #enroll-kinds small {font-size:11.5px;color:var(--muted);margin:0;font-weight:450}
 #enroll-choice #enroll-kinds button[aria-pressed=true] svg, #enroll-choice #enroll-kinds button[aria-pressed=true] b {color:var(--accent)}
 #enroll-vendors button[hidden], #enroll-kinds button[hidden] {display:none}
-#enroll-vendors {display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:9px}
-#enroll-vendors button {min-height:50px;background:var(--input);font-size:13.5px;font-weight:610;gap:10px;padding:8px 12px;justify-content:start;text-align:left;white-space:normal;line-height:1.2}
-#enroll-vendors button span:last-child {min-width:0;overflow-wrap:anywhere}
-#enroll-vendors .fw-logo {width:30px;height:30px;border-radius:8px;flex:none;font-size:11px;font-weight:700;display:inline-grid;place-items:center}
-#enroll-vendors .fw-logo svg.logo {width:22px;height:22px}
+:is(#enroll-vendors,#af-makes) {display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:9px}
+:is(#enroll-vendors,#af-makes) button {min-height:50px;background:var(--input);font-size:13.5px;font-weight:610;gap:10px;padding:8px 12px;justify-content:start;text-align:left;white-space:normal;line-height:1.2}
+:is(#enroll-vendors,#af-makes) button span:last-child {min-width:0;overflow-wrap:anywhere}
+:is(#enroll-vendors,#af-makes) .fw-logo {width:30px;height:30px;border-radius:8px;flex:none;font-size:11px;font-weight:700;display:inline-grid;place-items:center}
+:is(#enroll-vendors,#af-makes) .fw-logo svg.logo {width:22px;height:22px}
 #enroll-profiles {display:grid;gap:8px}
 #enroll-profiles button {background:var(--input);gap:13px;padding:12px 15px;min-height:58px;font-size:13px;white-space:normal;text-align:left;justify-content:start}
 #enroll-profiles b {font-weight:450;color:var(--muted);display:inline-block;margin-left:3px}
@@ -1499,8 +1499,8 @@ input[readonly] {color:var(--muted)}
   #enroll-steps li {font-size:11px;gap:5px}
   #enroll-steps li+li::before {margin-right:0}
   #enroll-steps span {height:19px;width:19px;font-size:10px}
-  #enroll-vendors {grid-template-columns:repeat(2,minmax(0,1fr))}
-  #enroll-vendors button {padding:6px 9px;min-height:44px;font-size:13px}
+  :is(#enroll-vendors,#af-makes) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  :is(#enroll-vendors,#af-makes) button {padding:6px 9px;min-height:44px;font-size:13px}
   #enroll-profiles button {gap:9px;padding:10px 11px}
   #enroll-profiles b {display:block;margin:1px 0 0;font-size:12px}
   #enroll-profile {padding:9px 11px;gap:5px}
@@ -4655,12 +4655,12 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .dec-guide ol {margin:14px 0;padding-left:20px;display:grid;gap:8px;max-width:90ch;font-size:13.5px}
 
 /* Add device › Ubiquiti › Hosted or cloud controller (unifi_hosted.js) */
-:is(#unifi-hosted,#meraki-networks,#fortigate-setup,#watchguard-setup) {width:min(640px,96vw);padding:0;background:var(--panel)}
-:is(#unifi-hosted,#meraki-networks,#fortigate-setup,#watchguard-setup).wide {width:min(820px,96vw)}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) {padding:24px 26px}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) h3 {font-size:15px;font-weight:610;margin:0 0 14px;text-transform:none;letter-spacing:0;color:var(--text)}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-meta {display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-top:3px}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-meta svg {width:14px;height:14px}
+:is(#unifi-hosted,#meraki-networks,#add-firewall,#watchguard-setup) {width:min(640px,96vw);padding:0;background:var(--panel)}
+:is(#unifi-hosted,#meraki-networks,#add-firewall,#watchguard-setup).wide {width:min(820px,96vw)}
+:is(#uh-body,#mk-body,#af-body,#wg-body) {padding:24px 26px}
+:is(#uh-body,#mk-body,#af-body,#wg-body) h3 {font-size:15px;font-weight:610;margin:0 0 14px;text-transform:none;letter-spacing:0;color:var(--text)}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-meta {display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-top:3px}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-meta svg {width:14px;height:14px}
 .uh-steps {display:flex;align-items:center;list-style:none;gap:12px;padding:17px 26px;margin:19px -26px 22px;background:var(--input);border-block:1px solid var(--line)}
 .uh-steps li {display:flex;align-items:center;gap:8px;font-size:12px;font-weight:560;color:var(--muted);white-space:nowrap}
 .uh-steps li+li {flex:1}
@@ -4680,11 +4680,11 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .uh-card:hover {background:var(--raised);border-color:var(--stroke)}
 .uh-card[aria-pressed=true] {background:var(--tint);border-color:var(--orange)}
 .uh-card[aria-pressed=true]>svg,.uh-card[aria-pressed=true] b {color:var(--accent)}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-hint,:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-note {display:flex;gap:9px;align-items:flex-start;font-size:12px;color:var(--secondary);line-height:1.6;margin:16px 0 0}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-hint svg {color:var(--green);width:16px;height:16px;flex:none;margin-top:2px}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-note {margin:0 0 10px;color:var(--text)}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-note svg {color:var(--yellow);width:16px;height:16px;flex:none;margin-top:2px}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) button.link {background:none;border:0;padding:0;min-height:0;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer;display:inline}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-hint,:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-note {display:flex;gap:9px;align-items:flex-start;font-size:12px;color:var(--secondary);line-height:1.6;margin:16px 0 0}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-hint svg {color:var(--green);width:16px;height:16px;flex:none;margin-top:2px}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-note {margin:0 0 10px;color:var(--text)}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-note svg {color:var(--yellow);width:16px;height:16px;flex:none;margin-top:2px}
+:is(#uh-body,#mk-body,#af-body,#wg-body) button.link {background:none;border:0;padding:0;min-height:0;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer;display:inline}
 .uh-switch {display:inline-flex;border:1px solid var(--stroke);border-radius:8px;overflow:hidden;margin-bottom:16px}
 .uh-switch button {border:0;border-radius:0;background:var(--input);font-size:12.5px;min-height:34px;padding:0 14px}
 .uh-switch button[aria-pressed=true] {background:var(--tint);color:var(--accent);font-weight:610}
@@ -4697,11 +4697,11 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .uh-guide ol {margin:9px 0 0;padding-left:18px;display:grid;gap:7px}
 .uh-guide li::marker {color:var(--accent);font-weight:650}
 .uh-guide b {font-weight:620}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-guide p {font-size:11.5px;color:var(--secondary);margin:11px 0 0;padding-top:10px;border-top:1px solid var(--line)}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-guide p {font-size:11.5px;color:var(--secondary);margin:11px 0 0;padding-top:10px;border-top:1px solid var(--line)}
 .uh-cert {border:1px solid var(--orange);background:var(--tint);border-radius:9px;padding:14px 16px;margin-top:16px}
 .uh-cert>b {display:flex;align-items:center;gap:8px;font-size:13.5px}
 .uh-cert>b svg {width:16px;height:16px;color:var(--accent)}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-cert p {margin:8px 0 10px;font-size:12.5px;line-height:1.55}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-cert p {margin:8px 0 10px;font-size:12.5px;line-height:1.55}
 .uh-cert code {display:block;font-size:11.5px;overflow-wrap:anywhere;background:var(--input);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:12px}
 .uh-progress {display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--secondary);min-height:20px;margin-top:12px}
 .uh-spin {width:14px;height:14px;border:2px solid var(--stroke);border-top-color:var(--orange);border-radius:50%;flex:none;animation:uh-spin .8s linear infinite}
@@ -4710,7 +4710,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .uh-found {display:flex;gap:9px;align-items:flex-start;font-size:13px;line-height:1.5;padding:11px 14px;border-radius:8px;background:color-mix(in srgb,var(--green) 12%,transparent);margin-bottom:12px}
 .uh-found svg {width:16px;height:16px;color:var(--green);flex:none;margin-top:2px}
 .uh-tools {display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;margin:14px 0 10px}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-tools input {margin:0;min-height:34px}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-tools input {margin:0;min-height:34px}
 .uh-tools button {min-height:34px;font-size:12.5px}
 .uh-cols,.uh-sites li {display:grid;grid-template-columns:minmax(0,1.25fr) 132px minmax(0,1.15fr);gap:12px;align-items:center}
 .uh-cols {font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:650;padding:0 13px 6px}
@@ -4769,7 +4769,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .uh-to {display:flex;align-items:center;gap:9px;min-width:0;font-size:12.5px}
 .uh-to>svg {width:15px;height:15px;flex:none;color:var(--muted)}
 .uh-sites li.on .uh-to>svg,.uh-sites li.mapped .uh-to>svg {color:var(--green)}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-to select {margin:0;padding:7px 9px;font-size:13px;min-width:0}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-to select {margin:0;padding:7px 9px;font-size:13px;min-width:0}
 .uh-read {list-style:none;margin:0;padding:0;display:grid;gap:9px}
 .uh-read li {border:1px solid var(--line);border-radius:9px;background:var(--input);padding:13px 15px}
 .uh-read li.ok {border-color:color-mix(in srgb,var(--green) 55%,var(--line))}
@@ -4787,14 +4787,14 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .uh-counts span {display:grid;grid-template-columns:auto 1fr;column-gap:7px;align-items:center;font-size:11px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px 10px}
 .uh-counts svg {width:15px;height:15px;color:var(--accent);grid-row:1/3}
 .uh-counts b {font-size:16px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-read p {font-size:12px;color:var(--secondary);margin:10px 0 0}
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .actions {margin:22px -26px 0;border-top:1px solid var(--line);padding:18px 26px 0}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-read p {font-size:12px;color:var(--secondary);margin:10px 0 0}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .actions {margin:22px -26px 0;border-top:1px solid var(--line);padding:18px 26px 0}
 .hosted-note {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .hosted-note svg {width:16px;height:16px;color:var(--accent);flex:none}
 .hosted-note span {flex:1;min-width:220px}
 .hosted-note button {min-height:30px;font-size:12px}
 @media (max-width:760px) {
-  :is(#uh-body,#mk-body,#fg-body,#wg-body) {padding:16px}
+  :is(#uh-body,#mk-body,#af-body,#wg-body) {padding:16px}
   .uh-steps {margin:14px -16px 15px;padding:12px 16px;gap:6px}
   .uh-steps li {font-size:0;gap:0}
   .uh-steps li[aria-current] {font-size:11.5px;gap:6px}
@@ -4810,9 +4810,9 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
   .uh-tools {grid-template-columns:1fr 1fr}
   .uh-tools input {grid-column:1/-1}
   .uh-counts {grid-template-columns:repeat(2,minmax(0,1fr))}
-  :is(#uh-body,#mk-body,#fg-body,#wg-body) .actions {margin:16px -16px 0;padding:13px 16px 0;flex-wrap:wrap;gap:6px}
+  :is(#uh-body,#mk-body,#af-body,#wg-body) .actions {margin:16px -16px 0;padding:13px 16px 0;flex-wrap:wrap;gap:6px}
 }
-:is(#uh-body,#mk-body,#fg-body,#wg-body) .uh-meta+h3 {margin-top:18px}
+:is(#uh-body,#mk-body,#af-body,#wg-body) .uh-meta+h3 {margin-top:18px}
 /* Add device, Ubiquiti: how the UniFi equipment is managed. */
 #enroll-profiles .enroll-way-ask {margin:2px 0 2px;font-size:14px;font-weight:610;color:var(--text)}
 #enroll-profiles .enroll-way {align-items:flex-start;gap:14px;padding:13px 15px;height:auto}
@@ -5106,7 +5106,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .decoy-known dd small {display:block;color:var(--muted)}
 .lan-threats td .op-row {display:flex;gap:8px;align-items:center}
 
-/* Add a FortiGate that Stratum sets up (fortigate_setup.js). */
+/* Add a firewall that Stratum sets up (add_firewall.js). */
 .fg-do {margin:18px 0 0;padding-left:20px;display:grid;gap:18px;font-size:13px;line-height:1.55}
 .fg-do li::marker {color:var(--accent);font-weight:650}
 .fg-do p {margin:0 0 8px}
@@ -5116,13 +5116,25 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .fg-row label {margin:0;display:flex;align-items:center;gap:8px;font-weight:400}
 .fg-row .pc-check input {margin:0}
 .fg-row button {min-height:32px;font-size:12.5px}
-:is(#fg-body,#wg-body) .pair :is(input,select) {width:100%}
-:is(#fg-body,#wg-body) .pair {grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+#af-body .pair :is(input,select) {width:100%}
+#af-body .pair {display:grid;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:520px) {#af-body .pair {grid-template-columns:minmax(0,1fr);gap:0}}
 .fg-lead {margin:0 0 10px;font-size:13px;color:var(--secondary)}
 .fg-hold {display:flex;gap:11px;align-items:flex-start;font-weight:400;line-height:1.5;margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:9px;background:var(--input)}
 .fg-hold small {display:block;margin-top:3px;font-size:12px;color:var(--secondary);line-height:1.5}
-:is(#fg-body,#wg-body) .test-steps li[data-state=change]>svg {color:var(--accent)}
+:is(#af-body,#wg-body) .test-steps li[data-state=change]>svg {color:var(--accent)}
 .fg-less {margin-top:14px;font-size:12.5px}
+/* The make once it is chosen. */
+.af-chosen {display:flex;align-items:center;gap:11px;padding:9px 14px;border:1px solid var(--line);border-radius:9px;background:var(--input);font-size:14px}
+.af-chosen button {margin-left:auto}
+.af-chosen .fw-logo {width:30px;height:30px;border-radius:8px;flex:none;font-size:11px;font-weight:700;display:inline-grid;place-items:center}
+.af-chosen .fw-logo svg.logo {width:22px;height:22px}
+.af-chosen+p {margin-top:14px}
+#af-body .uh-switch {margin:16px 0 0}
+#af-body .pair select {margin-top:7px;padding:10px 12px;font-size:14px}
+#af-body label>small,#af-body label+small {display:block;margin-top:6px;font-size:11.5px;color:var(--secondary);line-height:1.5}
+.af-name {margin:0 0 14px}
+#af-body code.af-run {display:inline;padding:1px 5px;margin:0}
 .wg-slot {display:block;margin-top:12px;font-size:13px}
 .fg-less p {margin:8px 0}
 

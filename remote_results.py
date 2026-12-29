@@ -56,6 +56,7 @@ class SetupLine(Record):
         *("list", "inbound", "outbound", "local"),  # flare_fortigate.py
         "commit",  # flare_paloalto.py
         *("account", "policy"),  # watchguard_setup.py
+        *("plugin", "traffic"),  # firewall_makes.py
     ]
     state: Literal["ready", "change", "choose", "done", "fail", "skip"]
     detail: str = Field(max_length=500)
@@ -74,6 +75,8 @@ class Check(Identity):
     steps: list[Step] | None = Field(default=None, max_length=8)
     setup: list[SetupLine] | None = Field(default=None, max_length=10)
     job: int | None = Field(default=None, ge=1, lt=2**31)  # a commit under way
+    # What firewall_setup.py has to know afterwards, encrypted by the server.
+    kept: str | None = Field(default=None, max_length=4000)
     places: list[Place] | None = Field(default=None, max_length=10)
 
 

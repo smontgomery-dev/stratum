@@ -35,10 +35,7 @@ const enroll = (() => {
       requirement:''},
     aos8:{vendor:'aruba',kind:'controller',name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
       requirement:'Allow read-only SSID profile access on the local controller node. AP and client telemetry are unavailable.'},
-    // Opens its own walkthrough (fortigate_setup.js): one API key, and Stratum sets up the rest.
-    fortigateauto:{vendor:'fortinet',kind:'firewall',guided:true,sites:true,name:'FortiGate, set up by Stratum',os:'recommended',protocol:'Guided setup',steps:'One API key. Stratum turns on SNMP, logs and blocking',example:'',
-      requirement:''},
-    fortigate:{vendor:'fortinet',kind:'firewall',name:'FortiGate, set up by hand',os:'FortiOS',protocol:'SNMP',port:161,example:'edge-fw-01',
+    fortigate:{vendor:'fortinet',kind:'firewall',name:'Fortinet FortiGate',os:'FortiOS',protocol:'SNMP',port:161,example:'edge-fw-01',
       requirement:'Create a read-only SNMPv3 user on the FortiGate (System, SNMP: security level Authentication and Private, SHA-256 and AES, queries enabled) and tick SNMP under Administrative Access on the interface that faces the Stratum Relay. Create the API key under System, Administrators, REST API Admin. The last step has the syslog commands.'},
     asa:{vendor:'cisco',kind:'firewall',name:'Cisco Secure Firewall ASA',os:'ASA',protocol:'SNMP',port:161,example:'edge-asa-01',
       requirement:'On the ASA: snmp-server group stratum v3 priv, snmp-server user stratum stratum v3 auth sha256 (authentication password) priv aes 128 (privacy password), and snmp-server host (interface) (Stratum Relay address) poll version 3 stratum. Use the address of the interface that faces the Stratum Relay. Stratum only reads: CPU, memory, connections, failover state, interfaces and every site-to-site VPN tunnel.'},
@@ -46,10 +43,7 @@ const enroll = (() => {
       requirement:'In the management center: Devices, Platform Settings, SNMP: enable SNMP servers, add an SNMPv3 user (security level Priv, SHA-256 and AES-128) and a host entry for the Stratum Relay with Poll ticked, on the interface that faces it. Stratum only reads: CPU, memory, connections, failover state, interfaces and site-to-site VPN tunnels.'},
     panos:{vendor:'paloalto',kind:'firewall',name:'Palo Alto Networks',os:'PAN-OS',protocol:'SNMP',port:161,example:'edge-pa-01',
       requirement:'Device, Setup, Operations, SNMP Setup: version V3 with a view on .1 (or .1.3.6.1) and a user with SHA-256 authentication and AES-128 privacy. Add SNMP to the interface management profile on the interface that faces the Stratum Relay, and permit the Stratum Relay address. Stratum only reads: data-plane CPU, sessions, GlobalProtect users, HA state, interfaces and tunnel.N interfaces as VPN tunnels.'},
-    // Opens its own walkthrough (watchguard_setup.js): the admin sign-in once, and Stratum does the rest.
-    watchguardauto:{vendor:'watchguard',kind:'firewall',guided:true,sites:true,name:'WatchGuard Firebox, set up by Stratum',os:'recommended',protocol:'Guided setup',steps:'The admin sign-in once, Stratum does the rest',example:'',
-      requirement:''},
-    watchguard:{vendor:'watchguard',kind:'firewall',name:'WatchGuard Firebox, set up by hand',os:'Fireware',protocol:'SNMP',port:161,example:'edge-firebox-01',
+    watchguard:{vendor:'watchguard',kind:'firewall',name:'WatchGuard Firebox',os:'Fireware',protocol:'SNMP',port:161,example:'edge-firebox-01',
       requirement:'System, SNMP: version v3 with authentication protocol SHA1 and privacy protocol DES, the strongest a Firebox offers. Add an SNMP packet filter policy from the Stratum Relay to Firebox. Stratum only reads: CPU, connections, interfaces and every active branch office VPN tunnel.'},
     sonicwall:{vendor:'sonicwall',kind:'firewall',name:'SonicWall',os:'SonicOS',protocol:'SNMP',port:161,example:'edge-sonicwall-01',
       requirement:'Device, Settings, SNMP: enable SNMP, then Configure, User/Group: add an SNMPv3 user with SHA authentication and AES privacy (choose SHA-1 under Authentication protocol in the next step if SonicOS offers no SHA-256). Tick SNMP under the management services of the interface that faces the Stratum Relay. Stratum only reads: CPU, memory, connections, interfaces, routes and active VPN tunnels.'},
@@ -119,9 +113,9 @@ const enroll = (() => {
   // What is being added: a switch or a wireless controller. A UniFi console is both.
   let kind='switch';
   const fits=p=>(p.kind==='both'&&kind!=='ups'&&kind!=='host')||(Array.isArray(p.kind)?p.kind.includes(kind):(p.kind||'switch')===kind);
-  // Guided setups need Stratum Core, and administrators of every site unless they say sites.
+  // Guided setups need Stratum Core, and administrators of every site.
   // Profiles marked scoped are only for administrators of one site.
-  const offered=p=>p.guided?!demo&&(p.sites||!currentUser.scope):!p.scoped||!!currentUser.scope;
+  const offered=p=>p.guided?!demo&&!currentUser.scope:!p.scoped||!!currentUser.scope;
   // Dedicated wireless controllers: they open under Wireless.
   const controller=()=>profile()?.kind==='controller';
   const firewall=()=>profile()?.kind==='firewall';
@@ -144,6 +138,7 @@ const enroll = (() => {
   const currentSite=()=>fields.site.value.trim();
   const knownSite=()=>locations.some(s=>s.name===currentSite());
   let step=0,busy=false,testing=null,tested=false;
+  let byHand=false; // a firewall from add_firewall.js: it chose the make already
   // The UniFi site field carries the confirmed certificate pin and a non-default port.
   const pinText=p=>platform()==='cbs'?sshFingerprint(p):p.match(/../g).join(':').toUpperCase();
   // Cisco Business is read over SSH: the pin is its host key, not a certificate.
@@ -481,6 +476,12 @@ const enroll = (() => {
   $('enroll-kinds').onclick=event=>{
     const b=event.target.closest('[data-kind]');
     if (!b || b.dataset.kind===kind) return;
+    // Firewalls have a form of their own (add_firewall.js). What it cannot set up comes back here.
+    if (b.dataset.kind==='firewall' && !demo) {
+      const site=currentSite();
+      dialog.close();
+      return addFirewall.open({site});
+    }
     kind=b.dataset.kind;
     // Keep the vendor when it makes this kind of device, else start at the first one that does.
     const keys=Object.keys(profiles).filter(k=>fits(profiles[k]));
@@ -511,7 +512,12 @@ const enroll = (() => {
     $('enroll-profiles').querySelector('[aria-pressed=true]').focus({preventScroll:true});
   };
   $('enroll-reveal').onclick=()=>mask(fields.password.type==='password');
-  $('enroll-back').onclick=()=>show(step-1);
+  $('enroll-back').onclick=()=>{
+    if (!byHand || step!==1) return show(step-1);
+    const found={site:currentSite(),name:fields.name.value.trim(),address:fields.address.value.trim()};
+    dialog.close();
+    addFirewall.open(found);
+  };
   fields.site.oninput=updateSite;
   wizard.oninput=event=>{
     if (['site','address','username','password'].includes(event.target.name)) clearTest();
@@ -544,8 +550,6 @@ const enroll = (() => {
     if (step===0 && profile().guided) {
       const site=currentSite(), where=unifiWay==='cloud'?'cloud':unifiWay==='hosted'?'address':'';
       dialog.close();
-      if (platform()==='fortigateauto') return fortigateSetup.open(site);
-      if (platform()==='watchguardauto') return watchguardSetup.open(site);
       return platform()==='merakinetworks'?merakiNetworks.open(site):unifiHosted.open(site,where);
     }
     if (step===0) return show(1);
@@ -585,8 +589,10 @@ const enroll = (() => {
   // platform first, then confirms the address and tests access before anything is saved.
   return function openEnrollment(wireless=false,found=null) {
     if (busy || (!demo && (!admin||!enrollmentEnabled))) return;
+    if (!demo && !found?.hand && addFirewall.knows(found?.platform)) return addFirewall.open({...found,make:found.platform});
     wizard.reset();
-    kind=wireless && !demo?'controller':'switch';
+    byHand=!!found?.hand && found.platform!=='unifi';
+    kind=wireless && !demo?'controller':found?.hand?'firewall':'switch';
     clearTest();
     for (const el of wizard.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
     fields.site.value=currentUser.scope || found?.site || $('site').value || '';
@@ -598,7 +604,7 @@ const enroll = (() => {
       fields.name.value=found.name || '';
       fields.address.value=found.address || '';
     }
-    show(0,false);
+    show(byHand?1:0,false);
     if (found) message('enroll-success',found.note || 'From discovery: '+[found.name,found.address||'address not confirmed'].join(' · ')+'. Choose the platform and check each field.');
     dialog.showModal();
   };
