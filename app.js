@@ -249,6 +249,7 @@ const press = (() => {
     const {button:b,label,above} = work, saved = work.wrote && !work.waits && !work.failed && SAVED.test(label);
     clearTimeout(work.soon); work.soon = 0;
     show(b);
+    if (b.type==='checkbox' && work.wrote && work.failed) b.checked = work.was;
     if (!saved) return;
     // Saving often draws the page again. The check then goes to the same button there.
     let to = b;
@@ -261,13 +262,18 @@ const press = (() => {
     show(to,'saved');
     setTimeout(() => { if (to.classList.contains('saved')) show(to) },1800);
   }
-  for (const kind of ['pointerover','pointerdown']) document.addEventListener(kind,e => { const b = e.target.closest?.('button'); if (b) b.toggleAttribute('data-plain',plain(b)) },true);
+  for (const kind of ['pointerover','pointerdown']) document.addEventListener(kind,e => { const b = e.target.closest?.('button'); if (b) { b.toggleAttribute('data-plain',plain(b)); b.toggleAttribute('data-wide',b.offsetWidth>480) } },true);
   document.addEventListener('click',e => {
     const b = e.target.closest?.('button');
     if (!b || plain(b) || b.matches('.icon,.link,[role],[aria-pressed],[aria-expanded],[data-page],nav *,#scope-bar *')) { now = null; return }
     const above = [];
     for (let up=b.parentElement;up;up=up.parentElement) above.push(up);
     hold({button:b,label:b.textContent.trim(),above,open:0});
+  },true);
+  // A checkbox or switch that saves at once waits in the same way, and goes back if that fails.
+  document.addEventListener('change',e => {
+    const box = e.target;
+    if (box.type==='checkbox') hold({button:box,label:'',above:[],open:0,was:!box.checked});
   },true);
   return {
     // Hands the request back unchanged, and follows it for the button that started it.
@@ -289,6 +295,45 @@ const press = (() => {
       return request;
     }
   };
+})();
+// A soft light on the border of the card under the mouse, and on the cards beside it.
+(() => {
+  const CARDS = '.panel,.fw-card,.ups-card,.access-card,.task-card,.trend-card,.pin-card,.op-grid>button', REACH = 240;
+  const may = matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)');
+  let at = null, frame = 0, lit = new Set();
+  // Only a card with the same plain border all around. A colored edge means something and stays.
+  function ready(card) {
+    if (card.classList.contains('lit')) return true;
+    const s = getComputedStyle(card), sides = ['Top','Right','Bottom','Left'];
+    if (s.backgroundImage!=='none' || sides.some(x => s[`border${x}Width`]!=='1px' || s[`border${x}Color`]!==s.borderTopColor)) return false;
+    card.style.setProperty('--lit-line',s.borderTopColor);
+    card.style.setProperty('--lit-fill',s.backgroundColor);
+    return true;
+  }
+  function draw() {
+    frame = 0;
+    const card = may.matches && at?.target.isConnected && at.target.closest?.(CARDS), near = new Set();
+    if (card) {
+      const row = [card,...[...card.parentElement.children].filter(x => x!==card && x.matches(CARDS)).slice(0,24)];
+      // All sizes are read first, then written, so the page is laid out once.
+      const boxes = row.map(x => x.getBoundingClientRect());
+      row.forEach((x,i) => {
+        const b = boxes[i], dx = Math.max(b.left-at.x,0,at.x-b.right), dy = Math.max(b.top-at.y,0,at.y-b.bottom);
+        if (!b.width || Math.hypot(dx,dy)>REACH || !ready(x)) return;
+        near.add(x);
+        x.style.setProperty('--lit-x',`${Math.round(at.x-b.left)}px`); x.style.setProperty('--lit-y',`${Math.round(at.y-b.top)}px`);
+        x.classList.add('lit');
+      });
+    }
+    for (const x of lit) if (!near.has(x)) { x.classList.remove('lit'); for (const v of ['line','fill','x','y']) x.style.removeProperty('--lit-'+v) }
+    lit = near;
+  }
+  const ask = () => { frame ||= requestAnimationFrame(draw) };
+  document.addEventListener('pointermove',e => { if (e.pointerType==='mouse' && may.matches) { at = {x:e.clientX,y:e.clientY,target:e.target}; ask() } },{passive:true});
+  document.documentElement.addEventListener('pointerleave',() => { at = null; ask() });
+  // After scrolling the light waits for the next move. A new theme brings new colors.
+  addEventListener('scroll',() => { if (lit.size) { at = null; ask() } },{passive:true,capture:true});
+  new MutationObserver(() => { at = null; ask() }).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 })();
 function api(path, data, signal) { return press.follow(callApi(path,data,signal),!!data) }
 async function callApi(path, data, signal) {
@@ -399,7 +444,6 @@ async function signInOptions() {
     + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
 }
 // Without https a password can be read on its way, unless it never leaves this computer.
-$('encrypted').hidden = location.protocol !== 'https:';
 function plainHttp(secure) {
   const open = location.protocol === 'http:' && !['localhost','127.0.0.1','[::1]'].includes(location.hostname);
   $('plain-http').hidden = !open;

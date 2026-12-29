@@ -12,6 +12,10 @@ a {color:var(--accent)}
 button,input,select {font:inherit;color:inherit;border:1px solid var(--border);border-radius:10px;background:var(--raised);min-height:46px;padding:0 16px}
 button {font-weight:600;cursor:pointer;touch-action:manipulation}
 button:active {background:var(--hover)}
+@media(prefers-reduced-motion:no-preference) {
+  button {transition:background-color .2s,scale .14s ease-out}
+  button:not(:disabled,.danger,.list *,nav *):active {scale:.96}
+}
 button:disabled {opacity:.5}
 button.primary {background:var(--orange);color:var(--on-accent);border-color:transparent}
 button.danger {background:var(--red);color:var(--base);border-color:transparent}

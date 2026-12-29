@@ -3,7 +3,7 @@
 // Moving scenes for the artwork side of the sign-in page, chosen under Appearance.
 // Every scene is drawn on one canvas without a library: step(dt) moves it, draw(ctx)
 // paints it from nothing. One still frame is shown instead when the browser asks for
-// reduced motion or the reader pauses it, and nothing runs while the page is hidden.
+// reduced motion, and nothing runs while the page is hidden.
 const scenes = (() => {
   const TAU = Math.PI*2, rnd = (a,b) => a+Math.random()*(b-a);
   const ORANGE = '255,122,26', BLUE = '120,170,255';
@@ -414,7 +414,7 @@ const scenes = (() => {
   const art = document.querySelector('#access .art'), canvas = document.createElement('canvas'), bar = document.createElement('div');
   const read = key => { try { return localStorage.getItem(key) } catch { return null } };
   const write = (key,value) => { try { localStorage.setItem(key,value) } catch { /* Private browsing. */ } };
-  let choice = 'layers', scene = null, size = [0,0], frame = 0, last = 0, paused = read('stratum.scene.paused')==='1', seen = false, down = false;
+  let choice = 'layers', scene = null, size = [0,0], frame = 0, last = 0, seen = false, down = false;
 
   // More than 1.5 points per pixel is not visible in motion. A slow computer draws fewer
   // points instead of fewer frames: tick() lowers ease until the motion is smooth.
@@ -428,7 +428,7 @@ const scenes = (() => {
     scene.draw(c);
   }
   function settle(made) { for (let i=0;i<110;i++) made.step(1/30); return made }
-  const moving = () => scene && seen && !paused && !still.matches && !document.hidden;
+  const moving = () => scene && seen && !still.matches && !document.hidden;
   function tick(now) {
     frame = 0;
     if (!moving()) return;
@@ -448,10 +448,8 @@ const scenes = (() => {
     const on = !!scene;
     canvas.hidden = !on;
     art.classList.toggle('plain',on && !list[choice].art);
-    bar.hidden = !on || still.matches;
-    bar.querySelector('button').innerHTML = icon(paused ? 'play' : 'pause');
-    bar.querySelector('button').setAttribute('aria-label',paused ? 'Play the animation' : 'Pause the animation');
-    bar.querySelector('span').textContent = paused ? '' : list[choice].hint || '';
+    bar.textContent = list[choice].hint || '';
+    bar.hidden = !on || still.matches || !bar.textContent;
   }
   function build() {
     const w = art.clientWidth, h = art.clientHeight, make = list[choice].make;
@@ -459,7 +457,7 @@ const scenes = (() => {
     if (make && w && h && !small.matches) {
       canvas.width = Math.round(w*sharp()); canvas.height = Math.round(h*sharp());
       scene = make(w,h);
-      if (still.matches || paused) settle(scene);
+      if (still.matches) settle(scene);
       paint();
     }
     run();
@@ -473,10 +471,9 @@ const scenes = (() => {
   canvas.className = 'art-scene';
   canvas.setAttribute('aria-hidden','true');
   bar.className = 'art-bar';
-  bar.innerHTML = '<span aria-hidden="true"></span><button type="button" class="icon"></button>';
+  bar.setAttribute('aria-hidden','true');
   art.prepend(canvas);
   art.append(bar);
-  bar.querySelector('button').onclick = () => { paused = !paused; write('stratum.scene.paused',paused ? '1' : '0'); run() };
   const spot = e => { const b = canvas.getBoundingClientRect(); return {x:e.clientX-b.left,y:e.clientY-b.top} };
   art.addEventListener('pointermove',e => { if (moving()) scene.point?.(spot(e),down) });
   art.addEventListener('pointerleave',() => { if (!down) scene?.point?.(null,false) });
