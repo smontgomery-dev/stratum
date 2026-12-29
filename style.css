@@ -3868,7 +3868,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 
 /* Administration › Lifecycle (assets.js) */
 .assets .panel-title {flex-wrap:wrap;gap:10px}
-.asset-files {display:flex;gap:8px;margin-left:auto}
+.asset-files {display:flex;flex-direction:row;align-items:center;gap:8px;margin:0 0 0 auto}
 .asset-next {list-style:none;margin:0;padding:2px 18px 12px}
 .asset-next li {display:grid;grid-template-columns:110px minmax(0,1fr) auto;align-items:baseline;gap:4px 14px;padding:9px 0}
 .asset-next li+li {border-top:1px solid var(--line)}
@@ -5136,4 +5136,15 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
   #lookalikes tr>td {padding:0;border:0;height:auto;min-height:0;max-width:none}
   #lookalikes tr>td:last-child {grid-column:1/-1}
   #lookalikes td .row-actions {justify-content:flex-start}
+}
+
+/* Stratum Flare: find an address beside the period, and the hits by day (flare.js). */
+.flare .panel-title:has(.flare-find) {flex-wrap:wrap;gap:10px}
+.flare .panel-title .flare-find {display:flex;flex-direction:row;align-items:center;gap:8px;margin:0 0 0 auto}
+.flare .panel-title .flare-find input {width:190px;margin:0}
+.flare .panel-title .flare-find button {flex:none}
+.flare-days>summary {padding:14px 20px;cursor:pointer}
+@media (max-width:600px) {
+  .flare .panel-title .flare-find {margin-left:0;width:100%}
+  .flare .panel-title .flare-find input {flex:1;width:auto;min-width:0}
 }

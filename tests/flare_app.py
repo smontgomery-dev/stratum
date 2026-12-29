@@ -24,7 +24,6 @@ import flare
 import flare_link
 import fortigate_setup
 import port_config
-import threat_feeds as tf
 from conftest import site_exchange
 from test_connectors import EMPTY, SITE
 from test_flare import (
@@ -225,7 +224,7 @@ def test_flare(client, monkeypatch):
         theirs = b.locator("#operations-view")
         expect(theirs).to_contain_text(GUESSER)
         expect(theirs).to_contain_text("Nothing yet. Your firewalls still get")
-        expect(theirs.locator("[data-spare]")).to_have_count(0)
+        expect(theirs.locator("[data-off]")).to_have_count(0)
         assert SITE not in theirs.inner_text()
         shot(b, "flare-another-client")
         b.evaluate("navigate('threatintel')")
@@ -240,11 +239,56 @@ def test_flare(client, monkeypatch):
         shot(phone, "flare-phone")
 
         g.evaluate("navigate('flare')")
-        g.on("dialog", lambda d: d.accept())
-        now.locator(f"[data-spare='{ATTACKER}']").click()
+        with db.engine.begin() as c:
+            db.run(c, "UPDATE flare_reports SET listed=listed-90000")
+        for n in range(4):
+            for day in range(n + 1):
+                at = db.now() - 60 - day * 86400
+                flow(SITE, GUESSER, f"192.0.2.{30 + n}", 443, "block", at=at)
+                flow(SITE, f"192.0.2.{30 + n}", ATTACKER, 443, "block", at=at)
+        flow(SITE, SCANNER, "192.0.2.30", 25, at=db.now() - 60)
+        flare.make()
+        g.evaluate("showOperation()")
+        hits = view.locator("section.panel", has=g.locator("h2:text-is('Hits on the list')"))  # fmt: skip
+        expect(hits).to_contain_text("of the 9 addresses on the list now had a hit")
+        expect(hits).to_contain_text("4 devices inside tried to reach it")
+        expect(hits).to_contain_text("2 connections got through")
+        hits.locator("summary").click()
+        shot(hits, "flare-hits")
+        hits.locator("[data-days='1']").click()
+        expect(hits.locator("[data-days='1']")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        expect(hits.locator("details")).to_have_count(0)
+        shot(g, "flare-page")
+        hits.locator(f"[data-address='{ATTACKER}']").click()
+        expect(guide).to_contain_text("On the list: Attack on a firewall")
+        guide.locator("summary").click()
+        expect(guide).to_contain_text("192.0.2.33")
+        shot(guide, "flare-address")
+        guide.locator("[data-off]").click()
+        guide.locator("[name=note]").fill("Our web shop's payment provider")
+        shot(guide, "flare-false")
+        guide.locator("[type=submit], footer button.primary").first.click()
+        expect(guide).to_contain_text("off the list and stays off")
+        g.evaluate("document.getElementById('guide').close()")
         expect(now).not_to_contain_text(ATTACKER)
-        with db.engine.connect() as c:
-            assert tf.allowlist(c)["ips"] == [f"{ATTACKER}/32"]
+        off = view.locator("section.panel", has=g.locator("h2:text-is('Taken off as false positives')"))  # fmt: skip
+        expect(off).to_contain_text("payment provider")
+        shot(off, "flare-removed")
+        phone.evaluate("showOperation()")
+        phone.wait_for_timeout(500)
+        assert phone.evaluate("document.documentElement.scrollWidth") <= 390
+        shot(phone, "flare-hits-phone")
+        off.locator("[data-undo]").click()
+        expect(off).to_have_count(0)
+        flare.make()
+        hits.locator("[name=address]").fill("not an address")
+        hits.locator("[data-find] button").click()
+        expect(guide).to_contain_text("Enter one public internet address")
+        g.evaluate("document.getElementById('guide').close()")
+        g.evaluate("showOperation()")
+        expect(now).to_contain_text(ATTACKER)
         assert errors == []
         browser.close()
     server.should_exit = True

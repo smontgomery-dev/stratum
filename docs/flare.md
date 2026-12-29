@@ -53,7 +53,7 @@ The firewall can read the list straight from Stratum over the internet. **Set up
 
 | What a firewall reported | How much | Stays |
 |---|---|---|
-| **Port scan** | Blocked connections to 5 or more different services at one site on one day (UTC). TCP only, ports up to 1023 and 18 well-known higher ones | 2 days after the last one |
+| **Port scan** | Blocked connections to 5 or more different services at one site on one day (UTC). TCP only, ports up to 1023 and 18 well-known higher ones. All web and mail ports together count as one service, because a mail program that looks for its server tries most of them | 2 days after the last one |
 | **Same port tried at several firewalls** | The same service blocked at 3 or more sites on one day, also of different clients. Not web, DNS and mail ports, which search engines, monitoring and mail servers try everywhere | 2 days |
 | **Scan found by a firewall** | One event of the firewall's own scan detection. Not for UDP, ICMP and floods, whose sender can be made up | 2 days |
 | **Password guessing** | 10 or more failed VPN or administrator sign-ins on one day, for at least 4 accounts. One account over and over is usually a phone with an old password | 7 days |
@@ -67,12 +67,36 @@ One wrong address would be blocked at every client. These are always left out:
 
 - The internet addresses and networks of your sites.
 - An address with a working VPN session, or a sign-in to Stratum, from before it was first noticed. One that came only afterwards may be a guess that worked, so it does not count.
-- Services in use: an address that 5 or more devices inside reached in the last day. For scans one device is enough, because the sender of a scan can be made up.
+- Services in use: an address that 5 or more devices inside reached in the last 4 days, so also over a weekend. For scans one device is enough, because the sender of a scan can be made up.
 - Cloudflare and Amazon CloudFront, which pass on other people's visits, and public DNS resolvers.
+- Microsoft 365 and Google's own services, such as Gmail and Search. Nobody attacks from there, but anybody can write such an address on a made-up scan. Servers that customers rent at Microsoft or Google can still be listed.
+- What somebody took off as a [false positive](#take-one-off-the-list).
 - Whatever a firewall blocked while Stratum's own [exposure scan](site-scanning.md) looked at that site.
-- The allowlist of [Threat intelligence](threat-intel.md). A platform administrator adds an address with **Never list**, and the firewalls let it through after their next update.
+- The allowlist of [Threat intelligence](threat-intel.md).
 
 One organization can add at most 500 attackers and 2,500 scanners. The file for the firewalls holds the first 10,000 addresses, attackers before scanners and the latest first.
+
+## Take one off the list
+
+**False positive**, beside each address or after a click on it. Write down why, for later.
+
+- **A platform administrator** takes it off for everybody. It leaves the list at once and the firewalls after their next update, usually within 10 minutes. It does not come back by itself, whoever reports it, until somebody presses **May be listed again** under **Taken off as false positives**.
+- **An administrator of an organization** takes back what their own firewalls report. If another client's firewall reports the address too, it stays on the list, and the page says so. Administrators of a single site cannot take addresses off.
+
+This is for Flare only. An address on the allowlist of [Threat intelligence](threat-intel.md) is also left out of the public lists.
+
+Click an address, or enter one under **Look up an address**, to judge it: why and since when it is listed, its hits, which of your devices it met on which ports, and whether one of your people signed in to a VPN from there.
+
+## Hits
+
+**Hits on the list** counts the connections from or to each listed address, for today, 7 or 30 days: blocked inbound, blocked outbound, let through, at which sites, and the last one. Above it stands how many of the addresses on the list now had a hit at all.
+
+- It counts from the moment an address is on the list. What put it there is not a hit.
+- It comes from the firewalls' logs, so a firewall that does not log what it denies shows none.
+- **Blocked** means that the firewall blocked it, by the rules for Flare or by another rule.
+- **Got through** should stay near zero. More means that this site's firewall does not use the list in its rules.
+- "3 devices inside tried to reach it" is a hint: either it is a service you use, so a false positive, or something inside is infected.
+- Kept for 30 days, also after an address left the list. You see your own organization; platform administrators see all.
 
 ## What clients see of each other
 
@@ -129,8 +153,9 @@ The Stratum Relay's certificate is its own. A firewall that checks certificates 
 | Matches | `threat_sources.FLARE` and `threat_feeds._flare`: hits only for sites with the plugin. `match_ips` leaves them out |
 | Straight from the server | `flare_link.py`: `serve` for a firewall, `save` for an administrator. Migration 179, `flare_links`, one row per site with the checksum of its secret |
 | On a FortiGate | `flare_fortigate.py`: `Flare` plans, writes and takes back; `ask` serves the page. It rides on `fortigate_setup.run` with `op` `flare-read` and `flare-apply`, on this server or on the Stratum Relay |
+| Hits and false positives | `flare_hits.py`: `count` in each round of `flare.make`, `save` takes an address off or lets it on, `detail` for one address. Migration 180: `flare_hits` (organization, site, address, direction, day), `flare_false`, `flare_reports.listed` |
 | Table (migration 178) | `flare_reports`, one row per organization, address and kind |
-| API | `GET /flare?site=`, `POST /flare/link` and `POST /flare/fortigate`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
-| Tests | `test_flare.py`, `test_flare_link.py`, `test_flare_fortigate.py` (a simulated FortiGate), `tests/flare_app.py` (Chromium) |
+| API | `GET /flare?site=&days=`, `GET /flare/address?address=`, `POST /flare/false`, `POST /flare/link` and `POST /flare/fortigate`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
+| Tests | `test_flare.py`, `test_flare_hits.py`, `test_flare_link.py`, `test_flare_fortigate.py` (a simulated FortiGate), `tests/flare_app.py` (Chromium) |
 
-A round over a million log rows of three days takes about 5 seconds on SQLite and 3 on PostgreSQL.
+A round over a million log rows of three days takes about 7 seconds on SQLite and 5 on PostgreSQL, 1.5 of them for the hits.

@@ -90,6 +90,7 @@ import firmware
 import firmware_rollouts
 import flare
 import flare_fortigate
+import flare_hits
 import flare_link
 import flow_analysis
 import fortigate_setup
@@ -3795,8 +3796,25 @@ def dns_blocking_allow(data: dns_blocking.Allow, user: ScopedUser):
 
 
 @app.get("/flare")
-def flare_list(user: ScopedUser, site: str = ""):
-    return flare.listing(user, site)
+def flare_list(
+    user: ScopedUser, site: str = "", days: Annotated[int, Query(ge=1, le=30)] = 7
+):
+    return flare.listing(user, site, days)
+
+
+@app.get("/flare/address")
+def flare_address(
+    user: ScopedUser,
+    address: Annotated[str, Query(min_length=3, max_length=45)],
+    site: str = "",
+):
+    return flare_hits.detail(user, address, site)
+
+
+@app.post("/flare/false")
+def flare_false(data: flare_hits.Mistake, user: ScopedUser):
+    """Take an address off the list as a false positive, or let it on again."""
+    return flare_hits.save(user, data)
 
 
 @app.post("/flare/link")

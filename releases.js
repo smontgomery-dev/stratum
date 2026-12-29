@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.9",
+    "date": "2026-12-29",
+    "id": "d43f2f653a0c",
+    "features": [
+      "Security › Flare shows the hits on the list: for each address how many connections were blocked inbound and outbound, how many got through, at which sites and when. Click an address for its history.",
+      "Take an address off Stratum Flare's list with False positive. It leaves every firewall with the next update and does not come back by itself."
+    ],
+    "fixes": [
+      "Stratum Flare no longer takes a mail program that looks for its server for a port scan, and never lists Microsoft 365 or Google's own services. A service your devices used before a weekend still counts as in use."
+    ]
+  },
+  {
     "version": "2026.12.29.8",
     "date": "2026-12-29",
     "id": "b32e108fe5fa",

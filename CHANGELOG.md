@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.9 · 2026-12-29 · `d43f2f653a0c`
+
+### Features and improvements
+
+- Security › Flare shows the hits on the list: for each address how many connections were blocked inbound and outbound, how many got through, at which sites and when. Click an address for its history.
+- Take an address off Stratum Flare's list with False positive. It leaves every firewall with the next update and does not come back by itself.
+
+### Bug fixes
+
+- Stratum Flare no longer takes a mail program that looks for its server for a port scan, and never lists Microsoft 365 or Google's own services. A service your devices used before a weekend still counts as in use.
+
 ## 2026.12.29.8 · 2026-12-29 · `b32e108fe5fa`
 
 ### Features and improvements

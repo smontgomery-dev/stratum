@@ -10,7 +10,9 @@ What gets an address on the list:
 - a scan, until ``SCANS`` after the last one:
   - connections to at least ``PORTS`` different services blocked by one site's firewall on
     one day. Only TCP, and only ports that name a service (``_service``): late answers of
-    an ordinary web server arrive at high ports and would look like a port scan;
+    an ordinary web server arrive at high ports and would look like a port scan. Web and
+    mail ports together count as one: a mail program that looks for its server tries most
+    of them;
   - connections to the same service blocked at ``FIREWALLS`` or more sites on one day,
     also of different organizations. Not web and mail, which search engines, monitoring
     and mail servers try everywhere;
@@ -29,9 +31,12 @@ One wrong entry would cut an address off at every client, so these never get on 
 - an address with a working VPN session, or a sign-in to Stratum, from before it was first
   noticed. One that only came afterwards may be a guess that worked, and spares nobody;
 - delivery networks (Cloudflare, CloudFront), which pass on other people's visits;
+- Microsoft 365 and Google's own services, from which nobody attacks but whose addresses
+  somebody can write on a made-up scan;
 - a service in use: an address that ``CLIENTS`` or more devices inside reached in the last
-  day. The sender of a scan can be made up, so for scans one device is enough;
-- the allowlist of Threat intelligence, and public resolvers;
+  ``USED``, so also over a weekend. The sender of a scan can be made up, so for scans one device is enough;
+- the allowlist of Threat intelligence, public resolvers, and what somebody took off the
+  list as a mistake (flare_hits.py, which also counts the hits);
 - what a firewall blocked while Stratum itself looked at the site from outside
   (site_scans.py).
 
@@ -67,6 +72,7 @@ EVERY = 300
 KNOWN = 30 * DAY  # people's own addresses are looked for this far back
 ATTACKED = 7 * DAY
 SCANS = 2 * DAY
+USED = 4 * DAY
 FAILURES = 10
 ACCOUNTS = 4
 ATTACKS = 3
@@ -80,7 +86,7 @@ MAIL = (25, 465, 587)
 # Services that listen above 1023. The list is short on purpose: the more of these ports
 # it had, the sooner late answers to somebody's connections would look like a scan.
 HIGH = (1433, 1521, 1723, 2323, 3306, 3389, 5060, 5432, 5555, 5900, 5985, 6379, 7547, 8080, 8443, 9200, 11211, 27017)  # fmt: skip
-EVERYBODYS = {53, 80, 443, 8080, 8443, *MAIL}
+EVERYBODYS = {53, 80, 110, 143, 443, 993, 995, 8080, 8443, *MAIL}
 GUESSED = "Password guessing"
 HIT = "Attack on a firewall"
 PORTSCAN = "Port scan"
@@ -102,9 +108,30 @@ CLOUDFRONT = (
     "130.176.144.0/20 130.176.160.0/19 130.176.192.0/19 204.246.166.0/24 "
     "205.251.218.0/24"
 )
+# Exchange Online, SharePoint, Teams and sign-in, from "Microsoft 365 URLs and IP address
+# ranges" on learn.microsoft.com, as of its edition of 2024-10-31. No customer's server has
+# one of these.
+MICROSOFT = (
+    "13.107.6.152/31 13.107.6.171/32 13.107.6.192/32 13.107.9.192/32 13.107.18.10/31 "
+    "13.107.18.15/32 13.107.128.0/22 13.107.136.0/22 13.107.140.6/32 20.20.32.0/19 "
+    "20.190.128.0/18 20.231.128.0/19 23.103.160.0/20 40.92.0.0/15 40.96.0.0/13 "
+    "40.104.0.0/15 40.107.0.0/16 40.108.128.0/17 40.126.0.0/18 52.96.0.0/14 "
+    "52.100.0.0/14 52.104.0.0/14 52.108.0.0/14 52.112.0.0/14 52.122.0.0/15 "
+    "52.238.78.88/32 52.238.119.141/32 52.244.37.168/32 52.244.160.207/32 104.47.0.0/17 "
+    "104.146.128.0/17 131.253.33.215/32 132.245.0.0/16 150.171.32.0/22 150.171.40.0/22 "
+    "204.79.197.215/32"
+)
+# In https://www.gstatic.com/ipranges/goog.json and not in cloud.json, which has the
+# customers' servers, on 2026-12-29.
+GOOGLE = (
+    "35.191.0.0/16 64.233.160.0/19 66.102.0.0/20 66.249.64.0/19 72.14.192.0/18 "
+    "74.125.0.0/16 108.170.192.0/18 108.177.0.0/17 142.250.0.0/15 172.217.0.0/16 "
+    "172.253.0.0/16 173.194.0.0/16 192.178.0.0/15 209.85.128.0/17 216.58.192.0/19 "
+    "216.239.32.0/19"
+)
 PASSING_ON = [
     *security.CLOUDFLARE,
-    *(ipaddress.ip_network(n) for n in CLOUDFRONT.split()),
+    *(ipaddress.ip_network(n) for n in f"{CLOUDFRONT} {MICROSOFT} {GOOGLE}".split()),
 ]
 
 
@@ -233,7 +260,8 @@ def _blocked(c, found, places, since):
             for (src, day), rows in tried.items():
                 if not (ip := threat_sources.public_ip(src)):
                     continue
-                if len(rows) >= PORTS:
+                usual = {r.dport for r in rows if r.dport in EVERYBODYS}
+                if len(rows) - len(usual) + bool(usual) >= PORTS:
                     found.add(tenant, ip, "scan", PORTSCAN, sum(int(r.tries) for r in rows), {site}, min(r.first for r in rows), max(r.last for r in rows))  # fmt: skip
                 for r in rows:
                     if r.dport not in EVERYBODYS:
@@ -266,7 +294,7 @@ def _worked(c, found, now):
 
 
 def _reached(c, addresses, now):
-    """{address: how many devices inside connected to it in the last day}"""
+    """{address: how many devices inside connected to it lately}"""
     import threat_feeds
 
     seen: dict[str, set] = {}
@@ -275,7 +303,7 @@ def _reached(c, addresses, now):
             c,
             f"""SELECT DISTINCT dst,tenant,src FROM firewall_flows
             WHERE bucket>=:s AND action='allow' AND {among}""",
-            s=now - DAY,
+            s=now - USED,
             **params,
         ):
             if not threat_sources.public_ip(r.src):
@@ -286,9 +314,11 @@ def _reached(c, addresses, now):
 def _ours(c):
     """Networks and addresses that belong to the sites, and the allowlist."""
     import firewall_feeds
+    import flare_hits
     import threat_feeds
 
     out = {*threat_feeds.allowlist(c)["ips"], *map(str, firewall_feeds._own(c))}
+    out |= flare_hits.false(c)[0]
     for (text,) in run(c, "SELECT networks FROM sites WHERE networks IS NOT NULL"):
         # A site may use public addresses inside. One without a real network spares nobody.
         nets = {
@@ -388,8 +418,24 @@ def _claim(now):
         )
 
 
+def stamp(c, **more):
+    """The revision moves only with what clients see, not with every new attempt."""
+    import threat_feeds
+
+    said = sorted(
+        (r.address, r.kind, r.reasons)
+        for r in run(c, "SELECT DISTINCT address,kind,reasons FROM flare_reports")
+    )
+    body, _ = _state(c)
+    body.update(
+        more, revision=hashlib.sha256(json.dumps(said).encode()).hexdigest()[:16]
+    )
+    threat_feeds._put(c, STATE, body)
+
+
 def make(now=None):
     """Work the list out and write what changed. Returns how many addresses it has."""
+    import flare_hits
     import threat_feeds
 
     now = now or db.now()
@@ -406,6 +452,11 @@ def make(now=None):
         for key, x in found.items()
     }
     with db.engine.begin() as c:
+        # Read here: somebody may have taken one off since collect began.
+        everybody, own = flare_hits.false(c)
+        rows = {
+            k: x for k, x in rows.items() if k[1] not in everybody and k[:2] not in own
+        }
         old = {
             (r.tenant, r.address, r.kind): {
                 "r": r.reasons,
@@ -430,22 +481,22 @@ def make(now=None):
             c.execute(
                 db.text(
                     """INSERT INTO flare_reports(tenant,address,kind,reasons,sites,tries,
-                    first_seen,last_seen) SELECT :t,:a,:k,:r,:s,:n,:f,:l
+                    first_seen,last_seen,listed) SELECT :t,:a,:k,:r,:s,:n,:f,:l,:now
                     WHERE EXISTS (SELECT 1 FROM organizations WHERE id=:t)
                     ON CONFLICT(tenant,address,kind) DO UPDATE SET reasons=excluded.reasons,
                     sites=excluded.sites,tries=excluded.tries,
                     first_seen=excluded.first_seen,last_seen=excluded.last_seen"""
                 ),
-                [{"t": t, "a": a, "k": k, **rows[t, a, k]} for t, a, k in new],
+                [
+                    {"t": t, "a": a, "k": k, "now": now, **rows[t, a, k]}
+                    for t, a, k in new
+                ],
             )
-        # The revision moves only with what clients see, not with every new attempt.
-        said = sorted({(a, k, x["r"]) for (_, a, k), x in rows.items()})
         body, _ = _state(c)
-        body.pop("error", None)
-        body.update(
-            made=now, revision=hashlib.sha256(json.dumps(said).encode()).hexdigest()[:16]
-        )  # fmt: skip
-        threat_feeds._put(c, STATE, body)
+        if body.pop("error", None):
+            threat_feeds._put(c, STATE, body)
+        stamp(c, made=now)
+        flare_hits.count(c, places(c), now)
     return len({a for _, a, _ in rows})
 
 
@@ -546,10 +597,11 @@ def _logs(c, tenant, site, now):
     return {"last": seen, "blocked": denied}
 
 
-def listing(user, site=""):
+def listing(user, site="", days=7):
     """The page: the list, what the own firewalls added, and how each site takes part."""
     import firewall_feeds
     import flare_fortigate
+    import flare_hits
     import flare_link
     import threat_feeds
     from tenancy import require_admin
@@ -599,6 +651,8 @@ def listing(user, site=""):
             if p["site"] in here
         ]
         labels = firewall_feeds.LABELS
+        met = flare_hits.summary(c, user, site, days, good, now)
+        removed = flare_hits.removed(c, user)
     return {
         "enabled": threat_feeds.enabled(),
         "made": body.get("made"),
@@ -620,6 +674,9 @@ def listing(user, site=""):
             for r in shown
         ],
         "mine": {"total": len(mine), "rows": mine[:SHOWN]},
+        "hits": met,
+        "removed": removed,
+        "may_remove": not user["scope"],
         "sites": parts,
         "labels": labels,
         "platform": platform,
