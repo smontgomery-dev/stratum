@@ -8294,6 +8294,7 @@ class FortiRules:
             "objects": objects,
             "services": services,
             "wan": self.wan(),
+            "zones": self.zones(),
             "policy_mode": sorted(
                 {self.vdom(r) for r in self.tables["policy_mode"] or []}
             )[:500],
@@ -8309,6 +8310,7 @@ class FortiRules:
             "objects": [],
             "services": [],
             "wan": [],
+            "zones": None,
             "policy_mode": [],
         }
 
@@ -8623,6 +8625,22 @@ class FortiRules:
             if any((vdom, n) in out for n in self.names(row.get("interface"))):
                 out.add((vdom, self.text(row.get("name"), 64)))
         return sorted([v, n] for v, n in out if n)[:2000]
+
+    def zones(self):
+        """Zones with their interfaces, or None when they could not be read. A policy
+        names the zone, not an interface in it (segmentation.py)."""
+        if self.tables["zone"] is None:
+            return None
+        return [
+            {
+                "vdom": self.vdom(row),
+                "name": name,
+                "members": self.names(row.get("interface"))[:RULE_MEMBERS],
+                "open": row.get("intrazone") == "allow",
+            }
+            for row in self.tables["zone"][:2000]
+            if (name := self.text(row.get("name"), 64))
+        ]
 
 
 class SnmpFirewall:

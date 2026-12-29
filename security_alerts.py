@@ -36,10 +36,11 @@ KEPT = {
     "cves": STATE,
     "firewall-rules": STATE,
     "exposure": STATE,
+    "segmentation": STATE,
 }
 # Pages that name no client, for people with monitor-only access, and pages for administrators.
 PLAIN = {"cves", "security", "firewall"}
-ADMIN = {"quarantine", "firewall-rules", "decrypted", "intrusion", "dnslookups", "exposure"}  # fmt: skip
+ADMIN = {"quarantine", "firewall-rules", "decrypted", "intrusion", "dnslookups", "exposure", "segmentation"}  # fmt: skip
 
 
 class Alert(BaseModel):

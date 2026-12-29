@@ -478,6 +478,7 @@ def sync(c, device: dict, report: dict, result: dict, t: int):
                 for r in report["rules"]
             ],
             **{k: report[k] for k in ("objects", "services", "wan", "policy_mode")},
+            "zones": report.get("zones"),
         }
         mark = digest([VERSION, wan, static])
         fields["stamp"] = t

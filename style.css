@@ -3961,6 +3961,20 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #ping-tests .ping-history td {white-space:nowrap}
 #ping-tests .ping-history td:last-child {text-align:right}
 
+/* Security › Segmentation (segmentation.js). Findings share .ids-finding. */
+.ops .seg .op-box>h2 {margin:0 0 8px}
+.seg-matrix th small,.seg-matrix td small {display:block;margin-top:2px;color:var(--muted);font-weight:400}
+.seg-matrix .scroll {overflow-x:auto}
+.seg-matrix tbody th {text-align:left;font-weight:600}
+.ops .seg .scan-table select {width:auto;min-width:170px;margin:0}
+.sec-line.seg-gap {grid-template-columns:minmax(150px,230px) minmax(0,1fr)}
+.seg-keep {list-style:none;margin:8px 0;padding:0;max-height:260px;overflow:auto;flex:none}
+#guide .seg-keep label {display:flex;flex-direction:row;align-items:flex-start;gap:9px;margin:0;padding:6px 0}
+#guide .seg-keep input {flex:none;width:auto;margin:3px 0 0}
+.seg-keep small,.seg-notes {color:var(--muted)}
+.seg-notes {margin:12px 0 0;padding-left:18px;font-size:13px;line-height:1.5}
+@media (max-width:640px) {.sec-line.seg-gap {grid-template-columns:minmax(0,1fr)}}
+
 /* Security › Exposure scan (exposure.js). Findings share .ids-finding. */
 #exposure-scans {display:grid;gap:16px}
 #exposure-scans>* {margin:0;min-width:0}

@@ -139,6 +139,7 @@
 !pings.js
 !call_quality.js
 !exposure.js
+!segmentation.js
 !synthetics.js
 !radius.js
 !vpnclients.js
