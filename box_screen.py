@@ -15,6 +15,11 @@ Anyone who can touch the keyboard can use it, so it is made for strangers:
   someone says to keep them, also after a power cut in between.
 - What was changed is reported to Stratum through the guard (box_guard.py).
 
+The relay's own page on TCP 447 can ask for the same network settings (Remote, below).
+The relay runs in a container without rights, so it leaves a request in its own folder,
+and this program treats that file like the keyboard: as text from a stranger. Nobody
+stands at the screen then, so such settings stay only when the relay reaches Stratum.
+
 Run as root by stratum-box-screen.service (box-setup.sh) on tty1. The standard library
 only, with "python3 -I" of Ubuntu.
 """
@@ -28,6 +33,7 @@ import select
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import termios
@@ -292,16 +298,17 @@ def plan(chosen):
 # ---------------------------------------------------------- changing the network
 
 
-def put(path, data):
+def put(path, data, mode=0o600):
     """Write a file only root can read, in one step that a power cut cannot halve."""
     temporary = path.with_name(f".{path.name}.tmp")
     temporary.unlink(missing_ok=True)
     with os.fdopen(
-        os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+        os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode), "wb"
     ) as out:
         out.write(data)
         out.flush()
         os.fsync(out.fileno())
+    os.chmod(temporary, mode)
     os.replace(temporary, path)
     folder = os.open(path.parent, os.O_RDONLY)
     try:
@@ -889,6 +896,189 @@ class Menu:
         self.tell(note)
 
 
+# ------------------------------------------------ asked for on the relay's own page
+
+ASKED = "network-request.json"  # written by the relay, in its own folder (VOLUME)
+SAID = "box-network.json"  # for the relay's page, in the updater's folder
+ORDER = "network-order.json"  # the last request and what became of it (STATE)
+ASK_WITHIN = 600  # seconds a request counts
+# There while an update of the install is under way (site-update.sh, box_guard.py).
+UPDATING = Path("/var/lib/stratum-site-updater/journal")
+ASK_BYTES = 2000
+ASK_EVERY = 5  # seconds between looks for a request
+SAY_EVERY = 60  # seconds after which the page hears the same again
+
+
+def asked():
+    """The request from the relay's page, or None. The folder is the relay's, so what
+    lies there may be anything: a link, a pipe, a huge file."""
+    try:
+        handle = os.open(VOLUME / ASKED, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    if not stat.S_ISREG(os.fstat(handle).st_mode):
+        os.close(handle)  # a folder cannot even be opened as a file
+        return None
+    with os.fdopen(handle, "rb") as file:
+        try:
+            data = file.read(ASK_BYTES + 1)
+            request = json.loads(data) if len(data) <= ASK_BYTES else None
+        except (OSError, ValueError, RecursionError):
+            return None
+    if not isinstance(request, dict):
+        return None
+    number, at = request.get("id"), request.get("at")
+    if not isinstance(number, str) or not re.fullmatch(r"[0-9a-f]{32}", number):
+        return None
+    if type(at) is not int:
+        return None
+    typed = {
+        name: request.get(name, "")
+        for name in ("mode", "card", "address", "mask", "router", "dns")
+    }
+    if any(not isinstance(value, str) or len(value) > 64 for value in typed.values()):
+        return None
+    return {"id": number, "at": at, **typed}
+
+
+def order():
+    try:
+        last = json.loads(read(STATE / ORDER))
+    except ValueError:
+        return {}
+    return last if isinstance(last, dict) else {}
+
+
+def remote(request):
+    """Use network settings that were asked for on the relay's page: the same checks
+    as at the keyboard, and they stay only when the relay reaches Stratum with them.
+    The outcome: {"id", "state": kept, undone or refused, "why"}."""
+    done = {"id": request["id"], "at": int(time.time())}
+
+    def ended(state, why=""):
+        done.update(state=state, why=why)
+        put(STATE / ORDER, json.dumps(done).encode())
+        return done
+
+    if not managed():
+        return ended("refused", "The network of this computer is not set by Stratum.")
+    if abs(time.time() - request["at"]) > ASK_WITHIN:
+        return ended("refused", "The request came too late. Try again.")
+    if not (STATE / "ready").exists():
+        return ended("refused", "The relay is still being set up.")
+    if UPDATING.exists():
+        why = "The relay is installing an update. Try again in a few minutes."
+        return ended("refused", why)
+    try:
+        if request["mode"] == "fixed":
+            chosen = settings(
+                request["card"],
+                request["address"],
+                request["mask"],
+                request["router"],
+                request["dns"],
+            )
+            words = (
+                f"fixed address {chosen['address']}, router {chosen['router']}, "
+                f"DNS {' '.join(chosen['dns'])}, socket {chosen['card']}"
+            )
+        elif request["mode"] == "automatic":
+            chosen, words = None, "automatic address (DHCP)"
+        else:
+            raise Wrong("Choose a fixed or an automatic address")
+    except Wrong as error:
+        return ended("refused", str(error))
+    change = Change()
+    if not change.hold():
+        why = "The relay is sorting its network cards. Try again in a minute."
+        return ended("refused", why)
+    kept = False
+    try:
+        # On the disk first: after a power cut the request is not used a second time,
+        # and recover() brings the old settings back.
+        done.update(state="taken", why="")
+        put(STATE / ORDER, json.dumps(done).encode())
+        if not (change.fixed(chosen) if chosen else change.automatic()):
+            return ended("undone", "The settings could not be used.")
+        until = time.monotonic() + SETTLE
+        while (code := network_test()) and time.monotonic() < until:
+            time.sleep(3)
+        if code is None and chosen and network()["address"] != chosen["address"]:
+            return ended("undone", "The relay did not get this address.")
+        if code is not None:
+            said = PROBLEMS.get(code, ("",))[0]
+            return ended("undone", f"The relay did not reach Stratum: {said} ({code}).")
+        kept = True
+        change.keep(words + ", set on the relay's own page")
+        return ended("kept")
+    finally:
+        if not kept:
+            change.undo()
+        change.release()
+
+
+def said(last):
+    """What the relay's page may know about the network of this box."""
+    now = network()
+    return {
+        "v": 1,
+        "able": managed() and (STATE / "ready").exists(),
+        "now": {
+            "card": plain(now["card"], 15),
+            "address": plain(now["address"], 18),
+            "router": plain(now["router"], 15),
+            "dns": [plain(item, 15) for item in now["dns"][:2]],
+            "fixed": bool(now["fixed"]),
+        },
+        "cards": cards()[:8],
+        "order": {
+            name: last[name] for name in ("id", "at", "state", "why") if name in last
+        },
+    }
+
+
+class Remote:
+    """Looks for requests from the relay's page beside the screen, and tells the page
+    how the network is set."""
+
+    def __init__(self):
+        self.told, self.at = None, 0.0
+        last = order()
+        if last.get("state") == "taken":
+            # The power went in the middle. recover() has put the old settings back.
+            last.update(state="undone", why="The relay restarted in the middle.")
+            put(STATE / ORDER, json.dumps(last).encode())
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def look(self):
+        last, request = order(), asked()
+        if request and request["id"] != last.get("id"):
+            self.tell({**last, "id": request["id"], "state": "taken", "why": ""})
+            last = remote(request)
+        self.tell(last)
+
+    def tell(self, last):
+        folder = SITE / "updater"
+        if not folder.is_dir():
+            return
+        now = said(last)
+        if now != self.told or time.monotonic() - self.at > SAY_EVERY:
+            put(
+                folder / SAID,
+                json.dumps({**now, "at": int(time.time())}).encode(),
+                0o644,
+            )
+            self.told, self.at = now, time.monotonic()
+
+    def _run(self):
+        while True:
+            try:
+                self.look()
+            except Exception as error:  # noqa: BLE001 - the screen goes on
+                print(f"{type(error).__name__}: {error}", file=sys.stderr)
+            time.sleep(ASK_EVERY)
+
+
 # --------------------------------------------------------------------- the loop
 
 
@@ -922,6 +1112,8 @@ def version():
 def serve(screen):
     watch, menu, started = Watch(), Menu(screen), version()
     repair = managed()
+    if repair:
+        Remote()
     foot = "Press Enter for the repair menu." if repair else ""
     while True:
         screen.draw(watch.lines, foot)
