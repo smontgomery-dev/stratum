@@ -103,6 +103,7 @@ import lan_threats
 import link_health
 import listeners
 import log_destinations
+import lookalikes
 import mail
 import maintenance
 import meraki
@@ -705,6 +706,11 @@ def firewall_feeds_js():
     return FileResponse(
         ASSETS / "firewall_feeds.js", media_type="application/javascript"
     )
+
+
+@app.get("/lookalikes.js", include_in_schema=False)
+def lookalikes_js():
+    return FileResponse(ASSETS / "lookalikes.js", media_type="application/javascript")
 
 
 @app.get("/threat_feeds.js", include_in_schema=False)
@@ -3749,6 +3755,33 @@ def firewall_feed_list(user: ScopedUser, site: str = ""):
 @app.post("/firewall-feeds/settings")
 def firewall_feed_settings(data: firewall_feeds.Setup, user: ScopedUser):
     return firewall_feeds.save(user, data)
+
+
+# Names on the internet that imitate a client's domain (lookalikes.py)
+@app.get("/lookalikes")
+def lookalike_list(user: ScopedUser, site: str = ""):
+    """The watched domains, what was found, and how the reading goes."""
+    return lookalikes.listing(user, site)
+
+
+@app.get("/lookalikes/summary")
+def lookalike_summary(user: ScopedUser, site: str = ""):
+    return lookalikes.summary(user, site)
+
+
+@app.post("/lookalikes/watch")
+def lookalike_watch(data: lookalikes.Add, user: ScopedUser):
+    return lookalikes.add(user, data)
+
+
+@app.post("/lookalikes/remove")
+def lookalike_remove(data: lookalikes.Remove, user: ScopedUser):
+    return lookalikes.remove(user, data)
+
+
+@app.post("/lookalikes/decide")
+def lookalike_decide(data: lookalikes.Decision, user: ScopedUser):
+    return lookalikes.decide(user, data)
 
 
 @app.post("/suspicious/expected")

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.5 · 2026-12-29 · `ab52be182b0b`
+
+### Features and improvements
+
+- Security › Threat intelligence watches for lookalikes of a client's domains, such as example-login.com for example.com. Stratum finds them in the public certificate records, often before the first phishing mail, shows why each one was picked, and sends an alert for the serious ones. Add the client's domains there to start. No watched domain is sent to anybody.
+
 ## 2026.12.29.4 · 2026-12-29 · `2ea1939baee5`
 
 ### Features and improvements

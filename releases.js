@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.5",
+    "date": "2026-12-29",
+    "id": "ab52be182b0b",
+    "features": [
+      "Security › Threat intelligence watches for lookalikes of a client's domains, such as example-login.com for example.com. Stratum finds them in the public certificate records, often before the first phishing mail, shows why each one was picked, and sends an alert for the serious ones. Add the client's domains there to start. No watched domain is sent to anybody."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.4",
     "date": "2026-12-29",
     "id": "2ea1939baee5",

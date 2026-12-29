@@ -107,6 +107,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [threat-intel.md](threat-intel.md) — Security › Threat intelligence: 36 public lists of bad addresses, domains, web addresses, files and TLS fingerprints, their terms, how they are kept and matched, and the directory of every source that was reviewed.
 - [dns-blocking.md](dns-blocking.md) — DNS blocking: a Stratum Relay answers the site's DNS without the names on the threat lists, how to send clients there, and what happens when it is away.
 - [firewall-feeds.md](firewall-feeds.md) — Lists for your firewalls: a Stratum Relay offers the threat lists to FortiGate, Palo Alto and other firewalls on the site's own network.
+- [lookalike-domains.md](lookalike-domains.md) — Lookalike domains: names in the public certificate records that imitate a client's domain.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
 - [replace-switch.md](replace-switch.md) — replace a failed switch: VLANs and ports back from the last backup, and a check of every link.
 - [approvals.md](approvals.md) — Configuration › Approvals: a second administrator signs off port and configuration changes.

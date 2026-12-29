@@ -113,6 +113,10 @@ A client is named from the firewall's DHCP leases and name table. Repeated attem
 
 A Stratum Relay can offer the lists to the site's firewall. See [firewall-feeds.md](firewall-feeds.md).
 
+## Names that imitate a client
+
+The same page watches for domains that imitate a client's own. See [lookalike-domains.md](lookalike-domains.md).
+
 ## For other modules
 
 | Call | Returns |

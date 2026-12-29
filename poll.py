@@ -34,6 +34,7 @@ import ipam
 import issues
 import lan_threats
 import link_health
+import lookalikes
 import meraki
 import netsearch
 import outages
@@ -928,6 +929,7 @@ async def main():
         reports.worker(),
         threat_intel.worker(),
         threat_feeds.worker(),
+        lookalikes.worker(),
         outages.worker(),
         wan_quality.worker(),
         ipam.worker(),

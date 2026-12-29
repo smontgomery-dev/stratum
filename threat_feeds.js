@@ -145,14 +145,16 @@ const threatIntelView = (() => {
       <p class="fwr-foot">${esc(dir.misp_attribution)}</p>` : ''}</details></section>`;
   }
 
-  function draw(root, d, seen, feeds) {
+  function draw(root, d, seen, feeds, fakes = state.fakes) {
+    state.fakes = fakes;
     const using = d.feeds.filter(f => ['ready', 'stale'].includes(f.state)).length, k = d.kinds || {};
     const tile = (label, value, bad) => `<div class="metric ${bad ? 'weak' : ''}"><span>${label}</span><strong>${formatCount(value)}</strong></div>`;
     root.innerHTML = `<div class="ipam lan-threats ti">${!d.enabled ? `<section class="panel">${empty('shield', 'Threat intelligence is turned off on this server', 'STRATUM_THREAT_INTEL=0 or STRATUM_THREAT_FEEDS=0 is set, so Stratum downloads no lists and matches nothing.')}</section>` : `
       <section class="panel"><div class="wclient-stats">${tile('Lists in use', using)}${tile('Addresses and networks', (k.ip || 0) + (k.cidr || 0))}${tile('Domains', k.domain || 0)}${tile('Web addresses', k.url || 0)}${tile('Files and TLS fingerprints', (k.sha256 || 0) + (k.sha1 || 0) + (k.md5 || 0) + (k.cert || 0) + (k.ja3 || 0))}${seen && seen.enabled ? tile('Strong matches, 7 days', seen.strong, seen.strong) : ''}</div>
         <p class="wclient-meta">${d.finished ? `Last checked for updates ${ago(d.finished)} ago.` : 'The first download starts within a minute.'} Each list is read again on its own schedule, at most every ${d.hours} hours.</p></section>
-      ${finder()}${seenPanel(seen)}${firewallFeeds.html(feeds)}`}${sources(d)}${directory(state.dir)}</div>`;
+      ${finder()}${seenPanel(seen)}${firewallFeeds.html(feeds)}${lookalikeDomains.html(fakes)}`}${sources(d)}${directory(state.dir)}</div>`;
     firewallFeeds.bind(root, feeds);
+    lookalikeDomains.bind(root, fakes);
     const on = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     const save = async body => { try { await api('threat-intel/settings', body); state.note = '' } catch (error) { state.note = error.message } again() };
     root.querySelectorAll('[data-group]').forEach(g => g.ontoggle = () => { state.open[g.dataset.group] = g.open });
@@ -191,21 +193,21 @@ const threatIntelView = (() => {
   }
 
   async function show(root, current) {
-    let d, seen, feeds;
+    let d, seen, feeds, fakes;
     try {
-      [d, seen, state.dir, feeds] = await Promise.all([api('threat-intel'), api('threat-intel/seen?site=' + encodeURIComponent($('site').value)).catch(() => null), api('threat-intel/directory').catch(() => state.dir), firewallFeeds.load()]);
+      [d, seen, state.dir, feeds, fakes] = await Promise.all([api('threat-intel'), api('threat-intel/seen?site=' + encodeURIComponent($('site').value)).catch(() => null), api('threat-intel/directory').catch(() => state.dir), firewallFeeds.load(), lookalikeDomains.load()]);
     } catch (error) {
       if (!current()) return;
       root.innerHTML = `<section class="panel">${empty('warning', 'This page is unavailable', error.message)}</section>`; root.threatKey = null;
       return;
     }
     if (!current()) return;
-    const key = JSON.stringify([platformAdmin, state.note, $('site').value, d, seen, feeds, state.dir?.counts]);
+    const key = JSON.stringify([platformAdmin, state.note, $('site').value, d, seen, feeds, lookalikeDomains.key(fakes), state.dir?.counts]);
     if (key === root.threatKey && root.children.length) return;
     // Do not redraw under somebody who is typing a key or the allowlist.
     if (root.threatKey && root.contains(document.activeElement) && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) && !state.note) return;
     root.threatKey = key;
-    draw(root, d, seen, feeds);
+    draw(root, d, seen, feeds, fakes);
   }
   const focus = () => { state.limit = 1000; $('operations-view').threatKey = null };
   return {page:show, focus};
