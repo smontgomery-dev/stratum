@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 
 import connector_log
+import connector_self
 import db
 import intake
 import listeners
@@ -210,6 +211,7 @@ def prune(c):
         cut=t - SPOOLED_DAYS * 86400,
     )
     connector_log.prune(c)
+    connector_self.prune(c)
 
 
 def _unpack(remote, ident, data):
@@ -561,6 +563,11 @@ def view(user, uid):
                 "points": connector_log.traffic(c, uid, start),
             },
             "reachable": connector_log.reachable(c, uid, online, row["last_seen"]),
+            "alone": not any(
+                k["id"] != uid and k["state"] == "connected" for k in listed
+            ),
+            "leaving": connection["uninstall"] is not None,
+            "restart": connector_self.restarts(c, uid, online),
             "log": connector_log.entries(
                 c, [SimpleNamespace(**row)], t - LOG_DAYS * 86400
             ),

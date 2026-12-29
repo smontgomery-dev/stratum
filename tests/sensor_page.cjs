@@ -36,6 +36,13 @@ with tempfile.TemporaryDirectory() as tmp:
         line(86400,"solved","Back to normal: disk","good")
         line(40000,"update","Updated to 2026.12.28.4","good")
         line(7600,"away","Not connected","bad",600)
+        db.run(c,"INSERT INTO connector_self(connector,run,began,reboot,journal,have) VALUES('box','r',:t,1,'j',400)",t=t-7000)
+        own=[(9000,1,"connector","Still running.",{"memory_mb":61,"open_files":34}),(7700,2,"computer","eth0: link is down",{}),(7610,2,"stratum.event","Link unavailable. Check TCP 443, certificates and pairing. Retrying.",{"error":"TimeoutError","retry_seconds":4}),
+            (7000,1,"stratum.event","Connected to Stratum Core.",{"transport":"signed channel"}),(900,2,"connector.devices","192.0.2.12 port 443 no longer answers (timeout).",{}),(60,3,"connector","<img src=x onerror=boom()> is only text",{"trouble":"ValueError at connector.py:12"})]
+        own=[(8000+i*30,0,"connector",f"Older line {i}",{}) for i in range(260)]+own
+        for n,(ago,level,source,text,fields) in enumerate(sorted(own,key=lambda o:-o[0]),1):
+            db.run(c,"INSERT INTO connector_lines VALUES('box','j',:n,:s,:l,:o,'',:x,:f,:t)",n=n,s=t-ago,l=max(0,level-1),o=source,x=text,f=json.dumps(fields),t=t-60)
+        db.run(c,"INSERT INTO site_connectors(id,tenant,site,name,code_hash,expires,certificate,last_seen,serial) VALUES ('old','default','Harbor Dental','dental-old','y',:x,'y',:s,'ST-7K3F-9Q2M')",x=t,s=t-50*86400)
         db.run(c,"INSERT INTO box_events(connector,id,stamp,received,kind,detail) VALUES('box','ab',:s,:s,'usb','Ultra Fit (0781:5583)')",s=t-90000)
         part={"used":41,"free":10**10,"total":10**11}
         db.run(c,"INSERT INTO connector_health VALUES('box',:r,'[]',:t)",t=t+600,r=json.dumps({"cpu":{"now":12,"busy":10,"over":600,"cores":4},"memory":part,"disk":part,"spool":None,"clock_off":0,"uptime":400000}))
@@ -126,6 +133,51 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.locator('#detail[open]', {hasText:'dental-fw'}).waitFor();
     await page.keyboard.press('Escape');
 
+    // Its own log: what came just before an outage, warnings only, search, older lines.
+    await tab('Activity');
+    await page.locator('.sensor-log li', {hasText:'Not connected for 10 min'}).locator('[data-log-before]').click();
+    const line = page.locator('.sensor-lines .sensor-log li');
+    await line.first().waitFor();
+    assert.match(await line.first().innerText(), /Connection to Stratum lost/);
+    assert.match(await line.nth(1).innerText(), /Link unavailable[\s\S]*TimeoutError/);
+    await line.filter({hasText:'eth0: link is down'}).filter({hasText:'Its computer'}).waitFor();
+    await shot('log-before');
+    await page.click('[data-newest]');
+    await line.filter({hasText:'is only text'}).waitFor();
+    await line.filter({hasText:'Connected to Stratum again'}).waitFor();
+    assert.match(await line.first().innerText(), /<img src=x onerror=boom\(\)> is only text/);
+    assert.equal(await page.locator('.sensor-lines img').count(), 0);
+    await shot('log');
+    const many = await line.count();
+    await page.click('[data-older]');
+    await line.filter({hasText:/Older line 259/}).waitFor();
+    assert.ok(await line.count() > many);
+    await page.selectOption('#line-level', 'warning');
+    await line.nth(5).waitFor({state:'detached'});
+    assert.equal(await line.count(), 4);
+    await page.fill('#line-find', 'port 443');
+    await line.nth(1).waitFor({state:'detached'});
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'line-find');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('.sensor-lines a[download]')]);
+    assert.equal(file.suggestedFilename(), 'dental-box-log.txt');
+    await page.fill('#line-find', '');
+    await page.selectOption('#line-level', 'info');
+    await line.nth(20).waitFor();
+    await page.setViewportSize({width:390, height:844});
+    await shot('log-phone');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'wider than the phone');
+    await page.setViewportSize({width:1376, height:850});
+
+    // Start it again: the software or the whole computer, once.
+    await page.click('[data-restart]');
+    await page.locator('#manage[open]', {hasText:'It is the only Stratum Relay connected at Harbor Dental'}).waitFor();
+    await page.selectOption('#manage [name=what]', 'computer');
+    await page.locator('[data-computer]:not([hidden])').waitFor();
+    await shot('restart');
+    await page.click('#apply');
+    await page.locator('#sensor-order', {hasText:'Asking it to restart the whole computer'}).waitFor();
+    assert.ok(await page.locator('[data-restart]').isDisabled());
+
     // Everything that can be switched on for this site, with the dialogs of its own pages.
     await tab('Features');
     const feature = name => page.locator('.sensor-feature', {has:page.locator('h3', {hasText:name})});
@@ -143,6 +195,32 @@ with tempfile.TemporaryDirectory() as tmp:
     await feature('Stratum Deception').getByRole('button', {name:'See results'}).click();
     await page.locator('.decoy-site', {hasText:'Harbor Dental'}).waitFor();
     assert.equal(await page.locator('#site').inputValue(), 'Harbor Dental');
+    // Remove: one that is away goes at once and is listed below, one that is connected
+    // stops first.
+    await page.evaluate(() => document.querySelector('button[data-page=connectors]').click());
+    if (await page.locator('[data-back]').count()) await page.click('[data-back]');
+    await page.locator('.sensor-old li', {hasText:'dental-old'}).waitFor();
+    await shot('list');
+    await page.locator('.sensor-old [data-remove]').click();
+    await page.locator('#manage[open]', {hasText:'It is offline since'}).waitFor();
+    assert.match(await page.locator('.removal-list').innerText(), /Another Stratum Relay at Harbor Dental takes over/);
+    await page.check('#manage [name=block]');
+    await shot('remove');
+    await page.click('#apply');
+    await page.locator('.sensor-old').waitFor({state:'detached'});
+    await page.click('.sensor-gone > summary');
+    await page.locator('.sensor-gone li', {hasText:'dental-old'}).filter({hasText:'Blocked'}).waitFor();
+    await shot('gone');
+    await page.locator('.fleet-list [data-box=box]').click();
+    await page.click('[data-remove]');
+    await page.locator('#manage[open]', {hasText:'It finishes its work, deletes its key and stops'}).waitFor();
+    await page.locator('.removal-list', {hasText:'It is the last Stratum Relay at Harbor Dental. 3 devices there are not read any more.'}).waitFor();
+    await page.setViewportSize({width:390, height:844});
+    await shot('remove-phone');
+    await page.setViewportSize({width:1376, height:850});
+    await page.click('#apply');
+    await page.locator('.sensor-page > .alert', {hasText:'It is being removed'}).waitFor();
+    assert.equal(await page.locator('[data-remove]').count(), 0);
     assert.deepEqual(errors, []);
     console.log('Stratum Relay page: passed');
   } finally {

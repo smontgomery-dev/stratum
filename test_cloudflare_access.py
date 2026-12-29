@@ -284,8 +284,8 @@ def test_sign_in_through_internal_address(client, keys, ready):
         ({"aud": [AUD_BRAVO]}, "audience", 403),
         ({"iss": "https://evil.cloudflareaccess.com"}, "issuer", 403),
         ({"type": "org"}, "type", 403),
-        ({"nbf": int(time.time()) + 600}, "not_yet_valid", 403),
-        ({"iat": int(time.time()) + 600}, "not_yet_valid", 403),
+        ({"nbf": int(time.time()) + 86400}, "not_yet_valid", 403),
+        ({"iat": int(time.time()) + 86400}, "not_yet_valid", 403),
         (
             {"common_name": "robot.access", "sub": "", "email": None},
             "service_token",

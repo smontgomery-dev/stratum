@@ -2853,17 +2853,6 @@ function manageConnectors(site) {
       ${done.length ? `<details><summary>Earlier alerts · ${done.length}</summary><ul>${done.slice(0,20).map(line).join('')}</ul></details>` : ''}
     </section>`;
   }
-  // How to take an uninstalled connector off its host. Nothing here runs remotely.
-  function hostCleanup(runtime) {
-    const steps = runtime==='windows'
-      ? '<p>On the site computer open Settings › Apps, find Stratum Site Connector and choose Uninstall.</p>'
-      : runtime==='native'
-      ? '<p>On the site computer:</p><code>sudo stratum-site uninstall</code>'
-      : `<p>Linux or Raspberry Pi:</p><code>sudo stratum-site uninstall</code>
-        <p>An install from before that command existed:</p><code>cd /opt/stratum-site &amp;&amp; { [ ! -f site-firewall.sh ] || sudo sh site-firewall.sh remove; } &amp;&amp; sudo docker compose -f compose.connector.yaml down -v --rmi local &amp;&amp; cd / &amp;&amp; sudo rm -rf /opt/stratum-site</code>
-        <p>Windows with Docker Desktop (PowerShell as administrator):</p><code>cd $env:ProgramData\\StratumSite; docker compose -f compose.connector.yaml down -v --rmi local; cd \\; Remove-Item -Recurse -Force $env:ProgramData\\StratumSite</code>`;
-    return `<details><summary>Remove it from the host</summary>${steps}<small>Use the folder you installed into if you changed it.</small></details>`;
-  }
   // Pairing needs a site network and a running hub. Say which is missing and
   // fix the site network right here instead of a dead end. A platform
   // administrator's network is allowed on the server as it is saved.
@@ -2938,7 +2927,7 @@ function manageConnectors(site) {
           : 'Private key in a file on its host, because it has no security chip (TPM) the Stratum Relay can use. Whoever copies its disk or virtual machine has the key too'}[key.store];
       const keyLine = keyText ? `<span class="version">${escapeText(keyText)}</span>` : '';
       const retired = key.retired_used ? `<p class="uninstall-note"><span class="badge error">Old certificate used</span> ${escapeText(
-        'A certificate this Stratum Relay had already replaced was presented on '+date(key.retired_used)+' and refused. That happens after its host is restored from an old backup. If that is not what happened, a copy of an old key may exist: choose Forget and pair the Stratum Relay again.')}</p>` : '';
+        'A certificate this Stratum Relay had already replaced was presented on '+date(key.retired_used)+' and refused. That happens after its host is restored from an old backup. If that is not what happened, a copy of an old key may exist: choose Remove and pair the Stratum Relay again.')}</p>` : '';
       const copied = c.copied ? `<p class="uninstall-note"><span class="badge error">Key was copied</span> ${escapeText(
         'Another computer asked to join with the first key of this relay on '+date(c.copied)+' and was refused. The two are copies of each other: a cloned virtual machine, a copied disk or an old backup. Only the first one to connect got in. If you do not know the other one, or this one is not the relay you sent, choose Swap, block the old one now, and install the relay again.')}</p>` : '';
       const rotate = rot && c.state==='connected' && ['automatic','problem'].includes(rot.state)
@@ -2953,27 +2942,23 @@ function manageConnectors(site) {
       const version = c.update ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Linux service'}[c.runtime]||c.runtime) : ''}
         <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
       const update = ['available','queued','rolled_back'].includes(c.update) ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
-      const leaving = c.uninstall ? `<p class="uninstall-note"><span class="badge pending">Uninstalling</span> ${escapeText(c.uninstall==='unsupported'
-        ? 'This Stratum Relay runs a version without remote uninstall. Update it, or choose Forget and remove it from the host.'
-        : c.state==='connected' ? 'Finishing current work, then it stops and its certificate is revoked.'
-        : 'It uninstalls when it next connects. If the host is gone, choose Forget.')}</p>${hostCleanup(c.runtime)}` : '';
+      const leaving = c.uninstall ? `<p class="uninstall-note"><span class="badge pending">Being removed</span> ${escapeText('It finishes its work and stops. It is gone from Stratum at the latest 10 minutes after you chose Remove.')}</p>` : '';
       // The second connection opens a few seconds after the first.
       const settled = c.connected_since && Date.now()/1000 - c.connected_since > 45;
       const noRelay = c.relay === false && settled && !c.uninstall ? `<p class="uninstall-note"><span class="badge partial">${c.update==='current' ? 'No device traffic' : 'Update needed'}</span> ${escapeText(
         c.update==='current' ? 'The Stratum Relay is connected, but its second connection, which carries the device traffic, is not. It keeps trying. Until then Stratum does not read devices through it.'
         : 'Device passwords stay on this server now, and this version of the Stratum Relay still expects to receive them. Stratum sends it none, so no devices are read through it until it is updated.')}</p>` : '';
-      const uninstall = c.fingerprint && !c.uninstall ? `<button data-uninstall="${escapeText(c.id)}" aria-label="Uninstall ${escapeText(c.name)}">Uninstall</button>` : '';
+      const uninstall = c.fingerprint ? `<button data-uninstall="${escapeText(c.id)}" aria-label="Remove ${escapeText(c.name)}">${c.uninstall ? 'Remove now' : 'Remove'}</button>` : '';
       const heir = connectors.find(o=>o.replaces===c.id), before = c.replaces && connectors.find(o=>o.id===c.replaces);
       const swapNote = heir ? `<p class="uninstall-note"><span class="badge partial">Being swapped</span> ${escapeText(heir.name+(heir.serial ? ' ('+heir.serial+')' : '')+' takes over when it connects. This one is blocked then.')}</p>`
         : before ? `<p class="uninstall-note"><span class="badge pending">Replacement</span> ${escapeText('Takes over from '+before.name+(before.serial ? ' ('+before.serial+')' : '')+' when it connects, with its name and settings.')}</p>` : '';
       const swap = c.fingerprint && c.last_seen && !c.uninstall && !heir ? `<button data-swap="${escapeText(c.id)}" aria-label="Swap ${escapeText(c.name)}" title="Let another relay take over its site and settings, and block this one">Swap</button>` : '';
-      const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
-        title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : c.replaces ? 'Cancel swap' : 'Cancel code'}</button>`;
+      const forget = c.fingerprint ? '' : `<button data-forget="${escapeText(c.id)}" aria-label="Cancel ${escapeText(c.name)}" title="Cancel this pairing code">${c.replaces ? 'Cancel swap' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
         <small>${escapeText(when+work+serial)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${copied}${noRelay}${swapNote}${leaving}${boxPanel(c.id,c.name)}</div>
         <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${swap}${uninstall}${forget}</div></article>`;
-    }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
-        <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
+    }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Removed</span>
+        <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${connectorSelf.cleanup(u.runtime)}</div></article>`).join('');
     // Compared with what was set: a browser hands the same page back in other words,
     // and drawing it again would close what someone just opened.
     if (list.shown !== rows || !list.children.length) { list.innerHTML = rows; list.shown = rows; }
@@ -3240,17 +3225,12 @@ function manageConnectors(site) {
     if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
     const replace=e.target.closest('[data-swap]');
     if (replace) return connectorStock.swap(connectorState.find(c=>c.id===replace.dataset.swap),swapped);
-    const others = id => connectorState.filter(c=>c.fingerprint && c.id!==id && !c.uninstall);
-    const lastWarning = id => others(id).length ? 'Another Stratum Relay at this site takes over its work.'
-      : 'This is the last Stratum Relay at '+site.name+'. Polling, syslog and SNMP trap intake for this site stop until you pair another Stratum Relay or return monitoring to the polling worker.';
     const uninstall=e.target.closest('[data-uninstall]');
-    if (uninstall && confirm('Uninstall this Stratum Relay?\n\nAt its next check-in it finishes current work, stops, deletes its pairing where the host allows it, and Stratum revokes its certificate. You then remove the container or app from the host.\n\n'+lastWarning(uninstall.dataset.uninstall)))
-      return change('connectors/'+uninstall.dataset.uninstall+'/uninstall',{});
+    if (uninstall) return connectorSelf.remove(uninstall.dataset.uninstall,()=>{ if (modal.open) { clearTimeout(timer); refresh() } }).catch(err=>message('connector-error',err.message));
     const forget=e.target.closest('[data-forget]');
     if (!forget) return;
     const entry = connectorState.find(c=>c.id===forget.dataset.forget);
-    if (!entry?.fingerprint ? confirm(entry?.replaces ? 'Cancel this swap? The Stratum Relay it was to replace goes on as before.' : entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?')
-      : confirm('Forget this Stratum Relay?\n\nStratum revokes its certificate and removes it from the site now. Use this when the host is offline or already gone. If it is still running, it can no longer connect; remove it from the host.\n\n'+lastWarning(entry.id)))
+    if (confirm(entry?.replaces ? 'Cancel this swap? The Stratum Relay it was to replace goes on as before.' : entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?'))
       change('connectors/'+forget.dataset.forget+'/forget',{});
   };
   restore.onclick=()=>{

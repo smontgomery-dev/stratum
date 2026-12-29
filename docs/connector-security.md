@@ -13,7 +13,7 @@ What the Stratum Relay (Windows app and Docker) talks to, with what, and what wa
 | Every connection, direct, protected key | TLS on TCP 443 that checks the server against the authority pinned at pairing, then the same signed channel as through Cloudflare: the Stratum Relay's key signs the handshake inside it. A key in a TPM cannot be handed to the TLS library as a client certificate, so the proof moves inside the channel. The certificate, the fingerprint lookup and revocation are the same. |
 | Every connection, through Cloudflare Tunnel | Public TLS to Cloudflare, then an inner channel that Cloudflare only relays: X25519 key agreement, both sides sign the handshake with their certificate keys, HKDF-SHA-256, AES-256-GCM with per-direction counters. The server is checked against the authority pinned at pairing. |
 | Rotation | A new key and certificate every 7 days over the authenticated link, or on request (**Sites → Stratum Relays → Rotate**). The first use of the new certificate ends the old sessions; the old certificate still opens a session for 24 hours (1 hour when the old key was a file and the new one is protected), then never again. Sessions are re-keyed every 12 hours. |
-| Revocation | **Forget**, **Uninstall** or revoke in the console: the running session ends at its next exchange (within 2 seconds), and the current certificate, the one in its overlap window, a pending renewal and install-file downloads are all refused from then on. The check is a database lookup on every connection, so there is no revocation list to distribute or to go stale. |
+| Revocation | **Remove**, **Swap** or cancelling a setup code in the console: the running session ends at its next exchange (within 2 seconds), and the current certificate, the one in its overlap window, a pending renewal and install-file downloads are all refused from then on. The check is a database lookup on every connection, so there is no revocation list to distribute or to go stale. |
 | Updates | Stratum Relay code updates are signed by the server's release key (pinned in `release.pub`) and checked before they run; a failed update rolls back. |
 
 There are no shared passwords or long-lived API tokens between a Stratum Relay and the server.
@@ -80,6 +80,14 @@ The Windows app also bundles CPython 3.12, pywin32 312 (service, tray, file perm
 - The service path is quoted. Windows restarts the service after a failure (5, 30 and 60 seconds).
 - The tray icon runs as the signed-in user and asks for elevation only to open settings or to remove the app.
 - Removing the app removes the service, firewall rules, pairing, keys and downloaded updates.
+
+## Restart orders and the relay's own log
+
+- The only order is "start again": the relay software, or its whole computer. The server cannot send a command, a script or a time. An organization administrator gives it, and the audit log keeps it.
+- An order goes over the authenticated session of that one relay, is offered for two minutes, and carries a random number that the relay writes down before it acts. The same order never runs twice.
+- A server that was taken over could restart relays again and again. It gets no rights on them that way.
+- The log of a relay contains fixed sentences, numbers, addresses and kinds of errors with the line of our code. The text of an error is left out, because it can quote what a device sent. Whatever looks like a password, key or token is replaced at the relay before it reaches its disk, and again on the server.
+- Removing a relay deletes its log on both sides.
 
 ## Known limits
 

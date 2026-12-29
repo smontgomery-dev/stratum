@@ -89,7 +89,7 @@ const connectorsView = (() => {
   function fleet(data) {
     const rows = data.connectors, up = tally(rows, 'connected'), down = tally(rows, 'offline');
     const behind = rows.filter(c => c.version && c.update !== 'current').length;
-    return `<div class="sensor-head">${sensorLogo()}<p>The programs that watch your sites from the inside. Click one to see what it does, or Manage to replace or remove it.</p></div>${hubNote(data)}${note}
+    return `<div class="sensor-head">${sensorLogo()}<p>The programs that watch your sites from the inside. Click one to see what it does, or Manage to change or replace it.</p></div>${hubNote(data)}${note}
       ${rows.length ? summaryTiles([['Stratum Relays', rows.length], ['Connected', up, 'online'], ['Offline', down, down ? 'attention' : ''], ['Not up to date', behind, behind ? 'attention' : '']]) : ''}
       ${attention(rows, data.rollout)}
       <section class="panel org-table fleet-list"><div class="panel-title"><div class="records-label"><h2>Stratum Relays</h2><span>${formatCount(rows.length)}</span></div>
@@ -97,7 +97,8 @@ const connectorsView = (() => {
         ${preview() ? '' : `<button id="org-downloads">${icon('download')}Download</button>`}</div>
         ${rows.length ? table(['Status','Stratum Relay','Site','Health','Version','Last seen','Serial number',''], rows.map(row))+'<p class="sensor-note" id="fleet-none" hidden>No Stratum Relay matches.</p>'
           : empty('desktop','No Stratum Relays yet','Add one for each site that this server cannot reach by itself.')}</section>
-      ${data.lately?.length ? `<section class="panel"><div class="panel-title"><h2>Lately</h2><small class="muted">Last 7 days</small></div>${sensorView.log(data.lately, true)}</section>` : ''}`;
+      ${connectorSelf.old(data)}
+      ${data.lately?.length ? `<section class="panel"><div class="panel-title"><h2>Lately</h2><small class="muted">Last 7 days</small></div>${sensorView.log(data.lately, true)}</section>` : ''}${connectorSelf.gone(data)}`;
   }
   // Updates: the release, then every connector, those that are behind first.
   function versions(data) {
@@ -192,6 +193,10 @@ const connectorsView = (() => {
     };
     root.onclick = e => {
       if (e.target.closest('#org-downloads')) return downloadConnectors();
+      if (connectorSelf.cleaned(e.target, () => { root.key = null; return current() && page(root, current) }, error => {
+        const note = root.querySelector('#sensor-update-error');
+        if (note) { note.textContent = error.message; note.hidden = false; note.scrollIntoView({block:'nearest'}) }
+      })) return;
       const go = e.target.closest('[data-go]');
       if (go) return navigate(go.dataset.go);
       if (e.target.closest('.fleet-rules summary')) { picking = !e.target.closest('details').open; return }

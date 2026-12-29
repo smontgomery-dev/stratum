@@ -1,8 +1,8 @@
 'use strict';
 
-// Relays › All relays › one of them, on four tabs: how its computer is doing right now and
-// whether each of its jobs runs, what happened to it, which devices send it what, and the
-// features of its site (connector_features.js)
+// Relays › All relays › one of them, on five tabs: how its computer is doing right now and
+// whether each of its jobs runs, what happened to it, which devices send it what, the
+// features of its site (connector_features.js), and its own log (connector_self.js)
 // (GET /connectors/{id}/health, connector_health.py). connectors.js opens it with the
 // "box" and "tab" keys of the address, so a reload, a shared link and Back work. The page is read
 // again with every refresh of the console; the sensor itself reports every 15 seconds.
@@ -12,7 +12,7 @@ const sensorView = (() => {
   const jobStates = {running:['online','Running'], quiet:['stale','Nothing lately'], waiting:['pending','Waiting'], problem:['error','Problem'], offline:['stale','Offline'], standby:['pending','Standby']};
   const runtimes = {docker:'Docker', windows:'Windows', native:'Linux service'};
   const figures = [['cpu','Processor'],['memory','Memory'],['disk','Disk']];
-  const tabs = {'':'Status', activity:'Activity', devices:'Devices', features:'Features'};
+  const tabs = {'':'Status', activity:'Activity', devices:'Devices', features:'Features', logs:'Logs'};
   let opened = '', shown = ''; // a sensor's id, and its tab
   let every = false; // every: all devices it hears, not only the first ones
   const FIRST = 10;
@@ -80,7 +80,9 @@ const sensorView = (() => {
       const lasts = e.kind==='away' && e.until ? ` for ${esc(lasted(Math.max(60,e.until-e.at)))}` : '';
       const who = named ? `<button type="button" class="cell-link" data-box="${esc(e.connector)}">${esc(e.name)}</button> <small>${esc(e.site)}</small>` : '';
       const more = [e.detail,e.actor && 'by '+e.actor].filter(Boolean).join(' · ');
-      return `<li class="${e.tone}"><time>${esc(date(e.at))}</time><span>${who}<span>${esc(e.text)}${lasts}${more ? ` <small>${esc(more)}</small>` : ''}</span></span></li>`;
+      // What the relay itself wrote until that moment.
+      const own = !named && e.kind==='away' ? ` <button type="button" class="cell-link" data-log-before="${e.at}">Its log before that</button>` : '';
+      return `<li class="${e.tone}"><time>${esc(date(e.at))}</time><span>${who}<span>${esc(e.text)}${lasts}${more ? ` <small>${esc(more)}</small>` : ''}${own}</span></span></li>`;
     }).join('')}</ol>`;
   }
 
@@ -117,7 +119,7 @@ const sensorView = (() => {
       +(more ? `<p class="sensor-note">${formatCount(more)} more sender${more===1 ? ' is' : 's are'} not listed by address.</p>` : '');
   }
 
-  function render(data,features) {
+  function render(data,features,lines) {
     const [badge,label] = states[data.state] || ['stale',data.state];
     const problems = data.problems.length ? `<section class="panel sensor-problems"><div class="panel-title"><h2>Needs attention</h2></div><ul>${data.problems.map(p =>
       `<li><span class="badge ${p.severity==='high' ? 'error' : 'partial'}">${p.severity==='high' ? 'High' : 'Medium'}</span><span>${esc(p.text)}.</span></li>`).join('')}</ul></section>` : '';
@@ -134,10 +136,11 @@ const sensorView = (() => {
         : '<p class="sensor-note">Nothing yet. Outages, restarts, updates and problems show up here.</p>'}</section>
       <section class="panel"><div class="panel-title"><h2>Logs kept during an outage</h2></div>${kept(data)}</section>`,
       devices:() => `<section class="panel sensor-heard"><div class="panel-title"><h2>What it receives</h2></div>${carried(data)}${hears(data)}</section>`,
-      features:() => connectorFeatures.html(features,data.site)};
+      features:() => connectorFeatures.html(features,data.site),
+      logs:() => connectorSelf.html(lines)};
     return `<div class="sensor-head"><button type="button" class="cell-link" data-back>${icon('left')}All Stratum Relays</button>
-        <div class="sensor-name">${sensorLogo()}<h2>${esc(data.name)}</h2><span class="badge ${badge}">${label}</span>${preview() ? '' : '<button type="button" data-manage>Manage</button>'}</div>
-        <p>${esc(data.site)}${data.address ? ' · <span class="mono">'+esc(data.address)+'</span>' : ''} · ${data.state==='connected' ? data.connected_since ? 'connected since '+esc(date(data.connected_since)) : 'connected' : data.last_seen ? 'last seen '+esc(ago(data.last_seen)) : 'never connected'}</p></div>
+        <div class="sensor-name">${sensorLogo()}<h2>${esc(data.name)}</h2><span class="badge ${badge}">${label}</span>${preview() ? '' : `<span class="row-actions">${data.restart?.software && !data.leaving ? `<button type="button" data-restart${data.restart.order?.open ? ' disabled' : ''}>Restart</button>` : ''}<button type="button" data-manage>Manage</button>${data.leaving ? '' : '<button type="button" data-remove>Remove</button>'}</span>`}</div>
+        <p>${esc(data.site)}${data.address ? ' · <span class="mono">'+esc(data.address)+'</span>' : ''} · ${data.state==='connected' ? data.connected_since ? 'connected since '+esc(date(data.connected_since)) : 'connected' : data.last_seen ? 'last seen '+esc(ago(data.last_seen)) : 'never connected'}</p></div>${data.leaving ? '<p class="alert info" role="status">It is being removed: it finishes its work and stops, at the latest after 10 minutes.</p>' : connectorSelf.told(data)}
       <div class="segmented sensor-tabs" role="group" aria-label="What to show">${Object.entries(tabs).map(([key,name]) =>
         `<button type="button" data-tab="${key}" aria-pressed="${key===shown}">${name}${key==='' && data.problems.length ? `<small title="Problems">${data.problems.length}</small>` : key==='devices' && refused ? `<small title="Devices with a problem">${refused}</small>` : ''}</button>`).join('')}</div>
       ${views[shown]()}`;
@@ -147,7 +150,7 @@ const sensorView = (() => {
   async function page(root,current) {
     if (!opened) return false;
     const id = opened, tab = shown;
-    let data, features = [];
+    let data, features = [], lines = null;
     try { data = await api('connectors/'+encodeURIComponent(id)+'/health') }
     catch (error) {
       if (!current()) return true;
@@ -157,12 +160,14 @@ const sensorView = (() => {
       return false;
     }
     if (tab==='features' && data) features = await connectorFeatures.load(data.site);
+    if (tab==='logs' && data) lines = await connectorSelf.load(id);
     // Another sensor or tab may have been opened meanwhile: that one draws the page.
     if (!current() || !data || id!==opened || tab!==shown) return true;
     $('create').hidden = true;
-    const html = render(data,features);
+    const html = render(data,features,lines);
     if (root.key !== html || !root.children.length) {
-      const focus = root.contains(document.activeElement) && ['data-back','data-manage','data-every','data-go','data-tab'].map(a => document.activeElement.hasAttribute(a) && `[${a}="${document.activeElement.getAttribute(a)}"]`).find(Boolean);
+      const focus = root.contains(document.activeElement) && ['data-back','data-manage','data-every','data-go','data-tab','data-restart','data-older'].map(a => document.activeElement.hasAttribute(a) && `[${a}="${document.activeElement.getAttribute(a)}"]`).find(Boolean);
+      const typed = document.activeElement?.id==='line-find' && document.activeElement, typing = typed && [typed.selectionStart,typed.selectionEnd];
       root.key = html;
       root.innerHTML = `<div class="connectors-page sensor-page">${html}</div>`;
       for (const [key,name] of figures) {
@@ -175,15 +180,23 @@ const sensorView = (() => {
         if (chart) historyView.hover(chart,data.traffic.points,data.traffic,p => [[name,formatCount(p[key])]]);
       }
       if (focus) root.querySelector(focus)?.focus();
+      if (typing) { const box = root.querySelector('#line-find'); box?.focus(); box?.setSelectionRange(...typing) }
     }
     // The pages of a site open on the site this sensor is at.
     const go = page => { chooseSite(data.site); navigate(page) };
-    root.onchange = root.oninput = null;
+    const again = () => page(root,current).catch(() => {});
+    root.onchange = e => { if (e.target.id==='line-level') connectorSelf.changed(e.target,again) };
+    root.oninput = e => { if (e.target.id==='line-find') connectorSelf.changed(e.target,again) };
     root.onclick = e => {
       if (e.target.closest('[data-back]')) return open('');
       const tab = e.target.closest('[data-tab]');
       if (tab) return open(opened,tab.dataset.tab);
       if (connectorFeatures.clicked(e.target,features,go)) return;
+      if (lines && connectorSelf.clicked(e.target,lines,again)) return;
+      const earlier = e.target.closest('[data-log-before]');
+      if (earlier) { connectorSelf.before(id,Number(earlier.dataset.logBefore)); return open(id,'logs') }
+      if (e.target.closest('[data-restart]')) return connectorSelf.restart(data,again);
+      if (e.target.closest('[data-remove]')) return connectorSelf.remove(id,again).catch(error => { e.target.closest('button').title = error.message });
       if (e.target.closest('[data-every]')) { every = !every; return page(root,current) }
       const device = e.target.closest('[data-device]');
       if (device && devices.some(d => d.id===device.dataset.device)) return inspect(device.dataset.device);
