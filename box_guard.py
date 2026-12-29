@@ -8,17 +8,22 @@ that Stratum installed it also makes the recovery key of the disk, once.
 What it can not do: whoever becomes root on the box can stop it or make it lie. It
 shows what an intruder does on the way there, and what a visitor does at the box.
 
+It also restarts the box when an administrator asks for that in Stratum, and picks the
+warnings of the system out of its journal for the connector's log (box-log.json).
+
 It opens no port, asks nothing of the network and keeps no credential. The standard
 library only, run with "python3 -I" by Ubuntu's own Python.
 """
 
 import base64
+import fcntl
 import glob
 import hashlib
 import json
 import os
 import re
 import secrets
+import stat
 import subprocess
 import sys
 import time
@@ -29,7 +34,18 @@ HOME = Path("/opt/stratum-box")
 STATE = Path("/var/lib/stratum-box")
 IMAGE = "stratum-site-connector"
 CONFIG = Path("/var/lib/docker/volumes/stratum-site_updates/_data/site-config.json")
+# Written by the connector, which has no other way to ask for anything.
+REQUEST = CONFIG.with_name("reboot-request.json")
+REBOOT_WITHIN = 600  # seconds a request counts
+REBOOT_AGAIN = 600  # and at most one restart in this time
+LOCKS = (Path("/var/lib/dpkg/lock-frontend"), Path("/var/lib/dpkg/lock"))
 KEEP = 100  # events
+LOG_KEEP = 100  # lines of the system's log
+LOG_READ = 2000  # and as many are looked at in one go
+SPEAKERS = (
+    "kernel", "systemd", "dockerd", "containerd", "systemd-networkd",
+    "systemd-resolved", "systemd-timesyncd", "unattended-upgrade",
+)  # fmt: skip
 USB_AGAIN = 3600  # the same device is reported once an hour at most
 CLOCK = 300  # seconds the clock may drift between two looks
 LOW_PORTS = 32768  # above are the ports programs get for asking, not for listening
@@ -298,6 +314,105 @@ def usb_devices(lines):
     return names
 
 
+def warnings(state):
+    """Warnings and errors of the system since the last look, as numbered lines. The
+    first look goes back a day, so that it also shows how the last start ended."""
+    words = ["journalctl", "-o", "json", "--no-pager", "-q", "-p", "warning"]
+    words += [f"--lines={LOG_READ}"]
+    for name in SPEAKERS:
+        words += ["-t", name]
+    cursor = state.get("log_cursor")
+    out = text(*words, "--after-cursor=" + cursor if cursor else "--since=-1d")
+    if out is None and cursor:
+        state["log_cursor"] = None
+        return warnings(state)
+    lines, number = [], int(state.get("log_id") or 0)
+    for line in (out or "").splitlines():
+        try:
+            entry = json.loads(line)
+            at = int(entry["__REALTIME_TIMESTAMP"]) // 1_000_000
+            level = int(entry["PRIORITY"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        state["log_cursor"] = entry.get("__CURSOR", state.get("log_cursor"))
+        said = entry.get("MESSAGE")
+        # The firewall reports every packet it drops, which is its work.
+        if not isinstance(said, str) or said.startswith("[UFW "):
+            continue
+        number += 1
+        lines.append(
+            {
+                "id": number,
+                "t": at,
+                "s": str(entry.get("SYSLOG_IDENTIFIER"))[:40],
+                "l": "critical" if level < 3 else "error" if level == 3 else "warning",
+                "m": said[:300],
+            }
+        )
+    state["log_id"] = number
+    return lines
+
+
+# ----------------------------------------------------------------------- restarting
+
+
+def asked():
+    """The connector's request to restart the box: (id, time), or None. The folder is
+    the connector's, so what lies there may be anything: a link, a pipe, a huge file."""
+    try:
+        handle = os.open(REQUEST, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(handle, "rb") as file:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            return None
+        try:
+            request = json.loads(file.read(500))
+            number, at = request["id"], request["at"]
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            return None
+    if not isinstance(number, str) or not re.fullmatch(r"[0-9a-f]{32}", number):
+        return None
+    return (number, at) if type(at) is int else None
+
+
+def installing():
+    """Whether Ubuntu's package manager is at work: a restart could break the system."""
+    for name in LOCKS:
+        try:
+            with open(name, "r+b") as file:
+                fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
+def restart(state, now):
+    """Decide about the connector's request, once for each. True: restart now."""
+    last = state.get("reboot") or {}
+    request = asked()
+    if not request or request[0] == last.get("id"):
+        return False
+    number, at = request
+    why = None
+    if abs(now - at) > REBOOT_WITHIN:
+        why = "The order came too late."
+    elif not state.get("ready"):
+        why = "The relay is still being set up."
+    elif 0 <= now - (state.get("rebooted") or 0) < REBOOT_AGAIN:
+        why = "It was restarted less than 10 minutes ago."
+    elif updating() or installing():
+        why = "It is installing updates. Try again in a few minutes."
+    state["reboot"] = {"id": number, "state": "refused" if why else "taken"}
+    if why:
+        state["reboot"]["why"] = why
+        return False
+    state["rebooted"] = now
+    return True
+
+
 # ------------------------------------------------------------------ comparing
 
 
@@ -563,16 +678,35 @@ def look(state):
 def main():
     os.umask(0o077)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    place = STATE / "guard.json"
+    place, folder = STATE / "guard.json", SITE / "updater"
     try:
         state = json.loads(place.read_text("utf-8"))
     except (OSError, ValueError):
         state = {}
     report = look(state)
-    put(place, json.dumps(state).encode(), 0o600)
-    folder = SITE / "updater"
-    if folder.is_dir():
-        put(folder / "box.json", json.dumps(report).encode())
+    # A computer that somebody else set up runs other things too: never restarted.
+    able = (STATE / "managed-disk").exists()
+    going = able and restart(state, report["at"])
+    lines = warnings(state)
+
+    def keep():
+        report["reboot"] = {"able": able, **(state.get("reboot") or {})}
+        put(place, json.dumps(state).encode(), 0o600)
+        if folder.is_dir():
+            put(folder / "box.json", json.dumps(report).encode())
+
+    # Before the restart: what is not on the disk by then would restart it for ever.
+    keep()
+    if lines and folder.is_dir():
+        try:
+            before = json.loads((folder / "box-log.json").read_text("utf-8"))["lines"]
+        except (OSError, ValueError, KeyError, TypeError):
+            before = []
+        kept = {"lines": [*before, *lines][-LOG_KEEP:]}
+        put(folder / "box-log.json", json.dumps(kept).encode())
+    if going and command("systemctl", "reboot") is None:
+        state["reboot"].update(state="refused", why="The computer did not restart.")
+        keep()
     return 0
 
 

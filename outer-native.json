@@ -5,9 +5,9 @@
   "decoy.py": "5686ce312ba87324a0018a1eb6d51b3d5113e1b30b4a9006ca9716e69550afd4",
   "dns_block.py": "45daee546974de3babb0c841753a50e3ecddd56421c984772fdac7c994b9ed64",
   "events.py": "fd5553772ece23096cc98b90f821673eebec41c9538a70f7a968c32067a0d2a4",
-  "outer_linux.py": "2ca9a94c4e3e40f3a294a50976cdd89c058331f8aaf1700c4fad7f77515ad921",
+  "outer_linux.py": "4d708d3fc4fe5389e44270ed77202c777d92d0ae4884cf40e76ae4a615898b42",
   "outer_update.py": "e141fd04d66b0ef1bcb282ab5f3ef5f844e4c6cb0fc37b9affc5b7d0daf6effa",
-  "outer_version.py": "03e27f504c834088bca4eb3a2d8a54e25b008623e2983aa2b3e757768ccd7e7b",
+  "outer_version.py": "8430d62a48d01ab09e1a10feedaca914fda05a4340629788f35d60ee31c445b3",
   "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
   "site-firewall.sh": "e9e16415cc0c30943fbf940412333d787800517e9d035ea6b025cab6e0ac1ab1",
   "site-service.sh": "46c97013203798587c204c3215f6e4c5aaba030bda883b33fe31a51efcb308b9"
@@ -15,13 +15,13 @@
  "manifest": {
   "files": {
    "linux.tar.gz": {
-    "sha256": "a444dbd788156d5b1cb520ca9dba81fc800592b320c291c81136b767c51910e0",
-    "size": 572955
+    "sha256": "e072cc348f0db640917a2d812008c8f6b14ba645986ad154987af4a88b690688",
+    "size": 582125
    }
   },
   "format": 1,
   "kind": "native",
-  "version": "2026.12.29.2"
+  "version": "2026.12.29.6"
  },
- "signature": "MEYCIQCAxhk0Nbjv/uRjdVDCEDOPYqOqES8ZBfSLfNGl6x/KlwIhALICRY4nnSr967yVeftRpZyp+OCO21PEt64+8QSwLg34"
+ "signature": ""
 }

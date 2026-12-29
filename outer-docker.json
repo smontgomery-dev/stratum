@@ -2,7 +2,7 @@
  "inputs": {
   "Dockerfile.connector": "16df82f380a063f9df4cdb58095d02ecea5c535afa5655a97d748a94580ea70e",
   "box-setup.sh": "9f74e6663e0d0473fe81cfe8f6fd33cf63336c09c5cee9e8bfa83137493fd83b",
-  "box_guard.py": "ce7495b888fbb650e4e526044e2cae58d67322953cf952e2e5892324c45823df",
+  "box_guard.py": "b2ff305b3e36c45af49609712b5a97f990abfa812e5608936d426fa478a40199",
   "box_screen.py": "6802975eb0a87f8140fe4f0f0104bc0bd715db9162d26b69924be6475b37c483",
   "compose.connector.yaml": "f254bcbf72d6cb8a4abddfacbfca1c166fff84873fcd0779b4d86b554a98d684",
   "connector_enroll.py": "e4f40a1d41a3527a8dad7c2c80ca0c9049b7f321817e65aa5bca426fee8e68f2",
@@ -11,7 +11,7 @@
   "dns_block.py": "45daee546974de3babb0c841753a50e3ecddd56421c984772fdac7c994b9ed64",
   "events.py": "fd5553772ece23096cc98b90f821673eebec41c9538a70f7a968c32067a0d2a4",
   "outer_update.py": "e141fd04d66b0ef1bcb282ab5f3ef5f844e4c6cb0fc37b9affc5b7d0daf6effa",
-  "outer_version.py": "03e27f504c834088bca4eb3a2d8a54e25b008623e2983aa2b3e757768ccd7e7b",
+  "outer_version.py": "8430d62a48d01ab09e1a10feedaca914fda05a4340629788f35d60ee31c445b3",
   "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
   "site-firewall.sh": "e9e16415cc0c30943fbf940412333d787800517e9d035ea6b025cab6e0ac1ab1",
   "site-update.ps1": "5f4360f5d3fefe0db574472762c8e512a46e6f1e58386ffb2bbbe05f25712fb3",
@@ -20,13 +20,13 @@
  "manifest": {
   "files": {
    "outer.tar.gz": {
-    "sha256": "a444dbd788156d5b1cb520ca9dba81fc800592b320c291c81136b767c51910e0",
-    "size": 572955
+    "sha256": "e072cc348f0db640917a2d812008c8f6b14ba645986ad154987af4a88b690688",
+    "size": 582125
    }
   },
   "format": 1,
   "kind": "docker",
-  "version": "2026.12.29.2"
+  "version": "2026.12.29.6"
  },
- "signature": "MEUCIQDkxzMJ7Ftqm6Wl+4EQmWEc440Ue5dmsqEv40jetyVknAIgUHa388gXh0Hcr4Llug6nQM/UtjRdHplcU7FpqKK/jf0="
+ "signature": ""
 }

@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.6 · 2026-12-29 · `d50d34b4cf38`
+
+### Features and improvements
+
+- A Stratum Relay or Stratum VRelay installed from Stratum's own image can restart completely, with its operating system, from its page in Stratum.
+- The Logs tab also shows the warnings and errors of the relay's own computer: hardware, network, Docker and system services, also from before a crash.
+
 ## 2026.12.29.5 · 2026-12-29 · `bb7d2b65be70`
 
 ### Features and improvements

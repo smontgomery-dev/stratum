@@ -5,10 +5,12 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import socket
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -732,3 +734,211 @@ def test_guard_needs_nothing_but_ubuntus_python(tmp_path):
         n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
     }
     assert names <= set(sys.stdlib_module_names)
+
+
+# -------------------------------------------------- the guard restarts the relay
+
+
+@pytest.fixture
+def restarting(tmp_path, monkeypatch):
+    """A box with nothing on it but the request and the folders."""
+    for name in ("STATE", "SITE"):
+        monkeypatch.setattr(box_guard, name, tmp_path / name)
+    (tmp_path / "SITE/updater").mkdir(parents=True)
+    (tmp_path / "STATE").mkdir()
+    (tmp_path / "STATE/managed-disk").touch()
+    monkeypatch.setattr(box_guard, "REQUEST", tmp_path / "request.json")
+    monkeypatch.setattr(box_guard, "LOCKS", (tmp_path / "lock",))
+    box = SimpleNamespace(now=1_800_000_000, ran=[], works=True, path=tmp_path)
+    monkeypatch.setattr(
+        box_guard, "look", lambda state: {"v": 1, "at": box.now, "facts": {}}
+    )
+    monkeypatch.setattr(box_guard, "updating", lambda: False)
+    monkeypatch.setattr(box_guard, "warnings", lambda state: [])
+
+    def command(*words, **options):
+        # By now the order is on the disk, so that it never runs twice.
+        kept = json.loads((tmp_path / "STATE/guard.json").read_text())
+        assert kept["reboot"]["state"] == "taken"
+        box.ran.append(words)
+        return b"" if box.works else None
+
+    monkeypatch.setattr(box_guard, "command", command)
+
+    def ask(number="a" * 32, at=None):
+        text = json.dumps({"id": number, "at": box.now if at is None else at})
+        box_guard.REQUEST.write_text(text)
+
+    def run():
+        assert box_guard.main() == 0
+        return json.loads((tmp_path / "SITE/updater/box.json").read_text())["reboot"]
+
+    def ready(**more):
+        (tmp_path / "STATE/guard.json").write_text(json.dumps({"ready": True, **more}))
+
+    box.ask, box.run, box.ready = ask, run, ready
+    ready()
+    return box
+
+
+def test_guard_restarts_the_box_once_for_an_order(restarting):
+    box = restarting
+    assert box.run() == {"able": True} and not box.ran
+    box.ask()
+    assert box.run() == {"able": True, "id": "a" * 32, "state": "taken"}
+    assert box.ran == [("systemctl", "reboot")]
+    # The request still lies there after the restart, and a minute later.
+    box.now += 60
+    assert box.run()["state"] == "taken" and len(box.ran) == 1
+    box.ask("b" * 32)
+    assert "less than 10 minutes" in box.run()["why"] and len(box.ran) == 1
+    box.now += 600
+    box.ask("c" * 32)
+    assert box.run()["state"] == "taken" and len(box.ran) == 2
+
+
+def test_guard_refuses_to_restart_at_a_bad_moment(restarting, monkeypatch):
+    box = restarting
+    box.ask("1" * 32, at=box.now - 3600)
+    assert "too late" in box.run()["why"]
+    box.ready(ready=False)
+    box.ask("2" * 32)
+    assert "being set up" in box.run()["why"]
+    box.ready()
+    monkeypatch.setattr(box_guard, "updating", lambda: True)
+    box.ask("3" * 32)
+    assert "installing updates" in box.run()["why"]
+    monkeypatch.setattr(box_guard, "updating", lambda: False)
+    monkeypatch.setattr(box_guard, "installing", lambda: True)
+    box.ask("4" * 32)
+    assert "installing updates" in box.run()["why"]
+    assert not box.ran
+    monkeypatch.setattr(box_guard, "installing", lambda: False)
+    box.works = False
+    box.ask("5" * 32)
+    said = box.run()
+    assert said["state"] == "refused" and "did not restart" in said["why"]
+
+
+def test_guard_never_restarts_a_computer_somebody_else_set_up(restarting):
+    (restarting.path / "STATE/managed-disk").unlink()
+    restarting.ask()
+    assert restarting.run() == {"able": False} and not restarting.ran
+
+
+def test_guard_does_not_trust_the_request_file(restarting):
+    box, place = restarting, box_guard.REQUEST
+    good = {"id": "a" * 32, "at": box.now}
+    for bad in (
+        "",
+        "[]",
+        "[" * 400,
+        json.dumps({**good, "id": "../x"}),
+        json.dumps({**good, "at": True}),
+        json.dumps({**good, "at": "now"}),
+        json.dumps({"x": "y" * 600, **good}),
+    ):
+        place.write_text(bad)
+        assert box.run() == {"able": True}
+    place.unlink()
+    (box.path / "real").write_text(json.dumps(good))
+    place.symlink_to(box.path / "real")
+    assert box.run() == {"able": True}
+    place.unlink()
+    os.mkfifo(place)  # reading it would wait for ever
+    assert box.run() == {"able": True}
+    assert not box.ran
+
+
+def test_guard_sees_ubuntus_package_manager_at_work(tmp_path, monkeypatch):
+    lock = tmp_path / "lock"
+    monkeypatch.setattr(box_guard, "LOCKS", (lock,))
+    assert not box_guard.installing()
+    lock.touch()
+    assert not box_guard.installing()
+    code = "import fcntl,sys; f=open(sys.argv[1],'r+b'); fcntl.lockf(f,fcntl.LOCK_EX); print(1,flush=True); input()"
+    with subprocess.Popen(
+        [sys.executable, "-c", code, str(lock)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as other:
+        other.stdout.readline()
+        assert box_guard.installing()
+        other.stdin.close()
+
+
+def test_guard_picks_the_systems_warnings_for_the_connectors_log(tmp_path, monkeypatch):
+    def entry(cursor, message, priority="4", who="kernel"):
+        return json.dumps(
+            {
+                "__CURSOR": cursor,
+                "__REALTIME_TIMESTAMP": "1800000000123456",
+                "PRIORITY": priority,
+                "SYSLOG_IDENTIFIER": who,
+                "MESSAGE": message,
+            }
+        )
+
+    asked, answers = [], []
+
+    def text(*words, **options):
+        asked.append(words)
+        return answers.pop(0)
+
+    monkeypatch.setattr(box_guard, "text", text)
+    state = {}
+    answers.append(
+        "\n".join(
+            [
+                entry("c1", "eth0: link is down"),
+                entry("c2", "[UFW BLOCK] IN=eth0 SRC=192.0.2.9"),
+                entry("c3", [1, 2]),
+                "not json",
+                entry("c4", "Out of memory", "2"),
+                entry("c5", "Failed to start docker", "3", "systemd"),
+            ]
+        )
+    )
+    lines = box_guard.warnings(state)
+    assert [(n["id"], n["l"], n["m"]) for n in lines] == [
+        (1, "warning", "eth0: link is down"),
+        (2, "critical", "Out of memory"),
+        (3, "error", "Failed to start docker"),
+    ]
+    assert "--since=-1d" in asked[0] and state["log_cursor"] == "c5"
+    # The journal was rotated away: numbers go on, so nothing is taken for old.
+    answers += [None, entry("d1", "eth0: link is up")]
+    assert box_guard.warnings(state)[0]["id"] == 4
+    assert "--after-cursor=c5" in asked[1] and "--since=-1d" in asked[2]
+
+
+def test_the_connector_reads_what_the_guard_writes(restarting, monkeypatch):
+    """Both halves together: order, request file, report and log lines."""
+    box = restarting
+    folder = box.path / "SITE/updater"
+    state = box.path / "connector"
+    state.mkdir()
+    monkeypatch.setattr(site_box, "folder", lambda: folder)
+    monkeypatch.setattr(site_box, "_looked", {"at": None, "stamp": None})
+    monkeypatch.setattr(box_guard, "REQUEST", state / site_box.REQUEST)
+    monkeypatch.setattr(box_guard.time, "time", lambda: box.now)
+    line = {"id": 1, "t": box.now, "s": "kernel", "l": "warning", "m": "link is down"}
+    monkeypatch.setattr(box_guard, "warnings", lambda state: [line])
+    power = site_box.Power(state, "docker")
+
+    def report():
+        box.run()
+        power.guard(json.loads((folder / site_box.REPORT).read_text()))
+
+    report()
+    assert power.message()["reboot"] is True
+    assert site_box.computer_log() == [line]
+    monkeypatch.setattr(site_box.time, "time", lambda: box.now)
+    power.take({"id": "e" * 32, "what": "computer"})
+    assert power.message()["answer"]["state"] == "taken"
+    report()
+    assert box.ran == [("systemctl", "reboot")]
+    power.take({"id": "f" * 32, "what": "computer"})
+    report()
+    answer = power.message()["answer"]
+    assert answer["state"] == "refused" and "less than 10 minutes" in answer["why"]
