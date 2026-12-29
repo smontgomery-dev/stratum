@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.14",
+    "date": "2026-12-29",
+    "id": "db94a1adc4b6",
+    "features": [
+      "Add a WatchGuard Firebox with its admin sign-in: Stratum shows every change first, then makes its own administrator, sets up SNMP, a policy for it and logging to the Stratum Relay, and tests SNMP. The sign-in you give is not stored.",
+      "Stratum manages the passwords of a Firebox it set up. Access Stratum manages on the firewall's page changes the administrator and SNMP passwords, and keeps the old ones until the new ones are proven."
+    ],
+    "fixes": [
+      "SNMPv3 on a WatchGuard Firebox works. A Firebox offers only SHA-1 and DES, which Stratum could not speak, and the steps on the page asked for settings a Firebox does not have."
+    ]
+  },
+  {
     "version": "2026.12.29.13",
     "date": "2026-12-29",
     "id": "f2d7e8f25209",
