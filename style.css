@@ -4909,6 +4909,30 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .sensor-log li>span {display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;overflow-wrap:anywhere}
 .sensor-log .cell-link {min-height:0}
 .sensor-log small {color:var(--muted)}
+.alert.info {color:var(--secondary);background:color-mix(in srgb,var(--accent) 8%,transparent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.sensor-page>.alert small {margin-left:8px;opacity:.85}
+.sensor-name>.row-actions {width:auto;margin-left:auto;flex-wrap:wrap}
+.sensor-name .row-actions button {margin-left:0}
+.sensor-lines .panel-title small {margin-right:auto}
+.sensor-lines .sensor-log {max-height:none}
+.sensor-lines .sensor-log li>span>small:last-child:not(:first-child) {flex-basis:100%}
+.sensor-lines .sensor-log .mark {background:color-mix(in srgb,var(--yellow) 9%,transparent);font-weight:600}
+.sensor-lines .sensor-note {padding-top:14px}
+.sensor-lines .sensor-note .cell-link {display:inline;min-height:0;padding:0}
+.sensor-line-tools {display:flex;flex-wrap:wrap;gap:10px;padding:0 20px 14px}
+.sensor-line-tools select {width:auto}
+.sensor-line-tools input {flex:1;min-width:180px}
+.connectors-page .sensor-old li {grid-template-columns:92px minmax(0,1fr) auto;align-items:center}
+.sensor-gone {margin-top:16px}
+.sensor-gone>summary {cursor:pointer;font-weight:600}
+.sensor-gone[open]>summary {margin-bottom:12px}
+.sensor-gone>ul {list-style:none;margin:0;padding:0}
+.sensor-gone li {padding:12px 0;border-top:1px solid var(--line);font-size:13px}
+.sensor-gone p {margin:4px 0;color:var(--secondary)}
+.sensor-gone code {display:block;margin:6px 0;overflow-wrap:anywhere;white-space:normal}
+.removal-list {margin:0 0 14px;padding-left:18px;font-size:13.5px;line-height:1.55;color:var(--secondary)}
+#editor-fields label.check {display:flex;gap:10px;align-items:flex-start;margin-top:12px;font-size:13px}
+#editor-fields label.check input {width:16px;height:16px;flex:none;margin:1px 0 0;accent-color:var(--accent)}
 .sensor-online {padding:14px 20px 18px;border-top:1px solid var(--line);font-size:13px}
 .sensor-online p {margin:0 0 9px;color:var(--secondary)}
 .sensor-online strong {color:var(--text)}
@@ -4946,6 +4970,10 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
   .sensor-feature {grid-template-columns:30px minmax(0,1fr);padding:14px 16px}
   .sensor-features .row-actions {grid-column:1/-1;justify-content:flex-start}
   .sensor-log li {grid-template-columns:minmax(0,1fr);padding:9px 16px}
+  .sensor-tabs {overflow-x:auto}
+  .sensor-tabs button {flex:1 0 auto;padding:0 9px}
+  .connectors-page .sensor-old li {grid-template-columns:minmax(0,1fr) auto}
+  .sensor-old li>.badge {grid-column:1/-1}
   .sensor-gauge strong {font-size:21px}
   .sensor-page thead {display:none}
   .sensor-page tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:13px 16px;border-top:1px solid var(--line)}

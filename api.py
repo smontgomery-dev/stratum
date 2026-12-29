@@ -60,7 +60,9 @@ import connection_checks
 import connector_address
 import connector_health
 import connector_log
+import connector_removal
 import connector_rollout
+import connector_self
 import connector_stock
 import connector_updates
 import connectors
@@ -840,6 +842,13 @@ def connector_stock_script():
 def connector_features_js():
     return FileResponse(
         ASSETS / "connector_features.js", media_type="application/javascript"
+    )
+
+
+@app.get("/connector_self.js", include_in_schema=False)
+def connector_self_js():
+    return FileResponse(
+        ASSETS / "connector_self.js", media_type="application/javascript"
     )
 
 
@@ -4188,11 +4197,16 @@ def connector_list(user: ScopedUser):
     with engine.connect() as c:
         rollout = connector_rollout.view(c, user)
         lately = connector_log.lately(c, user)
+        removed = connector_removal.recent(c, user["tenant"])
+        waiting = connector_removal.empty_sites(c, user["tenant"])
     return {
         "connectors": listed,
         "setup": connector_setup(user),
         "rollout": rollout,
         "lately": lately,
+        "removed": removed,
+        "waiting": waiting,
+        "old_after": connector_removal.OLD,
     }
 
 
@@ -4387,6 +4401,45 @@ def box_recovery(uid: str, user: ScopedUser):
 @app.post("/connectors/{uid}/revoke")
 def revoke_connector(uid: str, user: ScopedUser):
     return connectors.revoke(user, uid)
+
+
+@app.get("/connectors/{uid}/removal")
+def connector_removal_preview(uid: str, user: ScopedUser):
+    """What a site loses when this connector goes."""
+    return connector_removal.preview(user, uid)
+
+
+@app.post("/connectors/{uid}/remove")
+def remove_connector(uid: str, data: connector_removal.Removal, user: ScopedUser):
+    return connector_removal.remove(user, uid, data)
+
+
+@app.post("/connectors/{uid}/restart")
+def restart_connector(uid: str, data: connector_self.Restart, user: ScopedUser):
+    """Start the connector's program again, or the computer it runs on."""
+    return connector_self.ask(user, uid, data)
+
+
+@app.get("/connectors/{uid}/log")
+def connector_own_log(
+    uid: str, user: ScopedUser, level: str = "info", search: str = "", before: str = ""
+):
+    """What the connector says about itself, the newest line first."""
+    return connector_self.view(user, uid, level, search, before)
+
+
+@app.get("/connectors/{uid}/log/file")
+def connector_log_file(uid: str, user: ScopedUser):
+    name, body = connector_self.text(user, uid)
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", name)[:60] or "relay"
+    return Response(
+        body,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe}-log.txt"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.post("/connectors/{uid}/uninstall")

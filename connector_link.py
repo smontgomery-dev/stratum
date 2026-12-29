@@ -1230,6 +1230,22 @@ class Edge:
         self.dials: dict[int, asyncio.Task] = {}
         self.answers: dict = {}
         self.heard = 0
+        self.known: dict = {}  # (address, port) that answered here: why not now
+
+    def told(self, address, port, trouble=None):
+        """Say it in this connector's log when a device that answered no longer does,
+        and when it does again. An address that never answered is not news."""
+        key = (address, port)
+        if key not in self.known:
+            if trouble or len(self.known) >= 4096:
+                return
+            self.known[key] = None
+        before, self.known[key] = self.known[key], trouble
+        log = logging.getLogger("connector.devices")
+        if trouble and not before:
+            log.warning("%s port %d no longer answers (%s).", address, port, trouble)
+        elif before and not trouble:
+            log.info("%s port %d answers again.", address, port)
 
     def hold(self, on):
         """Whether to ask the server to finish what is under way and start nothing
@@ -1334,6 +1350,7 @@ class Edge:
                     wire.streams[number] = stream
                 else:
                     reader, writer = await asyncio.open_connection(address, port)
+                    self.told(address, port)
                     if self.wire is not wire:
                         writer.close()  # the link went away meanwhile
                         return None
@@ -1341,10 +1358,13 @@ class Edge:
                     Pump(wire, number, reader, writer, False, opened)
                     return None
         except TimeoutError:
+            self.told(address, port, "timeout")
             return "timeout"
         except ConnectionRefusedError:
+            self.told(address, port, "refused")
             return "refused"
         except OSError:
+            self.told(address, port, "unreachable")
             return "unreachable"
         await wire.send(OPENED, number)
         return None

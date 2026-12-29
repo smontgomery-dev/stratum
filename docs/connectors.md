@@ -220,9 +220,44 @@ A native site host can install `requirements-connector.txt` and run `python conn
 
 ![Pairing status in the Sites dialog](connector.png)
 
+## Restart a Stratum Relay
+
+Open the Stratum Relay under **Relays** and choose **Restart**. An organization administrator can do that at any time while it is connected.
+
+|What|Where it works|How long|
+|---|---|---|
+|The relay software|Every install: mini PC, virtual machine, Docker, Linux service, Windows|Less than a minute|
+|The whole computer|A Stratum Relay or Stratum VRelay installed from Stratum's own image, once its current install offers it|A few minutes|
+
+- The order is offered for two minutes and has a number that the relay takes once. A relay that was away finds no old order waiting.
+- The relay finishes what is under way first, for a minute at most. While it tries out an update it refuses.
+- The page says what came of it, and Activity and the audit log keep who asked.
+- On a computer of your own (Docker, Linux or Windows) Stratum never restarts the computer: other programs run there too.
+
+## The log of a Stratum Relay
+
+The **Logs** tab on the page of a Stratum Relay shows what its software says about itself: starts and stops, the connection to Stratum and why it broke, updates, parts that failed, devices that stopped answering, and every 15 minutes its memory, open files and free disk. Choose **Warnings and errors**, search, or download all of it as a text file.
+
+- The relay keeps the log on its own disk, in two files of 1 MB. Lines from an outage, a crash or a power cut arrive when it is connected again. After a crash the log says that the software ended without stopping.
+- In **Activity**, **Its log before that** at an outage shows the lines that came just before it.
+- Stratum keeps 30 days and at most 20,000 lines of each relay (`connector_self.py`, migration 176).
+- The log holds our own sentences, numbers, addresses and kinds of errors. It never holds passwords, configurations or what a device sent, and anything that looks like a secret is taken out at the relay and once more on the server.
+- A relay sends its log after its next update.
+
 ## Remove a Stratum Relay
 
-In Stratum, open **Sites > Stratum Relays** and choose **Uninstall** for the Stratum Relay. It finishes its current work, confirms, and its pairing is revoked. It then stays idle and reports that it was uninstalled. On a Linux or Raspberry Pi site host, remove it with `sudo stratum-site uninstall`. An install from before that command existed:
+Open it under **Relays** and choose **Remove**. The dialog says first what the site loses: devices that are not read any more, devices that send their logs to its address, and DHCP/DNS agents that report through it.
+
+- **Connected**: it finishes its work, deletes its key and stops. If it does not confirm within 10 minutes, or you choose **Remove it at once**, Stratum ends its certificate without waiting.
+- **Offline**: it is removed at once. If it ever comes back, it cannot connect.
+- **Lost or stolen**: tick that, and its serial number can never join again. Stratum also tells you if it tries.
+- **The last one at a site**: choose whether the server itself reads the devices from then on.
+
+Its certificate, status, own log and open alerts go, and channels that got an alarm about it hear that it is over. History, logs of devices and the audit log stay. **Relays › To clean up** lists relays that have been offline for 30 days, setup codes nobody used, and sites that wait for a relay and have none. Unused setup codes go by themselves 7 days after they ran out. **Removed in the last 90 days** says who removed what and how to take the software off its computer.
+
+To replace a relay, use **Manage › Swap** instead: the new one keeps the name and the settings.
+
+On a Linux or Raspberry Pi site host, remove the software with `sudo stratum-site uninstall`. An install from before that command existed:
 
 ```sh
 cd /opt/stratum-site

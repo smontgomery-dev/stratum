@@ -430,6 +430,8 @@ def take_over(c, uid, actor="connector"):
     """The replacement gets what was set for the old connector, and the old one is
     revoked and blocked. All in the caller's transaction, so there is no moment with
     both or with neither."""
+    import connector_removal
+
     new = run(
         c,
         "SELECT id,tenant,site,serial,replaces FROM site_connectors WHERE id=:i",
@@ -454,7 +456,12 @@ def take_over(c, uid, actor="connector"):
         t=t,
         i=old.id,
     )
-    run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=old.id)
+    run(
+        c,
+        "UPDATE site_connectors SET removed_by=COALESCE(removed_by,:a) WHERE id=:i",
+        a=actor,
+        i=old.id,
+    )
     connector_log.note(
         c, uid, "swap", f"Took over from {old.serial or old.name}", tone="good"
     )
@@ -485,6 +492,8 @@ def take_over(c, uid, actor="connector"):
         s=new.site,
     )
     block(c, new, old, actor, t)
+    if gone := run(c, "SELECT * FROM site_connectors WHERE id=:i", i=old.id).first():
+        connector_removal.clear(c, gone)
     tenancy.log(
         c,
         actor,

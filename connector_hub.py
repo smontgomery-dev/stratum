@@ -26,6 +26,7 @@ import connector_address
 import connector_health
 import connector_pki
 import connector_release
+import connector_self
 import connector_stock
 import connector_updates
 import connectors
@@ -570,6 +571,10 @@ def exchange(identity, message):
             jobs["uninstall"] = True
         # Syslog and SNMP traps received at the site (site_receiver.py).
         jobs.update(_logs(c, remote, message))
+        # Its own log, and an order to start again (site_box.py).
+        own = share("self", connector_self.accept, c, remote, message.get("self"))
+        if own:
+            jobs["self"] = own
         # The computer it runs on, and logs it kept on disk while this server was away.
         share("box", connector_health.accept, c, remote, message.get("box"))
         if "spool" in message:

@@ -69,6 +69,7 @@
 !connector_stock.js
 !sensor.js
 !connector_features.js
+!connector_self.js
 !issues.js
 !recommendations.js
 !automations.js

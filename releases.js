@@ -1,5 +1,20 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.4",
+    "date": "2026-12-29",
+    "id": "3018ac581174",
+    "features": [
+      "Restart a Stratum Relay whenever you want, from its own page. Stratum says first what stops meanwhile, and afterwards whether it came back.",
+      "Every Stratum Relay has a Logs tab: what its software did, why a connection broke, which devices stopped answering, and its memory and disk over time. Lines from an outage or a crash arrive when it is connected again. Search it, show only warnings and errors, or download it.",
+      "One Remove button for a Stratum Relay. It says first what the site loses, and then clears its access, status, log and open alerts. A lost or stolen one can be kept from ever joining again.",
+      "Relays shows what is left to clean up: Stratum Relays that have been offline for 30 days, setup codes nobody used, and sites that wait for one. It also lists who removed which in the last 90 days."
+    ],
+    "fixes": [
+      "Alerts and status of a removed or replaced Stratum Relay stayed in Stratum.",
+      "A Stratum Relay that did not confirm its removal stayed on the list. It is removed after 10 minutes now."
+    ]
+  },
+  {
     "version": "2026.12.29.3",
     "date": "2026-12-29",
     "id": "e4949fc5f690",

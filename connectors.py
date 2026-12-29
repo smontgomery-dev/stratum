@@ -515,22 +515,31 @@ def named(c, tenant, site, name):
 
 
 def revoke(user, uid):
+    return _end(user, uid)
+
+
+def _end(user, uid, forget=False):
+    """Its certificate ends now and nothing of it stays (connector_removal.end)."""
+    import connector_removal
+
     tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
+        # A running device lease is kept until it runs out: no two reads at once.
         row = run(
             c,
-            """UPDATE site_connectors SET revoked=:t,session_id=NULL,code_hash=NULL
-            WHERE id=:i AND tenant=:tenant AND revoked IS NULL RETURNING name,site""",
-            t=now(),
+            """UPDATE site_connectors SET removed_by=:a WHERE id=:i AND tenant=:tenant
+            AND revoked IS NULL RETURNING name,site""",
+            a=user["name"],
             i=uid,
             tenant=user["tenant"],
         ).first()
         if not row:
             raise HTTPException(404, "Stratum Relay unavailable.")
-        connector_stock.returned(c, uid)
-        # Keep a running device lease until timeout to avoid simultaneous reads.
-        run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
-        tenancy.audit(c, user, "revoke connector", row.name, row.site)
+        connector_removal.end(c, uid)
+        if forget:
+            tenancy.audit(c, user, "forget connector", row.name, row.site)
+        else:
+            tenancy.audit(c, user, "revoke connector", row.name, row.site)
     return True
 
 
@@ -550,10 +559,11 @@ def uninstall(user, uid):
     with db.engine.begin() as c:
         row = run(
             c,
-            """UPDATE site_connectors SET uninstall_requested=:t
+            """UPDATE site_connectors SET uninstall_requested=:t,removed_by=:a
             WHERE id=:i AND tenant=:tenant AND revoked IS NULL AND certificate IS NOT NULL
             RETURNING name,site""",
             t=now(),
+            a=user["name"],
             i=uid,
             tenant=user["tenant"],
         ).first()
@@ -568,22 +578,7 @@ def uninstall(user, uid):
 
 def forget(user, uid):
     """Remove a connector that is gone or offline: revoke its certificate and drop it from the site."""
-    tenancy.require_admin(user, organization=True)
-    with db.engine.begin() as c:
-        row = run(
-            c,
-            """UPDATE site_connectors SET revoked=:t,session_id=NULL,code_hash=NULL
-            WHERE id=:i AND tenant=:tenant AND revoked IS NULL RETURNING name,site""",
-            t=now(),
-            i=uid,
-            tenant=user["tenant"],
-        ).first()
-        if not row:
-            raise HTTPException(404, "Stratum Relay unavailable.")
-        connector_stock.returned(c, uid)
-        run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
-        tenancy.audit(c, user, "forget connector", row.name, row.site)
-    return True
+    return _end(user, uid, forget=True)
 
 
 def uninstalled(c, remote):
@@ -591,12 +586,14 @@ def uninstalled(c, remote):
     row = run(
         c,
         """UPDATE site_connectors SET revoked=:t,uninstalled=:t,session_id=NULL,code_hash=NULL
-        WHERE id=:i AND uninstall_requested IS NOT NULL AND revoked IS NULL RETURNING name,site,tenant""",
+        WHERE id=:i AND uninstall_requested IS NOT NULL AND revoked IS NULL RETURNING *""",
         t=now(),
         i=remote["id"],
     ).first()
     if row:
-        run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=remote["id"])
+        import connector_removal
+
+        connector_removal.clear(c, row)
         tenancy.log(
             c, "connector", "connector uninstalled", row.name, row.tenant, row.site
         )
@@ -606,33 +603,39 @@ def uninstalled(c, remote):
 def restore(user, site):
     tenancy.require_admin(user, organization=True)
     with db.engine.begin() as c:
-        lock_site(c, user["tenant"], site)
-        params = {"t": user["tenant"], "s": site}
-        if run(
-            c,
-            """SELECT 1 FROM site_connectors WHERE tenant=:t AND site=:s AND revoked IS NULL""",
-            **params,
-        ).first():
-            raise HTTPException(
-                409, "Revoke all Stratum Relays before restoring the polling worker."
-            )
-        if run(
-            c,
-            """SELECT 1 FROM guard_locks l JOIN devices d ON d.id=l.device
-                WHERE tenant=:t AND site=:s""",
-            **params,
-        ).first():
-            raise HTTPException(
-                409,
-                "Verify outstanding Stratum ChangeGuard runs before restoring local polling.",
-            )
-        if not run(
-            c, "DELETE FROM remote_sites WHERE tenant=:t AND site=:s", **params
-        ).rowcount:
-            raise HTTPException(404, "Remote site unavailable.")
-        run(c, "DELETE FROM connection_checks WHERE tenant=:t AND site=:s", **params)
+        back_to_worker(c, user["tenant"], site)
         tenancy.audit(c, user, "restore polling worker", site, site)
     return True
+
+
+def back_to_worker(c, tenant, site):
+    """This server reads the devices of a site itself again. Refused while a connector
+    is left there."""
+    lock_site(c, tenant, site)
+    params = {"t": tenant, "s": site}
+    if run(
+        c,
+        """SELECT 1 FROM site_connectors WHERE tenant=:t AND site=:s AND revoked IS NULL""",
+        **params,
+    ).first():
+        raise HTTPException(
+            409, "Revoke all Stratum Relays before restoring the polling worker."
+        )
+    if run(
+        c,
+        """SELECT 1 FROM guard_locks l JOIN devices d ON d.id=l.device
+            WHERE tenant=:t AND site=:s""",
+        **params,
+    ).first():
+        raise HTTPException(
+            409,
+            "Verify outstanding Stratum ChangeGuard runs before restoring local polling.",
+        )
+    if not run(
+        c, "DELETE FROM remote_sites WHERE tenant=:t AND site=:s", **params
+    ).rowcount:
+        raise HTTPException(404, "Remote site unavailable.")
+    run(c, "DELETE FROM connection_checks WHERE tenant=:t AND site=:s", **params)
 
 
 def authenticate(certificate, code, expires=None):

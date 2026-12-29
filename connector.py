@@ -17,6 +17,7 @@ import shutil
 import signal
 import socket
 import ssl
+import sys
 import threading
 import time
 import weakref
@@ -124,6 +125,9 @@ from connector_link import (
 )
 from drivers import permitted
 
+# Its own log and restarts are in there too. Installed code gets them with its first update.
+site_self = site_box if hasattr(site_box, "Journal") else None
+
 PERIOD = 1.5
 PORT = 443
 # A packet capture on this computer (packet_probe.TIMEOUT plus packing the file).
@@ -156,6 +160,7 @@ def device_trust():
 async def relay_link(host, port, folder, state, edge):
     """Keep the relay's own connection to the hub open beside the exchange."""
     delay = 1
+    log, trouble = logging.getLogger(__name__), None
     while True:
         await edge.ready.wait()
         try:
@@ -165,9 +170,17 @@ async def relay_link(host, port, folder, state, edge):
                 if await asyncio.wait_for(ws.recv(), 8) != connector_link.RELAY:
                     raise PermissionError()
                 delay = 1
+                trouble = None
+                log.info("The connection for device traffic is open.")
                 await edge.serve(ws)
         except Exception as exc:  # noqa: BLE001 - tried again; the exchange reports why
-            logging.getLogger(__name__).debug("Relay link: %s", type(exc).__name__)
+            # Said once, not with every try.
+            if type(exc).__name__ != trouble:
+                trouble = type(exc).__name__
+                log.warning(
+                    "The connection for device traffic is closed (%s). Trying again.",
+                    trouble,
+                )
         await asyncio.sleep(delay + random.random())
         delay = min(30, delay * 2)
 
@@ -572,11 +585,17 @@ class Rekey(Exception):
     """The hub ended the session on schedule. Reconnect at once, quietly."""
 
 
+class StartAgain(Exception):
+    """An administrator asked for a restart, and nothing is under way any more."""
+
+
 # Site settings the hub sends (networks, firewalls), applied without a restart.
 CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None, "seal": None}
 # Logs on this computer's disk while the hub is away, and how the computer is doing.
 # Both start in run(), where the launcher keeps a state folder.
 KEPT: dict = {"spool": None, "box": None}
+# This connector's own log, and starting it again when Stratum asks (site_box.py).
+SELF: dict = {"log": None, "power": None}
 # Once-a-second pings of this site's internet connection, when the hub asks for them.
 PROBER = site_probe.Prober() if site_probe else None
 # NetFlow and sFlow from this site's devices, when the hub turned it on.
@@ -1176,6 +1195,9 @@ async def _channel(
             )
             if accounted:
                 message["radius"] = accounted
+            told = spared("log", self_message)
+            if told:
+                message["self"] = told
             await asyncio.wait_for(ws.send(json.dumps(message)), REPLY_SECONDS)
             jobs = json.loads(await asyncio.wait_for(ws.recv(), REPLY_SECONDS))
             if not isinstance(jobs, dict):
@@ -1254,6 +1276,9 @@ async def _channel(
                 spared("dhcp", agents.apply, jobs.pop("dhcp", None))
             if BOX is not None:
                 spared("box_security", BOX.answered, boxed, jobs.pop("box", None))
+            if told:
+                trial = runtime is not None and runtime.mode == "trial"
+                spared("log", self_answered, told, jobs.pop("self", None), trial)
             exchanges += 1
             PULSE["good"] = time.monotonic()
             if exchanges >= CONFIRM_AFTER and steady is not None:
@@ -1307,10 +1332,17 @@ async def _channel(
                 testing = any(
                     m and (m["busy"] or m["report"]) for m in (speed, pinged, scanned)
                 )
-                if hold and drained and not pending and not testing:
+                asked = SELF["power"] is not None and SELF["power"].wanted is not None
+                if hold and drained and not pending and not testing and not asked:
                     remember_listeners(runtime, intake)
                     raise runtime.Restart()
                 idle = drained and not pending and not testing
+                power = SELF["power"]
+                if power is not None and power.wanted is not None:
+                    hold = True  # the server gives out nothing new
+                    if power.due(idle):
+                        remember_listeners(runtime, intake)
+                        raise StartAgain()
                 if (
                     own is not None
                     and own.ready
@@ -1372,6 +1404,8 @@ def decommission(folder, runtime):
             shutil.rmtree(Path(runtime.state) / log_spool.FOLDER, ignore_errors=True)
         if feed_serve is not None:
             shutil.rmtree(Path(runtime.state) / feed_serve.FOLDER, ignore_errors=True)
+        if site_self is not None:
+            shutil.rmtree(Path(runtime.state) / site_self.JOURNAL, ignore_errors=True)
     if DNS is not None:
         DNS.off()
     path = marker(folder, runtime)
@@ -1384,6 +1418,66 @@ def decommission(folder, runtime):
     for name in SECRETS:
         with suppress(OSError):
             (Path(folder) / name).unlink(missing_ok=True)
+
+
+def self_message():
+    """This connector's own log and what it says about restarts, for the server."""
+    log, power = SELF["log"], SELF["power"]
+    if power is None:
+        return None
+    if BOX is not None:
+        power.guard(BOX.current.get("report"))
+        log.host(site_self.computer_log())
+    log.status()
+    out = power.message()
+    if lines := log.message():
+        out["log"] = lines
+    return out
+
+
+def self_answered(sent, reply, trial):
+    log, power = SELF["log"], SELF["power"]
+    log.answered(reply)
+    if isinstance(reply, dict):
+        power.answered(sent)
+        power.take(reply.get("order"), trial)
+
+
+def self_start(runtime, state):
+    """Open this connector's own log. Without a folder to keep it in there is none."""
+    if site_self is None or state is None or not getattr(runtime, "writable", False):
+        return
+    SELF["log"] = log = site_self.Journal(state)
+    SELF["power"] = site_self.Power(state, runtime.kind)
+    root = logging.getLogger()
+    if not root.handlers and logging.lastResort is not None:
+        # Python prints warnings only while nobody listens. They must still show.
+        root.addHandler(logging.lastResort)
+    root.addHandler(log)
+    about = runtime.describe()
+    log.started(
+        version=str(about.get("code") or "")[:12],
+        mode=about.get("mode"),
+        runs_as=about.get("kind"),
+        **site_self.measures(state),
+    )
+
+
+def self_stop(words, runtime=None):
+    log, error = SELF["log"], sys.exc_info()[1]
+    SELF.update(log=None, power=None)
+    if log is not None:
+        if isinstance(error, asyncio.CancelledError):
+            words = "The relay software was stopped by its computer."
+        elif isinstance(error, Exception) and not isinstance(error, runtime.Restart):
+            log.add(
+                "The relay software ended because of a fault in it.",
+                level="critical",
+                trouble=site_self.where(error),
+            )
+        log.stopped(words)
+        logging.getLogger().removeHandler(log)
+        log.close()
 
 
 async def stay_down(runtime):
@@ -1643,6 +1737,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
     # Networks the hub sent last time replace the ones from the install.
     load_config()
     validate(host, os.getenv("MANAGEMENT_CIDRS", ""))
+    spared("log", self_start, runtime, state)
     pending: dict[str, asyncio.Task] = {}
     delay = 1
     intake = None
@@ -1668,6 +1763,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
     relayed = asyncio.create_task(relay_link(host, port, folder, state, edge))
     stopping = stop_quietly() if runtime is not None else []
     watch = Watch()
+    again = False
+    ending = "The relay software stopped."
     try:
         while True:
             connected = asyncio.Event()
@@ -1722,6 +1819,10 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                     "connector.uninstalled",
                     "Uninstalled from Stratum. The pairing is revoked. Remove this Stratum Relay from the host.",
                 )
+                break
+            except StartAgain:
+                again = True
+                ending = "The relay software starts again, as asked in Stratum."
                 break
             except Rotated:
                 quick = True
@@ -1782,6 +1883,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             except Exception as exc:
                 if runtime is not None and isinstance(exc, runtime.Restart):
                     # An update is ready: the launcher starts the new code.
+                    ending = "The relay software starts again on another version."
                     raise
                 notify("retrying")
                 note(
@@ -1839,7 +1941,22 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             task.cancel()
         await asyncio.gather(*pending.values(), return_exceptions=True)
         if stopping:
+            ending = "The relay software was stopped by its computer: a restart, an update of the install, or somebody there."
+        spared("log", self_stop, ending, runtime)
+        if stopping:
             raise SystemExit(0)
+    if again:
+        start_again(runtime)
+
+
+def start_again(runtime):
+    """End this program in order; its service manager starts a new one."""
+    if site_self.by_service():
+        logging.shutdown()
+        # An error code: systemd starts it again on failure only (see leave).
+        os._exit(1)
+    # Started by hand: nobody would start it again, so only the code is loaded anew.
+    raise runtime.Restart()
 
 
 def stop_quietly():

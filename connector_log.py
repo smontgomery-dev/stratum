@@ -27,6 +27,8 @@ DONE = {
     "prefer connector": "Made the preferred one",
     "rotate connector certificate": "New certificate asked for",
     "request connector update": "Update asked for",
+    "restart connector": "Restart of the relay software asked for",
+    "restart connector computer": "Restart of its computer asked for",
     "refuse retired connector certificate": "An old certificate of it was used and refused",
     "show disk recovery key": "Disk recovery key shown",
 }
