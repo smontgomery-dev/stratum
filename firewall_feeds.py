@@ -18,6 +18,9 @@ A firewall takes only so many entries (SIZES). The strongest come first: high we
 then on the most lists. A network counts once and replaces the addresses inside it.
 
 A list that cannot be made well is not made: the one from before stays in use.
+
+The list ``flare`` is another matter: it is Stratum Flare's (flare.py), a plugin. A site
+that has the plugin offers it, whether its administrator turned on other lists or not.
 """
 
 import base64
@@ -35,6 +38,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import db
 import feed_serve
+import flare
+import plugins
 import security
 import threat_feeds
 import threat_sources
@@ -44,13 +49,14 @@ from threat_sources import ATTACKER, SCANNER, TOR
 
 log = logging.getLogger(__name__)
 
-List = Literal["ips", "domains", "urls", "hashes", "scanners"]
+List = Literal["ips", "domains", "urls", "hashes", "scanners"]  # what somebody chooses
+Served = Literal["ips", "domains", "urls", "hashes", "scanners", "flare"]
 Firewall = Literal["fortigate", "fortigate-large", "paloalto", "other"]
 # Entries a firewall takes per list.
 #   fortigate        every FortiGate and FortiOS version: 131,072
 #   fortigate-large  FortiOS 7.4.4 and later, by its smallest models
 #   paloalto         50,000 addresses in all lists together on the smaller models, so the
-#                    two address lists share them. The firewall skips what is too much.
+#                    three address lists share them. The firewall skips what is too much.
 SIZES: dict[str, dict[str, int]] = {
     "fortigate": dict.fromkeys(feed_serve.LISTS, 131_000),
     "fortigate-large": {
@@ -60,9 +66,11 @@ SIZES: dict[str, dict[str, int]] = {
         "hashes": 150_000,
         "scanners": 300_000,
     },
-    "paloalto": {"ips": 30_000, "domains": 50_000, "urls": 50_000, "scanners": 20_000},
+    "paloalto": {"ips": 25_000, "domains": 50_000, "urls": 50_000, "scanners": 15_000},
     "other": dict.fromkeys(feed_serve.LISTS, 50_000),
 }
+for _sizes in SIZES.values():
+    _sizes["flare"] = flare.ROOM
 DEFAULT = ("ips", "domains")
 LABELS = {
     "ips": "Bad addresses",
@@ -70,6 +78,7 @@ LABELS = {
     "urls": "Bad web addresses",
     "hashes": "Malware files",
     "scanners": "Scanners and password guessers",
+    "flare": "Stratum Flare",
 }
 KINDS = {
     "ips": ("cidr", "ip"),
@@ -97,6 +106,9 @@ def _own(c):
         for value in (r.public_ip, r.ip):
             if value and (ip := threat_sources.public_ip(value.split("/")[0])):
                 out.add(ipaddress.ip_network(ip))
+    for (value,) in run(c, "SELECT address FROM site_scan_owned"):
+        if ip := threat_sources.public_ip(value):
+            out.add(ipaddress.ip_network(ip))
     return out
 
 
@@ -245,6 +257,8 @@ def _files(c, feeds, room):
 
 def make(c, name, room):
     """(lines, total) of one list."""
+    if name == "flare":
+        return flare.lines(c, room)
     s, _ = threat_feeds.state(c)
     use = threat_feeds.active(s, threat_feeds.keys(c))
     feeds = _feeds(name, use)
@@ -267,6 +281,8 @@ def _wanted(c):
     for r in run(c, "SELECT firewall,lists FROM feed_sites WHERE enabled=1"):
         sizes = SIZES.get(r.firewall, SIZES["other"])
         out |= {(n, sizes[n]) for n in json.loads(r.lists) if n in sizes}
+    if flare.places(c):
+        out.add(("flare", flare.ROOM))
     import dns_blocking  # it reads this module
 
     # The connectors that answer DNS block with the longest list of names.
@@ -282,6 +298,8 @@ def _basis(c):
 
 def _hold(c, name):
     """Why this list cannot be made well now, or None."""
+    if name == "flare":
+        return flare.hold(c)
     s, _ = threat_feeds.state(c)
     use = threat_feeds.active(s, threat_feeds.keys(c))
     rows = threat_feeds.sources(c)
@@ -307,21 +325,25 @@ def run_due():
             for r in run(c, "SELECT name,room,sha256,made_from FROM feed_files")
         }
         basis = _basis(c) if wanted else ""
+        bases = {"flare": flare.basis(c)}
         s, _ = threat_feeds.state(c)
         # While lists are being read, each one moves the revision: wait for the last.
         busy = s.get("running") and now() - s.get("started", 0) < 3600
         todo = [
             key
             for key in sorted(wanted)
-            if (key not in have or have[key].made_from != basis)
-            and not (busy and key in have)
+            if (key not in have or have[key].made_from != bases.get(key[0], basis))
+            and not (busy and key in have and key[0] != "flare")
             and not _hold(c, key[0])
         ]
     made = []
     for name, room in todo:
         with db.engine.connect() as c:
             lines, total = make(c, name, room)
-        text = "".join(line + "\n" for line in lines).encode("ascii")
+        # What a firewall makes of an empty list in a rule is up to the firewall. An
+        # address that nobody has (RFC 5737) keeps an empty one from ever meaning "any".
+        rows = lines or (["192.0.2.1"] if name == "flare" else [])
+        text = "".join(line + "\n" for line in rows).encode("ascii")
         # Without a time in it, so that the same entries give the same checksum.
         data = gzip.compress(text, 6, mtime=0)
         sha, t = hashlib.sha256(data).hexdigest(), now()
@@ -331,7 +353,7 @@ def run_due():
                 run(
                     c,
                     "UPDATE feed_files SET made_from=:m,built=:t,total=:a WHERE name=:n AND room=:r",
-                    m=basis,
+                    m=bases.get(name, basis),
                     t=t,
                     a=total,
                     n=name,
@@ -352,7 +374,7 @@ def run_due():
                 i=len(lines),
                 a=total,
                 b=base64.b64encode(data).decode(),
-                m=basis,
+                m=bases.get(name, basis),
                 t=t,
             )
         made.append(name)
@@ -379,7 +401,13 @@ def file(sha):
     return base64.b64decode(body) if body else None
 
 
-def config(c, tenant, site):
+def _names_of(enabled, lists, sizes, has_flare):
+    """The lists a site offers: what was chosen there, and Stratum Flare's."""
+    chosen = [n for n in json.loads(lists) if n in sizes] if enabled and lists else []
+    return [*chosen, "flare"] if has_flare else chosen
+
+
+def config(c, tenant, site, connector=None):
     """What a connector of this site serves, or None."""
     row = run(
         c,
@@ -387,10 +415,19 @@ def config(c, tenant, site):
         t=tenant,
         s=site,
     ).first()
-    if row is None:
+    shines = plugins.on(c, tenant, flare.PLUGIN, site)
+    if row is None and not shines:
         return None
-    sizes = SIZES.get(row.firewall, SIZES["other"])
-    names = [n for n in json.loads(row.lists) if n in sizes]
+    sizes = SIZES.get(row.firewall if row else "other", SIZES["other"])
+    names = _names_of(bool(row), row and row.lists, sizes, shines)
+    if shines and connector:
+        # A connector from before Flare would refuse all lists because of this one. It
+        # says which lists it knows as soon as it serves any, even none (feed_serve.py).
+        said = run(
+            c, "SELECT status FROM feed_status WHERE connector=:i", i=connector
+        ).scalar()
+        if not said or "flare" not in (json.loads(said).get("knows") or ()):
+            names.remove("flare")
     ready = {
         r.name: {"sha256": r.sha256, "size": r.size, "items": r.items}
         for r in run(c, "SELECT name,room,sha256,size,items FROM feed_files")
@@ -409,7 +446,7 @@ class Held(BaseModel):
 class Reader(BaseModel):
     model_config = ConfigDict(extra="ignore")
     address: str = Field(max_length=45, pattern=r"^[0-9a-fA-F.:]+$")
-    lists: dict[List, int]
+    lists: dict[Served, int]
     count: int = Field(ge=0, le=10**12)
     at: int = Field(ge=0, le=2**40)
     code: int = Field(ge=0, le=599)
@@ -422,7 +459,8 @@ class Report(BaseModel):
     now: int = Field(ge=0, le=2**40)
     port: int | None = Field(None, ge=1, le=65535)
     mutual: bool = False
-    held: dict[List, Held]
+    knows: list[str] = Field(default_factory=list, max_length=20)
+    held: dict[Served, Held]
     trouble: str | None = Field(None, max_length=60)
     readers: list[Reader] = Field(max_length=feed_serve.READERS)
 
@@ -469,6 +507,7 @@ def _box(r, names, ready, t):
     status = json.loads(r.status) if r.status and r.updated > t - FRESH else None
     online = bool(r.session_id and (r.last_seen or 0) > t - OFFLINE_SECONDS)
     held = status["held"] if status else {}
+    old = bool(status) and "flare" in names and "flare" not in status.get("knows", ())
     current = [n for n in names if n in ready and held.get(n, {}).get("sha256") == ready[n]]  # fmt: skip
     readers = status["readers"] if status else []
     if not online:
@@ -483,6 +522,9 @@ def _box(r, names, ready, t):
     elif not r.lan_address:
         state = "failed"
         text = "Its address on the site's network is not known yet."
+    elif old and names == ["flare"]:
+        state = "waiting"
+        text = "It offers Stratum Flare after its next update, which it gets by itself."
     elif not held:
         state = "waiting"
         text = (
@@ -493,11 +535,14 @@ def _box(r, names, ready, t):
     elif len(current) < len(names):
         state = "updating"
         text = f"{len(current)} of {len(names)} lists are current. Until the others arrive it serves the copy from before."
+        if old:
+            text += " Stratum Flare comes with its next update."
     else:
         state, text = "ready", "Serves the current lists."
     if status and status["mutual"]:
         text += " Its own TLS settings demand a client certificate, so a firewall without one is refused."
     return {
+        "id": r.id,
         "name": r.name,
         "address": r.lan_address,
         "state": state,
@@ -511,75 +556,10 @@ def _box(r, names, ready, t):
 
 
 def listing(user, site=""):
-    """Sites with their lists, connectors and the firewalls that read them."""
-    site, tenant, t = _reader(user, site), user["tenant"], now()
+    """The panel: sites with their lists, connectors and the firewalls that read them."""
+    site = _reader(user, site)
     with db.engine.connect() as c:
-        files = {
-            (r.name, r.room): r
-            for r in run(
-                c, "SELECT name,room,sha256,items,total,built,changed FROM feed_files"
-            )
-        }
-        boxes: dict[str, list] = {}
-        for r in run(
-            c,
-            """SELECT k.name,k.site,k.lan_address,k.session_id,k.last_seen,f.status,f.updated
-            FROM site_connectors k LEFT JOIN feed_status f ON f.connector=k.id
-            WHERE k.tenant=:t AND (:s='' OR k.site=:s) AND k.revoked IS NULL
-            AND k.certificate IS NOT NULL ORDER BY k.site,k.priority,k.name""",
-            t=tenant,
-            s=site,
-        ):
-            boxes.setdefault(r.site, []).append(r)
-        vendors: dict[str, set] = {}
-        for r in run(c, "SELECT site,vendor FROM firewalls WHERE tenant=:t", t=tenant):
-            vendors.setdefault(r.site, set()).add(r.vendor)
-        for r in run(c, "SELECT site,platform FROM devices WHERE tenant=:t", t=tenant):
-            vendors.setdefault(r.site, set()).add(r.platform)
-        holds = {n: _hold(c, n) for n in feed_serve.LISTS}
-        sites = []
-        for r in run(
-            c,
-            """SELECT s.name AS site,s.networks AS base,d.enabled,d.firewall,d.lists
-            FROM sites s LEFT JOIN feed_sites d ON d.tenant=s.tenant AND d.site=s.name
-            WHERE s.tenant=:t AND (:s='' OR s.name=:s) ORDER BY s.name""",
-            t=tenant,
-            s=site,
-        ):
-            firewall = r.firewall or _guess(vendors.get(r.site, set()))
-            sizes = SIZES.get(firewall, SIZES["other"])
-            names = [n for n in json.loads(r.lists) if n in sizes] if r.lists else list(DEFAULT)  # fmt: skip
-            lists = []
-            for n in names:
-                f = files.get((n, sizes[n]))
-                lists.append(
-                    {
-                        "name": n,
-                        "items": f.items if f else None,
-                        "total": f.total if f else None,
-                        "built": f.built if f else None,
-                        "changed": f.changed if f else None,
-                        "hold": holds[n],
-                    }
-                )
-            ready = {
-                n: files[n, sizes[n]].sha256 for n in names if (n, sizes[n]) in files
-            }
-            here = boxes.get(r.site, [])
-            sites.append(
-                {
-                    "site": r.site,
-                    "enabled": bool(r.enabled),
-                    "connector": bool(here),
-                    "networks": r.base or "",
-                    "firewall": firewall,
-                    "lists": lists if r.enabled else [],
-                    "chosen": names,
-                    "boxes": [_box(b, names, ready, t) for b in here]
-                    if r.enabled
-                    else [],
-                }
-            )
+        sites = places(c, user["tenant"], site)
     return {
         "enabled": threat_feeds.enabled(),
         "sites": sites,
@@ -587,6 +567,77 @@ def listing(user, site=""):
         "sizes": SIZES,
         "stale": STALE,
     }
+
+
+def places(c, tenant, site=""):
+    """Every site, or one, with what it offers and who reads it."""
+    t = now()
+    files = {
+        (r.name, r.room): r
+        for r in run(
+            c, "SELECT name,room,sha256,items,total,built,changed FROM feed_files"
+        )
+    }
+    boxes: dict[str, list] = {}
+    for r in run(
+        c,
+        """SELECT k.id,k.name,k.site,k.lan_address,k.session_id,k.last_seen,f.status,f.updated
+        FROM site_connectors k LEFT JOIN feed_status f ON f.connector=k.id
+        WHERE k.tenant=:t AND (:s='' OR k.site=:s) AND k.revoked IS NULL
+        AND k.certificate IS NOT NULL ORDER BY k.site,k.priority,k.name""",
+        t=tenant,
+        s=site,
+    ):
+        boxes.setdefault(r.site, []).append(r)
+    vendors: dict[str, set] = {}
+    for r in run(c, "SELECT site,vendor FROM firewalls WHERE tenant=:t", t=tenant):
+        vendors.setdefault(r.site, set()).add(r.vendor)
+    for r in run(c, "SELECT site,platform FROM devices WHERE tenant=:t", t=tenant):
+        vendors.setdefault(r.site, set()).add(r.platform)
+    holds = {n: _hold(c, n) for n in feed_serve.LISTS}
+    shines = plugins.sites(c, tenant, flare.PLUGIN)
+    sites = []
+    for r in run(
+        c,
+        """SELECT s.name AS site,s.networks AS base,d.enabled,d.firewall,d.lists
+        FROM sites s LEFT JOIN feed_sites d ON d.tenant=s.tenant AND d.site=s.name
+        WHERE s.tenant=:t AND (:s='' OR s.name=:s) ORDER BY s.name""",
+        t=tenant,
+        s=site,
+    ):
+        firewall = r.firewall or _guess(vendors.get(r.site, set()))
+        sizes = SIZES.get(firewall, SIZES["other"])
+        chosen = [n for n in json.loads(r.lists) if n in sizes] if r.lists else list(DEFAULT)  # fmt: skip
+        names = _names_of(r.enabled, r.lists, sizes, r.site in shines)
+        lists = []
+        for n in names:
+            f = files.get((n, sizes[n]))
+            lists.append(
+                {
+                    "name": n,
+                    "items": f.items if f else None,
+                    "total": f.total if f else None,
+                    "built": f.built if f else None,
+                    "changed": f.changed if f else None,
+                    "hold": holds[n],
+                }
+            )
+        ready = {n: files[n, sizes[n]].sha256 for n in names if (n, sizes[n]) in files}
+        here = boxes.get(r.site, [])
+        sites.append(
+            {
+                "site": r.site,
+                "enabled": bool(r.enabled),
+                "flare": r.site in shines,
+                "connector": bool(here),
+                "networks": r.base or "",
+                "firewall": firewall,
+                "lists": lists,
+                "chosen": chosen,
+                "boxes": [_box(b, names, ready, t) for b in here] if names else [],
+            }
+        )
+    return sites
 
 
 def _guess(vendors):

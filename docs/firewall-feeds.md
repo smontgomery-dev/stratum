@@ -25,6 +25,8 @@ The panel then shows which firewall reads which list, and when it did last.
 
 ## What goes in
 
+[Stratum Flare](flare.md) is a list of its own, for sites with that plugin. The rest of this section is about the other lists.
+
 - Only lists of high or medium weight, because a weak list is wrong too often to block by itself. Scanners are a list of their own.
 - Only lists that are turned on under Threat intelligence. The terms of a list also apply to the firewall that uses it: a list that is not for commercial use stays out unless a platform administrator turned it on.
 - Never: the allowlist, big providers, the best known sites (Majestic), the internet addresses of your own sites, and the public name of Stratum Core. A listed network that holds an allowed address is split around it.
@@ -39,7 +41,7 @@ The strongest entries come first: lists of high weight, then entries on the most
 |---|---|
 | FortiGate | 131,000. Every model and version takes this |
 | FortiGate with FortiOS 7.4.4 or later | 300,000 addresses, 1,000,000 domains, 150,000 web addresses or files |
-| Palo Alto Networks | 30,000 addresses and 20,000 scanners (smaller models take 50,000 addresses in all lists together), 50,000 domains, 50,000 web addresses |
+| Palo Alto Networks | 25,000 addresses, 15,000 scanners and 10,000 of Stratum Flare (smaller models take 50,000 addresses in all lists together), 50,000 domains, 50,000 web addresses |
 | Another firewall | 50,000 |
 
 ## How they stay current
@@ -62,7 +64,7 @@ An outage never empties a firewall:
 - HTTPS only, on TCP 6516, which every Stratum Relay already opens for [DHCP and DNS agents](dhcp-dns-agent.md). No new port and no new install.
 - The certificate is the Stratum Relay's own. FortiGate and Palo Alto accept it as long as `server-identity-check` is `none` and **Certificate Profile** is None, which are the defaults.
 - Only addresses in the site's networks may read. Others get error 403 and appear in the panel as **Refused**. The lists are public information and hold nothing about your network, so there is no password.
-- Only the five files can be read, nothing else on that computer.
+- Only these files can be read, nothing else on that computer.
 
 ## When it does not work
 

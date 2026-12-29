@@ -804,7 +804,9 @@ def site_config(c, remote):
     if baits := decoys.config(c, remote["tenant"], remote["site"], remote["networks"]):
         config["decoys"] = baits
     # Threat lists the site's firewalls read from the connector, by checksum.
-    if feeds := firewall_feeds.config(c, remote["tenant"], remote["site"]):
+    if feeds := firewall_feeds.config(
+        c, remote["tenant"], remote["site"], remote["id"]
+    ):
         config["feeds"] = feeds
     # DNS without the names on the threat lists. Always said, also when it is off: a
     # connector that hears nothing about it goes on answering, because the site's

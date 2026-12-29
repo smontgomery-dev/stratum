@@ -19,6 +19,10 @@ Stratum uses public threat intelligence in two places. Both are read-only, both 
 
 Lists are shared by every organization. Matches are scoped to the organization and sites of the person looking.
 
+## Stratum Flare
+
+A site with the plugin [Stratum Flare](flare.md) is also told about addresses that scanned or attacked the firewalls of other sites. That list is not among the sources below: Stratum makes it from its own firewall logs, and only sites with the plugin see matches with it.
+
 ## Lists
 
 `threat_sources.py` holds the catalog. *Weight* is the severity of an allowed connection to a listed entry. Lists of low weight only add context: they never raise a finding alone (`threat_feeds.alerting`).

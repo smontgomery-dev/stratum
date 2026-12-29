@@ -9,6 +9,8 @@ on disk and answers firewalls over HTTPS:
     https://<connector>:6516/feeds/urls.txt     web addresses, without http://
     https://<connector>:6516/feeds/hashes.txt   files (MD5, SHA-1, SHA-256)
     https://<connector>:6516/feeds/scanners.txt addresses that scan or guess passwords
+    https://<connector>:6516/feeds/flare.txt    addresses that firewalls of other sites
+                                                reported (Stratum Flare, a plugin)
 
 It shares TCP 6516 with the DHCP/DNS agents (dhcp_role.Listener), because every install
 already opens that port to the site's own networks. A request starts with GET or HEAD,
@@ -36,7 +38,7 @@ import zlib
 from email.utils import formatdate
 from pathlib import Path
 
-LISTS = ("ips", "domains", "urls", "hashes", "scanners")
+LISTS = ("ips", "domains", "urls", "hashes", "scanners", "flare")
 FOLDER = "feeds"
 INDEX = "index.json"
 INCOMING = "incoming.tmp"
@@ -345,6 +347,8 @@ class Server:
         self.said, self.fresh = moment, False
         return {
             "now": int(self.clock()),
+            # The hub names only lists that this version knows: settings refuses others.
+            "knows": list(LISTS),
             "port": self.listening,
             "mutual": self.mutual,
             "held": {

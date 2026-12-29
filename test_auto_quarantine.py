@@ -111,7 +111,7 @@ def claim(uid, mac=LAPTOP, **more):
 
 def listed(monkeypatch, lists=None):
     index = threat_feeds.Index(lists or {"feodo": [{"ip": C2, "label": "QakBot"}]}, {})
-    monkeypatch.setattr(threat_feeds, "load", lambda c: index)
+    monkeypatch.setattr(threat_feeds, "load", lambda c, extra=None: index)
     monkeypatch.setattr(threat_feeds, "enabled", lambda: True)
 
 

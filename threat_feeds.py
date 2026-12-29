@@ -65,7 +65,7 @@ import threat_intel
 import threat_sources
 from db import run
 from tenancy import audit, require_admin, scope
-from threat_sources import BEACON, FEEDS, KEYS, SHARED, Feed  # noqa: F401 - used by callers
+from threat_sources import BEACON, FEEDS, FLARE, KEYS, SHARED, Feed  # noqa: F401 - used by callers
 
 log = logging.getLogger(__name__)
 
@@ -716,6 +716,12 @@ async def worker():
         except Exception:
             log.exception("Threat feed refresh failed.")
         try:
+            import flare  # it reads this module
+
+            await asyncio.to_thread(flare.run_due)
+        except Exception:
+            log.exception("The list of Stratum Flare could not be made.")
+        try:
             import firewall_feeds  # it reads this module
 
             await asyncio.to_thread(firewall_feeds.run_due)
@@ -1054,8 +1060,9 @@ def _load_shape(c):
 class Store(_Matcher):
     """The lists in the database, read through one connection."""
 
-    def __init__(self, c, shape):
+    def __init__(self, c, shape, extra=None):
         self.c = c
+        self.extra = extra or {}  # {address: hits} of Stratum Flare
         self.use = shape["use"]
         self.ranges = shape["ranges"]
         self.vt = shape["vt"]
@@ -1103,15 +1110,30 @@ class Store(_Matcher):
         return out | {v: list(hits) for v, hits in found.items()}
 
     def ips(self, values, vt=True):
-        return self._known("ip", values, vt, super().ips)
+        values = set(values)
+        out = self._known("ip", values, vt, super().ips)
+        for v in values & self.extra.keys():
+            if not self.allow.ip(ipaddress.ip_address(v)):
+                out[v] = [*out.get(v, []), *self.extra[v]]
+        return out
 
     def domains(self, values, vt=True):
         return self._known("domain", values, vt, super().domains)
 
 
-def load(c) -> Store:
+def load(c, extra=None) -> Store:
     """Lookups over every list in use. Cheap to call: one small query."""
-    return Store(c, _load_shape(c))
+    return Store(c, _load_shape(c), extra)
+
+
+def _flare(c, tenant):
+    """(what Stratum Flare lists, the sites of this organization that have the plugin).
+    Other sites are told nothing of it."""
+    import flare  # it reads this module
+    import plugins
+
+    sites = plugins.sites(c, tenant, flare.PLUGIN)
+    return (flare.hits(c) if sites else {}), sites
 
 
 def match_ips(c, addresses, vt=True):
@@ -1149,7 +1171,7 @@ def describe(hits):
                 }
             )
             continue
-        feed = FEEDS.get(fid)
+        feed = FEEDS.get(fid) or FLARE.get(fid)
         if not feed:
             continue
         out.append(
@@ -1168,12 +1190,13 @@ def describe(hits):
 def alerting(hits):
     """True when a list in ``hits`` is strong enough to raise a finding by itself."""
     return any(
-        fid == "virustotal" or (fid in FEEDS and FEEDS[fid].severity != "low")
+        fid == "virustotal"
+        or ((feed := FEEDS.get(fid) or FLARE.get(fid)) and feed.severity != "low")
         for fid, _ in hits
     )
 
 
-def lookup(c, query):
+def lookup(c, query, tenant=""):
     """One address, name, web address or hash typed by a person: is it listed?"""
     text = str(query or "").strip().strip("\"'<>[]()")
     text = text.replace("[.]", ".").replace("hxxp", "http")
@@ -1181,7 +1204,7 @@ def lookup(c, query):
         raise HTTPException(
             422, "Enter an address, a domain, a web address or a file hash"
         )
-    index = load(c)
+    index = load(c, _flare(c, tenant)[0] if tenant else None)
     kind, hits, note = "", [], ""
     plain = (
         text.lower().replace(":", "")
@@ -1341,8 +1364,9 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
     """
     if not enabled():
         return {"flows": [], "dns": []}
-    index = load(c)
-    if not index.size and not index.vt:
+    extra, told = _flare(c, scope(user)["tenant"])
+    index = load(c, extra)
+    if not index.size and not index.vt and not extra:
         return {"flows": [], "dns": []}
     keep = (lambda hits: True) if context else alerting
     since = db.now() - window
@@ -1415,6 +1439,9 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
             )
     have = {(f["site"], f["internal"], f["external"]) for f in flows}
     flows += [f for f in _netflow(c, index, params, have) if keep(f["hits_list"])]
+    for f in flows:
+        f["hits_list"] = _for_site(f["hits_list"], f["site"], told)
+    flows = [f for f in flows if f["hits_list"] and keep(f["hits_list"])]
     listed_names = {
         k: v
         for k, v in index.domains(
@@ -1445,6 +1472,11 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
     if agent:
         dns += [q for q in _agent_dns(c, user, site, window) if keep(q["hits_list"])]
     return {"flows": flows, "dns": dns}
+
+
+def _for_site(hits, site, told):
+    """The hits without Stratum Flare's, at a site that does not have the plugin."""
+    return hits if site in told else [h for h in hits if h[0] not in FLARE]
 
 
 def incident_events(c, tenant, since, until):
@@ -1569,8 +1601,9 @@ def seen(user, site="", window=WINDOW):
         if not enabled():
             return {"enabled": False, "matches": [], "window": window}
         found = scan(c, user, site, window, context=True)
-        index = load(c)
         params = {"site": site or "", "since": since, **scope(user)}
+        extra, told = _flare(c, params["tenant"])
+        index = load(c, extra)
         where = (
             "tenant=:tenant AND (:scope='' OR site=:scope) AND (:site='' OR site=:site)"
         )
@@ -1578,7 +1611,8 @@ def seen(user, site="", window=WINDOW):
         groups: dict[tuple, dict] = {}
 
         def add(kind, site_, who, what, hits, count, last, blocked=0, port="", via=""):
-            lists = describe(hits)
+            # Who used Stratum itself (no site) concerns every site.
+            lists = describe(_for_site(hits, site_, told) if site_ else hits)
             if not lists:
                 return
             item = groups.setdefault(
@@ -1913,7 +1947,7 @@ def find(user, query):
     with db.engine.connect() as c:
         if not enabled():
             raise HTTPException(409, "Threat intelligence is turned off on this server")
-        return lookup(c, query)
+        return lookup(c, query, user["tenant"])
 
 
 def request_refresh(user):

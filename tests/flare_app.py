@@ -1,0 +1,169 @@
+"""Stratum Flare in Chromium against a real server: the plugin card, the page of an
+administrator and of another client, the steps for a firewall, and never listing one.
+
+    python -m pytest -q tests/flare_app.py
+
+CHROMIUM names another browser binary, SHOTS a folder for screenshots.
+"""
+
+import os
+import socket
+import threading
+import time
+
+import uvicorn
+from playwright.sync_api import expect, sync_playwright
+
+import api
+import db
+import firewall_feeds as ff
+import flare
+import threat_feeds as tf
+from conftest import site_exchange
+from test_connectors import EMPTY, SITE
+from test_flare import (
+    ATTACKER,
+    GUESSER,
+    SCANNER,
+    attack,
+    bravo,
+    flow,
+    guesses,
+    plug,
+    scan,
+    told,
+)
+from test_receiver_ports import paired
+
+SHOTS = os.getenv("SHOTS")
+expect.set_options(timeout=8000)
+
+
+def test_flare(client):
+    _, identity = paired(client)
+    firewall = client.post(
+        "/firewalls", json={"site": SITE, "name": "FG", "address": "192.0.2.1"}
+    ).json()["id"]
+    lines = [*guesses(GUESSER, 9, 7), *[attack(ATTACKER)] * 12, *scan(SCANNER)]
+    for n in range(6):
+        lines += scan(f"185.220.101.{20 + n}", range(20, 27 + n))
+    other = bravo(client)
+    secret = "only-for-testing"
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(api.app, port=port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.05)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.getenv("CHROMIUM") or None)
+        errors = []
+
+        def page(name, **size):
+            g = browser.new_context(viewport={"width": 1376, "height": 900} | size).new_page()  # fmt: skip
+            g.on("pageerror", lambda e: errors.append(str(e)))
+            g.goto(f"http://127.0.0.1:{port}")
+            g.fill("#username", name)
+            g.fill("#password", secret)
+            g.click("#enter")
+            expect(g.locator("#shell")).to_be_visible()
+            if g.locator("#release-notes").is_visible():
+                g.evaluate("document.getElementById('release-notes').close()")
+            return g
+
+        def shot(what, name):
+            if SHOTS:
+                what.screenshot(path=f"{SHOTS}/{name}.png")
+
+        g = page("admin")
+        assert not g.evaluate("accessible('flare')")
+        g.evaluate("navigate('plugins')")
+        card = g.locator("[data-card=flare]")
+        expect(card).to_contain_text("every firewall with Flare knows the address")
+        shot(card, "flare-plugin")
+        card.locator("[data-add]").click()
+        g.locator("#guide footer button.primary, #guide footer [type=submit]").first.click()  # fmt: skip
+        expect(card).to_contain_text("On at every site")
+        card.locator("[data-go]").click()
+        view = g.locator("#operations-view")
+        expect(view).to_contain_text("The first list is ready within a few minutes")
+
+        plug(other, "Bravo HQ")
+        told(firewall, lines)
+        flow("Bravo HQ", GUESSER, "10.4.0.9", 443, tenant=other)
+        flare.make()
+        ff.run_due()
+        known = {"now": db.now(), "port": 6516, "held": {}, "readers": [], "knows": ["flare"]}  # fmt: skip
+        said = EMPTY | {"lan": "192.0.2.5", "config": None, "feeds": known}
+        site_exchange(identity, said)
+        item = site_exchange(identity, said)["config"]["feeds"]["lists"]["flare"]
+        known["held"] = {"flare": {"sha256": item["sha256"], "items": 9, "at": db.now()}}  # fmt: skip
+        site_exchange(identity, said)
+
+        g.evaluate("showOperation()")
+        mine = view.locator("section.panel", has=g.locator("h2:text-is('Reported by your firewalls')"))  # fmt: skip
+        now = view.locator("section.panel", has=g.locator("h2:text-is('On the list now')"))  # fmt: skip
+        sites = view.locator("section.panel", has=g.locator("h2:text-is('Your sites')"))
+        for where in (mine, now):
+            expect(where).to_contain_text(GUESSER)
+            expect(where).to_contain_text("Port scan")
+        expect(now).to_contain_text(f"› {SITE}")
+        row = sites.locator("tr", has=g.locator(f"text={SITE}"))
+        expect(row).to_contain_text("Reports")
+        expect(row).to_contain_text("One step left")
+        shot(g, "flare")
+
+        row.locator("[data-steps]").click()
+        guide = g.locator("#guide")
+        guide.locator("[data-brand]").select_option("fortigate")
+        expect(guide).to_contain_text('resource "https://192.0.2.5:6516/feeds/flare.txt"')  # fmt: skip
+        expect(guide).to_contain_text("set refresh-rate 5")
+        expect(guide).not_to_contain_text("stratum-ips")
+        shot(guide, "flare-fortigate")
+        guide.locator("[data-brand]").select_option("paloalto")
+        expect(guide).to_contain_text("Every Five Minutes")
+        guide.locator("[data-brand]").select_option("other")
+        expect(guide).to_contain_text("Cisco ASA, Meraki MX")
+        shot(guide, "flare-other")
+        g.evaluate("document.getElementById('guide').close()")
+
+        known["readers"] = [{"address": "192.0.2.1", "lists": {"flare": db.now()}, "count": 3, "at": db.now(), "code": 200}]  # fmt: skip
+        site_exchange(identity, said)
+        g.evaluate("showOperation()")
+        expect(row).to_contain_text("Reads the list")
+
+        # The other lists are a choice of their own beside it.
+        g.evaluate(f"document.getElementById('site').value='{SITE}'; navigate('threatintel')")  # fmt: skip
+        lists = g.locator("#firewall-feeds .flow-site", has=g.locator(f"b:text-is('{SITE}')"))  # fmt: skip
+        expect(lists).to_contain_text("Turn on more lists")
+        expect(lists).to_contain_text("Stratum Flare")
+
+        b = page("bravo-admin")
+        b.evaluate("navigate('flare')")
+        theirs = b.locator("#operations-view")
+        expect(theirs).to_contain_text(GUESSER)
+        expect(theirs).to_contain_text("Nothing yet. Your firewalls still get")
+        expect(theirs.locator("[data-spare]")).to_have_count(0)
+        assert SITE not in theirs.inner_text()
+        shot(b, "flare-another-client")
+        b.evaluate("navigate('threatintel')")
+        found = b.locator("section.panel", has=b.locator("h2:text-is('Seen on your network')"))  # fmt: skip
+        expect(found).to_contain_text(GUESSER)
+        expect(found).to_contain_text("Stratum Flare")
+
+        phone = page("admin", width=390, height=844)
+        phone.evaluate("navigate('flare')")
+        expect(phone.locator("h2:text-is('On the list now')")).to_be_visible()
+        assert phone.evaluate("document.documentElement.scrollWidth") <= 390
+        shot(phone, "flare-phone")
+
+        g.evaluate("navigate('flare')")
+        g.on("dialog", lambda d: d.accept())
+        now.locator(f"[data-spare='{ATTACKER}']").click()
+        expect(now).not_to_contain_text(ATTACKER)
+        with db.engine.connect() as c:
+            assert tf.allowlist(c)["ips"] == [f"{ATTACKER}/32"]
+        assert errors == []
+        browser.close()
+    server.should_exit = True
