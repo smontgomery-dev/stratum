@@ -66,6 +66,10 @@ NEEDS = {
     "access": "Network",
     "syslog": "Log & Report",
     "quarantine": "User & Authentication",
+    # Stratum Flare (flare_fortigate.py)
+    "list": "System and Security Fabric",
+    "policy": "Firewall",
+    "local": "Firewall",
 }
 
 
@@ -394,7 +398,11 @@ async def run(address, account, task, transport=None, opener=None):
         async with drivers.FortiApi(address, token, port, pin, transport, 8) as api:
             about = (await api.replies("monitor/system/status") or [{}])[0]
             gate = Gate(api, address, task)
-            if task["op"] == "apply":
+            if task["op"].startswith("flare-"):
+                import flare_fortigate
+
+                lines = await flare_fortigate.work(api, address, task)
+            elif task["op"] == "apply":
                 lines = await _apply(gate, address, account, task, opener)
             else:
                 async with asyncio.timeout(20):

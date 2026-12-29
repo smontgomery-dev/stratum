@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.6",
+    "date": "2026-12-29",
+    "id": "2b94b82ac90c",
+    "features": [
+      "Stratum Flare works at sites without a Stratum Relay: the firewall reads the list straight from Stratum, at a secret address made for that site under Security › Flare.",
+      "Stratum can set up Stratum Flare on a FortiGate for you: it shows every change first, then adds the list and rules that block inbound, outbound and at the FortiGate itself. It can remove them too."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.5",
     "date": "2026-12-29",
     "id": "4c502935ae3e",

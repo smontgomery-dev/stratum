@@ -22,6 +22,33 @@ The page shows both for each site: whether its firewall reports, and whether it 
 
 A site without the plugin adds nothing, gets nothing and is not told that others were attacked.
 
+### A FortiGate that Stratum manages
+
+For a FortiGate that was added with an API key, **Set up the firewall** can do step 3 for you. **Check the FortiGate** reads it and lists every change. Nothing is written until you confirm, once for each firewall:
+
+- the threat feed `stratum-flare`, read every 5 minutes,
+- the policies `stratum-flare-in` and `stratum-flare-out`, which deny these addresses in both directions, above all other policies, with logging,
+- a local-in policy for the FortiGate's own VPN and sign-in pages, from FortiOS [7.2.4](https://community.fortinet.com/fortigate-3/technical-tip-use-an-external-connector-ip-address-threat-feed-in-local-in-policy-129651).
+
+Every change is read back, and all are taken back if one fails. Your own rules stay as they are. **Remove Flare from it** deletes these four again.
+
+- **The API key needs more rights.** A key from Stratum's own setup can read policies and not change them. When the FortiGate refuses, the page shows the lines to paste.
+- **Device writes** must be on in Settings. An organization that wants a second administrator for changes uses the steps by hand.
+- It stops, without writing, at a FortiGate with VDOMs, in policy-based mode, or run by a FortiManager.
+- The rules are for IPv4 and any interface, so the policy list no longer offers the view **Interface Pair**.
+- FortiOS lets the first packets of an IPsec VPN past a local-in policy [unless you change a setting](https://community.fortinet.com/fortigate-3/technical-tip-unable-to-block-ike-negotiation-with-threat-feed-list-207821) that Stratum leaves alone.
+
+### A site without a Stratum Relay
+
+The firewall can read the list straight from Stratum over the internet. **Set up the firewall** then makes a secret address for that site, `https://<your Stratum>/stratum/flare/<secret>/flare.txt`, and shows it once inside the same steps. Make a new one when it got out: the old one ends at once.
+
+- **It opens one page on Stratum Core** that needs no sign-in, and only for whoever has the secret (256 random bits). There is nothing to read until an administrator makes an address.
+- **What it gives away:** the addresses on the list. No client, site, reason or number of firewalls. Somebody who has it could scan a firewall from an address of their own and see whether that address turns up, which tells them that this firewall reports to Flare.
+- **The secret is in the firewall's settings and backups**, and in the logs of a proxy in front of Stratum, such as Cloudflare. Stratum keeps only a checksum and writes neither the secret nor the full address to its log.
+- The page shows when and from which address it was last read. A read from elsewhere means that the secret got out.
+- Without the plugin at that site the address answers with an empty list, so the firewall lets everybody through again.
+- Stratum needs a public https address. Behind Cloudflare Access the path `/stratum/` needs a **Bypass** policy, as for [Stratum Relays](cloudflare-tunnel.md). Bot protection that asks for a browser check stops a firewall too.
+
 ## What puts an address on the list
 
 | What a firewall reported | How much | Stays |
@@ -61,7 +88,7 @@ At sites with Flare, an allowed connection from or any connection to an attacker
 
 | Firewall | Can it? | What it is called there |
 |---|---|---|
-| FortiGate | Yes, steps on the page | [IP address threat feed](https://docs.fortinet.com/document/fortigate/7.4.0/administration-guide/891236), also as source of a local-in policy, which protects the FortiGate's own VPN |
+| FortiGate | Yes, steps on the page | [IP address threat feed](https://docs.fortinet.com/document/fortigate/7.4.0/administration-guide/891236), from FortiOS 7.2.4 also as source of a local-in policy, which protects the FortiGate's own sign-in pages and SSL VPN |
 | Palo Alto Networks | Yes, steps on the page | [External dynamic list](https://docs.paloaltonetworks.com/ngfw/help/10-1/objects/objects-external-dynamic-lists) |
 | Check Point | Yes, R81.20 or later | [Network feed](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/Network_Feed.htm). It checks the certificate: import the Stratum Relay's, or accept it |
 | Cisco Secure Firewall with a Management Center | Yes, if the Management Center reaches the Stratum Relay | [Custom Security Intelligence feed](https://docs.manage.security.cisco.com/cdfmc/c_custom_security_intelligence_feeds.html). The Management Center downloads it, not the firewall |
@@ -75,6 +102,8 @@ At sites with Flare, an allowed connection from or any connection to an attacker
 | Cisco ASA | **No** | [Only Cisco's newer firewalls have this](https://community.cisco.com/t5/network-security/using-custom-feed-for-block-ip-on-asa-9-14/m-p/5294405) |
 
 This comes from the makers' documentation and, for Meraki, ASA, Sophos and OPNsense, from forums and guides of others, read on 2026-12-29. None was tried with a real firewall. A Meraki or an ASA still reports what it sees, and Stratum still warns at its site.
+
+A Meraki MX could block traffic *to* these addresses through rules that Stratum writes with Cisco's API. Whether it can block traffic *from* them is unclear: people [say](https://community.cisco.com/t5/routing-and-sd-wan/meraki-mx-how-to-block-malicious-ips-inbound-on-an-active-port/m-p/5540789) both [yes and no](https://community.cisco.com/t5/routing-and-sd-wan/l7-rules-for-inbound-traffic/td-p/5540613). Stratum does not do this.
 
 The Stratum Relay's certificate is its own. A firewall that checks certificates needs that turned off for this address, or the certificate imported.
 
@@ -98,8 +127,10 @@ The Stratum Relay's certificate is its own. A firewall that checks certificates 
 | File for the firewalls | list `flare` in `firewall_feeds.py` and `feed_serve.py`. A site offers it because it has the plugin, not through `feed_sites` |
 | Older Stratum Relays | `feed_serve.settings` refuses every list because of one unknown name. So a Stratum Relay says which lists it `knows`, and the hub names `flare` only to one that does |
 | Matches | `threat_sources.FLARE` and `threat_feeds._flare`: hits only for sites with the plugin. `match_ips` leaves them out |
+| Straight from the server | `flare_link.py`: `serve` for a firewall, `save` for an administrator. Migration 179, `flare_links`, one row per site with the checksum of its secret |
+| On a FortiGate | `flare_fortigate.py`: `Flare` plans, writes and takes back; `ask` serves the page. It rides on `fortigate_setup.run` with `op` `flare-read` and `flare-apply`, on this server or on the Stratum Relay |
 | Table (migration 178) | `flare_reports`, one row per organization, address and kind |
-| API | `GET /flare?site=`, administrators only |
-| Tests | `test_flare.py`, `tests/flare_app.py` (Chromium) |
+| API | `GET /flare?site=`, `POST /flare/link` and `POST /flare/fortigate`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
+| Tests | `test_flare.py`, `test_flare_link.py`, `test_flare_fortigate.py` (a simulated FortiGate), `tests/flare_app.py` (Chromium) |
 
 A round over a million log rows of three days takes about 5 seconds on SQLite and 3 on PostgreSQL.

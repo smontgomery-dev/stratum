@@ -92,7 +92,7 @@ const firewallFeeds = (() => {
     const use = {
       ips:`<b>${esc(state.labels.ips)}:</b> in <b>Policy & Objects › Firewall Policy</b>, add a policy from the inside to the internet with destination ${mono(NAMES.ips)} and action <b>Deny</b>, above the policies that allow. Turn on logging.`,
       scanners:`<b>${esc(state.labels.scanners)}:</b> add a policy from the internet to your published servers with source ${mono(NAMES.scanners)} and action <b>Deny</b>, and turn on <b>match-vip</b> in it.`,
-      flare:`<b>${esc(state.labels.flare)}:</b> add three rules above the ones that allow, each with action <b>Deny</b> and logging on.<br><b>Inbound:</b> a policy from the internet to your published servers with source ${mono(NAMES.flare)}. Turn on <b>match-vip</b> in it.<br><b>Outbound:</b> a policy from the inside to the internet with destination ${mono(NAMES.flare)}.<br><b>The FortiGate itself</b>, for its VPN and sign-in pages: a local-in policy with source ${mono(NAMES.flare)}.<br>So that this firewall reports scans too, turn on <code>fwpolicy-implicit-log</code> and <code>local-in-deny-unicast</code> under <code>config log setting</code>.`,
+      flare:`<b>${esc(state.labels.flare)}:</b> add three rules above the ones that allow, each with action <b>Deny</b> and logging on.<br><b>Inbound:</b> a policy from the internet to your published servers with source ${mono(NAMES.flare)}. Turn on <b>match-vip</b> in it.<br><b>Outbound:</b> a policy from the inside to the internet with destination ${mono(NAMES.flare)}.<br><b>The FortiGate itself</b>, for its VPN and sign-in pages: a local-in policy with source ${mono(NAMES.flare)}, from FortiOS 7.2.4.<br>So that this firewall reports scans too, turn on <code>fwpolicy-implicit-log</code> and <code>local-in-deny-unicast</code> under <code>config log setting</code>.`,
       domains:`<b>${esc(state.labels.domains)}:</b> in <b>Security Profiles › DNS Filter</b>, find ${mono(NAMES.domains)} under <b>Remote Categories</b>, choose <b>Redirect to Block Portal</b>, and use the profile in your internet policy.`,
       urls:`<b>${esc(state.labels.urls)}:</b> in <b>Security Profiles › Web Filter</b>, set ${mono(NAMES.urls)} under <b>Remote Categories</b> to <b>Block</b>, and use the profile in your internet policy.`,
       hashes:`<b>${esc(state.labels.hashes)}:</b> in <b>Security Profiles › AntiVirus</b>, turn on <b>Use external malware block list</b>.`,
@@ -112,7 +112,7 @@ const firewallFeeds = (() => {
     };
     return `<ol class="feed-steps"><li><p>In <b>Objects › External Dynamic Lists</b>, add each of these. Leave <b>Certificate Profile</b> at None and check for updates <b>${names.includes('flare') ? names.length > 1 ? 'Hourly, and Stratum Flare Every Five Minutes' : 'Every Five Minutes' : 'Hourly'}</b>.${names.includes('domains') ? ' For the domain list, also turn on <b>Automatically expand to include subdomains</b> if the firewall has room: it doubles the entries.' : ''}</p>
       <div class="ip-table">${table(['Name', 'Type', 'Source'], names.map(n => [mono(NAMES[n]), kind[n], mono(base + n + '.txt')]))}</div></li>
-      <li><p>Choose <b>Test Source URL</b>. The firewall asks from its management port. If that port cannot reach the Stratum Relay, set another one in <b>Device › Setup › Services › Service Route Configuration</b> for External Dynamic Lists.</p></li>
+      <li><p>Choose <b>Test Source URL</b>. The firewall asks from its management port. If that port cannot reach the address, set another one in <b>Device › Setup › Services › Service Route Configuration</b> for External Dynamic Lists.</p></li>
       <li><p>Use the lists, then commit:</p><ul>${names.map(n => `<li>${use[n]}</li>`).join('')}</ul></li></ol>`;
   }
   // Which other makes take the list of Stratum Flare. docs/flare.md has the sources.
@@ -123,7 +123,7 @@ const firewallFeeds = (() => {
   function other(names, base) {
     return `<p>Add these addresses where your firewall reads a block list from a web address. They are plain text with one entry per line. Read them once an hour${names.includes('flare') ? ', and Stratum Flare as often as the firewall allows, every 5 minutes at best' : ''}.</p>
       <div class="ip-table">${table(['List', 'Address'], names.map(n => [esc(state.labels[n]), mono(base + n + '.txt')]))}</div>
-      <p>The Stratum Relay uses a certificate of its own. If the firewall checks certificates, turn that check off for these addresses, or give the Stratum Relay a certificate your firewall trusts.</p>
+      ${base.includes('/stratum/flare/') ? '' : '<p>The Stratum Relay uses a certificate of its own. If the firewall checks certificates, turn that check off for these addresses, or give the Stratum Relay a certificate your firewall trusts.</p>'}
       ${names.includes('flare') ? `<p>Then deny traffic in both directions: from the internet when its source is on the Stratum Flare list, and to the internet when its destination is. Where other makes have it:</p><ul>${MAKES.map(([make, text]) => `<li><b>${esc(make)}:</b> ${esc(text)}.</li>`).join('')}</ul>` : ''}`;
   }
   const code = text => `<div class="cap-command"><pre>${esc(text)}</pre><button type="button" data-copy>Copy</button></div>`;
@@ -144,7 +144,7 @@ const firewallFeeds = (() => {
       ${boxes.length > 1 ? `<label>Read from<select data-box>${boxes.map((b, i) => `<option value="${i}">${esc(b.name)} (${esc(b.address)})</option>`).join('')}</select><small>Every Stratum Relay here offers the same lists. One is enough: while it is away, the firewall keeps its last copy.</small></label>` : ''}
       ${choose ? `<label>Firewall at this site<select data-brand>${options([['fortigate', 'FortiGate'], ['paloalto', BRANDS.paloalto], ['other', BRANDS.other]], s.firewall.startsWith('fortigate') ? 'fortigate' : s.firewall)}</select></label>` : ''}
       <div data-text></div>
-      <p><small>The firewall must reach TCP 6516 on the Stratum Relay from an address in this site's networks${s.networks ? ` (${esc(s.networks)})` : ''}. If something harmless is blocked, a platform administrator adds it to the allowlist under Keys and allowlist, and the firewall lets it through after its next update.</small></p>`, null);
+      <p><small>${s.direct ? '<b>Copy the address now.</b> It is this site\'s secret, and Stratum does not show it again. The firewall must reach it over HTTPS.' : `The firewall must reach TCP 6516 on the Stratum Relay from an address in this site's networks${s.networks ? ` (${esc(s.networks)})` : ''}.`} If something harmless is blocked, a platform administrator adds it to the allowlist under Keys and allowlist, and the firewall lets it through after its next update.</small></p>`, null);
     const form = $('guide'), text = form.querySelector('[data-text]'), select = form.querySelector('[data-box]'), brand = form.querySelector('[data-brand]');
     const fill = () => {
       text.innerHTML = write(brand ? brand.value : s.firewall)(names, boxes[select ? Number(select.value) : 0].url);
