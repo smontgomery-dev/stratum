@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.7",
+    "date": "2026-12-29",
+    "id": "5dca778681b3",
+    "features": [
+      "A Stratum Relay or Stratum VRelay installed from Stratum's own image can restart completely, with its operating system, from its page in Stratum.",
+      "The Logs tab also shows the warnings and errors of the relay's own computer: hardware, network, Docker and system services, also from before a crash."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.6",
     "date": "2026-12-29",
     "id": "ece99ed5d447",
