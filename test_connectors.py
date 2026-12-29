@@ -494,7 +494,7 @@ def test_loopback(client, monkeypatch, tmp_path):
             assert not calls
             agent = asyncio.create_task(connector.run(host, site, port=bound))
             try:
-                await wait_for(lambda: len(calls) >= 10 or agent.done())
+                await wait_for(lambda: len(calls) >= 12 or agent.done())
                 if agent.done():
                     agent.result()
                 assert calls == [
@@ -509,6 +509,9 @@ def test_loopback(client, monkeypatch, tmp_path):
                     # Cables and optics (drivers.LinkMonitor)
                     (device["address"], "show interface"),
                     (device["address"], "show interface transceiver details"),
+                    # A VXLAN fabric (drivers.FabricMonitor)
+                    (device["address"], "show nve interface nve 1"),
+                    (device["address"], "show bgp l2vpn evpn summary"),
                 ]
                 code.unlink()
                 # Lose the link before the first sample is acknowledged.
@@ -520,7 +523,7 @@ def test_loopback(client, monkeypatch, tmp_path):
                         return db.run(c, "SELECT COUNT(*) FROM samples").scalar() == 1
 
                 await wait_for(saved)
-                assert len(calls) == 10
+                assert len(calls) == 12
                 # Syslog from a site device reaches the hub inside the channel.
                 boxes[0].syslog(
                     b"<187>%LINK-3-UPDOWN: Interface Ethernet1/1, changed state to down",

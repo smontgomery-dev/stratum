@@ -37,6 +37,9 @@ KINDS = {
     "cable_errors": ("warning", "Damaged frames on a port"),
     "link_slow": ("warning", "Link slower than it should be"),
     "optic_weak": ("warning", "Fiber optic weakening"),
+    # The VXLAN fabric of Nexus switches (fabric.py).
+    "fabric_down": ("critical", "VXLAN fabric fault"),
+    "fabric_mismatch": ("warning", "VXLAN settings differ between switches"),
     # Open alerts the Meraki dashboard reports for an MS, an MX or the organization.
     "meraki_alert": ("warning", "Meraki dashboard alert"),
     # UPS units read over SNMP (drivers.SnmpUps): Infrastructure › UPS.

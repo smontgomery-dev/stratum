@@ -43,7 +43,7 @@ Spanning tree and access lists on these five: Dell OS10 has both. An OS10 switch
 
 The page leaves out what the platform does not take. Settings and interfaces it cannot change are shown and left alone. OSPF, BGP, HSRP, VRRP and DHCP servers are not covered.
 
-Port mirrors are set up from **Security › Intrusion detection** and not on this page.
+Port mirrors are set up from **Security › Intrusion detection** and not on this page. The networks and tenants of a Nexus VXLAN fabric are on **Network › VXLAN fabric** ([vxlan.md](vxlan.md)), and the VLANs and interfaces that belong to them are left alone here.
 
 FortiSwitches behind a FortiGate, UniFi and Meraki do not have this page. Their controller holds these settings for the whole site. The ports of a FortiSwitch can be changed under **Change ports**.
 

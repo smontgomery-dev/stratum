@@ -625,7 +625,7 @@ const monitor = (() => {
   }
   const issueNames={device_down:'Device unreachable',link_down:'Link down',port_flap:'Port flapping',err_disabled:'Port error-disabled',
     neighbor_down:'Routing neighbor down',route_flap:'Routing neighbor flapping',hardware:'Hardware fault',mac_flap:'MAC address flapping',
-    cable_errors:'Damaged frames on a port',link_slow:'Link slower than it should be',optic_weak:'Fiber optic weakening'};
+    cable_errors:'Damaged frames on a port',link_slow:'Link slower than it should be',optic_weak:'Fiber optic weakening',fabric_down:'VXLAN fabric fault',fabric_mismatch:'VXLAN settings differ between switches'};
   const portIssues=['link_down','port_flap','err_disabled','cable_errors','link_slow','optic_weak'];
   // The WAN links of this scope. A link its firewall stopped reporting says nothing about now.
   const wanLinks=x=>failed(x)?[]:x.links.filter(l=>(!$('site').value || l.site===$('site').value) && now()-l.last_seen<=900);

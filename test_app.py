@@ -85,6 +85,9 @@ def test_poll(client, mode):
                 "show interface status",
                 "show interface",
                 "show interface transceiver details",
+                # Whether it is part of a VXLAN fabric (drivers.FabricMonitor).
+                "show nve interface nve 1",
+                "show bgp l2vpn evpn summary",
             ],
         )
     ]
@@ -223,6 +226,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./stratum.png",
         "./style.css",
         "./appearance.js",
+        "./fabric.js",
         "./releases.js",
         "./platforms.js",
         "./appearance.css",

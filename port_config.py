@@ -1201,6 +1201,10 @@ def record(c, uid, outcome, *, error=False):
         and config
         and "settings" in config
     ):
+        if row["port"] == SWITCH:
+            import fabric
+
+            fabric.learn(c, uid, config["settings"])
         # Only the newest configuration is kept.
         run(
             c,

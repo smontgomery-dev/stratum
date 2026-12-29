@@ -596,6 +596,53 @@ class FlareRules(Record):
     outbound: Literal["", "off", "gone"]
 
 
+Rows = 4096
+Vni = Annotated[int, Field(ge=1, le=16777214)]
+Word = Annotated[str, Field(max_length=32)]
+
+
+class Vtep(Record):
+    up: bool
+    bgp: bool
+    source: Word
+    address: Word
+    shared: Word
+
+
+class VtepPeer(Record):
+    address: Word
+    up: bool
+
+
+class VniState(Record):
+    vni: Vni
+    up: bool
+    l3: bool
+    vlan: int | None = Field(ge=1, le=4094)
+    vrf: Word
+
+
+class EvpnNeighbor(Record):
+    address: str = Field(max_length=45)
+    asn: Word
+    up: bool
+    state: Word
+    routes: int | None = Field(ge=0, lt=2**31)
+
+
+class Fabric(Record):
+    """A Nexus in a VXLAN fabric (drivers.FabricMonitor). config is checked on its own,
+    by the same models as a read of the Configure page (fabric.settings)."""
+
+    vtep: Vtep | None
+    peers: list[VtepPeer] | None = Field(max_length=Rows)
+    vnis: list[VniState] | None = Field(max_length=Rows)
+    sessions: list[EvpnNeighbor] = Field(max_length=Rows)
+    asn: Word
+    router_id: Word
+    config: dict | None
+
+
 class Switch(Identity):
     health: Health | None = None
     esxi: Esxi | None = Field(default=None, alias="_esxi")
@@ -617,6 +664,8 @@ class Switch(Identity):
     poe: list[PoeUnit] | None = Field(default=None, max_length=32)
     # Cables and optics. Not with every poll, and older connectors send none.
     links: list[Link] | None = Field(default=None, alias="_links", max_length=2000)
+    # The VXLAN fabric of a Nexus. Not with every poll, and older connectors send none.
+    fabric: Fabric | None = Field(default=None, alias="_fabric")
     neighbors: list[Neighbor] | None = None
     learned: list[Learned] | None = Field(
         default=None, alias="_learned", max_length=30000

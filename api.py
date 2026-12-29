@@ -81,6 +81,7 @@ import dns_blocking
 import dns_lookups
 import drivers
 import events
+import fabric
 import firewall_access
 import firewall_config
 import firewall_feeds
@@ -699,6 +700,11 @@ def wifi_health_script():
     return FileResponse(ASSETS / "wifi_health.js", media_type="application/javascript")
 
 
+@app.get("/fabric.js", include_in_schema=False)
+def fabric_script():
+    return FileResponse(ASSETS / "fabric.js", media_type="application/javascript")
+
+
 @app.get("/cables.js", include_in_schema=False)
 def cables_script():
     return FileResponse(ASSETS / "cables.js", media_type="application/javascript")
@@ -1180,7 +1186,7 @@ def logo():
 
 
 @app.get("/fabric.svg", include_in_schema=False)
-def fabric():
+def fabric_picture():
     return FileResponse(ASSETS / "fabric.svg", media_type="image/svg+xml")
 
 
@@ -7355,6 +7361,27 @@ def incident_note(uid: str, data: incidents.Note, user: ScopedUser):
 def incident_separate(uid: str, data: incidents.Separate, user: ScopedUser):
     """Take an event out that has nothing to do with the rest."""
     return incidents.separate(user, uid, data)
+
+
+# ------------------------- Network › VXLAN fabric (fabric.py)
+@app.get("/fabric")
+def fabric_view(user: ScopedUser, site: str = ""):
+    return fabric.overview(user, site)
+
+
+@app.get("/fabric/status")
+def fabric_status(user: ScopedUser, devices: Annotated[str, Query(max_length=6000)]):
+    return fabric.status(user, devices)
+
+
+@app.post("/fabric/read")
+def fabric_read(data: fabric.Read, user: ScopedUser):
+    return fabric.read(user, data)
+
+
+@app.post("/fabric/change")
+def fabric_change(data: fabric.Change, user: ScopedUser):
+    return fabric.change(user, data)
 
 
 # ------------------------- Troubleshooting › Cables and optics (link_health.py)

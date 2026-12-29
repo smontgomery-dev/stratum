@@ -4405,6 +4405,38 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 
 
 /* Troubleshooting › Cables and optics (cables.js) */
+.fabrics,.fabric {display:grid;gap:18px;min-width:0}
+.fabrics .panel {margin:0}
+.fabrics .wclient-stats .metric {cursor:default}
+.fabrics .wclient-stats .metric:hover {background:none;color:var(--secondary)}
+.fabrics .panel-title input {width:min(260px,50%);margin-left:auto}
+.fabrics .wclient-meta {border-top:0}
+.fabrics .port-sub {display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--muted)}
+.fab-tools {display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.fab-problems {padding:2px 18px 14px}
+.fab-problems .cable-problem .link {font-weight:620}
+.fab-blocked {display:flex;gap:10px;align-items:flex-start;margin:0;padding:11px 14px;border:1px solid var(--yellow);border-radius:9px;color:var(--text)}
+.fab-blocked svg {width:17px;height:17px;flex:none;margin-top:2px;color:var(--yellow)}
+.fab-dot {display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--muted)}
+.fab-dot.up {background:var(--green)}
+.fab-dot.down {background:var(--red)}
+.fab-cell,.fab-count {white-space:nowrap;font-variant-numeric:tabular-nums}
+.fab-down {display:block;color:var(--red)}
+.fab-acts {display:flex;justify-content:flex-end;gap:8px;white-space:nowrap}
+.fab-pick {border:1px solid var(--border);border-radius:9px;margin:14px 0;padding:8px 14px 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 14px;max-height:230px;overflow:auto}
+.fab-pick legend {padding:0 6px;font-size:13px;font-weight:600}
+.fab-pick .link {grid-column:1/-1;justify-self:start;font-size:13px}
+.fab-pick label.pc-check {margin:4px 0}
+.pc-host .fab-pick small {display:block;color:var(--muted)}
+.fab-run {list-style:none;margin:14px 0;padding:0;display:grid;gap:2px}
+.fab-run li {display:flex;gap:11px;padding:9px 0;border-bottom:1px solid var(--line)}
+.fab-run li:last-child {border-bottom:0}
+.fab-run i {flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:700 12px/1 var(--mono);color:var(--panel);background:var(--green)}
+.fab-run .failed i {background:var(--red)}
+.fab-run .busy i {background:none;border:2px solid var(--line);border-top-color:var(--accent);animation:fab-turn .9s linear infinite}
+.fab-run small {display:block;color:var(--secondary)}
+@keyframes fab-turn {to {transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce) {.fab-run .busy i {animation:none}}
 .cables {display:grid;gap:18px}
 .cables .panel {margin:0}
 .cables .wclient-stats .metric[aria-pressed=true] {background:var(--raised)}
