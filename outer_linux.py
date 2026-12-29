@@ -20,7 +20,7 @@ import outer_version
 
 KIND = "native"
 FILE = "linux.tar.gz"
-VERSION = "2026.12.29.20"
+VERSION = "2026.12.29.21"
 # The oldest install that may replace this one (see outer_version.py).
 MINIMUM = "2026.12.24.3"
 

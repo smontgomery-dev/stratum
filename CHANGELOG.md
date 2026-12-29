@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.16 · 2026-12-29 · `bd1393b46f39`
+
+### Bug fixes
+
+- A folder where the relay's restart request belongs no longer stops the security check of a relay from the installer.
+
 ## 2026.12.29.15 · 2026-12-29 · `2322f7afbaf2`
 
 ### Features and improvements

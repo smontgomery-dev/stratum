@@ -8,7 +8,7 @@ file, so an agent always reports the install it really runs in.
 """
 
 WINDOWS = "2026.12.29.20"
-DOCKER = "2026.12.29.20"
+DOCKER = "2026.12.29.21"
 # The oldest outer install that may replace this one, for example when the
 # server is rolled back. Raise it when an older build must not come back.
 MINIMUM = "2026.12.24.1"
