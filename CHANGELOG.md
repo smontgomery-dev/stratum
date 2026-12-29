@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.13 · 2026-12-29 · `7477d91bb392`
+
+### Features and improvements
+
+- Adding Cisco Meraki with the key of a full administrator now sets up syslog, SNMP and logging of connections at every chosen site with one click. Stratum lists what it will change first, reads it back, and puts the old settings back if Meraki saved something else.
+- Stratum can turn on logging for the outbound rules of a Meraki firewall, so you see which connections the firewall allowed and which it blocked. This had to be done by hand in the Meraki dashboard.
+- Access on a Meraki firewall lets Stratum replace your API key with one that only Stratum knows, and change it and the SNMP password later with one click. The old key stays in use until Meraki accepts the new one everywhere.
+
 ## 2026.12.29.12 · 2026-12-29 · `06e7e87aa9eb`
 
 ### Features and improvements

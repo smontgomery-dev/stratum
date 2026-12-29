@@ -1243,6 +1243,7 @@ def rekey(c, user, uid, key, reached, audit):
             k=seal(split(row.address)[1], key),
             i=row.id,
         )
+        run(c, "DELETE FROM managed_logins WHERE device=:i AND kind='key'", i=row.id)
         audit(c, user, "edit device", row.id, row.site, "API key")
         updated += 1
     return updated, len(rows) - updated

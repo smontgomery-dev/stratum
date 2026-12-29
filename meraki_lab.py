@@ -11,6 +11,7 @@ are answered with 429, as the real dashboard does.
 
 import json
 import re
+import secrets
 import time
 from datetime import UTC, datetime
 
@@ -61,10 +62,15 @@ class Dashboard:
         self.syslog: dict = {}
         self.snmp: dict = {}
         self.rules: dict = {}  # network: its outbound rules, without the default one
-        self.logs_default = True
+        self.logs_default = True  # What the default rule of a network starts with.
+        self.logs: dict = {}
         self.templates: set = set()
         self.spoil = False  # Saves something else than it was asked for.
         self.deny = False  # Refuses to save anything.
+        # Keys of the same administrator, the pasted one first, and organizations that do
+        # not accept a new key yet.
+        self.keys = {k: [k] for k in (KEY, SMALL_KEY, WRITE_KEY)}
+        self.waiting: set = set()
         self.now = time.time
 
     def transport(self):
@@ -153,16 +159,21 @@ class Dashboard:
     def answer(self, request):
         self.requests.append(request)
         writes = request.method == "PUT" and request.url.path.endswith(("/devices/syslog/servers", "/snmp", "/l3FirewallRules"))  # fmt: skip
-        assert request.method == "GET" or writes
+        mine = request.method == "POST" and "/administered/identities/me/api/keys/" in request.url.path  # fmt: skip
+        assert request.method == "GET" or writes or mine
         if request.url.host != "api.meraki.com":
             return self.error(401, "Invalid API key")
         key = request.headers.get("authorization", "").removeprefix("Bearer ")
-        if key not in (KEY, SMALL_KEY, WRITE_KEY):
+        used = key
+        key = next((k for k, own in self.keys.items() if used in own), None)
+        if key is None:
             return self.error(401, "Invalid API key")
         seen = [HARBOR] if key == SMALL_KEY else list(ORGANIZATIONS)
         path = request.url.path.removeprefix("/api/v1")
         if any(re.search(p, path) for p in self.refuse):
             return self.error(403, "Access to this resource is forbidden")
+        if path.startswith("/administered/identities/me/api/keys"):
+            return self.identity(path, self.keys[key])
         if path == "/organizations":
             rows = [
                 {"id": o, "name": ORGANIZATIONS[o], "api": {"enabled": o != MILL}}
@@ -178,6 +189,8 @@ class Dashboard:
         org = uid if kind == "organizations" else self.networks[uid][0]
         if org not in seen or org == MILL:
             return self.error(404, "Not found")
+        if org in self.waiting and used != key:
+            return self.error(401, "Invalid API key")
         if self.limit:
             stamp = time.monotonic()
             recent = [t for t in self.recent.get(org, []) if t > stamp - 1]
@@ -197,7 +210,7 @@ class Dashboard:
             if rest == "/appliance/firewall/l3FirewallRules":
                 assert all(r["comment"] != "Default rule" for r in body["rules"])
                 self.rules[uid] = body["rules"][:-1] if self.spoil else body["rules"]
-                self.logs_default = body["syslogDefaultRule"]
+                self.logs[uid] = body["syslogDefaultRule"]
                 self.spoil = False
                 return httpx.Response(200, json=body)
             servers = body["servers"]
@@ -207,6 +220,20 @@ class Dashboard:
         if kind == "networks":
             return self.network(request, uid, rest)
         return self.organization(request, org, rest)
+
+    def identity(self, path, own):
+        rest = path.partition("/api/keys")[2]
+        if rest == "":
+            return httpx.Response(200, json=[{"suffix": k[-4:], "createdAt": "2026-12-01"} for k in own])  # fmt: skip
+        if rest == "/generate":
+            if len(own) >= 2:
+                return self.error(400, "Too many API keys")
+            made = "lab-made-" + secrets.token_hex(16)
+            own.append(made)
+            return httpx.Response(202, json={"key": made})
+        gone = next(k for k in own if rest == f"/{k[-4:]}/revoke")
+        own.remove(gone)
+        return httpx.Response(202)
 
     def network(self, request, uid, rest):
         _, _, lan, *_, appliance = self.networks[uid]
@@ -234,7 +261,7 @@ class Dashboard:
         if rest == "/syslogServers":
             return httpx.Response(200, json={"servers": self.syslog.get(uid, [])})
         if rest == "/appliance/firewall/l3FirewallRules" and appliance:
-            last = {"comment": "Default rule", "policy": "allow", "protocol": "Any", "srcPort": "Any", "srcCidr": "Any", "destPort": "Any", "destCidr": "Any", "syslogEnabled": self.logs_default}  # fmt: skip
+            last = {"comment": "Default rule", "policy": "allow", "protocol": "Any", "srcPort": "Any", "srcCidr": "Any", "destPort": "Any", "destCidr": "Any", "syslogEnabled": self.logs.get(uid, self.logs_default)}  # fmt: skip
             return httpx.Response(200, json={"rules": [*self.rules.get(uid, []), last]})
         if rest == "/snmp":
             return httpx.Response(200, json=self.snmp.get(uid, {"access": "none"}))

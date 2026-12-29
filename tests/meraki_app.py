@@ -124,6 +124,7 @@ def test_a_firewall_then_a_whole_stack(client, lab, monkeypatch):  # noqa: F811
         shot("11-next-site-phone")
         g.set_viewport_size(DESK)
         body.locator("button.primary").click()
+        expect(body).to_contain_text("Waiting for the first read")
         polled(client, 2)
         expect(body).to_contain_text("The last step adds syslog and SNMP", timeout=9000)
         expect(body.locator(".uh-counts")).to_contain_text("Switches")
@@ -210,3 +211,107 @@ def test_add_firewall_leads_to_the_same_setup(client, lab):  # noqa: F811
 
 def site(client):
     assert client.post("/sites", json={"name": "Office"}).status_code in (200, 201)
+
+
+def test_one_full_key_sets_up_every_site(client, lab, monkeypatch):  # noqa: F811
+    """Give Stratum the administrator's key once. It sets up the rest, and its own key."""
+    box, guide = "#mk-body", "#guide"
+    lab.logs_default = False
+    lab.rules["N_3001"] = [
+        {"comment": "Guests", "policy": "allow", "protocol": "tcp", "srcPort": "Any", "srcCidr": "10.0.9.0/24", "destPort": "443", "destCidr": "Any", "syslogEnabled": False}
+    ]  # fmt: skip
+    monkeypatch.setattr(port_config, "enabled", lambda c: True)
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "172.16.5.0/24,10.10.1.0/24")
+
+    def receivers(c, tenant, site, *a, **k):
+        address = {"Summit Law": "172.16.5.20", "Harbor Dental": "10.10.1.20"}.get(site)
+        return [
+            {
+                "name": f"{site} relay",
+                "address": address,
+                "syslog": {"port": 514, "ready": True, "text": "Ready"},
+            }
+        ]
+
+    monkeypatch.setattr(receiver_ports, "receivers", receivers)
+    side.submit(sites).result()
+    with console() as g:
+        shot = shooter(g)
+        body = g.locator(box)
+        add_device(g, "firewall")
+        g.click("#save")
+        g.fill("#mk-secret", WRITE_KEY)
+        shot("20-full-key")
+        body.locator("button.primary").click()
+        expect(body).to_contain_text("Which site does each Meraki network belong to?")
+        body.locator("[data-mk=none]").click()
+        for name, site_ in (
+            ("Summit Law - appliance, Summit Law", "Summit Law"),
+            ("Harbor Dental, Harbor Dental", "Harbor Dental"),
+        ):
+            g.select_option(f"[aria-label='Stratum site for {name}']", site_)
+        body.locator("button.primary").click()
+        expect(body).to_contain_text("Waiting for the first read")
+        polled(client, 2)
+        body.locator("[data-mk=report]").click(timeout=12000)
+        # One review and one click for both.
+        go = body.locator("[data-mk=set]")
+        expect(go).to_have_text("Set up 2 networks", timeout=20000)
+        expect(body).to_contain_text("Turn on logging for 2 outbound rules")
+        assert not lab.syslog and not lab.snmp
+        shot("21-review-all")
+        g.set_viewport_size(PHONE)
+        assert fits(g)
+        shot("22-review-all-phone")
+        g.set_viewport_size(DESK)
+        go.click()
+        expect(body).to_contain_text("Syslog and SNMP are set up", timeout=20000)
+        shot("23-all-done")
+        assert set(lab.syslog) == set(lab.snmp) == {"N_3001", "L_1001"}
+        assert lab.rules["N_3001"][0]["syslogEnabled"] is True
+        shot("23-all-done")
+        body.locator("[data-mk=finish]").click()
+
+        # From here on Stratum looks after its logins.
+        firewall = side.submit(mx).result()
+        g.evaluate(f"inspect('{firewall}',true)")
+        g.locator("#detail [data-mk-access]").click()
+        expect(g.locator(guide)).to_contain_text("Pasted by an administrator")
+        expect(g.locator(guide)).to_contain_text("SNMP login")
+        shot("24-access")
+        g.locator(f"{guide} [name=revoke]").check()
+        lab.waiting = {"100003"}
+        g.locator(f"{guide} [data-renew=key]").click()
+        expect(g.locator(guide)).to_contain_text("changes over by itself")
+        shot("25-key-on-its-way")
+        lab.waiting = set()
+        assert side.submit(later).result() == 1
+        assert WRITE_KEY not in lab.keys[WRITE_KEY]
+        g.locator(f"{guide} footer button").click()
+        g.evaluate(f"inspect('{firewall}',true)")
+        g.locator("#detail [data-mk-access]").click()
+        expect(g.locator(guide)).to_contain_text("Made by Stratum")
+        g.locator(f"{guide} [data-renew=snmp]").click()
+        expect(g.locator(guide)).to_contain_text("Meraki has the new password")
+        shot("26-access-managed")
+        g.set_viewport_size(PHONE)
+        assert fits(g)
+        shot("27-access-phone")
+
+
+def later():
+    import meraki_access
+
+    return meraki_access.run_due(meraki_access.now() + 120)
+
+
+def sites():
+    from test_meraki_networks import sql
+
+    for name, lan in (("Summit Law", "172.16.5.0/24"), ("Harbor Dental", "10.10.1.0/24")):  # fmt: skip
+        sql(
+            """INSERT INTO sites(tenant,name,networks) SELECT id,:n,:l FROM organizations
+            WHERE id=(SELECT MIN(id) FROM organizations)""",
+            n=name,
+            l=lan,
+        )

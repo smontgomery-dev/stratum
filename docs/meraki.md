@@ -1,15 +1,16 @@
 # Cisco Meraki
 
-Stratum reads Meraki through the Meraki Dashboard API. Paste one API key, choose the site of each Meraki network, and its firewall, switches, access points, clients and VLANs appear there. The setup is the same whether a site has only an MX firewall or the whole stack. Its last step guides you through syslog and SNMP.
+Stratum reads Meraki through the Meraki Dashboard API. Paste one API key, choose the site of each Meraki network, and its firewall, switches, access points, clients and VLANs appear there. The setup is the same whether a site has only an MX firewall or the whole stack. With the key of a full administrator, its last step sets up syslog, SNMP and logging of connections at every site with one click.
 
-Stratum changes nothing in the Meraki dashboard, with two exceptions that you start and confirm yourself: [syslog and SNMP](#syslog-and-snmp), and the outbound rules of [Stratum Flare](flare.md#a-meraki-mx).
+Stratum changes nothing in Meraki that you did not start and confirm: [syslog and SNMP](#syslog-and-snmp), [its own logins](#access-stratum-manages), and the outbound rules of [Stratum Flare](flare.md#a-meraki-mx).
 
 ## Add Meraki
 
 Open **Devices → Add device**, choose **Cisco Meraki** and **Start guided setup**. It is the same under Switch, Wireless controller and Firewall, and **Security › Firewall logs › Add firewall** leads to it too. Only an administrator who sees every site can run it.
 
 1. **API key.** Choose the dashboard you sign in to and paste a Dashboard API key. In the Meraki dashboard it is under **Organization → Configure → API & Webhooks → API keys and access → Generate API key**, or under your name, **My profile → API access**.
-   - An administrator with **read-only** access to the organization is enough.
+   - Use an administrator with **full** access to the organization. Stratum then does the rest itself. It keeps the key encrypted, and whoever controls Stratum Core can change Meraki with it.
+   - A **read-only** administrator's key works too. You then do step 4 yourself, with the exact steps from Stratum.
    - One key covers every organization its administrator can open, so one key can bring in all your customers.
    - An administrator who signs in through single sign-on cannot create a key. Use one with an email address and password. Each administrator can have two keys, and Meraki shows a key once.
    - The next time, Stratum uses the key it already has and starts at step 2. **Use another key** is there when you need it. With several saved keys you choose one. A key itself is never shown again.
@@ -18,7 +19,7 @@ Open **Devices → Add device**, choose **Cisco Meraki** and **Start guided setu
    - Several networks can go to one site. For a customer with several networks, the choice next to the customer's name sends all of them to one site.
    - An organization with its API access turned off is named in a note, with where to turn it on.
 3. **First read.** The first poll starts at once and the counts appear as they arrive. Only what the site has is listed. You can close the window.
-4. **Syslog and SNMP.** For each network, Stratum says what is ready and what is missing. See [below](#syslog-and-snmp). You can finish here and do it later.
+4. **Syslog and SNMP.** For each network, Stratum lists what it will set, or what is missing first. **Set up** does all of them, one after the other. See [below](#syslog-and-snmp). You can finish here and do it later.
 
 ### A site with only a firewall
 
@@ -31,7 +32,7 @@ Without a Stratum Relay and without any setup on the MX, Stratum shows:
 
 Each matched network is one device named `meraki-<network>` at its site, listed on Devices and under Wireless. Its MS switches and MX appliances are devices under it. Access points, SSIDs and wireless clients are under **Wireless**, all clients under **Clients**, and VLANs with their subnets under **Network → VLANs**. Moving the network to another site moves its devices with the next poll.
 
-To change the key, open a matched network and choose **Update API key**. Every network that used the old key gets the new one. If the new key does not reach some of them, Stratum says how many.
+To enter another key, open a matched network or its MX and choose **Access › Enter another key**. Every network that used the old key gets the new one. If the new key does not reach some of them, Stratum says how many.
 
 Run the setup again at any time to add networks. The ones that are already read are marked.
 
@@ -107,21 +108,42 @@ They add what the Dashboard API does not have:
 Open the last step of the setup, or later the firewall's page or **Security › Firewall logs › Firewalls**, and choose **Set up syslog and SNMP**. Stratum reads what the network has now and shows what it will set:
 
 1. **Syslog.** The Stratum Relay is added as a syslog server with the appliance event log, flows and security events, and the switch event log when there are switches. Other syslog servers stay.
-2. **SNMP.**
+2. **Connections.** An MX reports whether it allowed or blocked a connection only where **Syslog** is on for the rule that decided it. It does not name the rule. Stratum turns it on for every outbound rule without it, and for the default rule. Nothing else about the rules changes, and their order stays. Untick it to leave the rules alone. A busy site then sends more syslog, which needs room on the server.
+   - Meraki takes all outbound rules at once, so Stratum reads them first, checks that they are still the ones you reviewed, reads back, and puts the old ones back when something else was saved.
+   - A network that gets its rules from a configuration template is left alone, and Stratum says so. Syslog and SNMP are set anyway.
+3. **SNMP.**
    - Off: Stratum turns on SNMPv3 with a user named `stratum`, SHA-1 and AES-128, and a password that it makes and nobody sees. This setting covers the whole Meraki network. By default Meraki answers SNMP only from inside the network.
    - On: Stratum uses the user or community that is there and changes nothing. When Meraki does not show its password to the API key, Stratum asks for it. SNMPv3 with DES is not used: change it to AES-128 first.
 
 Choose **Set it up**. Stratum sends it, reads it back, and puts the old settings back when the result differs. Then the Stratum Relay reads the MX over SNMP as `<name of the MX>-snmp`. It belongs to the MX: the page of the MX has **Interfaces and traffic**, and lists and the diagram show one firewall.
 
-**The API key may only read.** That is what we recommend, so Stratum asks for the key of a full administrator for this one change and does not store it. Or open **Or set it yourself in the Meraki dashboard**: it has the exact values for **Network-wide › Configure › General › Reporting**, and **Check** reads the result.
+**The API key may only read.** Stratum asks for the key of a full administrator. It takes the place of the read-only one, or is used once and not stored when you untick **Keep this key**. Or open **Or set it yourself in the Meraki dashboard**: it has the exact values for **Network-wide › Configure › General › Reporting**, and **Check** reads the result.
 
 **Device writes are off, or changes need a second administrator.** Stratum changes nothing then. It gives the same steps and checks them.
 
 **What it can say instead:** the site has no Stratum Relay yet, the Stratum Relay is not ready for syslog, or the LAN of the MX is not in the management networks of the site. Each comes with where to fix it.
 
-To see connections, also turn on **Syslog** for the rules you want, in the Meraki dashboard under **Security & SD-WAN › Configure › Firewall**. An MX sends its syslog from the address of the VLAN that the Stratum Relay is in. MS switches send from their LAN IP, which is how Stratum matches the lines to the switch.
+An MX sends its syslog from the address of the VLAN that the Stratum Relay is in. MS switches send from their LAN IP, which is how Stratum matches the lines to the switch.
 
 When you remove the Meraki network from Stratum, remove `<name of the MX>-snmp` too. The settings in the Meraki dashboard stay until you remove them there.
+
+### Access Stratum manages
+
+Open a matched network or its MX and choose **Access**. It shows the logins Stratum has there, never the secrets, with when they were last changed and by whom.
+
+- **Dashboard API key.** **Replace it with one only Stratum knows** has Meraki make a new key. Later it is **Change it now**.
+  - The key belongs to the same Meraki administrator, because Meraki has no accounts for programs. If that person leaves the organization, the key stops working: use a service account if you can.
+  - Meraki can take five minutes until a new key works in every organization. Stratum stores both, uses the old one until then, and changes over by itself. All networks that shared the old key change together, and so does Stratum Flare. When Meraki does not accept the new key within a day, Stratum stays with the old one and says so.
+  - A key that Stratum made is revoked when it is replaced. One you pasted keeps working at Meraki, because something else may use it. Tick **Also revoke the pasted key** if nothing does.
+  - Meraki allows two keys for each administrator. With two in use, revoke one in the dashboard first.
+- **SNMP login.** **Change it now** gives the user `stratum` a new password, in Meraki and in Stratum. Other SNMP users stay. SNMP can pause for a few minutes until the MX has the new password. It is there once Stratum has set up SNMP itself.
+
+Only an administrator who sees every site can do this, with **Settings › Device writes** on. While the organization needs a second administrator for changes, it is off. Nothing changes on a schedule. Stratum has no use for the login of the local status page, so it leaves that alone.
+
+| | |
+|---|---|
+| Code | `meraki_access.py`; `run_due` changes over, called by the worker in `threat_feeds.py` |
+| Table | `managed_logins`, migration 195. The secrets are in `devices.secret`; a new key that is not in use yet is in `pending`, encrypted |
 
 Meraki lines (`1 <epoch> <device> <category> <message>`) are read for:
 
@@ -151,4 +173,5 @@ Meraki lines (`1 <epoch> <device> <category> <message>`) are read for:
 - Port traffic rates and uptime are not in the organization reads, so they show as unavailable.
 - The guided setup has run against simulated dashboards built from Meraki's published API document (v1.77.0), not yet against a real one.
 - Syslog and SNMP setup, VPN tunnels and security events were checked against simulated answers only. Needs one real MX, also to see whether it answers SNMP on the address of its first VLAN.
+- Renewing the API key and the logging of rules were checked against simulated answers only. Whether a read-only administrator may make a new key is unknown.
 - After a wireless-only or camera-only network there is nothing to set up for syslog or SNMP.
