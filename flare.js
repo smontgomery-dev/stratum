@@ -22,12 +22,13 @@ const flareView = (() => {
     : [['online', 'Reports'], `Last blocked connection from the internet ${ago(l.blocked)} ago.`];
   const reading = s => [...s.boxes.flatMap(b => b.readers.filter(r => r.lists.flare).map(r => ({address:r.address, at:r.lists.flare}))),
     ...(s.link?.read ? [{address:s.link.reader, at:s.link.read}] : [])];
-  const kept = s => s.meraki.filter(m => m.written && !m.error);
+  const kept = s => [...s.unifi, ...s.meraki].filter(m => m.written && !m.error);
   function blocks(s) {
-    if (s.meraki.length) {
-      const bad = s.meraki.find(m => m.error);
+    const written = [...s.unifi, ...s.meraki];
+    if (written.length) {
+      const bad = written.find(m => m.error);
       if (bad) return [['error', 'Not renewed'], `${bad.name}: ${bad.error}`];
-      return [['online', 'Outbound only'], s.meraki.map(m => `${m.name}: ${formatCount(m.items)} addresses`).join('; ')];
+      return [['online', s.unifi.length ? 'In and out' : 'Outbound only'], written.map(m => `${m.name}: ${formatCount(m.items)} addresses`).join('; ')];
     }
     const all = reading(s), fresh = all.filter(r => r.at > now() - DAY);
     if (fresh.length) return [['online', 'Reads the list'], fresh.map(r => `${r.address}, ${ago(r.at)} ago`).join('; ')];
@@ -79,7 +80,11 @@ const flareView = (() => {
     panos:{name:'Palo Alto firewall', covers:"inbound, outbound and at the firewall's own outside address with GlobalProtect",
       safe:'Stratum locks the configuration for these changes and commits only them. If something fails, it takes its changes back. Your own rules stay as they are.',
       rights:'The API key works with the rights of its administrator. To let Stratum make these rules, a superuser changes that administrator\'s role:'},
-    'meraki-mx':{name:'Meraki MX', covers:'outbound only, because it is unproven that a Meraki MX can stop single addresses inbound', renewed:true,
+    unifi:{name:'UniFi gateway', covers:'inbound, outbound and at the gateway itself',
+      done:'Done. The gateway blocks these addresses as soon as it has its new policies, usually within a minute or two.',
+      safe:'Every change is read back, and all are taken back if one fails. Your own policies stay as they are. Confirming lets Stratum renew the addresses in its own list by itself from now on. Whoever is blocked by mistake is let in again with <b>False positive</b> on this page.'},
+    'meraki-mx':{name:'Meraki MX', covers:'outbound only, because it is unproven that a Meraki MX can stop single addresses inbound',
+      done:'Done. The MX blocks these addresses outbound as soon as it has fetched its new rules, usually within a minute or two.',
       safe:'Your own rules are written back exactly as they are, and Stratum reads all of them again afterwards. Confirming lets Stratum renew its own rules by itself from now on.'},
   };
   const parts = lines => `<ul class="test-steps">${lines.map(x => { const [tone, image, said] = MARKS[x.state];
@@ -87,7 +92,7 @@ const flareView = (() => {
   const bindHand = (s, d) => $('guide').querySelectorAll('[data-hand]').forEach(b => b.onclick = () => { $('guide').close(); byHand(s, d) });
   function choose(s, d) {
     const covers = [...new Set(s.firewalls.map(f => MAKES[f.platform].covers))];
-    panel(`Set up the firewall · ${s.site}`, `<p>Stratum can set this up on ${s.firewalls.length > 1 ? 'a firewall' : `the ${MAKES[s.firewalls[0].platform].name}`} itself: it adds the list, and rules that block these addresses ${covers.length > 1 ? 'inbound and outbound (a Meraki MX only outbound)' : covers[0]}. You see every change before it is made.</p>
+    panel(`Set up the firewall · ${s.site}`, `<p>Stratum can set this up on ${s.firewalls.length > 1 ? 'a firewall' : `the ${MAKES[s.firewalls[0].platform].name}`} itself: it adds the list, and rules that block these addresses ${covers.length > 1 ? `inbound and outbound${s.firewalls.some(f => f.platform === 'meraki-mx') ? ' (a Meraki MX only outbound)' : ''}` : covers[0]}. You see every change before it is made.</p>
       <label>Firewall<select name="device">${s.firewalls.map(f => `<option value="${esc(f.id)}">${esc(f.name)} (${MAKES[f.platform].name})</option>`).join('')}</select></label>
       <footer><button type="button" data-hand>Steps by hand</button><button type="button" data-remove>Remove Flare from it</button>${action('Check the firewall', true)}</footer>`,
       v => review(s, d, v.device, false));
@@ -110,7 +115,7 @@ const flareView = (() => {
         again();
         if (made.key) return ask(s, d, device, remove, title, made);
         if (made.error) return trouble(s, d, title, make, made);
-        const end = () => { panel(title, `<p>${remove ? 'Removed.' : make.renewed ? 'Done. The MX blocks these addresses outbound as soon as it has fetched its new rules, usually within a minute or two.' : `Done. The ${make.name} reads the list within about 5 minutes and blocks from then on.`}</p>${parts(made.lines.map(x => x.state === 'change' ? {...x, state:'done'} : x))}`, null) };
+        const end = () => { panel(title, `<p>${remove ? 'Removed.' : make.done ? make.done : `Done. The ${make.name} reads the list within about 5 minutes and blocks from then on.`}</p>${parts(made.lines.map(x => x.state === 'change' ? {...x, state:'done'} : x))}`, null) };
         return made.job ? follow(s, d, device, remove, title, make, made, end) : end();
       });
   }

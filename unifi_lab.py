@@ -331,6 +331,145 @@ class Book:
 APGROUPS = [{"_id": "group00default", "name": "All APs", "attr_no_delete": True}]
 
 
+class Firewall:
+    """The zone-based firewall and the address lists of one site, as in Ubiquiti's OpenAPI
+    document of Network 11.0.97. ``refuse(method, path, body)`` answers in its place."""
+
+    SYSTEM = ("Internal", "External", "Gateway", "Vpn", "Hotspot", "Dmz")
+
+    def __init__(self, zones=SYSTEM, own=("Cameras",)):
+        self.zones = [
+            {
+                "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, name)),
+                "name": name,
+                "networkIds": [],
+                "metadata": {
+                    "origin": "SYSTEM_DEFINED" if name in zones else "USER_DEFINED"
+                },
+            }
+            for name in (*zones, *own)
+        ]
+        self.lists: dict[str, dict] = {}
+        self.policies: dict[str, dict] = {}
+        self.order: dict[tuple, dict] = {}
+        self.refuse = lambda method, path, body: None
+        self.writes: list[tuple] = []
+
+    def zone(self, name):
+        return next(z["id"] for z in self.zones if z["name"] == name)
+
+    def allow(self, name, start, end):
+        """A policy of the administrator's own."""
+        return self.add(
+            {
+                "enabled": True,
+                "name": name,
+                "action": {"type": "ALLOW", "allowReturnTraffic": True},
+                "source": {"zoneId": self.zone(start)},
+                "destination": {"zoneId": self.zone(end)},
+                "ipProtocolScope": {"ipVersion": "IPV4_AND_IPV6"},
+                "loggingEnabled": False,
+            }
+        )
+
+    def add(self, body):
+        uid = str(uuid.uuid4())
+        self.policies[uid] = body | {
+            "id": uid,
+            "index": 10000,
+            "metadata": {"origin": "USER_DEFINED"},
+            "reportFlowEnabled": body.get("reportFlowEnabled", True),
+        }
+        self.pair(body)["beforeSystemDefined"].append(uid)
+        return self.policies[uid]
+
+    def pair(self, body):
+        key = (body["source"]["zoneId"], body["destination"]["zoneId"])
+        empty = {"beforeSystemDefined": [], "afterSystemDefined": []}
+        return self.order.setdefault(key, empty)
+
+    def between(self, start, end):
+        """The names of the policies of two zones, first the one that counts first."""
+        found = self.order.get((self.zone(start), self.zone(end)))
+        return [self.policies[p]["name"] for p in (found or {}).get("beforeSystemDefined", [])]  # fmt: skip
+
+    def bad(self, body, path):
+        """What the document requires of a body."""
+        if path == "traffic-matching-lists":
+            return not (
+                body.get("name")
+                and body.get("type") in ("IPV4_ADDRESSES", "IPV6_ADDRESSES", "PORTS")
+                and body.get("items")
+                and all({"type"} < set(i) for i in body["items"])
+            )
+        need = ("action", "destination", "enabled", "ipProtocolScope", "loggingEnabled", "name", "source")  # fmt: skip
+        known = {z["id"] for z in self.zones}
+        if any(k not in body for k in need):
+            return True
+        sides = [body["source"], body["destination"]]
+        lists = [
+            (s.get("trafficFilter") or {}).get("ipAddressFilter", {}) for s in sides
+        ]
+        return any(s.get("zoneId") not in known for s in sides) or any(
+            x
+            and (
+                "matchOpposite" not in x or x["trafficMatchingListId"] not in self.lists
+            )
+            for x in lists
+        )
+
+    def handle(self, console, request, rest):
+        """The answer, or None for a path that is not the firewall's."""
+        path, _, uid = rest.strip("/").rpartition("/")
+        if rest.strip("/") in ("firewall/zones", "firewall/policies", "traffic-matching-lists"):  # fmt: skip
+            path, uid = rest.strip("/"), ""
+        if path not in ("firewall/zones", "firewall/policies", "traffic-matching-lists"):  # fmt: skip
+            return None
+        method = request.method
+        body = json.loads(request.content or b"{}")
+        if method != "GET":
+            self.writes.append((method, rest, body))
+        if (answer := self.refuse(method, rest, body)) is not None:
+            return answer
+        reply = lambda data, status=200: httpx.Response(status, json=data)
+        wrong = lambda: console.error(request, 400, "BAD_REQUEST", "api.request.argument-validation-failed", "no")  # fmt: skip
+        if path == "firewall/zones":
+            return console.page(request, self.zones)
+        if uid == "ordering":
+            key = tuple(request.url.params.get(k, "") for k in ("sourceFirewallZoneId", "destinationFirewallZoneId"))  # fmt: skip
+            order = self.order.setdefault(key, {"beforeSystemDefined": [], "afterSystemDefined": []})  # fmt: skip
+            if method == "PUT":
+                asked = body["orderedFirewallPolicyIds"]
+                every = lambda found: sorted(p for ids in found.values() for p in ids)
+                if every(asked) != every(order):
+                    return wrong()
+                self.order[key] = order = asked
+            return reply({"orderedFirewallPolicyIds": order})
+        held = self.lists if path == "traffic-matching-lists" else self.policies
+        if uid and uid not in held:
+            return console.error(
+                request, 404, "NOT_FOUND", "api.resource.not-found", ""
+            )
+        if method == "GET":
+            return reply(held[uid]) if uid else console.page(request, list(held.values()))  # fmt: skip
+        if method == "DELETE":
+            used = json.dumps([p["source"] for p in self.policies.values()] + [p["destination"] for p in self.policies.values()])  # fmt: skip
+            if held is self.lists and uid in used:
+                return wrong()
+            gone = held.pop(uid)
+            if held is self.policies:
+                for ids in self.pair(gone).values():
+                    ids[:] = [i for i in ids if i != uid]
+            return httpx.Response(200)
+        if self.bad(body, path):
+            return wrong()
+        if method == "POST" and held is self.policies:
+            return reply(self.add(body), 201)
+        uid = uid or str(uuid.uuid4())
+        held[uid] = body | {"id": uid}
+        return reply(held[uid], 201 if method == "POST" else 200)
+
+
 class Console:
     def __init__(
         self,
@@ -358,6 +497,8 @@ class Console:
         self.devices = self._devices(extra_switches)
         self.book = Book(self._classic(), *self._classic_settings())
         self.clients = self._clients(extra_clients)
+        # {site id: its zone-based firewall}; a test takes one away or adds one.
+        self.firewalls = {SITE: Firewall()} if self.v >= (10, 0) else {}
 
     # ------------------------------------------------------------------ data
     def _devices(self, extra):
@@ -864,6 +1005,12 @@ class Console:
                 "Too many requests",
             )
         path = path.split("/integration", 1)[1]
+        for uid, firewall in self.firewalls.items():
+            root = f"/v1/sites/{uid}"
+            if path.startswith(root + "/"):
+                answer = firewall.handle(self, request, path[len(root) :])
+                if answer is not None:
+                    return answer
         if request.method == "POST":
             return self.post(request, path)
         if request.method != "GET":

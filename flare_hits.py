@@ -137,6 +137,7 @@ def _allowed(user, write=False):
 def save(user, data: Mistake):
     """Take an address off the list, or let it on again."""
     import flare_meraki
+    import flare_unifi
     from tenancy import audit
 
     platform = _allowed(user, write=True)
@@ -166,6 +167,7 @@ def save(user, data: Mistake):
             run(c, f"DELETE FROM flare_reports WHERE address=:a{where}", **who)
             flare.stamp(c)
             flare_meraki.soon(c)
+            flare_unifi.soon(c)
             audit(
                 c,
                 user,

@@ -4445,7 +4445,9 @@ class UniFi:
     stat/health, stat/sta and stat/device, add WAN health and client ports, SSIDs and signal
     where the console accepts the API key for them. Writes are limited to the
     documented RESTART and POWER_CYCLE actions (see ``action``), and to blocking a
-    client an administrator quarantined (see ``client_block``).
+    client an administrator quarantined (see ``client_block``). unifi_config.py changes
+    networks, Wi-Fi and ports, and flare_unifi.py keeps one address list and its block
+    policies, both only where an administrator allowed it.
     """
 
     ROLES = (("gateway", "gateway"), ("switching", "switch"), ("accessPoint", "ap"))

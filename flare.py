@@ -604,6 +604,7 @@ def listing(user, site="", days=7):
     import flare_link
     import flare_meraki
     import flare_setup
+    import flare_unifi
     import threat_feeds
     from tenancy import require_admin
 
@@ -642,6 +643,7 @@ def listing(user, site="", days=7):
         links = flare_link.links(c, tenant)
         gates = flare_setup.firewalls(c, tenant)
         kept = flare_meraki.states(c, tenant)
+        unifi = flare_unifi.states(c, tenant)
         parts = [
             {
                 **p,
@@ -649,6 +651,7 @@ def listing(user, site="", days=7):
                 "link": links.get(p["site"]),
                 "firewalls": gates.get(p["site"], []),
                 "meraki": kept.get(p["site"], []),
+                "unifi": unifi.get(p["site"], []),
             }
             for p in firewall_feeds.places(c, tenant, site)
             if p["site"] in here

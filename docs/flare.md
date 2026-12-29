@@ -16,7 +16,7 @@
    end
    ```
 
-3. **Let the firewall read the list.** On the page, **Set up the firewall** has the steps for a FortiGate, a Palo Alto and others. The Stratum Relay offers the list on the site's own network. Nothing is blocked until rules on the firewall use the list: one for traffic from these addresses, one for traffic to them, and on a FortiGate one for the firewall's own VPN and sign-in pages.
+3. **Let the firewall read the list.** On the page, **Set up the firewall** has the steps for a FortiGate, a Palo Alto, a UniFi gateway, a WatchGuard Firebox and others. The Stratum Relay offers the list on the site's own network. Nothing is blocked until rules on the firewall use the list: one for traffic from these addresses, one for traffic to them, and on a FortiGate one for the firewall's own VPN and sign-in pages.
 
 The page shows both for each site: whether its firewall reports, and whether it reads the list. A site can do either without the other.
 
@@ -58,6 +58,41 @@ What it needs, and where it stops:
 - **The management port** must reach the list, unless a service route says otherwise. The firewall reads the list itself.
 - It stops, without writing, at a firewall that a **Panorama** runs, one with several virtual systems, and the passive one of a pair. Use the steps by hand there.
 - **Device writes** must be on in Settings, as for a FortiGate.
+
+### A UniFi gateway
+
+UniFi Network 11 can read a list from an address, but only every 24 hours at best, so a new attacker would arrive a day late. For a controller that Stratum reads with an **API key**, **Set up the firewall** therefore writes the addresses itself, through UniFi's own API, and Stratum keeps them up to date. It lists every change and writes nothing until you confirm. It adds:
+
+- the address list `Stratum Flare (kept by Stratum)`, IPv4, with at most 500 addresses, attackers first and the latest first,
+- one **Block** policy from the zone **External** to every other zone, also to **Gateway**, which is UniFi's own VPN and sign-in pages,
+- one **Block** policy from every zone inside to **External**.
+
+These policies log, and stand above every other policy between the same two zones. Every step is read back, and all are taken back if one fails. Your own policies are never changed.
+
+- **You confirm once for each controller.** From then on Stratum renews the addresses in its own list with a poll of the controller when Flare's list changes, every 30 minutes at most, and with the next poll after a false positive. It stops when you press **Remove Flare from it**, when you no longer allow changes on that controller, or when you delete the list or its policies in UniFi. It never makes them again by itself.
+- **It needs** a gateway with the zone-based firewall on UniFi Network 10.1 or later, an API key of an administrator who may change the network, **Allow changes** for that controller (its page, **Networks and Wi-Fi**), and **Device writes** in Settings. An organization that wants a second administrator for changes uses the steps by hand.
+- It works for a console on the site's network, with or without a Stratum Relay, and for one behind Ubiquiti's cloud. A hosted controller that Stratum reads with a **user name** has no API for this: use the steps by hand.
+- **A zone you add later is not covered** until you choose **Set up the firewall** again. It then adds what is missing.
+- An entry that reads several UniFi sites sets up every one with a firewall, 3 at most.
+- Without the plugin at that site the list is emptied with the next renewal. UniFi keeps no empty list, so it then holds `192.0.2.1`, an address nobody has.
+- **Remove Flare from it before you delete the controller from Stratum.** Otherwise the last addresses stay blocked until you delete the policies and the list in UniFi.
+
+**So that it reports scans too**, send UniFi's log to a Stratum Relay (**Activity Logging**, **SIEM Server**), and log what is blocked from **External** to **Gateway**. Stratum reads the format of Network 9.3 and later: blocked connections, and the threats that UniFi calls high risk.
+
+### A WatchGuard Firebox
+
+A Firebox reads the list by itself, every 20 minutes, and one entry under **Blocked Sites** denies these addresses in **both directions**. Fireware offers no API for these settings that Stratum could find, so you make them once by hand. **Set up the firewall**, **WatchGuard Firebox** shows the steps with the address to copy:
+
+1. **Firewall › Aliases › Add**: name `stratum-flare`, member type **IP Address/Domain Feed**, the address, refresh every 20 minutes, no authentication.
+2. **Firewall › Blocked Sites › Add**: type **Custom dynamic alias**, `stratum-flare`.
+3. On the **Settings** tab there, turn on logging.
+
+To undo it, delete the entry under Blocked Sites, then the alias.
+
+- **It needs Fireware [2026.4](https://www.watchguard.com/help/docs/help-center/en-US/Content/en-US/Fireware/policies/custom_dynamic_aliases.html)** on the models T115-W, T125, T145, T175, T185, M295, M395, M495, M595, M695, M4850, M5850 and M6850. WatchGuard [announced](https://www.watchguard.com/wgrd-blog/update-your-firebox-fireware-20264-12124-and-12522) it with 2026.5 for NV5, T25, T45, T85-PoE, M290 to M690, M4800, M5800, FireboxV and Firebox Cloud. **A Firebox that stays on Fireware 12 cannot do this**, but still reports scans.
+- WatchGuard does not say whether a Firebox accepts the certificate that a Stratum Relay made for itself. If the alias stays empty, that is the first thing to check.
+
+**So that it reports scans too**, send its log to a Stratum Relay (**System › Logging › Syslog Server**) and keep logging on for unhandled packets. Stratum counts what the Firebox denied. The Firebox's own alarm for a port scan is shown under **Firewall logs** and lists nobody alone: it does not say whether the scan was TCP, and on UDP anybody can write somebody else's address.
 
 ### A Meraki MX
 
@@ -153,8 +188,8 @@ At sites with Flare, an allowed connection from or any connection to an attacker
 | Cisco Secure Firewall with a Management Center | Yes, if the Management Center reaches the Stratum Relay | [Custom Security Intelligence feed](https://docs.manage.security.cisco.com/cdfmc/c_custom_security_intelligence_feeds.html). The Management Center downloads it, not the firewall |
 | Sophos Firewall | Yes, version 21 or later with the Xstream Protection license | [Third-party threat feed](https://www.avanet.com/en/kb/sophos-firewall-threat-feeds/). It checks the certificate. IPv4 only |
 | SonicWall | Yes, SonicOS 7 | [Dynamic external address group](https://www.sonicwall.com/support/technical-documentation/docs/sonicos-7-1-objects/Content/Match_Objects/Dynamic_Group/about-deag-file.htm) |
-| WatchGuard | Newer models, Fireware 2026.4 or later | Custom dynamic alias |
-| UniFi | Yes by a [guide](https://lazyadmin.nl/home-network/unifi-network-11-heres-what-actually-changed/), UniFi Network 11 or later | Network list with a dynamic source. It reads the list every 24 hours at best, so new scanners arrive late. The guide shows a list of names; one of addresses is not confirmed |
+| WatchGuard | Newer models, Fireware 2026.4 or later, steps on the page | [Custom dynamic alias](https://www.watchguard.com/help/docs/help-center/en-US/Content/en-US/Fireware/policies/custom_dynamic_aliases.html) in [Blocked Sites](https://www.watchguard.com/help/docs/help-center/en-US/Content/en-US/Fireware/intrusionprevention/blocked_sites_permanent_c.html). See [A WatchGuard Firebox](#a-watchguard-firebox) |
+| UniFi | Yes by a [guide](https://lazyadmin.nl/home-network/unifi-network-11-heres-what-actually-changed/), UniFi Network 11 or later, and Stratum can write it instead from Network 10.1 | Network list with a dynamic source, also of [addresses](https://threathive.net/docs/unifi.html). It reads the list every 24 hours at best, so new scanners arrive late. See [A UniFi gateway](#a-unifi-gateway) |
 | OPNsense | Yes | Alias of the type URL Table (IPs) |
 | pfSense | Yes, but once a day | [URL Table alias](https://docs.netgate.com/pfsense/en/latest/firewall/aliases-types.html), which is checked once a day |
 | Cisco Meraki MX | **No**, but Stratum can write outbound rules | [It uses Cisco's own feeds only](https://community.cisco.com/t5/routing-and-sd-wan/mx-ingestion-of-external-threat-feed/td-p/5538414). See [A Meraki MX](#a-meraki-mx) |
@@ -191,9 +226,11 @@ The Stratum Relay's certificate is its own. A firewall that checks certificates 
 | On a FortiGate | `flare_fortigate.py`: `Flare` plans, writes and takes back. It rides on `fortigate_setup.run` with `op` `flare-read` and `flare-apply`, on this server or on the Stratum Relay |
 | On a Palo Alto | `flare_paloalto.py`: `Gate` plans, locks, writes, commits and takes back, over the XML API. `op` `paloalto-read`, `paloalto-apply` and `paloalto-watch` of the same job; `watch` follows the commit, whose number is `job` in the answer |
 | On a Meraki MX | `flare_meraki.py`: `Writer.put` for the rules, `ask` for the page, `run_due` renews them, called by the worker in `threat_feeds.py`. Migration 181, `flare_meraki` |
+| On a UniFi gateway | `flare_unifi.py`: `run` for the page, with `op` `unifi-read` and `unifi-apply` of the same job, or straight from this server for a console behind the cloud. `claim`, `renew` and `record` renew the list on a poll of the console (`poll.py`, `site_jobs.py`, `connector_hub.py`). Migration 183, `flare_unifi` |
+| Logs of UniFi and WatchGuard | `firewall_logs.py`: `_unifi` (CEF), `_watchguard_path`, `_watchguard_scan` |
 | Hits and false positives | `flare_hits.py`: `count` in each round of `flare.make`, `save` takes an address off or lets it on, `detail` for one address. Migration 180: `flare_hits` (organization, site, address, direction, day), `flare_false`, `flare_reports.listed` |
 | Table (migration 178) | `flare_reports`, one row per organization, address and kind |
 | API | `GET /flare?site=&days=`, `GET /flare/address?address=`, `POST /flare/false`, `POST /flare/link` and `POST /flare/firewall`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
-| Tests | `test_flare.py`, `test_flare_hits.py`, `test_flare_link.py`, `test_flare_fortigate.py`, `test_flare_paloalto.py` and `test_flare_meraki.py` (simulated firewalls), `tests/flare_app.py` (Chromium) |
+| Tests | `test_flare.py`, `test_flare_hits.py`, `test_flare_link.py`, `test_flare_fortigate.py`, `test_flare_paloalto.py`, `test_flare_meraki.py` and `test_flare_unifi.py` (simulated firewalls), `test_flare_logs.py`, `tests/flare_app.py` and `tests/flare_unifi_app.py` (Chromium) |
 
 A round over a million log rows of three days takes about 7 seconds on SQLite and 5 on PostgreSQL, 1.5 of them for the hits.

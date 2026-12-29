@@ -34,12 +34,13 @@ firewall ──syslog UDP 514 / TLS 6514──▶ site connector ══ encrypte
 | Firewall | Traffic | DNS | DHCP | Events |
 |---|---|---|---|---|
 | pfSense, OPNsense (filterlog, IPv4 and IPv6) | yes | Unbound, dnsmasq | ISC dhcpd, Kea, dnsmasq | sshd and VPN lines |
+| UniFi Network 9.3 and later (SIEM Server, CEF) | "Blocked by Firewall", with bytes | | | "Threat Detected" |
 | UniFi gateways, Linux iptables or nftables | yes (LOG lines) | dnsmasq | dnsmasq | |
 | MikroTik RouterOS | yes (`log=yes` rules) | | | |
 | Cisco ASA and Firepower (FTD) | 106023, 106100, 302013/14/15/16 with bytes | | | VPN, AAA, 605004/5 sign-in, 111008/10 commands, IPS, threat detection |
 | Palo Alto Networks | TRAFFIC | | | THREAT, SYSTEM, CONFIG, GlobalProtect |
 | FortiGate | traffic | DNS filter | DHCP events | IPS, antivirus, web filter, application control, DNS botnet, DLP, WAF, anomalies, VPN, sign-in, configuration changes, HA and system |
-| WatchGuard Firebox (Fireware) | traffic log, msg_id 3000-xxxx, with bytes when logged | | dhcpd lines | BOVPN / IKE (iked) lines |
+| WatchGuard Firebox (Fireware) | traffic log, msg_id 3000-xxxx, with bytes when logged | | dhcpd lines | BOVPN / IKE (iked) lines, port and address scans |
 | Juniper SRX (RT_FLOW session create, close and deny; structured-data or plain) | yes, with bytes on close | | | |
 | Check Point (Log Exporter, syslog format) | yes, with bytes when logged | | | |
 | SonicWall | yes | | | |

@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.11",
+    "date": "2026-12-29",
+    "id": "ddcd09d19845",
+    "features": [
+      "Stratum can set up Stratum Flare on a UniFi gateway for you: it shows every change first, then adds an address list and policies that block inbound, outbound and at the gateway itself, and keeps the list up to date. UniFi's own way to read a list does that once a day at best. It can remove everything again.",
+      "Security › Flare has the steps for a WatchGuard Firebox with Fireware 2026.4 or later: it reads the list every 20 minutes and blocks these addresses in both directions.",
+      "UniFi gateways and WatchGuard Fireboxes report port scans to Stratum Flare from their logs. Stratum now reads the log format of UniFi Network 9.3 and later."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.10",
     "date": "2026-12-29",
     "id": "df1039cef22d",

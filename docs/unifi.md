@@ -188,6 +188,7 @@ Changes are **off for every console** until an administrator of the whole organi
 | Add, rename and remove a VLAN-only network, and change its VLAN | **Networks and Wi-Fi** on the console, **VLANs** on a switch |
 | Add, change, turn off and remove a Wi-Fi network: name, password, WPA2, WPA3 or open, network, hidden name | **Networks and Wi-Fi › Wi-Fi** |
 | Restart a device | The restart wizard |
+| One address list and the block policies that use it, for [Stratum Flare](flare.md#a-unifi-gateway) | **Security › Flare** |
 
 | Does not work | Why |
 |---|---|
@@ -202,7 +203,7 @@ Every change is read first, reviewed, sent once, and read back over a new connec
 
 It works the same on a **local console** (through the Stratum Relay if the site has one), a **hosted controller** and **Ubiquiti's cloud**. Stratum Core sends every change itself, and no API key or password goes to a Stratum Relay.
 
-**How it is sent.** Ubiquiti's published Network API (up to 11.2) has no way to set a switch port. Restart and PoE use it where an API key is used. Ports, networks and Wi-Fi use the controller's own API, the one its web page uses (`rest/device`, `rest/networkconf`, `rest/wlanconf`, `cmd/devmgr`). Ubiquiti does not document it and may change it in a release; a change that is not taken as expected then shows as failed, not as done. A cloud key needs access to the UniFi Network application as well as Site Manager.
+**How it is sent.** Stratum Flare's list and policies go through Ubiquiti's published Network API (`traffic-matching-lists`, `firewall/policies`). Ubiquiti's published Network API (up to 11.2) has no way to set a switch port. Restart and PoE use it where an API key is used. Ports, networks and Wi-Fi use the controller's own API, the one its web page uses (`rest/device`, `rest/networkconf`, `rest/wlanconf`, `cmd/devmgr`). Ubiquiti does not document it and may change it in a release; a change that is not taken as expected then shows as failed, not as done. A cloud key needs access to the UniFi Network application as well as Site Manager.
 
 ## Clients
 
