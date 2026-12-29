@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.16",
+    "date": "2026-12-29",
+    "id": "48845d03f51b",
+    "features": [
+      "Connect two firewalls with one button: choose them, see what Stratum will add to each, and it builds an IPsec tunnel with its routes and rules, then checks that it is up. For FortiGate and Palo Alto, in any combination.",
+      "When the other firewall is another make or not yours, Stratum builds its own end and shows what to enter on the other, with a key it makes.",
+      "If one firewall fails, Stratum takes the tunnel back on both. A tunnel it built is removed from both with one click."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.15",
     "date": "2026-12-29",
     "id": "7f30738abd27",

@@ -286,8 +286,11 @@ class Gate:
                 "A commit is running on the firewall. Try again when it is done."
             )
 
-    async def fit(self):
-        """Whether this firewall can be set up from here."""
+    async def fit(
+        self, hand="Use the steps by hand.", boss="Make the list and the rules in Panorama."
+    ):  # fmt: skip
+        """Whether this firewall can be set up from here. The two texts say what to do
+        when it cannot."""
         about = (await self.api.op("<show><system><info></info></system></show>")).one(
             "system"
         )
@@ -296,13 +299,15 @@ class Gate:
         if about.get("multi-vsys") == "on":
             raise Problem(
                 "This firewall has several virtual systems, which Stratum does not set up "
-                "here yet. Use the steps by hand."
+                "here yet. " + hand
             )
-        boss = await self.api.op("<show><panorama-status></panorama-status></show>")
-        if re.search(r"Panorama Server", " ".join(self.api.texts(boss)), re.IGNORECASE):
+        above = await self.api.op("<show><panorama-status></panorama-status></show>")
+        if re.search(
+            r"Panorama Server", " ".join(self.api.texts(above)), re.IGNORECASE
+        ):
             raise Problem(
                 "A Panorama runs this firewall, and its rules come before the ones made "
-                "here. Make the list and the rules in Panorama."
+                "here. " + boss
             )
         pair = await self.api.op(
             "<show><high-availability><state></state></high-availability></show>"

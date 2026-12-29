@@ -4,7 +4,8 @@
 // (vpn_tunnels.py on the hub). Cisco ASA, Firepower and WatchGuard list only tunnels that
 // are up, so a tunnel Stratum saw before and that is missing now shows as down from that
 // poll on. FortiGate reports each tunnel's state; Palo Alto's tunnel.N interfaces follow
-// their tunnel. Nothing here contacts a firewall.
+// their tunnel. The list contacts no firewall. "Connect two firewalls" builds a tunnel
+// (site_vpn.js), and the tunnels Stratum built are listed above the others.
 const vpnView = (() => {
   const esc = escapeText;
   const state = {show:'all', q:''};
@@ -50,12 +51,25 @@ const vpnView = (() => {
       <td>${selectors}</td></tr>`;
   }
 
+  // The tunnels Stratum built between two firewalls, whatever their state.
+  function built(vpns) {
+    const word = v => v.state==='building' ? ['stale','Not finished'] : v.state!=='active' ? ['stale','Being removed'] :
+      v.sides.some(s=>s.status==='down') ? ['error','Down'] : v.sides.some(s=>s.status==='up') ? ['online','Up'] : ['stale','Not polled yet'];
+    return vpns.length ? `<h2>Built by Stratum</h2><ul class="sv-list">${vpns.map(v=>{
+      const [tone,text] = word(v), far = v.other ? [{name:v.other.name,networks:v.other.networks}] : [];
+      return `<li><span class="badge ${tone}">${text}</span><div><b>${[...v.sides,...far].map(s=>esc(s.name)).join(' and ')}</b>
+        <small>${esc(v.name)} · ${[...v.sides,...far].map(s=>esc(s.networks.join(', '))).join(' to ')}</small>${v.error ? `<small>${esc(v.error)}</small>` : ''}</div>
+        ${admin ? `<div class="actions">${v.state==='active' ? `<button data-sv-test="${v.id}">Test</button><button class="danger" data-sv-remove="${v.id}">Remove</button>` : `<button class="primary" data-sv-go="${v.id}">Continue</button>${v.state==='building' ? `<button class="danger" data-sv-remove="${v.id}">Remove</button>` : ''}`}</div>` : ''}</li>`;
+    }).join('')}</ul>` : '';
+  }
+
   async function page(root, current) {
     if (preview()) { root.innerHTML = demoOnly('VPN tunnels','VPN tunnels are read from firewalls: over SNMP through a Stratum Relay, or from the Meraki dashboard.'); return }
     const site = $('site').value;
-    const data = await api('vpn/tunnels' + (site ? '?site=' + encodeURIComponent(site) : ''));
+    const [data, own] = await Promise.all([api('vpn/tunnels' + (site ? '?site=' + encodeURIComponent(site) : '')), api('site-vpn')]);
+    const vpns = own.vpns.filter(v => !site || v.sides.some(s => s.site === site));
     if (!current()) return;
-    const key = JSON.stringify([data, state]);
+    const key = JSON.stringify([data, vpns, state]);
     if (root.key === key && root.children.length) return;
     root.key = key;
     const firewalls = Object.fromEntries(data.firewalls.map(f => [f.id, f]));
@@ -77,7 +91,9 @@ const vpnView = (() => {
       ? `<section class="op-box"><p>No firewall at ${site ? 'this site' : 'any site'} is read yet. Add one on Devices (Add device, Firewall: Cisco Meraki, Cisco ASA or Firepower, Palo Alto Networks, WatchGuard Firebox or FortiGate) and its VPN tunnels appear here after the first poll.</p>
          ${admin ? '<button class="primary" data-goto="devices">Open Devices</button>' : ''}</section>`
       : !all.length ? '<section class="op-box"><p>The polled firewalls report no VPN tunnels.</p></section>' : '';
-    root.innerHTML = `<p>Site-to-site VPN tunnels read from your firewalls at each poll. Stratum only reads; it never changes a tunnel.</p>
+    root.innerHTML = `<div class="op-row" style="justify-content:space-between"><p>Site-to-site VPN tunnels read from your firewalls at each poll.</p>
+        ${admin ? `<button class="primary" id="vpn-connect">${icon('plug')}Connect two firewalls</button>` : ''}</div>
+      ${built(vpns)}
       <div class="fw-tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0">
         ${tile('Tunnels up', number(up), up ? 'online' : '')}${tile('Tunnels down', number(down), down ? 'error' : '')}${tile('Firewalls polled', number(polled.length))}</div>
       ${empty}
@@ -87,6 +103,10 @@ const vpnView = (() => {
       <div class="table-scroll"><table class="vpn-table"><thead><tr><th>Status</th><th>Tunnel</th><th>Firewall</th><th>Peer</th><th>Type</th><th>Time</th><th>Traffic</th><th>Phase 2</th></tr></thead>
       <tbody>${shown.map(t => row(t, firewalls[t.device])).join('') || '<tr><td colspan="8">No tunnel matches.</td></tr>'}</tbody></table></div>` : ''}
       ${sources ? `<h2>Firewalls</h2><ul class="vpn-sources">${sources}</ul>` : ''}`;
+    const connect = root.querySelector('#vpn-connect');
+    if (connect) connect.onclick = () => siteVpn.open();
+    for (const [name, act] of [['svTest','details'],['svRemove','remove'],['svGo','resume']])
+      for (const b of root.querySelectorAll(`[data-${name.replace(/[A-Z]/g, x => '-' + x.toLowerCase())}]`)) b.onclick = () => siteVpn[act](vpns.find(v => v.id === b.dataset[name]));
     for (const b of root.querySelectorAll('[data-show]')) b.onclick = () => { state.show = b.dataset.show; root.key = null; showOperation() };
     const search = root.querySelector('#vpn-search');
     if (search) search.oninput = () => {
@@ -100,3 +120,5 @@ const vpnView = (() => {
   return {page};
 })();
 operationsPages.vpn = vpnView.page;
+// The dialog has built or removed a tunnel.
+window.vpnChanged = () => { if (page === 'vpn') showOperation() };

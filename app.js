@@ -1932,6 +1932,8 @@ async function inspect(id,requested) {
   $('firewall-actions').hidden=!admin||!firewallSetup.capable(d);
   $('firewall-config').onclick=()=>firewallSetup.open(d);
   $('firewall-web').onclick=()=>firewallSetup.open(d,'web');
+  $('firewall-vpn').hidden=!siteVpn.capable(d);
+  $('firewall-vpn').onclick=()=>siteVpn.open(d.id);
   $('wireless-actions').hidden=!admin||!wirelessSetup.capable(d);
   $('wireless-config').onclick=()=>wirelessSetup.open(d);
   // UniFi switches have no command line. They are configured through their controller.

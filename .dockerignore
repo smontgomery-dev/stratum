@@ -20,6 +20,7 @@
 !switchsetup.js
 !firewallsetup.js
 !add_firewall.js
+!site_vpn.js
 !watchguard_setup.js
 !wirelesssetup.js
 !unifisetup.js

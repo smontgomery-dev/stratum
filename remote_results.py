@@ -57,6 +57,7 @@ class SetupLine(Record):
         "commit",  # flare_paloalto.py
         *("account", "policy"),  # watchguard_setup.py
         *("plugin", "traffic"),  # firewall_makes.py
+        *("tunnel", "routes"),  # site_vpn_side.py
     ]
     state: Literal["ready", "change", "choose", "done", "fail", "skip"]
     detail: str = Field(max_length=500)
@@ -69,6 +70,40 @@ class Place(Record):
     name: str = Field(min_length=1, max_length=80)
 
 
+Named = Annotated[str, Field(max_length=64)]
+
+
+class VpnLink(Record):
+    """An interface of a firewall that can be one end of a tunnel (site_vpn_side.py)."""
+
+    name: Named
+    address: str = Field(max_length=15)
+    network: str = Field(max_length=18)
+    wan: bool
+    main: bool
+    moves: bool
+    group: Named
+    router: Named | None = None
+
+
+class VpnRoute(Record):
+    to: str = Field(max_length=18)
+    link: Named
+    router: Named | None = None
+
+
+class VpnPlace(Record):
+    unit: int = Field(ge=1, le=9999)
+    log: Named | None
+
+
+class Vpn(Record):
+    links: list[VpnLink] = Field(max_length=300)
+    routes: list[VpnRoute] = Field(max_length=300)
+    tunnels: list[Named] = Field(max_length=300)
+    place: VpnPlace | None
+
+
 class Check(Identity):
     """A connection test result. UniFi adds the console certificate fingerprint."""
 
@@ -78,6 +113,8 @@ class Check(Identity):
     # What firewall_setup.py has to know afterwards, encrypted by the server.
     kept: str | None = Field(default=None, max_length=4000)
     places: list[Place] | None = Field(default=None, max_length=10)
+    vpn: Vpn | None = None
+    left: bool | None = None  # something may still be on the firewall
 
 
 class SecureAddress(Record):

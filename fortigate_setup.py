@@ -70,6 +70,9 @@ NEEDS = {
     "list": "System and Security Fabric",
     "policy": "Firewall",
     "local": "Firewall",
+    # Site-to-site VPN (site_vpn_fortigate.py)
+    "tunnel": "VPN",
+    "routes": "Network",
 }
 
 
@@ -415,6 +418,12 @@ async def run(address, account, task, transport=None, opener=None):
         import flare_unifi
 
         return await flare_unifi.run(address, account, task, transport)
+    if task["op"].startswith("vpn-"):  # one end of a site-to-site tunnel
+        import site_vpn_fortigate
+        import site_vpn_paloalto
+
+        ends = {"fortigate": site_vpn_fortigate, "panos": site_vpn_paloalto}
+        return await ends[task["make"]].run(address, account, task, transport)
     empty = dict.fromkeys(("model", "serial", "release", "hostname"))
 
     def failed(reason, **more):
