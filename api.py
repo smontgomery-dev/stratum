@@ -45,6 +45,7 @@ import auto_quarantine
 import automation_catalog
 import automations
 import backups
+import behavior
 import box_image
 import box_kit
 import box_security
@@ -589,6 +590,11 @@ def wireless_view_script():
     return FileResponse(
         ASSETS / "wireless_view.js", media_type="application/javascript"
     )
+
+
+@app.get("/behavior.js", include_in_schema=False)
+def behavior_script():
+    return FileResponse(ASSETS / "behavior.js", media_type="application/javascript")
 
 
 @app.get("/suspicious.js", include_in_schema=False)
@@ -3664,6 +3670,23 @@ def ai_review_read(uid: str, user: ScopedUser):
 def suspicious_clients(user: ScopedUser, site: str = ""):
     """Access ports and wired clients that behave oddly (Security › Suspicious clients)."""
     return suspicious.evaluate(user, site)
+
+
+@app.get("/behavior")
+def behavior_overview(user: ScopedUser, site: str = ""):
+    """What each site has learned about its devices (behavior.py)."""
+    return behavior.overview(user, site)
+
+
+@app.get("/behavior/chart")
+def behavior_chart(user: ScopedUser, finding: str):
+    """The hours around one finding, next to what is normal for the device."""
+    return behavior.chart(user, finding)
+
+
+@app.post("/behavior/settings")
+def behavior_settings(data: behavior.Setup, user: ScopedUser):
+    return behavior.save(user, data)
 
 
 @app.get("/suspicious/feeds")

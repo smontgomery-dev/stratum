@@ -41,6 +41,7 @@ A platform administrator sets this in **Settings › History**, for the whole in
 | Flow analysis | 30 days | 90 days | 3 to 400 |
 | Authentication: sign-ins, ended sessions and RADIUS server checks ([authentication](authentication.md)) | 30 days | 90 days | 3 to 400 |
 | Client VPN: ended sessions ([client VPN](client-vpn.md)) | 90 days | 400 days | 7 to 1830 |
+| Normal behavior of devices ([unusual behavior](unusual-behavior.md)) | 30 days | 60 days | 14 to 400 |
 | Synthetic monitoring | 180 days | 400 days | 7 to 1,830 |
 | Call quality | 30 days | 90 days | 1 to 400 |
 | Stratum Relay traffic | 35 days | 400 days | 8 to 1,830 |
