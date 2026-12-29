@@ -75,7 +75,8 @@ def limit(kind, job):
     ):
         return LONG_POLL
     if kind == "check" and isinstance(job, dict) and job.get("task"):
-        return SETUP
+        # A Firebox takes longer (watchguard_setup.SECONDS).
+        return SETUP + 18 * str(job["task"].get("op")).startswith("watchguard-")
     return LIMITS[kind]
 
 
@@ -117,7 +118,7 @@ async def execute(kind, job):
 
             return await asyncio.wait_for(
                 fortigate_setup.run(address, account, job["task"]),
-                fortigate_setup.SECONDS,
+                fortigate_setup.seconds(job["task"]),
             )
         if kind == "check":
             monitor = ConnectionMonitor(job["platform"])

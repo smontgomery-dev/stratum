@@ -3678,9 +3678,9 @@ function editDevice(d) {
   const login = snmp ?
     dropdown('SNMP version','snmp',[['3','SNMPv3 (encrypted)'],['2c','SNMPv2c (community)']],'3')+
     field('SNMPv3 user','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
-    dropdown('Authentication protocol','auth',[['','Unchanged'],['sha256','SHA-256'],['sha','SHA-1'],['sha224','SHA-224'],['sha384','SHA-384'],['sha512','SHA-512']],'')+
+    (d.platform==='watchguard'?'':dropdown('Authentication protocol','auth',[['','Unchanged'],['sha256','SHA-256'],['sha','SHA-1'],['sha224','SHA-224'],['sha384','SHA-384'],['sha512','SHA-512']],''))+
     secret('Authentication password, or v2c community','password','Leave empty to keep the stored one.')+
-    secret('Privacy password (AES)','privacy','Leave empty if it is the same as the authentication password.')
+    secret(`Privacy password (${d.platform==='watchguard'?'DES':'AES'})`,'privacy','Leave empty if it is the same as the authentication password.')
     : d.hosted ? '<p class="report-note">For a new API key or password, open the report and choose Update sign-in. It reaches every site of this controller.</p>'
     : d.merakiNetwork ? '<p class="report-note">For a new API key, open the report and choose Update API key. It reaches every network that uses the old one.</p>'
     : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
@@ -3704,7 +3704,9 @@ function editDevice(d) {
         if (!data.password) throw new Error('Enter the community.');
         body.username='v2c'; body.password=data.password;
       } else if (snmp) {
-        if (data.auth) {
+        // A Firebox has SHA-1 and DES.
+        if (d.platform==='watchguard' && body.username) body.username+=';auth=sha;priv=des';
+        else if (data.auth) {
           if (!body.username) throw new Error('Enter the SNMPv3 user as well when you change the authentication protocol.');
           body.username+=';auth='+data.auth;
         }

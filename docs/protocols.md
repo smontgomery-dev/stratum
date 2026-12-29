@@ -36,8 +36,9 @@ The Stratum Relay opens the connections below and passes them on. SSH, TLS and S
 | To devices | Protocol | Algorithms and checks |
 |---|---|---|
 | SSH 22 (asyncssh) | SSH-2 | Key exchange mlkem768x25519, curve25519, ECDH P-256/384/521, DH group exchange and groups 14/16/18 with SHA-2. Ciphers ChaCha20-Poly1305, AES-GCM, AES-CTR. MACs SHA-2 encrypt-then-MAC, UMAC. Host keys Ed25519, ECDSA, rsa-sha2-256/512. SHA-1 algorithms only with `STRATUM_SSH_LEGACY=1`. Host key checked against known_hosts or the key an administrator confirmed |
+| SSH 4118 (asyncssh) | SSH-2, as above | A WatchGuard Firebox that Stratum sets up: only while it is added and when its passwords are changed |
 | HTTPS 443 / 3443 (Junos) | TLS 1.2+ | Verified with `DEVICE_CA` or system CAs, or a per-device SHA-256 certificate pin |
-| SNMP 161/UDP | SNMPv3 authPriv (HMAC-SHA-1/SHA-2, AES-128) or v2c | GET and GETBULK only, never SET. v2c sends its community in plain text: use v3 where the device offers it |
+| SNMP 161/UDP | SNMPv3 authPriv (HMAC-SHA-1/SHA-2, AES-128; DES only for a WatchGuard Firebox) or v2c | GET and GETBULK only, never SET. v2c sends its community in plain text: use v3 where the device offers it |
 | TCP connect 22, 443, 3443 | Discovery probes | Within the site's management networks only |
 
 | Listening at the site | Protocol | Notes |

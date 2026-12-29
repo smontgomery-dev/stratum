@@ -433,6 +433,7 @@ def purge(c, uid):
         "vpn_sessions",
         "vpn_reads",
         "firewall_access",
+        "firewall_accounts",
         "firewall_rules",
         "firewall_rule_use",
         "firewall_rule_keeps",

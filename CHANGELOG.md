@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.13 · 2026-12-29 · `f2d7e8f25209`
+
+### Features and improvements
+
+- Add a WatchGuard Firebox with its admin sign-in: Stratum shows every change first, then makes its own administrator, sets up SNMP, a policy for it and logging to the Stratum Relay, and tests SNMP. The sign-in you give is not stored.
+- Stratum manages the passwords of a Firebox it set up. Access Stratum manages on the firewall's page changes the administrator and SNMP passwords, and keeps the old ones until the new ones are proven.
+
+### Bug fixes
+
+- SNMPv3 on a WatchGuard Firebox works. A Firebox offers only SHA-1 and DES, which Stratum could not speak, and the steps on the page asked for settings a Firebox does not have.
+
 ## 2026.12.29.12 · 2026-12-29 · `06e7e87aa9eb`
 
 ### Features and improvements

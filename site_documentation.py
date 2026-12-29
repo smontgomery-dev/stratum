@@ -88,6 +88,16 @@ KEPT = (
         WHERE d.tenant=:t""",
         True,
     ),
+    (
+        """SELECT a.secret FROM firewall_accounts a JOIN devices d ON d.id=a.device
+        WHERE d.tenant=:t""",
+        True,
+    ),
+    (
+        """SELECT a.pending FROM firewall_accounts a JOIN devices d ON d.id=a.device
+        WHERE d.tenant=:t""",
+        False,
+    ),
     ("SELECT secret FROM snmp_credentials WHERE tenant=:t", False),
     ("SELECT pending FROM snmp_credentials WHERE tenant=:t", False),
     ("SELECT secret FROM radius_sites WHERE tenant=:t", False),

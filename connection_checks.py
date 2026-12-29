@@ -28,6 +28,8 @@ WAIT_FOR_WORKER = 7
 
 
 def lifetime(task):
+    if task and task["op"].startswith("watchguard-"):
+        return SETUP_LIFETIME + 20  # several SSH sessions (watchguard_setup.SECONDS)
     return SETUP_LIFETIME if task else LIFETIME
 
 
@@ -273,7 +275,9 @@ async def once():
                 fortigate_setup.run(
                     data["address"], [data["username"], data["password"]], data["task"]
                 ),
-                timeout=min(fortigate_setup.SECONDS, row["expires"] - db.now()),
+                timeout=min(
+                    fortigate_setup.seconds(data["task"]), row["expires"] - db.now()
+                ),
             )
         else:
             monitor = ConnectionMonitor(data["platform"])
