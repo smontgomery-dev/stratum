@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.18",
+    "date": "2026-12-29",
+    "id": "a77f6a3f5868",
+    "features": [
+      "Connect two firewalls builds the tunnel on a WatchGuard Firebox too, with every other make Stratum builds on. You name its external interface and type its networks.",
+      "The review says before anything is built that a Firebox end can be disabled but not deleted from Stratum, and where to delete the leftover."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.17",
     "date": "2026-12-29",
     "id": "951921347e66",

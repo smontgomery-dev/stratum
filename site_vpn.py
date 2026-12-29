@@ -44,6 +44,7 @@ import site_vpn_fortigate
 import site_vpn_paloalto
 import site_vpn_shells as shells
 import site_vpn_side as ends
+import site_vpn_watchguard
 import tenancy
 from fortigate_setup import Problem
 
@@ -55,8 +56,9 @@ MAKES = {
     "asa": shells.Asa,
     "srx": shells.Srx,
     "mikrotik": shells.MikroTik,
+    "watchguard": site_vpn_watchguard,
 }
-PARTS = {"tunnel", "routes", "nat", "policy", "commit"}
+PARTS = {"tunnel", "routes", "nat", "policy", "commit", "limit"}
 SIGN_IN = "Sign in as an administrator of this firewall. Stratum has no sign-in that may change it."
 LEASE = 100  # longer than any job
 NETWORKS, PAIRS = 10, 32
@@ -320,7 +322,7 @@ def _proposal(found):
         x["ticked"] = x["ticked"] and ticked <= NETWORKS
     return {
         "links": [
-            {**{k: x[k] for k in ("name", "address", "moves")}, "open": IPv4Address(x["address"]).is_global}
+            {**{k: x[k] for k in ("name", "address", "moves")}, "open": not x["address"] or IPv4Address(x["address"]).is_global}
             for x in links
         ],
         "networks": out[:60],
@@ -330,8 +332,11 @@ def _proposal(found):
 async def read(user, session, request, x: Read):
     """What a firewall has, for the choice of its addresses."""
     await asyncio.to_thread(_may, user)
-    _, found = await _facts(user, session, request, x)
-    return found if "error" in found else _proposal(found)
+    data, found = await _facts(user, session, request, x)
+    if "error" in found:
+        return found
+    # A make whose interfaces Stratum cannot read: the administrator types them.
+    return {**_proposal(found), "typed": bool(getattr(MAKES[data.platform], "TYPED", False))}  # fmt: skip
 
 
 # ------------------------------------------------------------------ the plan
@@ -395,7 +400,7 @@ def _warnings(x, found):
     out = []
     for side, (data, facts) in zip(x.sides, found, strict=True):
         link = next((f for f in facts["links"] if f["name"] == side.link), None)
-        if not link:
+        if not link or not link["address"]:
             continue
         who = data.name
         if str(side.public) != link["address"]:
@@ -685,5 +690,8 @@ async def test(user, session, request, uid, x: Test | None = None):
         task = {"op": "vpn-state", "name": name, "peer": s["task"]["peer"]}
         found = await _job(user, session, request, data, s["device"], sign, task)
         good = found["status"] != "error"
+        if good and found["setup"][0]["detail"] == "unknown":
+            found = {"reason": "This make does not say it over its command line. The list of tunnels shows it once Stratum has polled the firewall.", "setup": found["setup"]}  # fmt: skip
+            good = False
         out.append({"device": s["device"], "name": s["name"], "state": found["setup"][0]["detail"] if good else "unknown", "error": "" if good else found["reason"], "sign": not good and _refused(found)})  # fmt: skip
     return {"sides": out[::-1]}

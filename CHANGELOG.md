@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.18 · 2026-12-29 · `a77f6a3f5868`
+
+### Features and improvements
+
+- Connect two firewalls builds the tunnel on a WatchGuard Firebox too, with every other make Stratum builds on. You name its external interface and type its networks.
+- The review says before anything is built that a Firebox end can be disabled but not deleted from Stratum, and where to delete the leftover.
+
 ## 2026.12.29.17 · 2026-12-29 · `951921347e66`
 
 ### Features and improvements

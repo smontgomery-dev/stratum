@@ -8,6 +8,7 @@ import asyncio
 import json
 import re
 
+import asyncssh
 import pytest
 
 import drivers
@@ -17,6 +18,7 @@ import site_vpn
 import site_vpn_shells as shells
 import test_firewall_setup as base
 import test_site_vpn as two
+import test_watchguard_setup as wgt
 from test_firewall_setup import ADMIN, PIN
 from test_site_vpn import post
 
@@ -308,7 +310,7 @@ async def serve(monkeypatch, boxes):
         listeners.append(listener)
 
     def connect(address, **kw):
-        assert kw["port"] == 22
+        assert kw["port"] in (22, 4118)
         return base.CONNECT("127.0.0.1", **{**kw, "port": ports[address]})
 
     async def host_key(address, at=22, legacy=False):
@@ -338,11 +340,14 @@ def run(monkeypatch, box, op, sign=ADMIN, pin=PIN, **more):
 def apply(monkeypatch, box, **more):
     found = run(monkeypatch, box, "read", **more)
     assert found["status"] == "online", found
-    lines = site_vpn.MAKES[box.make].lines(found["vpn"], {**task(box.make), **more})
+    own = {k: v for k, v in more.items() if k not in ("sign", "pin")}
+    lines = site_vpn.MAKES[box.make].lines(found["vpn"], {**task(box.make), **own})
     return run(monkeypatch, box, "apply", approve=setup.digest(lines), **more)
 
 
 def text(box):
+    if hasattr(box, "vpn"):
+        return json.dumps(box.vpn)
     s = box.state
     return "\n".join(s) if isinstance(s, list) else json.dumps(s)
 
@@ -591,6 +596,10 @@ def two_pair(client, monkeypatch):
     at.asa = two.add("houston-fw", "Houston", "asa", ASA, key=None)
     at.srx = two.add("elpaso-fw", "El Paso", "srx", SRX, key=None)
     at.tik = two.add("waco-fw", "Waco", "mikrotik", TIK, key=None)
+    box = BOXES["watchguard"]()  # with the administrator and the key of the others
+    box.users, box.key = {ADMIN[0]: [ADMIN[1], "Device-Administrator"]}, base.KEY
+    at.shells[box.address] = box
+    at.wg = two.add("laredo-fw", "Laredo", "watchguard", box.address, key=None)
     inner = setup.run  # what the pair put there: the HTTPS simulations
 
     async def run(address, account, task, transport=None, opener=None):
@@ -618,7 +627,8 @@ SIDES = {
     "forti": {"link": "wan1", "public": two.WAN[two.FORTI], "networks": ["10.1.0.0/24"]},
     "palo": {"link": "ethernet1/1", "public": two.WAN[two.PALO], "networks": ["10.2.0.0/24"]},
 }  # fmt: skip
-SIGNED = ("asa", "srx", "tik")
+SIDES["wg"] = {"link": "External", "public": "8.8.4.60", "networks": ["10.6.0.0/24"]}
+SIGNED = ("asa", "srx", "tik", "wg")
 
 
 def want(at, a, b):
@@ -671,7 +681,7 @@ def test_a_firewall_over_ssh_asks_for_a_sign_in_and_its_key(two_pair):
 
 @pytest.mark.parametrize(
     "a, b",
-    [("asa", "forti"), ("palo", "asa"), ("srx", "forti"), ("srx", "palo"), ("tik", "forti"), ("asa", "srx"), ("asa", "tik"), ("srx", "tik")],
+    [("asa", "forti"), ("palo", "asa"), ("srx", "forti"), ("srx", "palo"), ("tik", "forti"), ("asa", "srx"), ("asa", "tik"), ("srx", "tik"), ("wg", "forti"), ("palo", "wg"), ("wg", "asa"), ("srx", "wg"), ("wg", "tik")],
 )  # fmt: skip
 def test_any_two_makes(two_pair, a, b):
     at = two_pair
@@ -697,14 +707,17 @@ def test_any_two_makes(two_pair, a, b):
     assert all(x["state"] == "unknown" for x in live if x["sign"])
     signs = {getattr(at, k): SIGN for k in (a, b) if k in SIGNED}
     live = post(at, f"/{now['id']}/test", signs=signs)["sides"]
-    assert all(x["state"] in ("up", "down") for x in live), live
+    assert all(x["state"] in ("up", "down") or "wg" in (a, b) for x in live), live
     # The removal asks for the sign-in too.
     post(at, f"/{now['id']}/remove")
     gone = go(at, now["id"])
     assert "need" in gone and "Sign in as an administrator" in gone["why"]
     assert go(at, now["id"], SIGN)["state"] == "removed"
     for box in at.shells.values():
-        assert name not in text(box)
+        if hasattr(box, "vpn"):  # a Firebox can only disable it
+            assert all(not g["enable"] for g in box.vpn["gateway"].values())
+        else:
+            assert name not in text(box)
     assert not two.stored()
 
 
@@ -729,3 +742,138 @@ def test_a_key_that_changed_stops_the_build(two_pair):
     assert now["need"] is not None and now["fingerprint"] == PIN, now
     assert seen["name"] not in text(at.shells[ASA])
     assert go(at, made["id"], SIGN)["state"] == "active"
+
+
+# ---------------------------------------------------------------- WatchGuard
+
+
+class Firebox(wgt.Firebox):
+    """Policy mode of Fireware, as far as a branch office VPN goes."""
+
+    address = "192.0.2.60"
+    make = "watchguard"
+
+    def __init__(self):
+        super().__init__()
+        self.vpn = {"proposal": {}, "gateway": {}, "tunnel": {}}
+        self.applied = None
+
+    async def listen(self):
+        listener = await asyncssh.listen("127.0.0.1", 0, server_host_keys=[getattr(self, "key", wgt.KEY)], server_factory=self.factory, process_factory=self.shell, line_editor=False)  # fmt: skip
+        return listener, listener.sockets[0].getsockname()[1]
+
+    async def shell(self, process):
+        mode, at, out = [], None, process.stdout.write
+        out("\r\n--\r\n-- WatchGuard Fireware OS\r\n--\r\n")
+        while True:
+            where = f"({'/'.join(mode)})" if mode else ""
+            out(f"WG{self.tags}{where}#")
+            command = (await process.stdin.readline()).strip()
+            out(command + "\r\n")
+            self.seen.append(command)
+            word = command.split()
+            if command == "exit":
+                if not mode:
+                    return process.exit(0)
+                mode.pop()
+            elif self.refuse and command.startswith(self.refuse):
+                out("% Error: not now\r\n")
+            elif word[:2] == ["show", "bovpn-gateway"]:
+                g = self.vpn["gateway"].get(word[2])
+                out(f"Name: {word[2]}\r\nEnabled: {g['enable']}\r\n" if g else "% Gateway not found\r\n")  # fmt: skip
+            elif command == "configure" and not mode:
+                mode = ["config"]
+            elif command == "policy" and mode == ["config"]:
+                mode.append("policy")
+            elif word[:2] == ["proposal", "p2"] and mode[-1] == "policy":
+                assert word[3:] == ["esp", "transform", "60", "0", "aes256", "SHA2-256"]
+                self.vpn["proposal"][word[2]] = word[3:]
+            elif word[0] in ("bovpn-gateway", "bovpn-tunnel") and mode[-1] == "policy":
+                kind = word[0][6:]
+                at = self.vpn[kind].setdefault(word[1], {"enable": True, "transforms": ["default"]} if kind == "gateway" else {})  # fmt: skip
+                mode.append(word[0].replace("-", "") + "-" + word[1])
+            elif mode[-1].startswith("bovpngateway-"):
+                if word[0] == "credential-method":
+                    assert word[1] == "pre-shared" and word[3] == "local-gateway" and word[6] == "remote-gateway" and word[7] == word[8]  # fmt: skip
+                    at |= {"key": word[2], "local": word[4], "link": word[5], "peer": word[7]}  # fmt: skip
+                elif command == "version IKEv2":
+                    at["version"] = 2
+                elif word[:2] == ["phase1", "transform"]:
+                    assert re.fullmatch(r"SHA2-256 AES 8 encryp-key-length 32 unit hour Diffie-Hellman-Group(14|20)", " ".join(word[2:]))  # fmt: skip
+                    at["transforms"].append(word[-1])
+                elif command == "no phase1 transform 1":
+                    assert len(at["transforms"]) == 2, "one must stay"
+                    at["transforms"].pop(0)
+                elif command == "no enable":
+                    at["enable"] = False
+                else:
+                    assert command == "apply", command
+                    self.applied = json.dumps(self.vpn)
+            elif mode[-1].startswith("bovpntunnel-"):
+                if word[0] == "gateway":
+                    assert word[1] in self.vpn["gateway"] and word[2] == word[4] == "subnet"  # fmt: skip
+                    at |= {"gateway": word[1], "pair": [word[3], word[5]]}
+                elif word[:2] == ["phase2", "proposals"]:
+                    assert word[2] in self.vpn["proposal"] and word[3:] == ["replace", "yes"]  # fmt: skip
+                    at["proposal"] = word[2]
+                elif word[:3] == ["phase2", "pfs", "enable"]:
+                    at["pfs"] = word[3]
+                elif command == "add-to-policy enable":
+                    at["policy"] = True
+                else:
+                    assert command == "apply", command
+                    self.applied = json.dumps(self.vpn)
+            else:
+                raise AssertionError(command)
+
+
+BOXES["watchguard"] = Firebox
+LINK["watchguard"], NETS["watchguard"] = "External", "10.6"
+WAN[Firebox.address] = "8.8.4.60"
+WG = {"sign": wgt.ADMIN, "pin": wgt.PIN}
+
+
+def test_an_end_on_a_firebox(monkeypatch):
+    box = Firebox()
+    found = run(monkeypatch, box, "read", **WG)
+    assert found["status"] == "online" and found["vpn"]["links"][0]["name"] == "External"  # fmt: skip
+    assert box.seen == [], "nothing is asked that Stratum could not read"
+    found = apply(monkeypatch, box, **WG)
+    assert found["status"] == "online", found
+    assert [(x["part"], x["state"]) for x in found["setup"]] == [("tunnel", "done"), ("policy", "done"), ("limit", "skip")]  # fmt: skip
+    assert "cannot delete" in found["setup"][2]["detail"]
+    gate = box.vpn["gateway"][NAME]
+    assert gate == {"enable": True, "transforms": ["Diffie-Hellman-Group14"], "key": KEY, "local": "8.8.4.60", "link": "External", "peer": PEER, "version": 2}  # fmt: skip
+    assert list(box.vpn["tunnel"]) == [f"{NAME}-{n}" for n in (1, 2, 3, 4)]
+    assert box.vpn["tunnel"][f"{NAME}-4"] == {"gateway": NAME, "pair": ["10.6.9.0/24", "10.2.8.0/22"], "proposal": NAME, "pfs": "dh-group14", "policy": True}  # fmt: skip
+    assert box.applied == json.dumps(box.vpn) and KEY not in json.dumps(found)
+    assert run(monkeypatch, box, "state", **WG)["setup"][0]["detail"] == "unknown"
+    # The same name again is refused: its leftover cannot be deleted from here.
+    assert "already has a gateway" in apply(monkeypatch, box, **WG)["reason"]
+    found = run(monkeypatch, box, "remove", **WG)
+    assert found["status"] == "online" and "Disabled the gateway" in found["setup"][0]["detail"]  # fmt: skip
+    assert "Fireware Web UI" in found["setup"][0]["detail"]
+    assert gate["enable"] is False and box.applied == json.dumps(box.vpn)
+    box.vpn["gateway"].clear()
+    assert "Nothing of this tunnel" in run(monkeypatch, box, "remove", **WG)["setup"][0]["detail"]  # fmt: skip
+    assert run(monkeypatch, box, "state", **WG)["setup"][0]["detail"] == "gone"
+
+
+@pytest.mark.parametrize("at, left", [("proposal", "Nothing of it is on the Firebox"), ("version", "disabled the gateway"), ("gateway st-", "disabled the gateway"), ("add-to-policy", "disabled the gateway")])  # fmt: skip
+def test_a_firebox_that_refuses_is_switched_off(monkeypatch, at, left):
+    box = Firebox()
+    box.refuse = at
+    found = apply(monkeypatch, box, **WG)
+    assert found["status"] == "error" and found["left"] is False, found
+    assert left in found["reason"]
+    assert all(not g["enable"] for g in box.vpn["gateway"].values())
+
+
+def test_a_firebox_checks_the_key_and_the_name_of_the_interface(monkeypatch):
+    box = Firebox()
+    found = run(monkeypatch, box, "read", sign=wgt.ADMIN, pin=None)
+    assert found["fingerprint"] == wgt.PIN and site_vpn._refused(found) and not box.seen
+    found = run(monkeypatch, box, "read", sign=("admin", "wrong"), pin=wgt.PIN)
+    assert site_vpn._refused(found)
+    with pytest.raises(setup.Problem, match="name of the external interface"):
+        site_vpn.MAKES["watchguard"].lines({}, task("watchguard", link="External; reboot"))  # fmt: skip

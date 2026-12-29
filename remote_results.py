@@ -57,7 +57,7 @@ class SetupLine(Record):
         "commit",  # flare_paloalto.py
         *("account", "policy"),  # watchguard_setup.py
         *("plugin", "traffic"),  # firewall_makes.py
-        *("tunnel", "routes", "nat"),  # site_vpn_side.py
+        *("tunnel", "routes", "nat", "limit"),  # site_vpn_side.py
     ]
     state: Literal["ready", "change", "choose", "done", "fail", "skip"]
     detail: str = Field(max_length=500)

@@ -223,3 +223,51 @@ def test_firewalls_over_ssh_sign_in_first(boxes, monkeypatch):
         name = stored()[0]["name"]
         assert name in ssh.text(asa) and name in ssh.text(tik)
         shot("15-built-asa-mikrotik")
+
+
+def test_a_firebox_whose_interface_and_networks_are_typed(boxes, monkeypatch):
+    """WatchGuard: Stratum cannot read it and cannot delete there, and says both."""
+    import test_site_vpn_shells as ssh
+
+    box = ssh.Firebox()
+    with db.engine.begin() as c:
+        db.run(c, "DELETE FROM devices WHERE platform='panos'")
+    add("laredo-fw", "Laredo", "watchguard", box.address, key=None)
+    inner = site_vpn.connection_checks.run_check
+
+    async def run_check(user, session, data, request, device=None, task=None):
+        if data.address != box.address:
+            return await inner(user, session, data, request, device, task)
+        listeners = await ssh.serve(monkeypatch, [box])
+        try:
+            found = await setup.run(data.address, ACCOUNT, task)
+        finally:
+            for x in listeners:
+                x.close()
+        return json.loads(json.dumps(found))
+
+    monkeypatch.setattr(site_vpn.connection_checks, "run_check", run_check)
+    with console() as g:
+        shot, page = shooter(g), g.locator("#sv-body")
+        g.evaluate("siteVpn.open()")
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("Sign in to laredo-fw")
+        expect(page).to_contain_text("port 4118")
+        g.fill("[name=sign-user]", ssh.wgt.ADMIN[0])
+        g.fill("[name=sign-password]", ssh.wgt.ADMIN[1])
+        g.click("[data-sv=sign]")
+        g.click("[data-sv=trust]")
+        expect(page).to_contain_text("External interface, as the firewall names it")
+        expect(page.locator(".alert")).to_have_count(0)
+        n = g.evaluate("siteVpn && [...document.querySelectorAll('#sv-body input')].find(i=>i.value==='External').name.at(-1)")  # fmt: skip
+        g.fill(f"[name=public{n}]", "8.8.4.60")
+        g.fill(f"[name=more{n}]", "10.6.0.0/24")
+        shot("16-firebox-typed")
+        phone(g, shot, "16-firebox-typed-phone")
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("cannot delete a gateway or a tunnel")
+        shot("17-firebox-review")
+        phone(g, shot, "17-firebox-review-phone")
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("The tunnel is built", timeout=30000)
+        assert box.vpn["gateway"][stored()[0]["name"]]["enable"]

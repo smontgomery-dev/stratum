@@ -12,8 +12,9 @@ const siteVpn = (() => {
   const e = escapeText;
   const dialog = () => $('site-vpn'), body = () => $('sv-body');
   const HAND = 'hand', STEPS = ['Firewalls','Review','Build'];
-  const PARTS = {tunnel:'Tunnel', routes:'Routes', nat:'NAT', policy:'Traffic', commit:'Commit'};
+  const PARTS = {tunnel:'Tunnel', routes:'Routes', nat:'NAT', policy:'Traffic', commit:'Commit', limit:'Removing it'};
   const MARKS = {ready:'ok', change:'change', done:'ok', fail:'fail', skip:'skip'};
+  const SSH = {asa:22, srx:22, mikrotik:22, watchguard:4118};
   let state = null, run = 0;
 
   const side = device => ({device:device || '', found:null, link:'', public:'', networks:[], more:'', sign:null, held:null, need:null});
@@ -50,7 +51,7 @@ const siteVpn = (() => {
       <div class="pair"><label>Administrator<input name="sign-user" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value="admin"></label>
         <label>Password<input name="sign-password" type="password" maxlength="256" autocomplete="new-password"></label></div>
       ${f?.platform==='asa' ? `<label>Enable password<input name="sign-enable" type="password" maxlength="128" autocomplete="new-password" placeholder="Empty when it is the same"></label>` : ''}
-      <p>Used for this only and never stored. ${f?.sign ? 'Stratum signs in over SSH, port 22.' : 'It must be an administrator without two-factor sign-in.'}</p>
+      <p>Used for this only and never stored. ${SSH[f?.platform] ? `Stratum signs in over SSH, port ${SSH[f.platform]}.` : 'It must be an administrator without two-factor sign-in.'}</p>
       <button type="button" class="primary" data-sv="sign"${off()}>Sign in and continue</button>
       ${need.rights ? `<details class="fg-less"><summary>Or give Stratum's key the rights</summary><p>${e(need.why)}</p><pre tabindex="0"><code>${e(need.rights)}</code></pre></details>` : ''}</div>`;
 
@@ -62,7 +63,7 @@ const siteVpn = (() => {
       ${n ? `<option value="${HAND}"${s.device===HAND?' selected':''}>Another firewall, not in Stratum</option>` : ''}</select></label>`;
     const o = state.other, hand = b.device && byHand(b);
     const stop = state.info?.why ? `<div class="alert" role="alert">${e(state.info.why)}</div>` : '';
-    const none = state.info && !list.some(f=>!f.why) ? `<p class="uh-note">${icon('warning')}<span>Stratum builds tunnels on FortiGate, Palo Alto, Cisco ASA, Juniper SRX and MikroTik firewalls. There is none here yet.</span></p>` : '';
+    const none = state.info && !list.some(f=>!f.why) ? `<p class="uh-note">${icon('warning')}<span>Stratum builds tunnels on FortiGate, Palo Alto, WatchGuard, Cisco ASA, Juniper SRX and MikroTik firewalls. There is none here yet.</span></p>` : '';
     return `<p class="fg-lead">Choose the two firewalls. Stratum builds an IPsec tunnel between them, with the routes and rules it needs.</p>
       ${stop}${none}<div class="pair">${pick(a,0)}${pick(b,1)}</div>
       ${hand ? `<p class="fg-lead sv-hand">Stratum builds its own side and shows you what to enter on this one.</p>
@@ -82,11 +83,12 @@ const siteVpn = (() => {
     const one = (s,n) => {
       const f = firewall(s.device);
       return `<fieldset class="sv-end"><legend>${logo(f.platform)}<b>${e(f.name)}</b><small>${e(f.site)}</small></legend>
-        <div class="pair"><label>Internet interface<select name="link${n}">${s.found.links.map(l=>`<option value="${e(l.name)}"${l.name===s.link?' selected':''}>${e(l.name)} · ${e(l.address)}</option>`).join('')}</select></label>
+        <div class="pair">${s.found.typed ? `<label>External interface, as the firewall names it<input name="link${n}" maxlength="41" autocomplete="off" value="${e(s.link)}"></label>` :
+          `<label>Internet interface<select name="link${n}">${s.found.links.map(l=>`<option value="${e(l.name)}"${l.name===s.link?' selected':''}>${e(l.name)} · ${e(l.address)}</option>`).join('')}</select></label>`}
         <label>Its internet address<input name="public${n}" maxlength="15" inputmode="decimal" autocomplete="off" value="${e(s.public)}"></label></div>
         ${s.found.links.find(l=>l.name===s.link)?.open===false ? `<p class="uh-note">${icon('warning')}<span>The address on this interface is a private one. If a router in front of it has the internet address, enter that one here.</span></p>` : ''}
         <b class="sv-label">Networks that use the tunnel</b>
-        <div class="sv-nets">${s.found.networks.map(x=>`<label class="pc-check"><input type="checkbox" name="net${n}" value="${e(x.network)}"${s.networks.includes(x.network)?' checked':''}><span>${e(x.network)} <small>${e(x.at)}</small></span></label>`).join('') || '<small>Stratum found none. Enter them below.</small>'}</div>
+        <div class="sv-nets">${s.found.typed ? '<small>Stratum cannot read the networks of this make. Enter them below.</small>' : ''}${s.found.networks.map(x=>`<label class="pc-check"><input type="checkbox" name="net${n}" value="${e(x.network)}"${s.networks.includes(x.network)?' checked':''}><span>${e(x.network)} <small>${e(x.at)}</small></span></label>`).join('') || (s.found.typed ? '' : '<small>Stratum found none. Enter them below.</small>')}</div>
         <label>More networks<input name="more${n}" maxlength="300" autocomplete="off" value="${e(s.more)}" placeholder="10.20.0.0/16"></label></fieldset>`;
     };
     return `${state.sides.map((s,n)=>byHand(s) ? '' : one(s,n)).join('')}${alert()}${progress()}
@@ -209,7 +211,7 @@ const siteVpn = (() => {
   async function planned() {
     const bad = managed().find(s=>!ip(s.public) || !s.networks.length && !nets(s.more).length);
     if (bad) {
-      Object.assign(state,{step:0, view:'edit', error:`${firewall(bad.device).name}: ${ip(bad.public) ? 'choose at least one network.' : 'enter its internet address.'}`});
+      Object.assign(state,{step:0, view:'edit', error:bad.found?.typed && !bad.public && state.view!=='edit' ? '' : `${firewall(bad.device).name}: ${ip(bad.public) ? 'choose at least one network.' : 'enter its internet address.'}`});
       return draw();
     }
     const plan = await send('/plan',wanted(),'Checking what it takes on both sides…');
@@ -346,7 +348,7 @@ const siteVpn = (() => {
         const f = firewall(value);
         if (n && f?.why==='hand') Object.assign(state.other,{name:f.name});
         draw(); body().elements[name]?.focus({preventScroll:true});
-      } else if (/^link[01]$/.test(name)) {
+      } else if (/^link[01]$/.test(name) && !state.sides[n].found.typed) {
         keep();
         state.sides[n].public = state.sides[n].found.links.find(l=>l.name===value).address;
         draw();
@@ -356,7 +358,7 @@ const siteVpn = (() => {
   }
   function show() { mount(); state = fresh(); dialog().showModal() }
   return {
-    capable: d => ['fortigate','panos','asa','srx','mikrotik'].includes(d?.platform),
+    capable: d => ['fortigate','panos','watchguard','asa','srx','mikrotik'].includes(d?.platform),
     // ``device``: the first firewall, already chosen.
     async open(device='') {
       if (!admin) return;
