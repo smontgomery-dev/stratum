@@ -585,3 +585,17 @@ def test_the_key_goes_nowhere_else(unifi):
     task = {"op": "unifi-read", "remove": False, "approve": "", "items": [ONE], "site": SITE, "own": True, "skip": [], "place": "", "known": [], "taken": []}  # fmt: skip
     found = asyncio.run(fu.run("192.0.2.9", ["default", unifi_lab.KEY], task, httpx.MockTransport(elsewhere)))  # fmt: skip
     assert found["status"] == "error" and set(seen) == {"192.0.2.9"}
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [{}, {"sum": "x"}, {"sum": "x", "items": "<b>"}, {"sum": 1, "items": 1}, {"sum": "x", "items": 10**30}],
+)  # fmt: skip
+def test_an_answer_of_another_shape_changes_nothing(client, unifi, wrong):
+    """A relay sends the outcome. Only one of the right shape is kept."""
+    turn_on(client, unifi)
+    before = kept()
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE flare_unifi SET asked=:n", n=db.now())
+        fu.record(c, unifi.uid, {"place": before["place"], "code": "ok"} | wrong)
+    assert kept() == before

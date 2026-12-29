@@ -597,6 +597,12 @@ def asked(c, device):
 def record(c, device, outcome, error=False):
     """What became of it. Without an outcome the next poll tries again."""
     outcome = outcome if isinstance(outcome, dict) and not error else {}
+    if outcome.get("code") in ("ok", "off") and not (
+        isinstance(outcome.get("sum"), str)
+        and type(outcome.get("items")) is int
+        and 0 <= outcome["items"] <= MOST
+    ):
+        outcome = {}  # a relay sent this: nothing of another shape is kept
     for r in sql(
         c,
         "SELECT * FROM flare_unifi WHERE device=:i AND asked IS NOT NULL",

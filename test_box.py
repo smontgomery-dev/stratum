@@ -31,6 +31,15 @@ HOST = "127.0.0.1"
 CODE = "ABCD-EFGH-2345-MNOP"
 
 
+@pytest.fixture(autouse=True)
+def umask():
+    """box_guard.main() sets its own for the whole process: not for the tests after these."""
+    before = os.umask(0o022)
+    os.umask(before)
+    yield
+    os.umask(before)
+
+
 def ready(client):
     """A site without a connector."""
     pairing = prepare(client)

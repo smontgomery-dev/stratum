@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.12 · 2026-12-29 · `06e7e87aa9eb`
+
+### Features and improvements
+
+- Stratum can set up Stratum Flare on a UniFi gateway for you: it shows every change first, then adds an address list and policies that block inbound, outbound and at the gateway itself, and keeps the list up to date. It can remove everything again.
+- On a UniFi controller with several UniFi sites, Stratum Flare is set up for each site by itself, with that site's own addresses. Turning it off at a site takes its policies and list out of that site's UniFi gateway.
+- Security › Flare has the steps for a WatchGuard Firebox with Fireware 2026.4 or later: it reads the list every 20 minutes and blocks these addresses in both directions.
+- UniFi gateways and WatchGuard Fireboxes report port scans to Stratum Flare from their logs. Stratum now reads the log format of UniFi Network 9.3 and later.
+
 ## 2026.12.29.11 · 2026-12-29 · `ec334d769301`
 
 ### Features and improvements
