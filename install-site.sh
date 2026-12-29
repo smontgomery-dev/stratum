@@ -40,6 +40,12 @@
 # (the one it reaches the hub from), so DHCP/DNS agents and switch setup can aim at
 # the connector. STRATUM_LAN_ADDRESS=192.0.2.10 chooses another.
 #
+# A new install allows the four things below by itself, as a relay from the ISO does.
+# None of them opens a port or reads traffic until it is turned on in Stratum. Decoys
+# and DNS blocking are left off where this computer already uses one of their ports,
+# and intrusion detection needs Docker and 4 GB of memory. A later run of this script
+# changes them only when asked.
+#
 # STRATUM_CAPTURE=1 lets Stratum administrators capture packets on this host's network
 # cards (Troubleshooting > Packet capture). In Docker it starts a second, small
 # container that may read network traffic; the Linux service gets that one right
@@ -587,7 +593,9 @@ else
 fi
 
 step "Setting up ports and the firewall"
+NEW_INSTALL=
 if [ ! -f .env ]; then
+    NEW_INSTALL=1
     networks=$(tr -d ' \n' < "$SECRETS/networks" 2>/dev/null || true)
     [ -n "$networks" ] || fail "The hub sent no management networks for this site"
     old=$(umask); umask 077
@@ -767,7 +775,34 @@ elif [ -n "$(setting TPM_DEVICE)" ]; then
     mv .env.next .env
 fi
 
-# Packet captures on this host's network cards: off until someone asks for them here.
+# A new install does what a relay from the ISO does (box-setup.sh), so that Stratum
+# offers the same on every relay: packet capture, intrusion detection where it can run,
+# decoys and DNS blocking. None of them opens a port or reads traffic until it is turned
+# on in Stratum. STRATUM_CAPTURE=0 and the like leave one out, and a later run changes
+# nothing that was not asked for. On a server that already uses a port of the decoys or
+# of DNS, that one stays off: its firewall rule would open the server's own service.
+if [ -n "$NEW_INSTALL" ]; then
+    : "${STRATUM_CAPTURE:=1}"
+    if [ -z "${STRATUM_IDS:-}" ] && [ "$MODE" = docker ] && [ "$STRATUM_CAPTURE" = 1 ]; then
+        memory=$(awk '/^MemTotal:/ {print int($2 / 1024)}' "${STRATUM_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo 0)
+        case $(uname -m) in
+            x86_64|amd64|aarch64|arm64) [ "${memory:-0}" -lt 3500 ] || STRATUM_IDS=1 ;;
+        esac
+    fi
+    if [ -z "${STRATUM_DECOYS:-}" ]; then
+        by=
+        for port in 23 80 445; do by=${by:-$(holder "$port" t)}; done
+        if [ -z "$by" ]; then STRATUM_DECOYS=1
+        else say "Decoys are left off: $by already uses one of TCP 23, 80 and 445 here. To allow them anyway: sudo STRATUM_DECOYS=1 sh $DIR/install.sh"; fi
+    fi
+    if [ -z "${STRATUM_DNS:-}" ]; then
+        # Ubuntu's own resolver answers on 127.0.0.53 only and is not in the way.
+        by=$(ss -Hlunp 'sport = :53' 2>/dev/null | grep -v -e '127\.0\.0\.5[34]' -e '\[::1\]' | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n 1 | tr -cd 'A-Za-z0-9._-')
+        if [ -z "$by" ]; then STRATUM_DNS=1
+        else say "DNS blocking is left off: $by already answers DNS here. To allow it anyway: sudo STRATUM_DNS=1 sh $DIR/install.sh"; fi
+    fi
+fi
+# Packet captures on this host's network cards. A later run changes them only when asked.
 case ${STRATUM_CAPTURE:-} in
     '') ;;
     1) case ,$(setting COMPOSE_PROFILES), in *,capture,*) ;; *) store COMPOSE_PROFILES capture ;; esac ;;

@@ -596,6 +596,7 @@ def test_site_script_installs_a_linux_service(tmp_path):
     result, env, calls = run(
         arguments=("--linux",),
         STRATUM_SETUP_CODE=("hub.example.net code." + "a" * 64),
+        STRATUM_DNS="0",
         **settings,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1203,7 +1204,7 @@ def test_intrusion_detection_is_chosen_with_one_setting(tmp_path):
     """STRATUM_IDS starts the engine and the packet capture it needs, and takes only
     itself away again."""
     run, _ = site_script(tmp_path)
-    result, env, _ = run(STRATUM_IDS="1")
+    result, env, _ = run(STRATUM_IDS="1", STRATUM_DECOYS="0", STRATUM_DNS="0")
     assert result.returncode == 0, result.stdout + result.stderr
     assert env["COMPOSE_PROFILES"] == "capture,ids"
     assert "Intrusion detection is installed" in result.stdout
@@ -1239,7 +1240,7 @@ def test_intrusion_detection_is_chosen_with_one_setting(tmp_path):
 
 def test_dns_is_allowed_with_one_setting(tmp_path):
     run, _ = site_script(tmp_path)
-    result, env, _ = run(STRATUM_DNS="1", STRATUM_DECOYS="1")
+    result, env, _ = run(STRATUM_DNS="1", STRATUM_DECOYS="1", STRATUM_CAPTURE="0")
     assert result.returncode == 0, result.stdout + result.stderr
     assert env["COMPOSE_PROFILES"] == "decoy,dns" and env["DNS"] == "1"
     assert "Security > DNS lookups" in result.stdout
@@ -1251,6 +1252,40 @@ def test_dns_is_allowed_with_one_setting(tmp_path):
     assert "--profile dns rm -sf dns" in calls
     result, _, _ = run(STRATUM_DNS="yes")
     assert result.returncode and "must be 1 or 0" in result.stdout + result.stderr
+
+
+def test_a_new_install_offers_what_a_relay_from_the_iso_offers(tmp_path):
+    """A new install on somebody's own Linux allows the same as box-setup.sh does on a
+    relay from the ISO. A later run changes nothing that was not asked for, and a port
+    that the server already uses keeps its feature off."""
+    run, _ = site_script(tmp_path)
+    info = tmp_path / "meminfo"
+    info.write_text("MemTotal: 8000000 kB\nMemAvailable: 8000000 kB\n")
+    result, env, _ = run(STRATUM_MEMINFO=info.as_posix())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert env["COMPOSE_PROFILES"] == "capture,ids,decoy,dns"
+    assert env["DECOYS"] == "1" and env["DNS"] == "1"
+    # Taken away once, it stays away on the next run.
+    result, env, _ = run(STRATUM_DNS="0", STRATUM_IDS="0", STRATUM_MEMINFO=info.as_posix())
+    assert result.returncode == 0 and env["COMPOSE_PROFILES"] == "capture,decoy"
+    result, env, _ = run(STRATUM_MEMINFO=info.as_posix())
+    assert result.returncode == 0 and env["COMPOSE_PROFILES"] == "capture,decoy"
+
+
+def test_a_new_install_leaves_a_busy_server_alone(tmp_path):
+    run, _ = site_script(tmp_path)
+    (tmp_path / "busy").write_text("80 nginx\n53 named\n")
+    info = tmp_path / "meminfo"
+    info.write_text("MemTotal: 2000000 kB\nMemAvailable: 2000000 kB\n")
+    result, env, _ = run(STRATUM_MEMINFO=info.as_posix())
+    assert result.returncode == 0, result.stdout + result.stderr
+    # Too little memory for intrusion detection, and the web and DNS servers stay alone.
+    assert env["COMPOSE_PROFILES"] == "capture"
+    assert "DECOYS" not in env and "DNS" not in env
+    assert "nginx already uses" in result.stdout and "named already answers" in result.stdout
+    # Somebody who asks for them gets them.
+    result, env, _ = run(STRATUM_DECOYS="1")
+    assert result.returncode == 0 and env["COMPOSE_PROFILES"] == "capture,decoy"
 
 
 def test_dns_runs_apart_from_the_connector():
