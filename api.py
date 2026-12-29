@@ -106,6 +106,7 @@ import mail
 import maintenance
 import meraki
 import meraki_networks
+import meraki_reporting
 import mobile
 import netsearch
 import notes
@@ -2997,23 +2998,69 @@ class MerakiKey(BaseModel):
         return self.password.get_secret_value().strip()
 
 
+class MerakiAccess(BaseModel):
+    """An API key as typed, or the network whose saved key is used again."""
+
+    host: Literal[meraki.HOSTS] = meraki.HOSTS[0]  # type: ignore[valid-type]
+    password: SecretStr = Field(default=SecretStr(""), max_length=512)
+    saved: str = Field(default="", max_length=40)
+
+    def key(self, c, user):
+        """(host, key) for this request."""
+        if not self.saved:
+            return self.host, self.password.get_secret_value().strip()
+        held = meraki_networks.stored_key(c, user["tenant"], self.saved)
+        if not held:
+            raise HTTPException(404, "That saved API key is no longer in Stratum")
+        return held
+
+
 class MerakiChoice(BaseModel):
     address: str = Field(min_length=3, max_length=120)
     site: str = Field(min_length=1, max_length=80)
     label: str = Field(default="", max_length=120)
 
 
-class MerakiChoices(MerakiKey):
+class MerakiChoices(MerakiAccess):
     networks: list[MerakiChoice] = Field(min_length=1, max_length=500)
 
 
+@app.get("/meraki/keys")
+def meraki_keys(user: ScopedUser):
+    """API keys that can be used again for the next site, without the keys themselves."""
+    access.require_admin(user)
+    if user["scope"]:
+        return {"keys": []}
+    with engine.connect() as c:
+        return {"keys": meraki_networks.saved_keys(c, user["tenant"])}
+
+
+@app.get("/meraki/networks/{uid}/reporting")
+def meraki_reporting_state(uid: str, user: ScopedUser):
+    """Whether syslog and SNMP of this network can be set up now, and why not."""
+    with engine.connect() as c:
+        return meraki_reporting.state(c, user, uid)
+
+
+@app.post("/meraki/networks/{uid}/reporting")
+async def meraki_reporting_change(
+    uid: str, data: meraki_reporting.Change, user: ScopedUser
+):
+    """Review syslog and SNMP of a Meraki network, or set what was reviewed."""
+    return await meraki_reporting.change(user, uid, data)
+
+
 @app.post("/meraki/networks/discover")
-async def meraki_discover(data: MerakiKey, user: ScopedUser):
+async def meraki_discover(data: MerakiAccess, user: ScopedUser):
     """List every organization and network a Dashboard API key reaches. Nothing is saved."""
-    have = await asyncio.to_thread(
-        hosted_allowed, user, data.host, meraki_networks.mapped
-    )
-    found = await meraki_networks.discover(data.host, data.key)
+
+    def ready():
+        with engine.connect() as c:
+            host, key = data.key(c, user)
+        return hosted_allowed(user, host, meraki_networks.mapped), host, key
+
+    have, host, key = await asyncio.to_thread(ready)
+    found = await meraki_networks.discover(host, key)
     return meraki_networks.mark_mapped(found, have)
 
 
@@ -3027,11 +3074,14 @@ def meraki_enroll(data: MerakiChoices, user: ScopedUser):
         )
     try:
         with engine.begin() as c:
+            host, key = data.key(c, user)
+            if not key:
+                raise HTTPException(422, "Paste the Dashboard API key")
             added = meraki_networks.enroll(
                 c,
                 user,
-                data.host,
-                data.key,
+                host,
+                key,
                 [choice.model_dump() for choice in data.networks],
                 access.enrollment_target,
                 audit,

@@ -9,13 +9,16 @@ the first organization, and more than ``limit`` requests a second to one organiz
 are answered with 429, as the real dashboard does.
 """
 
+import json
 import re
 import time
+from datetime import UTC, datetime
 
 import httpx
 
 KEY = "lab-dashboard-key"
 SMALL_KEY = "lab-key-one-customer"
+WRITE_KEY = "lab-key-full-administrator"
 HARBOR, LAKESIDE, SUMMIT, MILL = "100001", "100002", "100003", "100004"
 ORGANIZATIONS = {
     HARBOR: "Harbor Dental",
@@ -53,6 +56,12 @@ class Dashboard:
         self.networks = dict(NETWORKS)
         self.vlans_off = {"N_3001"}
         self.offline = {"Q2SW-1001-0002"}
+        self.no_lan_ip = False  # As a real MX, which reports only its WAN addresses.
+        self.unlicensed: set = set()  # Networks without Advanced Security.
+        self.syslog: dict = {}
+        self.snmp: dict = {}
+        self.spoil = False  # Saves something else than it was asked for.
+        self.now = time.time
 
     def transport(self):
         return httpx.MockTransport(self.answer)
@@ -79,7 +88,9 @@ class Dashboard:
                         "networkId": uid,
                         "productType": kind,
                         "model": model,
-                        "lanIp": f"{lan}.{last}",
+                        "lanIp": None
+                        if self.no_lan_ip and kind == "appliance"
+                        else f"{lan}.{last}",
                         "firmware": firmware,
                         "tags": [],
                     }
@@ -137,11 +148,12 @@ class Dashboard:
 
     def answer(self, request):
         self.requests.append(request)
-        assert request.method == "GET"
+        writes = request.method == "PUT" and request.url.path.endswith(("/devices/syslog/servers", "/snmp"))  # fmt: skip
+        assert request.method == "GET" or writes
         if request.url.host != "api.meraki.com":
             return self.error(401, "Invalid API key")
         key = request.headers.get("authorization", "").removeprefix("Bearer ")
-        if key not in (KEY, SMALL_KEY):
+        if key not in (KEY, SMALL_KEY, WRITE_KEY):
             return self.error(401, "Invalid API key")
         seen = [HARBOR] if key == SMALL_KEY else list(ORGANIZATIONS)
         path = request.url.path.removeprefix("/api/v1")
@@ -168,6 +180,18 @@ class Dashboard:
             self.recent[org] = [*recent, stamp]
             if len(recent) >= self.limit:
                 return self.error(429, "Rate limit exceeded", **{"Retry-After": "1"})
+        if writes:
+            if key != WRITE_KEY:
+                return self.error(403, "Access to this resource is forbidden")
+            body = json.loads(request.content)
+            if rest == "/snmp":
+                self.snmp[uid] = {"access": "none"} if self.spoil else body
+                self.spoil = False
+                return httpx.Response(200, json=body)
+            servers = body["servers"]
+            self.syslog[uid] = servers[:-1] if self.spoil else servers
+            self.spoil = False
+            return httpx.Response(200, json={"network": {"id": uid}, **body})
         if kind == "networks":
             return self.network(request, uid, rest)
         return self.organization(request, org, rest)
@@ -191,6 +215,46 @@ class Dashboard:
                         "dhcpHandling": "Run a DHCP server",
                     }
                     for n, name, third in VLANS
+                ],
+            )
+        if rest == "/snmp":
+            return httpx.Response(200, json=self.snmp.get(uid, {"access": "none"}))
+        if rest == "/appliance/security/events" and appliance:
+            if uid in self.unlicensed:
+                return self.error(400, "Advanced Security is not licensed")
+            at = lambda ago: datetime.fromtimestamp(self.now() - ago, UTC).isoformat().replace("+00:00", "Z")  # fmt: skip
+            alert = {
+                "eventType": "IDS Alert",
+                "deviceMac": "e0:55:3d:00:00:01",
+                "srcIp": "198.51.100.77:34195",
+                "destIp": f"{lan}.50:443",
+                "protocol": "tcp/ip",
+                "priority": "1",
+                "blocked": True,
+                "message": "SERVER-WEBAPP JBoss JMX console access attempt",
+                "signature": "1:21516:9",
+            }
+            scanned = {
+                "eventType": "File Scanned",
+                "clientName": "front-desk",
+                "clientMac": "10:dd:b1:eb:88:f8",
+                "srcIp": f"{lan}.51",
+                "destIp": "203.0.113.48",
+                "protocol": "http",
+                "uri": "http://files.example/setup.exe?token=private",
+                "canonicalName": "PUA.Win.Dropper.Example",
+                "destinationPort": 80,
+                "disposition": "Malicious",
+                "action": "Blocked",
+            }
+            return httpx.Response(
+                200,
+                json=[
+                    alert | {"ts": at(60)},
+                    alert | {"ts": at(61)},
+                    scanned | {"ts": at(7200)},
+                    scanned
+                    | {"ts": at(7300), "disposition": "Clean", "action": "Allowed"},
                 ],
             )
         if rest == "/appliance/singleLan" and appliance:
@@ -300,6 +364,57 @@ class Dashboard:
                     for d in of("appliance")
                 ],
             )
+        if rest == "/appliance/vpn/statuses":
+            rows = []
+            for d in of("appliance"):
+                others = [
+                    {"networkId": u, "networkName": n[1], "reachability": "reachable"}
+                    for u, n in self.networks.items()
+                    if n[0] == org and n[5] and u != d["networkId"]
+                ]
+                rows.append(
+                    {
+                        "networkId": d["networkId"],
+                        "deviceSerial": d["serial"],
+                        "deviceStatus": status(d),
+                        "vpnMode": "hub",
+                        "merakiVpnPeers": others,
+                        "thirdPartyVpnPeers": [
+                            {
+                                "name": "Billing provider",
+                                "publicIp": "198.51.100.200",
+                                "reachability": "unreachable",
+                            }
+                        ],
+                    }
+                )
+            return self.paged(request, rows)
+        if rest == "/devices/syslog/servers/byNetwork":
+            rows = [
+                {"network": {"id": u}, "servers": s}
+                for u, s in self.syslog.items()
+                if u in wanted
+            ]
+            return self.paged(request, rows, wrap=True)
+        if rest == "/devices/syslog/servers/roles/byNetwork":
+            names = {
+                "applianceEventLog": "Appliance Event Log",
+                "applianceIpfilter": "Appliance Flows",
+                "applianceUrlLog": "Appliance URLs",
+                "securityEvents": "Security Events",
+                "switchEventLog": "Switch Event Log",
+                "wirelessEventLog": "Wireless Event Log",
+                "wirelessIpfilter": "Wireless Flows",
+                "airMarshalEvents": "Air Marshal Events",
+            }
+            rows = [
+                {
+                    "network": {"id": u},
+                    "available": [{"name": n, "value": v} for v, n in names.items()],
+                }
+                for u in wanted
+            ]
+            return self.paged(request, rows, wrap=True)
         if rest == "/devices/uplinksLossAndLatency":
             return httpx.Response(
                 200,

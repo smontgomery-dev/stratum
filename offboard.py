@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 import backups
 import db
+import firewall_logs
 import platforms
 import receiver_ports
 import replacement
@@ -422,6 +423,7 @@ def purge(c, uid):
     run(c, "DELETE FROM syslog_messages WHERE device=:i", i=uid)
     run(c, "UPDATE discovery_found SET device=NULL WHERE device=:i", i=uid)
     run(c, "DELETE FROM maintenance_targets WHERE device=:i", i=uid)
+    firewall_logs.forget_device(c, uid)
     # The rest cascade, but explicit deletes keep both engines and older schemas alike.
     for table in (
         "wlan_reports",

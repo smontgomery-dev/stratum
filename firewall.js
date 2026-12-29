@@ -50,7 +50,7 @@ const firewallView = (() => {
       watchguard: `Fireware Web UI: System &gt; Logging &gt; Syslog Server: tick <b>Send log messages to these syslog servers</b>, add <code>${ip}</code> port ${port}, format <b>Syslog</b>, with the Traffic and Event types. Turn on <b>Send a log message</b> (Logging) in the policies you want to see.`,
       sonicwall: `Device &gt; Log &gt; Syslog: add a syslog server <code>${ip}</code>, port ${port}, and choose the default syslog format.`,
       sophos: `System services &gt; Log settings: add a syslog server <code>${ip}</code>, UDP ${port}, then tick Firewall, DHCP, DNS and IPS logs for it.`,
-      meraki: `Network-wide &gt; General &gt; Reporting: add a syslog server <code>${ip}</code> port ${port} with roles <b>Flows</b>, <b>Event Log</b> and <b>Security events</b>.`,
+      meraki: `Network-wide &gt; General &gt; Reporting: add a syslog server <code>${ip}</code> port ${port} with roles <b>Appliance event log</b>, <b>Appliance flows</b> and <b>Security events</b>. Turn on <b>Syslog</b> logging for the rules you want to see under Security &amp; SD-WAN &gt; Configure &gt; Firewall.`,
       mikrotik: `<pre><code>/system logging action add name=stratum target=remote remote=${ip} remote-port=${port}\n/system logging add topics=firewall action=stratum\n/system logging add topics=dhcp action=stratum\n/system logging add topics=dns action=stratum</code></pre>Add <code>log=yes</code> to the filter rules you want to see.`,
       linux: `rsyslog: add <code>*.* @${ip}:${port}</code> to a file in <code>/etc/rsyslog.d/</code> and restart rsyslog. Add a <code>LOG</code> (iptables) or <code>log</code> (nftables) action to the rules you want to see; dnsmasq and ISC dhcpd logs are read too.`,
     };
@@ -85,6 +85,9 @@ const firewallView = (() => {
   }
 
   function setupPanel(f, added=false) {
+    // An MX read from the dashboard gets its syslog and SNMP from the guided setup.
+    const parent = f.device && devices.find(d => d.id === f.device)?.parent;
+    if (parent) return merakiNetworks.reporting(parent);
     const {panel, action} = opUI;
     const form = panel((added ? 'Added · ' : 'Syslog setup · ') + f.name,
       (added ? `<p>${esc(f.name)} is added. Now point its syslog at the Stratum Relay.</p>` : '') +
@@ -112,8 +115,13 @@ const firewallView = (() => {
         setupPanel(values, true);
       });
     const {site, vendor} = form.elements;
+    const cloud = document.createElement('p');
+    cloud.hidden = true;
+    cloud.innerHTML = '<b>A Meraki MX starts with an API key.</b> The setup then guides you through syslog and SNMP. <button type="button" class="primary">Set up Cisco Meraki</button>';
+    cloud.lastElementChild.onclick = () => { logs.stop(); $('guide').close(); merakiNetworks.open(site.value) };
+    if (!currentUser.scope) vendor.closest('label').after(cloud);
     const logs = logSetup(form.querySelector('[data-logs]'), site.value, vendor.value);
-    vendor.onchange = () => logs.vendor(vendor.value);
+    vendor.onchange = () => { logs.vendor(vendor.value); cloud.hidden = vendor.value !== 'meraki' };
     site.onchange = () => logs.site(site.value);
   }
 
@@ -124,13 +132,15 @@ const firewallView = (() => {
     };
     const rows = list.firewalls.map(f => {
       const fresh = f.last_seen && now() - f.last_seen < 900;
-      const badge = !f.connector ? '<span class="badge error">No Stratum Relay at this site</span>'
+      const badge = recent(f.cloud_read) ? `<span class="badge online">${fresh ? 'Dashboard and syslog' : 'From the dashboard'}</span>`
+        : f.device && !f.last_seen ? `<span class="badge stale">${f.cloud_read ? 'Last read '+esc(date(f.cloud_read)) : 'Waiting for the dashboard'}</span>`
+        : !f.connector ? '<span class="badge error">No Stratum Relay at this site</span>'
         : fresh ? '<span class="badge online">Receiving</span>'
         : f.last_seen ? `<span class="badge stale">Last message ${esc(date(f.last_seen))}</span>` : '<span class="badge partial">Waiting for first message</span>';
-      return `<article><div class="op-row"><span class="fw-firewalls-logo">${firewallVendors.badge(f.vendor)}</span><b>${esc(f.name)}</b><span>${esc(f.address)} · ${esc(vendorNames[f.vendor] || f.vendor)} · ${esc(f.site)}</span>${badge}
-        ${admin && f.connector ? `<button data-logs-for="${esc(f.id)}">Syslog setup</button>` : ''}${admin ? `<button data-remove="${esc(f.id)}">Remove</button>` : ''}</div>
-        <p><small>${number(f.messages)} messages · traffic ${number(f.traffic)} · DNS ${number(f.dns)} · DHCP ${number(f.dhcp)} · events ${number(f.events)}</small>${reports(f)}</p>
-        ${!f.last_seen ? `<details><summary>How to point it here</summary><p>${setupHint(f.vendor, receiver(f.site))}</p></details>` : ''}</article>`;
+      return `<article><div class="op-row"><span class="fw-firewalls-logo">${firewallVendors.badge(f.vendor)}</span><b>${esc(f.name)}</b><span>${f.cloud ? '' : esc(f.address)+' · '}${esc(vendorNames[f.vendor] || f.vendor)} · ${esc(f.site)}</span>${badge}
+        ${admin && (f.device ? !currentUser.scope : f.connector) ? `<button data-logs-for="${esc(f.id)}">${f.device ? 'Syslog and SNMP' : 'Syslog setup'}</button>` : ''}${admin && !f.device ? `<button data-remove="${esc(f.id)}">Remove</button>` : ''}</div>
+        <p><small>${f.device && !f.last_seen ? `Security events ${number(f.events)}. Connections and sign-ins need its syslog.${admin && !currentUser.scope ? ' Choose Syslog and SNMP to set it up.' : ''}` : `${number(f.messages)} messages · traffic ${number(f.traffic)} · DNS ${number(f.dns)} · DHCP ${number(f.dhcp)} · events ${number(f.events)}`}</small>${reports(f)}</p>
+        ${!f.last_seen && !f.device ? `<details><summary>How to point it here</summary><p>${setupHint(f.vendor, receiver(f.site))}</p></details>` : ''}</article>`;
     }).join('');
     return rows || `<p>No firewall added yet. ${admin ? 'Add one, then point its remote syslog at the Stratum Relay of its site.' : 'An administrator can add one.'}</p>`;
   }
@@ -155,6 +165,7 @@ const firewallView = (() => {
     let steps = false;
     const lines = seen.map(f => {
       const name = `<b>${esc(f.name)}</b>`;
+      if (recent(f.cloud_read)) return `${name} is working: the Meraki dashboard lists no security event in this window. They need the Advanced Security license, with intrusion prevention and malware protection turned on.`;
       if (!f.last_seen) return `${name} has not sent any log yet.`;
       if (f.last_seen < since) return `${name} has sent nothing in this window. Its last message came ${esc(date(f.last_seen))}.`;
       const forti = f.vendor === 'fortigate' || profiles(f).length;
@@ -319,7 +330,7 @@ const firewallView = (() => {
   const redraw = () => { forced = true; held = null; return showOperation() };
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = demoOnly('Firewall logs','Firewall logs need Stratum Core and a Stratum Relay that receives the firewall\'s syslog.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Firewall logs','Firewall logs need Stratum Core, and a Stratum Relay that receives the firewall\'s syslog or a Meraki API key.'); return }
     const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
     const mine = root.querySelector('.fwlog');
     // The page refreshes itself: leave it alone while someone types or reads older rows.
@@ -360,7 +371,7 @@ const firewallView = (() => {
       if (first) first.onclick = () => addForm(sites, list.vendors);
       return;
     }
-    const receiving = list.firewalls.filter(f => recent(f.last_seen)).length, all = list.firewalls.length;
+    const receiving = list.firewalls.filter(f => recent(f.last_seen) || recent(f.cloud_read)).length, all = list.firewalls.length;
     const well = receiving === all;
     root.innerHTML = `<div class="fwlog auth"><details id="fwlog-firewalls" ${(folded ?? !well) ? 'open' : ''}><summary><b>Firewalls</b> ${badge(well ? 'online' : 'partial', `${receiving} of ${all} receiving`)}</summary>
         ${firewallsBlock(list, ports)}${admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : ''}
@@ -444,7 +455,7 @@ const firewallView = (() => {
   let stripKey = '', stripAt = 0, stripData = null;
   const recent = t => t && now() - t < 900;
   // A firewall's logs can come from another of its addresses than the one polled, so the name pairs them too.
-  const same = (f, d) => f.site === d.site && (f.address === d.address || f.name === d.name);
+  const same = (f, d) => f.device ? f.device === d.id : f.site === d.site && (f.address === d.address || f.name === d.name);
   async function strip(box) {
     const key = tenant+'|'+$('site').value;
     if (key !== stripKey || Date.now()-stripAt > 30000) {
@@ -452,7 +463,7 @@ const firewallView = (() => {
       try { stripData = (await api('firewalls?' + query({}))).firewalls } catch { stripData = [] }
       if (key !== stripKey || box.dataset.page !== 'devices') return;
     }
-    const polled = devices.filter(d => isFirewall(d) && (!$('site').value || d.site === $('site').value));
+    const polled = devices.filter(d => isGateway(d) && !isMxSnmp(d) && (!$('site').value || d.site === $('site').value));
     const logs = stripData || [];
     const cards = polled.map(d => ({d, log:logs.find(f => same(f, d))}))
       .concat(logs.filter(f => !polled.some(d => same(f, d))).map(log => ({log})));
@@ -464,7 +475,8 @@ const firewallView = (() => {
       const word = d ? (up ? 'Online' : !inUse(d) ? labels.ignored : status(d) === 'pending' ? 'First poll pending' : sending ? 'SNMP failing, logs arriving' : 'Not answering')
         : sending ? 'Receiving logs' : log.last_seen ? 'No logs since '+date(log.last_seen) : 'No logs yet';
       const h = d?.latest?.health || {};
-      const facts = d && up ? [h.cpu != null && 'CPU '+h.cpu+'%', h.memory != null && 'Memory '+h.memory+'%', h.sessions != null && number(h.sessions)+' sessions'].filter(Boolean).join(' · ')
+      const facts = d && up ? [h.cpu != null && 'CPU '+h.cpu+'%', h.memory != null && 'Memory '+h.memory+'%', h.sessions != null && number(h.sessions)+' sessions',
+        h.tunnels != null && h.tunnels+h.tunnels_down > 0 && `${number(h.tunnels)} of ${number(h.tunnels+h.tunnels_down)} VPN tunnels up`].filter(Boolean).join(' · ')
         : log ? number(log.messages)+' log lines received' : '';
       return `<article class="fw-card" tabindex="0" role="button" ${d ? `data-device="${esc(d.id)}"` : `data-logs="${esc(log.id)}"`}>
         ${firewallVendors.badge(d ? d.platform : log.vendor)}<div><b>${esc(d?.name || log.name)}</b><small>${esc(d ? platformRegistry[d.platform]?.label || vendorNames[d.platform] || 'Firewall' : vendorNames[log.vendor] || 'Firewall')} · ${esc(d?.address || log.address)} · ${esc(d?.site || log.site)}</small>
@@ -498,9 +510,22 @@ const firewallView = (() => {
         (h.ha_role ? ' · '+({active:'active','standby':'standby',passive:'passive','active-primary':'active primary','active-secondary':'active secondary'})[h.ha_role] : '') : null) : '';
     const tunnels = h && (h.tunnels != null || h.tunnels_down != null) ? `<p class="report-note"><button class="link" data-goto-vpn>Open VPN tunnels</button></p>` : '';
     const users = h?.remote_users != null || ['panos','fortigate','asa','ftd','checkpoint','watchguard'].includes(d.platform) ? '<p class="report-note"><button class="link" data-goto-vpn-clients>See who is connected to the client VPN</button></p>' : '';
-    const logs = log ? `<p class="report-note">${recent(log.last_seen) ? 'Receiving its logs' : log.last_seen ? 'Last log '+date(log.last_seen) : 'No logs received yet'} · ${number(log.messages)} lines.
+    const mx = d.platform === 'meraki-mx';
+    const logs = mx ? merakiLogs(d, log) : log ? `<p class="report-note">${recent(log.last_seen) ? 'Receiving its logs' : log.last_seen ? 'Last log '+date(log.last_seen) : 'No logs received yet'} · ${number(log.messages)} lines.
       <button class="link" data-firewall-logs="${esc(log.id)}">Open firewall logs</button></p>` : '';
     return (stats ? `<div class="fw-stats">${stats}</div>` : '') + restApi(d) + tunnels + users + logs;
+  }
+  // An MX: security events come from its dashboard, connections only from its syslog.
+  function merakiLogs(d, log) {
+    const read = d.latest?.meraki_member?.security_read;
+    const events = read === 'unavailable' ? 'The Meraki dashboard gives no security events for this MX. They need the Advanced Security license.' :
+      read === 'ok' ? 'Security events are read from the Meraki dashboard.' : '';
+    const sending = recent(log?.last_seen) ? ' Syslog arrives.' : log?.last_seen ? ' Last syslog line '+date(log.last_seen)+'.' : ' No syslog yet.';
+    const twin = mxSnmp(d), up = twin && ['online','partial'].includes(status(twin));
+    const snmp = !twin ? 'SNMP is not set up.' : up ? 'SNMP is read from the site.' : twin.latest?.reason ? 'SNMP: '+twin.latest.reason : 'Waiting for the first SNMP answer.';
+    return `<p class="report-note">${esc(events+sending)} ${log ? `<button class="link" data-firewall-logs="${esc(log.id)}">Open firewall logs</button>` : ''}
+      </p><p class="report-note">${esc(snmp)} ${twin ? `<button class="link" data-device="${esc(twin.id)}">Interfaces and traffic</button>` : ''}
+      ${admin && d.parent && !currentUser.scope && !(twin && recent(log?.last_seen)) ? `<button class="link" data-mk-reporting="${esc(d.parent)}">Set up syslog and SNMP</button>` : ''}</p>`;
   }
   // FortiGate: how the optional read-only REST API read (routing) went.
   // What the REST API token brought in, and what to change when something is missing.

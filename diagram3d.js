@@ -59,7 +59,7 @@ const diagram3d = (() => {
     });
     return spots;
   }
-  const shape = d => isController(d) ? 'controller' : isFirewall(d) ? 'firewall' : isUps(d) ? 'ups' : isHost(d) ? 'host' : 'switch';
+  const shape = d => isController(d) ? 'controller' : isGateway(d) ? 'firewall' : isUps(d) ? 'ups' : isHost(d) ? 'host' : 'switch';
 
   // ------------------------------------------------------------ building the scene
   function clear() {

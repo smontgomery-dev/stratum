@@ -676,6 +676,13 @@ function ports(rows) {
 }
 const isController = d => platformRegistry[d.platform]?.role === 'controller';
 const isFirewall = d => platformRegistry[d.platform]?.role === 'firewall';
+// The way out of a site. A Meraki MX is read through its dashboard, not over SNMP.
+const isGateway = d => isFirewall(d) || d.platform==='meraki-mx';
+// The entry that reads the same MX over SNMP from the site (meraki_reporting.py). It has its
+// interfaces and their traffic, and is shown as a part of the MX, not as a second firewall.
+const mxSnmpName = d => (d.name.replace(/[^\w.-]+/g,'-').slice(0,58)||'mx')+'-snmp';
+const mxSnmp = d => d.platform!=='meraki-mx' ? null : devices.find(x=>x.platform==='firewall' && x.site===d.site && x.name===mxSnmpName(d));
+const isMxSnmp = d => d.platform==='firewall' && d.name.endsWith('-snmp') && devices.some(x=>x.platform==='meraki-mx' && x.site===d.site && mxSnmpName(x)===d.name);
 const isUps = d => platformRegistry[d.platform]?.role === 'ups';
 // A virtualization host (VMware ESXi and others): its ports are physical adapters, not a switch face.
 const isHost = d => platformRegistry[d.platform]?.role === 'host';
@@ -799,7 +806,7 @@ function linkBadge(p,model) {
 }
 // A list of ports repeats the device on every row, so it leaves the note sign out.
 function deviceLink(d,noted=true) {
-  return `<button data-device="${escapeText(d.id)}">${objectIcon(isHost(d)?'esxi':isUps(d)?'ups':isFirewall(d)?'firewall':isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span>${noted ? notesView.mark('device',d.id) : ''}</button>`;
+  return `<button data-device="${escapeText(d.id)}">${objectIcon(isHost(d)?'esxi':isUps(d)?'ups':isGateway(d)?'firewall':isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span>${noted ? notesView.mark('device',d.id) : ''}</button>`;
 }
 function apState(p) {
   return p.joined===true ? 'joined' : p.joined===false ? 'unjoined' : 'unknown';
@@ -1032,6 +1039,8 @@ function render() {
   // Drop the hidden page so its summary never doubles up with Health's in the DOM.
   if (page!=='monitoring') $('monitoring-view').replaceChildren();
   if (page!=='account') window.closeAccountPage?.();
+  // Every page but Devices, also the ones that return below.
+  if (page!=='devices') { $('firewall-strip').hidden=true; $('firewall-strip').dataset.page=page }
   $('diagram-view').hidden=page!=='diagram';
   $('settings-view').hidden=page!=='settings';
   if (page!=='settings' && $('local-ai-root')) { $('settings-view').replaceChildren(); delete $('settings-view').dataset.html; }
@@ -1679,6 +1688,8 @@ function unifiReport(v) {
 // A Meraki organization: its MS switches and MX appliances from the Dashboard API.
 function merakiReport(v) {
   const m = v.meraki, all = Array.isArray(m.devices) ? m.devices : [];
+  // A site with only a firewall is not shown as one without switches.
+  const only = m.scope==='network' && !m.switches && m.appliances;
   const state = d => d.state==='online' ? '<span class="badge online">Online</span>' : d.state==='alerting' ?
     '<span class="badge partial">Alerting</span>' : ['offline','dormant'].includes(d.state) ? `<span class="badge error">${d.state==='offline'?'Offline':'Dormant'}</span>` :
     '<span class="badge pending">Unknown</span>';
@@ -1692,7 +1703,7 @@ function merakiReport(v) {
   const cards = `<div class="radio-summary unifi-summary">
     <div>Devices online<strong>${formatCount(m.online)} of ${formatCount(network ? Math.max(known,all.length+(m.aps||[]).length) : all.length)}</strong></div>
     <div>Alerting / offline<strong>${formatCount(m.alerting)} / ${formatCount(m.offline)}</strong></div>
-    <div>MS switches / MX<strong>${formatCount(m.switches)} / ${formatCount(m.appliances)}</strong></div>
+    ${only ? `<div>MX firewall${m.appliances===1?'':'s'}<strong>${formatCount(m.appliances)}</strong></div>` : `<div>MS switches / MX<strong>${formatCount(m.switches)} / ${formatCount(m.appliances)}</strong></div>`}
     ${network ? `<div>Clients wired / Wi-Fi<strong>${formatCount(m.wired_clients)} / ${formatCount(m.wireless_clients)}</strong></div>` :
       `<div>Wired clients (1 h)<strong>${formatCount(m.wired_clients)}</strong></div>`}</div>`;
   const rows = [...all].sort((a,b)=>(a.role===b.role?0:a.role==='appliance'?-1:1) || String(a.network||'').localeCompare(String(b.network||'')) ||
@@ -1710,7 +1721,7 @@ function merakiReport(v) {
     escapeText(a.title),escapeText(a.device),escapeText(a.network||'—'),a.started?date(Date.parse(a.started)/1000):'—']);
   return cards + (alertRows.length ? '<h3>Open dashboard alerts</h3>'+table(['Severity','Alert','Device','Network','Since'],alertRows) : '') +
     (uplinks.length ? '<h3>MX uplinks</h3>'+table(['Appliance','Uplink','Status','IP','Public IP','Gateway'],uplinks) : '') +
-    (network && !rows.length ? '' : '<h3>'+(network?'Switches and appliances':'Meraki devices')+'</h3>') + (network && !rows.length ? '' : rows.length ? table(['Device','Type','Model','Status','Network','LAN IP','Firmware','Ports up','Clients'],rows) :
+    (network && !rows.length ? '' : '<h3>'+(only?'Firewall':network?'Switches and appliances':'Meraki devices')+'</h3>') + (network && !rows.length ? '' : rows.length ? table(['Device','Type','Model','Status','Network','LAN IP','Firmware','Ports up','Clients'],rows) :
     '<p>No MS switches or MX appliances in this organization.</p>');
 }
 // The Wi-Fi, VLANs and other devices of one matched Meraki network.
@@ -1942,7 +1953,7 @@ async function inspect(id,requested) {
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
     const marked=away?offboardView.marked(d,unifiConsole):'';
     const past=preview()?'':`<p class="device-past"><button type="button" class="link" data-device-history="${escapeText(d.id)}">Long-term history</button>${admin && connectionTestable(d) ? `<button type="button" class="link" data-connection-test="${escapeText(d.id)}">Test connection</button>` : ''}${admin && deviceTests.supported(d) ? `<button type="button" class="link" data-device-test="${escapeText(d.id)}">Test what Stratum reads</button>` : ''}</p>`;
-    const summaryBlock='<dl>'+summary.join('')+'</dl>'+past+marked+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+unifiSwitch(d)+report;
+    const summaryBlock='<dl>'+summary.join('')+'</dl>'+past+marked+stale+(isGateway(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+unifiSwitch(d)+report;
     const below=(list?.length?tables.replace('<h3>Recent polls</h3>',()=>unifiClients(d,wired)+'<h3>Recent polls</h3>'):tables);
     const markup=summaryBlock+below+String(wired?.state);
     if (lastInspection !== markup || requested) {

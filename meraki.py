@@ -53,6 +53,7 @@ MERAKI-CLOUD-CONTROLLER-MIB traps (``TRAPS``) should one arrive at a receiver.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import logging
@@ -928,9 +929,13 @@ def member_sample(member):
                 "clients",
                 "tags",
                 "alerts",
+                "security_read",
             )
         },
     }
+    if member.get("vpn") is not None and status != "error":
+        up = sum(t["status"] == "up" for t in member["vpn"])
+        result["health"] = {"tunnels": up, "tunnels_down": len(member["vpn"]) - up}
     if reason:
         result["reason"] = reason
     return result
@@ -1024,6 +1029,114 @@ def _watch(c, uid, latest, payload, stamp):
         logging.getLogger(__name__).warning("Meraki issue tracking skipped")
 
 
+def log_source(c, org, member, vlans, site):
+    """The LAN address an MX sends its syslog from.
+
+    Meraki's syslog guide: towards a server on the LAN, the interface of the VLAN that
+    server is in. An MX often reports no LAN address of its own, so without a Stratum
+    Relay at the site it is the gateway of its first VLAN.
+    """
+    from db import run
+
+    known = []
+    for v in vlans or []:
+        with contextlib.suppress(ValueError):
+            if v.get("source") == "mx" and address_of(v.get("gateway")):
+                known.append((ipaddress.ip_network(v["subnet"], strict=False), v["gateway"]))  # fmt: skip
+    for (address,) in run(
+        c,
+        """SELECT lan_address FROM site_connectors WHERE tenant=:t AND site=:s
+        AND revoked IS NULL AND certificate IS NOT NULL ORDER BY priority,id""",
+        t=org["tenant"],
+        s=site,
+    ):
+        if address_of(address):
+            for network, gateway in known:
+                if ipaddress.ip_address(address) in network:
+                    return gateway
+    return member.get("lan_ip") or (known[0][1] if known else None)
+
+
+def link_firewall(c, org, member, uid, site, name, vlans, events, stamp):
+    """Security, Firewall logs: one entry per MX of a matched network, with the
+    security events of the dashboard. A site needs no Stratum Relay for it. Its syslog
+    is accepted too once its LAN address is inside the site's management networks."""
+    import firewall_logs
+    from db import now, run
+    from drivers import permitted
+
+    if member.get("warm_spare") == "spare":
+        return None  # Events belong to the network, so they are kept once.
+    nets = run(
+        c,
+        """SELECT s.networks,o.networks AS parent FROM sites s JOIN organizations o
+        ON o.id=s.tenant WHERE s.tenant=:t AND s.name=:s""",
+        t=org["tenant"],
+        s=site,
+    ).first()
+    address = log_source(c, org, member, vlans, site)
+    local = bool(
+        address
+        and nets
+        and nets.networks
+        and permitted(address, nets.networks)
+        and permitted(address, nets.parent or nets.networks)
+    )
+    rows = run(
+        c,
+        """SELECT id,device,address FROM firewalls WHERE tenant=:t
+        AND (device=:d OR (site=:s AND address=:a AND device IS NULL))""",
+        t=org["tenant"],
+        d=uid,
+        s=site,
+        a=address or "",
+    ).all()
+    row = next((r for r in rows if r.device == uid), rows[0] if rows else None)
+    taken = (
+        address
+        and run(
+            c,
+            """SELECT 1 FROM firewalls WHERE tenant=:t AND site=:s AND address=:a
+        AND id<>:i""",
+            t=org["tenant"],
+            s=site,
+            a=address,
+            i=row.id if row else "",
+        ).first()
+    )
+    values = {
+        "s": site,
+        "n": name[:64],
+        # Another entry with this address keeps it, and receives the logs.
+        "a": member["serial"] if taken or not address else address,
+        "cloud": int(not local or bool(taken)),
+        "d": uid,
+    }
+    if row:
+        fid = row.id
+        run(
+            c,
+            """UPDATE firewalls SET site=:s,name=:n,address=:a,vendor='meraki',cloud=:cloud,
+            device=:d WHERE id=:i""",
+            i=fid,
+            **values,
+        )
+    else:
+        fid = secrets.token_hex(12)
+        run(
+            c,
+            """INSERT INTO firewalls(id,tenant,site,name,address,vendor,created,actor,cloud,device)
+            VALUES(:i,:t,:s,:n,:a,'meraki',:now,'meraki',:cloud,:d)""",
+            i=fid,
+            t=org["tenant"],
+            now=now(),
+            **values,
+        )
+    if events is not None:
+        firewall_logs.dashboard(c, org["tenant"], site, fid, events, stamp)
+    return fid
+
+
 def _register_firewall(c, org, member, uid, site, name):
     """An MX with a LAN address inside the site's networks is registered for its
     syslog (flows, URLs, IDS, VPN and DHCP) on Security, Firewall logs."""
@@ -1072,7 +1185,22 @@ def _register_firewall(c, org, member, uid, site, name):
         logging.getLogger(__name__).info("Meraki MX firewall registration skipped")
 
 
-def sync(c, org_id, result, stamp, wired=None, due=None):
+def _firewall(c, org, member, uid, site, name, vlans, events, stamp):
+    """VPN tunnels, the firewall log entry and security events of a matched MX."""
+    import vpn_tunnels
+
+    try:
+        with c.begin_nested():
+            if member.get("vpn") is not None:
+                place = {"id": uid, "tenant": org["tenant"], "site": site}
+                vpn_tunnels.sync(c, place, member["vpn"], stamp)
+        with c.begin_nested():
+            link_firewall(c, org, member, uid, site, name, vlans, events, stamp)
+    except Exception:  # noqa: BLE001 - never lose the network's poll
+        logging.getLogger(__name__).warning("Meraki firewall details skipped")
+
+
+def sync(c, org_id, result, stamp, wired=None, due=None, security=None):
     """Bring the organization's children in line with its latest poll. Return notes."""
     from db import run, vault
 
@@ -1166,10 +1294,10 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
                 m=serial,
                 l=json.dumps(payload),
             )
-            if platform == MX:
+            if platform == MX and not matched:
                 _register_firewall(c, org, m, uid, site, name)
         else:
-            uid = row.id
+            uid, name = row.id, row.name
             _watch(c, uid, row.latest, payload, stamp)
             moved = address and address != row.address and not taken(address, uid)
             run(
@@ -1180,6 +1308,9 @@ def sync(c, org_id, result, stamp, wired=None, due=None):
                 a=address if moved else row.address,
                 i=uid,
             )
+        if platform == MX and matched:
+            events = (security or {}).get(serial)
+            _firewall(c, org, m, uid, site, name, meraki.get("vlans"), events, stamp)
         run(c, "DELETE FROM wired_reports WHERE device=:d", d=uid)
         if listed:
             entries = [

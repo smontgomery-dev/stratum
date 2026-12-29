@@ -58,7 +58,7 @@ const wanView = (() => {
   }
   function render() {
     const site = $('site').value, links = (data?.links || []).filter(l => l.site===site);
-    const firewall = devices.some(d => d.site===site && (isFirewall(d) || ['unifi','meraki-mx'].includes(d.platform)));
+    const firewall = devices.some(d => d.site===site && (isGateway(d) || d.platform==='unifi'));
     // Without a firewall to ask there is nothing to show, except to whoever can add one.
     box.hidden = !data || !links.length && !firewall && !(admin && enrollmentEnabled);
     if (box.hidden) return;

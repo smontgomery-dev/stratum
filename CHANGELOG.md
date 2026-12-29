@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.4 · 2026-12-29 · `98d1c2f7125d`
+
+### Features and improvements
+
+- Adding Cisco Meraki is one setup, the same for a site with only a firewall and for a whole stack: paste an API key, choose the sites, done. For the next site Stratum uses the key it already has.
+- A Meraki firewall works without a Stratum Relay at the site. It is on Devices as a firewall, with its VPN tunnels, clients, VLANs and internet lines, and its intrusion and malware events are under Security › Firewall logs.
+- The last step of the Meraki setup guides you through syslog and SNMP. Stratum shows what it will set, sets it in the Meraki dashboard and checks it, or gives you the exact values to enter yourself. SNMP adds the traffic of every interface of the firewall.
+
+### Bug fixes
+
+- The firewall cards of the Devices page no longer stay on screen when you open another page.
+
 ## 2026.12.29.3 · 2026-12-29 · `e4949fc5f690`
 
 ### Features and improvements

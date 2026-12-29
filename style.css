@@ -4716,6 +4716,31 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #meraki-networks #mk-body .actions {position:sticky;bottom:0;z-index:1;background:var(--panel);padding-bottom:18px}
 #mk-body .uh-sites+.uh-hint {margin-bottom:0}
 #mk-body h3+.uh-progress {margin:-4px 0 10px}
+.mk-keys {display:grid;gap:8px;margin-bottom:18px}
+.mk-keys>b {font-size:12.5px;font-weight:600;color:var(--secondary)}
+.mk-keys>b:last-child {margin-top:10px}
+#mk-body .mk-keys button {display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:11px 14px;height:auto}
+.mk-keys button>span {flex:1;min-width:0}
+.mk-keys button b,.mk-keys button small {display:block}
+.mk-keys button small {color:var(--secondary);margin-top:2px}
+.mk-keys button svg {width:16px;height:16px;flex:none}
+#mk-body .uh-found>button {margin-left:auto;flex:none}
+.mk-why {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.mk-why>div {border:1px solid var(--line);border-radius:9px;padding:11px 14px;font-size:12.5px;line-height:1.55}
+.mk-why b {display:block;font-size:13.5px}
+.mk-why span {color:var(--secondary)}
+.mk-report section {border:1px solid var(--line);border-radius:9px;padding:13px 16px;margin:12px 0}
+.mk-report section h3 {display:flex;align-items:center;gap:9px;margin:0 0 6px;font-size:14px;text-transform:none;letter-spacing:0;color:var(--text)}
+.mk-report section h3>span {display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--tint);font-size:12px;flex:none}
+.mk-report section.done h3>span {background:color-mix(in srgb,var(--green) 20%,transparent);color:var(--green)}
+.mk-report section h3 svg {width:13px;height:13px}
+.mk-report section p {margin:6px 0 0;line-height:1.55}
+#guide .mk-report dl {display:grid;grid-template-columns:1fr;gap:8px;margin:10px 0 0;padding:12px 14px}
+#guide .mk-report dl>div {display:grid;align-items:baseline;grid-template-columns:110px minmax(0,1fr);gap:10px}
+.mk-report dt {color:var(--secondary)}
+.mk-report dd {margin:0}
+.mk-report .uh-spin {display:inline-block;vertical-align:-2px}
+@media (max-width:640px) {.mk-why {grid-template-columns:1fr}}
 #mk-body :is(.uh-cols,.uh-sites li:not(.empty)) {grid-template-columns:minmax(0,1fr) 196px minmax(0,1.05fr)}
 .uh-sites li>div:first-child {min-width:0;display:grid;gap:1px}
 .uh-sites b {font-size:13.5px;font-weight:600;overflow-wrap:anywhere}

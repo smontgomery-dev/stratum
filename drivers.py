@@ -8657,6 +8657,7 @@ class SnmpFirewall:
         "1.3.6.1.4.1.2636.": "juniper",
         "1.3.6.1.4.1.14988.": "mikrotik",
         "1.3.6.1.4.1.12325.": "freebsd",  # pfSense and OPNsense with bsnmpd
+        "1.3.6.1.4.1.29671.": "meraki",
     }
     # SonicWall: SNWL-COMMON-MIB identity, SONICWALL-FIREWALL-IP-STATISTICS-MIB load
     # and sonicSAStatTable (one row per active IPsec SA).
@@ -8986,9 +8987,11 @@ class SnmpFirewall:
         health = dict.fromkeys(
             ("cpu", "memory", "disk", "sessions", "session_rate", "tunnels", "ha")
         )
+        vendor = self.vendor(system.get(self.SYSTEM + "2.0"))
+        if vendor == "meraki":
+            return await self.meraki(session, result, described, health)
         model = await session.get([self.MODEL])
         result["model"] = self.text(model.get(self.MODEL), 80)
-        vendor = self.vendor(system.get(self.SYSTEM + "2.0"))
         tunnels = None
         fabric = None
         rules = None
@@ -9055,6 +9058,23 @@ class SnmpFirewall:
             for task in (fabric, rules):
                 if task:
                     task.cancel()
+
+    async def meraki(self, session, result, described, health):
+        """A Meraki MX answers the system group and IF-MIB, and stays silent about
+        anything else instead of refusing it, so nothing else is asked. Its health,
+        tunnels and uplinks come from the Dashboard API (meraki.py)."""
+        result.update(model=(described or "")[:80] or None, ports=None, health=health)
+        left = self.POLL_BUDGET - (time.monotonic() - self.began)
+        try:
+            result["ports"] = await asyncio.wait_for(
+                self.interfaces(session, addressed=False), max(0.1, left)
+            )
+        except (TimeoutError, QueryError) as problem:
+            result["status"] = "partial"
+            result["reason"] = (
+                str(problem)[:200] or "The MX answers SNMP too slowly to read it all"
+            )
+        return result
 
     async def settled(self, rules):
         """The policies, in the time the poll has left."""
@@ -10029,7 +10049,7 @@ class SnmpFirewall:
             sessions=sum(sessions) if sessions else None,
         )
 
-    async def interfaces(self, session):
+    async def interfaces(self, session, addressed=True):
         names = await session.walk(self.IFX + "1", self.PORT_LIMIT)
         if not names:
             names = await session.walk(self.IF + "2", self.PORT_LIMIT)
@@ -10061,8 +10081,14 @@ class SnmpFirewall:
         addresses: dict = {}
         try:
             # IP-MIB ipAddrTable: each interface address, for the Network column.
-            owner = await session.walk(self.ADDR + ".2", self.PORT_LIMIT)
-            masks = await session.walk(self.ADDR + ".3", self.PORT_LIMIT)
+            owner = (
+                await session.walk(self.ADDR + ".2", self.PORT_LIMIT)
+                if addressed
+                else {}
+            )
+            masks = (
+                await session.walk(self.ADDR + ".3", self.PORT_LIMIT) if owner else {}
+            )
             for ip, index in owner.items():
                 try:
                     net = ipaddress.ip_network(f"{ip}/{masks.get(ip)}", strict=False)
