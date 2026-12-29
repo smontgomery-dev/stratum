@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.6 · 2026-12-29 · `ece99ed5d447`
+
+### Features and improvements
+
+- New plugin Stratum Flare (Relays › Plugins): when one firewall sees an internet address scan or attack, every firewall with Flare gets that address and can block it, at every client. Nobody sees whose firewall reported it.
+- Security › Flare shows who is on the list and why, what your own firewalls reported, and the steps to let a FortiGate, a Palo Alto or another firewall read the list.
+- Security › Threat intelligence watches for lookalikes of a client's domains, such as example-login.com for example.com. Stratum finds them in the public certificate records, often before the first phishing mail, shows why each one was picked, and sends an alert for the serious ones. Add the client's domains there to start. No watched domain is sent to anybody.
+- Stratum learns what each device usually does on the network and flags what it never did before: a camera that uploads gigabytes at night, a PC that contacts a hundred others, or a printer that starts to use Remote Desktop. See Security › Suspicious clients, with a chart of the two weeks before. Learning takes a week, and Mark as expected teaches Stratum that something is normal.
+- A new alert, Unusual behavior of a device, and a sensitivity for each site: Off, Low, Normal or High. Turn the alert on under Alerts.
+
+### Bug fixes
+
+- Long connections in FortiGate logs were counted again with every interim report, so their traffic looked larger than it was. Each report now counts only what was new.
+
 ## 2026.12.29.5 · 2026-12-29 · `bb7d2b65be70`
 
 ### Features and improvements
