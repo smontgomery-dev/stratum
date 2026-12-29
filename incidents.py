@@ -12,7 +12,8 @@ A module can add its own findings without a change here: a function
 ``incident_events(c, tenant, since, until)`` in a module of ``HOOKS`` yields dicts with
 ``site``, ``key`` (stable for the same finding), ``at`` and ``last`` (first and last
 sighting), ``severity`` (high, medium, low), ``title``, ``text``, ``ip`` and ``mac``.
-Optional: ``device``, ``port`` and ``page``. It is asked every few minutes. Findings of
+Optional: ``device``, ``port`` and ``page``, and ``ended`` for something that lasts: None
+while it goes on, and it is over once no answer has it any more. It is asked every few minutes. Findings of
 low severity join an incident and never start one.
 
 DNS lookups and detections are about people, so everything here is for administrators.
@@ -73,9 +74,11 @@ HOOKS = (
     "decoys",
     "call_quality",
     "behavior",
+    "flare_watch",
+    "flare_guard",
 )
 # What is over by itself. An incident with anything else waits for a person.
-RECOVERS = ("internet", "wan", "issue", "connector", "synthetic")
+RECOVERS = ("internet", "wan", "issue", "connector", "synthetic", "flare_guard")
 # Everyone at the site notices these.
 WIDE = ("internet",)
 
@@ -400,6 +403,8 @@ def _hook(name):
         for x in found(c, tenant, since, t):
             more = {k: x[k] for k in ("ip", "mac", "device") if x.get(k)}
             more |= {k: str(x.get(k) or "") for k in ("text", "port", "page")}
+            if "ended" in x:
+                more["ended"] = x["ended"]
             severity = x["severity"] if x["severity"] in RANK else "low"
             yield _event(name, x["site"], x["key"], x["at"], x["title"], severity,
                          last=x["last"], **more)  # fmt: skip

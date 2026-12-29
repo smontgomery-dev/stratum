@@ -587,6 +587,11 @@ class FortiSwitch(Record):
     memory: int | None = Field(ge=0, le=100)
 
 
+class FlareRules(Record):
+    inbound: Literal["", "off", "gone"]
+    outbound: Literal["", "off", "gone"]
+
+
 class Switch(Identity):
     health: Health | None = None
     esxi: Esxi | None = Field(default=None, alias="_esxi")
@@ -599,6 +604,8 @@ class Switch(Identity):
     vpn_clients: VpnClients | None = Field(default=None, alias="_vpn_clients")
     # The policies of a FortiGate. Not with every poll, and older connectors send none.
     rules: FirewallRules | None = Field(default=None, alias="_rules")
+    # Whether a Palo Alto still has Stratum Flare's two rules. Not with every poll.
+    flare_rules: FlareRules | None = Field(default=None, alias="_flare_rules")
     secure: list[SecureAddress] | None = Field(
         default=None, alias="_secure", max_length=30000
     )

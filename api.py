@@ -89,6 +89,7 @@ import firewall_web
 import firmware
 import firmware_rollouts
 import flare
+import flare_guard
 import flare_hits
 import flare_known
 import flare_link
@@ -3824,6 +3825,12 @@ def flare_database(
 ):
     """The address database of all clients."""
     return flare_known.listing(user, q, level, show, page, site)
+
+
+@app.post("/flare/intended")
+def flare_intended(data: flare_guard.Intended, user: ScopedUser):
+    """A firewall that stopped using the list on purpose."""
+    return flare_guard.intended(user, data)
 
 
 @app.post("/flare/site")

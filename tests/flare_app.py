@@ -30,6 +30,7 @@ import meraki_networks
 import plugins
 import poll
 import port_config
+import reports
 from conftest import site_exchange
 from meraki_lab import WRITE_KEY
 from test_connectors import EMPTY, SITE
@@ -363,9 +364,16 @@ def test_flare(client, monkeypatch):
         shot(g, "flare-page")
         hits.locator(f"[data-address='{ATTACKER}']").click()
         expect(guide).to_contain_text("On the list: Attack on a firewall")
-        guide.locator("summary").click()
+        expect(guide).to_contain_text("What it tried")
         expect(guide).to_contain_text("192.0.2.33")
         shot(guide, "flare-address")
+        g.evaluate("document.getElementById('guide').close()")
+        now.locator("[data-address='185.220.101.9']").click()
+        expect(guide).to_contain_text("Remote Desktop")
+        shot(guide, "flare-tried")
+        g.evaluate("document.getElementById('guide').close()")
+        hits.locator(f"[data-address='{ATTACKER}']").click()
+        expect(guide).to_contain_text("What it tried")
         guide.locator("[data-off]").click()
         guide.locator("[name=note]").fill("Our web shop's payment provider")
         shot(guide, "flare-false")
@@ -407,6 +415,27 @@ def test_flare(client, monkeypatch):
         shot(g, "flare-unchosen")
         view.locator("[data-keep]").first.click()
         expect(view).not_to_contain_text("Is Flare meant to be on here?")
+        # A trial at one site, and a rule that somebody turned off.
+        client.post("/flare/site", json={"site": SITE, "trial": 3})
+        with db.engine.begin() as c:
+            db.run(
+                c,
+                """INSERT INTO flare_guard(tenant,site,thing,device,name,first,last,reads,since,missing,why)
+                SELECT tenant,site,id || :w,id,name,:n,:n,1,:n,:n,'off' FROM devices WHERE name='edge-fw'""",
+                n=db.now() - 1800,
+                w=":inbound",
+            )
+        g.evaluate("showOperation()")
+        gone = view.locator("section.panel", has=g.locator("h2:text-is('No longer protected')"))  # fmt: skip
+        expect(gone).to_contain_text("edge-fw no longer blocks Stratum Flare's addresses inbound")  # fmt: skip
+        trial = view.locator(".flare-trial")
+        expect(trial).to_contain_text("Nothing is blocked here until")
+        expect(trial).to_contain_text("that Flare would have blocked")
+        shot(g, "flare-trial")
+        gone.locator("[data-intended]").click()
+        expect(gone).to_have_count(0)
+        trial.locator("[data-begin]").click()
+        expect(trial).to_have_count(0)
         off = view.locator("section.panel", has=g.locator("h2:text-is('Taken off as false positives')"))  # fmt: skip
         expect(off).to_contain_text("payment provider")
         shot(off, "flare-removed")
@@ -423,6 +452,16 @@ def test_flare(client, monkeypatch):
         g.evaluate("document.getElementById('guide').close()")
         g.evaluate("showOperation()")
         expect(now).to_contain_text(ATTACKER)
+        # The monthly report, beside the weekly ones.
+        g.evaluate("navigate('reports')")
+        expect(view.locator("[name=flare]")).to_be_visible()
+        view.locator("[data-make-flare]").click()
+        expect(view).to_contain_text("The report is being made")
+        while reports.work():
+            pass
+        expect(view.locator("[data-pdf]")).to_be_visible(timeout=15000)
+        expect(view).to_contain_text("Caught first at other clients")
+        shot(g, "flare-reports")
         assert errors == []
         browser.close()
     server.should_exit = True

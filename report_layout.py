@@ -273,6 +273,18 @@ def _unanswered(data):
 
 def draw(data):
     """The PDF of what reports.gather() found."""
+    title, last = "Weekly network report", data["marks"][-1] - 1
+    p, local, day, span = begin(title, data, data["marks"][0], last)
+    _overview(p, data)
+    _uptime(p, data, local, day)
+    _capacity(p, data)
+    _risks(p, data, day)
+    _method(p)
+    return finish(p, data, span, local)
+
+
+def begin(title, data, first, last):
+    """(pages with the head of a report, local time, a day in words, the period in words)"""
     tz = zone(data["timezone"])
 
     def local(at):
@@ -282,26 +294,23 @@ def draw(data):
         moment = local(at)
         return f"{moment:%b} {moment.day}"
 
-    first, last = data["marks"][0], data["marks"][-1] - 1
     span = f"{day(first)} to {day(last)}, {local(last).year}"
     # Paper as the time zone suggests: Letter in the Americas, A4 elsewhere.
     size = pdf.LETTER if data["timezone"].startswith(("America/", "US/")) else pdf.A4
-    p = Pages(f"Weekly network report · {data['name']} · {span}", size, data["created"])
+    p = Pages(f"{title} · {data['name']} · {span}", size, data["created"])
     doc = p.doc
-
     doc.rect(0, 0, doc.wide, 6, ACCENT)
     doc.text(p.left, 40, "STRATUM", 9, bold=True, color=ACCENT)
-    doc.text(p.right, 40, "Weekly network report", 9, color=MUTED, align="right")
+    doc.text(p.right, 40, title, 9, color=MUTED, align="right")
     doc.text(p.left, 72, pdf.fit(data["name"], 22, p.room, True), 22, bold=True)
     doc.text(p.left, 90, f"{span} · times in {data['timezone']}", 10, color=MUTED)
     p.y = 108
+    return p, local, day, span
 
-    _overview(p, data)
-    _uptime(p, data, local, day)
-    _capacity(p, data)
-    _risks(p, data, day)
-    _method(p)
 
+def finish(p, data, span, local):
+    """The line below every page, and the file."""
+    doc = p.doc
     pages = len(doc.pages)
     made = local(data["created"])
     for i in range(pages):

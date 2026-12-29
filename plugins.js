@@ -73,18 +73,20 @@ const pluginsView = (() => {
       ${p.single ? '<p>Each site is on its own. New sites do not get it by themselves.</p>' : `<label class="inline plugin-where"><input type="radio" name="where" value="every" ${every ? 'checked' : ''}><span>Every site <small>Sites you add later get it too</small></span></label>
       <label class="inline plugin-where"><input type="radio" name="where" value="some" ${every ? '' : 'checked'}><span>Only the sites I choose</span></label>`}
       <div class="plugin-sites" ${every ? 'hidden' : ''}>${p.sites.map((s, i) => `<label class="inline"><input type="checkbox" name="s${i}" ${s.on ? 'checked' : ''}><span>${esc(s.site)} <small>${count(s.site)}</small></span></label>`).join('')}</div>
+      ${p.trial ? trialChoice(p, added) : ''}
       <footer>${action(added ? 'Save' : 'Add', true)}</footer>`, async v => {
       const some = p.single || v.where === 'some', picked = p.sites.filter((s, i) => v['s' + i] === 'on');
       if (some && !picked.length) throw new Error(added ? 'Choose at least one site. To take it off all of them, use Remove.' : 'Choose at least one site.');
-      await send({plugin:p.key, everywhere:!some, sites:some ? Object.fromEntries(picked.map(s => [s.site, true])) : {}});
+      await send({plugin:p.key, everywhere:!some, sites:some ? Object.fromEntries(picked.map(s => [s.site, true])) : {}, ...(v.trial === 'on' ? {trial:p.trial} : {})});
       $('guide').close(); again();
     });
     form.querySelectorAll('[name=where]').forEach(x => x.onchange = () => form.querySelector('.plugin-sites').hidden = x.value === 'every');
   }
 
+  const trialChoice = (p, added) => `<label class="inline plugin-where"><input type="checkbox" name="trial"><span>Begin with a trial of ${plural(p.trial, 'day')} <small>${added ? 'For the sites you add now. ' : ''}Nothing is blocked yet. You see what would have been, and blocking begins by itself after that</small></span></label>`;
   function add(p, site) {
-    panel(`Add ${p.name}`, `<p>${esc(p.line)}</p><p>${esc(p.needs)}</p><footer>${action('Add', true)}</footer>`,
-      async () => { await send({plugin:p.key, sites:{[site]:true}}); $('guide').close(); again() });
+    panel(`Add ${p.name}`, `<p>${esc(p.line)}</p><p>${esc(p.needs)}</p>${p.trial ? trialChoice(p, false) : ''}<footer>${action('Add', true)}</footer>`,
+      async v => { await send({plugin:p.key, sites:{[site]:true}, ...(v.trial === 'on' ? {trial:p.trial} : {})}); $('guide').close(); again() });
   }
 
   // A plugin on the Features tab of a connector (connector_features.js), for its site: Add

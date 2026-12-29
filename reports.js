@@ -28,11 +28,12 @@ const reportsView = (() => {
     const next = s.due ? new Date(s.due * 1000).toLocaleString([], {timeZone:s.timezone, weekday:'long', month:'long', day:'numeric', hour:'numeric', minute:'2-digit'}) : '';
     return `<form class="op-box report-form"><div class="op-row"><h2>Schedule</h2><span class="badge ${s.due ? 'online' : 'muted'}">${s.due ? 'On' : 'Off'}</span>${next ? `<small>Next report ${esc(next)} (${esc(s.timezone)})</small>` : ''}</div>
       <label class="inline"><input type="checkbox" name="enabled" ${s.enabled || !data.schedule ? 'checked' : ''}> Make a report every week</label>
+      ${data.flare || s.flare ? `<label class="inline"><input type="checkbox" name="flare" ${s.flare ? 'checked' : ''}> Make a Stratum Flare report on the 1st of every month, at the same time${s.flare_due ? `, next on ${esc(inZone(s.flare_due, s.timezone, {year:'numeric'}))}` : ''}</label>` : ''}
       <div class="report-when"><label>Day<select name="weekday">${options(weekdays.map((d, i) => [String(i), d]), String(s.weekday))}</select></label>
         <label>Time<select name="hour">${options(Array.from({length:23}, (_, i) => [String(i + 1), clock(i + 1)]), String(s.hour))}</select></label>
         <label>Time zone<select name="timezone" required>${options(zones, s.timezone)}</select></label></div>
       <label>Email it to <small>(one address per line; leave empty to only keep it here)</small><textarea name="recipients" rows="3" maxlength="6000" spellcheck="false">${esc(s.recipients.join('\n'))}</textarea></label>
-      <p>Anyone on this list gets the whole report, with device names and open risks. It covers the seven full days before the day it is made.</p>
+      <p>Anyone on this list gets the whole report, with device names and open risks. The weekly report covers the seven full days before the day it is made${data.flare ? ', the one about Stratum Flare the month before: how many attackers your firewalls blocked, and which ones other clients caught first, without their names' : ''}.</p>
       ${data.mailbox ? `<p>Sent from ${esc(data.sender)}.</p>` : '<p class="alert">No mailbox is connected, so reports are kept here but not emailed. <button type="button" class="link" data-alerts>Set up email delivery</button></p>'}
       <div class="op-row"><button type="submit" class="primary">Save schedule</button></div><p role="alert"></p></form>`;
   }
@@ -40,14 +41,18 @@ const reportsView = (() => {
   function list(data) {
     if (!data.reports.length) return empty('history','No reports yet','Make one now, or save a schedule and the first one appears here on its day.');
     const can = data.schedule?.recipients.length && data.mailbox;
-    return table(['Week','Polls answered','Internet','Open issues','Health score','Status','Report'], data.reports.map(r => {
+    const weekly = data.reports.filter(r => r.kind !== 'flare'), monthly = data.reports.filter(r => r.kind === 'flare');
+    const about = r => `<b>${esc(span(r))}</b><small class="port-sub">${r.scheduled ? 'Scheduled' : 'Made by ' + esc(r.actor)}, ${esc(date(r.created))}</small>`;
+    const file = r => r.bytes ? `<span class="op-row"><button type="button" data-pdf="${esc(r.id)}">${icon('download')}PDF</button>${can && ['done','failed'].includes(r.state) ? `<button type="button" class="link" data-email="${esc(r.id)}">${r.emailed ? 'Email again' : 'Email'}</button>` : ''}</span>` : '—';
+    const n = (r, k) => r.summary ? formatCount(r.summary[k]) : '—';
+    return (weekly.length ? table(['Week','Polls answered','Internet','Open issues','Health score','Status','Report'], weekly.map(r => {
       const s = r.summary;
-      return [`<b>${esc(span(r))}</b><small class="port-sub">${r.scheduled ? 'Scheduled' : 'Made by ' + esc(r.actor)}, ${esc(date(r.created))}</small>`,
+      return [about(r),
         s ? share(s.answered) : '—', s ? share(s.internet) : '—',
         s ? `${formatCount(s.open_issues)}${s.critical_issues ? `<small class="port-sub">${formatCount(s.critical_issues)} critical</small>` : ''}` : '—',
         s?.score ?? '—', status(r),
-        r.bytes ? `<span class="op-row"><button type="button" data-pdf="${esc(r.id)}">${icon('download')}PDF</button>${can && ['done','failed'].includes(r.state) ? `<button type="button" class="link" data-email="${esc(r.id)}">${r.emailed ? 'Email again' : 'Email'}</button>` : ''}</span>` : '—'];
-    }));
+        file(r)];
+    })) : '') + (monthly.length ? `<h3>Stratum Flare</h3>${table(['Time','Attackers blocked','Caught first at other clients','Connections blocked','Status','Report'], monthly.map(r => [about(r), n(r, 'blocked'), n(r, 'elsewhere'), r.summary ? formatCount(r.summary.in + r.summary.out) : '—', status(r), file(r)]))}` : '');
   }
 
   async function save(id) {
@@ -65,7 +70,7 @@ const reportsView = (() => {
   function draw(root, data) {
     const making = data.reports.some(r => r.state === 'queued');
     root.innerHTML = `<div id="report-page"><p>A PDF for the whole organization: uptime of devices and internet connections, how full ports and devices are, and the open risks.</p>
-      ${form(data)}<div class="op-row report-head"><h2>Reports</h2><button type="button" data-make ${making ? 'disabled' : ''}>${making ? 'Making a report…' : 'Make a report now'}</button></div>
+      ${form(data)}<div class="op-row report-head"><h2>Reports</h2><span class="op-row"><button type="button" data-make ${making ? 'disabled' : ''}>${making ? 'Making a report…' : 'Make a report now'}</button>${data.flare ? `<button type="button" data-make-flare ${making ? 'disabled' : ''}>Stratum Flare, last 30 days</button>` : ''}</span></div>
       <p role="status">${esc(state.note)}</p><div data-list>${list(data)}</div></div>`;
     const say = text => { state.note = text; root.querySelector('[role=status]').textContent = text };
     const box = root.querySelector('form');
@@ -76,7 +81,7 @@ const reportsView = (() => {
       button.disabled = true;
       try {
         const recipients = f.recipients.value.split(/[\s,;]+/).filter(Boolean);
-        await api('reports/schedule', {enabled:f.enabled.checked, weekday:Number(f.weekday.value), hour:Number(f.hour.value), timezone:f.timezone.value, recipients});
+        await api('reports/schedule', {enabled:f.enabled.checked, weekday:Number(f.weekday.value), hour:Number(f.hour.value), timezone:f.timezone.value, recipients, flare:!!f.flare?.checked});
         state.note = f.enabled.checked ? 'Schedule saved.' : 'Weekly reports are off.';
         root.dataset.dirty = '';
         await again();
@@ -85,10 +90,10 @@ const reportsView = (() => {
     box.oninput = () => { root.dataset.dirty = '1' };
     const alerts = box.querySelector('[data-alerts]');
     if (alerts) alerts.onclick = () => navigate('alerts');
-    root.querySelector('[data-make]').onclick = async e => {
+    for (const b of root.querySelectorAll('[data-make],[data-make-flare]')) b.onclick = async e => {
       e.target.disabled = true;
       try {
-        await api('reports', {timezone:box.elements.timezone.value});
+        await api('reports', {timezone:box.elements.timezone.value, ...('makeFlare' in b.dataset ? {kind:'flare'} : {})});
         state.note = 'The report is being made. It appears below in a moment.';
         await again();
       } catch (error) { say(error.message); e.target.disabled = false }
@@ -124,6 +129,7 @@ const reportsView = (() => {
     if (root.dataset.dirty === '1' && root.querySelector('#report-page form') && root.reportTenant === tenant) {
       const making = data.reports.some(r => r.state === 'queued'), make = root.querySelector('[data-make]');
       make.disabled = making; make.textContent = making ? 'Making a report…' : 'Make a report now';
+      if (root.querySelector('[data-make-flare]')) root.querySelector('[data-make-flare]').disabled = making;
       root.querySelector('[data-list]').innerHTML = list(data);
       wire(root, data, text => { state.note = text; root.querySelector('[role=status]').textContent = text });
       return;

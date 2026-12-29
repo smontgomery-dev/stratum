@@ -11,12 +11,10 @@ from test_connectors import SITE
 from test_flare import (
     ATTACKER,
     DAY,
-    GUESSER,
     SCANNER,
     bravo,
     firewall,
     flow,
-    guesses,
     packed,
     plug,
     scan,
@@ -25,6 +23,7 @@ from test_flare import (
 from test_flare_link import public, stranger
 
 __all__ = ["firewall", "public", "stranger"]
+ONCE = "185.220.101.40"
 HQ, NORTH = "Bravo HQ", "Bravo North"
 
 
@@ -79,7 +78,7 @@ def test_a_site_that_is_off_neither_reports_nor_blocks(client, firewall):
 def test_the_settings_of_a_site_are_its_own(client, firewall):
     other = bravo(client, (HQ, NORTH))
     plug(other, HQ, NORTH)
-    told(firewall, [*scan(SCANNER), *guesses(GUESSER)])
+    told(firewall, [*scan(SCANNER), *scan(ONCE)])
     for port in (22, 23, 445, 3389, 5900):
         flow(HQ, SCANNER, "93.184.216.34", port, "block", other)
     flare.make()
@@ -87,13 +86,13 @@ def test_the_settings_of_a_site_are_its_own(client, firewall):
     before = configs(other, NORTH) | configs("default", SITE)
     login(client, "bravo-admin")
     done = client.post("/flare/site", json={"site": HQ, "level": "medium", "days": 7})
-    assert done.json() == {"site": HQ, "level": "medium", "days": 7}
+    assert done.json() == {"site": HQ, "level": "medium", "days": 7, "trial": 0}
     assert "flare:medium:7" in ff.run_due()
     assert packed("flare:medium:7") == ([SCANNER], 1)
     assert configs(other, NORTH) | configs("default", SITE) == before
     with db.engine.connect() as c:
         assert fm.addresses(c, other, HQ) == [SCANNER]
-        assert fm.addresses(c, other, NORTH) == sorted([GUESSER, SCANNER], key=lambda x: tuple(map(int, x.split("."))))  # fmt: skip
+        assert fm.addresses(c, other, NORTH) == sorted([ONCE, SCANNER], key=lambda x: tuple(map(int, x.split("."))))  # fmt: skip
         assert fk.choice(c, other, NORTH) == fk.DEFAULT == ("low", 30)
         assert fk.choice(c, "default", SITE) == fk.DEFAULT
     page = client.get("/flare").json()
@@ -104,9 +103,9 @@ def test_the_settings_of_a_site_are_its_own(client, firewall):
     rows = client.get("/flare/known").json()["rows"]
     assert {x["address"]: (x["state"], x["blocks"]) for x in rows} == {
         SCANNER: ("blocked", 2),
-        GUESSER: ("some", 1),
+        ONCE: ("some", 1),
     }
-    one = client.get("/flare/address", params={"address": GUESSER}).json()
+    one = client.get("/flare/address", params={"address": ONCE}).json()
     assert one["blocked"] == [NORTH] and one["of"] == 2
 
 
@@ -207,7 +206,7 @@ def test_sites_that_got_it_with_every_site(client):
     # Changing its settings does not say that it was meant to be on.
     client.post("/flare/site", json={"site": NORTH, "days": 9})
     assert marked()[NORTH]
-    assert client.post("/flare/site", json={"site": NORTH, "keep": True}).json() == {"site": NORTH, "level": "low", "days": 9}  # fmt: skip
+    assert client.post("/flare/site", json={"site": NORTH, "keep": True}).json() == {"site": NORTH, "level": "low", "days": 9, "trial": 0}  # fmt: skip
     assert marked() == {HQ: False, NORTH: False}
     plugin(client, sites={NORTH: False})
     with db.engine.connect() as c:

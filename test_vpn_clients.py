@@ -82,8 +82,10 @@ def test_palo_alto_users_with_an_api_key():
     assert (dana["computer"], dana["kind"]) == ("LT-114", "GlobalProtect (IPsec)")
     assert 595 <= dana["seconds"] <= 610
     assert (sam["username"], sam["seconds"]) == ("sam@corp.example", None)
-    # One fixed read-only command. The key is in a header, never in the URL or body.
-    (request,) = seen
+    # One fixed read-only command, and now and then whether Stratum Flare's rules are there
+    # (test_flare_guard.py). The key is in a header, never in the URL or body.
+    request, *others = seen
+    assert all("action=show" in r.content.decode() for r in others)
     body = request.content.decode()
     assert request.url.path == "/api/" and not request.url.query
     assert "type=op" in body and "current-user" in body and KEY not in body

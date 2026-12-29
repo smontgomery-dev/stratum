@@ -491,8 +491,12 @@ def stamp(c, **more):
     import threat_feeds
 
     said = sorted(
-        (r.address, r.kind, r.reasons, min(r.seen, 3))
-        for r in run(c, "SELECT DISTINCT address,kind,reasons,seen FROM flare_reports")
+        (r.address, r.kind, r.reasons, r.grade)
+        for r in run(
+            c,
+            """SELECT DISTINCT r.address,r.kind,r.reasons,COALESCE(g.grade,1) AS grade
+            FROM flare_reports r LEFT JOIN flare_grades g ON g.address=r.address""",
+        )
     )
     body, _ = _state(c)
     body.update(
@@ -541,6 +545,7 @@ def make(now=None):
             now,
             found.again,
         )
+        flare_known.grade(c, now)
         for (_, address, _), x in rows.items():
             x["w"] = seen.get(address, 1)
         old = {
@@ -649,10 +654,11 @@ def good(c, ours):
     latest."""
     rows = run(
         c,
-        """SELECT address,MIN(kind) AS kind,SUM(tries) AS tries,MIN(first_seen) AS first,
-        MAX(last_seen) AS last,
-        CASE WHEN MAX(seen)>=3 THEN 3 WHEN MAX(seen)=2 THEN 2 ELSE 1 END AS grade
-        FROM flare_reports GROUP BY address ORDER BY 6 DESC,2,5 DESC,1""",
+        """SELECT r.address,MIN(r.kind) AS kind,SUM(r.tries) AS tries,
+        MIN(r.first_seen) AS first,MAX(r.last_seen) AS last,
+        COALESCE(MAX(g.grade),1) AS grade FROM flare_reports r
+        LEFT JOIN flare_grades g ON g.address=r.address
+        GROUP BY r.address ORDER BY 6 DESC,2,5 DESC,1""",
     ).all()
     # The allowlist and the sites' addresses count at once, not with the next round.
     return [r for r in rows if not _spared(r.address, ours)]
@@ -662,7 +668,7 @@ def chosen(rows, choice, now=None):
     """Those of ``good`` that a site with this choice (flare_known.choice) blocks."""
     import flare_known
 
-    floor, since = flare_known.LEVELS[choice[0]], (now or db.now()) - choice[1] * DAY
+    floor, since = flare_known.FLOOR[choice[0]], (now or db.now()) - choice[1] * DAY
     return [r for r in rows if r.grade >= floor and r.last >= since]
 
 
@@ -673,10 +679,11 @@ FILE, OFF = "flare", "flare:off"
 
 def file_name(choice):
     """The name of the file for a site. None: the plugin was turned off there. Its firewall
-    then gets an empty list, because without an answer it would keep its last one."""
+    then gets an empty list, because without an answer it would keep its last one. The same
+    during the trial of a site."""
     import flare_known
 
-    if choice is None:
+    if choice is None or choice[0] == "none":
         return OFF
     return FILE if choice == flare_known.DEFAULT else f"flare:{choice[0]}:{choice[1]}"
 
@@ -774,12 +781,14 @@ def _logs(c, tenant, site, now):
 def listing(user, site="", days=7):
     """The page: the list, what the own firewalls added, and how each site takes part."""
     import firewall_feeds
+    import flare_guard
     import flare_hits
     import flare_known
     import flare_link
     import flare_meraki
     import flare_setup
     import flare_unifi
+    import flare_watch
     import threat_feeds
     from tenancy import require_admin
 
@@ -833,6 +842,7 @@ def listing(user, site="", days=7):
                     }
                 )
         links = flare_link.links(c, tenant)
+        said = flare_known.settings(c, tenant)
         gates = flare_setup.firewalls(c, tenant)
         kept = flare_meraki.states(c, tenant)
         unifi = flare_unifi.states(c, tenant)
@@ -849,7 +859,8 @@ def listing(user, site="", days=7):
                 ],
                 "meraki": kept.get(p["site"], []),
                 "unifi": unifi.get(p["site"], []),
-                "level": choices[p["site"]][0],
+                "level": said[tenant, p["site"]][0],
+                "trial": flare_known.trial_state(c, tenant, p["site"], said, now),
                 "days": choices[p["site"]][1],
                 "blocks": len(held[p["site"]]),
                 "unchosen": p["site"] in unchosen,
@@ -860,6 +871,8 @@ def listing(user, site="", days=7):
         labels = firewall_feeds.LABELS
         met = flare_hits.summary(c, user, site, days, rows, blocked, now)
         removed = flare_hits.removed(c, user)
+        inside = flare_watch.page(c, tenant, site)
+        missing = flare_guard.missing(c, tenant, site)
     return {
         "enabled": threat_feeds.enabled(),
         "made": body.get("made"),
@@ -887,6 +900,8 @@ def listing(user, site="", days=7):
         ],
         "mine": {"total": len(mine), "rows": mine[:SHOWN]},
         "hits": met,
+        "inside": inside,
+        "missing": missing,
         "removed": removed,
         "may_remove": not user["scope"],
         "sites": parts,
@@ -941,3 +956,10 @@ def plugin_chosen(c, tenant, sites):
             t=tenant,
             s=site,
         )
+
+
+def plugin_trial(c, tenant, sites, days):
+    """These sites were just added, and begin by only counting."""
+    import flare_known
+
+    flare_known.trial(c, tenant, sites, days)

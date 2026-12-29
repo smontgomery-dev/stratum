@@ -223,6 +223,31 @@ def like(row, way):
     )
 
 
+async def standing(address, key, port, pin, transport=None):
+    """Whether the two rules still deny the list, for flare_guard.py: {way: "", "off" or
+    "gone"}. None when the key may not read them."""
+    out = {}
+    try:
+        async with Api(address, key, port, pin, transport) as api:
+            for way, name in RULE.items():
+                answer = await api.config(
+                    "show", f"{RULES}/entry[@name='{name}']", missing=True
+                )
+                row = answer.one("result", "entry") if answer else None
+                if answer and row is None:
+                    return None  # not in a form Stratum knows
+                side = "source" if way == "inbound" else "destination"
+                if not row or NAME not in members(row, side):
+                    out[way] = "gone"
+                elif yes(row, "disabled") or yes(row, "negate-" + side) or row.get("action") not in ("deny", "drop"):  # fmt: skip
+                    out[way] = "off"
+                else:
+                    out[way] = ""
+    except (Problem, drivers.Denied, drivers.PinMismatch, httpx.HTTPError, ValueError):
+        return None
+    return out
+
+
 def log_profile(rules):
     """The log forwarding profile most rules use, so that these logs go there too."""
     used = [r.get("log-setting", limit=63) for r in rules]

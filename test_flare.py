@@ -258,7 +258,7 @@ def test_the_days_are_a_setting(client, firewall):
             == 422
         )
     done = client.post("/flare/site", json={"site": SITE, "days": 7})
-    assert done.json() == {"site": SITE, "level": "low", "days": 7}
+    assert done.json() == {"site": SITE, "level": "low", "days": 7, "trial": 0}
     now = db.now()
     assert flare.make(now + 6 * DAY) == 1 and flare.make(now + 8 * DAY) == 0
     bravo(client)

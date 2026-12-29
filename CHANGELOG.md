@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.14 · 2026-12-29 · `210d9245351f`
+
+### Features and improvements
+
+- Click an address in Stratum Flare to see what it tried: the ports and their usual service, which of your addresses, when, and whether anything got through.
+- A device inside that tries to reach an address on Stratum Flare's list is an incident with the name of the device.
+- Stratum opens an incident when a firewall stops reading the Stratum Flare list, or when its block rule is turned off or gone.
+- The threat level in Stratum Flare also counts whether an address attacked or guessed passwords, and whether other threat lists name it.
+- A site can begin Stratum Flare with a trial of 7 days that blocks nothing and shows what would have been blocked. Sites that block today go on.
+- A monthly PDF about Stratum Flare: how many attackers were blocked, and which ones other clients caught first, without naming them.
+
 ## 2026.12.29.13 · 2026-12-29 · `3db2ec32d757`
 
 ### Features and improvements
