@@ -5,9 +5,12 @@ site with the plugin adds what its firewall saw to one list, and gets that list:
 that its firewall reads from the Stratum Relay and blocks (firewall_feeds.py, list
 ``flare``), and as findings when such an address gets in (threat_feeds.scan).
 
-What gets an address on the list:
+What gets an address on the list, where it stays until nobody saw it for ``STAY`` days (each
+site can choose another number, flare_known.py). A connection from it that
+any firewall with the plugin blocks counts as seen, on every port, so one that keeps coming
+stays. The logs may be gone by then: ``flare_reports`` itself remembers.
 
-- a scan, until ``SCANS`` after the last one:
+- a scan:
   - connections to at least ``PORTS`` different services blocked by one site's firewall on
     one day. Only TCP, and only ports that name a service (``_service``): late answers of
     an ordinary web server arrive at high ports and would look like a port scan. Web and
@@ -17,7 +20,7 @@ What gets an address on the list:
     also of different organizations. Not web and mail, which search engines, monitoring
     and mail servers try everywhere;
   - a TCP scan that the firewall itself found and named;
-- an attack, until ``ATTACKED`` after the last one, at one organization:
+- an attack, at one organization:
   - password guessing: failed VPN or administrator sign-ins on one day, for at least
     ``ACCOUNTS`` different accounts and ``FAILURES`` in all. One account alone never
     counts, because that is somebody's phone with an old password;
@@ -70,8 +73,8 @@ STATE = "_flare"
 DAY = 86400
 EVERY = 300
 KNOWN = 30 * DAY  # people's own addresses are looked for this far back
-ATTACKED = 7 * DAY
-SCANS = 2 * DAY
+STAY = 30  # days on the list after it was last seen
+SCANS = 2 * DAY  # scans are looked for this far back
 USED = 4 * DAY
 FAILURES = 10
 ACCOUNTS = 4
@@ -79,7 +82,7 @@ ATTACKS = 3
 PORTS = 5
 FIREWALLS = 3
 CLIENTS = 5
-MOST = {"attack": 500, "scan": 2500}  # per organization
+MOST = {"attack": 1000, "scan": 5000}  # per organization
 ROOM = 10_000  # entries of the firewalls' file
 SHOWN = 200
 MAIL = (25, 465, 587)
@@ -152,7 +155,18 @@ def _account(value):
 
 
 class _Found(dict):
-    """{(organization, address, kind): what its firewalls saw}"""
+    """{(organization, address, kind): what its firewalls saw}
+
+    ``also``: {(organization, address, site): (first, last)} of blocked tries that are too
+    few for a report, at a service nobody uses by mistake (flare_known.py).
+    ``fresh``: what the logs say, without what only the list remembers.
+    ``again``: {(organization, address, site): last} of blocked connections."""
+
+    def __init__(self):
+        super().__init__()
+        self.also: dict = {}
+        self.fresh: dict = {}
+        self.again: dict = {}
 
     def add(self, tenant, ip, kind, why, tries, sites, first, last):
         x = self.setdefault(
@@ -270,6 +284,9 @@ def _blocked(c, found, places, since):
         if len(at) >= FIREWALLS:
             for (tenant, site), r in at.items():
                 found.add(tenant, ip, "scan", SWEEP, r.tries, {site}, r.first, r.last)
+        for (tenant, site), r in at.items():
+            old = found.also.get((tenant, ip, site), (r.first, r.last))
+            found.also[tenant, ip, site] = min(old[0], r.first), max(old[1], r.last)
 
 
 # ------------------------------------------------------------------ who is spared
@@ -346,8 +363,54 @@ def places(c):
     return out
 
 
+def _again(c, places, now):
+    """{(organization, address, site): when it was last blocked there}, for what is listed."""
+    out = {}
+    for tenant, sites in places.items():
+        for site in sorted(sites):
+            for r in run(
+                c,
+                """SELECT e.src,MAX(e.bucket) AS last FROM firewall_flows e
+                JOIN (SELECT DISTINCT address FROM flare_reports) r ON r.address=e.src
+                WHERE e.tenant=:t AND e.site=:s AND e.bucket>=:n AND e.action='block'
+                GROUP BY e.src""",
+                t=tenant,
+                s=site,
+                n=now - DAY,
+            ):
+                out[tenant, r.src, site] = r.last
+    return out
+
+
+def _remember(c, found, places, now):
+    """Add what is on the list already to what the logs still show."""
+    found.fresh = {
+        k: {**x, "why": set(x["why"]), "sites": set(x["sites"])}
+        for k, x in found.items()
+    }
+    found.again = _again(c, places, now)
+    seen: dict[str, int] = {}
+    for (_, ip, _), last in found.again.items():
+        seen[ip] = max(seen.get(ip, 0), last)
+    for r in run(c, "SELECT * FROM flare_reports").all():
+        sites = set(json.loads(r.sites)) & set(places.get(r.tenant, ()))
+        if not sites:  # none of them takes part any more
+            continue
+        key, last = (r.tenant, r.address, r.kind), max(r.last_seen, seen.get(r.address, 0))  # fmt: skip
+        x = found.setdefault(
+            key,
+            {"why": set(), "sites": set(), "tries": 0, "first": r.first_seen, "last": last},
+        )  # fmt: skip
+        x["why"] |= set(r.reasons.split("\n"))
+        x["sites"] |= sites
+        x["tries"] = max(x["tries"], r.tries)
+        x["first"], x["last"] = min(x["first"], r.first_seen), max(x["last"], last)
+
+
 def collect(c, now=None):
     """What belongs on the list now, by organization, address and kind."""
+    import flare_known
+
     now = now or db.now()
     here = places(c)
     found = _Found()
@@ -356,20 +419,21 @@ def collect(c, now=None):
         _attacks(c, found, tenant, sites, now - KNOWN)
         _named(c, found, tenant, sites, now - SCANS)
     _blocked(c, found, here, (now // DAY - 2) * DAY)
+    _remember(c, found, here, now)
     # First and last over all organizations: who was here before it began is spared.
     first: dict[str, int] = {}
     for (_, ip, _), x in found.items():
         first[ip] = min(first.get(ip, x["first"]), x["first"])
+    out = _Found()
     if not first:
-        return {}
+        return out
     ours, worked, reached = _ours(c), _worked(c, first, now), _reached(c, first, now)
-    keep = {"attack": ATTACKED, "scan": SCANS}
+    since = now - flare_known.longest(c) * DAY
     room: dict[tuple, int] = {}
-    out = {}
     for key, x in sorted(found.items(), key=lambda kv: (-kv[1]["last"], kv[0])):
         tenant, ip, kind = key
         if (
-            x["last"] < now - keep[kind]
+            x["last"] < since
             or ip in worked
             or reached.get(ip, 0) >= (1 if kind == "scan" else CLIENTS)
             or _spared(ip, ours)
@@ -379,6 +443,10 @@ def collect(c, now=None):
         if used < MOST[kind]:
             room[tenant, kind] = used + 1
             out[key] = x
+    kept = {ip for _, ip, _ in out}
+    out.also = {k: x for k, x in found.also.items() if k[1] in kept}
+    out.fresh = {k: x for k, x in found.fresh.items() if k in out}
+    out.again = {k: x for k, x in found.again.items() if k[1] in kept}
     return out
 
 
@@ -423,8 +491,8 @@ def stamp(c, **more):
     import threat_feeds
 
     said = sorted(
-        (r.address, r.kind, r.reasons)
-        for r in run(c, "SELECT DISTINCT address,kind,reasons FROM flare_reports")
+        (r.address, r.kind, r.reasons, min(r.seen, 3))
+        for r in run(c, "SELECT DISTINCT address,kind,reasons,seen FROM flare_reports")
     )
     body, _ = _state(c)
     body.update(
@@ -436,6 +504,7 @@ def stamp(c, **more):
 def make(now=None):
     """Work the list out and write what changed. Returns how many addresses it has."""
     import flare_hits
+    import flare_known
     import threat_feeds
 
     now = now or db.now()
@@ -457,6 +526,23 @@ def make(now=None):
         rows = {
             k: x for k, x in rows.items() if k[1] not in everybody and k[:2] not in own
         }
+        here = places(c)
+        for tenant, sites in here.items():
+            flare_known.known(c, tenant, sorted(sites))
+        seen = flare_known.note(
+            c,
+            {k: found.fresh[k] for k in rows if k in found.fresh},
+            {
+                k: x
+                for k, x in found.also.items()
+                if k[1] not in everybody and k[:2] not in own
+            },
+            here,
+            now,
+            found.again,
+        )
+        for (_, address, _), x in rows.items():
+            x["w"] = seen.get(address, 1)
         old = {
             (r.tenant, r.address, r.kind): {
                 "r": r.reasons,
@@ -464,6 +550,7 @@ def make(now=None):
                 "n": r.tries,
                 "f": r.first_seen,
                 "l": r.last_seen,
+                "w": r.seen,
             }
             for r in run(c, "SELECT * FROM flare_reports")
         }
@@ -481,11 +568,13 @@ def make(now=None):
             c.execute(
                 db.text(
                     """INSERT INTO flare_reports(tenant,address,kind,reasons,sites,tries,
-                    first_seen,last_seen,listed) SELECT :t,:a,:k,:r,:s,:n,:f,:l,:now
+                    first_seen,last_seen,listed,seen)
+                    SELECT :t,:a,:k,:r,:s,:n,:f,:l,:now,:w
                     WHERE EXISTS (SELECT 1 FROM organizations WHERE id=:t)
                     ON CONFLICT(tenant,address,kind) DO UPDATE SET reasons=excluded.reasons,
                     sites=excluded.sites,tries=excluded.tries,
-                    first_seen=excluded.first_seen,last_seen=excluded.last_seen"""
+                    first_seen=excluded.first_seen,last_seen=excluded.last_seen,
+                    seen=excluded.seen"""
                 ),
                 [
                     {"t": t, "a": a, "k": k, "now": now, **rows[t, a, k]}
@@ -496,7 +585,7 @@ def make(now=None):
         if body.pop("error", None):
             threat_feeds._put(c, STATE, body)
         stamp(c, made=now)
-        flare_hits.count(c, places(c), now)
+        flare_hits.count(c, here, now)
     return len({a for _, a, _ in rows})
 
 
@@ -524,6 +613,17 @@ def revision(c):
     return _state(c)[0].get("revision", "")
 
 
+def latest(c):
+    """{address: when it was last seen}"""
+    return {
+        r.address: r.last
+        for r in run(
+            c,
+            "SELECT address,MAX(last_seen) AS last FROM flare_reports GROUP BY address",
+        )
+    }
+
+
 _held: dict = {"key": None, "hits": {}}
 
 
@@ -544,30 +644,104 @@ def hits(c):
     return value
 
 
-def _listed(c, ours, limit):
-    """Addresses, attackers first and the latest first, and how many there are."""
+def good(c, ours):
+    """All that is on the shared list, the highest threat first, then attackers, then the
+    latest."""
     rows = run(
         c,
         """SELECT address,MIN(kind) AS kind,SUM(tries) AS tries,MIN(first_seen) AS first,
-        MAX(last_seen) AS last FROM flare_reports GROUP BY address
-        ORDER BY 2,5 DESC,1""",
+        MAX(last_seen) AS last,
+        CASE WHEN MAX(seen)>=3 THEN 3 WHEN MAX(seen)=2 THEN 2 ELSE 1 END AS grade
+        FROM flare_reports GROUP BY address ORDER BY 6 DESC,2,5 DESC,1""",
     ).all()
     # The allowlist and the sites' addresses count at once, not with the next round.
-    good = [r for r in rows if not _spared(r.address, ours)]
-    return good[:limit], good
+    return [r for r in rows if not _spared(r.address, ours)]
 
 
-def lines(c, room):
-    """(lines, total) of the firewalls' file."""
-    first, good = _listed(c, _ours(c), room)
+def chosen(rows, choice, now=None):
+    """Those of ``good`` that a site with this choice (flare_known.choice) blocks."""
+    import flare_known
+
+    floor, since = flare_known.LEVELS[choice[0]], (now or db.now()) - choice[1] * DAY
+    return [r for r in rows if r.grade >= floor and r.last >= since]
+
+
+# Sites with the same choice share a file. The one without a choice is called "flare", as
+# before there was one.
+FILE, OFF = "flare", "flare:off"
+
+
+def file_name(choice):
+    """The name of the file for a site. None: the plugin was turned off there. Its firewall
+    then gets an empty list, because without an answer it would keep its last one."""
+    import flare_known
+
+    if choice is None:
+        return OFF
+    return FILE if choice == flare_known.DEFAULT else f"flare:{choice[0]}:{choice[1]}"
+
+
+def _choice(name):
+    import flare_known
+
+    if name == FILE:
+        return flare_known.DEFAULT
+    _, level, days = name.split(":")
+    return level, int(days)
+
+
+def files(c):
+    """The names of the files that sites need."""
+    import flare_known
+
+    here = flare_known.choices(c)
+    had = {
+        (r.tenant, r.site) for r in run(c, "SELECT tenant,site FROM flare_sites")
+    } - set(here)
+    return {file_name(v) for v in here.values()} | ({OFF} if had else set())
+
+
+def file_of(c, tenant, site):
+    """The name of the file this site reads, or None when it never had the plugin."""
+    import flare_known
+
+    if plugins.on(c, tenant, PLUGIN, site):
+        return file_name(flare_known.choice(c, tenant, site))
+    had = run(
+        c,
+        "SELECT 1 FROM flare_sites WHERE tenant=:t AND site=:s",
+        t=tenant,
+        s=site,
+    ).first()
+    return OFF if had else None
+
+
+def lines(c, name, room):
+    """(lines, total) of one file."""
+    if name == OFF:
+        return [], 0
+    first = chosen(good(c, _ours(c)), _choice(name))
     # In a fixed order, so that a new attempt alone does not change the file.
-    return sorted(r.address for r in first), len(good)
+    return sorted(r.address for r in first[:room]), len(first)
 
 
-def basis(c):
-    """What the file depends on."""
+def bases(c, names):
+    """{file: what it depends on}"""
     nets = ",".join(sorted(map(str, _ours(c).nets)))
-    return f"flare:{revision(c)}:{hashlib.sha256(nets.encode()).hexdigest()[:16]}"
+    said = f"{revision(c)}:{hashlib.sha256(nets.encode()).hexdigest()[:16]}"
+    out = {}
+    for name in names:
+        out[name] = name
+        if name != OFF:
+            # What gets too old for these sites leaves without a new revision.
+            r = run(
+                c,
+                """SELECT COUNT(*) AS n,COALESCE(SUM(first_seen),0) AS s FROM flare_reports
+                WHERE last_seen>=:t""",
+                t=db.now() - _choice(name)[1] * DAY,
+            ).one()
+            out[name] = f"{name}:{said}:{r.n}:{r.s}"
+    return out
 
 
 def hold(c):
@@ -601,6 +775,7 @@ def listing(user, site="", days=7):
     """The page: the list, what the own firewalls added, and how each site takes part."""
     import firewall_feeds
     import flare_hits
+    import flare_known
     import flare_link
     import flare_meraki
     import flare_setup
@@ -615,7 +790,24 @@ def listing(user, site="", days=7):
     with db.engine.connect() as c:
         plugins.require(c, user, PLUGIN, site)
         body, _ = _state(c)
-        shown, good = _listed(c, _ours(c), SHOWN)
+        rows = good(c, _ours(c))
+        choices = {
+            s: v
+            for (_, s), v in flare_known.choices(c, tenant).items()
+            if site in ("", s)
+        }
+        held = {
+            s: {r.address for r in chosen(rows, v, now)} for s, v in choices.items()
+        }
+        blocked = set().union(*held.values())
+        unchosen = set(
+            run(
+                c,
+                "SELECT site FROM flare_sites WHERE tenant=:t AND unchosen=1",
+                t=tenant,
+            ).scalars()
+        )
+        shown = rows[:SHOWN]
         here = plugins.sites(c, tenant, PLUGIN)
         want = {r.address for r in shown}
         reasons: dict[str, set] = {}
@@ -657,26 +849,35 @@ def listing(user, site="", days=7):
                 ],
                 "meraki": kept.get(p["site"], []),
                 "unifi": unifi.get(p["site"], []),
+                "level": choices[p["site"]][0],
+                "days": choices[p["site"]][1],
+                "blocks": len(held[p["site"]]),
+                "unchosen": p["site"] in unchosen,
             }
             for p in firewall_feeds.places(c, tenant, site)
             if p["site"] in here
         ]
         labels = firewall_feeds.LABELS
-        met = flare_hits.summary(c, user, site, days, good, now)
+        met = flare_hits.summary(c, user, site, days, rows, blocked, now)
         removed = flare_hits.removed(c, user)
     return {
         "enabled": threat_feeds.enabled(),
         "made": body.get("made"),
         "failed": bool(body.get("error")),
         "every": EVERY,
-        "total": len(good),
-        "attackers": sum(r.kind == "attack" for r in good),
-        "scanners": sum(r.kind == "scan" for r in good),
+        "total": len(blocked),
+        "attackers": sum(r.kind == "attack" for r in rows),
+        "scanners": sum(r.kind == "scan" for r in rows),
+        "levels": {
+            name: sum(r.grade == n for r in rows)
+            for name, n in flare_known.LEVELS.items()
+        },
         "room": ROOM,
         "listed": [
             {
                 "address": r.address,
                 "kind": r.kind,
+                "level": flare_known.level(r.grade),
                 "why": sorted(reasons.get(r.address, ())),
                 "last": r.last,
                 # Whose firewall it was is nobody else's business.
@@ -719,3 +920,24 @@ def plugin_state(c, tenant, site):
                 {"id": b["id"], "name": b["name"], "site": p["site"], "state": state, "text": text}
             )  # fmt: skip
     return out
+
+
+def plugin_changed(c, _user, tenant, _key, before, after):
+    """Remember where it was ever on (file_name)."""
+    import flare_known
+    import flare_meraki
+
+    flare_known.known(c, tenant, sorted(after))
+    for site in before ^ after:
+        flare_meraki.soon(c, tenant, site)
+
+
+def plugin_chosen(c, tenant, sites):
+    """Somebody chose these sites themselves."""
+    for site in sites:
+        run(
+            c,
+            "UPDATE flare_sites SET unchosen=0 WHERE tenant=:t AND site=:s",
+            t=tenant,
+            s=site,
+        )

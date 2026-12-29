@@ -66,14 +66,15 @@ const pluginsView = (() => {
       // An administrator of one site decides for that site.
       return add(p, p.sites[0].site);
     }
-    const every = !added || p.everywhere;
+    // Nothing is chosen beforehand: a plugin never goes further than somebody meant.
+    const every = p.everywhere;
     const count = s => d.connectors[s] ? plural(d.connectors[s], 'Stratum Relay') : 'no Stratum Relay yet';
     const form = panel(`${added ? 'Choose sites for' : 'Add'} ${p.name}`, `<p><b>Needs:</b> ${esc(p.needs)}</p>
-      <label class="inline plugin-where"><input type="radio" name="where" value="every" ${every ? 'checked' : ''}><span>Every site <small>Sites you add later get it too</small></span></label>
-      <label class="inline plugin-where"><input type="radio" name="where" value="some" ${every ? '' : 'checked'}><span>Only the sites I choose</span></label>
+      ${p.single ? '<p>Each site is on its own. New sites do not get it by themselves.</p>' : `<label class="inline plugin-where"><input type="radio" name="where" value="every" ${every ? 'checked' : ''}><span>Every site <small>Sites you add later get it too</small></span></label>
+      <label class="inline plugin-where"><input type="radio" name="where" value="some" ${every ? '' : 'checked'}><span>Only the sites I choose</span></label>`}
       <div class="plugin-sites" ${every ? 'hidden' : ''}>${p.sites.map((s, i) => `<label class="inline"><input type="checkbox" name="s${i}" ${s.on ? 'checked' : ''}><span>${esc(s.site)} <small>${count(s.site)}</small></span></label>`).join('')}</div>
       <footer>${action(added ? 'Save' : 'Add', true)}</footer>`, async v => {
-      const some = v.where === 'some', picked = p.sites.filter((s, i) => v['s' + i] === 'on');
+      const some = p.single || v.where === 'some', picked = p.sites.filter((s, i) => v['s' + i] === 'on');
       if (some && !picked.length) throw new Error(added ? 'Choose at least one site. To take it off all of them, use Remove.' : 'Choose at least one site.');
       await send({plugin:p.key, everywhere:!some, sites:some ? Object.fromEntries(picked.map(s => [s.site, true])) : {}});
       $('guide').close(); again();

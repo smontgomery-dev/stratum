@@ -27,6 +27,7 @@ import fortigate_setup
 import meraki
 import meraki_lab
 import meraki_networks
+import plugins
 import poll
 import port_config
 from conftest import site_exchange
@@ -101,8 +102,17 @@ def test_flare(client, monkeypatch):
         expect(card).to_contain_text("every firewall with Flare knows the address")
         shot(card, "flare-plugin")
         card.locator("[data-add]").click()
-        g.locator("#guide footer button.primary, #guide footer [type=submit]").first.click()  # fmt: skip
-        expect(card).to_contain_text("On at every site")
+        # Nothing is chosen beforehand, and there is no "every site".
+        choose = g.locator("#guide")
+        expect(choose).to_contain_text("Each site is on its own")
+        expect(choose.locator("[name=where]")).to_have_count(0)
+        assert choose.locator(".plugin-sites input:checked").count() == 0
+        shot(choose, "flare-choose")
+        choose.locator("footer button.primary, footer [type=submit]").first.click()
+        expect(choose).to_contain_text("Choose at least one site")
+        choose.locator(".plugin-sites label", has_text=SITE).locator("input").check()
+        choose.locator("footer button.primary, footer [type=submit]").first.click()
+        expect(card).to_contain_text("On at 1 of")
         card.locator("[data-go]").click()
         view = g.locator("#operations-view")
         expect(view).to_contain_text("The first list is ready within a few minutes")
@@ -121,7 +131,7 @@ def test_flare(client, monkeypatch):
 
         g.evaluate("showOperation()")
         mine = view.locator("section.panel", has=g.locator("h2:text-is('Reported by your firewalls')"))  # fmt: skip
-        now = view.locator("section.panel", has=g.locator("h2:text-is('On the list now')"))  # fmt: skip
+        now = view.locator("section.panel", has=g.locator("h2:text-is('Address database')"))  # fmt: skip
         sites = view.locator("section.panel", has=g.locator("h2:text-is('Your sites')"))
         for where in (mine, now):
             expect(where).to_contain_text(GUESSER)
@@ -149,6 +159,8 @@ def test_flare(client, monkeypatch):
         # A site without a Stratum Relay reads the list from this server.
         with db.engine.begin() as c:
             db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','Branch')")
+            assert "Branch" not in plugins.sites(c, "default", "flare")
+        plug("default", "Branch")
         g.evaluate("showOperation()")
         branch = sites.locator("tr", has=g.locator("text=Branch"))
         expect(branch).to_contain_text("Not set up")
@@ -224,6 +236,8 @@ def test_flare(client, monkeypatch):
         monkeypatch.setattr(fortigate_setup, "run", lambda *a: run(*a, httpx.MockTransport(both[a[0]])))  # fmt: skip
         with db.engine.begin() as c:
             db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','Lab')")
+            assert "Lab" not in plugins.sites(c, "default", "flare")
+        plug("default", "Lab")
         body |= {"name": "pa-edge", "address": "192.0.2.201", "site": "Lab", "platform": "panos", "password": PALO[1]}  # fmt: skip
         added = client.post("/devices", json=body)
         assert added.is_success, added.text
@@ -265,7 +279,9 @@ def test_flare(client, monkeypatch):
         monkeypatch.setitem(poll.DRIVERS, "meraki", lambda: meraki.Dashboard(lab.transport()))  # fmt: skip
         with db.engine.begin() as c:
             db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','Clinic')")
+            assert "Clinic" not in plugins.sites(c, "default", "flare")
             db.run(c, "UPDATE devices SET due=:n", n=db.now() + 9999)
+        plug("default", "Clinic")
         add_network(client, site="Clinic")
         side = threading.Thread(target=poll_now, args=(client,))
         side.start()
@@ -318,7 +334,7 @@ def test_flare(client, monkeypatch):
 
         phone = page("admin", width=390, height=844)
         phone.evaluate("navigate('flare')")
-        expect(phone.locator("h2:text-is('On the list now')")).to_be_visible()
+        expect(phone.locator("h2:text-is('Address database')")).to_be_visible()
         assert phone.evaluate("document.documentElement.scrollWidth") <= 390
         shot(phone, "flare-phone")
 
@@ -357,6 +373,40 @@ def test_flare(client, monkeypatch):
         expect(guide).to_contain_text("off the list and stays off")
         g.evaluate("document.getElementById('guide').close()")
         expect(now).not_to_contain_text(ATTACKER)
+        # The database: search, levels, and from which one the firewalls block.
+        now.locator("[data-search] input").fill("185.220.101.2")
+        now.locator("[data-search] button").click()
+        expect(now).not_to_contain_text(GUESSER)
+        now.locator("[data-search] input").fill("")
+        now.locator("[data-search] button").click()
+        expect(now).to_contain_text(GUESSER)
+        now.locator("[data-level=high]").click()
+        expect(now).to_contain_text("No address matches")
+        now.locator("[data-level='']").click()
+        expect(now).to_contain_text(GUESSER)
+        # The settings of one site.
+        g.evaluate("window.scrollTo(0, 0)")
+        view.locator("[data-settings]").first.click()
+        expect(guide).to_contain_text("These settings are for")
+        shot(guide, "flare-settings")
+        guide.locator("[name=level]").select_option("medium")
+        guide.locator("[name=days]").select_option("14")
+        guide.locator("footer button.primary, footer [type=submit]").first.click()
+        expect(view).to_contain_text("off after 14 days not seen")
+        expect(now).to_contain_text("Blocked at 3 of 4 sites")  # and the others as before
+        shot(now, "flare-database")
+        view.locator("[data-settings]").first.click()
+        guide.locator("[name=level]").select_option("low")
+        guide.locator("footer button.primary, footer [type=submit]").first.click()
+        expect(now).not_to_contain_text("Blocked at 3 of 4 sites")
+        # A site that got Flare with "every site", before each was chosen by itself.
+        with db.engine.begin() as c:
+            db.run(c, "UPDATE flare_sites SET unchosen=1 WHERE site=:s", s=SITE)
+        g.evaluate("showOperation()")
+        expect(view).to_contain_text("Is Flare meant to be on here?")
+        shot(g, "flare-unchosen")
+        view.locator("[data-keep]").first.click()
+        expect(view).not_to_contain_text("Is Flare meant to be on here?")
         off = view.locator("section.panel", has=g.locator("h2:text-is('Taken off as false positives')"))  # fmt: skip
         expect(off).to_contain_text("payment provider")
         shot(off, "flare-removed")

@@ -10,11 +10,13 @@ never sends code: connector_hub.site_config leaves out the settings of a plugin 
 off, and a connector without them runs nothing of it. Settings and history stay when a
 plugin is removed, so adding it again goes on where it stopped.
 
-The module of a plugin may have two functions:
+The module of a plugin may have these functions:
 
 ``plugin_changed(c, user, tenant, key, before, after)``
     Called in the transaction that changes the plugin, with the sites (sets of names)
     that had it and that have it now.
+``plugin_chosen(c, tenant, sites)``
+    Called in the same transaction with the sites that somebody named.
 ``plugin_state(c, tenant, site)``
     How it does at each connector of a site ("" for all), for the Plugins page: a list of
     {"id", "name", "site", "state", "text"}. The states are STATES.
@@ -46,6 +48,8 @@ class Plugin:
     ]  # pages of the console that only exist with it, the main one first
     module: str
     guide: str
+    # Chosen for each site by itself. There is no "every site", now or for later ones.
+    single: bool = False
 
 
 PLUGINS = {
@@ -95,6 +99,7 @@ PLUGINS = {
             pages=("flare",),
             module="flare",
             guide="flare.md",
+            single=True,
         ),
     )
 }
@@ -281,6 +286,10 @@ def save(user, data: Choice):
         raise HTTPException(403, "You manage plugins of your own site only.")
     if data.everywhere is None and not data.sites:
         raise HTTPException(422, "Choose at least one site.")
+    if plugin.single and data.everywhere:
+        raise HTTPException(
+            422, f"{plugin.name} is added to each site by itself. Choose the sites."
+        )
     where = {"t": tenant, "p": plugin.key}
     with db.engine.begin() as c:
         # One change at a time, so before and after belong together.
@@ -322,6 +331,8 @@ def save(user, data: Choice):
         hook = getattr(_module(plugin), "plugin_changed", None)
         if hook and before != after:
             hook(c, user, tenant, plugin.key, before, after)
+        if said := getattr(_module(plugin), "plugin_chosen", None):
+            said(c, tenant, sorted(data.sites))
         for word, changed in (("add", after - before), ("remove", before - after)):
             if changed:
                 audit(

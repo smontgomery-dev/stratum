@@ -283,7 +283,7 @@ class Plan:
         out = [
             setup.line("list", "ready", f"{at}The address list {LIST} is there. Stratum writes the addresses into it.")
             if self.list
-            else setup.line("list", "change", f"{at}Add the address list {LIST}. Stratum writes the addresses into it, {MOST} at most, attackers first, and renews them by itself when Flare's list changes, once an hour at most. UniFi's own way to read a list from an address does that once a day at best.")
+            else setup.line("list", "change", f"{at}Add the address list {LIST}. Stratum writes the addresses into it, {MOST} at most, the highest threat first, and renews them by itself when Flare's list changes, once an hour at most. UniFi's own way to read a list from an address does that once a day at best.")
         ]  # fmt: skip
         for part, side, text in (
             ("inbound", 2, "from these addresses to the zone{} {}"),

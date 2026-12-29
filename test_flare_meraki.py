@@ -2,6 +2,7 @@
 dashboard of meraki_lab.py. Nothing here was captured from a real one."""
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -118,7 +119,7 @@ def test_kept_up_to_date(client, mx):
     assert len(writes(mx)) == before  # the same list
     report("45.9.20.5", SCANNER)
     fm.run_due()
-    assert len(writes(mx)) == before  # not yet half an hour
+    assert len(writes(mx)) == before  # not yet an hour
     mx.rules[OFFICE].insert(0, dict(OWN[0], comment="New one"))  # somebody works there
     later()
     ours = [r for r in mx.rules[OFFICE] if fm.ours(r)]
@@ -191,12 +192,76 @@ def test_where_it_does_not_start(client, mx, monkeypatch):
     assert "Device changes are turned off" in ask(client, mx)["detail"]
 
 
-def test_many_addresses(client, mx):
+def model(name):
+    with db.engine.begin() as c:
+        for r in db.run(c, "SELECT id,latest FROM devices WHERE platform='meraki-mx'").all():  # fmt: skip
+            latest = json.loads(r.latest) | {"model": name}
+            db.run(c, "UPDATE devices SET latest=:l WHERE id=:i", l=json.dumps(latest), i=r.id)  # fmt: skip
+
+
+def test_an_mx_gets_no_more_than_its_model_should(client, mx):
+    assert [fm.room(m) for m in ("MX64", "MX67C-NA", "MX68CW", "Z3", "", None, "MX999")] == [100] * 7  # fmt: skip
+    assert [fm.room(m) for m in ("MX75", "MX85", "MX95", "MX105")] == [250] * 4
+    assert [fm.room(m) for m in ("MX250", "MX450")] == [500] * 2
     report(*(f"45.{n // 250}.{n % 250}.9" for n in range(fm.MOST + 40)))
+    assert "100 now, 100 at most" in ask(client, mx)["lines"][0]["detail"]
     turn_on(client, mx)
     rows = [r for r in mx.rules[OFFICE] if fm.ours(r)]
-    assert len(rows) == fm.MOST // fm.EACH and len(blocked(mx)) == fm.MOST
-    assert "45.0.0.9" in blocked(mx)  # the latest first
+    assert len(rows) == 1 and len(blocked(mx)) == 100
+    model("MX250")
+    later()
+    assert len([r for r in mx.rules[OFFICE] if fm.ours(r)]) == 5
+    assert len(blocked(mx)) == fm.MOST and kept()["items"] == fm.MOST
+    model("MX68")
+    later(3 * fm.SPACE)
+    assert len(blocked(mx)) == 100
+
+
+def test_their_own_rules_count_too(client, mx):
+    many = ",".join(f"10.{n}.0.0/16" for n in range(230))
+    mx.rules[OFFICE] = [dict(OWN[0], destCidr=many)]
+    report(*(f"45.0.{n}.9" for n in range(200)))
+    left = 300 - 230 - len(str(OWN[0]["srcCidr"]).split(","))
+    assert f"{left} now, {left} at most" in ask(client, mx)["lines"][0]["detail"]
+    seen = ask(client, mx)
+    done = ask(client, mx, approve=seen["approve"], password=WRITE_KEY)
+    assert done["lines"][0]["detail"].startswith(f"{left} addresses")
+    assert kept()["items"] == left
+    many = ",".join(f"10.{n // 250}.{n % 250}.0/24" for n in range(400))
+    mx.rules[OFFICE] = [mx.rules[OFFICE][0], dict(OWN[0], destCidr=many)]
+    report("45.0.250.9", SCANNER)
+    before = len(writes(mx))
+    later()
+    assert "adds none" in kept()["error"] and kept()["stopped"] == 1
+    assert len(writes(mx)) == before
+
+
+def test_no_write_without_a_change_and_none_after_a_refusal(client, mx):
+    turn_on(client, mx)
+    before = len(writes(mx))
+    # Seen again on the same day: the same addresses, in whatever order.
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE flare_reports SET last_seen=last_seen+5,tries=tries+9")
+    for n in range(1, 5):
+        later(n * fm.SPACE + 60)
+    assert len(writes(mx)) == before
+    report(SCANNER)
+    mx.deny = True
+    later(6 * fm.SPACE)
+    assert "refused" in kept()["error"] and kept()["stopped"] == 1
+    tried = len(writes(mx))
+    mx.deny = False
+    report("45.9.20.99")
+    later(20 * fm.SPACE)
+    assert len(writes(mx)) == tried  # not before somebody confirms again
+    turn_on(client, mx)
+    assert kept()["stopped"] == 0
+
+
+def test_logged_where_the_network_logs(client, mx):
+    report("45.0.0.9")
+    turn_on(client, mx)
+    rows = [r for r in mx.rules[OFFICE] if fm.ours(r)]
     # Logged only where the network sends its connections somewhere.
     assert not rows[0]["syslogEnabled"]
     mx.syslog[OFFICE] = [{"host": "10.0.0.9", "port": 514, "roles": ["Flows"]}]

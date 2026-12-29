@@ -5148,3 +5148,9 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
   .flare .panel-title .flare-find {margin-left:0;width:100%}
   .flare .panel-title .flare-find input {flex:1;width:auto;min-width:0}
 }
+
+/* Stratum Flare's address database: its filters, and from which level firewalls block. */
+.flare-filters,.flare-from {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 20px}
+.flare-from {justify-content:flex-start}
+.flare-from label {display:flex;align-items:center;gap:10px;margin:0}
+.flare-from select {width:auto;margin:0}

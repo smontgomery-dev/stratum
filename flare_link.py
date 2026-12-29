@@ -41,7 +41,7 @@ EMPTY = b"192.0.2.1\n"  # an address nobody has: no firewall may take an empty l
 
 _guard = Lock()
 _asked: dict[str, deque] = {}
-_file: dict = {"sha": None, "text": b""}
+_file: dict[str, bytes] = {}
 
 
 def origin():
@@ -75,25 +75,28 @@ def _pace(key, most):
 # ------------------------------------------------------------------ for the firewall
 
 
-def _list(c):
+def _list(c, name):
     """(checksum, text) of the file that the relays serve too, or None before the first."""
     row = run(
         c,
-        "SELECT sha256 FROM feed_files WHERE name='flare' AND room=:r",
+        "SELECT sha256 FROM feed_files WHERE name=:n AND room=:r",
+        n=name,
         r=flare.ROOM,
     ).first()
     if row is None:
         return None
-    held = dict(_file)
-    if held["sha"] != row.sha256:
+    text = _file.get(row.sha256)
+    if text is None:
         body = run(
             c, "SELECT body FROM feed_files WHERE sha256=:s", s=row.sha256
         ).scalar()
         if body is None:  # replaced at this very moment
             return None
-        held = {"sha": row.sha256, "text": gzip.decompress(base64.b64decode(body))}
-        _file.update(held)
-    return held["sha"], held["text"]
+        text = gzip.decompress(base64.b64decode(body))
+        if len(_file) > 8:  # one for each choice that sites made
+            _file.clear()
+        _file[row.sha256] = text
+    return row.sha256, text
 
 
 def serve(secret, request):
@@ -116,7 +119,11 @@ def serve(secret, request):
         # Without the plugin the firewall gets an empty list and so blocks nobody any more.
         # On an error it would keep the last one for good.
         shines = plugins.on(c, link.tenant, flare.PLUGIN, link.site)
-        found = _list(c) if shines else (hashlib.sha256(EMPTY).hexdigest(), EMPTY)
+        found = (
+            _list(c, flare.file_of(c, link.tenant, link.site))
+            if shines
+            else (hashlib.sha256(EMPTY).hexdigest(), EMPTY)
+        )
     if found is None:
         return _say(503, "The list is not ready yet.\n", {"Retry-After": "60"})
     t = now()

@@ -1,6 +1,6 @@
 # Plugins
 
-**Relays → Plugins** adds features to your Stratum Relays that not every site needs. Choose every site, including those you add later, or only some.
+**Relays → Plugins** adds features to your Stratum Relays that not every site needs. Choose only some sites, or every site, including those you add later. [Stratum Flare](flare.md) is always chosen for each site by itself.
 
 | Plugin | What it does |
 |---|---|
@@ -20,5 +20,5 @@ Every change is in the [audit log](audit-log.md).
 - `plugins.py`: `PLUGINS` is the only list. `on`, `sites` and `require` ask whether a site has a plugin, `visible` and `pages` tell the console which pages to show. `plugins.js` is the page.
 - A site's own row (`plugin_sites`) wins over the organization's (`plugins.everywhere`). Migration 169.
 - The hub enforces it: `connector_hub.site_config` leaves out the settings of a plugin that is off, and a Stratum Relay without settings runs nothing.
-- To add one: a record in `PLUGINS`, `plugins.require` in its routes, `plugins.on` where the hub sends its settings, and in its module the optional functions `plugin_changed` and `plugin_state`, described at the top of `plugins.py`. A feature that sites already use needs a migration that installs it there, as 169 does.
+- To add one: a record in `PLUGINS`, `plugins.require` in its routes, `plugins.on` where the hub sends its settings, `single=True` when there must be no "every site", and in its module the optional functions `plugin_changed`, `plugin_chosen` and `plugin_state`, described at the top of `plugins.py`. A feature that sites already use needs a migration that installs it there, as 169 does.
 - Tests: `test_plugins.py`.

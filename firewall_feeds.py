@@ -257,8 +257,8 @@ def _files(c, feeds, room):
 
 def make(c, name, room):
     """(lines, total) of one list."""
-    if name == "flare":
-        return flare.lines(c, room)
+    if name.startswith("flare"):
+        return flare.lines(c, name, room)
     s, _ = threat_feeds.state(c)
     use = threat_feeds.active(s, threat_feeds.keys(c))
     feeds = _feeds(name, use)
@@ -281,8 +281,7 @@ def _wanted(c):
     for r in run(c, "SELECT firewall,lists FROM feed_sites WHERE enabled=1"):
         sizes = SIZES.get(r.firewall, SIZES["other"])
         out |= {(n, sizes[n]) for n in json.loads(r.lists) if n in sizes}
-    if flare.places(c):
-        out.add(("flare", flare.ROOM))
+    out |= {(n, flare.ROOM) for n in flare.files(c)}
     import dns_blocking  # it reads this module
 
     # The connectors that answer DNS block with the longest list of names.
@@ -298,7 +297,9 @@ def _basis(c):
 
 def _hold(c, name):
     """Why this list cannot be made well now, or None."""
-    if name == "flare":
+    if name == flare.OFF:
+        return None
+    if name.startswith("flare"):
         return flare.hold(c)
     s, _ = threat_feeds.state(c)
     use = threat_feeds.active(s, threat_feeds.keys(c))
@@ -325,7 +326,7 @@ def run_due():
             for r in run(c, "SELECT name,room,sha256,made_from FROM feed_files")
         }
         basis = _basis(c) if wanted else ""
-        bases = {"flare": flare.basis(c)}
+        bases = flare.bases(c, {n for n, _ in wanted if n.startswith("flare")})
         s, _ = threat_feeds.state(c)
         # While lists are being read, each one moves the revision: wait for the last.
         busy = s.get("running") and now() - s.get("started", 0) < 3600
@@ -333,7 +334,7 @@ def run_due():
             key
             for key in sorted(wanted)
             if (key not in have or have[key].made_from != bases.get(key[0], basis))
-            and not (busy and key in have and key[0] != "flare")
+            and not (busy and key in have and not key[0].startswith("flare"))
             and not _hold(c, key[0])
         ]
     made = []
@@ -342,7 +343,7 @@ def run_due():
             lines, total = make(c, name, room)
         # What a firewall makes of an empty list in a rule is up to the firewall. An
         # address that nobody has (RFC 5737) keeps an empty one from ever meaning "any".
-        rows = lines or (["192.0.2.1"] if name == "flare" else [])
+        rows = lines or (["192.0.2.1"] if name.startswith("flare") else [])
         text = "".join(line + "\n" for line in rows).encode("ascii")
         # Without a time in it, so that the same entries give the same checksum.
         data = gzip.compress(text, 6, mtime=0)
@@ -415,12 +416,12 @@ def config(c, tenant, site, connector=None):
         t=tenant,
         s=site,
     ).first()
-    shines = plugins.on(c, tenant, flare.PLUGIN, site)
-    if row is None and not shines:
+    kept = flare.file_of(c, tenant, site)
+    if row is None and kept is None:
         return None
     sizes = SIZES.get(row.firewall if row else "other", SIZES["other"])
-    names = _names_of(bool(row), row and row.lists, sizes, shines)
-    if shines and connector:
+    names = _names_of(bool(row), row and row.lists, sizes, kept is not None)
+    if kept and connector:
         # A connector from before Flare would refuse all lists because of this one. It
         # says which lists it knows as soon as it serves any, even none (feed_serve.py).
         said = run(
@@ -429,9 +430,10 @@ def config(c, tenant, site, connector=None):
         if not said or "flare" not in (json.loads(said).get("knows") or ()):
             names.remove("flare")
     ready = {
-        r.name: {"sha256": r.sha256, "size": r.size, "items": r.items}
+        n: {"sha256": r.sha256, "size": r.size, "items": r.items}
         for r in run(c, "SELECT name,room,sha256,size,items FROM feed_files")
-        if r.name in names and r.room == sizes[r.name]
+        for n in names
+        if r.name == (kept if n == "flare" else n) and r.room == sizes[n]
     }
     return {"lists": ready, "waiting": [n for n in names if n not in ready]}
 
@@ -610,8 +612,13 @@ def places(c, tenant, site=""):
         chosen = [n for n in json.loads(r.lists) if n in sizes] if r.lists else list(DEFAULT)  # fmt: skip
         names = _names_of(r.enabled, r.lists, sizes, r.site in shines)
         lists = []
+        # Which file each of them is: Flare's follows the choice of the site.
+        which = {
+            n: files.get((flare.file_of(c, tenant, r.site) if n == "flare" else n, sizes[n]))
+            for n in names
+        }
         for n in names:
-            f = files.get((n, sizes[n]))
+            f = which[n]
             lists.append(
                 {
                     "name": n,
@@ -622,7 +629,7 @@ def places(c, tenant, site=""):
                     "hold": holds[n],
                 }
             )
-        ready = {n: files[n, sizes[n]].sha256 for n in names if (n, sizes[n]) in files}
+        ready = {n: f.sha256 for n, f in which.items() if f}
         here = boxes.get(r.site, [])
         sites.append(
             {

@@ -6,7 +6,7 @@
 
 ## Turn it on
 
-1. **Relays → Plugins**, **Stratum Flare**: choose every site or some. **Security → Flare** appears in the menu.
+1. **Relays → Plugins**, **Stratum Flare**: tick the sites that should have it. None is ticked beforehand, and a site you add later does not get it by itself. **Security → Flare** appears in the menu.
 2. **Let the firewall log what it denies**, and send its logs to Stratum. Without that a site cannot report scans. A FortiGate does not log denied connections to itself by default. In its CLI:
 
    ```
@@ -21,6 +21,18 @@
 The page shows both for each site: whether its firewall reports, and whether it reads the list. A site can do either without the other.
 
 A site without the plugin adds nothing, gets nothing and is not told that others were attacked.
+
+### Each site on its own
+
+Turning Flare on at one site changes nothing at another, also not in the same organization. What all sites share is the [address database](#the-address-database). How it is used belongs to each site, under **Settings** beside it:
+
+- **Its firewall blocks** every level, medium and high, or only high. It is every level until somebody changes it. Addresses below the level still cause [warnings](#warnings). Above low, an address that guessed passwords at a single site gets through, until a second site sees it.
+- **An address leaves its list after** 30 days in which no firewall with Flare saw it, or another number from 1 to 90. A blocked try counts as seen, on every port and at every site with Flare. So an address that keeps trying stays, and one that was listed by mistake may too, until somebody [takes it off](#take-one-off-the-list).
+- The secret address of the list, the firewall's setup and the confirmation of a Meraki MX are the site's own as well.
+
+**Turn Flare off here** ends both for that site: it reports nothing, and its firewall gets an empty list, so its rules stop blocking. Without that, a firewall would go on with its last copy. The rules themselves stay until you delete them. On a UniFi gateway that Stratum manages, Stratum deletes them with the next poll.
+
+**Is Flare meant to be on here?** appears for sites that got Flare with **Every site**, a choice that Flare had until release 2026.12.29.9. It stays on there until you turn it off.
 
 ### A FortiGate that Stratum manages
 
@@ -63,7 +75,7 @@ What it needs, and where it stops:
 
 UniFi Network 11 can read a list from an address, but only every 24 hours at best, so a new attacker would arrive a day late. For a controller that Stratum reads with an **API key**, **Set up the firewall** therefore writes the addresses itself, through UniFi's own API, and Stratum keeps them up to date. It lists every change and writes nothing until you confirm. It adds:
 
-- the address list `Stratum Flare (kept by Stratum)`, IPv4, with at most 500 addresses, attackers first and the latest first,
+- the address list `Stratum Flare (kept by Stratum)`, IPv4, with at most 500 addresses of that site's own list, the highest threat first,
 - one **Block** policy from the zone **External** to every other zone, also to **Gateway**, which is UniFi's own VPN and sign-in pages,
 - one **Block** policy from every zone inside to **External**.
 
@@ -102,10 +114,12 @@ To undo it, delete the entry under Blocked Sites, then the alias.
 A Meraki MX cannot read a list. For an MX that Stratum reads through the Meraki dashboard, **Set up the firewall** writes the addresses into the MX's **layer 3 outbound rules** instead, and Stratum keeps them up to date.
 
 - **Outbound only.** Devices inside cannot reach these addresses. **Inbound is not blocked:** an MX lets nobody in except through port forwards, 1:1 NAT and client VPN, and Cisco documents no rule that stops single addresses there. To limit who gets in, set **Allowed remote IPs** on each port forward. The [layer 7 rules do not stop client VPN](https://documentation.meraki.com/SASE_and_SD-WAN/MX/Design_and_Configure/Configuration_Guides/Firewall_and_Traffic_Shaping/MX_Firewall_Settings) either.
-- **At most 500 addresses**, IPv4 only, attackers first and the latest first, in rules named `Stratum Flare 1` to `5` above all others.
-- **You confirm once for each MX.** From then on Stratum renews these rules by itself when the list changes, every 30 minutes at most, and at once after a false positive. It stops when you press **Remove Flare from it**, or when you delete the rules in the Meraki dashboard.
+- **Few addresses, to keep the load low:** at most 100 on the small models (MX64, 65, 67, 68, Z), 250 on the MX75 to MX105 and 500 on the MX250 and MX450. IPv4 only, the highest threat level first, then attackers, then those seen last, in at most 5 rules named `Stratum Flare` above all others. Your own rules count too: with all rules together an MX gets at most three times that many addresses, so Flare takes less, or nothing, where you have many.
+- These numbers are Stratum's own. Cisco's [sizing guide](https://www.rhinonetworks.com/sites/default/files/2024-02/MX%20Sizing%20Guide%20&%20Principles%2001262024.pdf) and [firewall rules guide](https://documentation.meraki.com/Platform_Management/Dashboard_Administration/Design_and_Configure/Configuration_Guides/Routing_and_Firewall/Using_Layer_3_Firewall_Rules) name no limit, for no model. A Cisco employee [wrote](https://community.cisco.com/t5/routing-and-sd-wan/maximum-number-of-policy-object-per-acl/m-p/5539647) that there is no technical maximum, and that thousands of single addresses can cause trouble in the dashboard.
+- **You confirm once for each MX.** From then on Stratum renews these rules by itself, only when the addresses for this MX changed and once an hour at most. A false positive and a changed setting go at once. Stratum uses at most half of the 10 requests a second that Meraki allows an organization. It stops when you press **Remove Flare from it**, or when you delete the rules in the Meraki dashboard.
 - **Your own rules stay.** Meraki's API takes all outbound rules of a network at once, so Stratum reads them, writes them back unchanged below its own, reads again, and puts the old ones back if Meraki saved something else. If somebody saves rules in the dashboard in the same second, one of the two changes can be lost.
 - **It needs an API key that may write.** Most keys in Stratum may only read. The page then asks for one: give an administrator **Full** access to that network only, and create a key as them. Stratum keeps it encrypted, uses it for these rules only and deletes it when you remove Flare.
+- **When Meraki refuses the rules**, or saves something else, Stratum stops writing to that MX, says so on the page and waits until you confirm again.
 - It stops at a network whose rules come from a configuration template.
 - Without the plugin at that site the rules go away with the next renewal.
 - **Remove Flare from it before you delete the MX from Stratum.** Otherwise the last addresses stay in its rules until you delete those in the Meraki dashboard.
@@ -124,15 +138,33 @@ The firewall can read the list straight from Stratum over the internet. **Set up
 
 ## What puts an address on the list
 
-| What a firewall reported | How much | Stays |
-|---|---|---|
-| **Port scan** | Blocked connections to 5 or more different services at one site on one day (UTC). TCP only, ports up to 1023 and 18 well-known higher ones. All web and mail ports together count as one service, because a mail program that looks for its server tries most of them | 2 days after the last one |
-| **Same port tried at several firewalls** | The same service blocked at 3 or more sites on one day, also of different clients. Not web, DNS and mail ports, which search engines, monitoring and mail servers try everywhere | 2 days |
-| **Scan found by a firewall** | One event of the firewall's own scan detection. Not for UDP, ICMP and floods, whose sender can be made up | 2 days |
-| **Password guessing** | 10 or more failed VPN or administrator sign-ins on one day, for at least 4 accounts. One account over and over is usually a phone with an old password | 7 days |
-| **Attack on a firewall** | 3 or more intrusion prevention events that the firewall calls high or critical. Not on mail ports | 7 days |
+| What a firewall reported | How much |
+|---|---|
+| **Port scan** | Blocked connections to 5 or more different services at one site on one day (UTC). TCP only, ports up to 1023 and 18 well-known higher ones. All web and mail ports together count as one service, because a mail program that looks for its server tries most of them |
+| **Same port tried at several firewalls** | The same service blocked at 3 or more sites on one day, also of different clients. Not web, DNS and mail ports, which search engines, monitoring and mail servers try everywhere |
+| **Scan found by a firewall** | One event of the firewall's own scan detection. Not for UDP, ICMP and floods, whose sender can be made up |
+| **Password guessing** | 10 or more failed VPN or administrator sign-ins on one day, for at least 4 accounts. One account over and over is usually a phone with an old password |
+| **Attack on a firewall** | 3 or more intrusion prevention events that the firewall calls high or critical. Not on mail ports |
 
 Stratum makes the list again every 5 minutes. Palo Alto and FortiGate read it every 5 minutes with the steps on the page, so a new address usually reaches the other firewalls within about 15 minutes. How soon a firewall's log arrives comes on top.
+
+## The address database
+
+**Address database** on the page holds every address that the firewalls of all clients reported, in one place, for 90 days. Search it, or show only what is on the list now or what your own sites saw.
+
+Each address has a **threat level**, by the number of sites that saw it in the last 30 days, all clients together:
+
+| Level | Seen at |
+|---|---|
+| **High** | 3 or more sites |
+| **Medium** | 2 sites |
+| **Low** | 1 site |
+
+A site counts when its firewall reported the address by the rules above. Once an address is reported somewhere, a single blocked try at another site counts too, if it was at a service nobody uses by mistake, such as remote desktop. Blocked web and mail connections do not count: that may be Flare's own rule at work, and one wrong entry would then raise itself.
+
+Which of these a firewall blocks is a [setting of its site](#each-site-on-its-own).
+
+Clients see the address, its level, the reason and which of their own sites saw it. Only platform administrators see at how many other sites, and whose.
 
 ## What never gets on it
 
@@ -147,7 +179,7 @@ One wrong address would be blocked at every client. These are always left out:
 - Whatever a firewall blocked while Stratum's own [exposure scan](site-scanning.md) looked at that site.
 - The allowlist of [Threat intelligence](threat-intel.md).
 
-One organization can add at most 500 attackers and 2,500 scanners. The file for the firewalls holds the first 10,000 addresses, attackers before scanners and the latest first.
+One organization can add at most 1,000 attackers and 5,000 scanners, the latest first. The file for a firewall holds the first 10,000 addresses that its site blocks. That fits beside the other lists on every make above, also on the smallest Palo Alto models with 50,000 addresses in all. It has the highest threat level first, then attackers before scanners and the latest first.
 
 ## Take one off the list
 
@@ -212,7 +244,7 @@ The Stratum Relay's certificate is its own. A firewall that checks certificates 
 - A security company that you pay to scan a client looks like a scanner. Add its addresses to the allowlist.
 - Logs can be faked from inside a site. The rules above limit what that could do to other clients.
 - [Decoys](decoys.md) add nothing: they only answer devices inside a site, whose private addresses mean nothing elsewhere.
-- When the plugin is removed from a site, its Stratum Relay stops offering the list. A firewall that read it keeps blocking with its last copy until you take the list out of its rules.
+- When Flare is turned off at a site, its firewall reads an empty list from then on. A firewall that cannot reach the Stratum Relay at that time keeps blocking with its last copy until it reads again.
 - It needs threat intelligence turned on at the server (`STRATUM_THREAT_INTEL`, `STRATUM_THREAT_FEEDS`).
 
 ## For developers
@@ -232,8 +264,9 @@ The Stratum Relay's certificate is its own. A firewall that checks certificates 
 | On a UniFi gateway | `flare_unifi.py`: `run` for the page, with `op` `unifi-read` and `unifi-apply` of the same job, or straight from this server for a console behind the cloud. `claim`, `renew` and `record` renew the list on a poll of the console (`poll.py`, `site_jobs.py`, `connector_hub.py`). Migration 183, `flare_unifi`: a row for each UniFi site |
 | Logs of UniFi and WatchGuard | `firewall_logs.py`: `_unifi` (CEF), `_watchguard_path`, `_watchguard_scan` |
 | Hits and false positives | `flare_hits.py`: `count` in each round of `flare.make`, `save` takes an address off or lets it on, `detail` for one address. Migration 180: `flare_hits` (organization, site, address, direction, day), `flare_false`, `flare_reports.listed` |
+| Address database | `flare_known.py`: `note` in each round of `flare.make`, `listing` for the page, `choice` and `save` for the settings of a site. Sites with the same settings share a file: `flare`, or `flare:<level>:<days>`, and `flare:off` for a site that had the plugin. Migration 182: `flare_known`, one row per address and site, `flare_reports.seen`, and `flare_sites`, a row for each site that has or had the plugin |
 | Table (migration 178) | `flare_reports`, one row per organization, address and kind |
-| API | `GET /flare?site=&days=`, `GET /flare/address?address=`, `POST /flare/false`, `POST /flare/link` and `POST /flare/firewall`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
-| Tests | `test_flare.py`, `test_flare_hits.py`, `test_flare_link.py`, `test_flare_fortigate.py`, `test_flare_paloalto.py`, `test_flare_meraki.py` and `test_flare_unifi.py` (simulated firewalls), `test_flare_logs.py`, `tests/flare_app.py` and `tests/flare_unifi_app.py` (Chromium) |
+| API | `GET /flare?site=&days=`, `GET /flare/address?address=`, `POST /flare/false`, `GET /flare/known`, `POST /flare/site`, `POST /flare/link` and `POST /flare/firewall`, administrators only. `GET /stratum/flare/{secret}/flare.txt` for a firewall |
+| Tests | `test_flare.py`, `test_flare_hits.py`, `test_flare_known.py`, `test_flare_link.py`, `test_flare_fortigate.py`, `test_flare_paloalto.py`, `test_flare_meraki.py` and `test_flare_unifi.py` (simulated firewalls), `test_flare_logs.py`, `tests/flare_app.py` and `tests/flare_unifi_app.py` (Chromium) |
 
 A round over a million log rows of three days takes about 7 seconds on SQLite and 5 on PostgreSQL, 1.5 of them for the hits.

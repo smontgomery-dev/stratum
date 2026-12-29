@@ -40,10 +40,13 @@ PEERS = 20
 
 def count(c, places, now):
     """Add up the hits of today and yesterday, and drop what is too old."""
+    import flare_known
+
     today = now // DAY * DAY
     found = {}
     for tenant, sites in places.items():
         for site in sorted(sites):
+            level, days = flare_known.choice(c, tenant, site)
             for way, ours, theirs in (("in", "dst", "src"), ("out", "src", "dst")):
                 for day in (today - DAY, today):
                     for r in run(
@@ -53,13 +56,15 @@ def count(c, places, now):
                         SUM(CASE WHEN e.action='block' THEN 0 ELSE e.hits END) AS passed,
                         MAX(e.bucket) AS last FROM firewall_flows e JOIN
                         (SELECT address,MIN(listed) AS listed FROM flare_reports
-                        GROUP BY address) r ON r.address=e.{theirs}
+                        GROUP BY address HAVING MAX(seen)>=:g AND MAX(last_seen)>=:u) r ON r.address=e.{theirs}
                         WHERE e.tenant=:t AND e.site=:s AND e.bucket>=:a AND e.bucket<:b
                         AND e.bucket>=r.listed GROUP BY e.{theirs}""",
                         t=tenant,
                         s=site,
                         a=day,
                         b=day + DAY,
+                        g=flare_known.LEVELS[level],
+                        u=now - days * DAY,
                     ):
                         if r.blocked or r.passed:
                             found[tenant, site, r.ip, way, day] = (
@@ -165,6 +170,7 @@ def save(user, data: Mistake):
             )
             where = "" if platform else " AND tenant=:t"
             run(c, f"DELETE FROM flare_reports WHERE address=:a{where}", **who)
+            run(c, f"DELETE FROM flare_known WHERE address=:a{where}", **who)
             flare.stamp(c)
             flare_meraki.soon(c)
             flare_unifi.soon(c)
@@ -213,9 +219,9 @@ def removed(c, user):
     ]
 
 
-def summary(c, user, site, days, good, now):
+def summary(c, user, site, days, good, held, now):
     """The hits of the last ``days`` days (UTC, with today) for the page. ``good`` has the
-    rows of the list now."""
+    rows of the list now, ``held`` the addresses that these sites' firewalls block."""
     since = now // DAY * DAY - (days - 1) * DAY
     where, params = _scope(user, site)
     kinds = {r.address: r.kind for r in good}
@@ -244,7 +250,7 @@ def summary(c, user, site, days, good, now):
     return {
         "days": days,
         "addresses": len(by),
-        "of_list": sum(ip in kinds for ip in by),
+        "of_list": sum(ip in held for ip in by),
         "blocked_in": sum(x["in"] for x in by.values()),
         "blocked_out": sum(x["out"] for x in by.values()),
         "passed": sum(x["passed"] for x in by.values()),
@@ -267,6 +273,8 @@ def summary(c, user, site, days, good, now):
 
 def detail(user, address, site=""):
     """One address: whether it is listed and why, its hits by day, and who it met."""
+    import flare_known
+
     platform = _allowed(user)
     ip = _address(address)
     site = user["scope"] or site
@@ -320,12 +328,28 @@ def detail(user, address, site=""):
             )
         )
         off = [r for r in removed(c, user) if r["address"] == ip]
+        choices = {
+            s: v
+            for (_, s), v in flare_known.choices(c, user["tenant"]).items()
+            if site in ("", s)
+        }
     listed = bool(reports) and not spared
+    seen = max((r.seen for r in reports), default=0)
     return {
         "address": ip,
         "listed": listed,
         # Which addresses belong to other clients is nobody else's business.
         "spared": platform and spared and not off,
+        "level": flare_known.level(seen) if listed else None,
+        # The sites, of those shown, whose firewalls block it by their own settings.
+        "blocked": sorted(
+            s
+            for s, (least, days) in choices.items()
+            if listed
+            and flare_known.LEVELS[flare_known.level(seen)] >= flare_known.LEVELS[least]
+            and max(r.last_seen for r in reports) >= now - days * DAY
+        ),
+        "of": len(choices),
         "kind": min(r.kind for r in reports) if listed else None,
         "why": sorted({w for r in reports for w in r.reasons.split("\n")}) if listed else [],
         "since": min(r.listed for r in reports) if listed else None,

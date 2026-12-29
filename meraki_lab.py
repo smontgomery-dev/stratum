@@ -64,6 +64,7 @@ class Dashboard:
         self.logs_default = True
         self.templates: set = set()
         self.spoil = False  # Saves something else than it was asked for.
+        self.deny = False  # Refuses to save anything.
         self.now = time.time
 
     def transport(self):
@@ -187,6 +188,8 @@ class Dashboard:
             if key != WRITE_KEY:
                 return self.error(403, "Access to this resource is forbidden")
             body = json.loads(request.content)
+            if self.deny:
+                return self.error(400, "Too many rules")
             if rest == "/snmp":
                 self.snmp[uid] = {"access": "none"} if self.spoil else body
                 self.spoil = False

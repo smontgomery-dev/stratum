@@ -434,6 +434,15 @@ def test_without_the_plugin_nothing_is_there(client, unifi):
     assert at(client, SITE)["unifi"][0]["error"] is None
 
 
+def test_a_site_with_no_address_to_block(client, unifi, monkeypatch):
+    """By its level, or in a trial: the policies stay, the list holds nobody."""
+    turn_on(client, unifi)
+    monkeypatch.setattr(fu, "addresses", lambda c, tenant, site: [])
+    poll_now(unifi)
+    assert held(unifi) == [fu.EMPTY] and len(mine(unifi)) == 11
+    assert (kept()["items"], kept()["error"], kept()["stopped"]) == (0, None, 0)
+
+
 def test_making_it_again_is_taken_back_when_it_fails(client, unifi):
     turn_on(client, unifi)
     client.post("/plugins", json={"plugin": "flare", "sites": {SITE: False}})

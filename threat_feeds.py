@@ -1133,13 +1133,21 @@ def load(c, extra=None) -> Store:
 
 
 def _flare(c, tenant):
-    """(what Stratum Flare lists, the sites of this organization that have the plugin).
-    Other sites are told nothing of it."""
+    """(what Stratum Flare lists, whom to tell). A site without the plugin is told nothing
+    of it, and one with it only what its own number of days keeps."""
     import flare  # it reads this module
-    import plugins
+    import flare_known
 
-    sites = plugins.sites(c, tenant, flare.PLUGIN)
-    return (flare.hits(c) if sites else {}), sites
+    since = {
+        site: db.now() - days * flare.DAY
+        for (_, site), (_, days) in flare_known.choices(c, tenant).items()
+    }
+    last = flare.latest(c) if since else {}
+
+    def told(site, address):
+        return site in since and last.get(address, since[site]) >= since[site]
+
+    return (flare.hits(c) if since else {}), told
 
 
 def match_ips(c, addresses, vt=True):
@@ -1446,7 +1454,7 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
     have = {(f["site"], f["internal"], f["external"]) for f in flows}
     flows += [f for f in _netflow(c, index, params, have) if keep(f["hits_list"])]
     for f in flows:
-        f["hits_list"] = _for_site(f["hits_list"], f["site"], told)
+        f["hits_list"] = _for_site(f["hits_list"], f["site"], f["external"], told)
     flows = [f for f in flows if f["hits_list"] and keep(f["hits_list"])]
     listed_names = {
         k: v
@@ -1480,9 +1488,9 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
     return {"flows": flows, "dns": dns}
 
 
-def _for_site(hits, site, told):
-    """The hits without Stratum Flare's, at a site that does not have the plugin."""
-    return hits if site in told else [h for h in hits if h[0] not in FLARE]
+def _for_site(hits, site, address, told):
+    """The hits without Stratum Flare's, where the site is not told of this address."""
+    return hits if told(site, address) else [h for h in hits if h[0] not in FLARE]
 
 
 def incident_events(c, tenant, since, until):
@@ -1618,7 +1626,7 @@ def seen(user, site="", window=WINDOW):
 
         def add(kind, site_, who, what, hits, count, last, blocked=0, port="", via=""):
             # Who used Stratum itself (no site) concerns every site.
-            lists = describe(_for_site(hits, site_, told) if site_ else hits)
+            lists = describe(_for_site(hits, site_, what, told) if site_ else hits)
             if not lists:
                 return
             item = groups.setdefault(
