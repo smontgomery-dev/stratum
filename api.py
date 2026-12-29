@@ -135,6 +135,7 @@ import reports
 import routing
 import security
 import security_alerts
+import segmentation
 import setup_guide
 import signin
 import site_documentation
@@ -905,6 +906,11 @@ def decoys_js():
 @app.get("/intrusion.js", include_in_schema=False)
 def intrusion_js():
     return FileResponse(ASSETS / "intrusion.js", media_type="application/javascript")
+
+
+@app.get("/segmentation.js", include_in_schema=False)
+def segmentation_js():
+    return FileResponse(ASSETS / "segmentation.js", media_type="application/javascript")
 
 
 @app.get("/exposure.js", include_in_schema=False)
@@ -5721,6 +5727,37 @@ def internet_settings(site: str, data: wan_quality.Settings, user: ScopedUser):
 def area_outages(user: ScopedUser, site: str = ""):
     """Power, weather and internet outages around the sites' positions."""
     return outages.report(user, site)
+
+
+@app.get("/segmentation")
+def segmentation_report(user: ScopedUser, site: str = ""):
+    """Whether guest, camera and phone networks can reach servers, per site."""
+    return segmentation.report(user, site)
+
+
+@app.get("/segmentation/summary")
+def segmentation_summary(user: ScopedUser, site: str = ""):
+    return segmentation.summary(user, site)
+
+
+@app.get("/segmentation/plan")
+def segmentation_plan(
+    user: ScopedUser, site: str, source: str, target: str, keep: str | None = None
+):
+    """The rules that close one gap, as lines for the device. Nothing is sent to it."""
+    return segmentation.plan(user, site, source, target, keep)
+
+
+@app.post("/segmentation/role")
+def segmentation_role(data: segmentation.Purpose, user: ScopedUser):
+    """Say what a network is for."""
+    return segmentation.set_role(user, data)
+
+
+@app.post("/segmentation/accept")
+def segmentation_accept(data: segmentation.Accept, user: ScopedUser):
+    """Mark an open way between two networks as meant to be so, or take that back."""
+    return segmentation.accept(user, data)
 
 
 @app.get("/site-scans")

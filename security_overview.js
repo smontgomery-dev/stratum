@@ -37,6 +37,7 @@ const securityOverview = (() => {
     intel: {path:() => 'threat-intel/summary', optional:true, need:() => has('threatintel')},
     dns: {path:site => 'dns-lookups/summary?site=' + site, optional:true, need:() => has('dnslookups') && !currentUser.monitor_only},
     scans: {path:site => 'site-scans/summary?site=' + site, optional:true, need:() => has('exposure') && !currentUser.monitor_only},
+    segments: {path:site => 'segmentation/summary?site=' + site, optional:true, need:() => has('segmentation') && admin},
     incidents: {path:site => 'incidents/summary?site=' + site, optional:true, need:() => has('incidents') && admin},
     decoys: {path:site => 'decoys/summary?site=' + site, optional:true, need:() => has('decoys') && accessible('decoys')},
     dismissed: {path:site => 'security-alerts/dismissed?site=' + site, optional:true},
@@ -107,6 +108,8 @@ const securityOverview = (() => {
     dnslookups: r => (r.dns.data.alerts || []).map(x => ({item:x.id, sites:[x.site], severity:x.severity === 'high' ? 'high' : 'medium',
       title:'Looked up a known bad name', where:place(x.client, x.name), find:[x.client, x.name]})),
     exposure: r => (r.scans.data.alerts || []).map(x => ({item:x.item, sites:[x.site], severity:x.severity, title:x.title, where:`${x.address}, port ${x.port}`, find:[x.title]})),
+    segmentation: r => (r.segments.data.alerts || []).map(x => ({item:x.item, sites:[x.site], severity:x.severity, title:'Networks not separated', where:`${x.source} to ${x.target}`,
+      at:`[data-check="${CSS.escape(`${x.site}|${x.item}`)}"]`})),
     decoys: r => (r.decoys.data.alerts || []).map(x => ({item:x.source, sites:[x.site], severity:x.severity, title:x.title, where:x.source, find:[x.source],
       own:handled => ['decoys/handled', {site:x.site, source:x.source, handled}]})),
   };
@@ -238,6 +241,14 @@ const securityOverview = (() => {
       if (n) return {state:'look', head:[d.open_public ? plural(d.open_public, 'service') + ' open to the internet' : '', d.high ? plural(d.high, 'serious weakness', 'serious weaknesses') : ''].filter(Boolean).join(', '), text:'Open the page to see where each one is.'};
       return {state:'clear', head:'Nothing serious found', text:d.medium || d.low ? `${plural((d.medium || 0) + (d.low || 0), 'smaller finding')}.` : 'The last scan found nothing open that should not be.'};
     },
+    segmentation(r) {
+      const d = r.segments.data, n = d.alerts.length;
+      if (!d.checked) return {state:'blind', head:d.networks ? 'Nothing to compare yet' : 'No networks known', text:'Open the page and say which networks are for guests, cameras, phones and servers.'};
+      const left = d.unknown ? ` ${plural(d.unknown, 'pair')} of networks could not be checked.` : '';
+      if (n) return {state:'look', head:`${plural(n, 'connection')} between networks should not be open`, text:`${plural(d.checked, 'pair')} of networks compared.${left}`};
+      if (d.unknown === d.checked) return {state:'blind', head:'Rules not read', text:'Open the page to see what Stratum needs to check these networks.'};
+      return {state:'clear', partial:!!d.unknown, head:'Guests, cameras and phones are kept from servers', text:`${plural(d.checked, 'pair')} of networks compared.${left}`};
+    },
     dnslookups(r) {
       const d = r.dns.data;
       if (!d.reporting) return {state:'blind', head:d.servers ? 'No DNS server reports lookups' : 'No DNS server with an agent', text:'The DHCP/DNS agent on a DNS server reports which client looked up which name.'};
@@ -261,6 +272,7 @@ const securityOverview = (() => {
     ['threatintel', 'Threat intelligence', ['intel', 'feeds']],
     ['dnslookups', 'DNS lookups', ['dns']],
     ['exposure', 'Exposure scan', ['scans']],
+    ['segmentation', 'Segmentation', ['segments']],
     ['decoys', 'Deception', ['decoys']],
     ['incidents', 'Incidents', ['incidents']],
   ];
@@ -282,6 +294,7 @@ const securityOverview = (() => {
       const link = page === 'threatintel' ? !!r.intel?.data && !!titles[page] : !!titles[page];
       if (page === 'dnslookups' && !r.dns?.data) continue;
       if (page === 'exposure' && !r.scans?.data) continue;
+      if (page === 'segmentation' && !r.segments?.data) continue;
       if (page === 'incidents' && !r.incidents?.data) continue;
       if (page === 'decoys' && !r.decoys?.data) continue;
       if (page === 'threatintel' && !r.intel?.data && !r.feeds?.data) continue;
@@ -449,6 +462,7 @@ const securityOverview = (() => {
     dnslookups: () => dnsLookups.focus(),
     threatintel: () => threatIntelView.focus(),
     firewall: () => firewallView.focus(),
+    segmentation: () => segmentationView.focus(),
   };
   async function lead(a) {
     if (a.open) return a.open();

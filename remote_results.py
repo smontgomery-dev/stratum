@@ -286,6 +286,14 @@ class FirewallService(Record):
     spans: list[ServiceSpan] = Field(max_length=1000)
 
 
+class FirewallZone(Record):
+    vdom: Vdom
+    name: FwName
+    members: FwNames
+    # Whether its interfaces may talk to each other without a policy.
+    open: bool
+
+
 class FirewallRules(Record):
     state: Literal[
         "ok",
@@ -305,6 +313,8 @@ class FirewallRules(Record):
         max_length=2000
     )
     policy_mode: list[Vdom] = Field(max_length=500)
+    # Older connectors send none.
+    zones: list[FirewallZone] | None = Field(default=None, max_length=2000)
 
 
 class WanLink(Record):

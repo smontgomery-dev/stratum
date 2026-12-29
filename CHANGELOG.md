@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.4 · 2026-12-29 · `576b031c9e2a`
+
+### Features and improvements
+
+- Security › Segmentation shows for each site whether guest, camera and phone networks can reach its servers. It compares the routing tables, FortiGate rules, access lists and the connections really in use, and says where it cannot tell.
+- For each gap it writes the FortiGate rules or access list entries that close it. You choose which connections keep working, and add the lines to the device yourself.
+
 ## 2026.12.29.3 · 2026-12-29 · `e4949fc5f690`
 
 ### Features and improvements

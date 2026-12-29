@@ -51,6 +51,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [authentication.md](authentication.md) — Authentication: who is signed in where (802.1X, MAC sign-ins, RADIUS accounting), why sign-ins fail, the RADIUS log, user timelines, RADIUS server health and certificate expiry, with setup per RADIUS server.
 - [firewall-config.md](firewall-config.md) — change a firewall from Stratum, and open its own web page through it.
 - [firewall-rules.md](firewall-rules.md) — Firewall rules: unused, hidden and too open FortiGate policies.
+- [segmentation.md](segmentation.md) — Segmentation: whether guest, camera and phone networks can reach servers, and the rules that close the gaps.
 - [client-vpn.md](client-vpn.md) — Client VPN: who is connected to Palo Alto, FortiGate, Cisco, Check Point and WatchGuard remote access VPN, the history, and the setup per vendor.
 - [flow-analysis.md](flow-analysis.md) — Overview › Flow analysis: top talkers, applications and conversations per interface from NetFlow, IPFIX and sFlow, with setup per vendor.
 - [synthetic-monitoring.md](synthetic-monitoring.md) — Overview › Synthetic monitoring: DNS, web, SaaS and call quality checks run from each site by its Stratum Relay.

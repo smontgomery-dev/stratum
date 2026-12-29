@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.4",
+    "date": "2026-12-29",
+    "id": "576b031c9e2a",
+    "features": [
+      "Security › Segmentation shows for each site whether guest, camera and phone networks can reach its servers. It compares the routing tables, FortiGate rules, access lists and the connections really in use, and says where it cannot tell.",
+      "For each gap it writes the FortiGate rules or access list entries that close it. You choose which connections keep working, and add the lines to the device yourself."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.3",
     "date": "2026-12-29",
     "id": "e4949fc5f690",
