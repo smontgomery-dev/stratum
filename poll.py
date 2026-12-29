@@ -28,6 +28,7 @@ import dns_lookups
 import events
 import firewall_rules
 import firmware_rollouts
+import flare_unifi
 import fortinet
 import history
 import incidents
@@ -122,7 +123,8 @@ def claim():
         if not row:
             return None
         backup = backups.claim(c, row["id"])
-        if backup:
+        listed = flare_unifi.claim(c, row["id"], row["platform"])
+        if backup or listed:
             # Room for a large configuration after the poll itself.
             run(
                 c,
@@ -138,6 +140,7 @@ def claim():
             host_key=routing.host_key(c, row["id"]),
             clock=reboots.clock_job(c, row["id"]),
             restart=reboots.claim(c, row["id"]),
+            flare=listed,
         )
 
 
@@ -295,6 +298,7 @@ def record(d, result, *, connection=None):
     port_outcome = result.pop("_port", None)
     clock = result.pop("_clock", None)
     restart_outcome = result.pop("_restart", None)
+    listed = result.pop("_flare", None)
     learned = result.pop("_learned", None)
     secure = result.pop("_secure", None)
     private = learned
@@ -424,6 +428,8 @@ def record(d, result, *, connection=None):
                 port_config.record(c, d["id"], port_outcome, error=failed)
             if d.get("clock"):
                 reboots.record_clock(c, d["id"], clock, error=failed)
+            if d.get("flare"):
+                flare_unifi.record(c, d["id"], listed, error=failed)
             if d.get("restart"):
                 reboots.record(c, d["id"], restart_outcome, error=failed)
             else:
@@ -703,6 +709,13 @@ async def once(driver: Monitor | None = None):
                 d["platform"],
                 d["address"],
                 credentials,
+                getattr(driver, "transport", None),
+            )
+        if d.get("flare") and result.get("status") != "error":
+            result["_flare"] = await flare_unifi.renew(
+                d["address"],
+                credentials,
+                d["flare"],
                 getattr(driver, "transport", None),
             )
         if d.get("backup"):

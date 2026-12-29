@@ -2,7 +2,8 @@
 (Security › Flare, Set up the firewall): review, make, remove, and follow a commit.
 
 flare_fortigate.py and flare_paloalto.py do the work at the firewall, on this server or on
-the site's Stratum Relay, as a job of connection_checks.py. This decides who may ask, where
+the site's Stratum Relay, as a job of connection_checks.py. flare_meraki.py and
+flare_unifi.py answer for firewalls that Stratum writes the addresses into. This decides who may ask, where
 the firewall reads the list, and writes down what was done.
 """
 
@@ -20,6 +21,7 @@ import drivers
 import flare
 import flare_link
 import flare_meraki
+import flare_unifi
 import fortigate_setup as setup
 import plugins
 import port_config
@@ -41,6 +43,10 @@ class Ask(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device: str = Field(min_length=1, max_length=80)
     remove: bool = False
+    # A UniFi controller can hold UniFi sites of several sites: for which one of ours, and
+    # which one of theirs (its id).
+    site: str = Field(default="", max_length=80)
+    place: str = Field(default="", pattern=r"^[0-9A-Za-z-]{0,64}$")
     # What the review showed. Without it nothing is written.
     approve: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     # The commit that a Palo Alto firewall has under way, to follow it.
@@ -71,6 +77,8 @@ def rights(platform):
 def firewalls(c, tenant):
     """{site: its firewalls that can be set up here}, for the page."""
     out = flare_meraki.firewalls(c, tenant)
+    for site, found in flare_unifi.firewalls(c, tenant).items():
+        out.setdefault(site, []).extend(found)
     for r in db.run(
         c,
         """SELECT id,name,site,platform FROM devices WHERE tenant=:t
@@ -162,24 +170,24 @@ def _task(user, x):
     return data, task, secret
 
 
-def _meraki(user, device):
+def _platform(user, device):
     with db.engine.connect() as c:
-        return (
-            db.run(
-                c,
-                "SELECT platform FROM devices WHERE id=:i AND tenant=:t",
-                i=device,
-                t=user["tenant"],
-            ).scalar()
-            == flare_meraki.PLATFORM
-        )
+        return db.run(
+            c,
+            "SELECT platform FROM devices WHERE id=:i AND tenant=:t",
+            i=device,
+            t=user["tenant"],
+        ).scalar()
 
 
 async def ask(user, session, x: Ask, request):
     """Review, make, remove or follow. Only what was reviewed is written."""
     tenancy.require_admin(user)
-    if await asyncio.to_thread(_meraki, user, x.device):
+    platform = await asyncio.to_thread(_platform, user, x.device)
+    if platform == flare_meraki.PLATFORM:
         return await flare_meraki.ask(user, x)
+    if platform == flare_unifi.PLATFORM:
+        return await flare_unifi.ask(user, session, x, request)
     data, task, secret = await asyncio.to_thread(_task, user, x)
     found = await connection_checks.run_check(
         user,

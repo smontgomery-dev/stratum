@@ -60,12 +60,20 @@ class SetupLine(Record):
     detail: str = Field(max_length=500)
 
 
+class Place(Record):
+    """A UniFi site that Stratum Flare can be set up at (flare_unifi.py)."""
+
+    id: str = Field(pattern=r"^[0-9A-Za-z-]{1,64}$")
+    name: str = Field(min_length=1, max_length=80)
+
+
 class Check(Identity):
     """A connection test result. UniFi adds the console certificate fingerprint."""
 
     steps: list[Step] | None = Field(default=None, max_length=8)
     setup: list[SetupLine] | None = Field(default=None, max_length=10)
     job: int | None = Field(default=None, ge=1, lt=2**31)  # a commit under way
+    places: list[Place] | None = Field(default=None, max_length=10)
 
 
 class SecureAddress(Record):

@@ -22,6 +22,7 @@ Raw lines are never stored. Formats (auto-detected per line):
 | Firewall | Traffic | DHCP | DNS |
 |---|---|---|---|
 | pfSense, OPNsense | filterlog CSV | dhcpd, Kea, dnsmasq | Unbound, dnsmasq |
+| UniFi Network 9.3 and later | CEF: blocked connections, threats | — | — |
 | UniFi gateways, Linux, MikroTik | iptables/nftables, RouterOS firewall | dnsmasq | dnsmasq |
 | FortiGate | type=traffic key=value | DHCP event log | type=dns |
 | Palo Alto | TRAFFIC CSV | (DHCP lines when logged) | — |
@@ -545,7 +546,7 @@ def _watchguard(body: str):
     ports, interfaces, ..., (policy), then key="value" details."""
     match = _WATCHGUARD.search(body[:2048])
     if not match:
-        return None
+        return _watchguard_path(body) or _watchguard_scan(body)
     kv = _kv(body[match.end() :])
     policy = re.search(r"\(([^()]{1,80})\)", body[match.end() :])
     rule = policy[1] if policy else None
@@ -564,6 +565,107 @@ def _watchguard(body: str):
         sent=kv.get("sent_bytes"),
         app=kv.get("app_name"),
         service=service,
+    )
+
+
+# Interfaces first, and the length, the protocol, the header length and the TTL before the
+# addresses: Deny 0-External Firebox 52 tcp 20 127 <src> <dst> 62443 80 ...
+_WATCHGUARD_PATH = re.compile(
+    rf"\b(Allow|Deny)\s+[^()\"]{{1,100}}?\s\d+\s+([a-z]\w*)\s+\d+\s+\d+\s+({_IP})\s+({_IP})(?:\s+(\d+)\s+(\d+))?"
+)
+
+
+def _watchguard_path(body: str):
+    match = _WATCHGUARD_PATH.search(body[:2048])
+    if not match:
+        return None
+    rest = body[match.end() :]
+    # Fireware's own reason, such as "blocked sites", or the policy.
+    policy = re.search(r"\(([^()]{1,80})[()]", rest)
+    kv = _kv(rest)
+    ports = match[2] in ("tcp", "udp")  # else the type and code of ICMP
+    return _traffic(
+        match[1],
+        match[2],
+        match[3],
+        match[4],
+        match[5] if ports else None,
+        match[6] if ports else None,
+        _bytes(kv.get("sent_bytes", 0), kv.get("rcvd_bytes", 0)),
+        rule=re.sub(r"-00$", "", policy[1].strip()) if policy else None,
+        sent=kv.get("sent_bytes"),
+        app=kv.get("app_name"),
+    )
+
+
+_WATCHGUARD_SCAN = re.compile(
+    rf"\b(PORT|IP) scan attack against ({_IP}) from ({_IP}) detected", re.IGNORECASE
+)
+
+
+def _watchguard_scan(body: str):
+    """Default threat protection noticed a scan. The line does not say with which protocol,
+    and anybody can write a sender on UDP, so the name says so and Stratum Flare lists
+    nobody for it alone: it counts the connections that were denied."""
+    match = _WATCHGUARD_SCAN.search(body[:2048])
+    if not match:
+        return None
+    name = "Port scan" if match[1].upper() == "PORT" else "Address scan"
+    return _event("threat", match[0], "anomaly", "medium", f"{name} (TCP or UDP)", match[3], match[2])  # fmt: skip
+
+
+_UNIFI = re.compile(
+    r"CEF:\d\|Ubiquiti\|[^|]{1,60}\|[^|]{0,40}\|[^|]{0,20}\|([^|]{1,120})\|[^|]{0,12}\|(.*)$"
+)
+
+
+def _unifi(body: str):
+    """UniFi Network 9.3 and later, Activity Logging to a SIEM server: CEF whose values may
+    hold spaces. Blocked connections and threats; anything else is read like other lines."""
+    match = _UNIFI.search(body)
+    if not match:
+        return None
+    kv: dict[str, str] = {}
+    for part in re.split(r"\s+(?=[A-Za-z]\w{0,40}=)", " " + match[2]):
+        key, mark, value = part.partition("=")
+        if mark:
+            kv.setdefault(key.strip().lower(), value.strip())
+    name = match[1].strip()
+    # src and dst are missing where UniFi knows the client or its own device.
+    src = kv.get("src") or kv.get("unifisrcclientip")
+    dst = kv.get("dst") or kv.get("unifidstdeviceip") or kv.get("unifidstclientip")
+    if re.fullmatch(r"(Blocked|Allowed) by Firewall", name, re.IGNORECASE):
+        return _traffic(
+            kv.get("act") or name.split()[0],
+            kv.get("proto"),
+            src,
+            dst,
+            kv.get("spt"),
+            kv.get("dpt"),
+            _bytes(kv.get("unifitotalbytes") or 0),
+            rule=kv.get("unifipolicyname") or kv.get("unififirewallpolicy"),
+            app=None if kv.get("app") == "Other" else kv.get("app"),
+        )
+    if not re.match(r"Threat Detected|Honeypot", name, re.IGNORECASE):
+        return None
+    signature = kv.get("unifiipssignature") or name
+    severity = kv.get("unifirisk", "").lower()
+    severity = severity if severity in ("low", "medium", "high", "critical") else "medium"  # fmt: skip
+    if kv.get("unifidirection") == "outgoing" and severity in ("high", "critical"):
+        # The sender can be the server that a client of the site went to.
+        severity = "medium"
+    scan = signature.upper().startswith("ET SCAN") and kv.get("proto", "").upper() == "TCP"  # fmt: skip
+    return _event(
+        "threat",
+        kv.get("msg") or signature,
+        "anomaly" if scan else "ips",
+        severity,
+        signature,
+        src,
+        dst,
+        kv.get("dpt"),
+        _outcome(kv.get("act") or ("blocked" if "Blocked" in name else None)),
+        kv.get("unifipolicyname"),
     )
 
 
@@ -1191,6 +1293,8 @@ def _parse(raw) -> dict | None:
         record = _paloalto(body)
     elif 'msg_id="3000-' in body or 'msg_id="3001-' in body:
         record = _watchguard(body)
+    elif "|Ubiquiti|" in body and "CEF:" in body:
+        record = _unifi(body)
     elif "RT_FLOW_SESSION_" in body:
         record = _srx(body)
     elif 'product:"' in body and 'src:"' in body:
@@ -1217,6 +1321,8 @@ def _parse(raw) -> dict | None:
             record = _meraki(body, kv)
     if record is None:
         for category, pattern in _EVENTS:
+            if category == "threat" and "|Ubiquiti|" in body:
+                continue  # _unifi knows its threats; a setting can have that name
             if pattern.search(body):
                 record = _plain_event(category, body, text)
                 break

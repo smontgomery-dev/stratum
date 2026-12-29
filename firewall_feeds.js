@@ -115,10 +115,28 @@ const firewallFeeds = (() => {
       <li><p>Choose <b>Test Source URL</b>. The firewall asks from its management port. If that port cannot reach the address, set another one in <b>Device › Setup › Services › Service Route Configuration</b> for External Dynamic Lists.</p></li>
       <li><p>Use the lists, then commit:</p><ul>${names.map(n => `<li>${use[n]}</li>`).join('')}</ul></li></ol>`;
   }
+  // Fireware has no API for these settings, so a Firebox is always set up by hand.
+  function watchguard(names, base) {
+    const own = !base.includes('/stratum/flare/');
+    return `<p>This needs Fireware <b>2026.4</b> on a Firebox T115-W, T125, T145, T175, T185, M295, M395, M495, M595, M695, M4850, M5850 or M6850, and <b>2026.5</b> on the models NV5, T25, T45, T85-PoE, M290 to M690, M4800, M5800, FireboxV and Firebox Cloud. A Firebox that stays on Fireware 12 cannot read a list from a web address.</p>
+      <ol class="feed-steps"><li><p>In Fireware Web UI, open <b>Firewall › Aliases</b> and choose <b>Add</b>. Enter the name ${mono(NAMES.flare)}. The name and the type cannot be changed later.</p></li>
+      <li><p>Set the member type to <b>IP Address/Domain Feed</b>, the refresh interval to <b>20</b> minutes (the shortest) and authentication to <b>None</b>, and enter this as the address. Choose <b>OK</b>, then <b>Save</b>.</p>${code(base + 'flare.txt')}</li>
+      <li><p>Open <b>Firewall › Blocked Sites</b> and choose <b>Add</b>. Choose the type <b>Custom dynamic alias</b>, pick ${mono(NAMES.flare)}, then <b>OK</b> and <b>Save</b>. The Firebox then denies everything <b>from and to</b> these addresses, so one entry covers inbound, outbound and the Firebox itself. No policy is needed.</p></li>
+      <li><p>So that this Firebox reports scans too, turn on logging for blocked sites on the <b>Settings</b> tab there, keep logging on for unhandled packets in <b>Firewall › Default Packet Handling</b>, and send the logs to Stratum: <b>System › Logging › Syslog Server</b>.</p></li></ol>
+      <p><small>In Policy Manager the same places are <b>Setup › Aliases</b> and <b>Setup › Default Threat Protection › Blocked Sites</b>.${own ? ' WatchGuard does not say whether a Firebox accepts the certificate that the Stratum Relay made for itself. If the alias stays empty, give the Stratum Relay a certificate the Firebox trusts.' : ''} To undo it, delete the entry under Blocked Sites first, then the alias.</small></p>`;
+  }
+  function unifi(names, base) {
+    const own = !base.includes('/stratum/flare/');
+    return `<p><b>Better:</b> let Stratum write the list. A UniFi controller that Stratum reads with an API key shows up under <b>Set up the firewall</b>, and its list is then renewed every 30 minutes at most. The steps here are for other gateways. They need UniFi Network <b>11</b>, UniFi OS 6 and the zone-based firewall, and UniFi reads the list <b>once a day at best</b>.</p>
+      <ol class="feed-steps"><li><p>In UniFi Network, open <b>Settings › Networks › Network Lists</b> and choose <b>Create New</b>. Name it ${mono(NAMES.flare)}, type <b>IP</b> (IPv4), source <b>Dynamic</b>, refresh every <b>24 hours</b>, and this address:</p>${code(base + 'flare.txt')}</li>
+      <li><p><b>Inbound:</b> in the firewall's policy table, add a policy with action <b>Block</b>, source zone <b>External</b> with the list as its IP addresses, and destination zone <b>Internal</b>. Add the same with destination zone <b>Gateway</b>, for UniFi's own VPN and sign-in pages, and for every other zone you publish something from.</p></li>
+      <li><p><b>Outbound:</b> add a policy with action <b>Block</b>, source zone <b>Internal</b>, and destination zone <b>External</b> with the list as its IP addresses. Add the same for your other zones.</p></li>
+      <li><p>Drag these policies above the ones that allow, and turn on logging in them.</p></li></ol>
+      <p><small>${own ? 'Ubiquiti does not say whether a gateway accepts the certificate that the Stratum Relay made for itself. If the list stays empty, give the Stratum Relay a certificate the gateway trusts. ' : ''}To undo it, delete the policies first, then the list.</small></p>`;
+  }
   // Which other makes take the list of Stratum Flare. docs/flare.md has the sources.
   const MAKES = [['Check Point', 'Network feed, R81.20 or later'], ['Cisco Secure Firewall (with Management Center)', 'Custom Security Intelligence feed. The Management Center must reach the Stratum Relay'],
     ['OPNsense, pfSense', 'Alias of the type URL Table (IPs). pfSense reads it once a day only'], ['SonicWall', 'Dynamic external address group, SonicOS 7'], ['Sophos Firewall', 'Third-party threat feed, version 21 or later, needs the Xstream Protection license'],
-    ['UniFi', 'Network list from a web address, UniFi Network 11 or later. It reads once a day at most'], ['WatchGuard', 'Custom dynamic alias, Fireware 2026.4 or later'],
     ['Cisco ASA, Meraki MX', 'Cannot read a list from a web address. For an MX that Stratum reads from the Meraki dashboard, Security › Flare can write outbound rules']];
   function other(names, base) {
     return `<p>Add these addresses where your firewall reads a block list from a web address. They are plain text with one entry per line. Read them once an hour${names.includes('flare') ? ', and Stratum Flare as often as the firewall allows, every 5 minutes at best' : ''}.</p>
@@ -136,13 +154,13 @@ const firewallFeeds = (() => {
   function steps(s, names = s.lists.map(l => l.name)) {
     const boxes = s.boxes.filter(b => b.url);
     if (!boxes.length) return panel(`Set up the firewall · ${s.site}`, '<p>The Stratum Relay\'s address on this network is not known yet. It reports it when it connects.</p>', null);
-    const write = brand => brand.startsWith('fortigate') ? fortigate : brand === 'paloalto' ? paloalto : other;
+    const write = brand => brand.startsWith('fortigate') ? fortigate : ({paloalto, watchguard, unifi})[brand] || other;
     // Only Flare has the same list for every make, so only there the make can still change.
     const choose = names.every(n => n === 'flare');
     const empty = s.boxes.every(b => !names.some(n => b.held[n]));
     panel(`Set up the firewall · ${s.site}`, `${empty ? '<p class="ids-note">The lists have not reached the Stratum Relay yet. You can prepare the firewall now: it gets them as soon as they are there.</p>' : ''}
       ${boxes.length > 1 ? `<label>Read from<select data-box>${boxes.map((b, i) => `<option value="${i}">${esc(b.name)} (${esc(b.address)})</option>`).join('')}</select><small>Every Stratum Relay here offers the same lists. One is enough: while it is away, the firewall keeps its last copy.</small></label>` : ''}
-      ${choose ? `<label>Firewall at this site<select data-brand>${options([['fortigate', 'FortiGate'], ['paloalto', BRANDS.paloalto], ['other', BRANDS.other]], s.firewall.startsWith('fortigate') ? 'fortigate' : s.firewall)}</select></label>` : ''}
+      ${choose ? `<label>Firewall at this site<select data-brand>${options([['fortigate', 'FortiGate'], ['paloalto', BRANDS.paloalto], ['unifi', 'UniFi gateway'], ['watchguard', 'WatchGuard Firebox'], ['other', BRANDS.other]], s.firewall.startsWith('fortigate') ? 'fortigate' : s.firewall)}</select></label>` : ''}
       <div data-text></div>
       <p><small>${s.direct ? '<b>Copy the address now.</b> It is this site\'s secret, and Stratum does not show it again. The firewall must reach it over HTTPS.' : `The firewall must reach TCP 6516 on the Stratum Relay from an address in this site's networks${s.networks ? ` (${esc(s.networks)})` : ''}.`} If something harmless is blocked, a platform administrator adds it to the allowlist under Keys and allowlist, and the firewall lets it through after its next update.</small></p>`, null);
     const form = $('guide'), text = form.querySelector('[data-text]'), select = form.querySelector('[data-box]'), brand = form.querySelector('[data-brand]');

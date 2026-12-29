@@ -390,6 +390,10 @@ async def run(address, account, task, transport=None, opener=None):
         import flare_paloalto
 
         return await flare_paloalto.run(address, account, task, transport)
+    if task["op"].startswith("unifi-"):
+        import flare_unifi
+
+        return await flare_unifi.run(address, account, task, transport)
     empty = dict.fromkeys(("model", "serial", "release", "hostname"))
 
     def failed(reason, **more):

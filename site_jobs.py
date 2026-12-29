@@ -71,7 +71,7 @@ def limit(kind, job):
     if (
         kind == "poll"
         and isinstance(job, dict)
-        and any(job.get(k) for k in ("restart", "clock", "port", "backup"))
+        and any(job.get(k) for k in ("restart", "clock", "port", "backup", "flare"))
     ):
         return LONG_POLL
     if kind == "check" and isinstance(job, dict) and job.get("task"):
@@ -139,6 +139,10 @@ async def execute(kind, job):
         if job.get("save") and result.get("status") != "error":
             # Before the backup read, so a backup taken now matches startup.
             result["_save"] = await save_startup(job["platform"], address, account)
+        if isinstance(job.get("flare"), dict) and result.get("status") != "error":
+            import flare_unifi  # imports most of the server, and through it this module
+
+            result["_flare"] = await flare_unifi.renew(address, account, job["flare"])
         if job.get("backup"):
             await config_reader.capture(job["platform"], address, account, result)
         if result.get("status") != "error":

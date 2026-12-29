@@ -779,6 +779,7 @@ def listing(user, site="", days=7):
     import flare_link
     import flare_meraki
     import flare_setup
+    import flare_unifi
     import threat_feeds
     from tenancy import require_admin
 
@@ -834,13 +835,20 @@ def listing(user, site="", days=7):
         links = flare_link.links(c, tenant)
         gates = flare_setup.firewalls(c, tenant)
         kept = flare_meraki.states(c, tenant)
+        unifi = flare_unifi.states(c, tenant)
         parts = [
             {
                 **p,
                 "logs": _logs(c, tenant, p["site"], now),
                 "link": links.get(p["site"]),
-                "firewalls": gates.get(p["site"], []),
+                # A controller at another site is nothing for a user of this one.
+                "firewalls": [
+                    f
+                    for f in gates.get(p["site"], [])
+                    if not user["scope"] or "at" not in f
+                ],
                 "meraki": kept.get(p["site"], []),
+                "unifi": unifi.get(p["site"], []),
                 "level": choices[p["site"]][0],
                 "days": choices[p["site"]][1],
                 "blocks": len(held[p["site"]]),

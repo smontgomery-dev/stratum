@@ -2,19 +2,27 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.29.11 · 2026-12-29 · `ec334d769301`
+## 2026.12.29.13 · 2026-12-29 · `3db2ec32d757`
 
 ### Features and improvements
 
-- Each site has its own Stratum Flare settings: from which threat level its firewall blocks, and after how many days an address leaves its list. The page marks sites that got Flare through Every site.
-- Stratum Flare keeps one address database for all clients, with a threat level: high when 3 or more sites saw an address, medium at 2, low at 1. Search it under Security › Flare.
-- An address stays on the list until no firewall saw it for 30 days. It was 2 days for scanners and 7 for attackers.
-- Stratum Flare writes at most 100, 250 or 500 addresses to a Meraki MX, by its model and with your own rules counted, once an hour at most, and stops when Meraki refuses.
+- On a UniFi controller with several UniFi sites, Stratum Flare is set up for each site by itself, with that site's own addresses. You choose the UniFi site where it is not clear which one is meant.
+- Turning Stratum Flare off at a site takes its policies and list out of that site's UniFi gateway.
 
-### Bug fixes
+## 2026.12.29.12 · 2026-12-29 · `7121949c9546`
 
-- The Add window of a plugin no longer has Every site selected beforehand. Stratum Flare is now chosen for each site by itself, and a new site does not get it.
-- A site where Stratum Flare is turned off sends its firewall an empty list, so the firewall stops blocking instead of keeping its last copy.
+### Features and improvements
+
+- On a UniFi controller with several UniFi sites, Stratum Flare is set up for each site by itself, with that site's own addresses. You choose the UniFi site where it is not clear which one is meant.
+- Turning Stratum Flare off at a site takes its policies and list out of that site's UniFi gateway.
+
+## 2026.12.29.11 · 2026-12-29 · `ddcd09d19845`
+
+### Features and improvements
+
+- Stratum can set up Stratum Flare on a UniFi gateway for you: it shows every change first, then adds an address list and policies that block inbound, outbound and at the gateway itself, and keeps the list up to date. UniFi's own way to read a list does that once a day at best. It can remove everything again.
+- Security › Flare has the steps for a WatchGuard Firebox with Fireware 2026.4 or later: it reads the list every 20 minutes and blocks these addresses in both directions.
+- UniFi gateways and WatchGuard Fireboxes report port scans to Stratum Flare from their logs. Stratum now reads the log format of UniFi Network 9.3 and later.
 
 ## 2026.12.29.10 · 2026-12-29 · `df1039cef22d`
 

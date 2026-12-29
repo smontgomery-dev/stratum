@@ -41,6 +41,7 @@ import drivers
 import events
 import firewall_feeds
 import firewall_logs
+import flare_unifi
 import flow_analysis
 import guard_remote
 import hub_traffic
@@ -131,7 +132,8 @@ def claim_poll(c, remote, capacity=1):
     clock = reboots.clock_job(c, row["id"])
     order = reboots.claim(c, row["id"])
     backup = backups.claim(c, row["id"])
-    if clock or order or backup:
+    listed = flare_unifi.claim(c, row["id"], row["platform"])
+    if clock or order or backup or listed:
         # Room for the backup, clock read, a save and the restart after the poll itself.
         run(
             c,
@@ -157,6 +159,8 @@ def claim_poll(c, remote, capacity=1):
         # the restart is reported as needing a connector update.
         "clock": clock,
         "restart": order,
+        # The addresses for the list of Stratum Flare on a UniFi gateway.
+        "flare": listed,
     }
 
 
@@ -321,6 +325,7 @@ def accept(c, remote, kind, report):
         port_outcome = payload.pop("_port", None)
         clock = payload.pop("_clock", None)
         restarted = payload.pop("_restart", None)
+        listed = payload.pop("_flare", None)
         try:
             result = remote_results.normalize(
                 payload,
@@ -358,6 +363,9 @@ def accept(c, remote, kind, report):
         if reboots.sending(c, device["id"]):
             result["_restart"] = restarted if isinstance(restarted, dict) else None
             device = dict(device, restart=True)
+        if flare_unifi.asked(c, device["id"]):
+            result["_flare"] = listed
+            device = dict(device, flare=True)
         if poll.lacking(device["platform"], result):
             # Two connectors can share a site: say which one got no answer.
             result["polled_from"] = ran_from(remote)
