@@ -420,6 +420,7 @@ async def run(address, account, task, transport=None, opener=None):
         return await flare_unifi.run(address, account, task, transport)
     if task["op"].startswith("vpn-"):  # one end of a site-to-site tunnel
         import site_vpn_fortigate
+        import site_vpn_opnsense
         import site_vpn_paloalto
         import site_vpn_shells as shells
         import site_vpn_watchguard
@@ -431,6 +432,7 @@ async def run(address, account, task, transport=None, opener=None):
             "srx": shells.Srx,
             "mikrotik": shells.MikroTik,
             "watchguard": site_vpn_watchguard,
+            "opnsense": site_vpn_opnsense.End,
         }
         return await ends[task["make"]].run(address, account, task, transport)
     empty = dict.fromkeys(("model", "serial", "release", "hostname"))

@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.19",
+    "date": "2026-12-29",
+    "id": "f601db10d8f2",
+    "features": [
+      "Connect two firewalls builds the tunnel on OPNsense too, with an API key and secret you give for it, and with every other make Stratum builds on."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.18",
     "date": "2026-12-29",
     "id": "a77f6a3f5868",

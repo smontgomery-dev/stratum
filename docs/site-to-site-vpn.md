@@ -10,10 +10,11 @@ Not yet tried on a real firewall. It was built from the vendors' documentation a
 | --- | --- |
 | FortiGate, Palo Alto Networks | Builds this end, with the key Stratum stores or an administrator's sign-in |
 | Cisco ASA, Juniper SRX, MikroTik | Builds this end over SSH, with an administrator's sign-in that you give for the tunnel |
+| OPNsense | Builds this end over its API, with an API key and secret that you give for the tunnel |
 | WatchGuard Firebox | Builds this end over SSH on port 4118, with an administrator's sign-in. You name the external interface and type the networks. Stratum can disable this end, not delete it |
 | Any other make, or a firewall that is not in Stratum | Shows what to enter there: addresses, networks, settings and the key. Stratum builds the other end |
 
-Every make in the first three rows pairs with every other. A tunnel cannot be built between two firewalls of the last row. Meraki to Meraki stays with Meraki's own Auto VPN.
+Every make in the first four rows pairs with every other. A tunnel cannot be built between two firewalls of the last row. Meraki to Meraki stays with Meraki's own Auto VPN.
 
 Stratum does not build on a FortiGate with VDOMs, in policy-based or transparent mode, or run by a FortiManager. Nor on a Palo Alto firewall with several virtual systems, run by Panorama, with the advanced routing engine, or the passive one of a pair. Nor on an ASA with several security contexts or the standby unit of a pair, an ASA behind a router that translates its address, or RouterOS before 6.44. It says so before anything is changed.
 
@@ -51,6 +52,14 @@ Everything has the name of the tunnel, such as `st-aus-dal-4f1a`. Nothing of you
 - The rules stand above your other rules, below Stratum's own block lists. They match only traffic of this tunnel.
 - The black hole keeps traffic for the other site from leaving to the internet while the tunnel is down.
 
+## OPNsense
+
+- Give an API key and its secret (System › Access › Users), for a user who may change VPN: IPsec and Firewall: Rules and read Interfaces: Overview and the routes. Stratum shows the certificate of the firewall to compare before it sends them.
+- Stratum adds a pre-shared key, a connection with its local and remote authentication and one child with policies for each pair of networks, and firewall rules: IKE and ESP from the other firewall on the internet interface, and the other site's networks on IPsec. Everything has the name of the tunnel as its description. Then it applies the rules and reconfigures IPsec.
+- IPsec is turned on when it was off, and stays on when the tunnel is removed. The review says so.
+- Diffie-Hellman group 14 with an OPNsense at one end, because that is the proposal every release offers.
+- Needs OPNsense 23.7 or later, where firewall rules can be made over the API.
+
 ## WatchGuard
 
 - Fireware's command line reference does not say what its `show` commands print, so Stratum does not read a Firebox. Enter the name of the external interface as the Firebox shows it (`External` on most), its internet address and the networks behind it.
@@ -78,7 +87,7 @@ If the tunnel is built and does not come up: check that the internet provider or
 | | |
 | --- | --- |
 | Server | `site_vpn.py`: the choice of addresses, the plan, the row in `site_vpns` (migration 197) and the steps |
-| At the firewalls | `site_vpn_fortigate.py`, `site_vpn_paloalto.py`, `site_vpn_shells.py` (ASA, SRX and MikroTik, on the sessions of `firewall_makes.py`), `site_vpn_watchguard.py`, shared parts in `site_vpn_side.py`. They ride on `fortigate_setup.run` with `op` `vpn-read`, `vpn-apply`, `vpn-watch`, `vpn-remove` and `vpn-state` |
+| At the firewalls | `site_vpn_fortigate.py`, `site_vpn_paloalto.py`, `site_vpn_shells.py` (ASA, SRX and MikroTik, on the sessions of `firewall_makes.py`), `site_vpn_watchguard.py`, `site_vpn_opnsense.py`, shared parts in `site_vpn_side.py`. They ride on `fortigate_setup.run` with `op` `vpn-read`, `vpn-apply`, `vpn-watch`, `vpn-remove` and `vpn-state` |
 | Page | `site_vpn.js` (the dialog), `vpn.js` (the list) |
 | API | `GET /site-vpn`, `POST /site-vpn/read`, `/plan`, `/site-vpn`, `/{id}/step`, `/{id}/remove`, `/{id}/test` |
 | Tests | `test_site_vpn.py`, `test_site_vpn_shells.py`, `tests/site_vpn_app.py` |

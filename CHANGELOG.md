@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.19 · 2026-12-29 · `f601db10d8f2`
+
+### Features and improvements
+
+- Connect two firewalls builds the tunnel on OPNsense too, with an API key and secret you give for it, and with every other make Stratum builds on.
+
 ## 2026.12.29.18 · 2026-12-29 · `a77f6a3f5868`
 
 ### Features and improvements

@@ -41,6 +41,7 @@ import fortigate_setup as setup
 import platforms
 import port_config
 import site_vpn_fortigate
+import site_vpn_opnsense
 import site_vpn_paloalto
 import site_vpn_shells as shells
 import site_vpn_side as ends
@@ -57,6 +58,7 @@ MAKES = {
     "srx": shells.Srx,
     "mikrotik": shells.MikroTik,
     "watchguard": site_vpn_watchguard,
+    "opnsense": site_vpn_opnsense.End,
 }
 PARTS = {"tunnel", "routes", "nat", "policy", "commit", "limit"}
 SIGN_IN = "Sign in as an administrator of this firewall. Stratum has no sign-in that may change it."
@@ -256,6 +258,7 @@ async def _job(user, session, request, data, device, sign, task):
     task = {**task, "make": data.platform}
     if MAKES[data.platform].SIGN and not sign:
         return {"status": "error", "reason": SIGN_IN, "left": False}
+    # An OPNsense has an API key and a secret, which are both long.
     if sign:
         task["sign"] = [sign.username, sign.password.get_secret_value()]
         task |= {"pin": sign.pin, "port": sign.port, "enable": sign.enable.get_secret_value()}  # fmt: skip
@@ -263,6 +266,9 @@ async def _job(user, session, request, data, device, sign, task):
         user, session, SimpleNamespace(**vars(data)), request, device=device, task=task
     )
     if found.get("status") == "error":
+        if MAKES[data.platform].SIGN and found.get("fingerprint") and "certificate" in found.get("reason", ""):  # fmt: skip
+            # No sign-in was sent. The page shows the certificate to compare.
+            found["reason"] = "Compare the certificate of the firewall. The sign-in was not sent."  # fmt: skip
         return found
     lines = found.get("setup")
     if (
@@ -277,15 +283,13 @@ async def _job(user, session, request, data, device, sign, task):
 def _refused(found):
     """Whether another sign-in would help."""
     why = found.get("reason") or ""
-    return any(x in why for x in ("may not", "needs Read/Write", "refuses the sign-in", "refuses this user name", "Sign in as an administrator", "enable password", "Compare the SSH key"))  # fmt: skip
+    return any(x in why for x in ("may not", "needs Read/Write", "refuses the sign-in", "refuses this user name", "Sign in as an administrator", "enable password", "Compare the ", "refuses this API key"))  # fmt: skip
 
 
 def _asks(found, platform):
     """What the page needs to ask for another sign-in."""
     out = {"rights": RIGHTS[platform]} if platform in RIGHTS else {}
-    if found.get("fingerprint") and "Compare the SSH key" in (
-        found.get("reason") or ""
-    ):
+    if found.get("fingerprint") and "Compare the " in (found.get("reason") or ""):
         out["fingerprint"] = found["fingerprint"]
     return out
 
@@ -353,7 +357,7 @@ def _overlap(ours, theirs):
                 raise HTTPException(422, f"{a} and {b} are on different sites and overlap. A tunnel needs different addresses at both sites.")  # fmt: skip
 
 
-def _tasks(x: Plan, name, routed):
+def _tasks(x: Plan, name, routed, strong=True):
     """What each end gets, from the two choices alone. ``routed``: both ends can send
     everything into the tunnel by routes."""
     if len(x.sides) + bool(x.other) != 2:
@@ -389,7 +393,7 @@ def _tasks(x: Plan, name, routed):
             "local": [str(a) for a in nets[n]],
             "remote": [str(a) for a in nets[1 - n]],
             "pairs": pairs,
-            "dh": 14 if x.other else 20,
+            "dh": 14 if x.other or not strong else 20,
             "approve": side.approve,
         }
         for n, side in enumerate(x.sides)
@@ -418,7 +422,7 @@ async def plan(user, session, request, x: Plan):
     datas = [await asyncio.to_thread(_named, user, s.device) for s in x.sides]
     places = [d.site for d in datas] + ([x.other.name] if x.other else [])
     name = x.name or f"st-{_slug(places[0])}-{_slug(places[-1])}-{secrets.token_hex(2)}"
-    tasks = _tasks(x, name, _routed(x, datas))
+    tasks = _tasks(x, name, *_routed(x, datas))
     out, found, good = [], [], True
     for side, task, named in zip(x.sides, tasks, datas, strict=True):
         data, facts = await _facts(user, session, request, side)
@@ -440,7 +444,9 @@ async def plan(user, session, request, x: Plan):
 
 
 def _routed(x, datas):
-    return not x.other and all(MAKES[d.platform].ROUTED for d in datas)
+    """(routes into the tunnel on both ends, Diffie-Hellman group 20 on both ends)."""
+    makes = [MAKES[d.platform] for d in datas]
+    return not x.other and all(m.ROUTED for m in makes), all(20 in getattr(m, "DH", (14, 20)) for m in makes)  # fmt: skip
 
 
 def _named(user, uid):
@@ -463,7 +469,7 @@ def create(user, x: Plan):
     if not x.name or not all(s.approve for s in x.sides):
         raise HTTPException(422, "Review the tunnel first.")
     datas = [_named(user, s.device) for s in x.sides]
-    tasks, sides, key = _tasks(x, x.name, _routed(x, datas)), [], _psk()
+    tasks, sides, key = _tasks(x, x.name, *_routed(x, datas)), [], _psk()
     for side, task, data in zip(x.sides, tasks, datas, strict=True):
         sides.append({"device": side.device, "name": data.name, "site": data.site, "platform": data.platform, "task": task, "stage": "todo"})  # fmt: skip
     first = sides[0]["site"]

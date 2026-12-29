@@ -7,8 +7,10 @@ references. Nothing here was captured from a device, and no key here opens anyth
 import asyncio
 import json
 import re
+import typing
 
 import asyncssh
+import httpx
 import pytest
 
 import drivers
@@ -600,9 +602,14 @@ def two_pair(client, monkeypatch):
     box.users, box.key = {ADMIN[0]: [ADMIN[1], "Device-Administrator"]}, base.KEY
     at.shells[box.address] = box
     at.wg = two.add("laredo-fw", "Laredo", "watchguard", box.address, key=None)
+    at.webs = {Opn.address: Opn()}
+    at.opn = two.add("tyler-fw", "Tyler", "opnsense", Opn.address, key=None)
     inner = setup.run  # what the pair put there: the HTTPS simulations
 
     async def run(address, account, task, transport=None, opener=None):
+        if address in at.webs:
+            at.tasks.append((address, task))
+            return await REAL(address, account, task, httpx.MockTransport(at.webs[address]))  # fmt: skip
         if address not in at.shells:
             return await inner(address, account, task, transport, opener)
         at.tasks.append((address, task))
@@ -628,11 +635,13 @@ SIDES = {
     "palo": {"link": "ethernet1/1", "public": two.WAN[two.PALO], "networks": ["10.2.0.0/24"]},
 }  # fmt: skip
 SIDES["wg"] = {"link": "External", "public": "8.8.4.60", "networks": ["10.6.0.0/24"]}
-SIGNED = ("asa", "srx", "tik", "wg")
+SIDES["opn"] = {"link": "wan", "public": "8.8.4.70", "networks": ["10.7.0.0/24"]}
+SIGNED = ("asa", "srx", "tik", "wg", "opn")
+OPN = {"username": "apikey0123", "password": "apisecret0123"}
 
 
 def want(at, a, b):
-    return {"sides": [{"device": getattr(at, k), **SIDES[k], **({"sign": SIGN} if k in SIGNED else {})} for k in (a, b)]}  # fmt: skip
+    return {"sides": [{"device": getattr(at, k), **SIDES[k], **({"sign": OPN if k == "opn" else SIGN} if k in SIGNED else {})} for k in (a, b)]}  # fmt: skip
 
 
 def go(at, uid, sign=None):
@@ -642,7 +651,8 @@ def go(at, uid, sign=None):
         if "need" in now and sign and now["sides"][now["need"]]["platform"] in site_vpn.RIGHTS:  # fmt: skip
             raise AssertionError(now)
         if "need" in now and sign:
-            now = post(at, f"/{uid}/step", sign=sign)
+            mine = OPN if now["sides"][now["need"]]["platform"] == "opnsense" else sign
+            now = post(at, f"/{uid}/step", sign=mine)
         if now["state"] in ("active", "removed") or "need" in now or now.get("stuck"):
             return now
     raise AssertionError(now)
@@ -681,7 +691,7 @@ def test_a_firewall_over_ssh_asks_for_a_sign_in_and_its_key(two_pair):
 
 @pytest.mark.parametrize(
     "a, b",
-    [("asa", "forti"), ("palo", "asa"), ("srx", "forti"), ("srx", "palo"), ("tik", "forti"), ("asa", "srx"), ("asa", "tik"), ("srx", "tik"), ("wg", "forti"), ("palo", "wg"), ("wg", "asa"), ("srx", "wg"), ("wg", "tik")],
+    [("asa", "forti"), ("palo", "asa"), ("srx", "forti"), ("srx", "palo"), ("tik", "forti"), ("asa", "srx"), ("asa", "tik"), ("srx", "tik"), ("wg", "forti"), ("palo", "wg"), ("wg", "asa"), ("srx", "wg"), ("wg", "tik"), ("opn", "forti"), ("palo", "opn"), ("opn", "asa"), ("srx", "opn"), ("opn", "wg")],
 )  # fmt: skip
 def test_any_two_makes(two_pair, a, b):
     at = two_pair
@@ -693,11 +703,12 @@ def test_any_two_makes(two_pair, a, b):
     routed = {a, b} <= {"srx", "forti", "palo"}
     for t in applied.values():
         assert (t["pairs"] == [["0.0.0.0/0"] * 2]) is routed
-        assert t["dh"] == 20
+        assert t["dh"] == (14 if "opn" in (a, b) else 20)
     keys = {t["key"] for t in applied.values()}
     assert len(keys) == 1 and len(keys.pop()) == 40
     for address, box in at.shells.items():
         assert (name in text(box)) is (address in applied)
+    assert (name in json.dumps(at.webs[Opn.address].rows)) is ("opn" in (a, b))
     row = two.stored()[0]
     assert row["secret"] is None and SIGN["password"] not in json.dumps(dict(row))
     assert PIN not in json.dumps(dict(row))
@@ -705,7 +716,7 @@ def test_any_two_makes(two_pair, a, b):
     live = post(at, f"/{now['id']}/test")["sides"]
     assert sorted(x["sign"] for x in live) == sorted(k in SIGNED for k in (a, b))
     assert all(x["state"] == "unknown" for x in live if x["sign"])
-    signs = {getattr(at, k): SIGN for k in (a, b) if k in SIGNED}
+    signs = {getattr(at, k): OPN if k == "opn" else SIGN for k in (a, b) if k in SIGNED}
     live = post(at, f"/{now['id']}/test", signs=signs)["sides"]
     assert all(x["state"] in ("up", "down") or "wg" in (a, b) for x in live), live
     # The removal asks for the sign-in too.
@@ -877,3 +888,178 @@ def test_a_firebox_checks_the_key_and_the_name_of_the_interface(monkeypatch):
     assert site_vpn._refused(found)
     with pytest.raises(setup.Problem, match="name of the external interface"):
         site_vpn.MAKES["watchguard"].lines({}, task("watchguard", link="External; reboot"))  # fmt: skip
+
+
+# ---------------------------------------------------------------- OPNsense
+
+
+class Opn:
+    """The API of OPNsense as far as a tunnel goes, from its models and controllers."""
+
+    address = "192.0.2.70"
+    make = "opnsense"
+    SIGN = ("apikey0123", "apisecret0123")
+    TABLES: typing.ClassVar = {
+        "ipsec/pre_shared_keys": {"item": "preSharedKey"},
+        "ipsec/connections": {"connection": "connection", "local": "local", "remote": "remote", "child": "child"},
+        "firewall/filter": {"rule": "rule"},
+    }  # fmt: skip
+
+    def __init__(self):
+        self.rows = {"item": {}, "connection": {}, "local": {}, "remote": {}, "child": {}, "rule": {"r0": {"description": "LAN out"}}}  # fmt: skip
+        self.on, self.sent, self.applied, self.refuse, self.up = (
+            False,
+            [],
+            [],
+            "",
+            False,
+        )
+        self.count = 0
+
+    def __call__(self, request):
+        path = request.url.path.removeprefix("/api/")
+        if request.headers.get("authorization") != httpx.BasicAuth(*self.SIGN)._auth_header:  # fmt: skip
+            return httpx.Response(401)
+        if request.method == "GET":
+            return httpx.Response(200, json=self.read(path))
+        self.sent.append(path)
+        if self.refuse and path.startswith(self.refuse):
+            return httpx.Response(200, json={"result": "failed", "validations": {"x": "no"}})  # fmt: skip
+        body = json.loads(request.content or b"{}")
+        if path == "ipsec/connections/toggle/1":
+            self.on = True
+            return httpx.Response(200, json={"status": "ok"})
+        if path in ("firewall/filter/apply", "ipsec/service/reconfigure"):
+            self.applied.append((path, json.dumps(self.rows, sort_keys=True)))
+            return httpx.Response(200, json={"status": "ok"})
+        base, _, command = path.rpartition("/")
+        if command.startswith("add_"):
+            kind = command[4:]
+            row = body[self.TABLES[base][kind]]
+            if kind in ("local", "remote", "child"):
+                assert row["connection"] in self.rows["connection"]
+            if kind == "child":
+                assert row["esp_proposals"] == "aes256-sha256-modp2048" and row["policies"] == "1"  # fmt: skip
+            self.count += 1
+            uid = f"0000-{kind}-{self.count}"
+            self.rows[kind][uid] = row
+            return httpx.Response(200, json={"result": "saved", "uuid": uid})
+        base, _, command = base.rpartition("/")
+        assert command.startswith("del_"), path
+        kind, uid = command[4:], path.rpartition("/")[2]
+        if kind == "connection" and any(r["connection"] == uid for k in ("local", "remote", "child") for r in self.rows[k].values()):  # fmt: skip
+            return httpx.Response(200, json={"result": "failed"})
+        found = self.rows[kind].pop(uid, None)
+        return httpx.Response(200, json={"result": "deleted" if found else "not found"})
+
+    def read(self, path):
+        if path == "interfaces/overview/interfaces_info":
+            return {"rows": [
+                {"identifier": "wan", "device": "igb0", "description": "WAN", "link_type": "static", "ipv4": [{"ipaddr": "8.8.4.70/24"}]},
+                {"identifier": "lan", "device": "igb1", "description": "LAN", "link_type": "static", "ipv4": [{"ipaddr": "10.7.0.1/24"}]},
+                {"identifier": "", "device": "enc0", "description": "", "ipv4": []},
+            ]}  # fmt: skip
+        if path == "diagnostics/interface/get_routes":
+            return [
+                {"proto": "ipv4", "destination": "default", "gateway": "8.8.4.1", "netif": "igb0"},
+                {"proto": "ipv4", "destination": "10.7.0.0/24", "gateway": "link#2", "netif": "igb1"},
+                {"proto": "ipv4", "destination": "10.7.0.1", "gateway": "link#2", "netif": "lo0"},
+                {"proto": "ipv4", "destination": "10.7.9.0/24", "gateway": "10.7.0.254", "netif": "igb1"},
+                {"proto": "ipv6", "destination": "fe80::/64", "gateway": "link#1", "netif": "igb0"},
+            ]  # fmt: skip
+        if path == "ipsec/connections/is_enabled":
+            return {"enabled": self.on}
+        if path == "ipsec/sessions/search_phase1":
+            return {"rows": [{"name": uid, "connected": self.up} for uid in self.rows["connection"]]}  # fmt: skip
+        command = path.rpartition("/")[2]
+        assert command.startswith("search_"), path
+        return {"rows": [{"uuid": uid, **{k: v for k, v in r.items() if k != "Key"}} for uid, r in self.rows[command[7:]].items()]}  # fmt: skip
+
+
+BOXES["opnsense"] = Opn
+LINK["opnsense"], NETS["opnsense"] = "wan", "10.7"
+WAN[Opn.address] = "8.8.4.70"
+
+
+def opn(box, op, sign=Opn.SIGN, **more):
+    job = {**task("opnsense"), "make": "opnsense", "op": "vpn-" + op, "approve": "", "sign": sign and list(sign), "pin": None, "port": None, **more}  # fmt: skip
+    found = asyncio.run(setup.run(box.address, ("stratum", "a\nb"), job, httpx.MockTransport(box)))  # fmt: skip
+    found = json.loads(json.dumps(found))
+    remote_results.Check.model_validate(found)
+    return found
+
+
+def opn_apply(box, **more):
+    found = opn(box, "read")
+    assert found["status"] == "online", found
+    lines = site_vpn.MAKES["opnsense"].lines(found["vpn"], {**task("opnsense"), **more})
+    return opn(box, "apply", approve=setup.digest(lines), **more)
+
+
+def test_an_end_on_an_opnsense():
+    box = Opn()
+    before = json.dumps(box.rows)
+    found = opn(box, "read")
+    assert [(x["name"], x["address"], x["wan"]) for x in found["vpn"]["links"]] == [("wan", "8.8.4.70", True), ("lan", "10.7.0.1", False)]  # fmt: skip
+    assert {"to": "10.7.9.0/24", "link": "lan"} in found["vpn"][
+        "routes"
+    ] and not box.sent
+    found = opn_apply(box)
+    assert found["status"] == "online", found
+    assert "IPsec is turned on" in found["setup"][0]["detail"] and box.on
+    r = box.rows
+    assert next(iter(r["item"].values())) == {"ident": "8.8.4.70", "remote_ident": PEER, "keyType": "PSK", "Key": KEY, "description": NAME}  # fmt: skip
+    (conn,) = r["connection"].values()
+    assert conn["version"] == "2" and conn["local_addrs"] == "8.8.4.70" and conn["remote_addrs"] == PEER  # fmt: skip
+    assert [(x["auth"], x["id"]) for x in (*r["local"].values(), *r["remote"].values())] == [("psk", "8.8.4.70"), ("psk", PEER)]  # fmt: skip
+    assert [(c["local_ts"], c["remote_ts"]) for c in r["child"].values()] == [tuple(p) for p in task("opnsense")["pairs"]]  # fmt: skip
+    rules = [x for x in r["rule"].values() if x["description"].startswith(NAME)]
+    assert [(x["interface"], x["protocol"], x.get("destination_port")) for x in rules[:3]] == [("wan", "UDP", "500"), ("wan", "UDP", "4500"), ("wan", "ESP", None)]  # fmt: skip
+    assert len(rules) == 7 and all(x["interface"] == "enc0" for x in rules[3:])
+    assert [p for p, _ in box.applied[-2:]] == ["firewall/filter/apply", "ipsec/service/reconfigure"]  # fmt: skip
+    assert box.applied[-1][1] == json.dumps(box.rows, sort_keys=True)
+    assert KEY not in json.dumps(found)
+    assert opn(box, "state")["setup"][0]["detail"] == "down"
+    box.up = True
+    assert opn(box, "state")["setup"][0]["detail"] == "up"
+    with pytest.raises(setup.Problem, match="already a tunnel"):
+        opn_apply(box)
+    assert opn(box, "remove")["status"] == "online"
+    assert json.dumps(box.rows) == before and box.on
+    assert box.applied[-1][1] == json.dumps(box.rows, sort_keys=True)
+    assert opn(box, "state")["setup"][0]["detail"] == "gone"
+    assert "Nothing of this tunnel" in opn(box, "remove")["setup"][0]["detail"]
+
+
+@pytest.mark.parametrize("at", ["ipsec/pre_shared_keys/add", "ipsec/connections/add_remote", "ipsec/connections/add_child", "firewall/filter/add_rule", "ipsec/service/reconfigure"])  # fmt: skip
+def test_an_opnsense_that_refuses_is_left_as_it_was(at):
+    box = Opn()
+    before = json.dumps(box.rows)
+    box.refuse = at
+    found = opn_apply(box)
+    assert found["status"] == "error", found
+    if at == "ipsec/service/reconfigure":  # the way back cannot be applied either
+        assert found["left"] is True
+    else:
+        assert found["left"] is False and "took its changes back" in found["reason"]
+    assert json.dumps(box.rows) == before
+
+
+def test_an_opnsense_wants_its_key():
+    box = Opn()
+    assert site_vpn._refused(opn(box, "read", sign=None))
+    found = opn(box, "read", sign=("apikey0123", "wrong"))
+    assert site_vpn._refused(found) and "refuses this API key" in found["reason"]
+
+
+def test_a_certificate_nobody_compared_is_shown_first(two_pair, monkeypatch):
+    at = two_pair
+
+    async def untrusted(user, session, data, request, device=None, task=None):
+        assert "pin" in task and task["pin"] is None
+        return {"status": "error", "reason": "The certificate of the OPNsense is not trusted yet, so no sign-in was sent. Trust it on the firewall's page.", "fingerprint": "ab" * 32, "left": False}  # fmt: skip
+
+    monkeypatch.setattr(site_vpn.connection_checks, "run_check", untrusted)
+    found = post(at, "/read", device=at.opn, sign=OPN)
+    assert found["sign"] is True and found["fingerprint"] == "ab" * 32
+    assert found["error"].startswith("Compare the certificate")
