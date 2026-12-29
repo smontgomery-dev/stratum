@@ -31,6 +31,7 @@ import incidents
 import intrusion
 import ipam
 import lan_threats
+import lookalikes
 import mail as organization_mail
 import maintenance
 import quarantine
@@ -70,6 +71,7 @@ class Rule(BaseModel):
         "box",
         "calls",
         "behavior",
+        "lookalike",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
     # worker), or "ch:<id>" for a channel
@@ -401,6 +403,7 @@ def evaluate():
                 "box",
                 "calls",
                 "behavior",
+                "lookalike",
             ):
                 if k == "synthetic":
                     found = synthetics.alerts(c, t, s, old)
@@ -434,6 +437,8 @@ def evaluate():
                     found = call_quality.alerts(c, t, s, old)
                 elif k == "behavior":
                     found = behavior.alerts(c, t, s, old)
+                elif k == "lookalike":
+                    found = lookalikes.alerts(c, t, s, old)
                 elif k == "decoy":
                     found = decoys.alerts(c, t, s, old)
                 elif k == "capacity":

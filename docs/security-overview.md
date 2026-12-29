@@ -46,7 +46,7 @@ If the same thing happens again on the same port or client within those 7 days, 
 | Firewall logs | some firewalls went silent (15 minutes) | no firewall, or none sends |
 | Decrypted traffic | turned on and not arriving | — (off is normal) |
 | Intrusion detection | serious or medium findings in 24 hours, or turned on and not working | off, or nothing arrives |
-| Threat intelligence | matches in 24 hours | turned off, or no list downloaded |
+| Threat intelligence | matches in 24 hours, or a lookalike domain nobody filed | turned off, or no list downloaded |
 | DNS lookups | a client looked up a known bad name | no DNS server reports |
 
 The last two lines appear when the server has those pages.

@@ -5117,3 +5117,23 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #fg-body .test-steps li[data-state=change]>svg {color:var(--accent)}
 .fg-less {margin-top:14px;font-size:12.5px}
 .fg-less p {margin:8px 0}
+
+/* Lookalike domains (lookalikes.js) */
+#lookalikes .flow-site {padding:14px 20px}
+#lookalikes .flow-site .op-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+#lookalikes .flow-site .op-row>button {margin-left:auto}
+#lookalikes .flow-site>.ip-table {margin:12px 0 0}
+#lookalikes td {white-space:normal;overflow-wrap:anywhere}
+#lookalikes .row-actions {display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center}
+#lookalikes .ip-group {margin:10px 0 0}
+#lookalikes .ip-group>summary {padding:8px 0 8px 20px;position:relative}
+#lookalikes .ip-group>summary::before {position:absolute;left:4px;top:15px!important;margin:0}
+.fake-domain {display:inline-flex;align-items:center;gap:8px;padding:2px 10px;border:1px solid var(--line);border-radius:999px}
+@media (max-width:600px) {
+  #lookalikes thead {display:none}
+  #lookalikes .scroll :is(table,tbody) {display:block;width:100%;min-width:0!important}
+  #lookalikes tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:13px 0;border-top:1px solid var(--line)}
+  #lookalikes tr>td {padding:0;border:0;height:auto;min-height:0;max-width:none}
+  #lookalikes tr>td:last-child {grid-column:1/-1}
+  #lookalikes td .row-actions {justify-content:flex-start}
+}

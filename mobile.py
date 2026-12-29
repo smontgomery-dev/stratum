@@ -59,6 +59,7 @@ WATCHED = (
     "decoy",
     "calls",
     "behavior",
+    "lookalike",
 )
 TITLES = {
     "device": ("Device down", "Device recovered"),
@@ -86,6 +87,7 @@ TITLES = {
     "decoy": ("Somebody touched a decoy", "Decoy: over"),
     "calls": ("Bad calls", "Bad calls: over"),
     "behavior": ("Unusual behavior", "Unusual behavior: over"),
+    "lookalike": ("Lookalike domain", "Lookalike domain: over"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works

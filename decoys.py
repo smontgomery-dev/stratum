@@ -848,16 +848,16 @@ def visitor(user, site, source, days=90):
     }
 
 
-def _ways(c, tenant, site):
-    """Where this site's decoy alerts go ("on"), and where they could go because its
-    other alerts already do ("ready")."""
+def _ways(c, tenant, site, kind="decoy"):
+    """Where this site's alerts of one kind go ("on"), and where they could go because
+    its other alerts already do ("ready")."""
     import alert_channels
 
     on, used = [], set()
     for r in run(
         c, "SELECT kind,channels FROM alert_rules WHERE tenant=:t AND site=:s", t=tenant, s=site
     ):  # fmt: skip
-        if r.kind == "decoy":
+        if r.kind == kind:
             on = json.loads(r.channels)
         else:
             used.update(json.loads(r.channels))

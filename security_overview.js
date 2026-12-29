@@ -34,6 +34,7 @@ const securityOverview = (() => {
     decrypted: {path:site => 'decrypted?site=' + site, need:() => accessible('decrypted')},
     feeds: {path:() => 'suspicious/feeds'},
     // Pages that not every release has. They are asked only when this console has the page.
+    fakes: {path:site => 'lookalikes/summary?site=' + site, optional:true, need:() => admin && has('threatintel')},
     intel: {path:() => 'threat-intel/summary', optional:true, need:() => has('threatintel')},
     dns: {path:site => 'dns-lookups/summary?site=' + site, optional:true, need:() => has('dnslookups') && !currentUser.monitor_only},
     scans: {path:site => 'site-scans/summary?site=' + site, optional:true, need:() => has('exposure') && !currentUser.monitor_only},
@@ -103,8 +104,10 @@ const securityOverview = (() => {
         title:f.head, where:place(f.client_name, f.client), find:[f.head], own:handled => ['intrusion/handled', {site:f.site, client:f.client, topic:f.topic, handled}]})),
       ...stuckSites(r).map(s => ({item:`stuck|${s.state}`, sites:[s.site], severity:'medium', title:'Intrusion detection is not working', where:s.site, find:[s.site]})),
     ],
-    threatintel: r => (r.intel.data?.alerts || []).filter(inSite).map(x => ({item:`${x.client}|${x.indicator}`, sites:[x.site], severity:x.severity === 'high' ? 'high' : 'medium',
-      title:'Met a listed address or name', where:place(x.client, x.indicator), find:[x.client || '', x.indicator]})),
+    threatintel: r => [...(r.fakes?.data?.alerts || []).map(x => ({item:`${x.watch}|${x.name}`, sites:[x.site], severity:x.severity, title:'Lookalike of a client\'s domain',
+      where:place(x.name, `imitates ${x.domain}`), find:[x.name, x.domain], own:handled => ['lookalikes/decide', {watch:x.watch, name:x.name, state:handled ? 'handled' : 'open'}]})),
+    ...(r.intel.data?.alerts || []).filter(inSite).map(x => ({item:`${x.client}|${x.indicator}`, sites:[x.site], severity:x.severity === 'high' ? 'high' : 'medium',
+      title:'Met a listed address or name', where:place(x.client, x.indicator), find:[x.client || '', x.indicator]}))],
     dnslookups: r => (r.dns.data.alerts || []).map(x => ({item:x.id, sites:[x.site], severity:x.severity === 'high' ? 'high' : 'medium',
       title:'Looked up a known bad name', where:place(x.client, x.name), find:[x.client, x.name]})),
     exposure: r => (r.scans.data.alerts || []).map(x => ({item:x.item, sites:[x.site], severity:x.severity, title:x.title, where:`${x.address}, port ${x.port}`, find:[x.title]})),
@@ -211,12 +214,15 @@ const securityOverview = (() => {
     threatintel(r) {
       if (r.intel.data) {
         const d = r.intel.data;
+        // Lookalike domains come from certificate records and need no list.
+        const fakes = r.fakes?.data?.alerts.length || 0, names = plural(fakes, 'lookalike domain');
+        if (fakes && !d.sources_ready) return {state:'look', head:names, text:'No threat list is downloaded yet.'};
         if (!d.enabled) return {state:'blind', head:'Turned off', text:'Threat lists are turned off on this server.'};
         if (!d.sources_ready) return {state:'blind', head:'No list downloaded yet', text:d.sources_failing ? `${plural(d.sources_failing, 'source')} could not be downloaded.` : 'The first download has not finished.'};
         const text = `${formatCount(d.indicators)} known bad addresses and names from ${formatCount(d.sources_ready)} of ${plural(d.sources_total, 'source')}${d.finished ? `, ${span(now() - d.finished)} ago` : ''}.`;
         // The server counts every site this person sees. The list says which.
         const here = $('site').value && d.alerts ? d.alerts.filter(inSite).length : d.matches_24h;
-        if (here) return {state:'look', head:`${plural(here, 'match', 'matches')} in 24 hours`, text};
+        if (here || fakes) return {state:'look', head:[here ? `${plural(here, 'match', 'matches')} in 24 hours` : '', fakes ? names : ''].filter(Boolean).join(', '), text};
         return {state:'clear', head:'No match in 24 hours', text, partial:!!d.sources_failing};
       }
       const d = r.feeds.data, ready = d.feeds.filter(f => f.state === 'ok' || f.count).length;
@@ -269,7 +275,7 @@ const securityOverview = (() => {
     ['firewall', 'Firewall logs', ['firewalls']],
     ['decrypted', 'Decrypted traffic', ['decrypted']],
     ['intrusion', 'Intrusion detection', ['intrusion', 'matches']],
-    ['threatintel', 'Threat intelligence', ['intel', 'feeds']],
+    ['threatintel', 'Threat intelligence', ['intel', 'feeds', 'fakes']],
     ['dnslookups', 'DNS lookups', ['dns']],
     ['exposure', 'Exposure scan', ['scans']],
     ['segmentation', 'Segmentation', ['segments']],
