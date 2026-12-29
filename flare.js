@@ -7,7 +7,7 @@
 // address reaches only platform administrators.
 const flareView = (() => {
   const {esc, panel, action} = opUI;
-  const state = {note:'', days:7};
+  const state = {note:'', days:7, q:'', level:'', show:'listed', page:0};
   const KINDS = {attack:['error', 'Attacker'], scan:['partial', 'Scanner']};
   const plural = (n, one, many = one + 's') => `${formatCount(n)} ${n === 1 ? one : many}`;
   const address = value => `<button type="button" class="link mono" data-address="${esc(value)}">${esc(value)}</button>`;
@@ -40,9 +40,34 @@ const flareView = (() => {
   const cell = ([b, text]) => `${badge(b)}<small class="port-sub">${esc(text)}</small>`;
   function sitesPanel(d) {
     return `<section class="panel"><div class="panel-title"><h2>Your sites</h2><button type="button" data-plugins>Choose sites</button></div>
-      <p class="wclient-meta">A site helps the others when its firewall sends logs with blocked connections, and is protected when its firewall reads the list and uses it in a rule.</p>
-      <div class="ip-table">${table(['Site', 'Sees attackers', 'Blocks them', ''], d.sites.map(s => [esc(s.site), cell(reports(s.logs)), cell(blocks(s)),
-        s.connector || s.link || d.direct || s.firewalls.length ? `<span class="op-row"><button type="button" class="link" data-steps="${esc(s.site)}">Set up the firewall</button></span>` : '']))}</div></section>`;
+      <p class="wclient-meta">Each site is on its own: it takes part only where you turned Flare on, and its settings change nothing at another site. A site helps the others when its firewall sends logs with blocked connections, and is protected when its firewall reads the list and uses it in a rule.</p>
+      <div class="ip-table">${table(['Site', 'Sees attackers', 'Blocks them', 'Its settings', ''], d.sites.map(s => [esc(s.site), cell(reports(s.logs)), cell(blocks(s)),
+        `Blocks ${FROM[s.level]}<small class="port-sub">${plural(s.blocks, 'address', 'addresses')} now, off after ${plural(s.days, 'day')} not seen</small>`,
+        `<span class="op-row"><button type="button" class="link" data-settings="${esc(s.site)}">Settings</button>${s.connector || s.link || d.direct || s.firewalls.length ? `<button type="button" class="link" data-steps="${esc(s.site)}">Set up the firewall</button>` : ''}</span>`]))}</div></section>`;
+  }
+  // Sites that got Flare with "every site", before each one was chosen by itself.
+  function unchosenPanel(d) {
+    const found = d.sites.filter(s => s.unchosen);
+    if (!found.length) return '';
+    return `<section class="panel flare-unchosen"><div class="panel-title"><h2>Is Flare meant to be on here?</h2></div>
+      <p class="wclient-meta">Flare was added with <b>Every site</b>, so nobody chose ${found.length === 1 ? 'this site' : 'these sites'} separately. It is still on. New sites no longer get it by themselves.</p>
+      <div class="ip-table">${table(['Site', 'Blocks them', ''], found.map(s => [esc(s.site), cell(blocks(s)), `<span class="op-row"><button type="button" class="link" data-keep="${esc(s.site)}">Keep it on</button><button type="button" class="link" data-off-here="${esc(s.site)}">Turn it off here</button></span>`]))}</div></section>`;
+  }
+  function turnOff(s) {
+    panel(`Turn Flare off at ${s.site}`, `<p>${esc(s.site)} then neither reports addresses nor blocks them. Other sites do not change.</p>
+      <p><small>${s.meraki.length ? "Stratum takes its rules out of this site's Meraki MX within a few minutes." : 'A firewall that reads the list gets an empty one from then on. Its rules stay, without any effect. To delete them, choose Set up the firewall and Remove Flare from it before you turn it off.'}</small></p>
+      <footer>${action('Turn it off here', true)}</footer>`, async () => { setPlugins(await api('plugins', {plugin:'flare', sites:{[s.site]:false}})); $('guide').close(); again() });
+  }
+  function settings(s, d) {
+    const days = [...new Set([2, 7, 14, 30, 60, 90, s.days])].sort((a, b) => a - b);
+    panel(`Flare at ${s.site}`, `<p>These settings are for ${esc(s.site)} only.</p>
+      <label>Its firewall blocks<select name="level">${Object.entries(FROM).map(([v, t]) => `<option value="${v}" ${s.level === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <p><small>The threat level is at how many sites an address was seen in 30 days: high at 3 or more, medium at 2, low at 1. Addresses below it still cause warnings.</small></p>
+      <label>An address leaves its list after<select name="days">${days.map(n => `<option value="${n}" ${s.days === n ? 'selected' : ''}>${plural(n, 'day')} not seen</option>`).join('')}</select></label>
+      <p><small>Seen by any firewall with Flare. A blocked try counts as seen.${d.room ? ` At most ${formatCount(d.room)} addresses, the highest level first; a Meraki MX takes fewer, by its model.` : ''}</small></p>
+      <footer><button type="button" data-turn-off>Turn Flare off here</button>${action('Save', true)}</footer>`,
+      async v => { await api('flare/site', {site:s.site, level:v.level, days:+v.days}); $('guide').close(); again() });
+    $('guide').querySelector('[data-turn-off]').onclick = () => turnOff(s);
   }
 
   // A site without a Stratum Relay: its firewall reads the list from this server, at an
@@ -196,7 +221,7 @@ const flareView = (() => {
       return panel('Look up an address', `<p class="alert" role="alert">${esc(error.message)}</p>`, null);
     }
     const mine = x.removed.find(r => r.undo), total = way => x.hits.filter(h => h.way === way).reduce((n, h) => n + h.blocked, 0), passed = x.hits.reduce((n, h) => n + h.passed, 0);
-    const said = x.listed ? `${badge(KINDS[x.kind])} On the list: ${x.why.map(esc).join(', ')}. Since ${esc(date(x.since))}.`
+    const said = x.listed ? `${badge(KINDS[x.kind])} ${badge(LEVELS[x.level])} On the list${x.blocked.length === x.of ? '' : x.blocked.length ? `, blocked at ${esc(x.blocked.join(', '))} only, by the settings of your sites` : ', but not blocked by the settings of your sites'}: ${x.why.map(esc).join(', ')}. Since ${esc(date(x.since))}.`
       : x.removed.length ? `Taken off as a false positive.${x.removed[0].note ? ` Note: ${esc(x.removed[0].note)}` : ''}`
       : x.spared ? 'Never listed: it is on an allowlist, or belongs to a site, a delivery network or a large service.' : 'Not on the list.';
     panel(x.address, `<p>${said}</p>
@@ -217,46 +242,74 @@ const flareView = (() => {
         : '<p class="wclient-meta">Nothing yet. Your firewalls still get what others report.</p>'}</section>`;
   }
 
-  function listPanel(d) {
-    const rows = d.listed.map(x => [address(x.address), badge(KINDS[x.kind]), x.why.map(esc).join(', '), when(x.last),
-      ...(d.platform ? [x.by.map(b => `${esc(b.organization)} › ${b.sites.map(esc).join(', ')}`).join('<br>'), off(x.address)] : [])]);
-    return `<section class="panel"><div class="panel-title"><h2>On the list now</h2><span class="muted">${d.platform ? 'only platform administrators see who reported' : 'from every site with Flare'}</span></div>
-      ${rows.length ? `<div class="ip-table">${table(['Address', 'Kind', 'Why', 'Last seen', ...(d.platform ? ['Reported by', ''] : [])], rows)}</div>
-        ${d.total > rows.length ? `<p class="wclient-meta">${formatCount(rows.length)} of ${formatCount(d.total)}, attackers first, then the latest scanners.${d.total > d.room ? ` The firewalls get the first ${formatCount(d.room)}.` : ''}</p>` : ''}`
-        : `<p class="wclient-meta">${d.made ? 'No firewall reported a scan or an attack that counts.' : 'The first list is ready within a few minutes.'}</p>`}
-      <p class="wclient-meta">An attacker leaves the list after 7 quiet days, a scanner after 2. Never listed: your sites' own addresses, addresses your people sign in from, services your devices use, big delivery networks, Microsoft 365 and Google, what was taken off as a false positive, and the allowlist of Threat intelligence.</p></section>`;
+  // ---- The address database (flare_known.py): what the firewalls of all clients reported,
+  // with a threat level by the number of sites that saw it.
+  const LEVELS = {high:['error', 'High'], medium:['partial', 'Medium'], low:['pending', 'Low']};
+  const SHOW = {listed:'On the list now', all:'Last 90 days', mine:'Seen at your sites'};
+  const STATES = {blocked:'Blocked', below:'Not blocked by the settings', quiet:'Quiet, no longer on the list', spared:'Never blocked: allowlist, own address or large service'};
+  const FROM = {low:'every level', medium:'medium and high', high:'only high'};
+  function databasePanel(d, k) {
+    const pages = Math.max(1, Math.ceil(k.total / k.size)), n = {low:d.levels.low + d.levels.medium + d.levels.high, medium:d.levels.medium + d.levels.high, high:d.levels.high};
+    const rows = k.rows.map(x => [address(x.address), badge(LEVELS[x.level]),
+      `${x.why.map(esc).join(', ')}<small class="port-sub">${x.kind === 'attack' ? 'Attacker' : 'Scanner'}</small>`,
+      d.platform ? `${plural(x.seen, 'site')}<small class="port-sub">${x.by.map(esc).join('<br>')}</small>` : x.mine.length ? x.mine.map(esc).join(', ') : '<span class="muted">Not at yours</span>',
+      when(x.first), when(x.last), x.state === 'some' ? `Blocked at ${formatCount(x.blocks)} of ${plural(d.sites.length, 'site')}` : esc(STATES[x.state]), ...(d.platform ? [off(x.address)] : [])]);
+    return `<section class="panel flare-known"><div class="panel-title"><h2>Address database</h2>
+        <form class="flare-find" data-search><input name="q" maxlength="45" value="${esc(state.q)}" placeholder="Search addresses" aria-label="Search addresses" autocomplete="off" spellcheck="false"><button>Search</button></form></div>
+      <p class="wclient-meta">Every address that the firewalls of all clients reported, in one place. The level is at how many sites it was seen in the last 30 days: <b>high</b> at 3 or more, <b>medium</b> at 2, <b>low</b> at 1. ${d.platform ? 'Only platform administrators see which clients.' : 'You see which of your own sites saw it, and not who else.'}</p>
+      <div class="flare-filters"><div class="segmented" role="group" aria-label="Which addresses">${Object.entries(SHOW).map(([v, t]) => `<button type="button" data-show="${v}" aria-pressed="${state.show === v}">${t}</button>`).join('')}</div>
+        <div class="segmented" role="group" aria-label="Threat level">${[['', 'All levels'], ...Object.entries(LEVELS).map(([v, [, t]]) => [v, t])].map(([v, t]) => `<button type="button" data-level="${v}" aria-pressed="${state.level === v}">${t}</button>`).join('')}</div></div>
+      ${rows.length ? `<div class="ip-table">${table(['Address', 'Threat', 'Why', d.platform ? 'Seen at' : 'Your sites', 'First seen', 'Last seen', 'Now', ...(d.platform ? [''] : [])], rows)}</div>
+        ${pages > 1 ? `<div class="flare-filters"><span class="muted">${plural(k.total, 'address', 'addresses')}, page ${k.page + 1} of ${formatCount(pages)}</span><span class="op-row"><button type="button" data-page="${k.page - 1}" ${k.page ? '' : 'disabled'}>Earlier page</button><button type="button" data-page="${k.page + 1}" ${k.page + 1 < pages ? '' : 'disabled'}>Next page</button></span></div>` : ''}`
+        : `<p class="wclient-meta">${state.q || state.level || state.show === 'mine' ? 'No address matches.' : d.made ? 'No firewall reported a scan or an attack that counts.' : 'The first list is ready within a few minutes.'}</p>`}
+      <p class="wclient-meta">One database for all clients. It remembers an address for 90 days; how long a site blocks it is a setting of that site.${d.total > d.room ? ` The firewalls get the first ${formatCount(d.room)}, the highest level first.` : ''} Never listed: your sites' own addresses, addresses your people sign in from, services your devices use, big delivery networks, Microsoft 365 and Google, what was taken off as a false positive, and the allowlist of Threat intelligence.</p></section>`;
   }
 
-  function draw(root, d) {
+  function draw(root, d, k) {
     state.direct = d.direct; state.platform = d.platform;
     const tile = (label, value) => `<div class="metric"><span>${label}</span><strong>${value}</strong></div>`;
     const guarded = d.sites.filter(s => kept(s).length || reading(s).some(r => r.at > now() - DAY)).length;
     root.innerHTML = `<div class="ipam lan-threats flare">${d.enabled ? '' : `<section class="panel"><p class="alert" role="alert">Threat intelligence is turned off on this server, so Flare makes no list.</p></section>`}
-      <section class="panel"><div class="wclient-stats">${tile('Attackers', formatCount(d.attackers))}${tile('Scanners', formatCount(d.scanners))}${tile('Reported by you', formatCount(d.mine.total))}${tile('Blocked connections', `${formatCount(d.hits.blocked_in + d.hits.blocked_out)} <small>${d.hits.days === 1 ? 'today' : `in ${d.hits.days} days`}</small>`)}${tile('Firewalls that read it', `${formatCount(guarded)} <small>of ${plural(d.sites.length, 'site')}</small>`)}</div>
+      <section class="panel"><div class="wclient-stats">${tile('Known now', `${formatCount(d.attackers + d.scanners)} <small>${formatCount(d.levels.high)} high, ${formatCount(d.levels.medium)} medium</small>`)}${tile('Blocked now', formatCount(d.total))}${tile('Reported by you', formatCount(d.mine.total))}${tile('Blocked connections', `${formatCount(d.hits.blocked_in + d.hits.blocked_out)} <small>${d.hits.days === 1 ? 'today' : `in ${d.hits.days} days`}</small>`)}${tile('Firewalls that read it', `${formatCount(guarded)} <small>of ${plural(d.sites.length, 'site')}</small>`)}</div>
         ${state.note ? `<p class="wclient-meta" role="alert">${esc(state.note)}</p>` : ''}
         <p class="wclient-meta">When one firewall sees a scan or an attack, every firewall with Flare gets the address. Nobody sees whose firewall it was.${d.failed ? ' The last update failed; Stratum tries again every few minutes.' : d.made ? ` Updated ${ago(d.made)} ago, every ${Math.round(d.every / 60)} minutes.` : ''}</p></section>
-      ${sitesPanel(d)}${hitsPanel(d)}${minePanel(d)}${listPanel(d)}${removedPanel(d)}</div>`;
+      ${unchosenPanel(d)}${sitesPanel(d)}${hitsPanel(d)}${minePanel(d)}${databasePanel(d, k)}${removedPanel(d)}</div>`;
     const bind = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     bind('[data-plugins]', () => navigate('plugins'));
+    const at = name => d.sites.find(s => s.site === name);
+    bind('[data-settings]', b => settings(at(b.dataset.settings), d));
+    bind('[data-off-here]', b => turnOff(at(b.dataset.offHere)));
+    bind('[data-keep]', async b => { b.disabled = true; try { await api('flare/site', {site:b.dataset.keep, keep:true}); again() } catch (error) { b.disabled = false; b.textContent = error.message } });
     bind('[data-steps]', b => setup(d.sites.find(s => s.site === b.dataset.steps), d));
     bind('[data-address]', b => look(b.dataset.address));
     bind('[data-days]', b => { state.days = +b.dataset.days; again() });
+    const pick = change => { Object.assign(state, {page:0}, change); again() };
+    bind('[data-show]', b => pick({show:b.dataset.show}));
+    bind('[data-level]', b => pick({level:b.dataset.level}));
+    bind('[data-page]', b => pick({page:+b.dataset.page}));
+    root.querySelector('[data-search]').onsubmit = e => { e.preventDefault(); pick({q:e.target.q.value.trim(), ...(e.target.q.value.trim() && state.show === 'listed' ? {show:'all'} : {})}) };
     root.querySelector('[data-find]').onsubmit = e => { e.preventDefault(); look(e.target.address.value) };
     bindDetails(root);
   }
 
   async function show(root, current) {
-    let d;
-    try { d = await api(`flare?site=${encodeURIComponent($('site').value)}&days=${state.days}`) } catch (error) {
+    let d, k;
+    const site = encodeURIComponent($('site').value);
+    try {
+      [d, k] = await Promise.all([api(`flare?site=${site}&days=${state.days}`),
+        api(`flare/known?site=${site}&show=${state.show}&level=${state.level}&page=${state.page}&q=${encodeURIComponent(state.q)}`)]);
+    } catch (error) {
       if (!current()) return;
       root.innerHTML = `<section class="panel">${empty('warning', 'This page is unavailable', error.message)}</section>`; root.flareKey = null;
       return;
     }
     if (!current()) return;
-    const key = JSON.stringify([state.note, d]);
+    const key = JSON.stringify([state.note, d, k]);
     if (key === root.flareKey && root.children.length) return;
     root.flareKey = key;
-    draw(root, d);
+    // Do not redraw under somebody who is typing.
+    if (root.children.length && root.contains(document.activeElement) && document.activeElement.matches('.flare-find input') && document.activeElement.value !== document.activeElement.defaultValue) { root.flareKey = null; return }
+    draw(root, d, k);
   }
   // One line on the Features tab of a connector (connector_features.js).
   connectorFeatures.add({key:'flare', page:'flare', name:'Stratum Flare', line:'What one firewall sees, every firewall knows.',

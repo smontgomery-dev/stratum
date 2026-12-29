@@ -6,10 +6,23 @@ outbound rules of its network through the Dashboard API, and again when the list
 - only traffic from inside to these addresses. **Nothing inbound.** An MX lets nobody in but
   through its port forwards, 1:1 NAT and client VPN, and whether any rule of the API stops
   one address there is unproven. Layer 3 rules do not, by Cisco's documentation;
-- at most ``MOST`` addresses, attackers first and the latest first, ``EACH`` to a rule.
-  Cisco documents no limit, but people report a slow dashboard with thousands;
-- IPv4 only, and not more often than every ``SPACE`` seconds: each write is a line in
-  Meraki's own change log. A false positive leaves with the next minute.
+- few addresses, the highest threat level first, ``EACH`` to a rule: ``ROOMS`` by the size
+  of the MX. Neither the sizing guide nor the pages about firewall rules give a limit by
+  model (checked 2026-12-29). A Cisco employee wrote in the community that there is no
+  technical maximum and that thousands of /32 make trouble in the dashboard, and others
+  that many entries cost the small models processor and memory. The numbers here are
+  Stratum's own, chosen far below that. An unknown model counts as a small one;
+- the client's own rules count too. Together the addresses in all rules stay under
+  ``TOGETHER`` times the room of the model, so Flare takes less, or nothing, where the
+  administrators have many of their own;
+- IPv4 only, and not more often than every ``SPACE`` seconds, and only when the list for
+  this MX changed: each write makes the MX fetch its configuration, and is a line in
+  Meraki's own change log. A false positive leaves with the next minute;
+- when Meraki refuses the rules or saves something else, Stratum stops writing there, says
+  so on the page, and waits until an administrator confirms again.
+
+Requests share the pace of every other reader of the organization (meraki.PACE, half of the
+10 a second that Meraki allows), and one MX is written after the other.
 
 The API takes all outbound rules of a network at once. So each write reads them first, keeps
 every rule that is not Stratum's as it is and in its order, reads back, and puts the old
@@ -36,12 +49,14 @@ import hashlib
 import ipaddress
 import json
 import logging
+import re
 
 import httpx
 from fastapi import HTTPException
 
 import db
 import flare
+import flare_known
 import meraki
 import plugins
 import port_config
@@ -53,9 +68,13 @@ log = logging.getLogger(__name__)
 
 PLATFORM = meraki.MX
 NAME = "Stratum Flare"
-MOST = 500
+ROOMS = {"small": 100, "middle": 250, "large": 500}
+MIDDLE = re.compile(r"MX(75|80|84|85|90|95|100|105)\b")
+LARGE = re.compile(r"MX(250|400|450|600)\b")
+MOST = ROOMS["large"]
+TOGETHER = 3
 EACH = 100
-SPACE = 1800
+SPACE = 3600
 AGAIN = 3600  # after a failure
 # Tests put a simulated dashboard here (meraki_lab.py).
 TRANSPORT = None
@@ -71,7 +90,29 @@ class ReadOnly(MerakiProblem):
     pass
 
 
-class Gone(MerakiProblem):
+def room(model):
+    """How many addresses an MX of this model gets."""
+    name = str(model or "").upper()
+    if LARGE.search(name):
+        return ROOMS["large"]
+    return ROOMS["middle" if MIDDLE.search(name) else "small"]
+
+
+def left(others, most):
+    """How many of these fit beside the client's own rules."""
+    own = sum(
+        len(str(r.get(k) or "").split(","))
+        for r in others
+        for k in ("srcCidr", "destCidr")
+    )
+    return max(0, min(most, TOGETHER * most - own))
+
+
+class Stopped(MerakiProblem):
+    """Trying again by itself would not help, or could do harm."""
+
+
+class Gone(Stopped):
     """Somebody deleted Stratum's rules in the dashboard."""
 
 
@@ -154,7 +195,7 @@ class Writer(meraki.Dashboard):
         if answer.status_code in (401, 403, 404):
             raise ReadOnly(READ_ONLY)
         if answer.status_code == 400:
-            raise MerakiProblem("Meraki refused the outbound rules. Nothing changed.")
+            raise Stopped("Meraki refused the outbound rules, so nothing changed and Stratum stopped writing them.")  # fmt: skip
         answer.raise_for_status()
 
     async def look(self, client):
@@ -179,8 +220,9 @@ class Writer(meraki.Dashboard):
             if isinstance(s, dict)
         )
 
-    async def put(self, addresses, approve=None, had=False):
-        """Make Stratum's rules hold these addresses. None takes the rules away."""
+    async def put(self, addresses, approve=None, had=False, most=ROOMS["small"]):
+        """Make Stratum's rules hold these addresses, the most important first, as far as
+        they fit. None takes the rules away. Returns how many there are."""
         async with self.client(self.host, self.key) as client:
             rows, default = await self.look(client)
             others = [r for r in rows if not ours(r)]
@@ -188,10 +230,14 @@ class Writer(meraki.Dashboard):
                 raise MerakiProblem("The rules were changed since you checked them. Check again.")  # fmt: skip
             if had and len(others) == len(rows):
                 raise Gone("Somebody deleted Stratum's rules in the Meraki dashboard, so Stratum stopped.")  # fmt: skip
-            logs = bool(addresses) and await self.logged(client)
-            after = [*rules_for(addresses or [], logs), *others]
+            fits = left(others, most)
+            if addresses and not fits:
+                raise Stopped("The administrators' own rules on this MX already name so many addresses that Stratum adds none, to keep the load on it low.")  # fmt: skip
+            chosen = sorted((addresses or [])[:fits], key=ipaddress.ip_address)
+            logs = bool(chosen) and await self.logged(client)
+            after = [*rules_for(chosen, logs), *others]
             if same(after, rows):
-                return
+                return len(chosen)
             await self.write(client, after, default)
             try:
                 held, held_default = await self.rules(client)
@@ -199,7 +245,8 @@ class Writer(meraki.Dashboard):
                 raise MerakiProblem("Meraki took the rules, but they could not be read back. Check Security & SD-WAN, Firewall in the Meraki dashboard.") from exc  # fmt: skip
             if not same(held, after) or held_default != default:
                 await self.write(client, rows, default)
-                raise MerakiProblem("Meraki saved something else than was asked for, so the old rules were put back.")  # fmt: skip
+                raise Stopped("Meraki saved something else than was asked for, so the old rules were put back.")  # fmt: skip
+            return len(chosen)
 
 
 def digest(network, others):
@@ -213,15 +260,25 @@ def digest(network, others):
 
 def addresses(c, tenant, site):
     """The addresses for this site, or [] without the plugin there."""
+    return sorted(ranked(c, tenant, site, MOST), key=ipaddress.ip_address)
+
+
+def ranked(c, tenant, site, most):
+    """The same, the most important first: the threat level, attackers, then the day it was
+    last seen. By the day and not the second, so that every new try does not move others
+    out and cause a write."""
     if not plugins.on(c, tenant, flare.PLUGIN, site):
         return []
-    first, _ = flare._listed(c, flare._ours(c), flare.ROOM)
-    v4 = [r.address for r in first if ipaddress.ip_address(r.address).version == 4]
-    return sorted(v4[:MOST], key=ipaddress.ip_address)
+    first = flare.chosen(
+        flare.good(c, flare._ours(c)), flare_known.choice(c, tenant, site)
+    )
+    v4 = [r for r in first if ipaddress.ip_address(r.address).version == 4]
+    v4.sort(key=lambda r: (-r.grade, r.kind, -(r.last // flare.DAY), r.address))
+    return [r.address for r in v4[:most]]
 
 
 def _sum(ips):
-    return hashlib.sha256(",".join(ips).encode()).hexdigest()
+    return hashlib.sha256(",".join(sorted(ips)).encode()).hexdigest()
 
 
 def _open(secret):
@@ -300,16 +357,18 @@ def _asked(user, x):
         if not x.remove:
             plugins.require(c, user, flare.PLUGIN, row["site"])
         kept = run(c, "SELECT * FROM flare_meraki WHERE device=:i", i=x.device).first()
-        ips = [] if x.remove else addresses(c, user["tenant"], row["site"])
+        most = room((json.loads(row["latest"] or "{}") or {}).get("model"))
+        ips = [] if x.remove else ranked(c, user["tenant"], row["site"], most)
     place, key = found
     if x.password.get_secret_value().strip():
         key = x.password.get_secret_value().strip()
     elif kept and kept.secret:
         key = _open(kept.secret)
-    return row, place, key, kept, ips
+    return row, place, key, kept, ips, most
 
 
-def _lines(remove, rows, kept, ips):
+def _lines(remove, rows, kept, ips, most):
+    fits = left([r for r in rows if not ours(r)], most)
     mine, others = sum(map(ours, rows)), sum(not ours(r) for r in rows)
     stay = f"Your {others} own rule{'s' * (others != 1)} below stay as they are."
     if remove:
@@ -321,7 +380,7 @@ def _lines(remove, rows, kept, ips):
     if good:
         return [line("outbound", "ready", f"Stratum keeps {kept.items} addresses in the outbound rules named {NAME}."), inbound]  # fmt: skip
     return [
-        line("list", "change", f"An MX cannot read a list, so Stratum writes the addresses into its rules: {len(ips)} now, {MOST} at most, attackers first. It renews its own rules by itself when the list changes, every {SPACE // 60} minutes at most, until you remove them here or delete them in the Meraki dashboard."),
+        line("list", "change", f"An MX cannot read a list, so Stratum writes the addresses into its rules: {min(len(ips), fits)} now, {fits} at most on this model with your own rules counted, the highest threat first. It renews its own rules by itself when the list changes, once an hour at most, until you remove them here or delete them in the Meraki dashboard."),
         line("outbound", "change", f"Deny everything from inside to these addresses: the layer 3 outbound rules named {NAME}, above all others. {stay}"),
         inbound,
     ]  # fmt: skip
@@ -331,7 +390,7 @@ async def ask(user, x):
     """Review, set up or remove, for flare_setup.ask."""
     import tenancy
 
-    row, place, key, kept, ips = await asyncio.to_thread(_asked, user, x)
+    row, place, key, kept, ips, most = await asyncio.to_thread(_asked, user, x)
     writer = Writer(place, key, TRANSPORT)
     try:
         async with asyncio.timeout(60):
@@ -339,10 +398,10 @@ async def ask(user, x):
                 async with writer.client(place[0], key) as client:
                     rows, _ = await writer.look(client)
                 return {
-                    "lines": _lines(x.remove, rows, kept, ips),
+                    "lines": _lines(x.remove, rows, kept, ips, most),
                     "approve": digest(place[2], [r for r in rows if not ours(r)]),
                 }
-            await writer.put(None if x.remove else ips, approve=x.approve)
+            count = await writer.put(None if x.remove else ips, approve=x.approve, most=most)  # fmt: skip
     except ReadOnly as exc:
         return {"error": exc.reason, "key": True}
     except MerakiProblem as exc:
@@ -371,7 +430,7 @@ async def ask(user, x):
                     a=user["name"],
                     k=secret,
                     sum=_sum(ips),
-                    i=len(ips),
+                    i=count,
                 )
             what = "removed from" if x.remove else "set up on"
             tenancy.audit(c, user, f"Stratum Flare {what} a Meraki MX", x.device, row["site"])  # fmt: skip
@@ -380,7 +439,7 @@ async def ask(user, x):
     text = (
         f"The outbound rules named {NAME} are gone, and Stratum writes no more."
         if x.remove
-        else f"{len(ips)} addresses are in the outbound rules named {NAME}. Stratum renews them when the list changes."
+        else f"{count} addresses are in the outbound rules named {NAME}. Stratum renews them when the list changes."
     )
     return {"lines": [line("outbound", "done", text)], "job": None}
 
@@ -389,26 +448,27 @@ async def ask(user, x):
 
 
 def _due(c, now):
-    """[(row, addresses)] whose rules no longer hold the list."""
+    """[(row, addresses, room)] whose rules no longer hold the list."""
     if not port_config.enabled(c):
         return []
     out = []
     for r in run(
         c,
-        """SELECT m.*,d.site AS at FROM flare_meraki m JOIN devices d ON d.id=m.device
+        """SELECT m.*,d.site AS at,d.latest FROM flare_meraki m JOIN devices d ON d.id=m.device
         WHERE m.stopped=0 AND d.offline_at IS NULL""",
     ).all():
         if now - r.written < SPACE or (r.error and now - r.tried < AGAIN):
             continue
-        ips = addresses(c, r.tenant, r.at)
+        most = room((json.loads(r.latest or "{}") or {}).get("model"))
+        ips = ranked(c, r.tenant, r.at, most)
         if r.error or _sum(ips) != r.sum:
-            out.append((r, ips))
+            out.append((r, ips, most))
     return out
 
 
-async def _renew(place, key, ips, had):
+async def _renew(place, key, ips, had, most):
     async with asyncio.timeout(60):
-        await Writer(place, key, TRANSPORT).put(ips, had=had)
+        return await Writer(place, key, TRANSPORT).put(ips, had=had, most=most)
 
 
 def run_due(now=None):
@@ -418,7 +478,7 @@ def run_due(now=None):
     now = now or db.now()
     with db.engine.connect() as c:
         due = _due(c, now) if flare._state(c)[0].get("made") else []
-    for r, ips in due:
+    for r, ips, most in due:
         with db.engine.begin() as c:
             if not run(
                 c,
@@ -435,8 +495,8 @@ def run_due(now=None):
         place, key = found
         error, stopped = None, 0
         try:
-            asyncio.run(_renew(place, _open(r.secret) if r.secret else key, ips, r.items > 0))  # fmt: skip
-        except Gone as exc:
+            count = asyncio.run(_renew(place, _open(r.secret) if r.secret else key, ips, r.items > 0, most))  # fmt: skip
+        except (Stopped, ReadOnly) as exc:
             error, stopped = exc.reason, 1
         except MerakiProblem as exc:
             error = exc.reason
@@ -464,12 +524,19 @@ def run_due(now=None):
                     """UPDATE flare_meraki SET error=NULL,sum=:s,items=:i,written=:n
                     WHERE device=:d""",
                     s=_sum(ips),
-                    i=len(ips),
+                    i=count,
                     n=now,
                     d=r.device,
                 )
 
 
-def soon(c):
-    """An address was taken off by hand: do not wait for the next turn."""
-    run(c, "UPDATE flare_meraki SET written=0 WHERE stopped=0")
+def soon(c, t="", s=""):
+    """An address was taken off by hand, or this site changed how it uses the list: do not
+    wait for the next turn."""
+    run(
+        c,
+        """UPDATE flare_meraki SET written=0 WHERE stopped=0 AND (:t='' OR tenant=:t AND
+        device IN (SELECT id FROM devices WHERE tenant=:t AND site=:s))""",
+        t=t,
+        s=s,
+    )

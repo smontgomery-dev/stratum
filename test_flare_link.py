@@ -15,7 +15,7 @@ HOME = "https://stratum.example.net"
 @pytest.fixture
 def public(monkeypatch):
     monkeypatch.setattr(flare_link, "_asked", {})
-    monkeypatch.setattr(flare_link, "_file", {"sha": None, "text": b""})
+    monkeypatch.setattr(flare_link, "_file", {})
     monkeypatch.setattr(flare_link, "origin", lambda: HOME)
 
 

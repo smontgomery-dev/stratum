@@ -211,11 +211,70 @@ def test_what_counts_as_an_attacker(firewall):
         ],
     )  # fmt: skip
     assert listed() == {GUESSER: flare.GUESSED, ATTACKER: flare.HIT}
-    # Guessing counts per day, and an address leaves 7 days after its last attack.
+    # Guessing counts per day, and an address leaves 30 days after its last attack.
     moved(6 * DAY)
+    assert set(listed()) == {GUESSER, ATTACKER}
+    moved(23 * DAY)
     assert set(listed()) == {GUESSER, ATTACKER}
     moved(2 * DAY)
     assert listed() == {}
+
+
+def forget():
+    """The logs are gone, as after a week on a small server."""
+    with db.engine.begin() as c:
+        db.run(c, "DELETE FROM firewall_events")
+        db.run(c, "DELETE FROM firewall_flows")
+
+
+def test_it_stays_until_nobody_saw_it_for_thirty_days(client, firewall):
+    told(firewall, [*guesses(GUESSER), *scan(SCANNER)])
+    assert flare.make() == 2
+    forget()
+    now = db.now()
+    assert flare.make(now + 29 * DAY) == 2
+    # A blocked connection counts as seen, also on a web port and at another client.
+    other = bravo(client)
+    plug(other, "Bravo HQ")
+    flow("Bravo HQ", SCANNER, "192.0.2.9", 443, "block", other, now + 29 * DAY - 60)
+    assert flare.make(now + 29 * DAY) == 2
+    forget()
+    assert flare.make(now + 31 * DAY) == 1
+    assert flare.make(now + 58 * DAY) == 1
+    # It kept the address on the list, and did not make a second site of it.
+    page = client.get("/flare").json()
+    assert [(x["address"], x["level"]) for x in page["listed"]] == [(SCANNER, "low")]
+    assert flare.make(now + 60 * DAY) == 0
+
+
+def test_the_days_are_a_setting(client, firewall):
+    told(firewall, scan(SCANNER))
+    flare.make()
+    forget()
+    assert client.get("/flare").json()["sites"][0]["days"] == 30
+    for wrong in (0, 91):
+        assert (
+            client.post("/flare/site", json={"site": SITE, "days": wrong}).status_code
+            == 422
+        )
+    done = client.post("/flare/site", json={"site": SITE, "days": 7})
+    assert done.json() == {"site": SITE, "level": "low", "days": 7}
+    now = db.now()
+    assert flare.make(now + 6 * DAY) == 1 and flare.make(now + 8 * DAY) == 0
+    bravo(client)
+    login(client, "bravo-admin")
+    # Another client's site is not there for them.
+    assert client.post("/flare/site", json={"site": SITE, "days": 9}).status_code == 404
+
+
+def test_what_is_in_use_or_leaves_flare_is_not_remembered(client, firewall):
+    told(firewall, [*scan(SCANNER), *scan("185.220.101.20")])
+    assert flare.make() == 2
+    forget()
+    flow(SITE, "192.0.2.9", SCANNER, 443)  # a device inside uses it
+    assert flare.make() == 1
+    client.post("/plugins", json={"plugin": "flare", "sites": {SITE: False}})
+    assert flare.make() == 0
 
 
 # ------------------------------------------------------------------ who is spared
@@ -462,7 +521,9 @@ def test_a_relay_from_before_flare_keeps_its_lists(client):
     assert client.post("/firewall-feeds/settings", json=choice).status_code == 422
     client.post("/plugins", json={"plugin": "flare", "sites": {SITE: False}})
     said = EMPTY | {"lan": "192.0.2.5", "config": None}
-    assert "feeds" not in site_exchange(identity, said)["config"]
+    # Its firewall gets an empty list from then on, once that is made.
+    left = site_exchange(identity, said)["config"]["feeds"]
+    assert left == {"lists": {}, "waiting": ["flare"]}
 
 
 def test_palo_altos_address_lists_fit_together():

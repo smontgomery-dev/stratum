@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.11 · 2026-12-29 · `ec334d769301`
+
+### Features and improvements
+
+- Each site has its own Stratum Flare settings: from which threat level its firewall blocks, and after how many days an address leaves its list. The page marks sites that got Flare through Every site.
+- Stratum Flare keeps one address database for all clients, with a threat level: high when 3 or more sites saw an address, medium at 2, low at 1. Search it under Security › Flare.
+- An address stays on the list until no firewall saw it for 30 days. It was 2 days for scanners and 7 for attackers.
+- Stratum Flare writes at most 100, 250 or 500 addresses to a Meraki MX, by its model and with your own rules counted, once an hour at most, and stops when Meraki refuses.
+
+### Bug fixes
+
+- The Add window of a plugin no longer has Every site selected beforehand. Stratum Flare is now chosen for each site by itself, and a new site does not get it.
+- A site where Stratum Flare is turned off sends its firewall an empty list, so the firewall stops blocking instead of keeping its last copy.
+
 ## 2026.12.29.10 · 2026-12-29 · `df1039cef22d`
 
 ### Features and improvements

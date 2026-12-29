@@ -183,6 +183,7 @@ def test_hits_stay_when_the_logs_and_the_address_are_gone(client, firewall):
     with db.engine.begin() as c:
         db.run(c, "DELETE FROM firewall_flows")
         db.run(c, "DELETE FROM firewall_events")
+        db.run(c, "UPDATE flare_reports SET last_seen=last_seen-:s", s=31 * DAY)
     flare.make()
     got = page(client)
     assert got["total"] == 0 and got["hits"]["of_list"] == 0

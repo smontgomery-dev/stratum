@@ -90,6 +90,7 @@ import firmware
 import firmware_rollouts
 import flare
 import flare_hits
+import flare_known
 import flare_link
 import flare_setup
 import flow_analysis
@@ -3809,6 +3810,25 @@ def flare_address(
     site: str = "",
 ):
     return flare_hits.detail(user, address, site)
+
+
+@app.get("/flare/known")
+def flare_database(
+    user: ScopedUser,
+    q: Annotated[str, Query(max_length=60)] = "",
+    level: Literal["", "low", "medium", "high"] = "",
+    show: Literal["listed", "all", "mine"] = "listed",
+    page: Annotated[int, Query(ge=0, le=10_000)] = 0,
+    site: str = "",
+):
+    """The address database of all clients."""
+    return flare_known.listing(user, q, level, show, page, site)
+
+
+@app.post("/flare/site")
+def flare_site(data: flare_known.Choice, user: ScopedUser):
+    """From which threat level one site's firewall blocks, and for how many days."""
+    return flare_known.save(user, data)
 
 
 @app.post("/flare/false")
