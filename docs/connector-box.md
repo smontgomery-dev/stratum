@@ -227,6 +227,14 @@ Nobody has to visit or sign in to a relay to update it. There are three kinds:
 
 Ubuntu's security updates install by themselves. When one needs a restart, the relay restarts at 09:00 UTC, which is night in the Americas, and is back in a minute or two. To choose another time, change `Automatic-Reboot-Time` in `box-setup.sh` before the install is signed. The Stratum Relay's own updates come from your Stratum Core, as on every Stratum Relay.
 
+## Restart the whole relay
+
+**Restart** on the page of a relay offers the relay software alone (less than a minute) or the whole relay with Ubuntu (a few minutes). The security chip opens the disk again, so nobody has to be there.
+
+The Stratum Relay runs in a container without any rights on the computer, so it only leaves a note with the number of the order. The guard, which runs as root, looks once a minute and decides. It accepts nothing but that one order, once for each number, at most 10 minutes old and at most once in 10 minutes. It refuses while the relay is being set up and while Ubuntu, Docker or the install itself is being updated. A computer that was set up by somebody else (`adopt`) is never restarted.
+
+The guard also picks the warnings and errors of the kernel, systemd, Docker and the network out of the computer's log, also those from before a crash. They show under **Logs** as **Its computer**. Packets that the firewall dropped are left out.
+
 ## Tamper alerts
 
 A guard on the relay looks once a minute, and the Stratum Relay passes on what it finds. The Stratum Relays dialog shows it until someone chooses **Acknowledge**. For an email or a message, turn on **Possible tampering with a relay** under **Alerts**.
@@ -250,6 +258,6 @@ The card that has the network at the first start is the relay's own. Every other
 
 `box_image.py` makes the ISO while it is downloaded. `box-image.json.gz` is the recipe: which parts are copied from Ubuntu's own image, each with its SHA-256, and where the start menu (`box-grub.cfg`), the answers and the kit go. Nothing is stored on the server, and a download that broke off can be resumed. For a new Ubuntu release run `box_image_build.py` with `xorriso` installed, then install a virtual machine with Secure Boot and a TPM from the result before you commit the recipe.
 
-`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Relay's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Stock and swap: `connector_stock.py` (migration 167), `connector_stock.js`; `take_over` runs in the transaction in which the replacement first connects. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). Screen and repair menu: `box_screen.py`. `box-setup.sh`, `box_guard.py` and `box_screen.py` belong to the signed Docker install ([outer updates](connectors.md)).
+`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Relay's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Stock and swap: `connector_stock.py` (migration 167), `connector_stock.js`; `take_over` runs in the transaction in which the replacement first connects. Report: `box_guard.py` writes `updater/box.json` and `updater/box-log.json`, and reads the Stratum Relay's `reboot-request.json`; `site_box.py` sends the reports, `box_security.py` keeps it (migration 152). Screen and repair menu: `box_screen.py`. `box-setup.sh`, `box_guard.py` and `box_screen.py` belong to the signed Docker install ([outer updates](connectors.md)).
 
 Background: Ubuntu's [disk unlocking with TPM and Clevis](https://ubuntu.com/server/docs/how-to/security/tpm-backed-luks-decryption-with-clevis/) and [autoinstall reference](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html).

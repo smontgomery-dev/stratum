@@ -50,6 +50,27 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Next — Read the first weeks of a real site: how many findings, and which were worth it. The amounts are in `LEVELS` in `behavior.py`.
 - Watch — Not tested with a real firewall or flow exporter. FortiOS lines with id 0000000020 count their `sentdelta`; without it they count nothing until the session ends. A release whose closing line leaves the deltas out after interim lines that had them would count those bytes twice. PAN-OS interim ("alive") traffic logs were not checked. Automatic quarantine leaves these signals alone on purpose.
 
+## 2026-12-29 · Claude · Sign the installers 2026.12.29.6
+
+- Branch `claude/relay-machine-reboot` · base `d7595ca` · tip is the commit adding this entry. Sam signed on 2026-12-29.
+- How — Both MSIs built on Sam's computer from `d7595ca` in the clean build environment, and the publisher's signature in `outer-windows.json`, `outer-docker.json` and `outer-native.json`. The Docker and Linux archives are those of `d7595ca`.
+- API and data: none. Migrations: none.
+- Checks — `outer_build.py check`: signed and current. The modules in both MSIs match the commit, upgrade code and product names are unchanged, `verify_tray.py` and the secret scan on both. `test_outer_build.py` on Windows.
+- Watch — Not tested: these MSIs on a computer, or an automatic update to them.
+- Next — Merge to main.
+
+## 2026-12-29 · Claude · Restart a whole Stratum Relay, waiting for the signature
+
+- Branch `claude/relay-machine-reboot` · base `44faf7e` (main, 2026.12.29.5) · tip is the commit adding this entry. **Do not merge before Sam has signed.**
+- Feature — A Stratum Relay or Stratum VRelay installed from Stratum's own image can restart completely, with its operating system, from its page in Stratum.
+- Feature — The Logs tab also shows the warnings and errors of the relay's own computer: hardware, network, Docker and system services, also from before a crash.
+- How — `box_guard.py` reads the connector's `reboot-request.json` as untrusted input and runs `systemctl reboot`: once per order, at most 10 minutes old, at most once in 10 minutes, not during setup or updates, and only on a managed box. It writes the order down first. It also writes `updater/box-log.json`.
+- API and data: none. Migrations: none.
+- Install versions 2026.12.29.6 for Docker, Linux and Windows. Only the Docker files changed, but all three share `outer_version.py`. The Docker and Linux archives are built. Open: `python windows/build.py` and `python outer_build.py sign windows docker native` on Sam's computer.
+- Checks — `test_box.py`, `test_box_image.py` and `test_box_screen.py`: 89 passed, 3 skipped. The guard ran as root in a container without systemd: it took the order once and reported that the restart failed. `outer_build.py check` names only the missing signatures and the Windows build, so `test_outer_build.py` fails until then.
+- Watch — No real relay or virtual machine has restarted this way yet. If other site modules reach main first, build both archives again before signing.
+- Next — Sam builds and signs. Then one restart of a VRelay from the page.
+
 ## 2026-12-29 · Claude · Combined release: segmentation check, relay restart, logs and removal
 
 - Branch `claude/release-1229c` · base `4a61cef` (main, 2026.12.29.4) with `claude/segmentation` and `claude/relay-reboot-logs` · tip is the commit adding this entry. Merged on Sam's words of 2026-12-29. The entries below describe each part.
