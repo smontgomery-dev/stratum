@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.4 · 2026-12-29 · `99fdbd2d4168`
+
+### Features and improvements
+
+- Checkboxes draw their check, and settings that turn something on or off are switches with a spring now. Buttons give way more clearly when pressed, also in the phone app.
+- With a mouse, a soft light follows the pointer along the borders of cards.
+
+### Bug fixes
+
+- A switch that saves at once goes back when the server refuses the change.
+
 ## 2026.12.29.3 · 2026-12-29 · `e4949fc5f690`
 
 ### Features and improvements

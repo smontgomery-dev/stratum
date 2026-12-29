@@ -66,17 +66,66 @@ button.working:disabled,:disabled button.working {opacity:.85}
 button.working::after {border:2px solid color-mix(in srgb,currentColor 28%,transparent);border-top-color:currentColor;border-radius:50%}
 button.saved::after {background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12.500l5.500 5.500L20 6.500'/%3E%3C/svg%3E") center/contain no-repeat}
 @media(prefers-reduced-motion:no-preference) {
-  button {transition:background-color .15s,border-color .15s,color .15s,opacity .15s,box-shadow .18s,scale .12s ease-out,translate .18s ease-out}
+  button {transition:background-color .2s,border-color .2s,color .2s,opacity .15s,box-shadow .2s,scale .14s ease-out,translate .18s ease-out}
   button>svg {transition:translate .18s ease-out}
   button:is(.primary,.sso-button):not(:disabled,.danger,[data-plain]):hover {translate:0 -1px;box-shadow:0 5px 14px -6px color-mix(in srgb,var(--orange) 55%,transparent)}
   button.sso-button:not(:disabled):hover {box-shadow:0 5px 14px -8px #000a}
   #enter:not(:disabled):hover>svg {translate:4px 0}
-  button:not(:disabled,.danger,.link,[data-plain],[role],nav *,td *,.topo-stage *,.topo-3d *):active {scale:.975;translate:0 0;box-shadow:none}
+  button:not(:disabled,.danger,.link,[data-plain],[role],nav *,td *,.topo-stage *,.topo-3d *):active {scale:.96;translate:0 0;box-shadow:none}
+  /* On something as wide as a row the same share would be a jump. */
+  button[data-wide]:not(:disabled,.danger,.link,[data-plain],[role],nav *,td *,.topo-stage *,.topo-3d *):active {scale:.99}
   button.working::after {animation:turn .7s linear infinite}
   button.saved::after {animation:check .32s ease-out}
   @keyframes turn {to {rotate:360deg}}
   @keyframes check {from {clip-path:inset(0 100% 0 0);scale:.7} to {clip-path:inset(0);scale:1}}
 }
+
+/* Checkboxes draw their check from left to right, like a pen. Transitions, not animations:
+   a page that is drawn again does not play them. :not(#_) wins over the sizes of single pages. */
+input[type=checkbox]:not(#_) {
+  --box:16px;appearance:none;position:relative;box-sizing:border-box;flex:none;width:var(--box);height:var(--box);min-height:0;padding:0;
+  border:1px solid var(--muted);border-radius:5px;background:var(--input);vertical-align:-6px;cursor:pointer
+}
+.keep-row input[type=checkbox]:not(#_) {--box:18px}
+input[type=checkbox]:not(#_)::before {
+  content:"";position:absolute;inset:1px;background:var(--on-accent);clip-path:inset(0 100% 0 0);
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12.500l5.500 5.500L20 6.500'/%3E%3C/svg%3E") center/contain no-repeat
+}
+input[type=checkbox]:not(#_):hover:not(:disabled) {border-color:var(--orange)}
+input[type=checkbox]:not(#_):is(:checked,:indeterminate) {background:var(--orange);border-color:var(--orange)}
+input[type=checkbox]:not(#_):is(:checked,:indeterminate)::before {clip-path:inset(0)}
+input[type=checkbox]:not(#_):indeterminate::before {mask:linear-gradient(#000 0 0) center/70% 2px no-repeat}
+input[type=checkbox]:not(#_):disabled {opacity:.5;cursor:default}
+
+/* What turns something on or off is a switch. The knob moves like a spring. */
+input[type=checkbox]:not(#_):is([name=enabled],[name$=".enabled"],[data-write],[data-feed],[data-vt],#cve-auto,#feed-vt-on) {width:34px;height:20px;border-radius:10px;vertical-align:-8px;background:var(--hover)}
+input[type=checkbox]:not(#_):is([name=enabled],[name$=".enabled"],[data-write],[data-feed],[data-vt],#cve-auto,#feed-vt-on)::before {
+  inset:2px auto auto 2px;width:14px;height:14px;border-radius:7px;background:var(--muted);clip-path:none;mask:none
+}
+input[type=checkbox]:not(#_):is([name=enabled],[name$=".enabled"],[data-write],[data-feed],[data-vt],#cve-auto,#feed-vt-on):checked {background:var(--orange)}
+input[type=checkbox]:not(#_):is([name=enabled],[name$=".enabled"],[data-write],[data-feed],[data-vt],#cve-auto,#feed-vt-on):checked::before {translate:14px 0;background:var(--on-accent)}
+/* Until the server confirms, the knob shows that it is waiting. */
+input[type=checkbox]:not(#_).working {opacity:.7}
+@media(prefers-reduced-motion:no-preference) {
+  input[type=checkbox]:not(#_) {transition:background-color .2s,border-color .2s,scale .14s ease-out}
+  input[type=checkbox]:not(#_)::before {--spring:cubic-bezier(.34,1.45,.5,1);transition:clip-path .24s ease-out,translate .42s var(--spring),scale .2s ease-out,background-color .2s}
+  @supports (transition-timing-function:linear(0,1)) {
+    input[type=checkbox]:not(#_)::before {--spring:linear(0,.009,.035 2.1%,.141 4.4%,.723 12.9%,.938 16.7%,1.017,1.077,1.105 24.3%,1.108 26%,1.093 28.8%,1.012 37.8%,.988 43.1%,.985 48%,1.001 62.6%,1)}
+  }
+  input[type=checkbox]:not(#_):active:not(:disabled) {scale:.92}
+  input[type=checkbox]:not(#_).working::before {animation:wait .8s ease-in-out infinite alternate}
+  @keyframes wait {to {opacity:.35}}
+}
+@media(forced-colors:active) { input[type=checkbox]:not(#_) {appearance:auto} input[type=checkbox]:not(#_)::before {content:none} }
+
+/* The light on card borders follows the mouse (app.js sets the place and the card's own colors). */
+.lit:not(#_) {
+  border-color:transparent;
+  background:linear-gradient(var(--lit-over,var(--lit-fill)) 0 0) padding-box,
+    radial-gradient(240px circle at var(--lit-x) var(--lit-y),color-mix(in srgb,var(--accent) 85%,transparent),transparent) border-box,
+    linear-gradient(var(--lit-line) 0 0) border-box
+}
+button.lit:hover {--lit-over:var(--raised)}
 
 /* The diagram in three dimensions */
 .topo-3d {position:absolute;inset:0;overflow:hidden;background:var(--input)}

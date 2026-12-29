@@ -75,6 +75,41 @@ const moves = (page,selector) => page.evaluate(async s => {
     });
     const none = ['','',''], busy = ['working','',''], good = ['working','saved',''];
     assert.deepEqual(pressed,{saved:good,redrawn:good,failed:busy,queued:busy,job:busy,other:busy,removes:none,danger:none});
+    // A switch that saves at once waits for the server, and goes back when that fails.
+    const switched = await page.evaluate(async () => {
+      const real = callApi, wait = ms => new Promise(done => setTimeout(done,ms)), seen = {};
+      for (const works of [true,false]) {
+        const box = document.createElement('input');
+        box.type = 'checkbox'; box.name = 'enabled';
+        box.onchange = async () => { try { await api('x',{a:1}) } catch { /* Shown by the page. */ } };
+        document.querySelector('.workspace').prepend(box);
+        callApi = async () => { await wait(400); if (!works) throw Error('no'); return {ok:true} };
+        box.click();
+        await wait(260);
+        const row = [box.offsetWidth,box.checked,box.classList.contains('working')];
+        await wait(300);
+        seen[works] = [...row,box.checked,box.classList.contains('working')];
+        box.remove();
+      }
+      callApi = real;
+      return seen;
+    });
+    assert.deepEqual(switched,{true:[34,true,true,true,false],false:[34,true,true,false,false]});
+    // The light follows the mouse over a card, and leaves no trace.
+    const card = await page.evaluate(() => {
+      const c = document.createElement('div');
+      c.className = 'panel'; c.id = 'light-test'; c.style.height = '80px';
+      document.querySelector('.workspace').prepend(c);
+      scrollTo(0,0);
+      const b = c.getBoundingClientRect();
+      return {x:b.x,y:b.y};
+    });
+    await page.mouse.move(card.x+30,card.y+20);
+    await page.mouse.move(card.x+50,card.y+40);
+    await page.waitForFunction(() => document.querySelector('#light-test.lit')?.style.getPropertyValue('--lit-x')==='50px');
+    await page.mouse.move(2,2);
+    await page.waitForFunction(() => !document.querySelector('.lit') && !document.querySelector('#light-test').style.getPropertyValue('--lit-x'));
+    await page.evaluate(() => document.querySelector('#light-test').remove());
     // A computer that cannot keep up gets the flat diagram back, and there fewer links move.
     await page.evaluate(() => { window.hog = setInterval(() => { const from = performance.now(); while (performance.now()-from<70); },1) });
     await page.waitForFunction(() => !topoView.three && !document.querySelector('.topo-3d'),null,{timeout:30000});
