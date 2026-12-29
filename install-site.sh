@@ -713,6 +713,18 @@ for item in "FLOW_NETFLOW 2055 NetFlow" "FLOW_SFLOW 6343 sFlow" "RADIUS_ACCT 181
     fi
 done
 
+# The relay's own web page for the people at the site, on TCP 447 (feed_serve.py). In
+# Docker it is published here. The Linux service listens on 447 itself.
+if ! grep -q '^WEB_PUBLISH=' .env; then
+    by=$(holder 447 t)
+    if [ -n "$by" ]; then
+        say "TCP 447 is in use by $by on this host, so the relay's web page stays closed."
+        say "Free it and run: sudo sh $DIR/install.sh"
+    else
+        store WEB_PUBLISH 0.0.0.0:447
+    fi
+fi
+
 # DHCP/DNS agents on this site's Windows servers push to TCP 6516 (TLS).
 if ! grep -q '^AGENT_PUBLISH=' .env; then
     old=$(umask); umask 077

@@ -52,6 +52,7 @@ The installer for a mini PC or a virtual machine ([connector-box.md](connector-b
 | Polling, syslog, SNMP traps, flows, RADIUS accounting, DHCP/DNS agents | yes | yes | yes |
 | Updates from your Stratum Core, of the relay and of its install | yes | yes | yes |
 | Serial number | yes | yes | yes |
+| The relay's own web page on TCP 447, for the site's networks only | yes | yes | yes |
 | Packet capture | yes | yes, on a new install | no |
 | Intrusion detection | yes, from 4 GB of memory | yes, in Docker from 4 GB of memory | no |
 | Decoys and DNS blocking | allowed, off until turned on in Stratum | the same, unless the server already uses TCP 23, 80, 445 or port 53 | no |

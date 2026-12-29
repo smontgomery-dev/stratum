@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.15 · 2026-12-29 · `2322f7afbaf2`
+
+### Features and improvements
+
+- A Stratum Relay you install on your own Ubuntu or other Linux server now allows the same as one from the installer: packet capture, intrusion detection (in Docker, from 4 GB of memory), decoys and DNS blocking. Nothing opens until you turn it on in Stratum. Where the server already uses TCP 23, 80, 445 or port 53, decoys or DNS blocking stay off.
+- The installer for a mini PC or a virtual machine is the recommended way in Sites › Stratum Relays and opens first. The guide lists what each way to install does and what Windows cannot do.
+- Every install opens TCP 447 for the relay's own web page, for the site's own networks only. Relays in Docker get it with the update of their install, when the port is free.
+
 ## 2026.12.29.14 · 2026-12-29 · `9d1ef5431026`
 
 ### Features and improvements

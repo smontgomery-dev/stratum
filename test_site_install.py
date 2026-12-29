@@ -1272,6 +1272,32 @@ def test_a_new_install_offers_what_a_relay_from_the_iso_offers(tmp_path):
     assert result.returncode == 0 and env["COMPOSE_PROFILES"] == "capture,decoy"
 
 
+def test_the_web_page_of_the_relay_is_published_on_447(tmp_path):
+    """Every install opens TCP 447 for the relay's own web page: Docker publishes it,
+    Windows has a firewall rule for it, and an older Docker install gets it with the
+    update of the install. A port that is busy stays alone."""
+    import yaml
+
+    compose = yaml.safe_load(Path("compose.connector.yaml").read_text())
+    connector = compose["services"]["connector"]
+    assert "${WEB_PUBLISH:-127.0.0.1:}:8447/tcp" in connector["ports"]
+    assert connector["environment"]["CONNECTOR_WEB_PUBLISHED"] == "${WEB_PUBLISH:-127.0.0.1:}"
+    run, _ = site_script(tmp_path)
+    result, env, _ = run()
+    assert result.returncode == 0 and env["WEB_PUBLISH"] == "0.0.0.0:447"
+    assert '("Web", "TCP", "447"' in Path("windows/site_firewall.py").read_text()
+    update = Path("site-update.sh").read_text()
+    assert "web_port\n    [ -f" in update and "WEB_PUBLISH=0.0.0.0:447" in update
+
+
+def test_a_busy_port_447_stays_alone(tmp_path):
+    run, _ = site_script(tmp_path)
+    (tmp_path / "busy").write_text("447 other\n")
+    result, env, _ = run()
+    assert result.returncode == 0 and "WEB_PUBLISH" not in env
+    assert "TCP 447 is in use by other" in result.stdout
+
+
 def test_a_new_install_leaves_a_busy_server_alone(tmp_path):
     run, _ = site_script(tmp_path)
     (tmp_path / "busy").write_text("80 nginx\n53 named\n")
