@@ -2,6 +2,40 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.28.7 · 2026-12-28 · `ba96667fd89b`
+
+### Features and improvements
+
+- Shipping and swapping also work for mini PCs without a security chip and for virtual machines. Their key can be copied with the disk, so Stratum warns when a second computer asks to join with the same key.
+- Prepare a connector box in your office and ship it ready to plug in: take it in once with its claim code, then assign its serial number to a client's site. The box joins by itself, with no code to type there.
+- Swap a failed connector: the replacement takes over its site, name and settings, and the old one is blocked with its serial number.
+
+## 2026.12.28.6 · 2026-12-28 · `aa522beb76b7`
+
+### Features and improvements
+
+- Prepare a connector box in your office and ship it ready to plug in: take it in once with its claim code, then assign its serial number to a client's site. The box joins by itself, with no code to type there.
+- Swap a failed connector: the replacement takes over its site, name and settings, and the old one is blocked with its serial number.
+
+## 2026.12.28.5 · 2026-12-28 · `686fce4d4672`
+
+### Features and improvements
+
+- Prepare a connector box in your office and ship it ready to plug in: take it in once with its claim code, then assign its serial number to a client's site. The box joins by itself, with no code to type there.
+- Swap a failed connector: the replacement takes over its site, name and settings, and the old one is blocked with its serial number.
+
+## 2026.12.28.4 · 2026-12-28 · `5febcf0ffc2f`
+
+### Features and improvements
+
+- Every Stratum Sensor has a serial number now, like ST-7K3F-9Q2M. Stratum gives it when the sensor is added, shows it in the Stratum Sensors dialog, and never uses it twice. Sensors you already have get theirs at the update.
+
+## 2026.12.28.3 · 2026-12-28 · `5b0dd944b68c`
+
+### Features and improvements
+
+- Every Stratum Sensor has a serial number now, like ST-7K3F-9Q2M. Stratum gives it when the sensor is added, shows it in the Stratum Sensors dialog, and never uses it twice. Sensors you already have get theirs at the update.
+
 ## 2026.12.28.2 · 2026-12-28 · `9f90320a04f8`
 
 ### Features and improvements

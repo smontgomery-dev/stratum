@@ -24,9 +24,65 @@ Do this in your office. You can enter the code there, or note it and enter it la
 
 Set a firmware (BIOS) password and turn off starting from USB and network before you ship it. Software cannot do that.
 
+### Ship it ready to plug in
+
+A box can be prepared before you know which client gets it.
+
+1. **Once, in your office:** while the box shows its claim code, open **Overview › Stratum Sensors**, choose **Take in a box** and enter the code. Stratum gives the box a **serial number**, like `ST-7K3F-9Q2M`. Write it on the box and switch the box off.
+2. **When it ships:** choose **Assign to a site** next to that serial number and pick the client's site.
+3. **At the client:** plug in power and network. The box joins by itself, usually within a few minutes. Nobody types a code.
+
+An assigned box has 90 days to connect. After that, cancel it at the site and assign it again. A cancelled box is back in stock with the same number. A platform administrator has one stock for all organizations and can assign a box to a site of any of them: switch to that organization first. Everybody else sees the boxes of their own organization only.
+
+The serial number is a label. It is printed on the box and could be guessed, so it opens nothing: Stratum recognises the box by its own key, which the claim code named. A computer that only knows a serial number, or a claim code, gets no answer but "waiting".
+
+### What is weaker without a security chip, or in a virtual machine
+
+Shipping and swapping work the same for a mini PC without a security chip (TPM) and for a virtual machine. Their protection is weaker in one way, and nothing on the server can make up for it:
+
+| | With a security chip | Without one, or in a virtual machine |
+|---|---|---|
+| Where the box's key is | Inside the chip. It cannot be read out. | In a file on the disk |
+| Who can pretend to be the box | Whoever has the whole box | Also whoever copied its disk, or the virtual machine: a clone, a snapshot or a backup |
+
+What limits a copied key:
+
+- **It joins once.** The first computer that connects with it is the box. A second one is refused, and Stratum shows **Key was copied** at the site. That also happens when the copy was faster and the real box is the one refused.
+- **It gets old.** Stratum renews the key every 7 days. A copy from before a renewal stops working, 24 hours after it at the latest, and trying it shows **Old certificate used**.
+- **You can end it at once.** **Forget**, or **Swap** with **Now**, refuses every copy.
+- **It opens little.** No password of a device is on the box, with or without a chip.
+
+What is left: someone who copies the disk of a running box can connect as that box until its key is renewed, and can go on when the copy renews first. Then the real box is the one that is refused, which you see as **Old certificate used** or as a box that stays offline. So:
+
+- Use a mini PC with a security chip where strangers can reach the box, and for shipping it by courier.
+- Never clone a virtual machine that has started once: both have the same key. Install each one from the ISO.
+- Treat backups and snapshots of the virtual machine like a password, and limit who can open it in the hypervisor.
+
+In the site's Stratum Sensor window, the line **Private key** says which kind a connected box has. A virtual machine with a virtual TPM shows the same line as a real chip, but whoever copies the whole virtual machine with its TPM has the key too.
+
+### Swap a failed box
+
+In the site's Stratum Sensor window choose **Swap** at the box that failed, then a replacement: a box from stock, a box that shows a claim code, or another computer with a setup code. The replacement takes over the site, the name, its place in the order, the syslog and trap ports and the reading of the firewall's traffic copy. Everything set for the site applies to it as before.
+
+Choose when the old box is blocked:
+
+- **When the replacement connects.** The old box keeps working until then. This is the choice for a planned swap.
+- **Now.** For a box that is dead or was stolen. The site is not watched until the replacement connects.
+
+Blocked means that every certificate the old box holds is refused, its running connection ends within seconds, and its serial number cannot be assigned. **Blocked serial numbers** under the stock shows them, and when one last tried to connect.
+
+What a swap cannot move:
+
+- **The address.** Devices send their logs to the old box's address. Give the replacement the same one in the site's DHCP server, or change it on the devices.
+- **DHCP/DNS agents** trust the old box's certificate, whose key never left it. Give them a new setup code.
+- **Logs** that the old box kept during an outage and had not delivered.
+- **The history** of the old box itself, such as its processor load. What it measured at the site stays.
+
+**A repaired box** is installed again from the USB stick, which gives it a new key. Take it in with its new claim code and enter the serial number on its label under **More options**, so that the label stays right. The key it had before stays refused.
+
 ### Why the claim code is not a secret
 
-The box makes its own key inside its security chip and shows a short fingerprint of that key. Stratum gives a certificate only to the computer that proves it holds the key. Whoever reads or photographs the code can do nothing with it. A box nobody has entered may ask, gets "waiting", and Stratum stores nothing about it.
+The box makes its own key, inside its security chip if it has one, and shows a short fingerprint of that key. Stratum gives a certificate only to the computer that proves it holds the key. Whoever reads or photographs the code can do nothing with it. A box nobody has entered may ask, gets "waiting", and Stratum stores nothing about it.
 
 ### Without the ISO
 
@@ -49,7 +105,7 @@ Download the box kit, unzip it there and run `sudo sh stratum/box-setup.sh adopt
 
 Two things remain, and have to:
 
-- **Its own key**, so that Stratum knows which box is calling. It is made in the security chip and cannot be copied out. **Forget** or **Uninstall** in Stratum cancels it within seconds. The key for encrypted syslog and for DHCP/DNS agents is a file on the encrypted disk; it proves only that this box is itself.
+- **Its own key**, so that Stratum knows which box is calling. It is made in the security chip and cannot be copied out. [Without a chip](#what-is-weaker-without-a-security-chip-or-in-a-virtual-machine) it is in a file. **Forget** or **Uninstall** in Stratum cancels it within seconds. The key for encrypted syslog and for DHCP/DNS agents is a file on the encrypted disk; it proves only that this box is itself.
 - **SNMPv2c** community strings pass through the Stratum Sensor and the site's network readable, because that protocol has no encryption. They are not stored. Stratum lists the devices that still use it, so you can move them to SNMPv3.
 
 ### Passwords inside logs and decrypted traffic
@@ -101,6 +157,6 @@ The card that has the network at the first start is the box's own. Every other w
 
 `box_image.py` makes the ISO while it is downloaded. `box-image.json.gz` is the recipe: which parts are copied from Ubuntu's own image, each with its SHA-256, and where the start menu (`box-grub.cfg`), the answers and the kit go. Nothing is stored on the server, and a download that broke off can be resumed. For a new Ubuntu release run `box_image_build.py` with `xorriso` installed, then install a virtual machine with Secure Boot and a TPM from the result before you commit the recipe.
 
-`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Sensor's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). `box-setup.sh` and `box_guard.py` belong to the signed Docker install ([outer updates](connectors.md)).
+`box_kit.py` builds the kit from `box-user-data.yaml` (Ubuntu's autoinstall), `box-setup.sh`, `box_guard.py` and the Stratum Sensor's own install. Pairing by claim: `connector_enroll.claim`, `connector_hub.grant`, `connectors.claim`. Stock and swap: `connector_stock.py` (migration 167), `connector_stock.js`; `take_over` runs in the transaction in which the replacement first connects. Report: `box_guard.py` writes `updater/box.json`, `site_box.py` sends it, `box_security.py` keeps it (migration 152). `box-setup.sh` and `box_guard.py` belong to the signed Docker install ([outer updates](connectors.md)).
 
 Background: Ubuntu's [disk unlocking with TPM and Clevis](https://ubuntu.com/server/docs/how-to/security/tpm-backed-luks-decryption-with-clevis/) and [autoinstall reference](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html).

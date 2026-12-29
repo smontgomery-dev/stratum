@@ -2770,6 +2770,7 @@ function manageConnectors(site) {
       const waits = c.claim && !c.last_seen;
       const when = waits ? c.fingerprint ? 'Claimed. It connects in a moment.' : 'Waiting for the box with code '+c.claim+', until '+date(c.expires)
         : c.last_seen ? 'Last seen '+date(c.last_seen) : (c.state==='expired'?'Expired ':'Expires ')+date(c.expires);
+      const serial = c.serial ? ' · Serial number '+c.serial : '';
       const work = c.fingerprint ? ' · '+(c.results||0)+' polls delivered'+(c.last_result ? ', last '+date(c.last_result) : '') : '';
       const role = c.role && paired.length > 1 ? `<span class="role">${escapeText(roles[c.role]||c.role)}</span>` : '';
       const tag = c.preferred && paired.length > 1 ? '<span class="role">Preferred</span>' : '';
@@ -2791,10 +2792,12 @@ function manageConnectors(site) {
         'cng-tpm':'Private key in the TPM of its Windows host: it cannot be copied',
         cng:'Private key in Windows key storage with export blocked (no TPM on that host)',
         file:key.moving ? 'Private key is moving into protected storage'
-          : 'Private key in a file on its host (no TPM available to the Stratum Sensor)'}[key.store];
+          : 'Private key in a file on its host, because it has no security chip (TPM) the Stratum Sensor can use. Whoever copies its disk or virtual machine has the key too'}[key.store];
       const keyLine = keyText ? `<span class="version">${escapeText(keyText)}</span>` : '';
       const retired = key.retired_used ? `<p class="uninstall-note"><span class="badge error">Old certificate used</span> ${escapeText(
         'A certificate this Stratum Sensor had already replaced was presented on '+date(key.retired_used)+' and refused. That happens after its host is restored from an old backup. If that is not what happened, a copy of an old key may exist: choose Forget and pair the Stratum Sensor again.')}</p>` : '';
+      const copied = c.copied ? `<p class="uninstall-note"><span class="badge error">Key was copied</span> ${escapeText(
+        'Another computer asked to join with the first key of this box on '+date(c.copied)+' and was refused. The two are copies of each other: a cloned virtual machine, a copied disk or an old backup. Only the first one to connect got in. If you do not know the other one, or this one is not the box you sent, choose Swap, block the old one now, and install the box again.')}</p>` : '';
       const rotate = rot && c.state==='connected' && ['automatic','problem'].includes(rot.state)
         ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this Stratum Sensor's key and certificate now">Rotate certificate</button>` : '';
       const ports = c.fingerprint && !c.uninstall
@@ -2817,11 +2820,15 @@ function manageConnectors(site) {
         c.update==='current' ? 'The Stratum Sensor is connected, but its second connection, which carries the device traffic, is not. It keeps trying. Until then Stratum does not read devices through it.'
         : 'Device passwords stay on this server now, and this version of the Stratum Sensor still expects to receive them. Stratum sends it none, so no devices are read through it until it is updated.')}</p>` : '';
       const uninstall = c.fingerprint && !c.uninstall ? `<button data-uninstall="${escapeText(c.id)}" aria-label="Uninstall ${escapeText(c.name)}">Uninstall</button>` : '';
+      const heir = connectors.find(o=>o.replaces===c.id), before = c.replaces && connectors.find(o=>o.id===c.replaces);
+      const swapNote = heir ? `<p class="uninstall-note"><span class="badge partial">Being swapped</span> ${escapeText(heir.name+(heir.serial ? ' ('+heir.serial+')' : '')+' takes over when it connects. This one is blocked then.')}</p>`
+        : before ? `<p class="uninstall-note"><span class="badge pending">Replacement</span> ${escapeText('Takes over from '+before.name+(before.serial ? ' ('+before.serial+')' : '')+' when it connects, with its name and settings.')}</p>` : '';
+      const swap = c.fingerprint && c.last_seen && !c.uninstall && !heir ? `<button data-swap="${escapeText(c.id)}" aria-label="Swap ${escapeText(c.name)}" title="Let another box take over its site and settings, and block this one">Swap</button>` : '';
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
-        title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
+        title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : c.replaces ? 'Cancel swap' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${noRelay}${leaving}${boxPanel(c.id,c.name)}</div>
-        <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${uninstall}${forget}</div></article>`;
+        <small>${escapeText(when+work+serial)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${copied}${noRelay}${swapNote}${leaving}${boxPanel(c.id,c.name)}</div>
+        <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${swap}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
     // Compared with what was set: a browser hands the same page back in other words,
@@ -2880,6 +2887,27 @@ function manageConnectors(site) {
       if (modal.open && ticket===generation) timer=setTimeout(refresh,4000);
     }
   }
+  function showCode(result) {
+    pairing=result.id;
+    code.value=result.code;
+    $('pairing-help').textContent=result.install
+      ? 'For a manual install with your own certificates, save this code in the site’s pairing-code file instead. It is shown only once.'
+      : 'Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
+    if (result.install) showInstall(result.install,result.expires);
+    $('connector-code').hidden=!!result.install;
+  }
+  // After a swap: what the replacement cannot take over by itself.
+  function swapped(result) {
+    if (!modal.open) return;
+    const left=[
+      result.address && 'Give the replacement the address '+result.address+' in the site’s DHCP server, or point the devices’ syslog and traps to its new address.',
+      result.agents && 'Give '+(result.agents===1 ? 'the DHCP/DNS agent' : 'each of the '+result.agents+' DHCP/DNS agents')+' here a new setup code if it does not find the replacement by itself.'].filter(Boolean);
+    $('swap-left').hidden=!left.length;
+    $('swap-left').textContent='After the swap: '+left.join(' ');
+    if (result.code) showCode(result);
+    clearTimeout(timer);
+    refresh();
+  }
   async function change(path,body) {
     const ticket=++generation;
     clearTimeout(timer);
@@ -2890,13 +2918,7 @@ function manageConnectors(site) {
       const result=await api(path,body);
       if (!modal.open || ticket!==generation) return;
       if (result?.code) {
-        pairing=result.id;
-        code.value=result.code;
-        $('pairing-help').textContent=result.install
-          ? 'For a manual install with your own certificates, save this code in the site’s pairing-code file instead. It is shown only once.'
-          : 'Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
-        if (result.install) showInstall(result.install,result.expires);
-        $('connector-code').hidden=!!result.install;
+        showCode(result);
         form.reset();
       }
     } catch(err) {
@@ -2934,6 +2956,27 @@ function manageConnectors(site) {
       link.download=image.name;
       link.click();
       $('box-image-help').textContent='The download of '+image.name+' ('+(image.size/1e9).toFixed(1)+' GB) has started. Write it to a USB stick of 4 GB or more with balenaEtcher.';
+    } catch(err) { message('connector-error',err.message) }
+    finally { button.disabled=false }
+  };
+  $('swap-left').hidden=$('stock-box').hidden=true;
+  const fillStock=()=>connectorStock.options().then(boxes=>{
+    $('stock-box').hidden=!boxes.length;
+    $('stock-serial').innerHTML=boxes.map(([serial,label])=>`<option value="${escapeText(serial)}">${escapeText(label)}</option>`).join('');
+    if (!$('stock-name').value) $('stock-name').value=$('claim-name').value || 'box-01';
+  });
+  $('box-setup').ontoggle=()=>{ if ($('box-setup').open) fillStock() };
+  $('stock-box').onsubmit=async e=>{
+    e.preventDefault();
+    const button=e.target.querySelector('button');
+    button.disabled=true;
+    message('connector-error');
+    try {
+      await api('connectors',{site:site.name,name:$('stock-name').value.trim(),serial:$('stock-serial').value});
+      e.target.reset();
+      $('box-setup').open=false;
+      clearTimeout(timer);
+      refresh();
     } catch(err) { message('connector-error',err.message) }
     finally { button.disabled=false }
   };
@@ -3050,6 +3093,8 @@ function manageConnectors(site) {
     if (rotateNow) return change('connectors/'+rotateNow.dataset.rotate+'/rotate',{});
     const prefer=e.target.closest('[data-prefer]');
     if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
+    const replace=e.target.closest('[data-swap]');
+    if (replace) return connectorStock.swap(connectorState.find(c=>c.id===replace.dataset.swap),swapped);
     const others = id => connectorState.filter(c=>c.fingerprint && c.id!==id && !c.uninstall);
     const lastWarning = id => others(id).length ? 'Another Stratum Sensor at this site takes over its work.'
       : 'This is the last Stratum Sensor at '+site.name+'. Polling, syslog and SNMP trap intake for this site stop until you pair another Stratum Sensor or return monitoring to the polling worker.';
@@ -3059,7 +3104,7 @@ function manageConnectors(site) {
     const forget=e.target.closest('[data-forget]');
     if (!forget) return;
     const entry = connectorState.find(c=>c.id===forget.dataset.forget);
-    if (!entry?.fingerprint ? confirm(entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?')
+    if (!entry?.fingerprint ? confirm(entry?.replaces ? 'Cancel this swap? The Stratum Sensor it was to replace goes on as before.' : entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?')
       : confirm('Forget this Stratum Sensor?\n\nStratum revokes its certificate and removes it from the site now. Use this when the host is offline or already gone. If it is still running, it can no longer connect; remove it from the host.\n\n'+lastWarning(entry.id)))
       change('connectors/'+forget.dataset.forget+'/forget',{});
   };
