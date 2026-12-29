@@ -2,6 +2,24 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.29.4 · 2026-12-29 · `2ea1939baee5`
+
+### Features and improvements
+
+- Add device can set up a FortiGate for you. Paste one block of commands on the FortiGate and its API key in Stratum. Stratum shows what it will change, then turns on SNMP, sends the firewall's logs to the Stratum Relay and allows blocking clients at that firewall. If a step fails, it takes its changes back.
+- Adding a FortiGate by hand now asks for its API key as well, next to SNMP and the syslog commands.
+- Adding Cisco Meraki is one setup, the same for a site with only a firewall and for a whole stack: paste an API key, choose the sites, done. For the next site Stratum uses the key it already has.
+- A Meraki firewall works without a Stratum Relay at the site. It is on Devices as a firewall, with its VPN tunnels, clients, VLANs and internet lines, and its intrusion and malware events are under Security › Firewall logs.
+- The last step of the Meraki setup guides you through syslog and SNMP. Stratum shows what it will set, sets it in the Meraki dashboard and checks it, or gives you the exact values to enter yourself.
+- Checkboxes draw their check, and settings that turn something on or off are switches with a spring now. Buttons give way more clearly when pressed, also in the phone app.
+- With a mouse, a soft light follows the pointer along the borders of cards.
+- The sign-in page shows only the animation and the form.
+
+### Bug fixes
+
+- A switch that saves at once goes back when the server refuses the change.
+- The firewall cards of the Devices page no longer stay on screen when you open another page.
+
 ## 2026.12.29.3 · 2026-12-29 · `e4949fc5f690`
 
 ### Features and improvements
