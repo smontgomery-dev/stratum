@@ -28,6 +28,13 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Not tried on any real firewall. Least certain: PAN-OS SNMP protocol names, FortiOS sign-in before 7.x, Check Point's messages. Firepower, SonicWall, pfSense and Barracuda stay by hand: no documented way found.
 - Next — Try one spare firewall of each make.
 
+## 2026-12-29 · Claude · Stratum Flare's modules load in any order
+
+- Branch `claude/flare-import` · on main 4e6f72e · tip is the commit adding this entry. Found by the thread that releases to main.
+- API and data — None. `import flare` or `import reports` as the first module failed, because `firewall_feeds.py` read `flare.ROOM` while `flare.py` was half loaded. The number is `threat_sources.FLARE_ROOM` now. The server's own programs always loaded in an order that works. Migrations: none.
+- Checks — SQLite, only Flare, threat and firewall lists and reports: 215 passed. Each `flare*.py`, `reports.py`, `firewall_feeds.py`, `threat_feeds.py`, `plugins.py` and `incidents.py` loaded alone. Not run: the full suite and PostgreSQL.
+- Watch — Deleting the temporary folder of a passed test failed three times in full parallel runs ("Directory not empty": `test_connector_link_faults.py`, `test_hardening.py`, `test_flare_known.py`). Eight runs of the last two at the same time did not show it. The cause is not known.
+
 ## 2026-12-29 · Claude · Combined release: the relay's own page, WatchGuard and Meraki set up by Stratum
 
 - Branch `claude/release-1229k` · base `5858c24` (main) · tip is the commit adding this entry. Joins `claude/relay-web-page` 8269a6d, `claude/watchguard-setup` 6edbba1 and `claude/meraki-managed` e50695f.

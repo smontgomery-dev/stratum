@@ -70,7 +70,7 @@ SIZES: dict[str, dict[str, int]] = {
     "other": dict.fromkeys(feed_serve.LISTS, 50_000),
 }
 for _sizes in SIZES.values():
-    _sizes["flare"] = flare.ROOM
+    _sizes["flare"] = threat_sources.FLARE_ROOM
 DEFAULT = ("ips", "domains")
 LABELS = {
     "ips": "Bad addresses",

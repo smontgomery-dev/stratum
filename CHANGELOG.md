@@ -2,13 +2,6 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.29.16 · 2026-12-29 · `1317d05abd08`
-
-### Features and improvements
-
-- On a relay installed from Stratum's image, its own page at the site sets the network address: automatic or fixed, with subnet mask, router, DNS servers and network socket. If the relay does not reach Stratum with new settings within a minute, it goes back to the old ones by itself.
-- The relay's page shows the relay's clock and says when it differs from your computer's.
-
 ## 2026.12.29.15 · 2026-12-29 · `7f30738abd27`
 
 ### Features and improvements
