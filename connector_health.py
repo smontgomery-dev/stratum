@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 import connector_log
 import connector_self
+import connector_web
 import db
 import intake
 import listeners
@@ -568,6 +569,7 @@ def view(user, uid):
             ),
             "leaving": connection["uninstall"] is not None,
             "restart": connector_self.restarts(c, uid, online),
+            "web": connector_web.summary(c, row, online),
             "log": connector_log.entries(
                 c, [SimpleNamespace(**row)], t - LOG_DAYS * 86400
             ),

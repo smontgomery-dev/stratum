@@ -131,7 +131,7 @@ const sensorView = (() => {
       <section class="panel"><div class="panel-title"><h2>Jobs</h2></div>${jobs(data)}</section>
       <section class="panel"><div class="panel-title"><h2>Last 24 hours</h2></div>${charts(data)}</section>
       <section class="panel"><div class="panel-title"><h2>Software</h2></div>${historyView.facts([['Version',esc(data.version || '—'),updated],['Runs on',esc(runtimes[data.runtime] || data.runtime || '—')],
-        data.certificate_expires && ['Certificate valid until',esc(day(data.certificate_expires)),'renews by itself']])}</section>`,
+        data.certificate_expires && ['Certificate valid until',esc(day(data.certificate_expires)),'renews by itself']])}</section>${connectorWeb.html(data)}`,
       activity:() => `<section class="panel"><div class="panel-title"><h2>What happened</h2><small class="muted">Last 30 days</small></div>${data.log.length ? log(data.log)
         : '<p class="sensor-note">Nothing yet. Outages, restarts, updates and problems show up here.</p>'}</section>
       <section class="panel"><div class="panel-title"><h2>Logs kept during an outage</h2></div>${kept(data)}</section>`,
@@ -196,6 +196,7 @@ const sensorView = (() => {
       const earlier = e.target.closest('[data-log-before]');
       if (earlier) { connectorSelf.before(id,Number(earlier.dataset.logBefore)); return open(id,'logs') }
       if (e.target.closest('[data-restart]')) return connectorSelf.restart(data,again);
+      if (connectorWeb.clicked(e.target,data,again)) return;
       if (e.target.closest('[data-remove]')) return connectorSelf.remove(id,again).catch(error => { e.target.closest('button').title = error.message });
       if (e.target.closest('[data-every]')) { every = !every; return page(root,current) }
       const device = e.target.closest('[data-device]');

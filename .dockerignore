@@ -72,6 +72,7 @@
 !sensor.js
 !connector_features.js
 !connector_self.js
+!connector_web.js
 !issues.js
 !recommendations.js
 !automations.js

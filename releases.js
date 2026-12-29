@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.29.13",
+    "date": "2026-12-29",
+    "id": "eee335ac0a88",
+    "features": [
+      "Every Stratum Relay has its own page at its site, at https://its-address:447: whether it reaches Stratum, a connection test that says which step fails, a proxy setting, its log, and a restart.",
+      "An administrator of the site signs in at a relay's page with their Stratum account. The password is typed at Stratum only and never reaches the relay.",
+      "Each relay has its own sign-in for its page, shown under Relays › the relay › Its own page at the site. Its password changes every 12 hours, works while the relay cannot reach Stratum, and can be changed at once.",
+      "Sign-ins, changes and restarts made at a relay's page appear in the relay's history and in the audit log. The page can be turned off for each relay."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.12",
     "date": "2026-12-29",
     "id": "06e7e87aa9eb",

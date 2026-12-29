@@ -29,6 +29,7 @@ import connector_release
 import connector_self
 import connector_stock
 import connector_updates
+import connector_web
 import connectors
 import console_relay
 import db
@@ -584,6 +585,10 @@ def exchange(identity, message):
         own = share("self", connector_self.accept, c, remote, message.get("self"))
         if own:
             jobs["self"] = own
+        # Its page on TCP 447: who signed in there, and who said yes here to a sign-in.
+        page = share("web", connector_web.accept_from_site, c, remote, message.get("web"))
+        if page:
+            jobs["web"] = page
         # The computer it runs on, and logs it kept on disk while this server was away.
         share("box", connector_health.accept, c, remote, message.get("box"))
         if "spool" in message:
@@ -822,6 +827,9 @@ def site_config(c, remote):
     config["dns"] = dns_blocking.config(
         c, remote["tenant"], remote["site"], remote["networks"]
     )
+    # The relay's own page on TCP 447: whether it is on, and fingerprints of the
+    # passwords of its own sign-in. Never a password (connector_web.py).
+    config["web"] = connector_web.config(c, remote)
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
