@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory() as tmp:
     await stock.getByText('Shelf 2').waitFor();
     await go('connectors');
     await page.locator('.connectors-page [data-manage]').first().click();
-    await page.locator('#box-setup summary').click();
+    await page.click('#relay-kinds [data-relay=iso]');
     await page.locator('#stock-serial option',{hasText:second}).waitFor({state:'attached'});
     await page.locator('#connector-list').getByText('Key was copied').waitFor();
     await shot('site-window');

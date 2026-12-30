@@ -17,6 +17,27 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — The three images were not built: no Docker here. Both new lock files were installed with their hashes on Linux x86-64. The first upgrade fetches new base images. A single sign-on response with more than 64 different XML namespaces is refused; real ones have about ten.
 - Next — [security.md](docs/security.md#december-30-2026-full-audit) lists what is open. With the next signed install: cryptography 51.0.1 and websockets 17.4 for relays, and `events.query` (System log search ignores `_` and `%`).
 
+## 2026-12-30 · Claude · Shorter steps for the installer (ISO)
+
+- Branch `claude/relay-download-choices` · base `1165acf` · tip is the commit adding this entry. Sam asked for less text on 2026-12-30.
+- Feature — The steps for the installer (ISO) of a Stratum Relay are down to a few words each. The guide has the details.
+- API and data — none, only texts in `index.html`.
+- Migrations — none.
+- Checks — `tests/add_relay.cjs`, `test_app.py`, `test_product_name.py`, `test_release_notes.py`. Not run: the full suite, only texts changed.
+- Watch — Keep the warning that the disk is erased.
+- Next — Release to main on Sam's word.
+
+## 2026-12-30 · Claude · One choice of three to add a Stratum Relay
+
+- Branch `claude/relay-download-choices` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for it on 2026-12-30.
+- Feature — Adding a Stratum Relay starts with one question: Installer (ISO), Linux or Windows. The window then shows only the steps of your choice. The installer asks for a mini PC or a virtual machine and has one download button.
+- Feature — Download under Relays has the same three choices, now with both installers (ISO). The DHCP/DNS agent, the Docker files, the relay kit and the checksums are under Other files and checksums.
+- Feature — The Stratum Relay setup wizard offers the installer (ISO) too.
+- API and data — `GET /connectors/downloads` also returns `linux`, the one-line install (`site_install.line`), or null without a public certificate. In the page, `#add-relay` replaces `#box-setup`, `#site-downloads` and the free-standing `#pair-connector`; `downloadIso` in `app.js` serves the three places. The wizard no longer lists Windows with Docker; it stays under Other ways to install.
+- Migrations — none.
+- Checks — Full SQLite suite 4,514 passed, 0 failed. `tests/add_relay.cjs` (new: with and without a public certificate, desktop and phone), connector_stock, tenancy, centered, menu and sensor_page. A hub with its own certificates was tried by hand. Main `cceebae` was merged in after that run; the tests of the files it changed and of the relay pages were run again. `tests/browser.cjs` stops at line 569 as on main, so its changed connector steps did not run. PostgreSQL not run: no query changed.
+- Watch — The real ISO is not downloaded in the test, `box_image` is replaced there. Nothing signed changed.
+- Next — Release to main on Sam's word.
 ## 2026-12-30 · Claude · Bug check of the whole platform
 
 - Branch `claude/bug-check` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for a full bug check with the fixes; the security audit is a thread of its own that follows.

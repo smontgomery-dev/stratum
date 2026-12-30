@@ -4698,6 +4698,7 @@ def connector_downloads(user: ScopedUser):
         if (ASSETS / WINDOWS_AGENT).is_file()
         else None,
         "docker": hashlib.sha256(connector_zip()).hexdigest(),
+        "linux": site_install.line("linux.sh"),
     }
 
 

@@ -41,7 +41,7 @@ A Stratum Relay that has not been updated gets no passwords either, so **its sit
 Every request to a device now crosses the site's internet link, so a poll of a far site takes longer. Software images cross it once per switch.
 
 
-The quickest way to add one Stratum Relay is **Wizards → Stratum Relay setup**: it asks for the site and the computer, gives you the installer and a one-time code or command, and shows when the Stratum Relay connects. **Sites → Stratum Relays** has the same pairing plus everything else (a second Stratum Relay, failover, updates, certificate rotation, uninstall).
+The quickest way to add one Stratum Relay is **Wizards → Stratum Relay setup**: it asks for the site and offers the same three ways (installer, Linux, Windows), gives you the download and a one-time code or command, and shows when the Stratum Relay connects. **Sites → Stratum Relays** has the same pairing plus everything else (a second Stratum Relay, failover, updates, certificate rotation, uninstall).
 
 ## Three ways to install, one relay
 
@@ -67,12 +67,14 @@ What stays different, and why:
 
 ## Download a Stratum Relay
 
-Sign in as an administrator and open **Sites → Download Stratum Relay**, even if the site list is empty. The same button is available inside a site's **Stratum Relays** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
+To add a relay you need nothing from here: **Add Stratum Relay** has the download in its steps. **Relays › All relays › Download** has the files by themselves, for example to prepare a USB stick, even if there is no site yet. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
 
-- **Windows x64 · MSI** installs the [service, tray and guided setup](windows-connector.md#guided-setup-recommended). It works with a direct TLS hub and, from 0.5.0, through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
-- **Docker · ZIP** contains the build files, source and guides for Linux, Raspberry Pi and Windows. Extract it and follow the [manual setup](#1-prepare-the-installation) with your own certificates. Building requires network access for the base image and dependencies. With a built-in CA, the [one-line install](#one-line-site-install) handles setup and downloads its own bundle.
+- **Installer (ISO)** for a mini PC or a virtual machine sets up the whole computer: see [connector-box.md](connector-box.md).
+- **Linux** needs no download. Behind a public certificate the window shows the line to paste, which asks for a setup code. Otherwise the line carries the code, so you get it when you add the relay.
+- **Windows** (MSI, x64) installs the [service, tray and guided setup](windows-connector.md#guided-setup-recommended). It works with a direct TLS hub and, from 0.5.0, through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
+- **Other files and checksums** has the DHCP/DNS agent, the relay kit and the Docker build files (ZIP) for the [manual setup](#1-prepare-the-installation) with your own certificates.
 
-Use a trusted connection to the console. Expand **Verify downloads** to compare the SHA-256 with `Get-FileHash .\Stratum-Site-Connector-x64.msi` on Windows or `sha256sum stratum-site-connector.zip` on Linux. Create a pairing code only when ready to move the site off the local polling worker.
+Use a trusted connection to the console. Expand **Other files and checksums** to compare the SHA-256 with `Get-FileHash .\Stratum-Site-Connector-x64.msi` on Windows or `sha256sum stratum-site-connector.zip` on Linux. Create a pairing code only when ready to move the site off the local polling worker.
 
 ## Who can manage Stratum Relays
 
@@ -91,7 +93,14 @@ The server's own list of allowed networks and the hub certificate are shown to p
 
 The Stratum Relay name and **Create setup code** appear only when both are done, so the dialog never hands out a code the Windows app cannot use.
 
-### Install in three steps
+### Choose how to install it
+
+**Add a Stratum Relay** asks one thing first, and then shows only the steps of that way:
+
+- **Installer (ISO)**, the first choice. Pick **Mini PC** or **Virtual machine**, download, start from it and enter the claim code from its screen. See [connector-box.md](connector-box.md).
+- **Linux** or **Windows**, on a computer of your own. Enter a name and choose **Create setup code**, then follow the three steps below.
+
+### Install on your own computer in three steps
 
 1. **Copy the setup code.** It is one line, `https://HUB CODE.FINGERPRINT`, works once and lasts one hour.
 2. **Install on the site computer.**
@@ -167,7 +176,7 @@ Behind [Cloudflare Tunnel](cloudflare-tunnel.md), sites connect to the tunnel ho
 This is the easy path. The hub runs its own certificate authority and each site pairs with one command. Steps 1 to 3 below are for operator-managed certificates instead.
 
 1. On the central host, turn on the hub with the address sites will use: `./stratumctl set-hub stratum.example.net` (or `--hub` when installing). Allow **TCP 443** to it from the sites. The hub creates its CA and server certificate in the state volume on first start.
-2. In **Sites → Stratum Relays**, enter a Stratum Relay name and choose **Create pairing code**. The dialog shows a ready-to-paste command on the **Linux · with the code**, **Docker · with the code** and **Windows · Docker** tabs, with the code filled in. It works once, for one hour. **Wizards → Stratum Relay setup** shows the same command. If the hub has a LAN address as well, choose where the site computer is and the command uses the matching address.
+2. In **Sites → Stratum Relays**, choose **Linux** or **Windows**, enter a Stratum Relay name and choose **Create setup code**. The dialog shows a ready-to-paste command on the **Linux · with the code**, **Docker · with the code** and **Windows · Docker** tabs, with the code filled in. It works once, for one hour. **Wizards → Stratum Relay setup** shows the same command. If the hub has a LAN address as well, choose where the site computer is and the command uses the matching address.
 3. Paste it on the site host. On Ubuntu, Debian and Raspberry Pi OS (64-bit or 32-bit) use root or a user with `sudo`. A minimal install without `curl` or `sudo` is fine: the command adds `curl` itself, and root needs no `sudo`. Windows needs an administrator PowerShell.
 
 The command downloads the site installer from your hub and checks its SHA-256 before running it. The installer installs Docker and Docker Compose if they are missing (Docker Desktop on Windows; on Linux from Docker, or from the distribution's own packages when Docker's site is unreachable), waits for a new machine's own background updates to finish, downloads and checks the Stratum Relay bundle, builds the image for the host's CPU (x86-64, arm64 or armv7), pairs, writes `.env` with the site's management networks, starts the Stratum Relay and says when it is connected. It lives in `/opt/stratum-site` or `C:\ProgramData\StratumSite`.

@@ -4,13 +4,13 @@ The x64 MSI is a **separate installation on a Windows computer at the remote sit
 
 ## Guided setup (recommended)
 
-From an administrator session, select **Sites → Download Stratum Relay → Windows x64 · MSI**. Transfer the installer to the site computer. From MSI 0.5.0 it works with a direct TLS hub and with a hub published through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
+From an administrator session, select **Relays › All relays › Download** and, under Windows, **Installer (MSI)**. Transfer the installer to the site computer. From MSI 0.5.0 it works with a direct TLS hub and with a hub published through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
 
 The bundled x64 MSI 0.4.0 came from [Windows build 50418116671](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671) at `12510c0`. Its SHA-256 is `4b8af0e0134e0e4d7aeb4d92111e36b34233fe924f8f303ba412a7aec874d66e`.
 
 Version 0.3.0 and later pair with a setup code, so there are no certificate files to prepare. This needs a hub with [built-in certificates](connectors.md#one-line-site-install).
 
-1. In Stratum, open **Sites → Stratum Relays** for the site, enter a Stratum Relay name and choose **Create setup code**. Choose **Copy** next to the code. It holds the hub address and a one-time code, and works for one hour.
+1. In Stratum, open **Sites → Stratum Relays** for the site, choose **Windows**, enter a Stratum Relay name and choose **Create setup code**. Choose **Copy** next to the code. It holds the hub address and a one-time code, and works for one hour.
 2. On the site computer, download the installer (**Download the installer**, or open the link from **Copy link**) and run it: **Welcome**, then **Install**. On the last page keep **Open the guided setup now** ticked and choose **Finish**. Approve administrator access.
 3. The setup asks for one thing:
    - **Setup code**: paste the code from step 1 and choose **Connect**. A code copied on the same computer is filled in already. The code names the hub, so there is no address to type.
