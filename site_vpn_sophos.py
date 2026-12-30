@@ -124,7 +124,7 @@ class End(makes.Sophos):
         name = named(task["name"])
         here, there = ", ".join(task["local"]), ", ".join(task["remote"])
         return [
-            line("tunnel", "change", f"Add the IPsec connection {name} on {link['name']} to {task['peer']}, site to site, with the new IPsec profile {name}: IKEv2, AES-256, SHA2-256, group {task['dh']}, with a key made by Stratum."),
+            line("tunnel", "change", f"Add the IPsec connection {name} on {link['name']} to {task['peer']}, site to site, with the new IPsec profile {name}: IKEv2, {side.crypto(task, "SHA2")}, group {task['dh']}, with a key made by Stratum."),
             line("policy", "change", f"Allow {side.traffic(task)} between {here} (zone {', '.join(zones)}) and {there} (zone VPN), both ways, with logging and without scanning: the firewall rules {name}_out and {name}_in at the top, and an IP host for each network."),
         ]  # fmt: skip
 
@@ -137,8 +137,8 @@ class End(makes.Sophos):
             (
                 "the IPsec profile",
                 f"<VPNProfile>{tag('Name', name)}<Description>Made by Stratum</Description><KeyingMethod>Automatic</KeyingMethod><AllowReKeying>Enable</AllowReKeying><KeyNegotiationTries>0</KeyNegotiationTries><AuthenticationMode>MainMode</AuthenticationMode><PassDataInCompressedFormat>Disable</PassDataInCompressedFormat><keyexchange>ikev2</keyexchange>"
-                + f"<Phase1><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_256</AuthenticationAlgorithm1><SupportedDHGroups><DHGroup>14(DH2048)</DHGroup></SupportedDHGroups><KeyLife>{side.life(t)[0] * 3600}</KeyLife><ReKeyMargin>360</ReKeyMargin><RandomizeRe-KeyingMarginBy>50</RandomizeRe-KeyingMarginBy><DeadPeerDetection>Enable</DeadPeerDetection><CheckPeerAfterEvery>30</CheckPeerAfterEvery><WaitForResponseUpto>120</WaitForResponseUpto><ActionWhenPeerUnreachable>ReInitiate</ActionWhenPeerUnreachable></Phase1>"
-                + f"<Phase2><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_256</AuthenticationAlgorithm1><PFSGroup>SameAsPhase1</PFSGroup><KeyLife>{side.life(t)[1] * 3600}</KeyLife></Phase2></VPNProfile>",
+                + f"<Phase1><EncryptionAlgorithm1>AES{side.suite(t)[0]}</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_{side.suite(t)[1]}</AuthenticationAlgorithm1><SupportedDHGroups><DHGroup>14(DH2048)</DHGroup></SupportedDHGroups><KeyLife>{side.life(t)[0] * 3600}</KeyLife><ReKeyMargin>360</ReKeyMargin><RandomizeRe-KeyingMarginBy>50</RandomizeRe-KeyingMarginBy><DeadPeerDetection>Enable</DeadPeerDetection><CheckPeerAfterEvery>30</CheckPeerAfterEvery><WaitForResponseUpto>120</WaitForResponseUpto><ActionWhenPeerUnreachable>ReInitiate</ActionWhenPeerUnreachable></Phase1>"
+                + f"<Phase2><EncryptionAlgorithm1>AES{side.suite(t)[0]}</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_{side.suite(t)[1]}</AuthenticationAlgorithm1><PFSGroup>SameAsPhase1</PFSGroup><KeyLife>{side.life(t)[1] * 3600}</KeyLife></Phase2></VPNProfile>",
                 ("VPNProfile", name),
             )
         ]  # fmt: skip

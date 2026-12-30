@@ -154,6 +154,10 @@ class End:
 
 class Asa(End, makes.Asa):
     POLICY = ("encryption aes-256", "integrity sha256", "prf sha256")
+    CIPHERS, HASHES = (
+        (256,),
+        (256,),
+    )  # the others are not checked against Cisco's reference yet
 
     async def facts(self):
         if "multiple" in await self.ask("show mode"):
@@ -364,6 +368,10 @@ class Asa(End, makes.Asa):
 class Srx(End, makes.Srx):
     ROUTED = True  # one selector for everything, or one for each pair of networks
     PORTS = True  # its policies can name the ports that pass
+    CIPHERS, HASHES = (
+        (256,),
+        (256,),
+    )  # the others are not checked against Juniper's reference yet
 
     async def facts(self):
         links, moving = [], set()
@@ -608,6 +616,8 @@ class Srx(End, makes.Srx):
 
 
 class MikroTik(End, makes.MikroTik):
+    HASHES = (256, 512)  # a proposal has no SHA-384
+
     async def pairs(self, command):
         """The rows of a terse print as (flags, {name: value})."""
         out = []
@@ -658,7 +668,7 @@ class MikroTik(End, makes.MikroTik):
         here, there, name = ", ".join(task["local"]), ", ".join(task["remote"]), task["name"]  # fmt: skip
         top = " above the other rules" if found["place"]["filter"] else ""
         return [
-            line("tunnel", "change", f"Add the IPsec peer {name} on {link['name']} to {task['peer']}: IKEv2, AES-256, SHA-256, group {task['dh']}, with a key made by Stratum, and a policy for each pair of networks."),
+            line("tunnel", "change", f"Add the IPsec peer {name} on {link['name']} to {task['peer']}: IKEv2, {side.crypto(task)}, group {task['dh']}, with a key made by Stratum, and a policy for each pair of networks."),
             line("nat", "change", f"Keep traffic between {here} and {there} from being translated: a NAT bypass{' above the other NAT rules' if found['place']['nat'] else ''}."),
             line("policy", "change", f"Allow all traffic between {here} and {there}, both ways, and IKE and ESP from {task['peer']} to this router: firewall rules with the comment {name},{top or ' as the only rules'}."),
         ]  # fmt: skip
@@ -682,9 +692,10 @@ class MikroTik(End, makes.MikroTik):
         note = f'comment="{name}"'
         first = {k: " place-before=0" if found["place"][k] else "" for k in ("nat", "filter")}  # fmt: skip
         me = "" if t["public"] == link["address"] else f" my-id=address:{t['public']}"
+        aes, bits = side.suite(t)
         commands = [
-            f"/ip ipsec profile add name={name} dh-group={group} enc-algorithm=aes-256 hash-algorithm=sha256 lifetime={side.life(t)[0]}h nat-traversal=yes dpd-interval=30s",
-            f"/ip ipsec proposal add name={name} auth-algorithms=sha256 enc-algorithms=aes-256-cbc pfs-group={group} lifetime={side.life(t)[1]}h",
+            f"/ip ipsec profile add name={name} dh-group={group} enc-algorithm=aes-{aes} hash-algorithm=sha{bits} lifetime={side.life(t)[0]}h nat-traversal=yes dpd-interval=30s",
+            f"/ip ipsec proposal add name={name} auth-algorithms=sha{bits} enc-algorithms=aes-{aes}-cbc pfs-group={group} lifetime={side.life(t)[1]}h",
             f"/ip ipsec peer add name={name} address={peer}/32 local-address={link['address']} exchange-mode=ike2 profile={name} {note}",
             f'/ip ipsec identity add peer={name} auth-method=pre-shared-key secret="{t["key"]}"{me} {note}',
         ]  # fmt: skip

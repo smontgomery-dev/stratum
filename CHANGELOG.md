@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.4 · 2026-12-30 · `1cc2152a34d7`
+
+### Features and improvements
+
+- Advanced in Connect two firewalls offers AES-128 or AES-256 with SHA-256, SHA-384 or SHA-512. Stratum says which firewall does not take a choice before anything is built.
+
 ## 2026.12.30.3 · 2026-12-30 · `0fa691c45473`
 
 ### Features and improvements

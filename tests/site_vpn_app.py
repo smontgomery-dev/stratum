@@ -350,6 +350,7 @@ def test_advanced_and_changing_a_built_tunnel(boxes):
         page.locator("[name=net0]").nth(1).check()
         expect(page.locator("[name=pair]")).to_have_count(4)
         expect(page.locator("[name=pair]:not(:checked)")).to_have_count(1)
+        g.select_option("[name=adv-hash]", "384")
         g.fill("[name=adv-ports]", "tcp 443, UDP/5060-5061")
         page.locator("#sv-ports-hint").scroll_into_view_if_needed()
         shot("25-advanced-ports")
@@ -361,6 +362,9 @@ def test_advanced_and_changing_a_built_tunnel(boxes):
         g.click("#sv-body button[type=submit]")
         expect(page).to_contain_text("Only these networks reach each other")
         expect(page).to_contain_text("Only TCP 443 and UDP 5060-5061 pass")
+        expect(page).to_contain_text(
+            "Encryption with AES-256 and SHA-384 in both phases"
+        )
         expect(page).to_contain_text("renewed every 4 hours")
         shot("22-review-advanced")
         phone(g, shot, "22-review-advanced-phone")
@@ -369,6 +373,7 @@ def test_advanced_and_changing_a_built_tunnel(boxes):
         first = stored()[0]["name"]
         assert len(forti.tables[fg.TWO]) == 3 and forti.tables[fg.ONE][0]["keylife"] == 14400  # fmt: skip
         assert forti.tables[fg.SERVICE][0]["tcp-portrange"] == "443"
+        assert forti.tables[fg.ONE][0]["proposal"] == "aes256-sha384"
         # Changing it: taken away, and the wizard comes back with what it had.
         g.click("[data-sv=change]")
         expect(page).to_contain_text("Remove it and choose again")
@@ -379,6 +384,7 @@ def test_advanced_and_changing_a_built_tunnel(boxes):
         expect(page.locator("[name=pair]:not(:checked)")).to_have_count(1)
         expect(page.locator("[name=adv-ike]")).to_have_value("4")
         expect(page.locator("[name=adv-ports]")).to_have_value("tcp/443, udp/5060-5061")
+        expect(page.locator("[name=adv-hash]")).to_have_value("384")
         assert not forti.tables[fg.SERVICE]
         page.locator("[name=pair]:not(:checked)").check()
         shot("24-change-again")

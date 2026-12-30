@@ -802,6 +802,8 @@ def test_advanced_choices_reach_both_firewalls(pair):
         "dh": 14,
         "life": [4, 2],
         "key": own,
+        "cipher": 128,
+        "hash": 384,
     }
     body = wanted(pair, advanced=chosen)
     body["sides"][0]["networks"] = ["10.2.0.0/24"]
@@ -817,6 +819,7 @@ def test_advanced_choices_reach_both_firewalls(pair):
     assert seen["advanced"] == [
         "Only these networks reach each other: 10.2.0.0/24 and 10.1.0.0/24; 10.2.8.0/22 and 10.1.9.0/24. The tunnel carries nothing else, whatever the rules on the firewalls allow.",
         "Key exchange with Diffie-Hellman group 14.",
+        "Encryption with AES-128 and SHA-384 in both phases, on both firewalls.",
         "The IKE keys are renewed every 4 hours, the IPsec keys every 2 hours.",
         "With the pre-shared key you entered. Stratum keeps it only until the tunnel is built.",
     ]  # fmt: skip
@@ -836,13 +839,15 @@ def test_advanced_choices_reach_both_firewalls(pair):
     assert "<local>10.2.0.0/24</local><remote>10.1.0.0/24</remote>" in text.replace("\n", "").replace(" ", "")  # fmt: skip
     assert "<local>10.2.8.0/22</local><remote>10.1.9.0/24</remote>" in text.replace("\n", "").replace(" ", "")  # fmt: skip
     assert "<local>10.2.0.0/24</local><remote>10.1.9.0/24</remote>" not in text.replace("\n", "").replace(" ", "")  # fmt: skip
+    assert one["proposal"] == "aes128-sha384" and {x["proposal"] for x in two} == {"aes128-sha384"}  # fmt: skip
+    assert text.count("<member>aes-128-cbc</member>") == 2 and text.count("<member>sha384</member>") == 2 and "aes-256-cbc" not in text  # fmt: skip
     assert text.count("<hours>4</hours>") == 1 and text.count("<hours>2</hours>") == 1
     assert palo.get(pa.at(pa.GATEWAY, made["name"])).findtext("authentication/pre-shared-key/key") == own  # fmt: skip
     row = stored()[0]
     assert row["secret"] is None and own not in str(dict(row))
     # The page gets what was chosen, to show it and to change it.
     (shown,) = pair.client.get("/site-vpn").json()["vpns"]
-    assert (shown["dh"], shown["life"]) == (14, [4, 2])
+    assert (shown["dh"], shown["life"], shown["cipher"], shown["hash"]) == (14, [4, 2], 128, 384)  # fmt: skip
     # The firewall that is listed first has its network first.
     assert shown["sides"][0]["name"] == "austin-fw"
     assert shown["pairs"] == [["10.1.0.0/24", "10.2.0.0/24"], ["10.1.9.0/24", "10.2.8.0/22"]]  # fmt: skip

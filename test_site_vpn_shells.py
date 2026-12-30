@@ -7,6 +7,7 @@ references. Nothing here was captured from a device, and no key here opens anyth
 import asyncio
 import json
 import re
+import types
 import typing
 
 import asyncssh
@@ -950,7 +951,7 @@ class Opn:
             if kind in ("local", "remote", "child"):
                 assert row["connection"] in self.rows["connection"]
             if kind == "child":
-                assert row["esp_proposals"] == "aes256-sha256-modp2048" and row["policies"] == "1"  # fmt: skip
+                assert re.fullmatch(r"aes(128|256)-sha(256|512)-modp2048", row["esp_proposals"]) and row["policies"] == "1"  # fmt: skip
             self.count += 1
             uid = f"0000-{kind}-{self.count}"
             self.rows[kind][uid] = row
@@ -1136,7 +1137,7 @@ class Xg:
         if kind == "VPNProfile":
             assert entity.findtext("keyexchange") == "ikev2"
             assert entity.findtext("Phase1/SupportedDHGroups/DHGroup") == "14(DH2048)"
-            assert entity.findtext("Phase1/EncryptionAlgorithm1") == entity.findtext("Phase2/EncryptionAlgorithm1") == "AES256"  # fmt: skip
+            assert entity.findtext("Phase1/EncryptionAlgorithm1") == entity.findtext("Phase2/EncryptionAlgorithm1") in ("AES128", "AES256")  # fmt: skip
         if kind == "IPHost":
             assert entity.findtext("HostType") == "Network" and entity.findtext("Subnet")  # fmt: skip
 
@@ -1386,3 +1387,41 @@ def test_the_end_that_can_holds_the_ports(two_pair):
     body = want(at, "asa", "tik") | {"advanced": {"ports": ["tcp/443"]}}
     r = at.client.post("/site-vpn/plan", json=body)
     assert r.status_code == 422 and "Neither of these two" in r.json()["detail"]
+
+
+def test_the_chosen_encryption_reaches_the_makes_that_take_it(monkeypatch):
+    import site_vpn_watchguard as wg
+
+    said = " | ".join(c for c, _ in wg.commands({**task("watchguard"), "cipher": 128, "hash": 384}))  # fmt: skip
+    assert "esp transform 60 0 aes128 SHA2-384" in said and "phase1 transform SHA2-384 AES 8 encryp-key-length 16 unit hour" in said  # fmt: skip
+    box = Opn()
+    assert opn_apply(box, cipher=128, hash=512)["status"] == "online"
+    assert next(iter(box.rows["connection"].values()))["proposals"] == "aes128-sha512-modp2048"  # fmt: skip
+    assert {c["esp_proposals"] for c in box.rows["child"].values()} == {"aes128-sha512-modp2048"}  # fmt: skip
+    box = Xg()
+    found = sph_apply(box, cipher=128, hash=384)
+    assert found["status"] == "online", found
+    assert "AES-128, SHA2-384" in found["setup"][0]["detail"]
+    made = box.tables["VPNProfile"][SNAME]
+    assert made.count("<EncryptionAlgorithm1>AES128</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_384</AuthenticationAlgorithm1>") == 2  # fmt: skip
+    box = Router()
+    assert apply(monkeypatch, box, cipher=128, hash=512)["status"] == "online"
+    assert '"enc-algorithm": "aes-128", "hash-algorithm": "sha512"' in text(box)
+    assert '"auth-algorithms": "sha512", "enc-algorithms": "aes-128-cbc"' in text(box)
+
+
+def test_a_make_is_asked_only_for_what_it_takes():
+    N = types.SimpleNamespace
+    plan = lambda **adv: site_vpn.Plan(sides=[{"device": "1", "link": "wan", "public": "8.8.8.8", "networks": ["10.1.0.0/24"]}, {"device": "2", "link": "wan", "public": "8.8.4.4", "networks": ["10.2.0.0/24"]}], advanced=adv)  # fmt: skip
+    for adv, makes, said in (
+        ({"hash": 384}, ("fortigate", "asa"), "Stratum builds b with SHA-256, not with SHA-384."),
+        ({"cipher": 128}, ("srx", "panos"), "Stratum builds a with AES-256, not with AES-128."),
+        ({"hash": 384}, ("mikrotik", "panos"), "Stratum builds a with SHA-256 or SHA-512, not with SHA-384."),
+        ({"hash": 512}, ("sophos", "meraki-mx"), "Stratum builds b with SHA-256, not with SHA-512."),
+        ({"hash": 384}, ("watchguard", "opnsense"), "Stratum builds b with SHA-256 or SHA-512, not with SHA-384."),
+    ):  # fmt: skip
+        with pytest.raises(site_vpn.HTTPException) as failed:
+            site_vpn._routed(plan(**adv), [N(platform=p, name=n) for p, n in zip(makes, "ab", strict=True)])  # fmt: skip
+        assert said in failed.value.detail
+    for adv, makes in (({"cipher": 128, "hash": 512}, ("mikrotik", "opnsense")), ({"cipher": 128}, ("meraki-mx", "watchguard")), ({"cipher": 128, "hash": 384}, ("fortigate", "sophos"))):  # fmt: skip
+        site_vpn._routed(plan(**adv), [N(platform=p, name=p) for p in makes])

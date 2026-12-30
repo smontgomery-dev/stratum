@@ -30,6 +30,18 @@ def life(task):
     return int(ike), int(child)
 
 
+def suite(task):
+    """(AES key bits, SHA-2 bits) of both phases. 256 and 256 for a tunnel from before the
+    choice. A make gets only what it says in CIPHERS and HASHES; site_vpn.py sees to it."""
+    return int(task.get("cipher") or 256), int(task.get("hash") or 256)
+
+
+def crypto(task, sha="SHA"):
+    """ "AES-256, SHA-256" for the review, in the make's spelling of the hash."""
+    bits, hash_ = suite(task)
+    return f"AES-{bits}, {sha}-{hash_}"
+
+
 def ports(task):
     """{"tcp": [...], "udp": [...]} of the ports that may pass, or None for everything. A
     make holds them only when it says PORTS; site_vpn.py gives them to no other."""

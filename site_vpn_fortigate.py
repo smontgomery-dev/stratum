@@ -143,7 +143,7 @@ def lines(found, task):
         task["name"],
     )
     return [
-        line("tunnel", "change", f"Add the IPsec tunnel {name} on {task['link']} to {task['peer']}: IKEv2, AES-256, SHA-256, group {task['dh']}, with a key made by Stratum."),
+        line("tunnel", "change", f"Add the IPsec tunnel {name} on {task['link']} to {task['peer']}: IKEv2, {side.crypto(task)}, group {task['dh']}, with a key made by Stratum."),
         line("routes", "change", f"Send traffic for {there} into the tunnel, and drop it while the tunnel is down."),
         line("policy", "change", f"Allow {side.traffic(task)} between {here} (on {', '.join(inside)}) and {there}, both ways, with logging: the policies {name}-out and {name}-in, without security profiles."),
     ]  # fmt: skip
@@ -171,7 +171,7 @@ class End(setup.Gate):
                 "ike-version": "2",
                 "peertype": "any",
                 "net-device": "disable",
-                "proposal": "aes256-sha256",
+                "proposal": "aes{}-sha{}".format(*side.suite(t)),
                 "dhgrp": str(t["dh"]),
                 "keylife": side.life(t)[0] * 3600,
                 "remote-gw": t["peer"],
@@ -191,7 +191,7 @@ class End(setup.Gate):
                 {
                     "name": name if n == 1 else f"{name}-{n}",
                     "phase1name": name,
-                    "proposal": "aes256-sha256",
+                    "proposal": "aes{}-sha{}".format(*side.suite(t)),
                     "pfs": "enable",
                     "dhgrp": str(t["dh"]),
                     "keylifeseconds": side.life(t)[1] * 3600,

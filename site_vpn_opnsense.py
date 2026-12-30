@@ -30,7 +30,9 @@ from fortigate_setup import Problem, line
 from site_vpn_side import EVERY, MANY
 
 READING, FORWARD, BACK = 30, 54, 20
-PROPOSAL = "aes256-sha256-modp2048"  # the one in every release's list
+PROPOSAL = (
+    "aes{}-sha{}-modp2048"  # AES-128 or 256 with SHA-256 or 512: the ones in the list
+)
 IPSEC = "VPN: IPsec"
 RULES = "Firewall: Rules"
 # (what is searched, what deletes one) for all that carries the name, in the order to delete
@@ -53,6 +55,7 @@ class End(makes.OpnSense):
     ROUTED = False  # children with policies, one for each pair of networks
     SIGN = True
     DH = (14,)
+    HASHES = (256, 512)
     PORT = 443
 
     @classmethod
@@ -130,7 +133,7 @@ class End(makes.OpnSense):
         here, there = ", ".join(task["local"]), ", ".join(task["remote"])
         off = " IPsec is turned on, which stays when the tunnel is removed." if "ipsec off" in found["config"] else ""  # fmt: skip
         return [
-            line("tunnel", "change", f"Add the IPsec connection {name} on {link['name']} to {task['peer']}: IKEv2, AES-256, SHA-256, group {task['dh']}, with a key made by Stratum, and a child for each pair of networks.{off}"),
+            line("tunnel", "change", f"Add the IPsec connection {name} on {link['name']} to {task['peer']}: IKEv2, {side.crypto(task)}, group {task['dh']}, with a key made by Stratum, and a child for each pair of networks.{off}"),
             line("policy", "change", f"Allow IKE and ESP from {task['peer']} on {link['name']}, and all traffic from {there} to {here} on the IPsec interface: firewall rules with the description {name}. What {here} may send is decided by your rules on {', '.join(inside)}."),
             line("commit", "change", "Apply the firewall rules and reconfigure IPsec."),
         ]  # fmt: skip
@@ -163,7 +166,7 @@ class End(makes.OpnSense):
         uid = await self.add(
             "ipsec/connections/add_connection",
             "connection",
-            {"enabled": "1", "proposals": PROPOSAL, "version": "2", "local_addrs": link["address"], "remote_addrs": t["peer"], "rekey_time": str(side.life(t)[0] * 3600), "dpd_delay": "30", "description": name},
+            {"enabled": "1", "proposals": PROPOSAL.format(*side.suite(t)), "version": "2", "local_addrs": link["address"], "remote_addrs": t["peer"], "rekey_time": str(side.life(t)[0] * 3600), "dpd_delay": "30", "description": name},
             "the tunnel",
         )  # fmt: skip
         for way, who in (("local", t["public"]), ("remote", t["peer"])):
@@ -172,7 +175,7 @@ class End(makes.OpnSense):
             await self.add(
                 "ipsec/connections/add_child",
                 "child",
-                {"enabled": "1", "connection": uid, "mode": "tunnel", "policies": "1", "start_action": "start", "esp_proposals": PROPOSAL, "local_ts": here, "remote_ts": there, "rekey_time": str(side.life(t)[1] * 3600), "description": f"{name} {n}"},
+                {"enabled": "1", "connection": uid, "mode": "tunnel", "policies": "1", "start_action": "start", "esp_proposals": PROPOSAL.format(*side.suite(t)), "local_ts": here, "remote_ts": there, "rekey_time": str(side.life(t)[1] * 3600), "description": f"{name} {n}"},
                 "the tunnel",
             )  # fmt: skip
         rule = {"enabled": "1", "action": "pass", "quick": "1", "direction": "in", "ipprotocol": "inet", "log": "1"}  # fmt: skip

@@ -117,6 +117,7 @@ class End(meraki.Dashboard):
     ROUTED = False  # a peer names the networks of the other site
     SIGN = False  # Stratum's own key first
     DH = (14,)
+    HASHES = (256,)  # the API takes no SHA-2 above it
     MESH = True  # every network of this site with every network of the other
 
     def __init__(self, place, key, transport=None):
@@ -239,7 +240,7 @@ class End(meraki.Dashboard):
             line(
                 "tunnel",
                 "change",
-                f"Add the non-Meraki VPN peer {task['name']} for {task['peer']} and {there} to the organization, for this network only, by the tag {task['name']} that Stratum puts on the network: IKEv2, AES-256, SHA-256, group {task['dh']}, with a key made by Stratum. The other peers of the organization stay as they are.",
+                f"Add the non-Meraki VPN peer {task['name']} for {task['peer']} and {there} to the organization, for this network only, by the tag {task['name']} that Stratum puts on the network: IKEv2, {side.crypto(task)}, group {task['dh']}, with a key made by Stratum. The other peers of the organization stay as they are.",
             ),
         ]
         if mode == "none":
@@ -312,7 +313,7 @@ class End(meraki.Dashboard):
 
             self.undo.append(old_vpn)
             await self.write(self.vpn, new, "the VPN of the MX")
-        mine = {"name": name, "publicIp": t["peer"], "privateSubnets": list(t["remote"]), "secret": t["key"], "ikeVersion": "2", "ipsecPolicies": POLICIES | {"ikeLifetime": side.life(t)[0] * 3600, "childLifetime": side.life(t)[1] * 3600}, "networkTags": [name]}  # fmt: skip
+        mine = {"name": name, "publicIp": t["peer"], "privateSubnets": list(t["remote"]), "secret": t["key"], "ikeVersion": "2", "ipsecPolicies": POLICIES | {k: [f"aes{side.suite(t)[0]}"] for k in ("ikeCipherAlgo", "childCipherAlgo")} | {"ikeLifetime": side.life(t)[0] * 3600, "childLifetime": side.life(t)[1] * 3600}, "networkTags": [name]}  # fmt: skip
 
         async def no_peer():
             await self.put_peers(name)

@@ -166,7 +166,7 @@ def lines(found, task):
     unit, log = found["place"]["unit"], found["place"]["log"]
     logged = f"forwarded with the profile {log}" if log else "logged on the firewall"
     return [
-        line("tunnel", "change", f"Add the IPsec tunnel {name} on {link['name']} to {task['peer']}: IKEv2, AES-256, SHA-256, group {task['dh']}, with a key made by Stratum. It is the new interface tunnel.{unit}, in a new zone {name}."),
+        line("tunnel", "change", f"Add the IPsec tunnel {name} on {link['name']} to {task['peer']}: IKEv2, {side.crypto(task)}, group {task['dh']}, with a key made by Stratum. It is the new interface tunnel.{unit}, in a new zone {name}."),
         line("routes", "change", f"Send traffic for {there} into the tunnel, in the virtual router {router}, and drop it while the tunnel is down."),
         line("policy", "change", f"Allow {side.traffic(task)} between {here} (zone {', '.join(inside)}) and {there}, both ways, {logged}: the rules {name}-out and {name}-in, without security profiles. The rule {name}-ike lets the two firewalls negotiate."),
         line("commit", "change", "Commit, which can take some minutes. Nobody else has changes waiting, so nothing else is committed."),
@@ -243,9 +243,10 @@ class End:
                 for n, (here, there) in enumerate(t["pairs"], 1)
             )
             selectors = f"<proxy-id>{rows}</proxy-id>"
+        aes, bits = side.suite(t)
         steps = [
-            (at(IKE, name), f"<hash>{many(['sha256'])}</hash><dh-group>{many([group])}</dh-group><encryption>{many(['aes-256-cbc'])}</encryption><lifetime><hours>{side.life(t)[0]}</hours></lifetime>"),
-            (at(ESP, name), f"<esp><authentication>{many(['sha256'])}</authentication><encryption>{many(['aes-256-cbc'])}</encryption></esp><dh-group>{group}</dh-group><lifetime><hours>{side.life(t)[1]}</hours></lifetime>"),
+            (at(IKE, name), f"<hash>{many([f'sha{bits}'])}</hash><dh-group>{many([group])}</dh-group><encryption>{many([f'aes-{aes}-cbc'])}</encryption><lifetime><hours>{side.life(t)[0]}</hours></lifetime>"),
+            (at(ESP, name), f"<esp><authentication>{many([f'sha{bits}'])}</authentication><encryption>{many([f'aes-{aes}-cbc'])}</encryption></esp><dh-group>{group}</dh-group><lifetime><hours>{side.life(t)[1]}</hours></lifetime>"),
             (at(GATEWAY, name), (f"<authentication><pre-shared-key><key>{pan().esc(t['key'])}</key></pre-shared-key></authentication>"
                 f"<protocol><version>ikev2</version><ikev2><ike-crypto-profile>{name}</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol>"
                 f"<local-address><interface>{pan().esc(link['name'])}</interface></local-address><peer-address><ip>{t['peer']}</ip></peer-address>"

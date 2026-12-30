@@ -55,7 +55,7 @@ def lines(found, task):
     name, pairs = task["name"], len(task["pairs"])
     here, there = ", ".join(task["local"]), ", ".join(task["remote"])
     return [
-        line("tunnel", "change", f"Add the branch office VPN gateway {name} on {task['link']} ({task['public']}) to {task['peer']}: IKEv2, AES-256, SHA2-256, group {task['dh']}, with a key made by Stratum, and {pairs} tunnel{'s' if pairs > 1 else ''} {name}-1{f' to {name}-{pairs}' if pairs > 1 else ''}, one for each pair of networks."),
+        line("tunnel", "change", f"Add the branch office VPN gateway {name} on {task['link']} ({task['public']}) to {task['peer']}: IKEv2, {side.crypto(task, "SHA2")}, group {task['dh']}, with a key made by Stratum, and {pairs} tunnel{'s' if pairs > 1 else ''} {name}-1{f' to {name}-{pairs}' if pairs > 1 else ''}, one for each pair of networks."),
         line("policy", "change", f"Add the tunnels to the BOVPN-Allow policies of the Firebox, which allow all traffic between {here} and {there}, both ways."),
         line("limit", "skip", f"The command line of a Firebox cannot delete a gateway or a tunnel. To take this back or remove it, Stratum disables the gateway {name}, which stops its traffic. Delete what is left in {WEB}."),
     ]  # fmt: skip
@@ -65,11 +65,11 @@ def commands(task):
     """(command, what it is for) in the order they are sent, from policy mode."""
     t, name = task, task["name"]
     out = [
-        (f"proposal p2 {name} esp transform {side.life(t)[1] * 60} 0 aes256 SHA2-256", "the proposal"),
+        (f"proposal p2 {name} esp transform {side.life(t)[1] * 60} 0 aes{side.suite(t)[0]} SHA2-{side.suite(t)[1]}", "the proposal"),
         (f"bovpn-gateway {name}", "the gateway"),
         (f"credential-method pre-shared {t['key']} local-gateway {t['public']} {t['link']} remote-gateway {t['peer']} {t['peer']}", "the gateway"),
         ("version IKEv2", "the gateway"),
-        (f"phase1 transform SHA2-256 AES {side.life(t)[0]} encryp-key-length 32 unit hour Diffie-Hellman-Group{t['dh']}", "the gateway"),
+        (f"phase1 transform SHA2-{side.suite(t)[1]} AES {side.life(t)[0]} encryp-key-length {side.suite(t)[0] // 8} unit hour Diffie-Hellman-Group{t['dh']}", "the gateway"),
         ("apply", "the gateway"),
         # The transform a new gateway comes with, as in the example of the reference.
         ("no phase1 transform 1", "the gateway"),

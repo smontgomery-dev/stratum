@@ -134,6 +134,9 @@ class Advanced(Model):
     dh: Literal[14, 20] | None = None
     # Hours until the keys are renewed: IKE, then IPsec.
     life: tuple[int, int] | None = None
+    # AES key bits and SHA-2 bits of both phases. Left out: 256 and 256.
+    cipher: Literal[128, 256] | None = None
+    hash: Literal[256, 384, 512] | None = None
     # A key of the administrator's own. Letters and digits only: it goes into commands.
     key: SecretStr | None = None
     # The only ports that pass, either way: "tcp/443", "udp/5060-5061". Left out: all.
@@ -245,7 +248,7 @@ def listing(user):
 def _settings(task):
     """What was chosen for a tunnel, for the page: the first firewall's network first."""
     every = task["pairs"] == [[str(ends.EVERY)] * 2] or len(task["pairs"]) == len(task["local"]) * len(task["remote"])  # fmt: skip
-    return {"dh": task["dh"], "life": list(ends.life(task)), "pairs": None if every else task["pairs"]}  # fmt: skip
+    return {"dh": task["dh"], "life": list(ends.life(task)), "cipher": ends.suite(task)[0], "hash": ends.suite(task)[1], "pairs": None if every else task["pairs"]}  # fmt: skip
 
 
 def _held(sides):
@@ -466,6 +469,8 @@ def _tasks(x: Plan, name, routed, strong=True, holds=()):
             "pairs": pairs if n == 0 else [p[::-1] for p in pairs],
             "dh": adv.dh or (14 if x.other or not strong else 20),
             "life": list(adv.life or (8, 1)),
+            "cipher": adv.cipher or 256,
+            "hash": adv.hash or 256,
             # Only for a make that can hold them. The other end lets everything through.
             "ports": _ports(adv) if n < len(holds) and holds[n] else None,
             "approve": side.approve,
@@ -500,6 +505,8 @@ def _advanced(x, tasks, names=()):
         out.append("Only these networks reach each other: " + "; ".join(f"{a} and {b}" for a, b in t["pairs"]) + ". The tunnel carries nothing else, whatever the rules on the firewalls allow.")  # fmt: skip
     if adv.dh:
         out.append(f"Key exchange with Diffie-Hellman group {adv.dh}.")
+    if (adv.cipher or 256, adv.hash or 256) != (256, 256):
+        out.append(f"Encryption with AES-{adv.cipher or 256} and SHA-{adv.hash or 256} in both phases, on both firewalls.")  # fmt: skip
     if adv.life and tuple(adv.life) != (8, 1):
         hours = lambda n: "every hour" if n == 1 else f"every {n} hours"
         out.append(f"The IKE keys are renewed {hours(adv.life[0])}, the IPsec keys {hours(adv.life[1])}.")  # fmt: skip
@@ -563,6 +570,10 @@ def _routed(x, datas):
     # held by the other end's selectors; two cannot keep a pair apart.
     if adv.pairs and len(datas) == 2 and all(getattr(m, "MESH", False) for m in makes):
         raise HTTPException(422, "These two makes connect every network of one site with every network of the other, so Stratum cannot keep single pairs apart between them. Leave networks out of the tunnel instead.")  # fmt: skip
+    for data, make in zip(datas, makes, strict=False):
+        for chosen, offered, word in ((adv.cipher, getattr(make, "CIPHERS", (128, 256)), "AES"), (adv.hash, getattr(make, "HASHES", (256, 384, 512)), "SHA")):  # fmt: skip
+            if chosen and chosen not in offered:
+                raise HTTPException(422, f"Stratum builds {getattr(data, 'name', None) or 'one of these firewalls'} with {' or '.join(f'{word}-{n}' for n in offered)}, not with {word}-{chosen}. Choose one that both firewalls have.")  # fmt: skip
     holds = [bool(adv.ports) and bool(getattr(m, "PORTS", False)) for m in makes]
     if adv.ports and not any(holds):
         raise HTTPException(422, "Stratum can hold single ports on FortiGate, Palo Alto, Sophos and Juniper SRX firewalls. Neither of these two is one, so leave the ports open here and narrow them on the firewalls yourself.")  # fmt: skip
