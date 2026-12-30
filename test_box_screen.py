@@ -561,6 +561,16 @@ def test_the_first_screen(box, monkeypatch):
         "x\nStratum Relay: This relay has no network connection yet.\n"
     )
     assert "This relay has no network connection yet." in box_screen.overview()
+    # The reason comes before the general word, and stays while it is tried again.
+    (tmp / "log").write_text(
+        "---- 2026-12-30 10:00:00 setting up\n"
+        "Error: The image did not build. Check this computer's internet connection\n"
+        "Details are in /var/log/stratum-site-install.log\n\n"
+        "Stratum Relay: The Stratum Relay could not be installed. It is tried again in a minute.\n"
+        "\n---- 2026-12-30 10:01:00 setting up\n"
+    )
+    shown = " ".join(box_screen.overview())
+    assert "The image did not build." in shown and "could not be installed" not in shown
     secrets = tmp / "site/connector-secrets/site"
     secrets.mkdir(parents=True)
     (secrets / "claim").write_text("ABCD-EFGH-2345-MNOP\n")

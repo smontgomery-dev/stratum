@@ -548,11 +548,17 @@ def overview():
             lines += ["", *wrapped(said)]
     else:
         lines.append("Setting up. This takes about ten minutes.")
-        said = re.findall(
-            r"^(?:Error|Stratum Relay|Stratum box): (.*)$",
-            "\n".join(read(LOG).splitlines()[-20:]),
-            re.MULTILINE,
-        )
+        # The reason ("Error: ...", from install.sh) comes before the general word that
+        # it is tried again, and says more. While a new attempt runs, the reason of
+        # the one before stays.
+        said = []
+        for attempt in reversed(read(LOG).split("\n---- ")[-2:]):
+            tail = "\n".join(attempt.splitlines()[-20:])
+            said = re.findall(r"^Error: (.*)$", tail, re.MULTILINE) or re.findall(
+                r"^(?:Stratum Relay|Stratum box): (.*)$", tail, re.MULTILINE
+            )
+            if said:
+                break
         if said:
             lines += ["", *wrapped(plain(said[-1]))]
     where = plain(now["address"]) or "no network. Check the cable."

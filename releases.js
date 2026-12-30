@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.6",
+    "date": "2026-12-30",
+    "id": "30d7a70c0e0d",
+    "features": [],
+    "fixes": [
+      "When a relay from the installer cannot finish its first start, its screen now says why, for example that it does not reach Docker Hub or pypi.org. Before, it only said that it tries again in a minute."
+    ]
+  },
+  {
     "version": "2026.12.30.5",
     "date": "2026-12-30",
     "id": "d8d669cc55af",

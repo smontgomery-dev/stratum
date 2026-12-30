@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.6 · 2026-12-30 · `30d7a70c0e0d`
+
+### Bug fixes
+
+- When a relay from the installer cannot finish its first start, its screen now says why, for example that it does not reach Docker Hub or pypi.org. Before, it only said that it tries again in a minute.
+
 ## 2026.12.30.5 · 2026-12-30 · `d8d669cc55af`
 
 ### Features and improvements
