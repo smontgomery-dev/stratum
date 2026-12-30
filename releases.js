@@ -1,5 +1,24 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.5",
+    "date": "2026-12-30",
+    "id": "d8d669cc55af",
+    "features": [
+      "Adding a Stratum Relay starts with one question: Installer (ISO), Linux or Windows. The window then shows only the steps of your choice, in a few words each. The installer asks for a mini PC or a virtual machine and has one download button.",
+      "Download under Relays has the same three choices, now with both installers (ISO). The DHCP/DNS agent, the Docker files, the relay kit and the checksums are under Other files and checksums.",
+      "The Stratum Relay setup wizard offers the installer (ISO) too.",
+      "Configuring a switch is the same on every make: the same menu, the same forms and the same three steps, Settings, Review and Apply.",
+      "Every review shows the commands for that switch's own software, with a Copy button. The commands are the only part that differs between makes.",
+      "The Ports page of Configure shows the front of the switch. Tick several ports, or Ctrl-click them on the switch, and edit them together.",
+      "A port change is reviewed before it is sent, like every other change to a switch.",
+      "A setting or topic that Stratum has no commands for on a switch stays in its place, greyed out, and says so.",
+      "Spanning tree on Cisco Business 250 and 350 switches can be set from Configure: RSTP or MST, and how likely the switch is to be the root.",
+      "Edge port and BPDU guard can be set on the ports of Dell OS10 and ArubaOS-Switch switches, and BPDU guard on Cisco Business 250 and 350.",
+      "Switch faces have a cleaner look on every make: sharper ports, empty sockets that show their contacts, and one outline around the ports you select. Each vendor keeps its own faceplate."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.4",
     "date": "2026-12-30",
     "id": "02924e079bea",
