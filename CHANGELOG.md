@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.5 · 2026-12-30 · `0f5bff077ebe`
+
+### Features and improvements
+
+- The steps for the installer (ISO) of a Stratum Relay are down to a few words each. The guide has the details.
+
 ## 2026.12.30.4 · 2026-12-30 · `3390ef15c9af`
 
 ### Features and improvements

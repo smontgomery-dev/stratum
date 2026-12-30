@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.5",
+    "date": "2026-12-30",
+    "id": "0f5bff077ebe",
+    "features": [
+      "The steps for the installer (ISO) of a Stratum Relay are down to a few words each. The guide has the details."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.4",
     "date": "2026-12-30",
     "id": "3390ef15c9af",

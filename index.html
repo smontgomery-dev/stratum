@@ -736,20 +736,20 @@
         </div>
         <ol>
           <li><strong>Download the installer</strong>
-            <div class="install-row"><button type="button" id="box-image" class="primary"><i data-icon="download"></i>Download ISO</button><small>About 3 GB. The same file works for every site.</small></div>
+            <div class="install-row"><button type="button" id="box-image" class="primary"><i data-icon="download"></i>Download ISO</button><small>About 3 GB</small></div>
             <small id="box-image-help" role="status" hidden></small></li>
           <li data-for="physical"><strong>Start the mini PC from a USB stick</strong>
-            <small>Write the ISO to a stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. Plug in a network cable, start from the stick and press Enter at “Install Stratum Relay”. <strong>The largest disk is erased.</strong> Take the stick out when it restarts.</small></li>
+            <small>4 GB stick or larger, written with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. <strong>Erases the largest disk.</strong></small></li>
           <li data-for="virtual" hidden><strong>Start a new virtual machine from it</strong>
-            <small>Give it 2 processors, 4 GB of memory, a 40 GB disk and UEFI firmware, with Secure Boot and a virtual TPM where the host has them. Attach the ISO as its DVD drive, start it and press Enter at “Install Stratum VRelay”. <strong>Its disk is erased.</strong> Disconnect the ISO when it restarts.</small></li>
+            <small>2 processors, 4 GB memory, 40 GB disk, UEFI. <strong>Erases its disk.</strong></small></li>
           <li><strong>Enter the claim code from its screen</strong>
             <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay"><button class="primary">Add relay</button></form>
-            <small>You can do this in your office and ship the relay after that. The code stays valid for 90 days.</small>
+            <small>Valid for 90 days.</small>
             <form id="stock-box" hidden><small>Or take one from your stock, without a code:</small><select id="stock-serial" aria-label="Relay in stock"></select><input id="stock-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay from stock"><button>Add from stock</button></form></li>
         </ol>
         <details><summary>Security chip, disk encryption and checks</summary>
           <small>The installer first checks that UEFI is on and that it reaches the internet and this server. If something is missing, it says what and changes nothing.</small>
-          <small>With a security chip (TPM 2.0) the disk is encrypted and opens only in that computer, and Secure Boot must be on. A mini PC without one has its own entry in the start menu. Its disk is not encrypted, and Stratum shows that.</small>
+          <small>With a security chip (TPM 2.0, or a virtual TPM) the disk is encrypted and opens only in that computer, and Secure Boot must be on. A mini PC without one has its own entry in the start menu. Its disk is not encrypted, and Stratum shows that.</small>
           <small>Ubuntu is hardened, nobody can sign in to it, and no password is kept on it. It gets its updates from this server.</small></details>
       </div>
       <form id="pair-connector" hidden>
