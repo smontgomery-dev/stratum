@@ -94,6 +94,17 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — `tests/switch_config.cjs` (new) in Chrome against `tests/switch_lab.py` (new): one simulated switch of each of the ten makes, the menu and the forms compared between them, a port and a VLAN changed on each, two ports together; three runs in a row. `tests/safe_undo.cjs`, `tests/menu.cjs`. `test_deploy.py`, `test_product_name.py`, `test_port_config.py`, `test_switch_config.py`, `test_switch_vendors.py`, `test_port_vendors.py`, `test_platforms.py` (195 passed). `ruff`, `node --check`. `tests/browser.cjs` still stops at line 335 (`#console-key`) as on main, so its port steps, rewritten for the review, did not run. Not run: the full Python suite (no server code changed), PostgreSQL, the offline demo, a phone width, any real switch.
 - Next — The greyed-out parts, each from the vendor's documentation: port settings beyond the basics on Junos, OS10, SONiC, AOS-CX, ArubaOS-Switch and EOS; spanning tree and access lists where `drivers.SWITCH_TOPICS` has none; link aggregation on SONiC, ArubaOS-Switch and Cisco Business.
 - Watch — `claude/bug-check` and the security audit of the same day may touch `portconfig.js` and `switchsetup.js`. `tests/switch_lab.py` reuses the simulators of the pytest files, so it follows them.
+
+## 2026-12-30 · Claude · New look for the switch faces
+
+Branch `claude/switch-face-restyle` on main `cceebae`. sam asked for it with an example picture: one style for ports, cages, screws and selection on every make, vendor finishes and layouts kept. Only `socket()` in `visuals.js` and the face rules of `style.css`; see [switch-face.md](docs/switch-face.md#look).
+
+- Feature — Switch faces have a cleaner look on every make: sharper ports, empty sockets that show their contacts, and one outline around the ports you select. Each vendor keeps its own faceplate.
+- API and data — none. Migrations — none.
+- Checks — `tests/switch_face.cjs`, `tests/motion.cjs`, `tests/centered.cjs`; faces of 14 models compared before and after; device page in the demo on desktop, phone and Daylight; merged locally with `claude/switch-config-overhaul`, its Ports page on Dell with two ports selected. `tests/browser.cjs` stops at line 569 (client link to its port) and `tests/switch_config.cjs` at line 112, both the same without this change. Not run: pytest (no Python changed).
+- Next — After merging with PR 66, remove its `#ss-ports button.jack` and `#ss-face-window` copies: the shared rules cover them.
+- Watch — The svg class `.frame` is now `.well`.
+
 ## 2026-12-30 · Claude · Bug check of the whole platform
 
 - Branch `claude/bug-check` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for a full bug check with the fixes; the security audit is a thread of its own that follows.

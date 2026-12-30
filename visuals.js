@@ -210,17 +210,25 @@ const switchFace = (() => {
       ${statusIcon?`<g fill="none" stroke="#11151b" stroke-width="2.6" stroke-linecap="round">${statusIcon}</g>`:''}</svg>`;
   }
 
-  // The drawn socket on the face: a metal frame, the tone-coloured opening,
-  // RJ45 contacts or a cage latch, and a mark for faults.
+  // The drawn socket on the face: a dark well in the metal cage. A port in use
+  // fills it with its tone; an empty one shows its contacts and latch.
   function socket(tone,kind) {
-    const mark = tone==='fault' || tone==='warn' ? '<path class="mark" d="M16 7.5v6.5m0 3.4v.1"/>' :
-      tone==='blocked' ? '<path class="mark" d="m12 8 8 9"/>' : tone==='unknown' ? '<path class="mark" d="M13.5 9.5a2.6 2.6 0 1 1 3.4 2.5l-.9.8v1m0 3v.1"/>' : '';
-    const inner = kind==='rj45'
-      ? `<path class="opening" d="M3 6.5H8V4H11V2H21V4H24V6.5H29V22H3Z"/>
-         <path class="pins" d="M9.5 18.5v3m2-3v3m2-3v3m2-3v3m2-3v3m2-3v3m2-3v3m2-3v3"/>`
-      : `<path class="opening" d="M2.5 5H29.5V20H2.5Z"/><path class="latch" d="M5 16.5H27"/>`;
-    return `<svg class="socket tone-${tone} ${kind}" viewBox="0 0 32 24" preserveAspectRatio="none" aria-hidden="true">
-      <rect class="frame" x=".5" y=".5" width="31" height="23" rx="2"/>${inner}${mark}</svg>`;
+    const wide = kind==='qsfp', w = wide ? 40 : 32, mid = w/2;
+    const mark = tone==='fault' || tone==='warn' ? `<path class="mark" d="M${mid} 7.5v7.5m0 4.6v.1"/>` :
+      tone==='blocked' ? `<path class="mark" d="m${mid-4.5} 9.5 9 9"/>` :
+      tone==='unknown' ? `<path class="mark" d="M${mid-2.8} 10.4a2.9 2.9 0 1 1 3.8 2.8l-1 .9v1.2m0 3.7v.1"/>` : '';
+    let inner;
+    if (['down','missing','deco'].includes(tone)) inner = kind==='rj45'
+      ? `<path class="opening" d="M4.5 9.5H9.5V6.5H12.5V4H19.5V6.5H22.5V9.5H27.5V23.5H4.5Z"/>
+         <path class="pins" d="M8.5 18.5v5m2.15-5v5m2.15-5v5m2.15-5v5m2.15-5v5m2.15-5v5m2.15-5v5m2.15-5v5"/>`
+      : `<rect class="opening" x="4" y="4.5" width="${w-8}" height="19" rx="1.5"/>
+         <path class="pins" d="M7.5 11.5H${w-7.5}"/><path class="latch" d="M${mid-5} 23.5v-3.5h10v3.5"/>`;
+    else inner = `<rect class="opening" x="2.5" y="2.5" width="${w-5}" height="23" rx="2.5"/>
+         <path class="shine" d="M5 3.6H${w-5}"/>${kind==='rj45'
+      ? `<path class="lip" d="M${mid-4.5} 2.5h9v3.2h-9Z"/><path class="pins" d="M8.5 21v4.5m2.15-4.5v4.5m2.15-4.5v4.5m2.15-4.5v4.5m2.15-4.5v4.5m2.15-4.5v4.5m2.15-4.5v4.5m2.15-4.5v4.5"/>`
+      : `<rect class="lip" x="5.5" y="19" width="${w-11}" height="3.8" rx="1"/>`}`;
+    return `<svg class="socket tone-${tone} ${kind}" viewBox="0 0 ${w} 28" preserveAspectRatio="none" aria-hidden="true">
+      <rect class="well" x=".6" y=".6" width="${w-1.2}" height="26.8" rx="4"/><g class="body">${inner}</g>${mark}</svg>`;
   }
 
   // The same socket at list size, used wherever a port state is shown.
