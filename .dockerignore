@@ -2,6 +2,8 @@
 !*.py
 !*.sql
 !requirements.lock
+!requirements-updater.lock
+!requirements-ha.lock
 !requirements-connector.txt
 !requirements-connector.lock
 !index.html

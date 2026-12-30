@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.4",
+    "date": "2026-12-30",
+    "id": "02924e079bea",
+    "features": [],
+    "fixes": [
+      "Signing in and other requests have size limits, so a stranger cannot overload the server with very large or specially built ones.",
+      "A viewer's syslog search no longer finds user names that viewers are not shown.",
+      "Updates bring the operating system fixes of the server's images."
+    ]
+  },
+  {
     "version": "2026.12.30.3",
     "date": "2026-12-30",
     "id": "cd5e2047403d",

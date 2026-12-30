@@ -166,3 +166,27 @@ A review of the protocols, libraries and server setup under sign-in: passwords a
 - **A second step for Microsoft, Google, Duo and others** is the provider's: Stratum cannot see whether it asked for one. Require it there (in Entra ID, with a Conditional Access policy).
 - **Known leaked passwords** are not looked up, because that would ask an outside service.
 - The addresses of Cloudflare are a list in `security.py` (<https://www.cloudflare.com/ips/>). Check it once in a while.
+
+## December 30, 2026: full audit
+
+Sign-in, sessions, permissions, stored credentials, every changing API route, the code and its whole Git history (for secrets), the packages, images and build workflows. No way past the sign-in, no way across organizations and no secret in the code or its history was found. Passwords, one-time codes, passkeys, single sign-on, cookies and the encryption of stored credentials needed no change.
+
+| Area | Before | Now |
+|---|---|---|
+| SAML sign-in | With a SAML method on, anyone who could reach the sign-in page could start a sign-in and post a response built to be slow: checking the signature of one of 150 KB took close to five minutes of a processor. signxml 5.6.2, published on the day of this audit, has limits of its own | `sso._check_shape` refuses such a response before its signature is looked at, in about 0.02 seconds. A response that the signature schema does not allow is refused instead of failing |
+| SAML metadata | Every response that did not verify made the server read the identity provider's metadata again | At most once a minute for each method |
+| Request size | The server read a whole request into memory before it looked at who sent it | `body_limit.py`: 64 KB for sign-in, 600 KB for a SAML response, 1 MB without a valid session, 16 MB with one. Image uploads go to a file in chunks and need a valid session above 1 MB |
+| User names in logs | Viewers see `***`, but a search for the name found the line | A viewer's search looks only at what the viewer is shown |
+| SSH console behind the older Access gate (`set-sso`) | The console's WebSocket did not ask for the Access token. It still needed a session and its one-time ticket | It asks for it, as every page does |
+| Updater, backup and database images | Packages by version only, and what they pull in not at all. The updater has the Docker socket and the backups | `requirements-updater.lock` and `requirements-ha.lock`, with hashes. pip refuses anything else |
+| Base images | `python:3.12` and `postgres:17-bookworm` by tag: whatever a server had fetched first, without later fixes | Named by digest in the Dockerfiles, so what is tested is what runs, and a newer one comes with an update |
+| websockets | 17.3 | 17.4 on the server, which refuses a message in too many fragments |
+
+Packages: `pip-audit` finds nothing known in the four lock files, no pinned version is withdrawn, and none is among the packages reported as taken over in December 2026. OpenSSL's three issues of 22 December 2026 are rated low and are in parts Stratum does not use; no release of cryptography has the fix yet.
+
+### Still open here
+
+- **signxml 5.6.2 or later** once it has been out for a while.
+- **The Stratum Relay** still has cryptography 50.0.2 and websockets 17.3, and the Windows build has Pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9, no fixed version yet, only used while building). They are named by the signed installers and move with the next signed build. No known issue affects a relay through them.
+- **The repository decides what servers run.** `./stratumctl upgrade` and the updater run what is on `main`, without checking a signature. Protect the GitHub account with a passkey, protect `main`, and turn on secret scanning.
+- **Base images**: take the newest digest of the same tag with a release now and then.

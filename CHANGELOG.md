@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.4 · 2026-12-30 · `02924e079bea`
+
+### Bug fixes
+
+- Signing in and other requests have size limits, so a stranger cannot overload the server with very large or specially built ones.
+- A viewer's syslog search no longer finds user names that viewers are not shown.
+- Updates bring the operating system fixes of the server's images.
+
 ## 2026.12.30.3 · 2026-12-30 · `cd5e2047403d`
 
 ### Bug fixes
