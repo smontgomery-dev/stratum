@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.3",
+    "date": "2026-12-30",
+    "id": "0fa691c45473",
+    "features": [
+      "Advanced in Connect two firewalls takes allowed ports, like tcp/443 and udp/5060-5061. Only those pass through the tunnel then. FortiGate, Palo Alto, Sophos and Juniper SRX firewalls hold them, and one of them at either end is enough."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.2",
     "date": "2026-12-30",
     "id": "5c28da360ff2",

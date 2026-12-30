@@ -35,7 +35,7 @@ WAN = {FORTI: "8.8.4.10", PALO: "8.8.8.20"}
 class Forti:
     """A FortiGate's REST API, over tables."""
 
-    KEYS: typing.ClassVar = {fg.ONE: "name", fg.TWO: "name", fg.ADDRESS: "name", fg.POLICY: "policyid", fg.ROUTE: "seq-num"}  # fmt: skip
+    KEYS: typing.ClassVar = {fg.ONE: "name", fg.TWO: "name", fg.ADDRESS: "name", fg.POLICY: "policyid", fg.ROUTE: "seq-num", fg.SERVICE: "name"}  # fmt: skip
 
     def __init__(self, wan=WAN[FORTI], lan="10.1.0", name="austin-fw"):
         self.name, self.glob, self.own, self.boss = name, {"vdom-mode": "no-vdom"}, {"ngfw-mode": "profile-based"}, {"type": "none"}  # fmt: skip
@@ -99,6 +99,12 @@ class Forti:
         if request.method == "POST":
             if any(r[uid] == body[uid] for r in rows):
                 return httpx.Response(500, json={"status": "error"})
+            if table == fg.POLICY:  # a policy names a service that is there
+                known = {"ALL", *(r["name"] for r in self.tables[fg.SERVICE])}
+                assert {x["name"] for x in body["service"]} <= known, body["service"]
+            if table == fg.SERVICE:
+                assert set(body) <= {"name", "tcp-portrange", "udp-portrange", "comment"} and len(body) > 2, body  # fmt: skip
+                assert all(re.fullmatch(r"\d+(-\d+)?( \d+(-\d+)?)*", v) for k, v in body.items() if k.endswith("portrange")), body  # fmt: skip
             rows.append(body)
         elif row is None:
             return httpx.Response(404)
@@ -866,7 +872,7 @@ def test_without_advanced_nothing_changes(pair):
         ({"key": "short"}, "20 to 64 letters and digits"),
         ({"key": "a" * 30 + '" ; reboot'}, "20 to 64 letters and digits"),
         ({"dh": 21}, "Invalid field: dh"),
-        ({"ports": [443]}, "Invalid field: ports"),
+        ({"speed": 1}, "Invalid field: speed"),
     ],
 )  # fmt: skip
 def test_advanced_takes_only_what_it_knows(pair, advanced, said):
@@ -884,4 +890,42 @@ def test_what_two_makes_cannot_do_is_said():
     pairs = [["10.1.0.0/24", "10.2.0.0/24"]]
     with pytest.raises(site_vpn.HTTPException, match="cannot keep single pairs apart"):
         site_vpn._routed(plan(pairs=pairs), [N(platform="sophos"), N(platform="meraki-mx")])  # fmt: skip
-    assert site_vpn._routed(plan(pairs=pairs), [N(platform="sophos"), N(platform="asa")]) == (False, False)  # fmt: skip
+    assert site_vpn._routed(plan(pairs=pairs), [N(platform="sophos"), N(platform="asa")]) == (False, False, [False, False])  # fmt: skip
+    with pytest.raises(site_vpn.HTTPException, match="Neither of these two"):
+        site_vpn._routed(plan(ports=["tcp/443"]), [N(platform="asa"), N(platform="mikrotik")])  # fmt: skip
+    assert site_vpn._routed(plan(ports=["tcp/443"]), [N(platform="asa"), N(platform="srx")])[2] == [False, True]  # fmt: skip
+
+
+def test_only_the_chosen_ports_pass(pair):
+    forti, palo = pair.boxes[FORTI], pair.boxes[PALO]
+    before = forti.state(), palo.text()
+    ports = ["tcp/443", "udp/5060-5061", "tcp/22", "tcp/8000-8100"]
+    body = wanted(pair, advanced={"ports": ports})
+    seen = post(pair, "/plan", **body)
+    assert seen["ready"], seen
+    assert seen["advanced"] == ["Only TCP 22, 443, 8000-8100 and UDP 5060-5061 pass, whichever site opens the connection. Nothing else does, not even ping. dallas-fw and austin-fw hold the ports in their rules."]  # fmt: skip
+    said = {s["name"]: s["lines"][2]["detail"] for s in seen["sides"]}
+    assert all(x.startswith("Allow only TCP 22, 443, 8000-8100 and UDP 5060-5061 between") for x in said.values())  # fmt: skip
+    for side, found in zip(body["sides"], seen["sides"], strict=True):
+        side["approve"] = found["approve"]
+    made = post(pair, "", **body, name=seen["name"])
+    assert go(pair, made["id"])["state"] == "active"
+    name = made["name"]
+    assert forti.tables[fg.SERVICE] == [{"name": f"{name}-ports", "tcp-portrange": "22 443 8000-8100", "udp-portrange": "5060-5061", "comment": forti.tables[fg.SERVICE][0]["comment"]}]  # fmt: skip
+    rules = [p for p in forti.tables[fg.POLICY] if p["name"].startswith(name)]
+    assert [p["service"] for p in rules] == [[{"name": f"{name}-ports"}]] * 2
+    text = palo.text().replace("\n", "").replace(" ", "")
+    assert f'<entryname="{name}-tcp"><protocol><tcp><port>22,443,8000-8100</port></tcp></protocol>' in text  # fmt: skip
+    assert f'<entryname="{name}-udp"><protocol><udp><port>5060-5061</port></udp></protocol>' in text  # fmt: skip
+    assert text.count(f"<service><member>{name}-tcp</member><member>{name}-udp</member></service>") == 2  # fmt: skip
+    (shown,) = pair.client.get("/site-vpn").json()["vpns"]
+    assert shown["ports"] == ["tcp/22", "tcp/443", "tcp/8000-8100", "udp/5060-5061"]
+    post(pair, f"/{made['id']}/remove")
+    assert go(pair, made["id"])["state"] == "removed"
+    assert (forti.state(), palo.text()) == before
+
+
+@pytest.mark.parametrize("ports", [["tcp/0"], ["tcp/70000"], ["tcp/90-80"], ["icmp/1"], ["443"], []])  # fmt: skip
+def test_a_port_is_a_port(pair, ports):
+    r = pair.client.post("/site-vpn/plan", json=wanted(pair, advanced={"ports": ports}))
+    assert r.status_code == 422, r.text

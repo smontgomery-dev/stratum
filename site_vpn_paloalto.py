@@ -47,6 +47,7 @@ READING, FORWARD, BACK, WATCH, PAUSE = 25, 38, 14, 25, 4
 APPS = ("ike", "ipsec-esp", "ipsec-esp-udp")
 
 ROUTED = True  # one selector for everything, with routes into the tunnel
+PORTS = True  # its two rules can name the ports that pass
 SIGN = False  # works with the key Stratum stores, when that may write
 
 
@@ -167,7 +168,7 @@ def lines(found, task):
     return [
         line("tunnel", "change", f"Add the IPsec tunnel {name} on {link['name']} to {task['peer']}: IKEv2, AES-256, SHA-256, group {task['dh']}, with a key made by Stratum. It is the new interface tunnel.{unit}, in a new zone {name}."),
         line("routes", "change", f"Send traffic for {there} into the tunnel, in the virtual router {router}, and drop it while the tunnel is down."),
-        line("policy", "change", f"Allow all traffic between {here} (zone {', '.join(inside)}) and {there}, both ways, {logged}: the rules {name}-out and {name}-in, without security profiles. The rule {name}-ike lets the two firewalls negotiate."),
+        line("policy", "change", f"Allow {side.traffic(task)} between {here} (zone {', '.join(inside)}) and {there}, both ways, {logged}: the rules {name}-out and {name}-in, without security profiles. The rule {name}-ike lets the two firewalls negotiate."),
         line("commit", "change", "Commit, which can take some minutes. Nobody else has changes waiting, so nothing else is committed."),
     ]  # fmt: skip
 
@@ -198,14 +199,24 @@ class End:
         await self.alone()
         self.wrote = True
 
+    def services(self):
+        """(name, element) of a service object for each protocol with chosen ports."""
+        found = side.ports(self.task) or {}
+        return [
+            (f"{self.name}-{kind}", f"<protocol><{kind}><port>{','.join(found[kind])}</port></{kind}></protocol><description>Made by Stratum: {self.name}</description>")
+            for kind in ("tcp", "udp")
+            if found.get(kind)
+        ]  # fmt: skip
+
     def rules(self):
         t, name, any_ = self.task, self.name, many(["any"])
         link, inside, _ = place(self.found, t)
         log = self.found["place"]["log"]
         ends = [link["address"], t["peer"]]
+        only = [n for n, _ in self.services()] or ["any"]
         ways = (
-            ("out", inside, [name], t["local"], t["remote"], ["any"], ["any"]),
-            ("in", [name], inside, t["remote"], t["local"], ["any"], ["any"]),
+            ("out", inside, [name], t["local"], t["remote"], ["any"], only),
+            ("in", [name], inside, t["remote"], t["local"], ["any"], only),
             ("ike", [link["group"]], [link["group"]], ends, ends, APPS, ["any"]),
         )
         for way, come, go, source, target, apps, service in ways:
@@ -252,6 +263,7 @@ class End:
                 (at(ways, f"{name}-{n}"), f"<destination>{network}</destination><interface>{unit}</interface><metric>10</metric>"),
                 (at(ways, f"{name}-{n}-down"), f"<destination>{network}</destination><nexthop><discard/></nexthop><metric>250</metric>"),
             ]  # fmt: skip
+        steps += [(at(pan().VSYS + "/service", n), element) for n, element in self.services()]  # fmt: skip
         for path, element in steps:
             await put("set", path, element=element)
         # Above the other rules, because one may deny everything, but below Stratum's own
@@ -292,6 +304,9 @@ class End:
         for row in await read(action, pan().RULES, "rules"):
             if pan().named(row) in {f"{name}-{w}" for w in ("out", "in", "ike")}:
                 out.append(at(pan().RULES, pan().named(row)))
+        for row in await read(action, pan().VSYS + "/service", "service"):
+            if pan().named(row) in (f"{name}-tcp", f"{name}-udp"):
+                out.append(at(pan().VSYS + "/service", pan().named(row)))
         tunnel = pan().find(await read(action, TUNNEL, "ipsec"), name)
         unit = tunnel.get("tunnel-interface") if tunnel else None
         for box in await read(action, ROUTERS, "virtual-router"):

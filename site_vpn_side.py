@@ -30,6 +30,21 @@ def life(task):
     return int(ike), int(child)
 
 
+def ports(task):
+    """{"tcp": [...], "udp": [...]} of the ports that may pass, or None for everything. A
+    make holds them only when it says PORTS; site_vpn.py gives them to no other."""
+    return task.get("ports") or None
+
+
+def traffic(task):
+    """ "all traffic", or "only TCP 443, 8000-8100 and UDP 53" for the review."""
+    found = ports(task)
+    if not found:
+        return "all traffic"
+    parts = [f"{kind.upper()} {', '.join(found[kind])}" for kind in ("tcp", "udp") if found.get(kind)]  # fmt: skip
+    return "only " + " and ".join(parts)
+
+
 def net(value):
     """An interface address or a route as (address, network), or None."""
     try:

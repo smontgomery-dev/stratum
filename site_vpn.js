@@ -21,7 +21,7 @@ const siteVpn = (() => {
   const fresh = () => ({step:0, view:'choose', info:null, sides:[side(),side()], other:{name:'', public:'', networks:''},
     plan:null, vpn:null, key:'', need:null, live:null, busy:'', error:'', stuck:false, removing:false, confirm:false, again:null,
     // Advanced: the pairs that were unticked ('a|b'), the group, the hours of the keys, an own key.
-    adv:{open:false, off:[], dh:'', ike:8, child:1, key:''}});
+    adv:{open:false, off:[], dh:'', ike:8, child:1, key:'', ports:''}});
   const firewall = id => state.info?.firewalls.find(f=>f.id===id);
   // A make Stratum cannot build on is the far end by hand.
   const byHand = s => s.device===HAND || firewall(s.device)?.why==='hand';
@@ -120,7 +120,9 @@ const siteVpn = (() => {
       <div class="pair"><label>Renew the IKE keys every${pick('adv-ike',a.ike,HOURS,hours)}</label><label>Renew the IPsec keys every${pick('adv-child',a.child,HOURS,hours)}</label></div>
       <div class="pair"><label>Key exchange group${pick('adv-dh',a.dh,['',14,20],x=>x===''?'Stratum chooses':x===14?'Group 14 (2048 bit)':'Group 20 (384 bit curve)')}</label>
         <label>Your own pre-shared key<input name="adv-key" type="password" maxlength="64" autocomplete="new-password" value="${e(a.key)}" placeholder="Stratum makes one"></label></div>
-      <p class="sv-small">Encryption is always IKEv2 with AES-256 and SHA-256. A key of your own has 20 to 64 letters and digits. Stratum allows all traffic between the networks you pair; to narrow it to single ports, edit the rules Stratum made on the firewalls.</p></fieldset>`;
+      <label>Allowed ports<input name="adv-ports" maxlength="200" autocomplete="off" spellcheck="false" value="${e(a.ports)}" placeholder="All traffic" aria-describedby="sv-ports-hint"></label>
+      <p class="sv-small" id="sv-ports-hint">To let only some ports through, list them like tcp/443, udp/5060-5061. Nothing else passes then, not even ping. Stratum can hold ports on FortiGate, Palo Alto, Sophos and Juniper SRX firewalls, and one of them at either end is enough.</p>
+      <p class="sv-small">Encryption is always IKEv2 with AES-256 and SHA-256. A key of your own has 20 to 64 letters and digits.</p></fieldset>`;
   }
 
   // ------------------------------------------------------------- step 2
@@ -157,7 +159,8 @@ const siteVpn = (() => {
     const v = state.vpn, [ike,child] = v.life || [8,1], seconds = n => (n*3600).toLocaleString('en-US')+' seconds';
     const rows = [['Peer address',s.public],['Remote networks',s.networks.join(', ')],['Local networks',o.networks.join(', ')],['IKE','Version 2, with the IP addresses as identity'],
       ['Phase 1',`AES-256, SHA-256, group ${v.dh || 14}, ${seconds(ike)}`],['Phase 2',`AES-256, SHA-256, PFS group ${v.dh || 14}, ${seconds(child)}`],
-      ['Selectors',v.pairs ? v.pairs.map(([a,b])=>`${b} to ${a}`).join('; ') : 'One for each pair of networks']];
+      ['Selectors',v.pairs ? v.pairs.map(([a,b])=>`${b} to ${a}`).join('; ') : 'One for each pair of networks'],
+      ['Allowed ports',v.ports ? v.ports.join(', ') : 'All traffic']];
     return `<section class="sv-end"><h3>Enter this on ${e(o.name)}</h3><dl class="sv-values">${rows.map(([k,x])=>`<dt>${k}</dt><dd>${e(x)}</dd>`).join('')}
       ${state.key ? `<dt>Pre-shared key</dt><dd><code>${e(state.key)}</code> <button type="button" data-sv="copy">${icon('copy')}Copy</button></dd>` : ''}</dl>
       <p class="uh-note">${icon('warning')}<span>${state.key ? 'Copy the key now. Stratum shows it once and does not keep it.' : 'The key was shown once, when the tunnel was built. Without it, remove the tunnel and build it again.'}</span></p></section>`;
@@ -204,7 +207,7 @@ const siteVpn = (() => {
       s.networks = [...body().querySelectorAll(`[name=net${n}]:checked`)].map(x=>x.value);
     });
     if (el['adv-ike']) Object.assign(state.adv,{off:[...body().querySelectorAll('[name=pair]:not(:checked)')].map(x=>x.value),
-      dh:el['adv-dh'].value, ike:Number(el['adv-ike'].value), child:Number(el['adv-child'].value), key:el['adv-key'].value.trim()});
+      dh:el['adv-dh'].value, ike:Number(el['adv-ike'].value), child:Number(el['adv-child'].value), key:el['adv-key'].value.trim(), ports:el['adv-ports'].value.trim()});
   }
   // One request. null when it failed (then state.error says why) or the dialog was closed.
   async function send(path, data, busy, seconds=100) {
@@ -252,6 +255,8 @@ const siteVpn = (() => {
       advanced:tuned()};
   }
   // What was changed under Advanced, or null when Stratum chooses everything.
+  const ports = text => text.toLowerCase().replace(/\b(tcp|udp)\s*[:/]?\s*(?=\d)/g,'$1/').replace(/\s*-\s*/g,'-').split(/[\s,;]+/).filter(Boolean);
+  const port = x => { const m = /^(tcp|udp)\/(\d{1,5})(?:-(\d{1,5}))?$/.exec(x), low = m && Number(m[2]), high = m && Number(m[3] || m[2]); return !!m && low>=1 && low<=high && high<=65535 };
   function tuned() {
     const a = state.adv, [A,B] = both(), out = {};
     const all = A.flatMap(x=>B.map(y=>[x,y])), on = all.filter(([x,y])=>!a.off.includes(x+'|'+y));
@@ -259,6 +264,7 @@ const siteVpn = (() => {
     if (a.dh) out.dh = Number(a.dh);
     if (a.ike!==8 || a.child!==1) out.life = [a.ike,a.child];
     if (a.key) out.key = a.key;
+    if (ports(a.ports).length) out.ports = ports(a.ports);
     return Object.keys(out).length ? out : null;
   }
   async function planned() {
@@ -267,6 +273,9 @@ const siteVpn = (() => {
       Object.assign(state,{step:0, view:'edit', error:bad.found?.typed && !bad.public && state.view!=='edit' ? '' : `${firewall(bad.device).name}: ${ip(bad.public) ? 'choose at least one network.' : 'enter its internet address.'}`});
       return draw();
     }
+    const odd = ports(state.adv.ports).find(x=>!port(x)), many = ports(state.adv.ports).length>12, PORTS = ['fortigate','panos','sophos','srx'];
+    const none = ports(state.adv.ports).length && !managed().some(s=>PORTS.includes(firewall(s.device)?.platform));
+    if (odd || many || none) { Object.assign(state,{step:0, view:'edit', error:odd ? `"${odd}" is not a port. Write ports like tcp/443 or udp/5060-5061, with numbers from 1 to 65535.` : many ? 'Stratum takes up to 12 ports or ranges for a tunnel. Join neighbours into a range.' : 'Stratum can hold single ports on FortiGate, Palo Alto, Sophos and Juniper SRX firewalls. Neither of these two is one, so leave the ports empty here and narrow them on the firewalls yourself.'}); state.adv.open = true; return draw() }
     const [A,B] = both(), lone = [...A.filter(x=>B.every(y=>state.adv.off.includes(x+'|'+y))), ...B.filter(y=>A.every(x=>state.adv.off.includes(x+'|'+y)))][0];
     if (lone) { Object.assign(state,{step:0, view:'edit', error:`${lone} reaches no network of the other site. Tick one for it under Advanced, or leave it out of the tunnel.`}); state.adv.open = true; return draw() }
     const plan = await send('/plan',wanted(),'Checking what it takes on both sides…');
@@ -324,7 +333,7 @@ const siteVpn = (() => {
     const v = state.vpn, far = v.other ? v.other.networks : v.sides[1].networks;
     const kept = v.pairs?.map(([a,b])=>a+'|'+b), all = v.sides[0].networks.flatMap(a=>far.map(b=>a+'|'+b));
     state.again = {sides:v.sides.map(s=>({device:s.device, public:s.public, networks:s.networks})), other:v.other,
-      adv:{off:kept ? all.filter(x=>!kept.includes(x)) : [], ike:v.life?.[0] || 8, child:v.life?.[1] || 1}};
+      adv:{off:kept ? all.filter(x=>!kept.includes(x)) : [], ike:v.life?.[0] || 8, child:v.life?.[1] || 1, ports:(v.ports || []).join(', ')}};
     state.changing = false; state.removing = true;
     return remove();
   }

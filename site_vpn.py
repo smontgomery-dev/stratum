@@ -29,7 +29,7 @@ import secrets
 import string
 from ipaddress import IPv4Address, IPv4Network
 from types import SimpleNamespace
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
@@ -70,7 +70,7 @@ PARTS = {"tunnel", "routes", "nat", "policy", "commit", "limit"}
 SIGN_IN = "Sign in as an administrator of this firewall. Stratum has no sign-in that may change it."
 BOTH_MERAKI = "Two Meraki MX connect with Meraki's own Auto VPN, in the Meraki dashboard. Stratum builds a tunnel from an MX to a firewall of another make."
 LEASE = 100  # longer than any job
-NETWORKS, PAIRS = 10, 32
+NETWORKS, PAIRS, PORTS = 10, 32, 12
 OLD = "The Stratum Relay of this site is too old for this. It updates itself; try again later."
 RIGHTS = {
     "fortigate": """config system accprofile
@@ -136,11 +136,17 @@ class Advanced(Model):
     life: tuple[int, int] | None = None
     # A key of the administrator's own. Letters and digits only: it goes into commands.
     key: SecretStr | None = None
+    # The only ports that pass, either way: "tcp/443", "udp/5060-5061". Left out: all.
+    ports: list[Annotated[str, Field(pattern=r"^(tcp|udp)/[1-9]\d{0,4}(-[1-9]\d{0,4})?$")]] | None = Field(default=None, min_length=1, max_length=PORTS)  # fmt: skip
 
     @model_validator(mode="after")
     def fits(self):
         if self.life and not (1 <= self.life[1] <= self.life[0] <= 24):
             raise ValueError("The keys are renewed after 1 to 24 hours, the IPsec keys not later than the IKE keys.")  # fmt: skip
+        for port in self.ports or []:
+            low, _, high = port[4:].partition("-")
+            if not int(low) <= int(high or low) <= 65535:
+                raise ValueError("A port is a number from 1 to 65535, and a range goes from the lower to the higher.")  # fmt: skip
         if self.key and not re.fullmatch(r"[A-Za-z0-9]{20,64}", self.key.get_secret_value()):  # fmt: skip
             raise ValueError("A key of your own has 20 to 64 letters and digits, nothing else.")  # fmt: skip
         return self
@@ -242,6 +248,14 @@ def _settings(task):
     return {"dh": task["dh"], "life": list(ends.life(task)), "pairs": None if every else task["pairs"]}  # fmt: skip
 
 
+def _held(sides):
+    """The ports of a tunnel as they were entered, from the end that holds them."""
+    found = next((p for s in sides if (p := s["task"].get("ports"))), None)
+    return found and [
+        f"{kind}/{port}" for kind in ("tcp", "udp") for port in found[kind]
+    ]
+
+
 def _view(c, user, row):
     """A tunnel as the page shows it, or None when the user may not see all of it."""
     sides = []
@@ -285,6 +299,7 @@ def _view(c, user, row):
         "sides": sides,
         "other": json.loads(row["other"]) if row["other"] else None,
         **_settings(json.loads(row["sides"])[0]["task"]),
+        "ports": _held(json.loads(row["sides"])),
     }
 
 
@@ -301,7 +316,9 @@ async def _job(user, session, request, data, device, sign, task):
     if sign:
         task["sign"] = [sign.username, sign.password.get_secret_value()]
         task |= {"pin": sign.pin, "port": sign.port, "enable": sign.enable.get_secret_value()}  # fmt: skip
-    if data.platform == meraki.MX:  # the dashboard is asked from here, not from the site
+    if (
+        data.platform == meraki.MX
+    ):  # the dashboard is asked from here, not from the site
         return await site_vpn_meraki.run(data.place, data.key, task)
     found = await connection_checks.run_check(
         user, session, SimpleNamespace(**vars(data)), request, device=device, task=task
@@ -398,7 +415,15 @@ def _overlap(ours, theirs):
                 raise HTTPException(422, f"{a} and {b} are on different sites and overlap. A tunnel needs different addresses at both sites.")  # fmt: skip
 
 
-def _tasks(x: Plan, name, routed, strong=True):
+def _ports(adv):
+    """{"tcp": [...], "udp": [...]} as a firewall gets them, or None."""
+    if not adv.ports:
+        return None
+    by = lambda kind: sorted({p[4:] for p in adv.ports if p.startswith(kind)}, key=lambda p: int(p.partition("-")[0]))  # fmt: skip
+    return {"tcp": by("tcp"), "udp": by("udp")}
+
+
+def _tasks(x: Plan, name, routed, strong=True, holds=()):
     """What each end gets, from the two choices alone. ``routed``: both ends can send
     everything into the tunnel by routes."""
     if len(x.sides) + bool(x.other) != 2:
@@ -441,6 +466,8 @@ def _tasks(x: Plan, name, routed, strong=True):
             "pairs": pairs if n == 0 else [p[::-1] for p in pairs],
             "dh": adv.dh or (14 if x.other or not strong else 20),
             "life": list(adv.life or (8, 1)),
+            # Only for a make that can hold them. The other end lets everything through.
+            "ports": _ports(adv) if n < len(holds) and holds[n] else None,
             "approve": side.approve,
         }
         for n, side in enumerate(x.sides)
@@ -462,9 +489,13 @@ def _chosen(adv, nets):
     return [[str(a), str(b)] for a, b in pairs]
 
 
-def _advanced(x, tasks):
+def _advanced(x, tasks, names=()):
     """What was chosen under Advanced, in sentences for the review."""
     adv, out, t = x.advanced or Advanced(), [], tasks[0]
+    if adv.ports:
+        held = [n for n, task in zip(names, tasks, strict=False) if task["ports"]]
+        said = ends.traffic({"ports": _ports(adv)}).removeprefix("only ")
+        out.append(f"Only {said} pass, whichever site opens the connection. Nothing else does, not even ping. {' and '.join(held)} {'hold the ports in their rules' if len(held) > 1 else 'holds the ports in its rules'}.")  # fmt: skip
     if t["pairs"] != [[str(ends.EVERY)] * 2] and len(t["pairs"]) < len(t["local"]) * len(t["remote"]):  # fmt: skip
         out.append("Only these networks reach each other: " + "; ".join(f"{a} and {b}" for a, b in t["pairs"]) + ". The tunnel carries nothing else, whatever the rules on the firewalls allow.")  # fmt: skip
     if adv.dh:
@@ -517,7 +548,7 @@ async def plan(user, session, request, x: Plan):
             out.append({**item, "error": str(problem)})
             continue
         out.append({**item, "lines": lines, "approve": setup.digest(lines)})
-    return {"name": name, "sides": out, "warnings": _warnings(x, found) if good else [], "advanced": _advanced(x, tasks), "ready": good}  # fmt: skip
+    return {"name": name, "sides": out, "warnings": _warnings(x, found) if good else [], "advanced": _advanced(x, tasks, [d.name for d in datas]), "ready": good}  # fmt: skip
 
 
 def _routed(x, datas):
@@ -532,7 +563,10 @@ def _routed(x, datas):
     # held by the other end's selectors; two cannot keep a pair apart.
     if adv.pairs and len(datas) == 2 and all(getattr(m, "MESH", False) for m in makes):
         raise HTTPException(422, "These two makes connect every network of one site with every network of the other, so Stratum cannot keep single pairs apart between them. Leave networks out of the tunnel instead.")  # fmt: skip
-    return not x.other and all(m.ROUTED for m in makes), all(20 in getattr(m, "DH", (14, 20)) for m in makes)  # fmt: skip
+    holds = [bool(adv.ports) and bool(getattr(m, "PORTS", False)) for m in makes]
+    if adv.ports and not any(holds):
+        raise HTTPException(422, "Stratum can hold single ports on FortiGate, Palo Alto, Sophos and Juniper SRX firewalls. Neither of these two is one, so leave the ports open here and narrow them on the firewalls yourself.")  # fmt: skip
+    return not x.other and all(m.ROUTED for m in makes), all(20 in getattr(m, "DH", (14, 20)) for m in makes), holds  # fmt: skip
 
 
 def _named(user, uid):

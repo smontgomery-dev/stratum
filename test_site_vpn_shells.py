@@ -172,7 +172,7 @@ class Srx(base.Srx):
             return self.show(command)
         assert self.mode, command
         if command.startswith("set "):
-            assert re.match(r"set (interfaces st0 unit \d+ family inet$|security (ike|ipsec|zones|policies|address-book) |routing-options static route )", command), command  # fmt: skip
+            assert re.match(r"set (applications application \S+ term t\d+ protocol (tcp|udp) destination-port \d+-\d+$|interfaces st0 unit \d+ family inet$|security (ike|ipsec|zones|policies|address-book) |routing-options static route )", command), command  # fmt: skip
             if command not in self.draft:
                 self.draft.append(command)
             return ""
@@ -1096,15 +1096,16 @@ class Xg:
         "FirewallRule": {"Out": "<Name>Out</Name><Status>Enable</Status>"},
         "VPNProfile": {"IKEv2": "<Name>IKEv2</Name>"},
         "VPNIPSecConnection": {},
+        "Services": {"HTTPS": "<Name>HTTPS</Name><Type>TCPorUDP</Type>"},
     }  # fmt: skip
-    USES: typing.ClassVar = {"IPHost": ("VPNIPSecConnection", "FirewallRule"), "VPNProfile": ("VPNIPSecConnection",)}  # fmt: skip
+    USES: typing.ClassVar = {"IPHost": ("VPNIPSecConnection", "FirewallRule"), "VPNProfile": ("VPNIPSecConnection",), "Services": ("FirewallRule",)}  # fmt: skip
 
     def __init__(self):
         self.tables = {k: dict(v) for k, v in self.START.items()}
         self.refuse, self.sent, self.lose = "", [], ""
 
     def mine(self):
-        return sorted(n for k in ("IPHost", "FirewallRule", "VPNProfile", "VPNIPSecConnection") for n in self.tables[k] if n not in self.START[k])  # fmt: skip
+        return sorted(n for k in ("IPHost", "FirewallRule", "VPNProfile", "VPNIPSecConnection", "Services") for n in self.tables[k] if n not in self.START[k])  # fmt: skip
 
     def check(self, kind, entity):
         """What the firewall would refuse: a name it cannot take, or something that is not there."""
@@ -1123,6 +1124,15 @@ class Xg:
             assert len(used) >= 2 and all(u in hosts for u in used)
             assert {z.text for z in entity.iter("Zone")} <= {"LAN", "VPN", "DMZ"}
             assert entity.findtext("NetworkPolicy/Action") == "Accept"
+            assert all(
+                x.text in self.tables["Services"] for x in entity.iter("Service")
+            )
+        if kind == "Services":
+            details = entity.findall("ServiceDetails/ServiceDetail")
+            assert entity.findtext("Type") == "TCPorUDP" and details
+            for d in details:
+                assert d.findtext("Protocol") in ("TCP", "UDP") and d.findtext("SourcePort") == "1:65535"  # fmt: skip
+                assert re.fullmatch(r"\d+(:\d+)?", d.findtext("DestinationPort"))
         if kind == "VPNProfile":
             assert entity.findtext("keyexchange") == "ikev2"
             assert entity.findtext("Phase1/SupportedDHGroups/DHGroup") == "14(DH2048)"
@@ -1333,3 +1343,46 @@ def test_only_the_chosen_pairs_between_two_makes(two_pair):
     assert '"src-address": "10.5.9.0/24", "dst-address": "10.3.9.0/24"' in tik
     assert '"src-address": "10.5.9.0/24", "dst-address": "10.3.0.0/24"' not in tik
     assert '"src-address": "10.5.0.0/24", "dst-address": "10.3.0.0/24"' in tik
+
+
+def test_ports_on_an_srx_and_a_sophos_firewall(monkeypatch):
+    ports = {"tcp": ["443", "8000-8100"], "udp": ["53"]}
+    box = Srx()
+    found = apply(monkeypatch, box, ports=ports)
+    assert found["status"] == "online", found
+    assert "Allow only TCP 443, 8000-8100 and UDP 53 between" in found["setup"][2]["detail"]  # fmt: skip
+    said = text(box)
+    for row in ("term t1 protocol tcp destination-port 443-443", "term t2 protocol tcp destination-port 8000-8100", "term t3 protocol udp destination-port 53-53"):  # fmt: skip
+        assert f"set applications application {NAME} {row}" in said
+    assert said.count(f"match application {NAME}") == 2 and "match application any" not in said.replace("policy allow-ike", "")  # fmt: skip
+    assert run(monkeypatch, box, "remove")["status"] == "online"
+    assert NAME not in text(box)
+    box = Xg()
+    before = json.dumps(box.tables)
+    found = sph_apply(box, ports=ports)
+    assert found["status"] == "online", found
+    made = box.tables["Services"][SNAME + "_ports"]
+    assert made.count("<ServiceDetail>") == 3 and "<Protocol>TCP</Protocol><SourcePort>1:65535</SourcePort><DestinationPort>8000:8100</DestinationPort>" in made  # fmt: skip
+    assert all(f"<Services><Service>{SNAME}_ports</Service></Services>" in box.tables["FirewallRule"][SNAME + w] for w in ("_out", "_in"))  # fmt: skip
+    assert sph(box, "remove")["status"] == "online"
+    assert json.dumps(box.tables) == before
+
+
+def test_the_end_that_can_holds_the_ports(two_pair):
+    """An ASA cannot, an SRX can: the SRX gets them, and the review says who holds them."""
+    at = two_pair
+    body = want(at, "asa", "srx") | {"advanced": {"ports": ["tcp/443"]}}
+    seen = post(at, "/plan", **body)
+    assert seen["ready"], seen
+    assert seen["advanced"][0].endswith("elpaso-fw holds the ports in its rules.")
+    for side, found in zip(body["sides"], seen["sides"], strict=True):
+        side["approve"] = found["approve"]
+        side.pop("sign", None)
+    made = post(at, "", **body, name=seen["name"])
+    assert go(at, made["id"], SIGN)["state"] == "active"
+    applied = {address: t for address, t in at.tasks if t["op"] == "vpn-apply"}
+    assert applied[ASA]["ports"] is None and applied[SRX]["ports"] == {"tcp": ["443"], "udp": []}  # fmt: skip
+    assert "destination-port 443-443" in text(at.shells[SRX])
+    body = want(at, "asa", "tik") | {"advanced": {"ports": ["tcp/443"]}}
+    r = at.client.post("/site-vpn/plan", json=body)
+    assert r.status_code == 422 and "Neither of these two" in r.json()["detail"]

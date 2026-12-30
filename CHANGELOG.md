@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.3 · 2026-12-30 · `0fa691c45473`
+
+### Features and improvements
+
+- Advanced in Connect two firewalls takes allowed ports, like tcp/443 and udp/5060-5061. Only those pass through the tunnel then. FortiGate, Palo Alto, Sophos and Juniper SRX firewalls hold them, and one of them at either end is enough.
+
 ## 2026.12.30.2 · 2026-12-30 · `5c28da360ff2`
 
 ### Features and improvements

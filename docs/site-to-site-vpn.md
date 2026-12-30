@@ -70,9 +70,10 @@ Everything has the name of the tunnel, such as `st-aus-dal-4f1a`. Nothing of you
 - **Renew the keys.** The IKE keys after 1 to 24 hours (8 unless you say otherwise), the IPsec keys after 1 to 24 hours (1), and not later than the IKE keys.
 - **Key exchange group.** Group 14 or 20. Stratum takes 20 where both firewalls offer it. OPNsense, Sophos and Meraki get 14.
 - **Your own pre-shared key.** 20 to 64 letters and digits, nothing else, because the key goes into commands on some makes. Stratum keeps it only until the tunnel is built, like its own.
-- Encryption stays IKEv2 with AES-256 and SHA-256. Stratum allows all traffic between the paired networks. To narrow it to single ports, edit the rules Stratum made on the firewalls; they have the name of the tunnel.
+- **Allowed ports.** Empty means all traffic between the paired networks. List up to 12 ports or ranges, like `tcp/443, udp/5060-5061`, and only those pass, whichever site opens the connection. Nothing else does, not even ping. Stratum holds the ports in the rules it makes on a FortiGate (a custom service), a Palo Alto firewall (service objects), a Sophos Firewall (a service) and a Juniper SRX (an application). One of these at either end is enough, because all traffic of the tunnel passes its rules; the review names the firewall that holds the ports. With two other makes Stratum refuses ports: narrow the rules it made on the firewalls yourself, they have the name of the tunnel.
+- Encryption stays IKEv2 with AES-256 and SHA-256.
 
-**Change it**, on a tunnel that is built, removes the tunnel and opens the same steps again with what it had: firewalls, addresses, networks, pairs and key lifetimes. The sites cannot reach each other in between, and a firewall that asked for a sign-in asks again. A relay at a site that is older than this release builds with 8 hours and 1 hour until it has updated itself.
+**Change it**, on a tunnel that is built, removes the tunnel and opens the same steps again with what it had: firewalls, addresses, networks, pairs, ports and key lifetimes. The sites cannot reach each other in between, and a firewall that asked for a sign-in asks again. A relay at a site that is older than this release builds with 8 hours and 1 hour until it has updated itself.
 
 ## Cisco Meraki MX
 

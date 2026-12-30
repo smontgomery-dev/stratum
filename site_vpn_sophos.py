@@ -60,6 +60,7 @@ class End(makes.Sophos):
     ROUTED = False  # the connection names the networks of both sites
     SIGN = True
     DH = (14,)
+    PORTS = True  # its two rules can name the ports that pass
     MESH = True  # every network of this site with every network of the other
     PORT = 4444
 
@@ -124,7 +125,7 @@ class End(makes.Sophos):
         here, there = ", ".join(task["local"]), ", ".join(task["remote"])
         return [
             line("tunnel", "change", f"Add the IPsec connection {name} on {link['name']} to {task['peer']}, site to site, with the new IPsec profile {name}: IKEv2, AES-256, SHA2-256, group {task['dh']}, with a key made by Stratum."),
-            line("policy", "change", f"Allow all traffic between {here} (zone {', '.join(zones)}) and {there} (zone VPN), both ways, with logging and without scanning: the firewall rules {name}_out and {name}_in at the top, and an IP host for each network."),
+            line("policy", "change", f"Allow {side.traffic(task)} between {here} (zone {', '.join(zones)}) and {there} (zone VPN), both ways, with logging and without scanning: the firewall rules {name}_out and {name}_in at the top, and an IP host for each network."),
         ]  # fmt: skip
 
     def bodies(self, found, task):
@@ -159,6 +160,23 @@ class End(makes.Sophos):
                 ("VPNIPSecConnection", name),
             )
         )  # fmt: skip
+        services = ""
+        if ports := side.ports(t):
+            # One service with a detail for each port or range. A range has a colon, as
+            # in Sophos' Ansible module sfos_service.
+            details = "".join(
+                f"<ServiceDetail><Protocol>{kind.upper()}</Protocol><SourcePort>1:65535</SourcePort>{tag('DestinationPort', port.replace('-', ':'))}</ServiceDetail>"
+                for kind in ("tcp", "udp")
+                for port in ports.get(kind) or []
+            )  # fmt: skip
+            out.append(
+                (
+                    "the ports",
+                    f"<Services>{tag('Name', name + '_ports')}<Description>Made by Stratum</Description><Type>TCPorUDP</Type><ServiceDetails>{details}</ServiceDetails></Services>",
+                    ("Services", name + "_ports"),
+                )
+            )  # fmt: skip
+            services = f"<Services>{tag('Service', name + '_ports')}</Services>"
         nets = {way: "".join(tag("Network", h) for h in hosts[way]) for way in hosts}
         for rule, come, source, go, target in (
             (f"{name}_out", zones, "local", "<Zone>VPN</Zone>", "remote"),
@@ -167,7 +185,7 @@ class End(makes.Sophos):
             out.append(
                 (
                     "the firewall rules",
-                    f"<FirewallRule>{tag('Name', rule)}<Description>Made by Stratum</Description><Status>Enable</Status><IPFamily>IPv4</IPFamily><Position>Top</Position><PolicyType>Network</PolicyType><NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><SourceZones>{come}</SourceZones><SourceNetworks>{nets[source]}</SourceNetworks><Schedule>All The Time</Schedule><DestinationZones>{go}</DestinationZones><DestinationNetworks>{nets[target]}</DestinationNetworks></NetworkPolicy></FirewallRule>",
+                    f"<FirewallRule>{tag('Name', rule)}<Description>Made by Stratum</Description><Status>Enable</Status><IPFamily>IPv4</IPFamily><Position>Top</Position><PolicyType>Network</PolicyType><NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><SourceZones>{come}</SourceZones><SourceNetworks>{nets[source]}</SourceNetworks>{services}<Schedule>All The Time</Schedule><DestinationZones>{go}</DestinationZones><DestinationNetworks>{nets[target]}</DestinationNetworks></NetworkPolicy></FirewallRule>",
                     ("FirewallRule", rule),
                 )
             )  # fmt: skip
@@ -201,7 +219,13 @@ class End(makes.Sophos):
     async def own(self, name):
         """(kind, name) of what belongs to the tunnel, in the order to remove."""
         name, out = named(name), []
-        for kind in ("FirewallRule", "VPNIPSecConnection", "IPHost", "VPNProfile"):
+        for kind in (
+            "FirewallRule",
+            "Services",
+            "VPNIPSecConnection",
+            "IPHost",
+            "VPNProfile",
+        ):
             for r in await self.rows(kind):
                 got = called(r)
                 if got == name or got.startswith(name + "_"):

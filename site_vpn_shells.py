@@ -270,7 +270,11 @@ class Asa(End, makes.Asa):
         await self.do("protocol esp integrity sha-256", what)
         if policy:
             await self.do(f"crypto ikev2 policy {policy}", what, no(f"no crypto ikev2 policy {policy}"))  # fmt: skip
-            for row in (*self.POLICY, f"group {t['dh']}", f"lifetime seconds {side.life(t)[0] * 3600}"):
+            for row in (
+                *self.POLICY,
+                f"group {t['dh']}",
+                f"lifetime seconds {side.life(t)[0] * 3600}",
+            ):
                 await self.do(row, what)
         group = f"tunnel-group {peer}"
         await self.do(f"{group} type ipsec-l2l", what, no(f"clear configure tunnel-group {peer}"))  # fmt: skip
@@ -359,6 +363,7 @@ class Asa(End, makes.Asa):
 
 class Srx(End, makes.Srx):
     ROUTED = True  # one selector for everything, or one for each pair of networks
+    PORTS = True  # its policies can name the ports that pass
 
     async def facts(self):
         links, moving = [], set()
@@ -448,7 +453,7 @@ class Srx(End, makes.Srx):
         return [
             line("tunnel", "change", f"Add the IPsec tunnel {name} on {link['name']} to {task['peer']}: IKEv2, AES-256, SHA-256, group {task['dh']}, with a key made by Stratum. It is the new interface st0.{unit}, in a new zone {name}.{allow}"),
             line("routes", "change", f"Send traffic for {there} into the tunnel." if routed(task) else f"The SRX sends traffic for {there} into the tunnel by itself while the tunnel is up."),
-            line("policy", "change", f"Allow all traffic between {here} (zone {', '.join(zones)}) and {there}, both ways, with logging: the policies {name}-out and {name}-in."),
+            line("policy", "change", f"Allow {side.traffic(task)} between {here} (zone {', '.join(zones)}) and {there}, both ways, with logging: the policies {name}-out and {name}-in."),
             line("commit", "change", "Commit. Junos takes the changes back by itself after five minutes unless Stratum confirms them."),
         ]  # fmt: skip
 
@@ -492,6 +497,16 @@ class Srx(End, makes.Srx):
         book = "set security address-book global address"
         for way in ("local", "remote"):
             sets += [f"{book} {name}-{way}-{n} {network}" for n, network in enumerate(t[way], 1)]  # fmt: skip
+        application = "any"
+        if ports := side.ports(t):
+            # An application of its own with one term for each port or range, as in
+            # Juniper's "Security Policy Applications and Application Sets".
+            application, n = name, 0
+            for kind in ("tcp", "udp"):
+                for port in ports.get(kind) or []:
+                    n += 1
+                    low, _, high = port.partition("-")
+                    sets.append(f"set applications application {name} term t{n} protocol {kind} destination-port {low}-{high or low}")  # fmt: skip
         for zone in zones:
             for rule, come, go, source, target in (
                 (f"{name}-out", zone, name, "local", "remote"),
@@ -502,7 +517,7 @@ class Srx(End, makes.Srx):
                 )
                 sets += [f"{at} match source-address {name}-{source}-{n}" for n, _ in enumerate(t[source], 1)]  # fmt: skip
                 sets += [f"{at} match destination-address {name}-{target}-{n}" for n, _ in enumerate(t[target], 1)]  # fmt: skip
-                sets += [f"{at} match application any", f"{at} then permit", f"{at} then log session-close"]  # fmt: skip
+                sets += [f"{at} match application {application}", f"{at} then permit", f"{at} then log session-close"]  # fmt: skip
         if allow := self.ike(found, link):
             sets.append(allow)
         await self.alone()
@@ -541,6 +556,7 @@ class Srx(End, makes.Srx):
             (r"set security zones security-zone \S+", True),
             (r"set security policies from-zone \S+ to-zone \S+ policy \S+", True),
             (r"set security address-book global address \S+", True),
+            (r"set applications application \S+", True),
             (r"set routing-options static route \S+", False),
             (r"set interfaces st0 unit \d+", False),
         )
@@ -560,7 +576,7 @@ class Srx(End, makes.Srx):
                 if yes and path not in out:
                     out.append(path)
         # What uses something goes first.
-        order = ("policies", "zones", "routing-options", "ipsec vpn", "ipsec policy", "ipsec proposal", "ike gateway", "ike policy", "ike proposal", "address-book", "interfaces")  # fmt: skip
+        order = ("policies", "zones", "routing-options", "ipsec vpn", "ipsec policy", "ipsec proposal", "ike gateway", "ike policy", "ike proposal", "address-book", "applications", "interfaces")  # fmt: skip
         out.sort(key=lambda p: next(n for n, k in enumerate(order) if k in p))
         return ["delete " + p.removeprefix("set ") for p in out]
 

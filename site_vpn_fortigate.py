@@ -41,9 +41,11 @@ TWO = "cmdb/vpn.ipsec/phase2-interface"
 ROUTE = "cmdb/router/static"
 ADDRESS = "cmdb/firewall/address"
 POLICY = "cmdb/firewall/policy"
+SERVICE = "cmdb/firewall.service/custom"
 FORWARD, BACK = 38, 14
 
 ROUTED = True  # one selector for everything, with routes into the tunnel
+PORTS = True  # its two policies can name the ports that pass
 SIGN = False  # works with the key Stratum stores, when that may write
 
 
@@ -143,7 +145,7 @@ def lines(found, task):
     return [
         line("tunnel", "change", f"Add the IPsec tunnel {name} on {task['link']} to {task['peer']}: IKEv2, AES-256, SHA-256, group {task['dh']}, with a key made by Stratum."),
         line("routes", "change", f"Send traffic for {there} into the tunnel, and drop it while the tunnel is down."),
-        line("policy", "change", f"Allow all traffic between {here} (on {', '.join(inside)}) and {there}, both ways, with logging: the policies {name}-out and {name}-in, without security profiles."),
+        line("policy", "change", f"Allow {side.traffic(task)} between {here} (on {', '.join(inside)}) and {there}, both ways, with logging: the policies {name}-out and {name}-in, without security profiles."),
     ]  # fmt: skip
 
 
@@ -217,7 +219,13 @@ class End(setup.Gate):
             {"name": n}
             for n in sorted({side.behind(self.found, x)[0] for x in t["local"]})
         ]
-        await self.policies(inside, [{"name": name}], sides)
+        service = "ALL"
+        if ports := side.ports(t):
+            # A service of its own, which the two policies name in place of ALL.
+            service = f"{name}-ports"
+            ranges = {f"{kind}-portrange": " ".join(ports[kind]) for kind in ("tcp", "udp") if ports.get(kind)}  # fmt: skip
+            await self.add("policy", SERVICE, "name", {"name": service, **ranges, "comment": self.note()})  # fmt: skip
+        await self.policies(inside, [{"name": name}], sides, service)
         number = max((int(r.get("seq-num") or 0) for r in await table(self.api, ROUTE, "routes")), default=0)  # fmt: skip
         for network in t["remote"]:
             for more in (
@@ -229,7 +237,7 @@ class End(setup.Gate):
                 await self.add("routes", ROUTE, "seq-num", body)
         await self.kept()
 
-    async def policies(self, inside, tunnel, sides):
+    async def policies(self, inside, tunnel, sides, service="ALL"):
         """Above the other policies, because one of them may deny everything, but below
         Stratum's own block lists. They only ever match traffic of the new tunnel."""
         rows = await table(self.api, POLICY, "policy")
@@ -250,7 +258,7 @@ class End(setup.Gate):
                 "dstaddr": target,
                 "action": "accept",
                 "schedule": "always",
-                "service": [{"name": "ALL"}],
+                "service": [{"name": service}],
                 "logtraffic": "all",
                 "nat": "disable",
                 "status": "enable",
@@ -283,6 +291,7 @@ class End(setup.Gate):
         steps = (
             ("routes", ROUTE, "seq-num", lambda r: r.get("comment") == note or r.get("device") == name),
             ("policy", POLICY, "policyid", lambda r: r.get("name") in own),
+            ("policy", SERVICE, "name", lambda r: r.get("name") == f"{name}-ports"),
             ("policy", ADDRESS, "name", lambda r: re.fullmatch(rf"{re.escape(name)}-(local|remote)-\d+", str(r.get("name")))),
             ("tunnel", TWO, "name", lambda r: r.get("phase1name") == name),
             ("tunnel", ONE, "name", lambda r: r.get("name") == name),
