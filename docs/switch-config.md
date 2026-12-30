@@ -4,9 +4,31 @@ An administrator can configure a switch without a CLI. Open one switch and choos
 
 ![The Configure page of one switch](switch-config.png)
 
-It opens on **Ports**: every port with its state (up, down, turned off by an administrator, or blocked by the switch with the reason), its VLAN and what is connected to it, from the switch's last report. Filter by state or search for a port, a description or a connected device. Open a port to see what is connected, change its [settings](port-config.md), restart it, or turn a blocked port back on. **Change several ports at once** is under the list. The other topics are grouped on the left: **Network** (VLANs, IP interfaces, static routes, VRFs), **Links and protection** (port-channels, spanning tree, access lists) and **More** (routing protocols and the command line).
+The page is modelled on the switch pages of a Meraki dashboard, and it is the same for every make of switch: the same menu, the same forms and the same steps. Only the **Commands** in the review differ, because they are written for that switch's software.
 
-In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **Change** or **Remove**, fill in the form, and read the review. It says in plain words what will change and shows the exact configuration. **Apply** sends it to this switch only.
+## The menu
+
+| | |
+|---|---|
+| **Switch** | **Ports** and **Link aggregation** (port-channels) |
+| **Network** | **VLANs**, **IP interfaces**, **Static routes**, **VRFs** |
+| **Protection** | **Spanning tree**, **Access lists** |
+| **More** | **Routing protocols** (where Stratum writes the commands) and the **Command line** |
+
+Every switch has every entry. Where Stratum has no commands yet for a topic on that switch's software, the entry is grey, and the page says so and offers the command line. The table below says which.
+
+## Ports
+
+**Ports** shows the front of the switch, and under it every port with its status (up, down, turned off by an administrator, or blocked by the switch with the reason), its type, its VLAN and what is connected to it, from the switch's last report. Filter by status or search for a port, a name or a connected device.
+
+- Click a port, in the table or on the switch, to open it: what is connected, its [settings](port-config.md), **Restart port**, or turning a blocked port back on.
+- Tick ports to change several at once, then **Edit**. Shift-click takes a range, and Ctrl-click on the switch adds a port to the selection.
+
+## Three steps for every change
+
+1. **Settings.** In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **Change** or **Remove** and fill in the form. The form has the same fields in the same order on every switch. A field the switch's software has no setting for stays in its place, greyed out.
+2. **Review.** What will change in plain words, what loses its connection, and **Commands**: the exact lines for this switch, with **Copy**.
+3. **Apply** sends it to this switch only, and Stratum reads it back.
 
 ## What each platform takes
 
@@ -31,7 +53,7 @@ In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **C
 | VRF of an interface or route | ✓ | ✓ | ✓ | — | — |
 | Static routes, one next hop each | ✓ | ✓ | ✓, without distance | ✓ | ✓ |
 | Port-channels | ✓, ae0 to ae127 | ✓, numbers 1 to 128 | — | — | — |
-| Spanning tree | — | ✓, Rapid PVST+, RSTP or MST | — | — | — |
+| Spanning tree | — | ✓, Rapid PVST+, RSTP or MST | — | — | ✓, RSTP or MST |
 | IPv4 access lists | — | ✓, without TCP replies and logging | — | — | — |
 | IP routing on or off | — | — | — | ✓ | ✓ |
 | Port mirrors | ✓ | — | — | ✓ | ✓ |
@@ -39,7 +61,7 @@ In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **C
 
 Port-channels on these five: Junos and Dell OS10 have them, with LACP active, passive or always on; the VLANs of one are changed under **Ports** like those of a port. A port that leaves is shut down first. On Junos, port-channel 4 is `ae4`; Stratum raises the chassis `device-count` when a new one needs room and never lowers it, and a port that joins loses its own unit 0. OS10 cannot undo by itself, so when the switch refuses a line in the middle, Stratum takes back what it can and says what stayed. Cisco Business is left out because no Cisco page that could be read shows how a port leaves a port-channel. SONiC and ArubaOS-Switch are still open.
 
-Spanning tree and access lists on these five: Dell OS10 has both. An OS10 switch runs Rapid PVST+ unless its configuration says otherwise; RSTP and MST have one priority for the switch, and Stratum writes the priority of the mode it turns on. A switch with spanning tree turned off is shown and left alone. An access list on OS10 goes on a VLAN's IP interface, in or out; a list with a rule Stratum has no field for (a remark, a counter, TCP flags) is shown and left alone. Junos (firewall filters), SONiC, ArubaOS-Switch and Cisco Business are still open for both.
+Spanning tree and access lists on these five: Dell OS10 has both. An OS10 switch runs Rapid PVST+ unless its configuration says otherwise; RSTP and MST have one priority for the switch, and Stratum writes the priority of the mode it turns on. A switch with spanning tree turned off is shown and left alone. An access list on OS10 goes on a VLAN's IP interface, in or out; a list with a rule Stratum has no field for (a remark, a counter, TCP flags) is shown and left alone. Cisco Business has spanning tree: RSTP, which it runs unless told otherwise, or MST, with the one priority of the switch (`spanning-tree mode`, `spanning-tree priority`). A Cisco Business switch that runs a tree for each VLAN (PVST+ or Rapid PVST+, 126 VLANs at most) or has spanning tree turned off is shown and left alone. Junos (firewall filters), SONiC and ArubaOS-Switch are still open for both, and Cisco Business for access lists.
 
 The page leaves out what the platform does not take. Settings and interfaces it cannot change are shown and left alone. OSPF, BGP, HSRP, VRRP and DHCP servers are not covered.
 

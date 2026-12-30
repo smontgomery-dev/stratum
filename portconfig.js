@@ -13,9 +13,10 @@ const portConfig = (() => {
     nxos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe'].includes(f)),
     eos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe','speed','duplex','mtu'].includes(f)),
     aoscx:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans'],
-    cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','poe','storm'],
+    cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','bpdu_guard','poe','storm'],
     'unifi-device':['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','speed','duplex','poe','storm'],
   };
+  const BPDU_TWO = ['fortiswitch','os10','aoss']; // drivers.BPDU_TWO
   const WAIT = 180000;
   const UNDOING = 25*60000; // Longer than port_config.UNDO_UNTIL.
   const BULK = 200; // Matches approvals.BULK.
@@ -54,6 +55,22 @@ const portConfig = (() => {
   function problem(title, text, actions='') {
     draw(`<div class="pc-note failed" role="alert"><b>${escapeText(title)}</b><p>${escapeText(text)}</p></div>
       <div class="actions"><button type="button" data-pc-close>Close</button>${actions}</div>`);
+  }
+
+
+  // ---------------------------------------------------------------- shared by every change
+  // Every change to a switch takes the same three steps, whatever its make.
+  const STEPS = ['Settings','Review','Apply'];
+  const steps = at => `<ol class="cfg-steps" aria-label="Steps">${STEPS.map((name, i) => `<li${i+1 === at ? ' aria-current="step"' : ''} class="${i+1 < at ? 'done' : ''}"><b>${i+1}</b>${name}</li>`).join('')}</ol>`;
+  // The one part that differs between makes: the lines for this switch's software.
+  function commands(d, lines) {
+    const os = platforms[d.platform] || d.platform, through = {'unifi-device':'its UniFi controller', fortiswitch:'its FortiGate'}[d.platform];
+    return `<section class="cfg-commands"><header><h4>Commands</h4><span>${escapeText(os)}</span>${lines?.length ? '<button type="button" data-copy>Copy</button>' : ''}</header>
+      ${lines?.length ? `<pre>${escapeText(lines.join('\n'))}</pre>` : `<p class="pc-hint">${through ? `No command lines: Stratum makes this change through ${through}.` : 'No command lines are needed for this.'}</p>`}</section>`;
+  }
+  function wireCopy(el, lines) {
+    const b = el.querySelector('.cfg-commands [data-copy]');
+    if (b) b.onclick = async () => { try { await navigator.clipboard.writeText(lines.join('\n')); b.textContent = 'Copied' } catch { b.textContent = 'Select the text to copy' } };
   }
 
   // ---------------------------------------------------------------- server calls
@@ -135,14 +152,15 @@ const portConfig = (() => {
     : ({off:'Off', auto:'Automatic', default:'Switch default', on:'On', full:'Full', half:'Half'}[x] || String(x));
 
   // The whole workflow: edit, see what will change, Apply. The result shows in place.
-  function form(config, note) {
+  // Step 1 of 3, the same on every switch: all settings in one order. A setting the
+  // switch's software has no command for stays in its place, greyed out with the reason.
+  function form(config, note, typed = null) {
     const view = ctx.view, can = f => view.editable.includes(f), has = f => view.features.includes(f);
-    const v = config;
+    const v = config, os = platforms[ctx.d.platform] || ctx.d.platform;
     ctx.config = config;
     const options = (list, value) => list.map(([k,label]) => `<option value="${escapeText(k)}"${String(k)===String(value)?' selected':''}>${escapeText(label)}</option>`).join('');
     const seg = (name, list, value, off) => `<div class="segmented pc-seg" role="group" data-name="${name}">${list.map(([k,label]) =>
       `<button type="button" data-value="${k}" aria-pressed="${String(k)===String(value)}"${off?' disabled':''}>${label}</button>`).join('')}</div>`;
-    const vlanInput = (name, value, off, hint='') => `<input name="${name}" inputmode="numeric" list="pc-vlans" autocomplete="off" value="${escapeText(value ?? '')}" placeholder="${escapeText(hint || '1 to 4094')}"${off?' disabled':''}>`;
     const fixed = ['routed','other'].includes(config.mode);
     // Junos, OS10, SONiC and ArubaOS-Switch keep a port's tagged VLANs as a list (drivers.PORT_OTHERS).
     const listed = ['junos','os10','sonic','aoss'].includes(ctx.d.platform);
@@ -151,56 +169,60 @@ const portConfig = (() => {
     const own = unifi ? 'Custom (set in UniFi)' : 'Custom (set on the switch)';
     const modes = [['access','Access'],['trunk','Trunk']];
     if (config.mode === 'dynamic') modes.unshift(['dynamic','Automatic']);
-    const hints = [];
-    if (unifi && member) hints.push('Part of a link aggregation. Everything but its description is set in UniFi.');
-    else if (member) hints.push(`Part of port-channel ${escapeText(config.channel)}: VLANs are set on the port-channel.`);
-    if (unifi && !config.enabled) hints.push('UniFi keeps no VLAN for a port that is off. Choose it when you turn the port on.');
-    if (config.mode === 'routed') hints.push('Routed port: VLANs do not apply.');
-    if (unifi && config.mode === 'other') hints.push('A port profile or a special mode in UniFi sets this port, so only its description changes here.');
-    else if (config.mode === 'other') hints.push('This port uses a special mode set on the switch, so its VLANs are not changed here.');
-    const more = ['voice_vlan','edge','bpdu_guard','speed','duplex','poe','storm','mtu'].filter(f => has(f) && !member && !(unifi && !can(f)) && !(fixed && ['voice_vlan','edge','bpdu_guard'].includes(f)));
+    if (config.mode === 'routed') modes.push(['routed','Routed']);
+    if (config.mode === 'other') modes.push(['other','Special']);
+    const L2 = ['mode','access_vlan','native_vlan','allowed_vlans','voice_vlan','edge','bpdu_guard'];
+    // Why a setting cannot be changed here, or '' when it can.
+    const why = f => !has(f) ? 'Not available on '+os
+      : member && !['description','enabled'].includes(f) ? (unifi ? 'Set in UniFi for the link aggregation' : 'Set on port-channel '+config.channel)
+      : fixed && L2.includes(f) ? (config.mode === 'routed' ? 'Not on a routed port' : unifi ? 'Set by a port profile in UniFi' : 'Set by a special mode on the switch')
+      : !can(f) ? (unifi ? 'Set in UniFi' : 'Cannot be changed on this port') : '';
+    const off = f => !!why(f);
+    const tip = f => why(f) ? `<small class="pc-why">${escapeText(why(f))}</small>` : '';
+    const vlanInput = (name, value, hint='') => `<input name="${name}" inputmode="numeric" list="pc-vlans" autocomplete="off" value="${escapeText(off(name) ? '' : value ?? '')}" placeholder="${escapeText(off(name) ? '—' : hint || '1 to 4094')}"${off(name)?' disabled':''}>`;
     const speeds = [['auto','Automatic'], ...view.speeds.map(s => [s, speedName(s)])];
     if (config.speed === 'custom') speeds.unshift(['custom',own]);
     const poe = [['auto','On'],['off','Off']];
     if (config.poe === 'custom') poe.unshift(['custom', own]);
+    const pick = (name, label, list, value) => `<label>${label}<select name="${name}"${off(name)?' disabled':''}>${off(name) ? '<option>—</option>' : options(list, value)}</select>${tip(name)}</label>`;
     const other = ['nxos','iosxe'].includes(ctx.d.platform);
-    draw(`<form id="pc-form" novalidate>
-      ${note ? `<div class="pc-note ${note.ok ? 'ok' : 'failed'}" role="${note.ok ? 'status' : 'alert'}">${escapeText(note.text)}${note.without ? '<br><button type="button" id="pc-without">Apply without automatic undo</button>' : ''}</div>` : ''}
-      <label${has('description') ? '' : ' hidden'}>Description<input name="description" maxlength="64" autocomplete="off" value="${escapeText(v.description || '')}" placeholder="What is plugged in here"${can('description')?'':' disabled'}></label>
-      <div class="pc-row"><span class="pc-label">Port</span>${seg('enabled', [['true','On'],['false','Off']], String(v.enabled), !can('enabled'))}</div>
-      ${fixed || member || !has('mode') ? '' : `
-      <div class="pc-row"><span class="pc-label">Type</span>${seg('mode', modes, v.mode, !can('mode'))}</div>
+    draw(`<form id="pc-form" novalidate>${steps(1)}
+      ${note ? `<div class="pc-note ${note.ok ? 'ok' : 'failed'}" role="${note.ok ? 'status' : 'alert'}">${escapeText(note.text)}${note.without ? '<br><button type="button" id="pc-without">Review without automatic undo</button>' : ''}</div>` : ''}
+      <label>Name<input name="description" maxlength="64" autocomplete="off" value="${escapeText(v.description || '')}" placeholder="${off('description') ? '—' : 'What is plugged in here'}"${off('description')?' disabled':''}>${tip('description')}</label>
+      <div class="pc-row"><span class="pc-label">Port status${tip('enabled')}</span>${seg('enabled', [['true','Enabled'],['false','Disabled']], String(v.enabled), off('enabled'))}</div>
+      <div class="pc-row"><span class="pc-label">Type${tip('mode')}</span>${seg('mode', modes, v.mode, off('mode'))}</div>
       <div class="pc-grid">
-        <label data-for="access">VLAN${vlanInput('access_vlan', v.access_vlan, !can('access_vlan'))}</label>
-        <label data-for="trunk">Native VLAN${vlanInput('native_vlan', v.native_vlan, !can('native_vlan'), listed && config.native_vlan == null ? 'None' : '')}</label>
-        <label data-for="trunk">Allowed VLANs<input name="allowed_vlans" autocomplete="off" value="${escapeText(v.allowed_vlans === 'all' || (listed && v.allowed_vlans === 'none') ? '' : v.allowed_vlans)}" placeholder="${listed && ctx.d.platform !== 'junos' ? 'Such as 20,30-40' : 'All'}"${can('allowed_vlans')?'':' disabled'}></label>
-      </div>`}
-      ${hints.map(n => `<p class="pc-hint">${n}</p>`).join('')}
+        <label data-for="access">VLAN${vlanInput('access_vlan', v.access_vlan)}${tip('access_vlan')}</label>
+        <label data-for="access">Voice VLAN${vlanInput('voice_vlan', Number.isInteger(v.voice_vlan) ? v.voice_vlan : '', v.voice_vlan==='custom' ? own : 'None')}${tip('voice_vlan')}</label>
+        <label data-for="trunk">Native VLAN${vlanInput('native_vlan', v.native_vlan, listed && config.native_vlan == null ? 'None' : '')}${tip('native_vlan')}</label>
+        <label data-for="trunk">Allowed VLANs<input name="allowed_vlans" autocomplete="off" value="${escapeText(off('allowed_vlans') || v.allowed_vlans === 'all' || (listed && v.allowed_vlans === 'none') ? '' : v.allowed_vlans)}" placeholder="${off('allowed_vlans') ? '—' : listed && ctx.d.platform !== 'junos' ? 'Such as 20,30-40' : 'All'}"${off('allowed_vlans')?' disabled':''}>${tip('allowed_vlans')}</label>
+      </div>
       <p class="pc-hint" id="pc-vlan-hint" hidden></p>
-      ${more.length || view.can_save || other ? `<details class="pc-more"><summary>More settings</summary><div class="pc-grid">
-        ${more.includes('voice_vlan') ? `<label>Voice VLAN${vlanInput('voice_vlan', Number.isInteger(v.voice_vlan) ? v.voice_vlan : '', !can('voice_vlan'), v.voice_vlan==='custom' ? own : 'None')}</label>` : ''}
-        ${more.includes('poe') ? `<label>PoE<select name="poe">${options(poe, v.poe)}</select></label>` : ''}
-        ${more.includes('speed') ? `<label>Speed<select name="speed">${options(speeds, v.speed)}</select></label>` : ''}
-        ${more.includes('duplex') ? `<label>Duplex<select name="duplex">${options([['auto','Automatic'],['full','Full'],['half','Half']], v.duplex)}</select></label>` : ''}
-        ${more.includes('bpdu_guard') ? `<label>BPDU guard<select name="bpdu_guard"${can('bpdu_guard')?'':' disabled'}>${options([...(ctx.d.platform === 'fortiswitch' ? [] : [['default','Switch default']]),['on','On'],['off','Off']], v.bpdu_guard)}</select></label>` : ''}
-        ${more.includes('storm') ? `<label>Storm control %<input name="storm" inputmode="decimal" autocomplete="off" value="${escapeText(['off','custom'].includes(v.storm) ? '' : v.storm)}" placeholder="${v.storm==='custom' ? own : 'Off'}"></label>` : ''}
-        ${more.includes('mtu') ? `<label>MTU (bytes)<input name="mtu" inputmode="numeric" autocomplete="off" value="${escapeText(v.mtu === 'default' ? '' : v.mtu ?? '')}" placeholder="${mtuDefault ? 'Switch default' : '1280 to 9216'}"></label>` : ''}
-        ${more.includes('edge') ? `<label class="pc-check"><input type="checkbox" name="edge"${v.edge?' checked':''}${can('edge')?'':' disabled'}><span>Edge port (PortFast): for end devices only</span></label>` : ''}
-        ${view.can_save ? `<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so the change survives a restart</span></label>` : ''}
-      </div>${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}</details>` : ''}
+      <h4 class="pc-part">Link</h4>
+      <div class="pc-grid">
+        ${pick('speed', 'Link speed', speeds, v.speed)}
+        ${pick('duplex', 'Duplex', [['auto','Automatic'],['full','Full'],['half','Half']], v.duplex)}
+        ${pick('poe', 'PoE', poe, v.poe)}
+        <label>MTU (bytes)<input name="mtu" inputmode="numeric" autocomplete="off" value="${escapeText(off('mtu') || v.mtu === 'default' ? '' : v.mtu ?? '')}" placeholder="${off('mtu') ? '—' : mtuDefault ? 'Switch default' : '1280 to 9216'}"${off('mtu')?' disabled':''}>${tip('mtu')}</label>
+      </div>
+      <h4 class="pc-part">Protection</h4>
+      <div class="pc-grid">
+        ${pick('edge', 'Edge port (PortFast)', [['','Off'],['1','On: for end devices only']], v.edge ? '1' : '')}
+        ${pick('bpdu_guard', 'BPDU guard', [...(BPDU_TWO.includes(ctx.d.platform) ? [] : [['default','Switch default']]),['on','On'],['off','Off']], v.bpdu_guard)}
+        <label>Storm control %<input name="storm" inputmode="decimal" autocomplete="off" value="${escapeText(off('storm') || ['off','custom'].includes(v.storm) ? '' : v.storm ?? '')}" placeholder="${off('storm') ? '—' : v.storm==='custom' ? own : 'Off'}"${off('storm')?' disabled':''}>${tip('storm')}</label>
+      </div>
+      ${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}
       ${unifi && !preview() && ['auto','custom'].includes(config.poe) && ctx.p.poe ? '<div id="pc-power"><button type="button" class="pc-link" id="pc-cycle">Restart the power of this port (PoE)</button></div>' : ''}
       <datalist id="pc-vlans">${view.vlans.map(id => `<option value="${id}">`).join('')}</datalist>
       <div id="pc-summary" class="pc-summary" aria-live="polite"></div>
-      ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       ${ctx.noUndo ? '<label class="pc-check"><input type="checkbox" name="without_undo"><span>Apply without automatic undo. This switch could not hold one for the last change.</span></label>' : ''}
-      <div id="pc-warning" class="pc-note ci-keep warn" role="alert" hidden></div>
       <div id="pc-error" class="alert" role="alert" hidden></div>
-      <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>${view.approval ? 'Send for approval' : 'Apply'}</button></div>
+      <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>Review</button></div>
     </form>`);
     const f = $('pc-form');
     const value = name => f.querySelector(`.pc-seg[data-name=${name}] [aria-pressed=true]`)?.dataset.value;
     const fail = text => { $('pc-error').textContent = text; $('pc-error').hidden = false };
-    let confirmed = false, busy = false, sending = false, again = null;
+    let busy = false;
 
     // What the form says now, as the server expects it. Throws a sentence for a bad value.
     function collect() {
@@ -210,32 +232,32 @@ const portConfig = (() => {
         if (!/^\d{1,4}$/.test(text) || +text < 1 || +text > 4094) throw Error(label+' must be a number from 1 to 4094.');
         return +text;
       };
-      if (can('description')) s.description = f.description.value.trim();
-      if (can('enabled')) s.enabled = value('enabled') === 'true';
-      if (mode && can('mode') && mode !== 'dynamic') s.mode = mode;
-      if (mode && mode !== 'trunk' && can('access_vlan')) s.access_vlan = vlan('access_vlan', 'VLAN');
-      if (mode && mode !== 'access') {
+      if (!off('description')) s.description = f.description.value.trim();
+      if (!off('enabled')) s.enabled = value('enabled') === 'true';
+      if (!off('mode') && ['access','trunk'].includes(mode)) s.mode = mode;
+      if (mode !== 'trunk' && !off('access_vlan')) s.access_vlan = vlan('access_vlan', 'VLAN');
+      if (mode !== 'access') {
         // A trunk of these may carry no untagged VLAN, and an empty box leaves that as it is.
-        if (can('native_vlan') && !(listed && config.native_vlan == null && !f.native_vlan.value.trim())) s.native_vlan = vlan('native_vlan', 'Native VLAN');
-        if (can('allowed_vlans')) {
+        if (!off('native_vlan') && !(listed && config.native_vlan == null && !f.native_vlan.value.trim())) s.native_vlan = vlan('native_vlan', 'Native VLAN');
+        if (!off('allowed_vlans')) {
           const list = f.allowed_vlans.value.replace(/\s+/g, '').toLowerCase() || 'all';
           if (!['all','none'].includes(list) && !/^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(list)) throw Error('Allowed VLANs is a list such as 10,20,30-40. Leave it empty for all.');
           s.allowed_vlans = list;
         }
       }
-      if (f.voice_vlan && can('voice_vlan')) {
+      if (!off('voice_vlan')) {
         if (f.voice_vlan.value.trim()) s.voice_vlan = vlan('voice_vlan', 'Voice VLAN');
         else if (config.voice_vlan !== 'custom') s.voice_vlan = 'off';
       }
-      if (f.edge && can('edge')) s.edge = f.edge.checked;
-      for (const name of ['bpdu_guard','speed','duplex','poe']) if (f[name] && can(name) && f[name].value !== 'custom') s[name] = f[name].value;
-      if (f.storm && can('storm')) {
+      if (!off('edge')) s.edge = !!f.edge.value;
+      for (const name of ['bpdu_guard','speed','duplex','poe']) if (!off(name) && f[name].value !== 'custom') s[name] = f[name].value;
+      if (!off('storm')) {
         const text = f.storm.value.trim().replace(/%$/, '');
         if (text && !(+text > 0 && +text < 100)) throw Error('Storm control is a percentage between 0.01 and 99.99. Leave it empty for off.');
         if (text) s.storm = String(+text);
         else if (config.storm !== 'custom') s.storm = 'off';
       }
-      if (f.mtu && can('mtu')) {
+      if (!off('mtu')) {
         const text = f.mtu.value.trim();
         if (text && !(/^\d{4}$/.test(text) && +text >= 1280 && +text <= 9216)) throw Error('The MTU is a number from 1280 to 9216.'+(mtuDefault ? ' Leave it empty for the switch default.' : ''));
         // An empty box is the switch default where the switch can go back to it, and no change elsewhere.
@@ -246,20 +268,17 @@ const portConfig = (() => {
     }
     function refresh() {
       const mode = value('mode');
-      for (const el of f.querySelectorAll('[data-for]')) el.hidden = mode !== 'dynamic' && el.dataset.for !== mode;
-      confirmed = false;
-      $('pc-warning').hidden = $('pc-error').hidden = true;
-      $('pc-apply').textContent = preview() ? 'Update demo' : view.approval ? 'Send for approval' : 'Apply';
+      for (const el of f.querySelectorAll('[data-for]')) el.hidden = ['access','trunk'].includes(mode) && el.dataset.for !== mode;
+      $('pc-error').hidden = true;
       let changes = [], unknown = [];
       try {
         const s = collect();
-        changes = Object.keys(s).filter(k => s[k] !== config[k]).map(k => `<li><span>${FIELDS[k]}</span>${escapeText(show(k, config[k]))} → <b>${escapeText(show(k, s[k]))}</b></li>`);
+        changes = Object.keys(s).filter(k => s[k] !== config[k] && !(k === 'edge' && !s[k] && !config[k])).map(k => `<li><span>${FIELDS[k]}</span>${escapeText(show(k, config[k]))} → <b>${escapeText(show(k, s[k]))}</b></li>`);
         unknown = [s.access_vlan, s.native_vlan, s.voice_vlan].filter(n => Number.isInteger(n) && n !== 1 && view.vlans.length && !view.vlans.includes(n));
       } catch { changes = null }
       $('pc-vlan-hint').hidden = !unknown.length;
       $('pc-vlan-hint').textContent = unknown.length ? `VLAN ${unknown.join(', ')} is not in use on this switch yet. Make sure it exists.` : '';
       $('pc-summary').innerHTML = changes?.length ? `<ul>${changes.join('')}</ul>` : '';
-      showImpact([ctx], settings => Object.fromEntries(Object.entries(settings).filter(([k, x]) => x !== config[k])), collect, config);
       $('pc-apply').disabled = busy || (changes !== null && !changes.length);
     }
     for (const group of f.querySelectorAll('.pc-seg')) group.onclick = e => {
@@ -268,41 +287,86 @@ const portConfig = (() => {
       for (const item of group.children) item.setAttribute('aria-pressed', String(item === b));
       refresh();
     };
+    // Back from the review: what was typed is there again.
+    if (typed) {
+      for (const [name, text] of Object.entries(typed.fields)) if (f[name] && !f[name].disabled) f[name].value = text;
+      for (const [name, text] of Object.entries(typed.segs)) for (const b of f.querySelectorAll(`.pc-seg[data-name=${name}] button`)) b.setAttribute('aria-pressed', String(b.dataset.value === text));
+    }
     f.oninput = refresh;
     refresh();
     if ($('pc-other')) $('pc-other').onclick = () => { shut(); configureSwitch(ctx.d, ctx.port, portMode(ctx.p) === 'Trunk' ? 'Trunk' : 'Interface') };
     if ($('pc-cycle')) $('pc-cycle').onclick = () => cycle(config);
-    if (note?.without) $('pc-without').onclick = () => { again = note.without; confirmed = true; f.requestSubmit() };
-    f.onsubmit = async e => {
-      e.preventDefault();
-      if (busy) return;
-      let settings;
-      try { settings = again?.settings || collect() } catch (err) { return fail(err.message) }
+    // Step 2: the server plans the change, and the review shows it with its commands.
+    const plan = async (settings, without) => {
       const mine = ++run, button = $('pc-apply');
-      const request = {port:ctx.port, revision:view.job.id, settings, save:again ? again.save : !!f.save?.checked, reason:f.reason?.value.trim() || '',
-        without_undo:!!again || !!f.without_undo?.checked};
+      const request = {port:ctx.port, revision:view.job.id, settings, without_undo:without};
+      const kept = {fields:Object.fromEntries([...f.elements].filter(el => el.name && el.type !== 'checkbox').map(el => [el.name, el.value])),
+        segs:Object.fromEntries([...f.querySelectorAll('.pc-seg')].map(g => [g.dataset.name, g.querySelector('[aria-pressed=true]')?.dataset.value]))};
       busy = true;
       button.disabled = true;
       try {
-        const plan = preview() ? demoPlan(settings) : (await api(url(), request)).plan;
-        if (mine !== run) return;
-        if (plan.needs_confirm && !confirmed) {
-          // One extra click, only where the change can cut off a trunk or an uplink.
-          confirmed = true;
-          $('pc-warning').textContent = [plan.warnings[0], request.without_undo ? WITHOUT : plan.undo_note].filter(Boolean).join(' ');
-          $('pc-warning').hidden = false;
-          button.textContent = view.approval ? 'Send anyway' : 'Apply anyway';
-          return;
-        }
+        // The digest covers Save to startup, so the review asks again when that is unticked.
+        const found = preview() ? demoPlan(settings) : (await api(url(), {...request, save:view.can_save})).plan;
+        if (mine === run) review(found, request, config, () => form(config, null, kept));
+      } catch (err) { if (mine === run) fail(err.message) }
+      finally { busy = false; if (button.isConnected) button.disabled = false }
+    };
+    if (note?.without) $('pc-without').onclick = () => plan(note.without.settings, true);
+    f.onsubmit = e => {
+      e.preventDefault();
+      if (busy) return;
+      let settings;
+      try { settings = collect() } catch (err) { return fail(err.message) }
+      plan(settings, !!f.without_undo?.checked);
+    };
+  }
+
+  // Steps 2 and 3: what changes in plain words, the commands for this switch, and Apply.
+  function review(plan, request, config, back) {
+    const view = ctx.view, d = ctx.d, fields = plan.changes.map(c => c.field);
+    const after = plan.after || {...config, ...request.settings};
+    const cuts = config.enabled !== false && after.enabled !== false && (['mode','access_vlan','native_vlan','allowed_vlans','speed','duplex'].some(k => fields.includes(k)) || fields.includes('poe') && after.poe === 'off');
+    const effect = fields.includes('enabled') && after.enabled === false ? 'shut' : cuts ? 'change' : '';
+    const table = `<table class="pc-changes"><tbody>${plan.changes.map(c => `<tr><th>${escapeText(c.label)}</th><td><s>${escapeText(c.before || 'None')}</s> ${escapeText(c.after)}</td></tr>`).join('')}</tbody></table>
+      ${plan.warnings.map(w => `<div class="pc-note warn">${escapeText(w)}</div>`).join('')}
+      ${request.without_undo ? `<div class="pc-note warn">${WITHOUT}</div>` : plan.undo_note ? `<p class="pc-hint">${escapeText(plan.undo_note)}</p>` : ''}`;
+    const label = preview() ? 'Update demo' : view.approval ? 'Send for approval' : 'Apply';
+    draw(`<form id="pc-review" novalidate>${steps(2)}
+      <h3 class="ci-keep">Review the change to ${escapeText(ctx.port)}</h3>
+      ${effect && !preview() ? impact.tabs(table, [{device:d.id, port:ctx.port}], effect, {topic:'port', before:config, after}) : table}
+      ${commands(d, plan.lines)}
+      ${view.can_save ? '<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so the change survives a restart</span></label>' : ''}
+      ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
+      ${plan.needs_confirm || request.without_undo ? '<label class="pc-check pc-confirm"><input type="checkbox" name="confirm"><span>I have read this and want to continue</span></label>' : ''}
+      <div id="pc-warning" class="pc-note ci-keep warn" role="alert" hidden></div>
+      <div id="pc-error" class="alert" role="alert" hidden></div>
+      <div class="actions"><button type="button" id="pc-back">Back</button><button class="primary" id="pc-apply">${label}</button></div>
+    </form>`);
+    const f = $('pc-review'), button = $('pc-apply');
+    wireCopy(f, plan.lines);
+    $('pc-back').onclick = () => { run++; back() };
+    if (f.confirm) { button.disabled = true; f.confirm.onchange = () => { button.disabled = !f.confirm.checked } }
+    let busy = false;
+    f.onsubmit = async e => {
+      e.preventDefault();
+      if (busy || button.disabled) return;
+      const mine = ++run, save = !!f.save?.checked;
+      busy = true;
+      button.disabled = $('pc-back').disabled = true;
+      $('pc-error').hidden = true;
+      try {
         if (preview()) {
-          window.previewPortConfig(ctx.d.id, ctx.port, plan.after);
+          window.previewPortConfig(d.id, ctx.port, plan.after);
           await sync();
           return form(plan.after, {ok:true, text:'Done. The demo was updated; nothing was sent.'});
         }
-        sending = true;
+        const body = {...request, save, reason:f.reason?.value.trim() || ''};
+        // Unticking Save to startup makes it another plan with another digest.
+        const digest = save === !!view.can_save ? plan.digest : (await api(url(), body)).plan.digest;
+        if (mine !== run) return;
         button.innerHTML = '<i class="pc-spinner" aria-hidden="true"></i>'+(view.approval ? 'Sending…' : 'Applying…');
-        for (const el of f.elements) if (el !== button && !('pcClose' in el.dataset)) el.disabled = true;
-        let result = await api(url(), {...request, approve:plan.digest, confirm:confirmed});
+        for (const el of f.elements) el.disabled = true;
+        let result = await api(url(), {...body, approve:digest, confirm:true});
         if (result.asked) { approvalsView.refresh(); return form(config, {ok:true, text:result.asked.message}) }
         result = await follow(result, mine, url(), ctx.port, text => {
           $('pc-warning').textContent = text;
@@ -320,13 +384,7 @@ const portConfig = (() => {
         $('pc-retry').onclick = read;
       } catch (err) {
         if (mine !== run) return;
-        // After the fields were locked for sending, start again from the last read.
-        if (sending) return form(config, {ok:false, text:err.message});
-        fail(err.message);
-      } finally {
-        busy = false;
-        again = null;
-        if (button.isConnected) button.disabled = false;
+        form(config, {ok:false, text:err.message});
       }
     };
   }
@@ -450,7 +508,7 @@ const portConfig = (() => {
     draw(`<form id="pc-form" novalidate>
       ${note ? `<div class="pc-note ${note.ok ? 'ok' : 'failed'}" role="${note.ok ? 'status' : 'alert'}">${escapeText(note.text)}</div>` : ''}
       ${vrfTable(view)}
-      ${view.blocked ? `<p class="pc-hint">${escapeText(view.blocked)}</p>` : `<h3>Add a VRF</h3><div class="pc-grid">
+      ${view.blocked ? `<p class="pc-hint">${escapeText(view.blocked)}</p>` : `<h3>Add a VRF</h3>${steps(1)}<div class="pc-grid">
         <label>Name<input name="name" maxlength="32" autocomplete="off" spellcheck="false" value="${escapeText(values.name ?? '')}" placeholder="${d.platform === 'sonic' ? 'VrfGuest' : 'GUEST'}"></label>
         ${has('rd') ? `<label>Route distinguisher<input name="rd" maxlength="32" autocomplete="off" spellcheck="false" value="${escapeText(values.rd ?? '')}" placeholder="Optional, 65000:10${d.platform === 'nxos' ? ' or auto' : ''}"></label>` : ''}
         ${has('description') ? `<label>Description<input name="description" maxlength="63" autocomplete="off" value="${escapeText(values.description ?? '')}" placeholder="Optional"></label>` : ''}
@@ -459,7 +517,7 @@ const portConfig = (() => {
         ${view.can_save ? `<label class="pc-check"><input type="checkbox" name="save"${values.save === false ? '' : ' checked'}><span>Save to startup, so the VRF survives a restart</span></label>` : ''}</div>
       <p class="pc-hint">${view.sends ? 'A new VRF has no interfaces, so adding it interrupts nothing.' : `Stratum does not send VRFs to ${escapeText(view.platform)} yet. It writes the commands for you to paste.`}</p>`}
       <div id="pc-error" class="alert" role="alert" hidden></div>
-      <div class="actions"><button type="button" data-pc-close>Close</button>${view.can_enable ? '<button type="button" id="pc-enable">Turn on port changes</button>' : ''}${view.blocked ? '' : `<button class="primary" id="pc-apply">${view.sends ? 'Review' : 'Show commands'}</button>`}</div>
+      <div class="actions"><button type="button" data-pc-close>Close</button>${view.can_enable ? '<button type="button" id="pc-enable">Turn on port changes</button>' : ''}${view.blocked ? '' : '<button class="primary" id="pc-apply">Review</button>'}</div>
     </form>`);
     const f = $('pc-form'), fail = text => { $('pc-error').textContent = text; $('pc-error').hidden = false };
     if ($('pc-enable')) $('pc-enable').onclick = async () => {
@@ -485,22 +543,19 @@ const portConfig = (() => {
     };
   }
   function vrfReview(d, base, view, wanted, plan) {
-    draw(`<form id="pc-form" novalidate>
-      <h3>${view.sends ? 'Add' : 'Commands for'} VRF ${escapeText(wanted.name)}</h3>
-      <div class="pc-more pc-plan"><pre>${escapeText(plan.lines.join('\n'))}</pre></div>
+    draw(`<form id="pc-form" novalidate>${steps(2)}
+      <h3>Add VRF ${escapeText(wanted.name)}</h3>
+      ${commands(d, plan.lines)}
       <p class="pc-hint">${!view.sends ? 'Paste these on the switch. Stratum sends nothing.'
         : `Stratum checks that the name is free, adds the VRF and reads it back.${plan.save ? ' Then it saves the configuration to startup.' : ''}`}</p>
       ${view.sends && view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       <div id="pc-error" class="alert" role="alert" hidden></div>
-      <div class="actions"><button type="button" id="pc-back">Back</button>${view.sends ? `<button class="primary" id="pc-apply">${view.approval ? 'Send for approval' : 'Add VRF'}</button>` : '<button type="button" class="primary" id="pc-copy">Copy</button>'}</div>
+      <div class="actions"><button type="button" id="pc-back">Back</button>${view.sends ? `<button class="primary" id="pc-apply">${view.approval ? 'Send for approval' : 'Add VRF'}</button>` : ''}</div>
     </form>`);
     const f = $('pc-form');
+    wireCopy(f, plan.lines);
     $('pc-back').onclick = () => { run++; vrfForm(d, base, view, null, wanted) };
     impact.live(f, [{device:d.id}], 'change', {topic:'vrfs', after:{name:wanted.name}}, 'Review');
-    if ($('pc-copy')) $('pc-copy').onclick = async () => {
-      try { await navigator.clipboard.writeText(plan.lines.join('\n')); $('pc-copy').textContent = 'Copied' }
-      catch { $('pc-copy').textContent = 'Select the text to copy it' }
-    };
     f.onsubmit = async e => {
       e.preventDefault();
       if (!view.sends) return;
@@ -703,7 +758,7 @@ const portConfig = (() => {
       `<button type="button" data-value="${k}" aria-pressed="${i === 0}">${label}</button>`).join('')}</div>`;
     const keep = [['','Leave as is']];
     const select = (name, choices) => `<select name="${name}">${[...keep, ...choices].map(([k,label]) => `<option value="${k}">${label}</option>`).join('')}</select>`;
-    draw(`<form id="pc-form" novalidate>
+    draw(`<form id="pc-form" novalidate>${steps(1)}
       <p class="pc-hint pc-lead">Only what you set here changes. Everything else stays as it is on each port.</p>
       <label>Description<input name="description" maxlength="64" autocomplete="off" placeholder="Leave as is"></label>
       <div class="pc-row"><span class="pc-label">Port</span>${seg('enabled', [...keep, ['true','On'], ['false','Off']])}</div>
@@ -719,14 +774,14 @@ const portConfig = (() => {
       <details class="pc-more"><summary>More settings</summary><div class="pc-grid">
         <label>Voice VLAN<input name="voice_vlan" autocomplete="off" placeholder="Leave as is, or a VLAN or off"></label>
         <label>Edge port (PortFast)${select('edge', [['true','On'], ['false','Off']])}</label>
-        <label>BPDU guard${select('bpdu_guard', [['on','On'], ['off','Off'], ['default','Switch default']])}</label>
+        <label>BPDU guard${select('bpdu_guard', [['on','On'], ['off','Off'], ...(list.every(t => BPDU_TWO.includes(t.d.platform)) ? [] : [['default','Switch default']])])}</label>
         <label>Speed${select('speed', [['auto','Automatic'], ...SPEEDS.map(s => [s, speedName(s)])])}</label>
         <label>Duplex${select('duplex', [['auto','Automatic'], ['full','Full'], ['half','Half']])}</label>
         <label>Storm control %<input name="storm" autocomplete="off" placeholder="Leave as is, or 5 or off"></label>
       </div></details>
       ${approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       <div id="pc-error" class="alert" role="alert" hidden></div>
-      <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>${approval ? 'Send '+list.length+' ports for approval' : 'Apply to '+list.length+' ports'}</button></div>
+      <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>Review</button></div>
     </form>`);
     const f = $('pc-form');
     const value = name => f.querySelector(`.pc-seg[data-name=${name}] [aria-pressed=true]`)?.dataset.value;
@@ -796,9 +851,10 @@ const portConfig = (() => {
     const mine = ++run;
     const live = () => mine === run && alive();
     const several = new Set(list.map(t => t.d.id)).size > 1;
-    draw(`<ul class="pc-progress">${list.map((t, i) => `<li data-row="${i}"><span>${escapeText((several ? t.d.name+' · ' : '')+t.port)}</span><em>Waiting</em></li>`).join('')}</ul>
+    draw(`<div id="pc-many-steps">${steps(2)}</div><ul class="pc-progress">${list.map((t, i) => `<li data-row="${i}"><span>${escapeText((several ? t.d.name+' · ' : '')+t.port)}</span><em>Waiting</em></li>`).join('')}</ul>
       <div id="pc-warning" class="pc-note ci-keep warn" role="alert" hidden></div>
       <p class="pc-hint" id="pc-many-note">Checking each port on the switch…</p>
+      <div id="pc-many-commands"></div>
       <div class="actions"><button type="button" data-pc-close>Close</button><button type="button" class="primary" id="pc-apply" hidden></button></div>`);
     const say = (i, text, tone='') => {
       const row = body().querySelector(`[data-row="${i}"]`);
@@ -842,19 +898,27 @@ const portConfig = (() => {
     const risky = [...plans].filter(([, x]) => x.plan.needs_confirm).map(([i]) => list[i].port);
     // A VLAN nobody uses on the switch is worth one question before 48 ports move to it.
     const unseen = [...new Set([...plans.values()].flatMap(x => x.plan.warnings).filter(w => /was not seen on any port/.test(w)))];
+    // The commands, for each switch in its own words.
+    const ordered = [...plans].sort((a, b) => a[0]-b[0]);
+    const boxes = [...new Set(ordered.map(([i]) => list[i].d))].map(d => ({d, lines:ordered.filter(([i]) => list[i].d === d).flatMap(([, x]) => x.plan.lines || [])}));
+    $('pc-many-commands').innerHTML = boxes.map(x => `<div>${several ? `<p class="pc-hint">${escapeText(x.d.name)}</p>` : ''}${commands(x.d, x.lines)}</div>`).join('');
+    for (const [n, x] of boxes.entries()) wireCopy($('pc-many-commands').children[n], x.lines);
     if (risky.length || unseen.length) {
-      // One extra click, only when some of the ports are trunks or uplinks.
+      // Said first when some of the ports are trunks or uplinks.
       $('pc-warning').textContent = [...unseen, !risky.length ? '' : (risky.length === 1 ? risky[0]+' is a trunk or an uplink.' : risky.length+' of these are trunks or uplinks ('+risky.slice(0, 5).join(', ')+(risky.length > 5 ? '…' : '')+').')
         +' Changing '+(risky.length === 1 ? 'it' : 'them')+' can cut off everything behind '+(risky.length === 1 ? 'it' : 'them')+', including Stratum\'s own path to the switch.',
         ...(without && risky.length ? [WITHOUT] : new Set([...plans.values()].map(x => x.plan.undo_note)))].filter(Boolean).join(' ');
       $('pc-warning').hidden = false;
-      note.textContent = '';
-      button.textContent = [...plans.values()].some(x => x.approval) ? 'Send anyway' : 'Apply anyway';
-      button.hidden = false;
-      await new Promise(done => { button.onclick = done });
-      if (!live()) return;
-      button.hidden = $('pc-warning').hidden = true;
     }
+    // Step 2 ends with one click, as for a single port.
+    const waits = [...plans.values()].some(x => x.approval);
+    note.textContent = '';
+    button.textContent = risky.length ? (waits ? 'Send anyway' : 'Apply anyway') : waits ? 'Send for approval' : plans.size === 1 ? 'Apply to 1 port' : 'Apply to '+plans.size+' ports';
+    button.hidden = false;
+    await new Promise(done => { button.onclick = done });
+    if (!live()) return;
+    button.hidden = $('pc-warning').hidden = true;
+    $('pc-many-steps').innerHTML = steps(3);
     let done = 0, failed = 0, asked = 0;
     const last = new Map([...plans.keys()].map(i => [list[i].d.id, i]));
     // Save to startup once per switch, after its last port.
@@ -964,6 +1028,16 @@ const portConfig = (() => {
     else dialog('Configure '+port, d.name+' · '+(platforms[d.platform] || d.platform)+(d.site ? ' · '+d.site : ''));
     read();
   }
+  // Several ports of one switch, in the page that asked (switchsetup.js).
+  function many(d, names, into) {
+    const list = names.map(port => ({d, port, p:d.latest.ports?.find(p => p.port === port), key:pickKey(d.id, port)})).filter(t => t.p);
+    if (!list.length) return;
+    clearTimeout(timer);
+    run++;
+    ctx = null;
+    host = into;
+    manyForm(list);
+  }
   // From a switch's page to its ports, ready to tick.
   function several(d) {
     $('detail').close();
@@ -974,5 +1048,5 @@ const portConfig = (() => {
   $('port-config').addEventListener('close', () => { run++; clearTimeout(timer) });
   // The page that held a mounted form went away.
   const release = () => { if (host) { host = null; run++; clearTimeout(timer) } };
-  return {open, several, vlans, vrfs, vrfCapable, capable, physical, release, pickBox, drawBar};
+  return {open, several, many, vlans, vrfs, vrfCapable, capable, physical, release, pickBox, drawBar, steps, commands, wireCopy};
 })();

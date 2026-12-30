@@ -3113,7 +3113,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 }
 
 /* Configure switch and firewall dialog (switchsetup.js, firewallsetup.js) */
-#switch-setup {width:min(1080px,96vw)}
+#switch-setup {width:min(1180px,96vw)}
 #switch-setup .dialog-head>svg {color:var(--accent);width:21px;height:21px}
 #switch-setup #switch-setup-context {margin:4px 0 18px;color:var(--muted)}
 #switch-setup p {margin:0}
@@ -3140,7 +3140,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #ss-doing .pc-note {margin-bottom:14px}
 #ss-doing .pc-note p {margin-top:4px}
 #ss-doing .actions {margin-top:12px}
-#switch-setup {min-height:min(690px,94dvh)}
+#switch-setup {min-height:min(760px,94dvh)}
 #switch-setup h4 {margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);font-weight:600}
 .ss-conn {border:1px solid var(--border);border-radius:10px;background:var(--base);padding:12px 14px;margin-bottom:18px}
 .ss-conn>div {display:grid;grid-template-columns:auto 1fr;gap:0 10px;align-items:center;font-size:13px;padding:4px 0}
@@ -3174,6 +3174,53 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #switch-setup .pc-note.warn {border-color:var(--yellow)}
 #switch-setup .pc-note.failed {border-color:var(--red)}
 #switch-setup .pc-note.ok {border-color:var(--green)}
+#ss-face-window {overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--stroke) var(--raised);padding:0 1px 6px;container-type:inline-size}
+#ss-ports button.jack {
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;padding:0;position:relative;z-index:1;
+  border:0;border-radius:3px;min-height:0;color:inherit;font:500 11px/14px Inter,system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;background:none;white-space:nowrap
+}
+#ss-ports button.jack.bottom {flex-direction:column-reverse}
+#ss-ports button.jack:is(:hover,:focus-visible):enabled .socket .frame {stroke:#fff;stroke-width:2}
+#ss-ports button.jack[aria-pressed=true]:enabled .socket .frame {stroke:var(--orange,#f07e1b);stroke-width:3}
+#ss-ports button.jack:focus-visible {outline:none}
+#ss-ports button.jack[aria-pressed=true] span {color:#f07e1b;font-weight:750}
+#ss-ports button:disabled {opacity:.22}
+#ss-ports .jack.security-lock span {color:#ff9393}
+#ss-ports .chassis:is(.skin-silver,.skin-white) .jack.security-lock span {color:#c62828}
+/* Configure: the same three steps for every change, and the commands of this switch. */
+.cfg-steps {list-style:none;display:flex;gap:6px;margin:0 0 16px;padding:0;font-size:12px;color:var(--muted)}
+.cfg-steps li {display:flex;align-items:center;gap:7px;padding:5px 12px 5px 6px;border:1px solid var(--border);border-radius:999px;background:var(--base)}
+.cfg-steps b {display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--raised);font-weight:650;font-size:11px}
+.cfg-steps li[aria-current] {color:var(--text);border-color:var(--accent)}
+.cfg-steps li[aria-current] b {background:var(--accent);color:#14171c}
+.cfg-steps li.done b {background:var(--green);color:#14171c}
+.cfg-commands {margin-top:16px;border:1px solid var(--border);border-radius:10px;background:var(--base);overflow:hidden}
+.cfg-commands header {display:flex;align-items:center;gap:10px;padding:9px 13px;border-bottom:1px solid var(--border)}
+.cfg-commands h4,#switch-setup .cfg-commands h4 {margin:0;font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);font-weight:600}
+.cfg-commands header span {font-size:12px;font-weight:600;color:var(--accent);margin-right:auto}
+.cfg-commands header button {min-height:27px;padding:0 10px;font-size:12px;width:auto}
+.cfg-commands pre {margin:0;padding:12px 15px;font:13px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+.cfg-commands .pc-hint {margin:0!important;padding:11px 13px}
+#switch-setup .pc-grid,#port-config .pc-grid {align-items:start}
+.pc-why {display:block;margin:4px 0 0;font-size:11px;font-weight:400;color:var(--muted)}
+.pc-label .pc-why {margin-top:2px}
+.pc-part {margin:22px 0 0!important;padding-top:14px;border-top:1px solid var(--border);font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);font-weight:600}
+.pc-part+.pc-grid>label {margin-top:10px}
+#pc-form input:disabled,#pc-form select:disabled,#ss-form input:disabled {opacity:.45}
+#pc-many-commands>div {margin-top:4px}
+.ss-face {border:1px solid var(--border);border-radius:10px;background:var(--base);padding:12px 12px 8px;margin-bottom:12px;overflow-x:auto}
+.ss-face #ss-ports {margin:0}
+.ss-bar {display:flex;align-items:center;gap:10px;min-height:38px;margin-bottom:8px;font-size:13px;color:var(--muted)}
+.ss-bar b {color:var(--text);margin-right:auto}
+.ss-bar button {min-height:31px;padding:0 13px;font-size:13px;width:auto}
+#ss-pane .ss-pick {width:16px;height:16px;margin:2px 0 0;cursor:pointer}
+#ss-pane td:has(.ss-pick) {width:28px;padding-right:0}
+.ss-bar span {margin-right:auto}
+.ss-face .face-key {display:none}
+.ss-face .rack-title:empty {display:none}
+.ss-nav button.ss-off {color:var(--muted)}
+.ss-nav button.ss-off small::after {content:"—"}
 #switch-setup label.pc-check {display:flex;gap:11px;align-items:flex-start;font-weight:400;line-height:1.5;cursor:pointer}
 #switch-setup .pc-changes {margin-top:12px}
 #switch-setup .pc-changes td {color:var(--text);text-align:left}
