@@ -65,6 +65,13 @@ class Dashboard:
         self.logs_default = True  # What the default rule of a network starts with.
         self.logs: dict = {}
         self.templates: set = set()
+        # Site-to-site VPN: the settings of a network that were written, the non-Meraki
+        # peers of an organization, the tags of a network, and the peers that answer.
+        self.vpn: dict = {}
+        self.peers: dict = {}
+        self.tags: dict = {}
+        self.reachable: set = set()
+        self.no_secrets = False  # Lists the peers without their keys.
         self.spoil = False  # Saves something else than it was asked for.
         self.deny = False  # Refuses to save anything.
         # Keys of the same administrator, the pasted one first, and organizations that do
@@ -158,7 +165,7 @@ class Dashboard:
 
     def answer(self, request):
         self.requests.append(request)
-        writes = request.method == "PUT" and request.url.path.endswith(("/devices/syslog/servers", "/snmp", "/l3FirewallRules"))  # fmt: skip
+        writes = request.method == "PUT" and (request.url.path.endswith(("/devices/syslog/servers", "/snmp", "/l3FirewallRules", "/vpn/siteToSiteVpn", "/vpn/thirdPartyVPNPeers")) or re.fullmatch(r"/api/v1/networks/[^/]+", request.url.path))  # fmt: skip
         mine = request.method == "POST" and "/administered/identities/me/api/keys/" in request.url.path  # fmt: skip
         assert request.method == "GET" or writes or mine
         if request.url.host != "api.meraki.com":
@@ -203,6 +210,25 @@ class Dashboard:
             body = json.loads(request.content)
             if self.deny:
                 return self.error(400, "Too many rules")
+            if kind == "networks" and rest == "":
+                assert set(body) == {"tags"} and all(" " not in t for t in body["tags"])
+                self.tags[uid] = body["tags"]
+                return httpx.Response(200, json={"id": uid, "tags": body["tags"]})
+            if rest == "/appliance/vpn/siteToSiteVpn":
+                assert body["mode"] in ("none", "hub", "spoke") and all(set(r) == {"localSubnet", "useVpn"} for r in body["subnets"])  # fmt: skip
+                assert [r["localSubnet"] for r in body["subnets"]] == [r["localSubnet"] for r in self.lans(uid)]  # fmt: skip
+                self.vpn[uid] = body
+                return httpx.Response(200, json=body)
+            if rest == "/appliance/vpn/thirdPartyVPNPeers":
+                rows = body["peers"]
+                assert all({"name", "privateSubnets", "secret"} <= set(r) and r["secret"] for r in rows)  # fmt: skip
+                assert all("names" not in (r.get("network") or {}) for r in rows)
+                if self.spoil:  # another peer loses a network
+                    rows = [dict(r, privateSubnets=r["privateSubnets"][:1]) for r in rows]  # fmt: skip
+                self.spoil = False
+                # As the dashboard: what was not said gets its default.
+                self.peers[uid] = [{"peerId": r.get("peerId") or str(8000 + n), "ipsecPoliciesPreset": "custom", "isRouteBased": False, **r} for n, r in enumerate(rows)]  # fmt: skip
+                return httpx.Response(200, json={"peers": self.peers[uid]})
             if rest == "/snmp":
                 self.snmp[uid] = {"access": "none"} if self.spoil else body
                 self.spoil = False
@@ -220,6 +246,14 @@ class Dashboard:
         if kind == "networks":
             return self.network(request, uid, rest)
         return self.organization(request, org, rest)
+
+    def lans(self, uid):
+        """The networks of an MX as its VPN settings list them. The guests stay out."""
+        lan = self.networks[uid][2]
+        if uid in self.vlans_off:
+            return [{"localSubnet": f"{lan}.0/24", "useVpn": True}]
+        base = lan.rsplit(".", 1)[0]
+        return [{"localSubnet": f"{lan if n == 1 else base + '.' + third}.0/24", "useVpn": name != "Guest"} for n, name, third in VLANS]  # fmt: skip
 
     def identity(self, path, own):
         rest = path.partition("/api/keys")[2]
@@ -257,7 +291,9 @@ class Dashboard:
                 ],
             )
         if rest == "":
-            return httpx.Response(200, json={"id": uid, "isBoundToConfigTemplate": uid in self.templates})  # fmt: skip
+            return httpx.Response(200, json={"id": uid, "tags": self.tags.get(uid, []), "isBoundToConfigTemplate": uid in self.templates})  # fmt: skip
+        if rest == "/appliance/vpn/siteToSiteVpn" and appliance:
+            return httpx.Response(200, json=self.vpn.get(uid) or {"mode": "hub", "hubs": [], "subnets": self.lans(uid)})  # fmt: skip
         if rest == "/syslogServers":
             return httpx.Response(200, json={"servers": self.syslog.get(uid, [])})
         if rest == "/appliance/firewall/l3FirewallRules" and appliance:
@@ -387,6 +423,11 @@ class Dashboard:
                     if n[0] == org
                 ],
             )
+        if rest == "/appliance/vpn/thirdPartyVPNPeers":
+            rows = self.peers.get(org, [])
+            if self.no_secrets:
+                rows = [{k: v for k, v in r.items() if k != "secret"} for r in rows]
+            return httpx.Response(200, json={"peers": rows})
         if rest == "/appliance/uplink/statuses":
             return self.paged(
                 request,
@@ -425,12 +466,31 @@ class Dashboard:
                         "deviceStatus": status(d),
                         "vpnMode": "hub",
                         "merakiVpnPeers": others,
+                        "exportedSubnets": [
+                            {"subnet": r["localSubnet"], "name": "lan"}
+                            for r in (self.vpn.get(d["networkId"]) or {}).get(
+                                "subnets", self.lans(d["networkId"])
+                            )
+                            if r["useVpn"]
+                        ],
                         "thirdPartyVpnPeers": [
                             {
                                 "name": "Billing provider",
                                 "publicIp": "198.51.100.200",
                                 "reachability": "unreachable",
-                            }
+                            },
+                            *(
+                                {
+                                    "name": p["name"],
+                                    "publicIp": p.get("publicIp"),
+                                    "reachability": "reachable"
+                                    if p["name"] in self.reachable
+                                    else "unreachable",
+                                }
+                                for p in self.peers.get(org, [])
+                                if set(p.get("networkTags") or ["all"])
+                                & {"all", *self.tags.get(d["networkId"], [])}
+                            ),
                         ],
                     }
                 )

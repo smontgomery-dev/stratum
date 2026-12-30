@@ -881,17 +881,21 @@ class PaloAlto(Make):
     ENTRY = f"/entry[@name='{NAME}']"
     MOST = 200  # rules in one request
 
+    async def key(self):
+        """An API key for the administrator's sign-in."""
+        async with web(self) as client:
+            r = await client.post("/api/", data={"type": "keygen", "user": self.user, "password": self.password})  # fmt: skip
+        key = None
+        with contextlib.suppress(ValueError):
+            reply = drivers.Xml.read(r.content)
+            key = reply.get("response", "result", "key", limit=4000)
+        if r.status_code in (401, 403) or not key:
+            raise Login("The firewall refuses this user name and password, or the account may not use the XML API.")  # fmt: skip
+        return key
+
     @contextlib.asynccontextmanager
     async def open(self):
-        key = self.task.get("token")
-        if not key:
-            async with web(self) as client:
-                r = await client.post("/api/", data={"type": "keygen", "user": self.user, "password": self.password})  # fmt: skip
-            with contextlib.suppress(ValueError):
-                reply = drivers.Xml.read(r.content)
-                key = reply.get("response", "result", "key", limit=4000)
-            if r.status_code in (401, 403) or not key:
-                raise Login("The firewall refuses this user name and password, or the account may not use the XML API.")  # fmt: skip
+        key = self.task.get("token") or await self.key()
         async with pan.Api(self.address, key, self.port, self.pin, self.transport) as api:  # fmt: skip
             self.api = api
             self.gate = pan.Gate(api, {})
@@ -902,7 +906,7 @@ class PaloAlto(Make):
             raise Problem("Changes are waiting for a commit on the firewall, and a commit by Stratum would apply them too. Commit or revert them there first.")  # fmt: skip
 
     async def plan(self):
-        about = await self.gate.fit()
+        about = await self.gate.fit("Set it up by hand.", "Set up SNMP and logging in Panorama.")  # fmt: skip
         self.about = {
             "model": about.get("model"),
             "serial": about.get("serial"),

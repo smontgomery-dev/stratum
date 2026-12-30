@@ -70,6 +70,9 @@ NEEDS = {
     "list": "System and Security Fabric",
     "policy": "Firewall",
     "local": "Firewall",
+    # Site-to-site VPN (site_vpn_fortigate.py)
+    "tunnel": "VPN",
+    "routes": "Network",
 }
 
 
@@ -79,7 +82,7 @@ def seconds(task):
         import watchguard_setup
 
         return watchguard_setup.SECONDS
-    if task["op"].startswith("firewall-"):
+    if task["op"].startswith(("firewall-", "vpn-")):
         import firewall_makes
 
         return firewall_makes.SECONDS
@@ -415,6 +418,25 @@ async def run(address, account, task, transport=None, opener=None):
         import flare_unifi
 
         return await flare_unifi.run(address, account, task, transport)
+    if task["op"].startswith("vpn-"):  # one end of a site-to-site tunnel
+        import site_vpn_fortigate
+        import site_vpn_opnsense
+        import site_vpn_paloalto
+        import site_vpn_shells as shells
+        import site_vpn_sophos
+        import site_vpn_watchguard
+
+        ends = {
+            "fortigate": site_vpn_fortigate,
+            "panos": site_vpn_paloalto,
+            "asa": shells.Asa,
+            "srx": shells.Srx,
+            "mikrotik": shells.MikroTik,
+            "watchguard": site_vpn_watchguard,
+            "opnsense": site_vpn_opnsense.End,
+            "sophos": site_vpn_sophos.End,
+        }
+        return await ends[task["make"]].run(address, account, task, transport)
     empty = dict.fromkeys(("model", "serial", "release", "hostname"))
 
     def failed(reason, **more):

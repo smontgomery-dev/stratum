@@ -159,6 +159,7 @@ import site_documentation
 import site_install
 import site_scans
 import site_trust
+import site_vpn
 import software_updates
 import speedtests
 import sso
@@ -906,6 +907,11 @@ def watchguard_setup_script():
     return FileResponse(
         ASSETS / "watchguard_setup.js", media_type="application/javascript"
     )
+
+
+@app.get("/site_vpn.js", include_in_schema=False)
+def site_vpn_js():
+    return FileResponse(ASSETS / "site_vpn.js", media_type="application/javascript")
 
 
 @app.get("/add_firewall.js", include_in_schema=False)
@@ -7133,6 +7139,62 @@ def authentication_server_remove(uid: str, user: ScopedUser):
 @app.get("/vpn/tunnels")
 def vpn_tunnel_list(user: ScopedUser, site: str = ""):
     return vpn_tunnels.listing(user, site)
+
+
+@app.get("/site-vpn")
+def site_vpn_list(user: ScopedUser):
+    """The tunnels Stratum built between firewalls, and what can get one."""
+    return site_vpn.listing(user)
+
+
+@app.post("/site-vpn/read")
+async def site_vpn_read(data: site_vpn.Read, user: ScopedUser, request: Request):
+    """The internet addresses and networks of one firewall."""
+    return await site_vpn.read(
+        user, token(security.cookie(request, "session")), request, data
+    )
+
+
+@app.post("/site-vpn/plan")
+async def site_vpn_plan(data: site_vpn.Plan, user: ScopedUser, request: Request):
+    """What Stratum would add to each firewall."""
+    return await site_vpn.plan(
+        user, token(security.cookie(request, "session")), request, data
+    )
+
+
+@app.post("/site-vpn")
+def site_vpn_create(data: site_vpn.Plan, user: ScopedUser):
+    """Start the tunnel that was reviewed."""
+    return site_vpn.create(user, data)
+
+
+@app.post("/site-vpn/{uid}/step")
+async def site_vpn_step(
+    uid: str, data: site_vpn.Step, user: ScopedUser, request: Request
+):
+    """The next part of building a tunnel, or of taking it away."""
+    return await site_vpn.step(
+        user, token(security.cookie(request, "session")), request, uid, data
+    )
+
+
+@app.post("/site-vpn/{uid}/remove")
+def site_vpn_remove(uid: str, user: ScopedUser):
+    return site_vpn.remove(user, uid)
+
+
+@app.post("/site-vpn/{uid}/test")
+async def site_vpn_test(
+    uid: str,
+    user: ScopedUser,
+    request: Request,
+    data: site_vpn.Test | None = None,
+):
+    """Whether the tunnel is up, asked at both firewalls."""
+    return await site_vpn.test(
+        user, token(security.cookie(request, "session")), request, uid, data
+    )
 
 
 @app.get("/vpn/clients")

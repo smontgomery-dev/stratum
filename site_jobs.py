@@ -76,7 +76,7 @@ def limit(kind, job):
         return LONG_POLL
     if kind == "check" and isinstance(job, dict) and job.get("task"):
         # Over a command line it takes longer (SECONDS of these two modules).
-        long = ("watchguard-", "firewall-")
+        long = ("watchguard-", "firewall-", "vpn-")
         return SETUP + 18 * str(job["task"].get("op")).startswith(long)
     return LIMITS[kind]
 

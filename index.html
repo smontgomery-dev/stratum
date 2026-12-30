@@ -127,6 +127,7 @@
   <script defer src="./unifi_hosted.js"></script>
   <script defer src="./meraki_networks.js"></script>
   <script defer src="./add_firewall.js"></script>
+  <script defer src="./site_vpn.js"></script>
   <script defer src="./watchguard_setup.js"></script>
   <link rel="stylesheet" href="./appearance.css">
   <link rel="stylesheet" href="./local_ai.css">
@@ -609,6 +610,7 @@
     </form>
   </dialog>
   <dialog id="unifi-hosted" aria-labelledby="uh-title"><form id="uh-body" method="dialog" novalidate></form></dialog>
+  <dialog id="site-vpn" aria-labelledby="sv-title"><form id="sv-body" method="dialog" novalidate></form></dialog>
   <dialog id="add-firewall" aria-labelledby="af-title"><form id="af-body" method="dialog" novalidate></form></dialog>
   <dialog id="watchguard-setup" aria-labelledby="wg-title"><form id="wg-body" method="dialog" novalidate></form></dialog>
   <dialog id="meraki-networks" aria-labelledby="mk-title"><form id="mk-body" method="dialog" novalidate></form></dialog>
@@ -888,6 +890,7 @@
       </div>
       <div id="firewall-actions" hidden>
         <button id="firewall-config" title="Rules, addresses, services and who may change them"><i data-icon="configure"></i>Configure</button>
+        <button id="firewall-vpn" hidden title="Build an IPsec tunnel between this firewall and another"><i data-icon="plug"></i>Site-to-site VPN</button>
         <button id="firewall-web" class="primary" title="Open the firewall's own web page through Stratum"><i data-icon="desktop"></i>Web page</button>
       </div>
       <div id="wireless-actions" hidden>
