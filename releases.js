@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.7",
+    "date": "2026-12-30",
+    "id": "3fadf0759834",
+    "features": [
+      "The spanning tree priority of a Juniper switch can be set from Configure, for RSTP and MSTP.",
+      "Link aggregation on Cisco Business 250 and 350 switches can be set from Configure: the ports of a port-channel, with LACP or always on, its VLANs and its description."
+    ],
+    "fixes": [
+      "A Stratum Relay that was just claimed no longer says that it is too old and must be reinstalled before it has connected for the first time."
+    ]
+  },
+  {
     "version": "2026.12.30.6",
     "date": "2026-12-30",
     "id": "cdfebeb5354b",
