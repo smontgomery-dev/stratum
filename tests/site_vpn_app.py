@@ -326,3 +326,56 @@ def test_a_meraki_mx_to_another_make(boxes, monkeypatch):
         assert [p["name"] for p in lab.peers["100003"]] == [name]
         assert meraki_lab.WRITE_KEY not in g.content()
         shot("20-built-meraki")
+
+
+def test_advanced_and_changing_a_built_tunnel(boxes):
+    forti = boxes[FORTI]
+    with console() as g:
+        shot, page = shooter(g), g.locator("#sv-body")
+        g.evaluate("siteVpn.open()")
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("Nothing has been changed yet")
+        g.click("[data-sv=tune]")
+        expect(page.locator("#sv-advanced")).to_be_visible()
+        expect(page.locator("[name=pair]")).to_have_count(4)
+        page.locator("[name=pair]").nth(1).uncheck()
+        g.select_option("[name=adv-ike]", "4")
+        g.select_option("[name=adv-child]", "2")
+        page.locator("#sv-advanced").scroll_into_view_if_needed()
+        shot("21-advanced")
+        phone(g, shot, "21-advanced-phone")
+        # The pairs follow the networks: one network less, two pairs less.
+        page.locator("[name=net0]").nth(1).uncheck()
+        expect(page.locator("[name=pair]")).to_have_count(2)
+        page.locator("[name=net0]").nth(1).check()
+        expect(page.locator("[name=pair]")).to_have_count(4)
+        expect(page.locator("[name=pair]:not(:checked)")).to_have_count(1)
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("Only these networks reach each other")
+        expect(page).to_contain_text("renewed every 4 hours")
+        shot("22-review-advanced")
+        phone(g, shot, "22-review-advanced-phone")
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("The tunnel is built", timeout=30000)
+        first = stored()[0]["name"]
+        assert len(forti.tables[fg.TWO]) == 3 and forti.tables[fg.ONE][0]["keylife"] == 14400  # fmt: skip
+        # Changing it: taken away, and the wizard comes back with what it had.
+        g.click("[data-sv=change]")
+        expect(page).to_contain_text("Remove it and choose again")
+        shot("23-change")
+        g.click("[data-sv=rebuild]")
+        expect(page.locator("#sv-advanced")).to_be_visible(timeout=30000)
+        assert not stored() and not forti.tables[fg.ONE]
+        expect(page.locator("[name=pair]:not(:checked)")).to_have_count(1)
+        expect(page.locator("[name=adv-ike]")).to_have_value("4")
+        page.locator("[name=pair]:not(:checked)").check()
+        shot("24-change-again")
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("Nothing has been changed yet")
+        expect(page).not_to_contain_text("Only these networks reach each other")
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("The tunnel is built", timeout=30000)
+        assert (
+            stored()[0]["name"] != first and forti.tables[fg.ONE][0]["keylife"] == 14400
+        )
+        assert fits(g)

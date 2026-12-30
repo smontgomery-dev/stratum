@@ -708,6 +708,8 @@ def test_any_two_makes(two_pair, a, b):
     routed = {a, b} <= {"srx", "forti", "palo"}
     for t in applied.values():
         assert (t["pairs"] == [["0.0.0.0/0"] * 2]) is routed
+        if not routed:  # its own network first, at both ends
+            assert all(p[0] in t["local"] and p[1] in t["remote"] for p in t["pairs"])
         assert t["dh"] == (14 if {"opn", "sph"} & {a, b} else 20)
     keys = {t["key"] for t in applied.values()}
     assert len(keys) == 1 and len(keys.pop()) == 40
@@ -1269,3 +1271,65 @@ def test_a_sophos_firewall_wants_an_administrator_and_a_lan():
     seen = sph(box, "read")["vpn"]
     with pytest.raises(setup.Problem, match="zone WAN"):
         site_vpn.MAKES["sophos"].lines(seen, {**task("sophos"), "local": ["8.8.4.0/24"]})  # fmt: skip
+
+
+# ---------------------------------------------------------------- Advanced
+
+
+@pytest.mark.parametrize(
+    "make, ike, child",
+    [
+        (Asa, "lifetime seconds 14400", "security-association lifetime seconds 7200"),
+        (Srx, "lifetime-seconds 14400", "lifetime-seconds 7200"),
+        (Router, '"lifetime": "4h"', '"lifetime": "2h"'),
+    ],
+)
+def test_the_hours_of_the_keys_reach_a_firewall_over_ssh(monkeypatch, make, ike, child):
+    box = make()
+    found = apply(monkeypatch, box, life=[4, 2])
+    assert found["status"] == "online", found
+    assert ike in text(box) and child in text(box)
+    assert "28800" not in text(box).replace("ike-lifetime", "") or make is Asa
+
+
+def test_the_hours_of_the_keys_reach_the_others():
+    import site_vpn_watchguard as wg
+
+    said = " | ".join(c for c, _ in wg.commands({**task("watchguard"), "life": [4, 2]}))
+    assert "esp transform 120 0 aes256" in said and "SHA2-256 AES 4 encryp-key-length 32 unit hour" in said  # fmt: skip
+    old = " | ".join(c for c, _ in wg.commands(task("watchguard")))
+    assert "esp transform 60 0 aes256" in old and "SHA2-256 AES 8 encryp-key-length" in old  # fmt: skip
+    box = Opn()
+    assert opn_apply(box, life=[4, 2])["status"] == "online"
+    assert next(iter(box.rows["connection"].values()))["rekey_time"] == "14400"
+    assert {c["rekey_time"] for c in box.rows["child"].values()} == {"7200"}
+    box = Xg()
+    assert sph_apply(box, life=[4, 2])["status"] == "online"
+    assert box.tables["VPNProfile"][SNAME].count("<KeyLife>14400</KeyLife>") == 1
+    assert box.tables["VPNProfile"][SNAME].count("<KeyLife>7200</KeyLife>") == 1
+
+
+def test_only_the_chosen_pairs_between_two_makes(two_pair):
+    """An ASA and a MikroTik with two networks each side, and one pair left out."""
+    at = two_pair
+    body = want(at, "asa", "tik")
+    body["sides"][1]["networks"] = ["10.5.0.0/24", "10.5.9.0/24"]
+    pairs = [["10.3.0.0/24", "10.5.0.0/24"], ["10.3.9.0/24", "10.5.9.0/24"], ["10.3.9.0/24", "10.5.0.0/24"]]  # fmt: skip
+    body["advanced"] = {"pairs": pairs}
+    seen = post(at, "/plan", **body)
+    assert seen["ready"], seen
+    assert "Only these networks reach each other" in seen["advanced"][0]
+    for side, found in zip(body["sides"], seen["sides"], strict=True):
+        side["approve"] = found["approve"]
+        side.pop("sign", None)
+    made = post(at, "", **body, name=seen["name"])
+    assert go(at, made["id"], SIGN)["state"] == "active"
+    applied = {address: t for address, t in at.tasks if t["op"] == "vpn-apply"}
+    assert sorted(applied[ASA]["pairs"]) == sorted(pairs)
+    assert sorted(applied[TIK]["pairs"]) == sorted(p[::-1] for p in pairs)
+    asa, tik = text(at.shells[ASA]), text(at.shells[TIK])
+    assert "10.3.0.0 255.255.255.0 10.5.0.0 255.255.255.0" in asa
+    assert "10.3.0.0 255.255.255.0 10.5.9.0 255.255.255.0" not in asa
+    assert '"src-address": "10.5.9.0/24", "dst-address": "10.3.9.0/24"' in tik
+    assert '"src-address": "10.5.9.0/24", "dst-address": "10.3.0.0/24"' not in tik
+    assert '"src-address": "10.5.0.0/24", "dst-address": "10.3.0.0/24"' in tik

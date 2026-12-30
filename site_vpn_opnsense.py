@@ -163,7 +163,7 @@ class End(makes.OpnSense):
         uid = await self.add(
             "ipsec/connections/add_connection",
             "connection",
-            {"enabled": "1", "proposals": PROPOSAL, "version": "2", "local_addrs": link["address"], "remote_addrs": t["peer"], "rekey_time": "28800", "dpd_delay": "30", "description": name},
+            {"enabled": "1", "proposals": PROPOSAL, "version": "2", "local_addrs": link["address"], "remote_addrs": t["peer"], "rekey_time": str(side.life(t)[0] * 3600), "dpd_delay": "30", "description": name},
             "the tunnel",
         )  # fmt: skip
         for way, who in (("local", t["public"]), ("remote", t["peer"])):
@@ -172,7 +172,7 @@ class End(makes.OpnSense):
             await self.add(
                 "ipsec/connections/add_child",
                 "child",
-                {"enabled": "1", "connection": uid, "mode": "tunnel", "policies": "1", "start_action": "start", "esp_proposals": PROPOSAL, "local_ts": here, "remote_ts": there, "rekey_time": "3600", "description": f"{name} {n}"},
+                {"enabled": "1", "connection": uid, "mode": "tunnel", "policies": "1", "start_action": "start", "esp_proposals": PROPOSAL, "local_ts": here, "remote_ts": there, "rekey_time": str(side.life(t)[1] * 3600), "description": f"{name} {n}"},
                 "the tunnel",
             )  # fmt: skip
         rule = {"enabled": "1", "action": "pass", "quick": "1", "direction": "in", "ipprotocol": "inet", "log": "1"}  # fmt: skip

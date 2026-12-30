@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.2 · 2026-12-30 · `5c28da360ff2`
+
+### Features and improvements
+
+- Connect two firewalls has an Advanced button: which network of one site reaches which of the other, how often the keys are renewed, the key exchange group, and a pre-shared key of your own.
+- Change it on a built tunnel takes the tunnel away and opens the steps again with what it had.
+
+### Bug fixes
+
+- Between two different makes the second firewall got each pair of networks the wrong way round, so its selectors named the other site's network as its own. Each end now has its own network first.
+
 ## 2026.12.30.1 · 2026-12-30 · `d9d6ab478fb1`
 
 ### Features and improvements

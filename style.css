@@ -5155,6 +5155,19 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .test-steps+.sv-end {margin-top:18px}
 .sv-hand {margin-top:16px}
 .sv-gap {height:18px}
+.sv-more {display:inline-flex;align-items:center;gap:8px;margin:0 0 14px}
+.sv-more[aria-expanded=true] {border-color:var(--accent)}
+.sv-small {font-size:12px;color:var(--secondary);line-height:1.6;margin:0 0 10px}
+.sv-adv .sv-small:last-child {margin:12px 0 0}
+.sv-pairs {display:grid;gap:10px;margin:0 0 14px;max-height:260px;overflow:auto}
+.sv-pairs>div {display:grid;grid-template-columns:minmax(120px,170px) minmax(0,1fr);gap:6px 16px;align-items:start;padding:0 0 10px;border-bottom:1px solid var(--line)}
+.sv-pairs>div:last-child {border:0;padding:0}
+.sv-pairs>div>span {display:grid;font-size:13px;overflow-wrap:anywhere}
+.sv-pairs>div>span small {color:var(--muted);margin:0}
+.sv-pairs .sv-nets {max-height:none;overflow:visible}
+.sv-chosen {margin:0;padding:0 0 0 18px;font-size:12.5px;line-height:1.7}
+#sv-body .sv-end h3 svg.icon {width:16px;height:16px}
+@media (max-width:560px) {.sv-pairs>div {grid-template-columns:minmax(0,1fr)}}
 .sv-values {display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 16px;margin:0 0 12px;font-size:12.5px}
 .sv-values dt {color:var(--muted)}
 .sv-values dd {margin:0;overflow-wrap:anywhere}

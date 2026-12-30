@@ -102,7 +102,7 @@ def test_a_tunnel_from_an_mx_to_a_fortigate(at):
     assert theirs == BILLING | {"network": {"ids": []}}, "sent back as it was read"
     applied = {address: t for address, t in at.tasks if t["op"] == "vpn-apply"}
     forti = applied[two.FORTI]
-    assert forti["pairs"] == [["172.16.5.0/24", "10.1.0.0/24"]] and forti["dh"] == 14
+    assert forti["pairs"] == [["10.1.0.0/24", "172.16.5.0/24"]] and forti["dh"] == 14
     assert ours == {"peerId": "8001", "ipsecPoliciesPreset": "custom", "isRouteBased": False, "name": name, "publicIp": two.WAN[two.FORTI], "privateSubnets": ["10.1.0.0/24"], "secret": forti["key"], "ikeVersion": "2", "ipsecPolicies": mx.POLICIES, "networkTags": [name]}  # fmt: skip
     assert lab.tags == {OFFICE: [name]} and OFFICE not in lab.vpn
     row = two.stored()[0]

@@ -62,6 +62,18 @@ Everything has the name of the tunnel, such as `st-aus-dal-4f1a`. Nothing of you
 - Diffie-Hellman group 14 with an OPNsense at one end, because that is the proposal every release offers.
 - Needs OPNsense 23.7 or later, where firewall rules can be made over the API.
 
+## Advanced
+
+**Advanced** is a button under the firewalls in the first step, and beside **Change addresses or networks** in the review. Leave it alone and Stratum chooses everything.
+
+- **Which network reaches which.** Every network of one site is paired with every network of the other. Untick a pair to keep those two apart. Each network needs at least one on the other side. Stratum then builds one selector for each pair that is left, on both firewalls, and the tunnel carries nothing else, whatever the rules allow. A Sophos Firewall and a Meraki MX always offer all their networks, so there the other firewall holds the pairs; Stratum refuses single pairs between two of those.
+- **Renew the keys.** The IKE keys after 1 to 24 hours (8 unless you say otherwise), the IPsec keys after 1 to 24 hours (1), and not later than the IKE keys.
+- **Key exchange group.** Group 14 or 20. Stratum takes 20 where both firewalls offer it. OPNsense, Sophos and Meraki get 14.
+- **Your own pre-shared key.** 20 to 64 letters and digits, nothing else, because the key goes into commands on some makes. Stratum keeps it only until the tunnel is built, like its own.
+- Encryption stays IKEv2 with AES-256 and SHA-256. Stratum allows all traffic between the paired networks. To narrow it to single ports, edit the rules Stratum made on the firewalls; they have the name of the tunnel.
+
+**Change it**, on a tunnel that is built, removes the tunnel and opens the same steps again with what it had: firewalls, addresses, networks, pairs and key lifetimes. The sites cannot reach each other in between, and a firewall that asked for a sign-in asks again. A relay at a site that is older than this release builds with 8 hours and 1 hour until it has updated itself.
+
 ## Cisco Meraki MX
 
 - The MX must be in Stratum through its Meraki organization (**Add device › Meraki**). Stratum asks the Meraki dashboard, not the MX itself.

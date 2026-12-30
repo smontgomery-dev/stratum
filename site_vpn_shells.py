@@ -270,7 +270,7 @@ class Asa(End, makes.Asa):
         await self.do("protocol esp integrity sha-256", what)
         if policy:
             await self.do(f"crypto ikev2 policy {policy}", what, no(f"no crypto ikev2 policy {policy}"))  # fmt: skip
-            for row in (*self.POLICY, f"group {t['dh']}", "lifetime seconds 28800"):
+            for row in (*self.POLICY, f"group {t['dh']}", f"lifetime seconds {side.life(t)[0] * 3600}"):
                 await self.do(row, what)
         group = f"tunnel-group {peer}"
         await self.do(f"{group} type ipsec-l2l", what, no(f"clear configure tunnel-group {peer}"))  # fmt: skip
@@ -283,7 +283,7 @@ class Asa(End, makes.Asa):
             f"set peer {peer}",
             f"set ikev2 ipsec-proposal {name}",
             f"set pfs group{t['dh']}",
-            "set security-association lifetime seconds 3600",
+            f"set security-association lifetime seconds {side.life(t)[1] * 3600}",
         ):
             await self.do(f"{at} {row}", what, no(f"no {at} {row}"))
         if new:
@@ -464,7 +464,7 @@ class Srx(End, makes.Srx):
             f"{ike} proposal {name} dh-group {group}",
             f"{ike} proposal {name} authentication-algorithm sha-256",
             f"{ike} proposal {name} encryption-algorithm aes-256-cbc",
-            f"{ike} proposal {name} lifetime-seconds 28800",
+            f"{ike} proposal {name} lifetime-seconds {side.life(t)[0] * 3600}",
             f"{ike} policy {name} proposals {name}",
             f'{ike} policy {name} pre-shared-key ascii-text "{t["key"]}"',
             f"{ike} gateway {name} ike-policy {name}",
@@ -476,7 +476,7 @@ class Srx(End, makes.Srx):
             f"{ipsec} proposal {name} protocol esp",
             f"{ipsec} proposal {name} authentication-algorithm hmac-sha-256-128",
             f"{ipsec} proposal {name} encryption-algorithm aes-256-cbc",
-            f"{ipsec} proposal {name} lifetime-seconds 3600",
+            f"{ipsec} proposal {name} lifetime-seconds {side.life(t)[1] * 3600}",
             f"{ipsec} policy {name} perfect-forward-secrecy keys {group}",
             f"{ipsec} policy {name} proposals {name}",
             f"{ipsec} vpn {name} bind-interface {unit}",
@@ -667,8 +667,8 @@ class MikroTik(End, makes.MikroTik):
         first = {k: " place-before=0" if found["place"][k] else "" for k in ("nat", "filter")}  # fmt: skip
         me = "" if t["public"] == link["address"] else f" my-id=address:{t['public']}"
         commands = [
-            f"/ip ipsec profile add name={name} dh-group={group} enc-algorithm=aes-256 hash-algorithm=sha256 lifetime=8h nat-traversal=yes dpd-interval=30s",
-            f"/ip ipsec proposal add name={name} auth-algorithms=sha256 enc-algorithms=aes-256-cbc pfs-group={group} lifetime=1h",
+            f"/ip ipsec profile add name={name} dh-group={group} enc-algorithm=aes-256 hash-algorithm=sha256 lifetime={side.life(t)[0]}h nat-traversal=yes dpd-interval=30s",
+            f"/ip ipsec proposal add name={name} auth-algorithms=sha256 enc-algorithms=aes-256-cbc pfs-group={group} lifetime={side.life(t)[1]}h",
             f"/ip ipsec peer add name={name} address={peer}/32 local-address={link['address']} exchange-mode=ike2 profile={name} {note}",
             f'/ip ipsec identity add peer={name} auth-method=pre-shared-key secret="{t["key"]}"{me} {note}',
         ]  # fmt: skip

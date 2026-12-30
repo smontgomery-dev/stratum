@@ -60,6 +60,7 @@ class End(makes.Sophos):
     ROUTED = False  # the connection names the networks of both sites
     SIGN = True
     DH = (14,)
+    MESH = True  # every network of this site with every network of the other
     PORT = 4444
 
     @classmethod
@@ -135,8 +136,8 @@ class End(makes.Sophos):
             (
                 "the IPsec profile",
                 f"<VPNProfile>{tag('Name', name)}<Description>Made by Stratum</Description><KeyingMethod>Automatic</KeyingMethod><AllowReKeying>Enable</AllowReKeying><KeyNegotiationTries>0</KeyNegotiationTries><AuthenticationMode>MainMode</AuthenticationMode><PassDataInCompressedFormat>Disable</PassDataInCompressedFormat><keyexchange>ikev2</keyexchange>"
-                + "<Phase1><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_256</AuthenticationAlgorithm1><SupportedDHGroups><DHGroup>14(DH2048)</DHGroup></SupportedDHGroups><KeyLife>28800</KeyLife><ReKeyMargin>360</ReKeyMargin><RandomizeRe-KeyingMarginBy>50</RandomizeRe-KeyingMarginBy><DeadPeerDetection>Enable</DeadPeerDetection><CheckPeerAfterEvery>30</CheckPeerAfterEvery><WaitForResponseUpto>120</WaitForResponseUpto><ActionWhenPeerUnreachable>ReInitiate</ActionWhenPeerUnreachable></Phase1>"
-                + "<Phase2><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_256</AuthenticationAlgorithm1><PFSGroup>SameAsPhase1</PFSGroup><KeyLife>3600</KeyLife></Phase2></VPNProfile>",
+                + f"<Phase1><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_256</AuthenticationAlgorithm1><SupportedDHGroups><DHGroup>14(DH2048)</DHGroup></SupportedDHGroups><KeyLife>{side.life(t)[0] * 3600}</KeyLife><ReKeyMargin>360</ReKeyMargin><RandomizeRe-KeyingMarginBy>50</RandomizeRe-KeyingMarginBy><DeadPeerDetection>Enable</DeadPeerDetection><CheckPeerAfterEvery>30</CheckPeerAfterEvery><WaitForResponseUpto>120</WaitForResponseUpto><ActionWhenPeerUnreachable>ReInitiate</ActionWhenPeerUnreachable></Phase1>"
+                + f"<Phase2><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_256</AuthenticationAlgorithm1><PFSGroup>SameAsPhase1</PFSGroup><KeyLife>{side.life(t)[1] * 3600}</KeyLife></Phase2></VPNProfile>",
                 ("VPNProfile", name),
             )
         ]  # fmt: skip

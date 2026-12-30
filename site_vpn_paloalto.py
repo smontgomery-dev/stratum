@@ -233,8 +233,8 @@ class End:
             )
             selectors = f"<proxy-id>{rows}</proxy-id>"
         steps = [
-            (at(IKE, name), f"<hash>{many(['sha256'])}</hash><dh-group>{many([group])}</dh-group><encryption>{many(['aes-256-cbc'])}</encryption><lifetime><hours>8</hours></lifetime>"),
-            (at(ESP, name), f"<esp><authentication>{many(['sha256'])}</authentication><encryption>{many(['aes-256-cbc'])}</encryption></esp><dh-group>{group}</dh-group><lifetime><hours>1</hours></lifetime>"),
+            (at(IKE, name), f"<hash>{many(['sha256'])}</hash><dh-group>{many([group])}</dh-group><encryption>{many(['aes-256-cbc'])}</encryption><lifetime><hours>{side.life(t)[0]}</hours></lifetime>"),
+            (at(ESP, name), f"<esp><authentication>{many(['sha256'])}</authentication><encryption>{many(['aes-256-cbc'])}</encryption></esp><dh-group>{group}</dh-group><lifetime><hours>{side.life(t)[1]}</hours></lifetime>"),
             (at(GATEWAY, name), (f"<authentication><pre-shared-key><key>{pan().esc(t['key'])}</key></pre-shared-key></authentication>"
                 f"<protocol><version>ikev2</version><ikev2><ike-crypto-profile>{name}</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol>"
                 f"<local-address><interface>{pan().esc(link['name'])}</interface></local-address><peer-address><ip>{t['peer']}</ip></peer-address>"

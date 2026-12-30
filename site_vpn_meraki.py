@@ -117,6 +117,7 @@ class End(meraki.Dashboard):
     ROUTED = False  # a peer names the networks of the other site
     SIGN = False  # Stratum's own key first
     DH = (14,)
+    MESH = True  # every network of this site with every network of the other
 
     def __init__(self, place, key, transport=None):
         super().__init__(transport)
@@ -311,7 +312,7 @@ class End(meraki.Dashboard):
 
             self.undo.append(old_vpn)
             await self.write(self.vpn, new, "the VPN of the MX")
-        mine = {"name": name, "publicIp": t["peer"], "privateSubnets": list(t["remote"]), "secret": t["key"], "ikeVersion": "2", "ipsecPolicies": POLICIES, "networkTags": [name]}  # fmt: skip
+        mine = {"name": name, "publicIp": t["peer"], "privateSubnets": list(t["remote"]), "secret": t["key"], "ikeVersion": "2", "ipsecPolicies": POLICIES | {"ikeLifetime": side.life(t)[0] * 3600, "childLifetime": side.life(t)[1] * 3600}, "networkTags": [name]}  # fmt: skip
 
         async def no_peer():
             await self.put_peers(name)

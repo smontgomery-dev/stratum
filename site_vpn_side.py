@@ -23,6 +23,13 @@ EVERY = IPv4Network("0.0.0.0/0")
 MANY = 300  # interfaces, routes and tunnels in one answer
 
 
+def life(task):
+    """(hours until the IKE keys are renewed, hours for the IPsec keys). A tunnel from
+    before the choice has none, and gets what was fixed then."""
+    ike, child = task.get("life") or (8, 1)
+    return int(ike), int(child)
+
+
 def net(value):
     """An interface address or a route as (address, network), or None."""
     try:

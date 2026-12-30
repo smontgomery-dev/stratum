@@ -29,9 +29,10 @@ import secrets
 import string
 from ipaddress import IPv4Address, IPv4Network
 from types import SimpleNamespace
+from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 import approvals
 import connection_checks
@@ -125,9 +126,30 @@ class Other(Model):
     networks: list[IPv4Network] = Field(min_length=1, max_length=NETWORKS)
 
 
+class Advanced(Model):
+    """What the Advanced button of the dialog offers. Left out, Stratum chooses."""
+
+    # Which network of the first site reaches which of the second. Left out: each every.
+    pairs: list[tuple[IPv4Network, IPv4Network]] | None = Field(default=None, min_length=1, max_length=PAIRS)  # fmt: skip
+    dh: Literal[14, 20] | None = None
+    # Hours until the keys are renewed: IKE, then IPsec.
+    life: tuple[int, int] | None = None
+    # A key of the administrator's own. Letters and digits only: it goes into commands.
+    key: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def fits(self):
+        if self.life and not (1 <= self.life[1] <= self.life[0] <= 24):
+            raise ValueError("The keys are renewed after 1 to 24 hours, the IPsec keys not later than the IKE keys.")  # fmt: skip
+        if self.key and not re.fullmatch(r"[A-Za-z0-9]{20,64}", self.key.get_secret_value()):  # fmt: skip
+            raise ValueError("A key of your own has 20 to 64 letters and digits, nothing else.")  # fmt: skip
+        return self
+
+
 class Plan(Model):
     sides: list[Side] = Field(min_length=1, max_length=2)
     other: Other | None = None
+    advanced: Advanced | None = None
     name: str = Field(default="", pattern=r"^(st-[a-z0-9-]{1,12})?$")
 
 
@@ -214,6 +236,12 @@ def listing(user):
         }
 
 
+def _settings(task):
+    """What was chosen for a tunnel, for the page: the first firewall's network first."""
+    every = task["pairs"] == [[str(ends.EVERY)] * 2] or len(task["pairs"]) == len(task["local"]) * len(task["remote"])  # fmt: skip
+    return {"dh": task["dh"], "life": list(ends.life(task)), "pairs": None if every else task["pairs"]}  # fmt: skip
+
+
 def _view(c, user, row):
     """A tunnel as the page shows it, or None when the user may not see all of it."""
     sides = []
@@ -256,6 +284,7 @@ def _view(c, user, row):
         "actor": row["actor"],
         "sides": sides,
         "other": json.loads(row["other"]) if row["other"] else None,
+        **_settings(json.loads(row["sides"])[0]["task"]),
     }
 
 
@@ -391,8 +420,12 @@ def _tasks(x: Plan, name, routed, strong=True):
             raise HTTPException(422, f"The internet address {both[far].public} lies in a network behind the same firewall, so the tunnel would run through itself. Leave that network out.")  # fmt: skip
         if any(both[far].public in n for n in nets[near]):
             raise HTTPException(422, f"The address {both[far].public} of the other firewall lies in a network of this site. Leave that network out.")  # fmt: skip
+    adv = x.advanced or Advanced()
+    chosen = _chosen(adv, nets)
     pairs = [[str(ends.EVERY)] * 2]
-    if not routed:  # the other end wants one selector for each pair of networks
+    if chosen:  # only these, so nothing is sent into the tunnel by routes alone
+        pairs = chosen
+    elif not routed:  # the other end wants one selector for each pair of networks
         pairs = [[str(a), str(b)] for a in nets[0] for b in nets[1]]
         if len(pairs) > PAIRS:
             raise HTTPException(422, f"These are {len(pairs)} pairs of networks, and {PAIRS} are the most. Join some networks into larger ones.")  # fmt: skip
@@ -404,12 +437,44 @@ def _tasks(x: Plan, name, routed, strong=True):
             "peer": str(both[1 - n].public),
             "local": [str(a) for a in nets[n]],
             "remote": [str(a) for a in nets[1 - n]],
-            "pairs": pairs,
-            "dh": 14 if x.other or not strong else 20,
+            # Each end has its own network first.
+            "pairs": pairs if n == 0 else [p[::-1] for p in pairs],
+            "dh": adv.dh or (14 if x.other or not strong else 20),
+            "life": list(adv.life or (8, 1)),
             "approve": side.approve,
         }
         for n, side in enumerate(x.sides)
     ]
+
+
+def _chosen(adv, nets):
+    """The pairs of networks an administrator chose, or None when it is each with every."""
+    if not adv.pairs:
+        return None
+    pairs = sorted(set(adv.pairs))
+    if any(a not in nets[0] or b not in nets[1] for a, b in pairs):
+        raise HTTPException(422, "Choose which network reaches which among the networks of the two sites.")  # fmt: skip
+    for n in (0, 1):
+        if alone := sorted(set(nets[n]) - {p[n] for p in pairs}):
+            raise HTTPException(422, f"{alone[0]} reaches no network of the other site. Give it one, or leave it out of the tunnel.")  # fmt: skip
+    if len(pairs) == len(nets[0]) * len(nets[1]):
+        return None
+    return [[str(a), str(b)] for a, b in pairs]
+
+
+def _advanced(x, tasks):
+    """What was chosen under Advanced, in sentences for the review."""
+    adv, out, t = x.advanced or Advanced(), [], tasks[0]
+    if t["pairs"] != [[str(ends.EVERY)] * 2] and len(t["pairs"]) < len(t["local"]) * len(t["remote"]):  # fmt: skip
+        out.append("Only these networks reach each other: " + "; ".join(f"{a} and {b}" for a, b in t["pairs"]) + ". The tunnel carries nothing else, whatever the rules on the firewalls allow.")  # fmt: skip
+    if adv.dh:
+        out.append(f"Key exchange with Diffie-Hellman group {adv.dh}.")
+    if adv.life and tuple(adv.life) != (8, 1):
+        hours = lambda n: "every hour" if n == 1 else f"every {n} hours"
+        out.append(f"The IKE keys are renewed {hours(adv.life[0])}, the IPsec keys {hours(adv.life[1])}.")  # fmt: skip
+    if adv.key:
+        out.append("With the pre-shared key you entered. Stratum keeps it only until the tunnel is built.")  # fmt: skip
+    return out
 
 
 def _warnings(x, found):
@@ -452,7 +517,7 @@ async def plan(user, session, request, x: Plan):
             out.append({**item, "error": str(problem)})
             continue
         out.append({**item, "lines": lines, "approve": setup.digest(lines)})
-    return {"name": name, "sides": out, "warnings": _warnings(x, found) if good else [], "ready": good}  # fmt: skip
+    return {"name": name, "sides": out, "warnings": _warnings(x, found) if good else [], "advanced": _advanced(x, tasks), "ready": good}  # fmt: skip
 
 
 def _routed(x, datas):
@@ -460,6 +525,13 @@ def _routed(x, datas):
     makes = [MAKES[d.platform] for d in datas]
     if len(datas) == 2 and all(d.platform == meraki.MX for d in datas):
         raise HTTPException(422, BOTH_MERAKI)
+    adv = x.advanced or Advanced()
+    if adv.dh and any(adv.dh not in getattr(m, "DH", (14, 20)) for m in makes):
+        raise HTTPException(422, f"One of these firewalls does not offer Diffie-Hellman group {adv.dh} here. Leave the group to Stratum.")  # fmt: skip
+    # Sophos and Meraki give all networks of a site to all of the other. One such end is
+    # held by the other end's selectors; two cannot keep a pair apart.
+    if adv.pairs and len(datas) == 2 and all(getattr(m, "MESH", False) for m in makes):
+        raise HTTPException(422, "These two makes connect every network of one site with every network of the other, so Stratum cannot keep single pairs apart between them. Leave networks out of the tunnel instead.")  # fmt: skip
     return not x.other and all(m.ROUTED for m in makes), all(20 in getattr(m, "DH", (14, 20)) for m in makes)  # fmt: skip
 
 
@@ -484,6 +556,8 @@ def create(user, x: Plan):
         raise HTTPException(422, "Review the tunnel first.")
     datas = [_named(user, s.device) for s in x.sides]
     tasks, sides, key = _tasks(x, x.name, *_routed(x, datas)), [], _psk()
+    if x.advanced and x.advanced.key:
+        key = x.advanced.key.get_secret_value()
     for side, task, data in zip(x.sides, tasks, datas, strict=True):
         sides.append({"device": side.device, "name": data.name, "site": data.site, "platform": data.platform, "task": task, "stage": "todo"})  # fmt: skip
     first = sides[0]["site"]

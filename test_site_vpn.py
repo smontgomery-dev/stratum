@@ -782,3 +782,106 @@ def test_a_firewall_that_left_stratum_does_not_block_the_removal(pair):
     post(pair, f"/{made['id']}/remove")
     assert go(pair, made["id"])["state"] == "removed"
     assert not pair.boxes[FORTI].tables[fg.ONE]
+
+
+# ------------------------------------------------------------------- Advanced
+
+
+def test_advanced_choices_reach_both_firewalls(pair):
+    forti, palo = pair.boxes[FORTI], pair.boxes[PALO]
+    before = forti.state(), palo.text()
+    own = "MyOwnKey0123456789abcdefXYZ"
+    chosen = {
+        "pairs": [["10.2.0.0/24", "10.1.0.0/24"]],
+        "dh": 14,
+        "life": [4, 2],
+        "key": own,
+    }
+    body = wanted(pair, advanced=chosen)
+    body["sides"][0]["networks"] = ["10.2.0.0/24"]
+    body["sides"][1]["networks"] = ["10.1.0.0/24", "10.1.9.0/24"]
+    r = pair.client.post("/site-vpn/plan", json=body)
+    assert (
+        r.status_code == 422 and "10.1.9.0/24 reaches no network" in r.json()["detail"]
+    )
+    chosen["pairs"] = [["10.2.0.0/24", "10.1.0.0/24"], ["10.2.8.0/22", "10.1.9.0/24"]]
+    body["sides"][0]["networks"] = ["10.2.0.0/24", "10.2.8.0/22"]
+    seen = post(pair, "/plan", **body)
+    assert seen["ready"], seen
+    assert seen["advanced"] == [
+        "Only these networks reach each other: 10.2.0.0/24 and 10.1.0.0/24; 10.2.8.0/22 and 10.1.9.0/24. The tunnel carries nothing else, whatever the rules on the firewalls allow.",
+        "Key exchange with Diffie-Hellman group 14.",
+        "The IKE keys are renewed every 4 hours, the IPsec keys every 2 hours.",
+        "With the pre-shared key you entered. Stratum keeps it only until the tunnel is built.",
+    ]  # fmt: skip
+    assert own not in json.dumps(seen)
+    for side, found in zip(body["sides"], seen["sides"], strict=True):
+        side["approve"] = found["approve"]
+    made = post(pair, "", **body, name=seen["name"])
+    assert own not in json.dumps(made)
+    done = go(pair, made["id"])
+    assert done["state"] == "active", done
+    # Each firewall has its own network first, and only the two pairs.
+    one = forti.tables[fg.ONE][0]
+    assert (one["psksecret"], one["dhgrp"], one["keylife"]) == (own, "14", 4 * 3600)
+    two = forti.tables[fg.TWO]
+    assert [(x["src-subnet"], x["dst-subnet"], x["keylifeseconds"]) for x in two] == [("10.1.0.0 255.255.255.0", "10.2.0.0 255.255.255.0", 7200), ("10.1.9.0 255.255.255.0", "10.2.8.0 255.255.252.0", 7200)]  # fmt: skip
+    text = palo.text()
+    assert "<local>10.2.0.0/24</local><remote>10.1.0.0/24</remote>" in text.replace("\n", "").replace(" ", "")  # fmt: skip
+    assert "<local>10.2.8.0/22</local><remote>10.1.9.0/24</remote>" in text.replace("\n", "").replace(" ", "")  # fmt: skip
+    assert "<local>10.2.0.0/24</local><remote>10.1.9.0/24</remote>" not in text.replace("\n", "").replace(" ", "")  # fmt: skip
+    assert text.count("<hours>4</hours>") == 1 and text.count("<hours>2</hours>") == 1
+    assert palo.get(pa.at(pa.GATEWAY, made["name"])).findtext("authentication/pre-shared-key/key") == own  # fmt: skip
+    row = stored()[0]
+    assert row["secret"] is None and own not in str(dict(row))
+    # The page gets what was chosen, to show it and to change it.
+    (shown,) = pair.client.get("/site-vpn").json()["vpns"]
+    assert (shown["dh"], shown["life"]) == (14, [4, 2])
+    # The firewall that is listed first has its network first.
+    assert shown["sides"][0]["name"] == "austin-fw"
+    assert shown["pairs"] == [["10.1.0.0/24", "10.2.0.0/24"], ["10.1.9.0/24", "10.2.8.0/22"]]  # fmt: skip
+    post(pair, f"/{made['id']}/remove")
+    assert go(pair, made["id"])["state"] == "removed"
+    assert (forti.state(), palo.text()) == before
+
+
+def test_without_advanced_nothing_changes(pair):
+    seen = post(pair, "/plan", **wanted(pair))
+    assert seen["advanced"] == []
+    every = [[a, "10.1.0.0/24"] for a in ("10.2.0.0/24", "10.2.8.0/22")]
+    same = post(pair, "/plan", **wanted(pair, name=seen["name"], advanced={"pairs": every}))  # fmt: skip
+    assert same["advanced"] == [] and [s["approve"] for s in same["sides"]] == [s["approve"] for s in seen["sides"]]  # fmt: skip
+    made = build(pair)
+    assert go(pair, made["id"])["state"] == "active"
+    (shown,) = pair.client.get("/site-vpn").json()["vpns"]
+    assert (shown["dh"], shown["life"], shown["pairs"]) == (20, [8, 1], None)
+
+
+@pytest.mark.parametrize(
+    "advanced, said",
+    [
+        ({"pairs": [["10.2.0.0/24", "10.9.0.0/24"]]}, "among the networks of the two sites"),
+        ({"life": [1, 8]}, "not later than the IKE keys"),
+        ({"life": [30, 1]}, "1 to 24 hours"),
+        ({"key": "short"}, "20 to 64 letters and digits"),
+        ({"key": "a" * 30 + '" ; reboot'}, "20 to 64 letters and digits"),
+        ({"dh": 21}, "Invalid field: dh"),
+        ({"ports": [443]}, "Invalid field: ports"),
+    ],
+)  # fmt: skip
+def test_advanced_takes_only_what_it_knows(pair, advanced, said):
+    r = pair.client.post("/site-vpn/plan", json=wanted(pair, advanced=advanced))
+    assert r.status_code == 422 and said in r.text, r.text
+    assert not pair.tasks or all(t["op"] == "vpn-read" for _, t in pair.tasks)
+
+
+def test_what_two_makes_cannot_do_is_said():
+    from types import SimpleNamespace as N
+
+    plan = lambda **adv: site_vpn.Plan(sides=[{"device": "a", "link": "x", "public": "8.8.4.1", "networks": ["10.1.0.0/24"]}, {"device": "b", "link": "x", "public": "8.8.4.2", "networks": ["10.2.0.0/24"]}], advanced=adv)  # fmt: skip
+    with pytest.raises(site_vpn.HTTPException, match="does not offer Diffie-Hellman group 20"):  # fmt: skip
+        site_vpn._routed(plan(dh=20), [N(platform="fortigate"), N(platform="opnsense")])
+    pairs = [["10.1.0.0/24", "10.2.0.0/24"]]
+    with pytest.raises(site_vpn.HTTPException, match="cannot keep single pairs apart"):
+        site_vpn._routed(plan(pairs=pairs), [N(platform="sophos"), N(platform="meraki-mx")])  # fmt: skip
+    assert site_vpn._routed(plan(pairs=pairs), [N(platform="sophos"), N(platform="asa")]) == (False, False)  # fmt: skip

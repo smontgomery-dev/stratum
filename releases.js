@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.2",
+    "date": "2026-12-30",
+    "id": "5c28da360ff2",
+    "features": [
+      "Connect two firewalls has an Advanced button: which network of one site reaches which of the other, how often the keys are renewed, the key exchange group, and a pre-shared key of your own.",
+      "Change it on a built tunnel takes the tunnel away and opens the steps again with what it had."
+    ],
+    "fixes": [
+      "Between two different makes the second firewall got each pair of networks the wrong way round, so its selectors named the other site's network as its own. Each end now has its own network first."
+    ]
+  },
+  {
     "version": "2026.12.30.1",
     "date": "2026-12-30",
     "id": "d9d6ab478fb1",

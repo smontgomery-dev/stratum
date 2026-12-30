@@ -65,11 +65,11 @@ def commands(task):
     """(command, what it is for) in the order they are sent, from policy mode."""
     t, name = task, task["name"]
     out = [
-        (f"proposal p2 {name} esp transform 60 0 aes256 SHA2-256", "the proposal"),
+        (f"proposal p2 {name} esp transform {side.life(t)[1] * 60} 0 aes256 SHA2-256", "the proposal"),
         (f"bovpn-gateway {name}", "the gateway"),
         (f"credential-method pre-shared {t['key']} local-gateway {t['public']} {t['link']} remote-gateway {t['peer']} {t['peer']}", "the gateway"),
         ("version IKEv2", "the gateway"),
-        (f"phase1 transform SHA2-256 AES 8 encryp-key-length 32 unit hour Diffie-Hellman-Group{t['dh']}", "the gateway"),
+        (f"phase1 transform SHA2-256 AES {side.life(t)[0]} encryp-key-length 32 unit hour Diffie-Hellman-Group{t['dh']}", "the gateway"),
         ("apply", "the gateway"),
         # The transform a new gateway comes with, as in the example of the reference.
         ("no phase1 transform 1", "the gateway"),
