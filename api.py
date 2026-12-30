@@ -32,7 +32,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr, model_validator
-from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, OperationalError
 
 import administrators
 import ai_review
@@ -1356,6 +1356,20 @@ async def database_error(request, exc):
     if getattr(exc, "connection_invalidated", False) or failover_error(exc):
         return await database_unreachable(request, exc)
     raise exc
+
+
+@app.exception_handler(DataError)
+@app.exception_handler(OverflowError)
+async def unusable_value(request, exc):
+    # A number past 64 bits or a NUL character: SQLite's driver raises OverflowError,
+    # PostgreSQL's a DataError. Nothing was written.
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": "A value in this request is too large or has characters that "
+            "cannot be stored."
+        },
+    )
 
 
 @app.exception_handler(IntegrityError)
@@ -7547,6 +7561,9 @@ def application_events(
     """Stratum's own log (System log page). Platform administrators only."""
     access.require_admin(user, platform=True)
     since = (time.time() - max(1, min(hours, 24 * 400)) * 3600) * 1000
+    q = q.strip()
+    if q.isdigit() and not re.fullmatch(r"[0-9]{1,9}", q):
+        q = "number " + q  # too long for an event id, which the query would read it as
     with engine.connect() as c:
         return events.query(
             c, user, level=level, category=category, search=q, since_ms=since

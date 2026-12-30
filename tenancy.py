@@ -10,11 +10,13 @@ from typing import Literal
 
 import sqlalchemy
 from fastapi import HTTPException
+from fastapi.exceptions import RequestValidationError
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     SecretStr,
+    ValidationError,
     field_validator,
     model_validator,
 )
@@ -26,6 +28,15 @@ from drivers import networks_file, permitted, server_networks
 TAG = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 PRIVILEGES = ("full", "read", "monitor")
 RANK = {"monitor": 1, "read": 2, "full": 3}
+
+
+def checked(model, values):
+    """A model read from inside a request, such as one step's form. FastAPI checked only
+    the outer body, so what is wrong here is answered the same way as its own errors."""
+    try:
+        return model.model_validate(values)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from None
 
 
 def clean_tags(value):

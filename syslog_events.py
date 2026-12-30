@@ -108,10 +108,24 @@ CLEARED = re.compile(
     r"\b(ok|normal|recovered|restored|inserted|online|on-line|cleared|returned|present)\b",
     re.IGNORECASE,
 )
+# Several platforms log the recovery at the severity of the fault it ends, such as
+# Nexus %PLATFORM-2-PS_OK and IOS XE %PLATFORM_FEP-1-FRU_PS_SIGNAL_OK.
+RECOVERED = re.compile(
+    r"\b(recovered|restored|returned to (?:the )?normal|back to normal|(?:is|now) (?:ok|normal)|alarm (?:is )?cleared)\b",
+    re.IGNORECASE,
+)
+NOT_RECOVERED = re.compile(
+    r"\b(not|never|cannot|unable|until|if|when|to be) (?:\w+ ){0,3}(recovered|restored|returned|ok|normal|cleared)\b",
+    re.IGNORECASE,
+)
+RECOVERY_NAME = re.compile(
+    r"(?<!NOT)(?<!NOT_)(?:OK|NORMAL|RESTORED|RECOVERED|CLEARED|CLEAR|RECOVERY)$"
+)
 PREFIXES = {
     "gi": "gigabitethernet",
     "te": "tengigabitethernet",
-    "tw": "twentyfivegige",
+    "tw": "twogigabitethernet",
+    "fi": "fivegigabitethernet",
     "twe": "twentyfivegige",
     "fo": "fortygigabitethernet",
     "hu": "hundredgige",
@@ -256,7 +270,10 @@ def parse(data):
             subject = "Temperature"
         else:
             subject = "Chassis"
-        if FAILED.search(text) or severity <= 3:
+        recovered = not NOT_RECOVERED.search(body) and (
+            RECOVERY_NAME.search(mnemonic or "") or RECOVERED.search(body)
+        )
+        if not recovered and (FAILED.search(text) or severity <= 3):
             events.append(
                 {
                     "type": "hardware",
@@ -266,7 +283,7 @@ def parse(data):
                     "detail": mnemonic,
                 }
             )
-        elif CLEARED.search(text):
+        elif recovered or CLEARED.search(text):
             events.append({"type": "hardware", "subject": subject, "clear": True})
     return events
 
@@ -292,7 +309,7 @@ class Directory:
         ).all()
         found = None
         if len(rows) == 1:
-            latest = json.loads(rows[0].latest or "{}")
+            latest = issues.answered(c, rows[0].id, json.loads(rows[0].latest or "{}"))
             found = {
                 "id": rows[0].id,
                 "ports": latest.get("ports") or [],

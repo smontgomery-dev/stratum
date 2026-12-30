@@ -40,6 +40,17 @@ def test_onboarding_draft_to_active(client):
     )
     assert step.is_success, step.text
     assert step.json()["address"]["status"] == "draft"
+    # What is wrong with a step's own fields is said, not answered as a fault.
+    for number, wrong in (
+        (1, {"name": ""}),
+        (2, {"hostname": 5}),
+        (3, {"username": []}),
+        (4, {"sites": ["x" * 300]}),
+    ):
+        refused = client.post(
+            f"/onboarding/{tenant}/step", json={"step": number, "data": wrong}
+        )
+        assert refused.status_code == 422 and refused.json()["detail"], refused.text
     # First administrator, invited to that address, with no Stratum password.
     step = client.post(
         f"/onboarding/{tenant}/step",

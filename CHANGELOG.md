@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.3 · 2026-12-30 · `cd5e2047403d`
+
+### Bug fixes
+
+- A link that went down or came back while a switch did not answer is now noticed at the first answer. Before, such a link problem could stay on Monitoring for ever, or never appear. Old ones that no longer apply close by themselves.
+- A power supply, fan or temperature that recovered closes its problem, also on switches that log the recovery as critical (Nexus and Catalyst).
+- Log messages about 2.5 and 5 gigabit ports are matched to the right port, and the wizards offer these ports.
+- Top talkers and link problems no longer miss a poll when a roaming Wi-Fi client is listed at two access points.
+- The result of a scheduled restart or a clock check is kept when the switch answers slowly.
+- Searching logs for text with an underscore or a percent sign finds it.
+- A wrong value while setting up a new organization says which field is wrong instead of "internal error".
+
 ## 2026.12.30.2 · 2026-12-30 · `9f4b96ba1306`
 
 ### Features and improvements

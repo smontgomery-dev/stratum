@@ -281,6 +281,14 @@ def run(c, q, **kw):
     return c.execute(text(q), kw)
 
 
+def like(term: str) -> str:
+    """A LIKE pattern for a term anywhere in a value, with its % and _ taken as typed.
+    The query needs ESCAPE '\\'."""
+    for sign in ("\\", "%", "_"):
+        term = term.replace(sign, "\\" + sign)
+    return "%" + term.lower() + "%"
+
+
 def fence(connection, token):
     # Lock the epoch for this transaction only. Renewals update the separate
     # lease row, while a takeover must wait for existing transactions to drain.

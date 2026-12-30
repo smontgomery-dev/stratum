@@ -177,3 +177,15 @@ def test_forward_over_tls(tmp_path, monkeypatch):
     assert payload["fields"] == {"ip": "192.0.2.1", "password": "[redacted]"}
     with pytest.raises(ValueError):
         events.Forwarder("http://example.invalid")
+
+
+def test_values_the_database_cannot_hold(client):
+    login(client)
+    for q in ("9" * 20, "²", "a_b%"):
+        assert client.get("/events", params={"q": q}).json()["events"] == []
+    # SQLite cannot take the number, PostgreSQL cannot take the NUL character.
+    for params in ({"before": 10**30}, {"q": "a\x00b"}):
+        answer = client.get("/syslog/messages", params=params)
+        assert answer.status_code == 200 or (
+            answer.status_code == 422 and "too large" in answer.json()["detail"]
+        )

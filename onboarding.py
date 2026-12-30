@@ -35,6 +35,7 @@ from tenancy import (
     OrganizationStatus,
     Removal,
     Site,
+    checked,
     delete_organization,
     log,
     require_admin,
@@ -198,7 +199,7 @@ def advance(c, user, tenant: str, body: Step) -> dict:
     inside = _in(user, tenant)
     d = body.data
     if body.step == 1:
-        org = Organization.model_validate(d)
+        org = checked(Organization, d)
         current = run(
             c, "SELECT collector FROM organizations WHERE id=:t", t=tenant
         ).scalar()
@@ -210,7 +211,7 @@ def advance(c, user, tenant: str, body: Step) -> dict:
         existing = run(
             c, "SELECT id FROM access_apps WHERE tenant=:t", t=tenant
         ).scalar()
-        app = cf_access.App.model_validate(d | {"tenant": tenant, "id": existing})
+        app = checked(cf_access.App, d | {"tenant": tenant, "id": existing})
         made = cf_access.save_app(c, user, app)
         entered["address"] = made["id"]
     elif body.step == 3 and not body.skip:
@@ -221,9 +222,10 @@ def advance(c, user, tenant: str, body: Step) -> dict:
                 409, "This organization already has an administrator. Skip this step."
             )
         app = run(c, "SELECT id FROM access_apps WHERE tenant=:t", t=tenant).scalar()
-        data = administrators.NewAdministrator.model_validate(
+        data = checked(
+            administrators.NewAdministrator,
             {"access": "full", "sign_in": "access" if app else "password", "app": app}
-            | d
+            | d,
         )
         if data.global_admin:
             raise HTTPException(
@@ -249,7 +251,7 @@ def advance(c, user, tenant: str, body: Step) -> dict:
                 n=name.strip(),
             ).first():
                 continue
-            save_site(c, inside, Site(name=name.strip()))
+            save_site(c, inside, checked(Site, {"name": name.strip()}))
         entered["sites"] = [
             n.strip() for n in names if isinstance(n, str) and n.strip()
         ]
