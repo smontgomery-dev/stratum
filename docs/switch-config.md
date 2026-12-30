@@ -4,9 +4,31 @@ An administrator can configure a switch without a CLI. Open one switch and choos
 
 ![The Configure page of one switch](switch-config.png)
 
-It opens on **Ports**: every port with its state (up, down, turned off by an administrator, or blocked by the switch with the reason), its VLAN and what is connected to it, from the switch's last report. Filter by state or search for a port, a description or a connected device. Open a port to see what is connected, change its [settings](port-config.md), restart it, or turn a blocked port back on. **Change several ports at once** is under the list. The other topics are grouped on the left: **Network** (VLANs, IP interfaces, static routes, VRFs), **Links and protection** (port-channels, spanning tree, access lists) and **More** (routing protocols and the command line).
+The page is modelled on the switch pages of a Meraki dashboard, and it is the same for every make of switch: the same menu, the same forms and the same steps. Only the **Commands** in the review differ, because they are written for that switch's software.
 
-In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **Change** or **Remove**, fill in the form, and read the review. It says in plain words what will change and shows the exact configuration. **Apply** sends it to this switch only.
+## The menu
+
+| | |
+|---|---|
+| **Switch** | **Ports** and **Link aggregation** (port-channels) |
+| **Network** | **VLANs**, **IP interfaces**, **Static routes**, **VRFs** |
+| **Protection** | **Spanning tree**, **Access lists** |
+| **More** | **Routing protocols** (where Stratum writes the commands) and the **Command line** |
+
+Every switch has every entry. Where Stratum has no commands yet for a topic on that switch's software, the entry is grey, and the page says so and offers the command line. The table below says which.
+
+## Ports
+
+**Ports** shows the front of the switch, and under it every port with its status (up, down, turned off by an administrator, or blocked by the switch with the reason), its type, its VLAN and what is connected to it, from the switch's last report. Filter by status or search for a port, a name or a connected device.
+
+- Click a port, in the table or on the switch, to open it: what is connected, its [settings](port-config.md), **Restart port**, or turning a blocked port back on.
+- Tick ports to change several at once, then **Edit**. Shift-click takes a range, and Ctrl-click on the switch adds a port to the selection.
+
+## Three steps for every change
+
+1. **Settings.** In a topic, Stratum reads that switch and lists what it has. Choose **Add**, **Change** or **Remove** and fill in the form. The form has the same fields in the same order on every switch. A field the switch's software has no setting for stays in its place, greyed out.
+2. **Review.** What will change in plain words, what loses its connection, and **Commands**: the exact lines for this switch, with **Copy**.
+3. **Apply** sends it to this switch only, and Stratum reads it back.
 
 ## What each platform takes
 

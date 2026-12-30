@@ -36,6 +36,8 @@ On **Network › Interfaces**, tick the ports you want, or open a switch and cho
 **Configure selected** opens one form where every field starts as *Leave as is*. Only what you set is changed; each port keeps the rest of its settings.
 
 - **On or off, access or trunk, VLAN and PoE** are on the form itself. Voice VLAN (a number or `off`), edge port, BPDU guard, speed, duplex and storm control are under **More settings**.
+- **Review** checks each port and lists what changes on it, with the commands for each switch. Nothing is sent before **Apply to N ports**.
+- On the **Configure** page of one switch, tick ports in the table (Shift-click takes a range, Ctrl-click on the switch face adds a port) and choose **Edit**. It is the same form.
 - **Add VLANs to trunks** and **Remove VLANs from trunks** change the allowed list each trunk has now, so trunks with different lists keep their differences. Access ports in the selection are skipped.
 
 **Apply** then reads every selected port from its switch, shows what will change on each, and applies the ports one after another per switch (several switches run side by side). Stratum asks once more before it sends anything when some of the ports are trunks or uplinks, or when a VLAN was not seen on a switch.
@@ -52,9 +54,13 @@ When the organization [requires approvals](approvals.md), the ports are read and
 
 ## How a change is applied
 
-The dialog is one screen. It opens with the port's current settings, read from the switch. Change what you need; a box above the buttons lists each setting that will change, from and to. **Apply** sends it, and the result appears on the same screen with the settings the switch now has. Less common settings (voice VLAN, PoE, speed, duplex, BPDU guard, storm control, edge port) are under **More settings**.
+A change takes the same three steps on every switch, whatever its make.
 
-A change that can cut off a trunk, a port-channel or a port with a neighbouring switch or access point shows a warning and asks for one more click (**Apply anyway**).
+1. **Settings.** The form opens with the port's current settings, read from the switch: name, port status, type, VLAN, voice VLAN, native VLAN, allowed VLANs, then the link (speed, duplex, PoE, MTU) and protection (edge port, BPDU guard, storm control). The form is the same on every switch. A setting that the switch's software has no command for in Stratum stays in its place, greyed out, with the reason below it. A box above the buttons lists each setting that will change, from and to.
+2. **Review.** What changes in plain words, what loses its connection, and **Commands**: the exact lines for this switch's software, with **Copy**. The commands are the only part that differs between makes. A UniFi switch or a FortiSwitch has no command lines, and the box says that the change goes through its controller.
+3. **Apply.** Stratum sends it, and the form comes back with the settings the switch now has.
+
+A change that can cut off a trunk, a port-channel or a port with a neighbouring switch or access point shows a warning in the review and asks for a tick before **Apply**.
 
 ![A trunk change asks once more](port-config-review.png)
 
@@ -64,7 +70,7 @@ Behind Apply, Stratum:
 2. Has the switch hold the previous settings, so that it puts them back by itself if the change cuts Stratum off. See [Safe undo](safe-undo.md) for the switches that can.
 3. Sends only the settings that differ.
 4. Reads the port back over a new connection and calls the undo off. If the switch did not end up with what was asked, it puts the previous settings back and says so.
-5. Saves to startup, when Save to startup is turned on (the tick box under More settings, ticked by default).
+5. Saves to startup, when Save to startup is turned on (the tick box in the review, ticked by default).
 
 The read and the apply run at once, not on the switch's poll: the worker picks them up within half a second, or, at a site with a Stratum Relay, the server's relay to that site (about 1.5 seconds). Opening a port and applying a change each take a second or two plus the switch's own response time. A confirmed change shows in the inventory immediately and the switch is polled straight after. A Stratum Relay too old to know port jobs still gets them on a poll after 20 seconds. They are sent by whoever polls the switch (the server, or the Stratum Relay at a Stratum Relay site) and use the login stored for the switch, which needs write access (privilege 15, network-admin, or the AOS-CX administrators group with `https-server rest access-mode read-write`). A read-only login can still open the form; the apply reports that the switch refused.
 

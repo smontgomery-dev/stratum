@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.3",
+    "date": "2026-12-30",
+    "id": "c672ef48ec83",
+    "features": [
+      "Configuring a switch is the same on every make: the same menu, the same forms and the same three steps, Settings, Review and Apply.",
+      "Every review shows the commands for that switch's own software, with a Copy button. The commands are the only part that differs between makes.",
+      "The Ports page of Configure shows the front of the switch. Tick several ports, or Ctrl-click them on the switch, and edit them together.",
+      "A port change is reviewed before it is sent, like every other change to a switch.",
+      "A setting or topic that Stratum has no commands for on a switch stays in its place, greyed out, and says so."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.2",
     "date": "2026-12-30",
     "id": "9f4b96ba1306",
