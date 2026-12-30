@@ -281,7 +281,7 @@ def authorize(uid, key, cookie, opening=False):
                 """SELECT g.*,u.role,u.name,s.access_app FROM console_sessions g
           JOIN sessions s ON s.token=g.session_hash AND s.owner=g.actor
           JOIN users u ON u.name=s.owner WHERE g.device=:id AND g.ticket=:k AND g.session_hash=:s
-          AND s.expires>:t AND g.expires>:t AND g.connected=:active
+          AND u.disabled IS NULL AND s.expires>:t AND g.expires>:t AND g.connected=:active
           AND (:active=1 OR s.seen IS NULL OR s.seen>:idle)
           AND (s.kept=0 OR s.verified>:proved)""",
                 id=uid,

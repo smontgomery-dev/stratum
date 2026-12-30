@@ -108,6 +108,125 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Simulated firewalls only, nothing was tried on a real one. Least certain: the JSON of FortiOS `monitor/vpn/ipsec`, and the answers of `show routing route` and `show vpn ipsec-sa` on PAN-OS. Not run: the whole suite on PostgreSQL, the Docker images.
 - Next — Sam asked on 2026-12-29 for every common make, each with each, except Meraki to Meraki. They follow on this branch, WatchGuard first. Try it on two spare firewalls.
 
+## 2026-12-30 · Claude · Combined release: adding a relay, configuring switches, switch faces
+
+- Branch `claude/release-1230b` · base `3fd591a` (main) · tip is the commit adding this entry. Joins `claude/relay-download-choices` e60572a, `claude/switch-config-overhaul` f3fe040 (PR 66) and `claude/switch-face-restyle` 40b1bfe. Sam asked on 2026-12-30 to put all of it on main.
+- Feature — Adding a Stratum Relay starts with one question: Installer (ISO), Linux or Windows. The window then shows only the steps of your choice, in a few words each. The installer asks for a mini PC or a virtual machine and has one download button.
+- Feature — Download under Relays has the same three choices, now with both installers (ISO). The DHCP/DNS agent, the Docker files, the relay kit and the checksums are under Other files and checksums.
+- Feature — The Stratum Relay setup wizard offers the installer (ISO) too.
+- Feature — Configuring a switch is the same on every make: the same menu, the same forms and the same three steps, Settings, Review and Apply.
+- Feature — Every review shows the commands for that switch's own software, with a Copy button. The commands are the only part that differs between makes.
+- Feature — The Ports page of Configure shows the front of the switch. Tick several ports, or Ctrl-click them on the switch, and edit them together.
+- Feature — A port change is reviewed before it is sent, like every other change to a switch.
+- Feature — A setting or topic that Stratum has no commands for on a switch stays in its place, greyed out, and says so.
+- Feature — Spanning tree on Cisco Business 250 and 350 switches can be set from Configure: RSTP or MST, and how likely the switch is to be the root.
+- Feature — Edge port and BPDU guard can be set on the ports of Dell OS10 and ArubaOS-Switch switches, and BPDU guard on Cisco Business 250 and 350.
+- Feature — Switch faces have a cleaner look on every make: sharper ports, empty sockets that show their contacts, and one outline around the ports you select. Each vendor keeps its own faceplate.
+- API and data — See the entries below. No signed file changed.
+- Migrations — none.
+- Watch — Not tried on real switches.
+- Next — Site-to-site VPN and the Nexus fabric page.
+
+## 2026-12-30 · Claude · Security audit
+
+- Branch `claude/security-audit` · base `cceebae` (main) · tip is the commit adding this entry. Sam asked for a full audit, above all of sign-in and stored credentials, and to put it on main once the findings are fixed.
+- Fix — Signing in and other requests have size limits, so a stranger cannot overload the server with very large or specially built ones.
+- Fix — A viewer's syslog search no longer finds user names that viewers are not shown.
+- Fix — Updates bring the operating system fixes of the server's images.
+- API and data — `body_limit.BodyLimit` (new, in front of the console, behind `firewall_web.Gate`) answers 413: a route that takes more than 1 MB needs a session, more than 16 MB needs its own rule there. `sso._check_shape` runs before a SAML signature is checked. `sso._refresh_due` paces metadata reads. `syslog_intake.messages` filters a viewer's hits again after masking. `api.access_websocket` covers the older Access gate. `gateway.authorize` refuses a disabled account. Base images are named by digest. `requirements-updater.lock` and `requirements-ha.lock` are new; the updater restarts itself when the first changes. websockets 17.4 on the server. No signed file changed.
+- Migrations — none.
+- Checks — Full suite on SQLite: 4,531 passed, 43 skipped. PostgreSQL, the changed areas: 222 passed, 2 skipped; the full suite there was not run. Ruff. `pip-audit` on the four lock files. The size limits against a running server.
+- Watch — The three images were not built: no Docker here. Both new lock files were installed with their hashes on Linux x86-64. The first upgrade fetches new base images. A single sign-on response with more than 64 different XML namespaces is refused; real ones have about ten.
+- Next — [security.md](docs/security.md#december-30-2026-full-audit) lists what is open. With the next signed install: cryptography 51.0.1 and websockets 17.4 for relays, and `events.query` (System log search ignores `_` and `%`).
+
+## 2026-12-30 · Claude · Shorter steps for the installer (ISO)
+
+- Branch `claude/relay-download-choices` · base `1165acf` · tip is the commit adding this entry. Sam asked for less text on 2026-12-30.
+- Feature — The steps for the installer (ISO) of a Stratum Relay are down to a few words each. The guide has the details.
+- API and data — none, only texts in `index.html`.
+- Migrations — none.
+- Checks — `tests/add_relay.cjs`, `test_app.py`, `test_product_name.py`, `test_release_notes.py`. Not run: the full suite, only texts changed.
+- Watch — Keep the warning that the disk is erased.
+- Next — Release to main on Sam's word.
+
+## 2026-12-30 · Claude · One choice of three to add a Stratum Relay
+
+- Branch `claude/relay-download-choices` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for it on 2026-12-30.
+- Feature — Adding a Stratum Relay starts with one question: Installer (ISO), Linux or Windows. The window then shows only the steps of your choice. The installer asks for a mini PC or a virtual machine and has one download button.
+- Feature — Download under Relays has the same three choices, now with both installers (ISO). The DHCP/DNS agent, the Docker files, the relay kit and the checksums are under Other files and checksums.
+- Feature — The Stratum Relay setup wizard offers the installer (ISO) too.
+- API and data — `GET /connectors/downloads` also returns `linux`, the one-line install (`site_install.line`), or null without a public certificate. In the page, `#add-relay` replaces `#box-setup`, `#site-downloads` and the free-standing `#pair-connector`; `downloadIso` in `app.js` serves the three places. The wizard no longer lists Windows with Docker; it stays under Other ways to install.
+- Migrations — none.
+- Checks — Full SQLite suite 4,514 passed, 0 failed. `tests/add_relay.cjs` (new: with and without a public certificate, desktop and phone), connector_stock, tenancy, centered, menu and sensor_page. A hub with its own certificates was tried by hand. Main `cceebae` was merged in after that run; the tests of the files it changed and of the relay pages were run again. `tests/browser.cjs` stops at line 569 as on main, so its changed connector steps did not run. PostgreSQL not run: no query changed.
+- Watch — The real ISO is not downloaded in the test, `box_image` is replaced there. Nothing signed changed.
+- Next — Release to main on Sam's word.
+
+## 2026-12-30 · Claude · Configure a switch: joined with the bug check
+
+- Branch `claude/switch-config-overhaul` · merges main `cceebae` (the bug check of the whole platform); tip is the commit adding this entry. The public lines of the three entries below are said again here, because a release takes them from the top entry.
+- Feature — Spanning tree on Cisco Business 250 and 350 switches can be set from Configure: RSTP or MST, and how likely the switch is to be the root.
+- Feature — Edge port and BPDU guard can be set on the ports of Dell OS10 and ArubaOS-Switch switches.
+- Feature — BPDU guard can be set on the ports of Cisco Business 250 and 350 switches.
+- Feature — Configuring a switch is the same on every make: the same menu, the same forms and the same three steps, Settings, Review and Apply.
+- Feature — Every review shows the commands for that switch's own software, with a Copy button. The commands are the only part that differs between makes.
+- Feature — The Ports page of Configure shows the front of the switch. Tick several ports, or Ctrl-click them on the switch, and edit them together.
+- Feature — A port change is reviewed before it is sent, like every other change to a switch.
+- Feature — A setting or topic that Stratum has no commands for on a switch stays in its place, greyed out, and says so.
+- API and data — none beyond the entries below.
+- Migrations — none.
+- Checks — after the merge: `test_port_vendors.py`, `test_switch_vendors.py`, `test_port_config.py`, `test_switch_config.py`, `test_cbs.py`, `test_deploy.py`, `test_product_name.py`; `tests/switch_config.cjs` in Chrome. Not run: the full Python suite, PostgreSQL, any real switch.
+- Next — As in the entries below.
+- Watch — `tests/browser.cjs` merged without a conflict but was changed on both sides.
+
+## 2026-12-30 · Claude · Spanning tree on Cisco Business switches
+
+- Branch `claude/switch-config-overhaul` · base `26c18c8` (main) · tip is the commit adding this entry.
+- Feature — Spanning tree on Cisco Business 250 and 350 switches can be set from Configure: RSTP or MST, and how likely the switch is to be the root.
+- How — `drivers.SWITCH_TOPICS["cbs"]` has `stp`; `STP_MODES["cbs"]` is RSTP and MST. `_cbs_stp` reads `spanning-tree mode` (RSTP when unsaid), `spanning-tree priority` and `no spanning-tree`; `_cbs_stp_lines` writes the first two. A switch in another mode is shown and left alone, as on the other makes. Source: Cisco Business 250 and 350 CLI guides, "Spanning Tree Commands" (`spanning-tree mode {stp | rstp | mst | pvst | rapid-pvst}`, default RSTP; `spanning-tree priority <0–61440>`, a multiple of 4096, `no spanning-tree priority`).
+- API and data — none. `stp_modes` of `GET /devices/{id}/switch-config` lists the two modes for these switches.
+- Migrations — none.
+- Fix — Editing several ports together opens again (the commit before this one on the branch broke it; never released).
+- Checks — `test_switch_vendors.py` (`test_cisco_business_spanning_tree` new), `tests/switch_config.cjs` in Chrome. Not run: the full Python suite, PostgreSQL, any real switch.
+- Next — Spanning tree on ArubaOS-Switch, AOS-CX, Junos and SONiC; access lists and link aggregation where `SWITCH_TOPICS` has none; the port settings named in the entry below.
+- Watch — `claude/switch-face-restyle` owns how the switch face looks. Its rules select `#ss-ports` and `#ss-face-window` too; once it is in, the copies of the `#ss-ports button.jack`, `#ss-ports` security-lock and `#ss-face-window` rules in `style.css` can go (keep `.ss-face` and `#ss-ports button:disabled`). Left out on purpose: the trees for each VLAN on Cisco Business (`spanning-tree vlan <2-4094> priority` leaves VLAN 1 to `spanning-tree priority`, and the modes hold 126 VLANs) and MST instances 1 to 7.
+
+## 2026-12-30 · Claude · Edge port and BPDU guard on more makes
+
+- Branch `claude/switch-config-overhaul` · base `26c18c8` (main) · tip is the commit adding this entry. The first of the greyed-out settings of the entry below.
+- Feature — Edge port and BPDU guard can be set on the ports of Dell OS10 and ArubaOS-Switch switches.
+- Feature — BPDU guard can be set on the ports of Cisco Business 250 and 350 switches.
+- How — `drivers.PORT_FEATURES` for `os10`, `aoss` and `cbs`. `_port_os10` keeps what `port_parse` already read; `_port_aoss` reads the `spanning-tree <port-list> …` lines of the whole switch; `other_port_lines` writes them. `BPDU_TWO` names the makes where BPDU guard of one port is on or off, with no switch default (`portconfig.js` has the same list). Sources: Dell SmartFabric OS10 User Guide 10.5 ("EdgePort", "BPDU extensions": `spanning-tree port type edge`, `spanning-tree bpduguard enable|disable`); Aruba 2530 Advanced Traffic Management Guide 16.09 ("Configuring per-port spanning tree": `[no] spanning-tree <port-list> admin-edge-port`, `bpdu-protection`); Cisco Business 250 and 350 CLI guides, "Spanning Tree Commands" (`spanning-tree bpduguard {enable | disable}`, `no spanning-tree bpduguard`).
+- API and data — none. The port form offers the fields by `features`, as before.
+- Migrations — none.
+- Checks — `test_port_vendors.py` (`test_edge_port_and_bpdu_guard` new, its OS10 and ArubaOS-Switch simulators take the lines), `test_port_config.py`, `test_switch_config.py`, `test_switch_vendors.py`, `test_platforms.py`, `test_replacement.py`, `test_ports.py`, `test_cbs.py`, `test_safe_undo.py`, `test_deploy.py`, `test_product_name.py`. Not run: the full Python suite, PostgreSQL, any real switch.
+- Next — The rest of the greyed-out settings. Looked at and left for now: PoE on Junos (`set poe interface <name> disable` is documented, but turning it back on depends on `interface all`, which the port's settings do not carry), edge port on Junos (under the protocol the switch runs), PoE and speed on EOS and everything on AOS-CX (not yet read in the vendors' references).
+- Watch — The "no" form of `spanning-tree port type edge` on OS10 and the ArubaOS-Switch `bpdu-protection` syntax line were not on the pages read; they follow the guides' own pattern. `docs/port-config.md` used to say BPDU guard works differently on Cisco Business; both CLI guides document the interface command used here. None of it ran on a real switch.
+
+## 2026-12-30 · Claude · Configure a switch: one flow for every make
+
+- Branch `claude/switch-config-overhaul` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for it on 2026-12-30, with the Meraki dashboard as the model. The remote console is untouched.
+- Feature — Configuring a switch is the same on every make: the same menu, the same forms and the same three steps, Settings, Review and Apply.
+- Feature — Every review shows the commands for that switch's own software, with a Copy button. The commands are the only part that differs between makes.
+- Feature — The Ports page of Configure shows the front of the switch. Tick several ports, or Ctrl-click them on the switch, and edit them together.
+- Feature — A port change is reviewed before it is sent, like every other change to a switch.
+- Feature — A setting or topic that Stratum has no commands for on a switch stays in its place, greyed out, and says so.
+- How — `portConfig.steps`, `commands` and `wireCopy` in `portconfig.js` draw the step bar and the Commands box for every form (`switchsetup.js` uses them too). The port form's `form` plans and hands over to `review`; `manyRun` always waits for one click after its checks. `switchSetup.frame` lists every topic (`MENU`), `absent` is the page of one Stratum cannot change, `ports` draws `switchFace.render` under the id `ss-ports` and keeps the ticked ports in `chosen`, `several` mounts `portConfig.many`.
+- API and data — none. The server is unchanged.
+- Migrations — none.
+- Checks — `tests/switch_config.cjs` (new) in Chrome against `tests/switch_lab.py` (new): one simulated switch of each of the ten makes, the menu and the forms compared between them, a port and a VLAN changed on each, two ports together; three runs in a row. `tests/safe_undo.cjs`, `tests/menu.cjs`. `test_deploy.py`, `test_product_name.py`, `test_port_config.py`, `test_switch_config.py`, `test_switch_vendors.py`, `test_port_vendors.py`, `test_platforms.py` (195 passed). `ruff`, `node --check`. `tests/browser.cjs` still stops at line 335 (`#console-key`) as on main, so its port steps, rewritten for the review, did not run. Not run: the full Python suite (no server code changed), PostgreSQL, the offline demo, a phone width, any real switch.
+- Next — The greyed-out parts, each from the vendor's documentation: port settings beyond the basics on Junos, OS10, SONiC, AOS-CX, ArubaOS-Switch and EOS; spanning tree and access lists where `drivers.SWITCH_TOPICS` has none; link aggregation on SONiC, ArubaOS-Switch and Cisco Business.
+- Watch — `claude/bug-check` and the security audit of the same day may touch `portconfig.js` and `switchsetup.js`. `tests/switch_lab.py` reuses the simulators of the pytest files, so it follows them.
+
+## 2026-12-30 · Claude · New look for the switch faces
+
+Branch `claude/switch-face-restyle` on main `cceebae`. sam asked for it with an example picture: one style for ports, cages, screws and selection on every make, vendor finishes and layouts kept. Only `socket()` in `visuals.js` and the face rules of `style.css`; see [switch-face.md](docs/switch-face.md#look).
+
+- Feature — Switch faces have a cleaner look on every make: sharper ports, empty sockets that show their contacts, and one outline around the ports you select. Each vendor keeps its own faceplate.
+- API and data — none. Migrations — none.
+- Checks — `tests/switch_face.cjs`, `tests/motion.cjs`, `tests/centered.cjs`; faces of 14 models compared before and after; device page in the demo on desktop, phone and Daylight; merged locally with `claude/switch-config-overhaul`, its Ports page on Dell with two ports selected. `tests/browser.cjs` stops at line 569 (client link to its port) and `tests/switch_config.cjs` at line 112, both the same without this change. Not run: pytest (no Python changed).
+- Next — After merging with PR 66, remove its `#ss-ports button.jack` and `#ss-face-window` copies: the shared rules cover them.
+- Watch — The svg class `.frame` is now `.well`.
+
 ## 2026-12-30 · Claude · Bug check of the whole platform
 
 - Branch `claude/bug-check` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for a full bug check with the fixes; the security audit is a thread of its own that follows.

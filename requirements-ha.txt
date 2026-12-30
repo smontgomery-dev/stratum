@@ -1,0 +1,6 @@
+# Patroni's packages in the database image of a redundant pair (Dockerfile.ha), pinned
+# with hashes in requirements-ha.lock. After a change here:
+#   uv pip compile requirements-ha.txt --universal --python-version 3.11 \
+#     --generate-hashes --no-header --no-annotate -o requirements-ha.lock
+patroni[etcd3]==4.1.6
+psycopg2-binary==2.9.11

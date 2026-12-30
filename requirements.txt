@@ -4,7 +4,7 @@
 #     --generate-hashes --no-header --no-annotate -o requirements.lock
 # The Stratum Sensor has its own list (requirements-connector.txt), which its signed
 # installers name. The server may be ahead of it.
-websockets==17.3
+websockets==17.4
 httpx==0.29.0
 cryptography==51.0.1
 asyncssh==2.24.2

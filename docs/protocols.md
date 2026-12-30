@@ -66,7 +66,7 @@ Docker installs bind the listeners to 127.0.0.1 unless the installer publishes t
 
 ## Dependencies
 
-Pinned Python packages (`requirements.lock` for the hub, made from `requirements.txt`; `requirements-connector.lock` for the Stratum Relay) and what they pull in, with hashes. Hub versions as of 26 Dec 2026. `pip-audit` against the PyPI advisory database found **no known vulnerabilities** that day; see [security.md](security.md#december-26-2026-what-sign-in-rests-on) for two updates it did not name.
+Pinned Python packages (`requirements.lock` for the hub, made from `requirements.txt`; `requirements-connector.lock` for the Stratum Relay; `requirements-updater.lock` for the updater and backups; `requirements-ha.lock` for Patroni in a redundant pair) and what they pull in, with hashes. Hub versions as of 30 Dec 2026. `pip-audit` against the PyPI advisory database found **no known vulnerabilities** that day; see [security.md](security.md#december-26-2026-what-sign-in-rests-on) for two updates it did not name.
 
 | Package | Version | Used by | Purpose |
 |---|---|---|---|
@@ -84,7 +84,7 @@ Pinned Python packages (`requirements.lock` for the hub, made from `requirements
 | PyJWT | 2.15.1 | hub | Cloudflare Access tokens |
 | segno | 1.6.6 | hub | QR code for MFA setup |
 | tzdata | 2026.6 | hub | Time zones for schedules |
-| websockets | 17.3 | hub, Stratum Relay | Stratum Relay link |
+| websockets | 17.4 (hub), 17.3 (Stratum Relay) | hub, Stratum Relay | Stratum Relay link |
 | httpx / httpcore | 0.29.0 / 1.0.9 | hub, Stratum Relay | Outbound HTTPS |
 | cryptography | 51.0.1 (hub), 50.0.2 (Stratum Relay) | hub, Stratum Relay | TLS certificates, Fernet, signatures |
 | asyncssh | 2.24.2 | hub, Stratum Relay | SSH to devices |

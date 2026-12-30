@@ -12,7 +12,7 @@ A relay is a mini PC with Ubuntu Server that holds a [Stratum Relay](connectors.
 
 ## Set one up
 
-1. In Stratum open the site's Stratum Relays, choose **Set up a Stratum Relay or VRelay** and, under Stratum Relay, **Download for a mini PC (ISO)**. It is about 3 GB and works for every client.
+1. In Stratum open the site's Stratum Relays, choose **Installer (ISO)**, then **Mini PC** and **Download ISO**. It is about 3 GB and works for every client. **Relays › All relays › Download** has the same file.
 2. Write it to the USB stick with [balenaEtcher](https://etcher.balena.io/). This erases the stick.
 3. Plug a network cable with internet access into the mini PC, start it from the stick (usually F7, F11 or F12 right after switching it on) and press Enter at **Install Stratum Relay**. That is the only question. **The largest disk is erased.**
 4. When it restarts, take the stick out. About ten minutes later the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`. If the stick was left in, the menu says so.
@@ -45,7 +45,7 @@ Set a firmware (BIOS) password and turn off starting from USB and network before
 
 ### Stratum VRelay: a virtual machine
 
-The Stratum VRelay is the same install in a virtual machine, for a site that has a host and no room for a mini PC. It has its own download: **Download for a virtual machine (ISO)**.
+The Stratum VRelay is the same install in a virtual machine, for a site that has a host and no room for a mini PC. It has its own download: choose **Installer (ISO)**, then **Virtual machine**.
 
 1. Make a new virtual machine for Ubuntu Linux (64-bit): 2 processors, 4 GB of memory (8 GB for intrusion detection), a 40 GB disk, one network card on the site's network, and **UEFI** firmware.
 2. Turn on **Secure Boot** and a **virtual TPM** where the host has them. On Hyper-V that is a Generation 2 machine with the template "Microsoft UEFI Certificate Authority" and "Enable Trusted Platform Module". On VMware it is EFI firmware with Secure Boot and "Add Trusted Platform Module", which needs a key provider in vCenter.
@@ -160,7 +160,7 @@ The relay makes its own key, inside its security chip if it has one, and shows a
 
 ### Without the ISO
 
-If your Stratum Core cannot reach `releases.ubuntu.com`, download Ubuntu Server 26.04 or 24.04 somewhere else and write it to one stick. Choose **Download only the relay kit**, format a second stick as FAT32 with the name `CIDATA` and unzip the kit onto it. Start the mini PC with both sticks and answer `yes` to **Continue with autoinstall?**
+If your Stratum Core cannot reach `releases.ubuntu.com`, download Ubuntu Server 26.04 or 24.04 somewhere else and write it to one stick. Choose **Relay kit** under **Relays › All relays › Download › Other files and checksums**, format a second stick as FAT32 with the name `CIDATA` and unzip the kit onto it. Start the mini PC with both sticks and answer `yes` to **Continue with autoinstall?**
 
 ### A computer that already runs Ubuntu Server
 

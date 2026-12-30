@@ -1,0 +1,7 @@
+# The updater's and the backup service's packages (Dockerfile.updater). They run beside
+# the Docker socket and the backups, so requirements-updater.lock pins these and all they
+# pull in, with hashes. Keep the versions the same as in requirements.txt. After a change:
+#   uv pip compile requirements-updater.txt --universal --python-version 3.12 \
+#     --generate-hashes --no-header --no-annotate -o requirements-updater.lock
+cryptography==51.0.1
+asyncssh==2.24.2

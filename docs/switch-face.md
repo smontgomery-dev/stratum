@@ -20,6 +20,15 @@ Nothing is downloaded at run time and no vendor images or logos are shipped. The
 4. Reported ports a layout does not place (another module, breakout lanes) follow on the right, so nothing is hidden.
 5. On Catalyst switches the uplink module lists several names for each cage (`Gi1/1/1` and `Te1/1/1`). The face shows one socket per cage: the interface in use, otherwise the fastest family. Its media comes from the family (`Gi` SFP, `Te` SFP+, `Twe` SFP28, `Fo` QSFP+, `Hu` QSFP28). Before this change the C9200 module showed four RJ45 jacks plus a second row of Te ports.
 
+## Look
+
+Ports, cages, screws and the selected outline look the same on every make. Only the chassis finish, the printed name and the port layout are the vendor's (`skin-*` in `style.css`).
+
+- `socket()` in `visuals.js` draws every port: a dark `.well`, then the `.body`. A port in use is filled with its state colour, a disconnected one shows its empty contacts, and a port the switch does not report is faint and dashed. Copper ports have a clip notch and contacts, cages a lip, QSFP cages are wider.
+- The same drawing at list size (`glyph()`) is used wherever a port state is shown.
+- Selected ports (`aria-pressed=true`) get one outline, shared when they sit above each other.
+- The rules apply to `#ports` (device page) and `#ss-ports` (Configure › Ports).
+
 ## Layout notation
 
 Each entry in `panels` is a model pattern and a left-to-right description:

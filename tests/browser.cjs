@@ -611,6 +611,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#org-downloads');
     await page.waitForSelector('#download-msi');
     await shot('connector-downloads');
+    await page.click('#connector-downloads summary');
     for (const [id,name] of [['msi','Stratum-Site-Connector-x64.msi'],['zip','stratum-site-connector.zip']]) {
       const file = page.waitForEvent('download');
       await page.click('#download-'+id);
@@ -622,9 +623,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#downloads [data-close]');
     await openDirectory('site');
     await page.click('[data-do=connectors]');
-    await page.click('#site-downloads');
-    await page.waitForSelector('#download-zip');
-    await page.click('#downloads [data-close]');
+    await page.waitForSelector('#connector-name');
     assert.equal(await page.inputValue('#pairing-code'),'');
     assert.equal(await page.locator('#connector-list article').count(),0);
     await page.fill('#connector-name','downtown-01');
@@ -793,7 +792,7 @@ with tempfile.TemporaryDirectory() as folder:
     await visit('interfaces');
     await page.selectOption('#port-switch','0');
     await page.click('#port-scopes [data-state=trunk]');
-    // Configure opens the port form: one screen that lists what will change, then Apply.
+    // Configure opens the port form: settings, then a review with the commands, then Apply.
     await page.click('#list [data-configure]');
     await page.waitForSelector('#pc-form');
     assert.equal(await page.getAttribute('.pc-seg[data-name=mode] [data-value=trunk]','aria-pressed'),'true');
@@ -805,15 +804,23 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await page.innerText('#pc-error'),/Native VLAN must be a number from 1 to 4094/);
     await page.fill('#pc-form [name=native_vlan]','120');
     assert.match(await page.innerText('#pc-summary'),/Native VLAN\s*VLAN \d+ → VLAN 120/);
-    // A change that can cut off a trunk asks once more before it is sent.
+    // The review says what a change to a trunk can cut off, and asks for a tick first.
+    assert.equal(await page.innerText('#pc-apply'),'Review');
     await page.click('#pc-apply');
-    await page.waitForSelector('#pc-warning:not([hidden])');
-    assert.match(await page.innerText('#pc-warning'),/This is a trunk/);
-    assert.equal(await page.innerText('#pc-apply'),'Apply anyway');
+    await page.waitForSelector('#pc-review');
+    assert.match(await page.innerText('#pc-review'),/This is a trunk/);
+    assert.match(await page.innerText('#pc-review .cfg-commands'),/native vlan 120/);
+    assert.equal(await page.isDisabled('#pc-apply'),true);
+    // Back shows what was typed.
+    await page.click('#pc-back');
+    await page.waitForSelector('#pc-form');
+    assert.equal(await page.inputValue('#pc-form [name=native_vlan]'),'120');
     await page.fill('#pc-form [name=native_vlan]',native);
-    assert.equal(await page.isHidden('#pc-warning'),true);
     await page.fill('#pc-form [name=description]','Port form check');
     assert.equal(await page.locator('#pc-summary li').count(),1);
+    await page.click('#pc-apply');
+    await page.waitForSelector('#pc-review .cfg-commands pre');
+    assert.match(await page.locator('#pc-review .cfg-steps [aria-current]').innerText(),/2\s*Review/);
     await page.click('#pc-apply');
     await page.waitForSelector('#pc-form .pc-note.ok');
     assert.equal(await page.isDisabled('#pc-apply'),true);
@@ -830,13 +837,18 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.isDisabled('#pc-apply'),true);
     await page.fill('#pc-form [name=description]','Range check');
     await page.click('#pc-apply');
+    // The review lists every port and the commands, and waits for one click.
+    const go=async()=>{await page.waitForFunction(() => /^Apply to 3 ports$/.test(document.querySelector('#pc-apply:not([hidden])')?.textContent));await page.click('#pc-apply')};
+    await go();
     await page.waitForFunction(() => /3 ports changed/.test(document.querySelector('#pc-many-note')?.textContent));
     // Undo puts back what each port had, and the same change can be made again.
     assert.equal(await page.innerText('#pc-apply'),'Undo 3 ports');
     await page.click('#pc-apply');
+    await go();
     await page.waitForFunction(() => /Undo/.test(document.querySelector('#port-config-title').textContent) && /3 ports changed/.test(document.querySelector('#pc-many-note')?.textContent));
     assert.doesNotMatch(await page.innerText('#list'),/Range check/);
     await page.click('#pc-apply');
+    await go();
     await page.waitForFunction(() => [...document.querySelectorAll('.pc-progress em')].length===3 && /Range check/.test(document.querySelector('#list').textContent));
     await page.click('#port-config .actions [data-pc-close]');
     assert.equal((await page.innerText('#list')).match(/Range check/g).length,3);
@@ -849,7 +861,6 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#port-scopes [data-state=trunk]');
     // The plan editor for routed ports, SVIs and VXLAN stays reachable under More settings.
     await page.click('#list [data-configure]');
-    await page.click('#pc-form .pc-more summary');
     await page.click('#pc-other');
     await page.fill('#config-fields [name=native]','120');
     await page.fill('#config-fields [name=vlans]','120,121');

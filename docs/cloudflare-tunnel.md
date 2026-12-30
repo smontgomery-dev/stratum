@@ -113,7 +113,7 @@ In **Sites → Stratum Relays**, the install command now targets `https://stratu
 
 ### Windows app through the tunnel
 
-MSI 0.5.0 and later pair through the tunnel. In **Sites → Stratum Relays** choose **Create setup code**, pick the **Windows app** tab and **Copy setup code**. On a tunnel hub the code starts with `https://` and the tunnel hostname. Paste it into the app's guided setup; the app pairs, tests and runs over the same channel as Docker sites. Older MSIs pair over direct TLS only: install 0.5.0 over them.
+MSI 0.5.0 and later pair through the tunnel. In **Sites → Stratum Relays** choose **Windows**, then **Create setup code**, and copy the code. On a tunnel hub the code starts with `https://` and the tunnel hostname. Paste it into the app's guided setup; the app pairs, tests and runs over the same channel as Docker sites. Older MSIs pair over direct TLS only: install 0.5.0 over them.
 
 The app cannot send a Cloudflare Access service token, so if Access protects the hostname, give `/stratum/` a **Bypass** policy (or no Access application) and keep the WAF and Bot Fight Mode skip for that path.
 

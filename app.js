@@ -2722,24 +2722,56 @@ function nextName(names) {
   return '';
 }
 
+// Downloads one of the two installers (ISO): 'physical' for a mini PC, 'virtual' for a
+// virtual machine. The server is asked first, so a problem shows as words and not as a page.
+async function downloadIso(kind, button, note) {
+  button.disabled = true;
+  try {
+    const image = await api('connectors/box-image/check?kind='+kind);
+    const link = document.createElement('a');
+    link.href = './connectors/box-image?kind='+kind;
+    link.download = image.name;
+    link.click();
+    note.textContent = 'The download of '+image.name+' ('+(image.size/1e9).toFixed(1)+' GB) has started.';
+    note.hidden = false;
+  } finally { button.disabled = false }
+}
+
+// The three ways to install a connector, in the same order as in a site's window.
 async function downloadConnectors() {
   const modal = $('downloads'), status = $('downloads-status');
-  $('connector-downloads').hidden = true;
+  $('connector-downloads').hidden = $('download-iso-help').hidden = true;
   $('connector-downloads').querySelector('details').open = false;
+  status.hidden = false;
   status.textContent = 'Checking available packages…';
   modal.showModal();
   try {
     const packages = await api('connectors/downloads');
     if (!modal.open || !packages) return;
-    $('download-msi').hidden = $('windows-hash').hidden = !packages.windows;
-    $('download-agent-msi').hidden = $('agent-hash').hidden = !packages.agent;
+    $('download-windows').hidden = $('windows-hash').hidden = !packages.windows;
+    $('agent-file').hidden = $('agent-hash').hidden = !packages.agent;
     $('agent-hash').querySelector('code').textContent = packages.agent || '';
     $('windows-hash').querySelector('code').textContent = packages.windows || '';
-    $('msi-version').textContent = packages.windows_version ? ' ' + packages.windows_version : '';
+    $('msi-version').textContent = packages.windows_version ? 'Version '+packages.windows_version+'.' : '';
     $('docker-hash').textContent = packages.docker;
-    status.textContent = packages.windows ? 'Choose a package for the remote site computer.'
-      + (packages.tunnel ? ' Both connect through your Cloudflare Tunnel.' : '')
-      : 'The Windows installer is unavailable on this server. Docker is available for Windows too.';
+    $('download-linux-line').value = packages.linux || '';
+    $('download-linux').querySelector('.install-row').hidden = !packages.linux;
+    $('download-linux-help').textContent = packages.linux
+      ? 'Nothing to download. Paste this line into a terminal: it installs everything and asks for a setup code.'
+      : 'Nothing to download. Choose Add Stratum Relay and Linux: you get one line to paste into a terminal.';
+    $('copy-download-linux').textContent = 'Copy';
+    $('copy-download-linux').onclick = async () => {
+      $('download-linux-line').select();
+      try { await navigator.clipboard.writeText(packages.linux); $('copy-download-linux').textContent = 'Copied' }
+      catch { $('copy-download-linux').textContent = 'Press Ctrl+C' }
+    };
+    for (const button of modal.querySelectorAll('[data-box-image]')) button.onclick = () =>
+      downloadIso(button.dataset.boxImage, button, $('download-iso-help')).catch(err => {
+        $('download-iso-help').textContent = err.message;
+        $('download-iso-help').hidden = false;
+      });
+    status.hidden = !!packages.windows;
+    status.textContent = packages.windows ? '' : 'The Windows installer is unavailable on this server.';
     $('connector-downloads').hidden = false;
   } catch (err) { status.textContent = err.message; }
 }
@@ -2750,6 +2782,7 @@ function manageConnectors(site) {
   $('add-dhcp-agent').onclick = () => { modal.close(); clientDetail.manage(site.name) };
   const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
   let timer, pairing, generation = 0, connectorState = [], heard = {}, boxes = {}, plainSnmp = [];
+  let way = '', byHand = false; // how the new one is installed: iso, linux or windows
   function clearCode() {
     pairing = null;
     code.value = '';
@@ -2793,20 +2826,28 @@ function manageConnectors(site) {
       catch { message('connector-error','Copy the selected command with your keyboard.') }
     };
     $('install-os').querySelector('[data-os="app"]').hidden = !install.app;
-    pick(/Windows/.test(navigator.userAgent) && install.app ? 'app' : install.service ? 'service' : 'linux');
-    // The short way: one code, one download, and the installer asks for the code.
-    const hub = install.host, simple = install.simple;
+    pick((way ? way === 'windows' : /Windows/.test(navigator.userAgent)) && install.app ? 'app' : install.service ? 'service' : 'linux');
+    // Only the way that was chosen. A swap has not asked, so it shows them all.
+    // With a public certificate the Linux line is the same for every site and asks for the
+    // code. Otherwise the line carries the code, and pasting it is the only step.
+    const hub = install.host, simple = install.simple, windows = way !== 'linux', linux = way !== 'windows';
+    const carries = way === 'linux' && !simple;
+    $('step-code').hidden = $('step-paste').hidden = carries;
+    $('step-install').textContent = way === 'windows' ? 'Run the installer on the site computer'
+      : way === 'linux' ? 'Paste one of these lines into a terminal on the site computer' : 'Install on the site computer';
     $('setup-code').value = install.app;
     $('setup-code-help').textContent = 'Works once, until ' + date(expires) + '. It is shown only now.';
+    $('install-windows-row').hidden = !windows;
     $('install-msi').href = install.msi || './connectors/download/Stratum-Site-Connector-x64.msi';
     $('copy-msi-link').hidden = !install.msi;
-    $('install-linux-row').hidden = !simple;
-    $('install-linux').value = simple || '';
-    $('install-docker-row').hidden = !install.docker;
-    $('install-docker').value = install.docker || '';
-    $('install-run-help').textContent = simple
-      ? 'Windows: run the installer. Linux: paste one of the two lines into a terminal. “Linux” runs the Stratum Relay as a system service and needs no Docker. “Docker” runs it in a container and installs Docker if it is missing. Both install everything they need and show each step.'
-      : 'Windows: run the installer. Linux: use a one-line command under Other ways to install, which carries the code.';
+    $('install-linux').value = simple || (carries ? install.service : '');
+    $('install-docker').value = install.docker || (carries ? install.linux : '');
+    $('install-linux-row').hidden = !linux || !$('install-linux').value;
+    $('install-docker-row').hidden = !linux || !$('install-docker').value;
+    $('install-run-help').textContent = [
+      linux && (simple || carries) ? '“Linux” runs it as a system service. “Docker” runs it in a container. Both install everything they need.' : '',
+      linux && !simple && !carries ? 'Linux: use a one-line command under Other ways to install, which carries the code.' : '',
+      carries ? 'The line has the setup code in it and works once, until ' + date(expires) + '. The Stratum Relay then connects out to ' + hub + ' on TCP 443 and shows as Connected here.' : ''].filter(Boolean).join(' ');
     $('install-done-help').textContent = 'The Stratum Relay then connects out to ' + hub + ' on TCP 443 and shows as Connected in this list. Nothing else to set up.';
     $('install-more').open = false;
     const copies = (button, text) => {
@@ -2990,26 +3031,45 @@ function manageConnectors(site) {
       if (document.activeElement !== $('update-mode')) $('update-mode').value = updates;
     }
     const backup = remote && connectors.some(c=>c.state!=='expired');
-    $('connector-name-label').textContent = backup ? 'Add a backup Stratum Relay' : 'Stratum Relay name';
-    $('backup-help').hidden = !backup;
+    $('add-relay-title').textContent = backup ? 'Add a backup Stratum Relay' : 'Add a Stratum Relay';
     const field = $('connector-name');
     if (backup && !field.value && document.activeElement !== field) field.value = nextName(connectors.map(c=>c.name));
     const ready = readiness(setup, remote);
-    $('connector-help').textContent = !ready ? 'Finish the steps below, then name the Stratum Relay and create its setup code here.' :
-      remote ? 'Only paired Stratum Relays poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
-      'Set up a relay with the installer below. For a computer of your own, name the Stratum Relay and create a setup code at the end of this window, then run its installer there and paste the code. Creating a code moves monitoring of this site to its Stratum Relays; polling pauses until one pairs.';
-    $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
-    form.hidden = !ready || !!activeCode;
+    $('connector-help').textContent = !ready ? 'Finish the steps below, then add the Stratum Relay here.' :
+      backup ? 'A backup goes on a separate computer at the site. Adding it does not interrupt polling.' :
+      remote ? 'Only the Stratum Relays of this site poll it.' :
+      'Adding a Stratum Relay moves the monitoring of this site to it. Polling pauses until it connects.';
+    // With your own certificates there is only a bare code, so nothing to choose.
+    byHand = setup?.hub === 'manual';
+    $('issue-code').textContent = byHand ? 'Create pairing code' : 'Create setup code';
+    $('add-relay').hidden = !ready || !!activeCode;
+    showWay();
     restore.hidden = !remote || connectors.length>0;
-    const boxShown = ready && setup?.hub === 'ready' && !activeCode;
-    // The installer is the first choice: open it for a site that has no relay yet.
-    if (boxShown && $('box-setup').hidden && !connectors.length) $('box-setup').open = true;
-    $('box-setup').hidden = !boxShown;
-    $('own-install-help').hidden = !boxShown || backup;
     if (!$('claim-name').value && document.activeElement !== $('claim-name')) $('claim-name').value = connectors.length ? nextName(connectors.map(c=>c.name)) : 'relay-01';
     $('plain-snmp').hidden = !plainSnmp.length;
     $('plain-snmp').querySelector('small').textContent = plainSnmp.length ? plainSnmp.slice(0,5).join(', ')+(plainSnmp.length>5 ? ' and '+(plainSnmp.length-5)+' more' : '')
       +': SNMP version 2c sends its community string readable, so it passes through the Stratum Relay and the site’s network that way. It is not stored there. Use SNMPv3 on these devices.' : '';
+  }
+  function showWay() {
+    for (const b of $('relay-kinds').querySelectorAll('[data-relay]')) b.setAttribute('aria-pressed',b.dataset.relay===way);
+    $('relay-kinds').hidden = byHand;
+    $('relay-iso').hidden = byHand || way!=='iso';
+    form.hidden = !byHand && way!=='linux' && way!=='windows';
+    $('own-install-help').textContent = byHand ? '' : way==='windows'
+      ? 'For a 64-bit Windows PC or server that stays on. On Windows it cannot capture packets, detect intrusions, run decoys or block DNS names. The computer itself stays as you set it up.'
+      : 'For a 64-bit Linux that stays on. It does the same as the installer, but Stratum does not harden or encrypt a computer of your own.';
+  }
+  function choose(next) {
+    way=next;
+    message('connector-error');
+    showWay();
+    if (way==='iso') fillStock();
+  }
+  function isoKind(kind) {
+    for (const b of $('iso-kind').children) b.setAttribute('aria-pressed',b.dataset.kind===kind);
+    for (const li of $('relay-iso').querySelectorAll('[data-for]')) li.hidden=li.dataset.for!==kind;
+    $('box-image').dataset.kind=kind;
+    $('box-image-help').hidden=true;
   }
   async function refresh() {
     const ticket=++generation;
@@ -3037,6 +3097,7 @@ function manageConnectors(site) {
   // After a swap: what the replacement cannot take over by itself.
   function swapped(result) {
     if (!modal.open) return;
+    way='';
     const left=[
       result.address && 'Give the replacement the address '+result.address+' in the site’s DHCP server, or point the devices’ syslog and traps to its new address.',
       result.agents && 'Give '+(result.agents===1 ? 'the DHCP/DNS agent' : 'each of the '+result.agents+' DHCP/DNS agents')+' here a new setup code if it does not find the replacement by itself.'].filter(Boolean);
@@ -3069,34 +3130,24 @@ function manageConnectors(site) {
     }
   }
   $('connector-site').textContent=[site.name,site.networks].filter(Boolean).join(' · ');
-  $('site-downloads').hidden = location.protocol === 'file:';
-  $('site-downloads').onclick = downloadConnectors;
   $('connector-help').textContent='Loading site assignment…';
   list.replaceChildren();
   message('connector-error');
-  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=$('connector-setup').hidden=$('connector-trust').hidden=true;
+  $('add-relay').hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=$('connector-setup').hidden=$('connector-trust').hidden=true;
   submit.disabled=restore.disabled=false;
   form.onsubmit=e=>{
     e.preventDefault();
     change('connectors',{site:site.name,name:$('connector-name').value.trim()});
   };
-  $('box-setup').open=false;
-  $('box-setup').hidden=$('plain-snmp').hidden=true;
-  $('box-kit').hidden = $('box-image').hidden = $('box-image-virtual').hidden = location.protocol === 'file:';
-  for (const button of [$('box-image'),$('box-image-virtual')]) button.onclick=async()=>{
-    const kind=button.dataset.kind;
-    button.disabled=true;
+  $('plain-snmp').hidden=true;
+  $('box-image').hidden=location.protocol==='file:';
+  $('relay-kinds').onclick=e=>{ const b=e.target.closest('[data-relay]'); if (b) choose(b.dataset.relay) };
+  $('iso-kind').onclick=e=>{ const b=e.target.closest('[data-kind]'); if (b) isoKind(b.dataset.kind) };
+  $('relay-iso').querySelector('details').open=false;
+  isoKind('physical');
+  $('box-image').onclick=()=>{
     message('connector-error');
-    try {
-      const image=await api('connectors/box-image/check?kind='+kind);
-      const link=document.createElement('a');
-      link.href='./connectors/box-image?kind='+kind;
-      link.download=image.name;
-      link.click();
-      $('box-image-help').textContent='The download of '+image.name+' ('+(image.size/1e9).toFixed(1)+' GB) has started. '
-        +(kind==='virtual' ? 'Attach it to the new virtual machine as its DVD drive.' : 'Write it to a USB stick of 4 GB or more with balenaEtcher.');
-    } catch(err) { message('connector-error',err.message) }
-    finally { button.disabled=false }
+    downloadIso($('box-image').dataset.kind,$('box-image'),$('box-image-help')).catch(err=>message('connector-error',err.message));
   };
   $('swap-left').hidden=$('stock-box').hidden=true;
   const fillStock=()=>connectorStock.options().then(boxes=>{
@@ -3104,7 +3155,6 @@ function manageConnectors(site) {
     $('stock-serial').innerHTML=boxes.map(([serial,label])=>`<option value="${escapeText(serial)}">${escapeText(label)}</option>`).join('');
     if (!$('stock-name').value) $('stock-name').value=$('claim-name').value || 'relay-01';
   });
-  $('box-setup').ontoggle=()=>{ if ($('box-setup').open) fillStock() };
   $('stock-box').onsubmit=async e=>{
     e.preventDefault();
     const button=e.target.querySelector('button');
@@ -3113,7 +3163,7 @@ function manageConnectors(site) {
     try {
       await api('connectors',{site:site.name,name:$('stock-name').value.trim(),serial:$('stock-serial').value});
       e.target.reset();
-      $('box-setup').open=false;
+      choose('');
       clearTimeout(timer);
       refresh();
     } catch(err) { message('connector-error',err.message) }
@@ -3127,7 +3177,7 @@ function manageConnectors(site) {
     try {
       await api('connectors',{site:site.name,name:$('claim-name').value.trim(),claim:$('claim-code').value.trim()});
       e.target.reset();
-      $('box-setup').open=false;
+      choose('');
       clearTimeout(timer);
       refresh();
     } catch(err) { message('connector-error',err.message) }

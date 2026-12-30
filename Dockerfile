@@ -1,4 +1,6 @@
-FROM python:3.12-slim
+# The digest names the exact image. Take the newest one of the same tag now and then:
+# it carries the operating system's fixes, and servers get it with the next update.
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 WORKDIR /srv
 COPY redundancy.py ha_setup.py ./
 COPY requirements.lock requirements-connector.txt ./
@@ -30,7 +32,7 @@ COPY unifi_hosted.py unifi_hosted.js meraki_networks.py meraki_networks.js merak
 COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./
 COPY vendor/ ./vendor/
 COPY scenes.js diagram3d.js race.js motion.css ./
-COPY connector_hub.py site_relay.py site_jobs.py site_trust.py connector_link.py connector_keys.py sealed.py site_box.py box_security.py box_kit.py box_image.py connectors.py connector_serial.py connector_stock.py connector_stock.js remote_results.py updates.py update_check.py migrate_database.py ./
+COPY connector_hub.py site_relay.py site_jobs.py site_trust.py connector_link.py connector_keys.py sealed.py site_box.py box_security.py box_kit.py box_image.py body_limit.py connectors.py connector_serial.py connector_stock.py connector_stock.js remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py connector_rollout.py connector_log.py connector_self.py connector_web.py connector_web.js connector_removal.py outer_update.py outer_version.py outer_linux.py outer_release.py ./
 # What remote sites download from the hub (site_install.py).
 COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml box-setup.sh box_guard.py box_screen.py box-user-data.yaml box-check.sh box-grub.cfg box-grub-virtual.cfg box-image.json.gz install-site.sh install-site.ps1 site-firewall.sh site-update.sh site-update.ps1 site-service.sh requirements-connector.lock ./
