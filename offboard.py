@@ -443,6 +443,7 @@ def purge(c, uid):
         "link_state",
         "link_history",
         "link_resets",
+        "fabric_state",
         "client_traffic",
         "client_names",
         "client_places",

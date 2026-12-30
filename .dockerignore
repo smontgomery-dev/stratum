@@ -46,6 +46,7 @@
 !public_suffix_list.dat.gz
 !security_overview.js
 !cables.js
+!fabric.js
 !timeline.js
 !incidents.js
 !wifi_health.js

@@ -1217,7 +1217,9 @@ def test_a_poller_is_not_trusted(client):
         out = {"code": "read", "config": None, "settings": settings}
         port_config.finish_local(uid, out)
         assert client.get(url).json()["job"]["code"] == code
-    assert client.get(url).json()["state"] == good
+    # A switch without a VXLAN fabric has nothing to say about one.
+    fabric = {"fabric": None, "networks": [], "tenants": []}
+    assert client.get(url).json()["state"] | fabric == good
 
 
 def test_a_second_administrator(team, shell):  # noqa: F811

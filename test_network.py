@@ -185,14 +185,17 @@ def test_snapshot(client, monkeypatch):
     ]
     # Only with the first of these polls (drivers.LinkMonitor).
     cables = ["show interface", "show interface transceiver details"]
-    assert commands == inventory + cables
+    # Whether it is part of a VXLAN fabric (drivers.FabricMonitor).
+    fabric = ["show nve interface nve 1", "show bgp l2vpn evpn summary"]
+    assert commands == inventory + cables + fabric
     assert client.get(path).json()["stamp"] is None
     monkeypatch.setenv("STRATUM_ROUTING", "1")
     for _ in range(2):
         with db.engine.begin() as c:
             db.run(c, "UPDATE devices SET due=0")
         assert asyncio.run(poll.once(driver))
-    assert commands == inventory + cables + (inventory + list(routing.NX.values())) * 2
+    once = inventory + cables + fabric
+    assert commands == once + (inventory + list(routing.NX.values())) * 2
     data = client.get(path).json()
     assert data["tables"]["IPv4"][0]["protocol"] == "BGP"
     assert data["previous"]["BGP"][0]["prefixes"] == 30

@@ -6,12 +6,12 @@ const issuesView = (() => {
     device_down:['Device unreachable','device'],link_down:['Link down','port'],port_flap:['Port flapping','port'],
     err_disabled:['Port error-disabled','port'],neighbor_down:['Routing neighbor down','link'],
     route_flap:['Routing neighbor flapping','link'],hardware:['Hardware fault','hardware'],mac_flap:['MAC address flapping','sync'],
-    cable_errors:['Damaged frames on a port','port'],link_slow:['Link slower than it should be','port'],optic_weak:['Fiber optic weakening','port'],
+    cable_errors:['Damaged frames on a port','port'],link_slow:['Link slower than it should be','port'],optic_weak:['Fiber optic weakening','port'],fabric_down:['VXLAN fabric fault','link'],fabric_mismatch:['VXLAN settings differ between switches','link'],
     meraki_alert:['Meraki dashboard alert','warning'],
     ups_on_battery:['UPS on battery','power'],ups_battery:['UPS battery problem','power'],
     ups_bypass:['UPS not protecting its load','power'],ups_overload:['UPS load high','power']
   };
-  const groups = {links:['link_down','port_flap','err_disabled','mac_flap','cable_errors','link_slow','optic_weak'],routing:['neighbor_down','route_flap'],
+  const groups = {links:['link_down','port_flap','err_disabled','mac_flap','cable_errors','link_slow','optic_weak'],routing:['neighbor_down','route_flap','fabric_down','fabric_mismatch'],
     hardware:['hardware'],devices:['device_down','meraki_alert'],power:['ups_on_battery','ups_battery','ups_bypass','ups_overload']};
   const state = {range:'active',group:'',talkers:1,issues:null,traffic:null,at:0,key:'',error:'',open:''};
   const bytes = n => {

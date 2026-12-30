@@ -26,6 +26,7 @@ import dbfailover
 import device_tests
 import dns_lookups
 import events
+import fabric
 import firewall_rules
 import firmware_rollouts
 import flare_guard
@@ -337,6 +338,7 @@ def record(d, result, *, connection=None):
     standing = result.pop("_flare_rules", None)
     host = result.pop("_esxi", None)
     links = result.pop("_links", None)
+    overlay = result.pop("_fabric", None)
     if host is not None:
         # Inventory and poll history keep counts. The report has its own table.
         result["esxi"] = virtual.summary(host)
@@ -642,6 +644,7 @@ def record(d, result, *, connection=None):
             if isinstance(result.get("unifi"), dict):
                 measured = json.dumps(unifi_members.measured(d["address"], result))
             store_sample(c, d["id"], t, payload, result.get("status"), links, measured)
+            fabric.poll(c, d["id"], t, overlay)
 
 
 def monitor(c, d, prior, result, t, learned, details, routing_report):

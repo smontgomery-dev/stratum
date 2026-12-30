@@ -13886,6 +13886,196 @@ class LinkMonitor(HttpsMonitor):
         return (counters,)
 
 
+# ---------------------------------------------------------------- the VXLAN fabric
+# Tunnel endpoint, peers, VNIs and EVPN neighbors of a Nexus, read beside a poll. The
+# configuration is read less often: it is one large reply. Its text is dropped here
+# (fabric_parse), like in a read of the Configure page.
+#
+# Vendor references (checked 2026-12-29): Cisco Nexus 9000 VXLAN Configuration Guide
+# 10.4(x), "Verifying the VXLAN BGP EVPN Configuration". Table names as NX-OS 9.3(4)
+# answers them (netenglabs/suzieq test data and genieparser).
+FABRIC_EVERY = 300
+FABRIC_CONFIG_EVERY = 3600
+FABRIC_ROWS = 4096
+_fabric_read: dict = {}
+
+
+def fabric_due(address):
+    """(read the state, read the configuration) with this poll."""
+    if RECORDER.get() is not None:
+        return True, True
+    t = time.monotonic()
+    at, every, config = _fabric_read.get(here(address), (None, 0, None))
+    if at is not None and t - at < every - 30:
+        return False, False
+    return True, config is None or t - config >= FABRIC_CONFIG_EVERY - 30
+
+
+class FabricMonitor(HttpsMonitor):
+    # Together with the rest of a poll these stay inside its lease of 60 seconds.
+    BUDGET = 8
+    CONFIG_BUDGET = 12
+    ROOM = 22
+
+    def __init__(self, transport=None):
+        super().__init__(transport)
+        self.config = True
+
+    @staticmethod
+    async def ask(client, command, kind="cli_show"):
+        """The reply, {} for an empty one, None when the switch does not know the
+        command (the feature is off)."""
+        payload = {
+            "version": "1.0",
+            "type": kind,
+            "chunk": "0",
+            "sid": "1",
+            "input": command,
+            "output_format": "json",
+        }
+        r = await client.post("/ins", json={"ins_api": payload}, timeout=18)
+        if r.status_code not in (400, 500):
+            r.raise_for_status()
+        try:
+            out = r.json()["ins_api"]["outputs"]["output"]
+        except (ValueError, KeyError, TypeError):
+            return None
+        if isinstance(out, list):
+            out = out[0] if out else {}
+        if not isinstance(out, dict) or str(out.get("code")) != "200":
+            return None
+        return out.get("body") or {}
+
+    @staticmethod
+    def endpoint(reply):
+        for r in DiscoveryMonitor.rows(reply, ("ROW_nve_if",)):
+            shared = str(r.get("secondary-ip") or "")
+            return {
+                "up": str(r.get("if-state")).lower() == "up",
+                "bgp": "control" in str(r.get("host-reach-mode")).lower(),
+                "source": str(r.get("source-if") or "")[:32],
+                "address": fabric_ip(r.get("primary-ip")),
+                "shared": fabric_ip(shared),
+            }
+        return None
+
+    @staticmethod
+    def peers(reply):
+        out = {}
+        for r in DiscoveryMonitor.rows(reply, ("ROW_nve_peers",)):
+            if address := fabric_ip(r.get("peer-ip")):
+                out[address] = {
+                    "address": address,
+                    "up": str(r.get("peer-state")).lower() == "up",
+                }
+        return list(out.values())[:FABRIC_ROWS]
+
+    @staticmethod
+    def vnis(reply):
+        out = {}
+        for r in DiscoveryMonitor.rows(reply, ("ROW_nve_vni",)):
+            kind = re.match(r"(L[23]) ?\[([^\]]*)\]", str(r.get("type")))
+            if not kind or not str(r.get("vni")).isdecimal():
+                continue
+            vni, name = int(r["vni"]), kind[2].strip()
+            if not 1 <= vni <= FABRIC_VNIS:
+                continue
+            layer3 = kind[1] == "L3"
+            out[vni] = {
+                "vni": vni,
+                "up": str(r.get("vni-state")).lower() == "up",
+                "l3": layer3,
+                "vlan": int(name)
+                if not layer3
+                and re.fullmatch(r"[1-9]\d{0,3}", name)
+                and int(name) <= 4094
+                else None,
+                "vrf": name[:32] if layer3 else "",
+            }
+        return list(out.values())[:FABRIC_ROWS]
+
+    @staticmethod
+    def sessions(reply):
+        """(own AS, router ID, EVPN neighbors)"""
+        asn = router = ""
+        out = {}
+        for r in DiscoveryMonitor.rows(reply, ("ROW_vrf",)):
+            if str(r.get("vrf-name-out") or "default") != "default":
+                continue
+            asn = str(r.get("vrf-local-as") or "")[:20]
+            router = fabric_ip(r.get("vrf-router-id"))
+            for af in DiscoveryMonitor.rows(r, ("ROW_saf",)):
+                if "evpn" not in str(af.get("af-name")).lower():
+                    continue
+                for n in DiscoveryMonitor.rows(af, ("ROW_neighbor",)):
+                    peer = str(n.get("neighborid") or "")
+                    with contextlib.suppress(ValueError):
+                        peer = str(ipaddress.ip_address(peer))
+                        count = str(n.get("prefixreceived"))
+                        out[peer] = {
+                            "address": peer,
+                            "asn": str(n.get("neighboras") or "")[:20],
+                            "up": str(n.get("state")).lower() == "established",
+                            "state": str(n.get("state") or "")[:20],
+                            "routes": min(int(count), 2**31 - 1)
+                            if count.isdecimal()
+                            else None,
+                        }
+        return asn, router, list(out.values())[:FABRIC_ROWS]
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        if not permitted(address):
+            return {}
+        out: dict = {"vtep": None, "peers": [], "vnis": [], "sessions": []}
+        out.update(asn="", router_id="", config=None)
+        text = None
+        driver = Nexus(self.transport)
+        async with driver.client(address, username, password) as client:
+            async with asyncio.timeout(self.BUDGET):
+                nve = await self.ask(client, "show nve interface nve 1")
+                bgp = await self.ask(client, "show bgp l2vpn evpn summary")
+                if nve:
+                    out["vtep"] = self.endpoint(nve)
+                if out["vtep"]:
+                    peers = await self.ask(client, "show nve peers")
+                    vnis = await self.ask(client, "show nve vni")
+                    # None: not known. An empty list says that there are none.
+                    out["peers"] = None if peers is None else self.peers(peers)
+                    out["vnis"] = None if vnis is None else self.vnis(vnis)
+                if bgp:
+                    out["asn"], out["router_id"], out["sessions"] = self.sessions(bgp)
+            part = bool(out["vtep"] or out["sessions"])
+            if part and self.config:
+                with contextlib.suppress(TimeoutError, httpx.HTTPError):
+                    async with asyncio.timeout(self.CONFIG_BUDGET):
+                        text = await self.ask(
+                            client, "show running-config", "cli_show_ascii"
+                        )
+        if isinstance(text, str) and "\ninterface " in text:
+            out["config"] = fabric_parse(text)[0]
+        t = time.monotonic()
+        if len(_fabric_read) > 20000:
+            _fabric_read.clear()
+        # The configuration is asked for again in an hour, also when the login may not.
+        _, _, last = _fabric_read.get(here(address), (0, 0, None))
+        last = t if self.config and part else last
+        _fabric_read[here(address)] = (
+            t,
+            FABRIC_CONFIG_EVERY if not part else FABRIC_EVERY if last else 0,
+            last,
+        )
+        return {"_fabric": out}
+
+
+def fabric_ip(value):
+    """An IPv4 address, or "" for none."""
+    try:
+        found = ipaddress.IPv4Address(str(value))
+    except ValueError:
+        return ""
+    return "" if found.is_unspecified else str(found)
+
+
 async def observe(
     platform,
     address,
@@ -13896,6 +14086,7 @@ async def observe(
 ):
     """The same bounded monitoring path runs on either side of the WAN."""
     links = False
+    started = time.monotonic()
     try:
         if driver is None:
             driver = DRIVERS[platform]()
@@ -13951,6 +14142,16 @@ async def observe(
             result.update(await monitor.collect(address, *credentials))
         except Exception:  # noqa: BLE001 - cable and optic readings are optional
             logging.getLogger(__name__).warning("Cable and optic readings unavailable")
+    if platform == "nxos" and result.get("ports") and isinstance(driver, HttpsMonitor):
+        wanted, config = fabric_due(address)
+        try:
+            if wanted and time.monotonic() - started < FabricMonitor.ROOM:
+                fabric = FabricMonitor(driver.transport)
+                # The large reply waits for a poll that reads nothing else.
+                fabric.config = config and (not links or RECORDER.get() is not None)
+                result.update(await fabric.collect(address, *credentials))
+        except Exception:  # noqa: BLE001 - the fabric is a reading of its own
+            logging.getLogger(__name__).warning("Fabric readings unavailable")
     if (
         with_routing
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
@@ -18448,7 +18649,7 @@ _LAYER3 = ("vlans", "interfaces", "routes")
 SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
     "iosxe": (*_LAYER3, "lags", "stp", "acls", "routing", "mirrors"),
     "ios": (*_LAYER3, "lags", "stp", "acls", "routing", "mirrors"),
-    "nxos": (*_LAYER3, "lags", "stp", "acls", "mirrors"),
+    "nxos": (*_LAYER3, "lags", "stp", "acls", "mirrors", "networks", "tenants"),
     "eos": (*_LAYER3, "lags", "stp", "acls", "routing", "mirrors"),
     "aoscx": (*_LAYER3, "lags", "mirrors"),
     "junos": (*_LAYER3, "lags", "mirrors"),
@@ -18807,6 +19008,623 @@ def _natural(text):
     return [int(x) if x.isdecimal() else x.lower() for x in re.split(r"(\d+)", text)]
 
 
+# ---- VXLAN and EVPN on Nexus switches
+# A network is a VLAN with a VNI that the leaf switches carry between them, with the same
+# gateway address on every leaf. A tenant is a VRF with a VNI of its own, through which
+# its networks reach each other across the fabric. Both are topics of a Nexus and are
+# managed from the page of the fabric (fabric.py), for several switches at once.
+#
+# What a tunnel endpoint is made of (the loopback, nve1, the BGP neighbors) is read and
+# never written here.
+#
+# Vendor references (checked 2026-12-29):
+# - Cisco Nexus 9000 VXLAN Configuration Guide 10.4(x), "Configuring VXLAN BGP EVPN":
+#   vlan / vn-segment, vrf context / vni / rd auto / route-target both auto [evpn],
+#   interface vlan / ip forward / fabric forwarding mode anycast-gateway, interface nve1 /
+#   member vni [associate-vrf] / suppress-arp / ingress-replication protocol bgp /
+#   mcast-group, evpn / vni N l2, router bgp / vrf / redistribute direct route-map.
+# - "rd auto" and "route-target auto" apply without being entered, and a switch does not
+#   show them then, so an item reads the same with and without them.
+FABRIC_MAP = "STRATUM-FABRIC"  # The route map that shares the subnets of a tenant.
+FABRIC_VLANS = 3967  # A Nexus keeps the VLANs above this for itself.
+FABRIC_VNIS = 16777214
+FABRIC_MTU = 9216
+FABRIC_FEATURES = {
+    "nv overlay evpn": "evpn",
+    "feature nv overlay": "overlay",
+    "feature vn-segment-vlan-based": "vn-segment",
+    "feature fabric forwarding": "gateway",
+    "feature interface-vlan": "interface-vlan",
+    "feature bgp": "bgp",
+}
+ROUTE_TARGET = re.compile(r"\d{1,10}:\d{1,10}")
+
+
+def _tree(text):
+    """The configuration as nested [line, [lines below it]], from its indentation."""
+    root: list = []
+    stack = [(-1, root)]
+    for raw in str(text).replace("\r", "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("!"):
+            continue
+        depth = len(raw) - len(raw.lstrip())
+        while depth <= stack[-1][0]:
+            stack.pop()
+        node = [line, []]
+        stack[-1][1].append(node)
+        stack.append((depth, node[1]))
+    return root
+
+
+def _replay(nodes, pad=1):
+    """The lines that enter these settings again, leaving each group behind it."""
+    out = []
+    for line, below in nodes:
+        out.append(" " * pad + line)
+        if below:
+            out += [*_replay(below, pad + 1), " " * pad + "exit"]
+    return out
+
+
+def _words(line):
+    """The words that name a setting. Its value can be a secret."""
+    return " ".join(line.split()[:2])[:40]
+
+
+def _targets(nodes):
+    """{(import or export, evpn or "")}: route targets} of route-target lines."""
+    out: dict[tuple[str, str], set[str]] = {}
+    for line, _ in nodes:
+        if found := re.fullmatch(
+            r"route-target (both|import|export) (\S+)( evpn)?", line
+        ):
+            for way in ("import", "export") if found[1] == "both" else (found[1],):
+                kind = "evpn" if found[3] else ""
+                out.setdefault((way, kind), set()).add(found[2])
+    return out
+
+
+def _one_target(held, wanted):
+    """ "" for automatic ones, the one that all of them name, or "other"."""
+    values = set().union(*held.values()) if held else set()
+    if values <= {"auto"}:
+        return ""
+    if len(values) == 1 and wanted <= held.keys():
+        value = values.pop()
+        return value if ROUTE_TARGET.fullmatch(value) else "other"
+    return "other"
+
+
+def _fabric_svi(nodes):
+    """The VLAN interface of a network or a tenant."""
+    row = {
+        "enabled": False,
+        "anycast": False,
+        "forward": False,
+        "vrf": "",
+        "gateway": "",
+        "mtu": 1500,
+    }
+    other = set()
+    for line, _ in nodes:
+        if line == "no shutdown":
+            row["enabled"] = True
+        elif line == "fabric forwarding mode anycast-gateway":
+            row["anycast"] = True
+        elif line == "ip forward":
+            row["forward"] = True
+        elif found := re.fullmatch(r"vrf member (\S+)", line):
+            row["vrf"] = found[1]
+        elif found := re.fullmatch(r"mtu (\d{2,5})", line):
+            row["mtu"] = int(found[1])
+        elif found := re.fullmatch(r"ip address (\d[\d.]+/\d+)(?: tag \d+)?", line):
+            row["gateway"] = str(ipaddress.IPv4Interface(found[1]))
+        elif not line.startswith("no "):
+            other.add(_words(line))
+    return row, other
+
+
+def _fabric_member(line, nodes):
+    row = {"flood": "", "arp": False, "l3": line.endswith("associate-vrf")}
+    other = set()
+    for text, _ in nodes:
+        if text == "suppress-arp":
+            row["arp"] = True
+        elif text == "ingress-replication protocol bgp":
+            row["flood"] = "bgp"
+        elif found := re.fullmatch(r"mcast-group (\d[\d.]+)", text):
+            row["flood"] = found[1]
+        else:
+            other.add("suppress-arp disable" if "disable" in text else _words(text))
+    return row, other
+
+
+def _fabric_vrf(nodes):
+    """(VNI, route target, names of other settings) of a "vrf context"."""
+    vni, targets, other = None, [], set()
+    for line, below in nodes:
+        if found := re.fullmatch(r"vni (\d+)(?: l3)?", line, re.IGNORECASE):
+            vni = int(found[1])
+        elif line == "address-family ipv4 unicast":
+            for node in below:
+                if node[0].startswith("route-target "):
+                    targets.append(node)
+                else:
+                    other.add(_words(node[0]))
+        elif line.startswith("address-family "):
+            other.add("IPv6 routes" if "ipv6" in line else _words(line))
+        elif line != "rd auto":
+            other.add(_words(line))
+    held = _targets(targets)
+    return vni, _one_target(held, {("import", "evpn"), ("export", "evpn")}), other
+
+
+def _fabric_bgp(nodes):
+    """(route map that shares the subnets, names of other settings) of a BGP VRF."""
+    shares, other = "", set()
+    for line, below in nodes:
+        if line != "address-family ipv4 unicast":
+            other.add("BGP neighbors" if line.startswith("neighbor ") else _words(line))
+            continue
+        for text, _ in below:
+            if found := re.fullmatch(r"redistribute direct route-map (\S+)", text):
+                shares = found[1]
+            elif text != "advertise l2vpn evpn":
+                other.add(_words(text))
+    return shares, other
+
+
+def fabric_parse(text):
+    """What the running configuration of a Nexus says about VXLAN and EVPN:
+    ({"fabric", "networks", "tenants"}, the sections those are made of). The sections
+    are for an undo and never leave this module."""
+    top = _tree(text)
+    vlans: dict[int, list] = {}
+    svis, contexts, members, evpn, bgp = {}, {}, {}, {}, {}
+    loops: dict[str, list] = {}
+    nve: list | None = None
+    raw: dict[str, list[str]] = {}
+    fabric: dict = {
+        "features": [],
+        "asn": "",
+        "gateway_mac": "",
+        "nve": False,
+        "enabled": False,
+        "bgp": False,
+        "source": "",
+        "address": "",
+        "shared": "",
+        "flood": "",
+        "arp": False,
+        "vpc": None,
+        "rewrite": False,
+    }
+    for head, below in top:
+        if head in FABRIC_FEATURES:
+            fabric["features"].append(FABRIC_FEATURES[head])
+        elif found := re.fullmatch(r"vlan ([\d,-]+)", head):
+            for number in vlan_members(found[1]):
+                vlans.setdefault(number, [])
+            if found[1].isdecimal():
+                vlans[int(found[1])] = below
+        elif found := re.fullmatch(r"interface Vlan(\d+)", head, re.IGNORECASE):
+            svis[int(found[1])] = below
+        elif re.fullmatch(r"interface nve ?1", head, re.IGNORECASE):
+            nve = below
+        elif found := re.fullmatch(r"interface (loopback ?\d+)", head, re.IGNORECASE):
+            loops[found[1].lower().replace(" ", "")] = below
+        elif found := re.fullmatch(r"vrf context (\S+)", head):
+            contexts[found[1]] = below
+        elif found := re.fullmatch(r"vpc domain (\d+)", head):
+            fabric["vpc"] = int(found[1])
+        elif found := re.fullmatch(
+            r"fabric forwarding anycast-gateway-mac (\S+)", head
+        ):
+            fabric["gateway_mac"] = found[1].lower()[:20]
+        elif head == "evpn":
+            for node in below:
+                if found := re.fullmatch(r"vni (\d+) l2", node[0], re.IGNORECASE):
+                    evpn[int(found[1])] = node
+        elif found := re.fullmatch(r"router bgp (\S+)", head):
+            fabric["asn"] = found[1][:20]
+            for node in below:
+                if inner := re.fullmatch(r"vrf (\S+)", node[0]):
+                    bgp[inner[1]] = node
+                elif node[0].startswith("neighbor ") or node[0].startswith("template "):
+                    fabric["rewrite"] |= "rewrite-evpn-rt-asn" in str(node[1])
+        elif found := re.fullmatch(rf"route-map {FABRIC_MAP} permit 10", head):
+            raw["map"] = [head, " exit"]
+    for line, below in nve or ():
+        if line == "no shutdown":
+            fabric["enabled"] = True
+        elif line == "host-reachability protocol bgp":
+            fabric["bgp"] = True
+        elif found := re.match(r"source-interface (loopback ?\d+)", line):
+            fabric["source"] = found[1].replace(" ", "")
+        elif line == "global suppress-arp":
+            fabric["arp"] = True
+        elif line == "global ingress-replication protocol bgp":
+            fabric["flood"] = "bgp"
+        elif found := re.fullmatch(r"global mcast-group (\d[\d.]+)(?: L2)?", line):
+            fabric["flood"] = found[1]
+        elif found := re.fullmatch(r"member vni ([\d,-]+)(?: associate-vrf)?", line):
+            for number in _vni_list(found[1]):
+                members[number] = (line, below)
+    fabric["nve"] = nve is not None
+    fabric["features"].sort()
+    for line, _ in loops.get(fabric["source"], ()):
+        if found := re.fullmatch(r"ip address (\d[\d.]+)/\d+( secondary)?.*", line):
+            fabric["shared" if found[2] else "address"] = _ip(found[1])
+    part = nve is not None or "evpn" in fabric["features"]
+
+    # The sections, as they would be typed again.
+    for number, below in vlans.items():
+        raw[f"vlan {number}"] = [f"vlan {number}", *_replay(below), " exit"]
+    for number, below in svis.items():
+        raw[f"svi {number}"] = [f"interface Vlan{number}", *_replay(below)]
+    for name, below in contexts.items():
+        raw[f"vrf {name}"] = [f"vrf context {name}", *_replay(below), " exit"]
+    for number, (line, below) in members.items():
+        word = " associate-vrf" if line.endswith("associate-vrf") else ""
+        node = [f"member vni {number}{word}", below]
+        raw[f"nve {number}"] = ["interface nve1", *_replay([node]), " exit"]
+    for number, node in evpn.items():
+        raw[f"evpn {number}"] = ["evpn", *_replay([node]), " exit"]
+    for name, node in bgp.items():
+        raw[f"bgp {name}"] = [f"router bgp {fabric['asn']}", *_replay([node]), " exit"]
+
+    segments: dict[int, int] = {}
+    for number, below in vlans.items():
+        for line, _ in below:
+            if found := re.fullmatch(r"vn-segment (\d+)", line):
+                segments[int(found[1])] = number
+    tenants, routed = [], set()
+    for name, below in contexts.items():
+        vni, target, other = _fabric_vrf(below)
+        if vni is None:
+            continue
+        routed.add(vni)
+        vlan = segments.get(vni)
+        svi, more = _fabric_svi(svis.get(vlan, ()))
+        shares, extra = _fabric_bgp(bgp[name][1] if name in bgp else ())
+        member, rest = _fabric_member(*members[vni]) if vni in members else (None, ())
+        tenants.append(
+            {
+                "name": name,
+                "vni": vni,
+                "vlan": vlan,
+                "rt": target,
+                "member": bool(member and member["l3"]),
+                "svi": vlan in svis,
+                "enabled": svi["enabled"],
+                "forward": svi["forward"] and svi["vrf"] == name,
+                "mtu": svi["mtu"],
+                "asn": fabric["asn"] if name in bgp else "",
+                "map": shares,
+                "other": sorted({*other, *more, *extra, *rest})[:20],
+            }
+        )
+    networks = []
+    plain = {n for n, (line, _) in members.items() if not line.endswith("-vrf")}
+    for vni in sorted((segments.keys() | plain) - routed):
+        vlan = segments.get(vni)
+        svi, more = _fabric_svi(svis.get(vlan, ()))
+        member, rest = _fabric_member(*members[vni]) if vni in members else (None, ())
+        target, extra = "", set()
+        if vni in evpn:
+            lines = evpn[vni][1]
+            target = _one_target(_targets(lines), {("import", ""), ("export", "")})
+            target = target or "auto"
+            extra = {
+                _words(line)
+                for line, _ in lines
+                if line != "rd auto" and not line.startswith("route-target ")
+            }
+        name = next((x[5:] for x, _ in vlans.get(vlan, ()) if x[:5] == "name "), "")
+        networks.append(
+            {
+                "vlan": vlan,
+                "vni": vni,
+                "name": name.strip().strip('"')[:128],
+                "member": member is not None,
+                "flood": member["flood"] if member else "",
+                "arp": bool(member and member["arp"]),
+                "rt": target,
+                "svi": vlan in svis,
+                "enabled": svi["enabled"],
+                "anycast": svi["anycast"],
+                "vrf": svi["vrf"],
+                "gateway": svi["gateway"],
+                "mtu": svi["mtu"],
+                "other": sorted({*more, *extra, *rest})[:20],
+            }
+        )
+    return {
+        "fabric": fabric if part else None,
+        "networks": networks[:4094] if part else [],
+        "tenants": sorted(tenants, key=lambda r: _natural(r["name"]))[:4094]
+        if part
+        else [],
+    }, raw
+
+
+def _vni_list(text):
+    out: list[int] = []
+    for item in text.split(","):
+        low, _, high = item.partition("-")
+        if low.isdecimal() and (not high or high.isdecimal()):
+            out += range(int(low), min(int(high or low), int(low) + 4094) + 1)
+    return out
+
+
+def _network_lines(platform, before, after):
+    if not after:
+        out = []
+        if before["rt"]:
+            out += ["evpn", f" no vni {before['vni']} l2"]
+        if before["member"]:
+            out += ["interface nve1", f" no member vni {before['vni']}"]
+        if before["svi"]:
+            out.append(f"no interface Vlan{before['vlan']}")
+        if before["vlan"]:
+            out += [f"vlan {before['vlan']}", " no vn-segment", " exit"]
+        return out
+    out = [
+        f"vlan {after['vlan']}",
+        *([f" name {after['name']}"] if after["name"] else []),
+        f" vn-segment {after['vni']}",
+        " exit",
+    ]
+    if after["svi"]:
+        out += [
+            f"interface Vlan{after['vlan']}",
+            *([f" mtu {after['mtu']}"] if after["mtu"] != 1500 else []),
+            *([f" vrf member {after['vrf']}"] if after["vrf"] else []),
+            " no ip redirects",
+            f" ip address {after['gateway']}",
+            " fabric forwarding mode anycast-gateway",
+            " no shutdown",
+        ]
+    out += ["interface nve1", f" member vni {after['vni']}"]
+    if after["arp"]:
+        out.append("  suppress-arp")
+    if after["flood"] == "bgp":
+        out.append("  ingress-replication protocol bgp")
+    elif after["flood"]:
+        out.append(f"  mcast-group {after['flood']}")
+    if after["rt"]:
+        out += [
+            "evpn",
+            f" vni {after['vni']} l2",
+            "  rd auto",
+            f"  route-target import {after['rt']}",
+            f"  route-target export {after['rt']}",
+        ]
+    return out
+
+
+def _tenant_lines(platform, before, after):
+    if not after:
+        out = []
+        if before["asn"]:
+            out += [f"router bgp {before['asn']}", f" no vrf {before['name']}"]
+        if before["member"]:
+            out += ["interface nve1", f" no member vni {before['vni']} associate-vrf"]
+        if before["svi"]:
+            out.append(f"no interface Vlan{before['vlan']}")
+        out.append(f"no vrf context {before['name']}")
+        if before["vlan"]:
+            out.append(f"no vlan {before['vlan']}")
+        return out
+    target = after["rt"] or "auto"
+    return [
+        f"vlan {after['vlan']}",
+        f" vn-segment {after['vni']}",
+        " exit",
+        f"vrf context {after['name']}",
+        f" vni {after['vni']}",
+        " rd auto",
+        " address-family ipv4 unicast",
+        f"  route-target both {target}",
+        f"  route-target both {target} evpn",
+        f"interface Vlan{after['vlan']}",
+        *([f" mtu {after['mtu']}"] if after["mtu"] != 1500 else []),
+        f" vrf member {after['name']}",
+        " no ip redirects",
+        " ip forward",
+        " no shutdown",
+        "interface nve1",
+        f" member vni {after['vni']} associate-vrf",
+        f"route-map {FABRIC_MAP} permit 10",
+        " exit",
+        f"router bgp {after['asn']}",
+        f" vrf {after['name']}",
+        "  address-family ipv4 unicast",
+        f"   redistribute direct route-map {after['map']}",
+    ]
+
+
+def _fabric_parts(topic, item):
+    """The sections an item is made of, {name: the line or lines that remove it}, in the
+    order in which they go."""
+    vlan, vni = item["vlan"], item["vni"]
+    if topic == "networks":
+        return {
+            f"evpn {vni}": ["evpn", f" no vni {vni} l2"],
+            f"nve {vni}": ["interface nve1", f" no member vni {vni}"],
+            f"svi {vlan}": [f"no interface Vlan{vlan}"],
+            f"vlan {vlan}": [f"no vlan {vlan}"],
+        }
+    name = item["name"]
+    return {
+        f"bgp {name}": [f"router bgp {item['asn']}", f" no vrf {name}"],
+        f"nve {vni}": ["interface nve1", f" no member vni {vni} associate-vrf"],
+        f"svi {vlan}": [f"no interface Vlan{vlan}"],
+        f"vrf {name}": [f"no vrf context {name}"],
+        f"vlan {vlan}": [f"no vlan {vlan}"],
+        "map": [f"no route-map {FABRIC_MAP}"],
+    }
+
+
+def _fabric_expected(topic, before, after, raw):
+    """The sections as the change will leave them. None: other than they are now."""
+    now = dict(raw)
+    item = before or after
+    for name in _fabric_parts(topic, item):
+        kind = name.split(" ")[0]
+        if after:
+            if kind == "svi" and not after["svi"]:
+                continue
+            if kind == "evpn" and not after["rt"]:
+                continue
+            if name != "map" or name not in raw:
+                now[name] = None
+        elif kind == "vlan" and topic == "networks":
+            if name in raw:
+                now[name] = None
+        elif kind != "map":
+            now.pop(name, None)
+    return now
+
+
+def _fabric_back(topic, item, was, now):
+    """The lines that turn the sections of an item from `now` into `was`."""
+    parts = _fabric_parts(topic, item)
+    out: list[str] = []
+    for name, gone in parts.items():
+        if name in now and name not in was:
+            out += gone
+    order = ("vlan", "vrf", "svi", "nve", "evpn", "map", "bgp")
+    for name in sorted(parts, key=lambda x: order.index(x.split(" ")[0])):
+        if name not in was or now.get(name, "") == was[name]:
+            continue
+        if name.startswith("vlan ") and name in now:
+            head, *rest = was[name]
+            clear = [
+                f" no {word}"
+                for word in ("vn-segment", "name")
+                if not any(x.startswith(f" {word} ") for x in rest)
+            ]
+            out += [head, *clear, *rest]
+            continue
+        if name in now:
+            out += parts[name]
+        out += was[name]
+    return out
+
+
+def _fabric_same(topic, before, after, was, now):
+    return all(was.get(x) == now.get(x) for x in _fabric_parts(topic, before or after))
+
+
+def _vni_ok(value):
+    return type(value) is int and 1 <= value <= FABRIC_VNIS
+
+
+def _group_ok(text):
+    try:
+        found = ipaddress.IPv4Address(text)
+    except ValueError:
+        return False
+    return str(found) == text and found.is_multicast
+
+
+def _segment_ok(value):
+    return type(value) is int and (
+        2 <= value <= FABRIC_VLANS and value not in range(1002, 1006)
+    )
+
+
+def _network_ok(x):
+    return (
+        set(x) == set(NETWORK_KEYS)
+        and _segment_ok(x["vlan"])
+        and _vni_ok(x["vni"])
+        and (x["name"] == "" or bool(VLAN_LABEL.fullmatch(x["name"])))
+        and x["member"] is True
+        and (x["flood"] in ("", "bgp") or _group_ok(x["flood"]))
+        and type(x["arp"]) is bool
+        and (x["rt"] in ("", "auto") or bool(ROUTE_TARGET.fullmatch(x["rt"])))
+        and x["svi"] is x["enabled"] is x["anycast"] is bool(x["gateway"])
+        and _vrf_ok(x["vrf"])
+        and (x["gateway"] == "" or _address_ok(x["gateway"]))
+        and not (x["vrf"] and not x["gateway"])
+        and type(x["mtu"]) is int
+        and (1500 <= x["mtu"] <= FABRIC_MTU if x["gateway"] else x["mtu"] == 1500)
+        and x["other"] == []
+    )
+
+
+def _tenant_ok(x):
+    return (
+        set(x) == set(TENANT_KEYS)
+        and x["name"] not in ("", "default", "management")
+        and _vrf_ok(x["name"])
+        and _vni_ok(x["vni"])
+        and _segment_ok(x["vlan"])
+        and (x["rt"] == "" or bool(ROUTE_TARGET.fullmatch(x["rt"])))
+        and all(x[k] is True for k in ("member", "svi", "enabled", "forward"))
+        and type(x["mtu"]) is int
+        and 1500 <= x["mtu"] <= FABRIC_MTU
+        and bool(re.fullmatch(r"\d{1,10}(?:\.\d{1,5})?", x["asn"]))
+        and x["map"] == FABRIC_MAP
+        and x["other"] == []
+    )
+
+
+NETWORK_KEYS = (
+    "vlan",
+    "vni",
+    "name",
+    "member",
+    "flood",
+    "arp",
+    "rt",
+    "svi",
+    "enabled",
+    "anycast",
+    "vrf",
+    "gateway",
+    "mtu",
+    "other",
+)
+TENANT_KEYS = (
+    "name",
+    "vni",
+    "vlan",
+    "rt",
+    "member",
+    "svi",
+    "enabled",
+    "forward",
+    "mtu",
+    "asn",
+    "map",
+    "other",
+)
+
+
+def _fabric_valid(topic, before, after):
+    """Items are added and removed, not changed. A removal names only what it removes."""
+    if after:
+        return not before and (_network_ok if topic == "networks" else _tenant_ok)(
+            after
+        )
+    vlan = before["vlan"]
+    return (
+        set(before) == set(NETWORK_KEYS if topic == "networks" else TENANT_KEYS)
+        and _vni_ok(before["vni"])
+        and (vlan is None or _segment_ok(vlan))
+        and (
+            topic == "networks"
+            or bool(VRF_NAME.fullmatch(before["name"]))
+            and before["name"] not in ("default", "management")
+            and bool(re.fullmatch(r"(?:\d{1,10}(?:\.\d{1,5})?)?", before["asn"]))
+        )
+    )
+
+
 def switch_state(platform, replies):
     """The items of a switch, and the lines of its interfaces for an undo."""
     platform = _syntax(platform)
@@ -18934,6 +19752,10 @@ def switch_state(platform, replies):
     state["ports"].sort(key=lambda r: _natural(r["name"]))
     state["routes"].sort(key=lambda r: (r["vrf"], ipaddress.ip_network(r["prefix"])))
     state["acls"] = sorted(acls.values(), key=lambda r: _natural(r["name"]))
+    if platform == "nxos":
+        found, sections = fabric_parse(replies[0])
+        state.update(found)
+        raw.update(sections)
     return state, raw
 
 
@@ -18983,6 +19805,8 @@ def switch_key(topic, item):
         return ""
     if topic == "routes":
         return "|".join((item["vrf"], item["prefix"], item["next_hop"]))
+    if topic == "networks":
+        return str(item["vni"])
     return str(item["id"] if topic in ("vlans", "lags") else item["name"])
 
 
@@ -19316,6 +20140,8 @@ _SWITCH_LINES = {
     "stp": _stp_lines,
     "acls": _acl_lines,
     "routing": _routing_lines,
+    "networks": _network_lines,
+    "tenants": _tenant_lines,
 }
 
 
@@ -19337,6 +20163,9 @@ def switch_undo(platform, topic, before, after, raw):
     if platform in SWITCH_GAPS:
         return _other_lines(platform, topic, after, before) or None
     lines: list[str] = []
+    if topic in ("networks", "tenants"):
+        now = _fabric_expected(topic, before, after, raw)
+        lines = _fabric_back(topic, before or after, raw, now)
 
     def section(name, *reset):
         """An interface as it was. reset: a switch port, from its defaults, or on AOS-CX
@@ -19351,7 +20180,9 @@ def switch_undo(platform, topic, before, after, raw):
         if reset and "shutdown" not in held and "no shutdown" not in held:
             lines.append(" shutdown" if platform == "aoscx" else " no shutdown")
 
-    if topic == "lags":
+    if topic in ("networks", "tenants"):
+        pass
+    elif topic == "lags":
         name = switch_name(platform, "lag", (before or after)["id"])
         old, new = before.get("members", []), after.get("members", [])
         if before:
@@ -19572,6 +20403,8 @@ def _item_ok(platform, topic, x):
         )
     if topic == "mirrors":
         return mirror_ok(platform, x)
+    if topic in ("networks", "tenants"):
+        return (_network_ok if topic == "networks" else _tenant_ok)(x)
     return set(x) == {"enabled"} and type(x["enabled"]) is bool
 
 
@@ -19584,6 +20417,8 @@ def switch_valid(platform, topic, before, after):
             return False
         if not isinstance(before, dict) or not isinstance(after, dict):
             return False
+        if topic in ("networks", "tenants"):
+            return _fabric_valid(topic, before, after)
         # The switch wrote these texts. A change that keeps them does not send them.
         texts = {"interfaces": "description", "lags": "description", "vlans": "name"}
         plain = {texts[topic]: ""} if topic in texts else {}
@@ -21220,6 +22055,11 @@ class _SwitchAdapter(_Undo):
         if self.topic == "mirrors":
             ports = [x.get("target") for x in (self.before, self.wanted)]
             return all(self.raw.get(p, []) == self.now.get(p, []) for p in ports)
+        if self.topic in ("networks", "tenants"):
+            # A VLAN without its VNI would not show in the item.
+            return _fabric_same(
+                self.topic, self.before, self.wanted, self.raw, self.now
+            )
         if self.topic != "lags":
             return True
         plain = lambda raw, name: set(raw.get(name, [])) - {"no shutdown"}
@@ -21231,7 +22071,22 @@ class _SwitchAdapter(_Undo):
 
     async def read(self):
         await self.load()
-        return switch_now(self.state, self.topic, self.before, self.wanted)
+        found = switch_now(self.state, self.topic, self.before, self.wanted)
+        if (
+            self.topic in ("networks", "tenants")
+            and not found
+            and not self.wanted
+            and self.now is not self.raw
+            and any(
+                name in self.now
+                for name in _fabric_parts(self.topic, self.before)
+                if name != "map"
+                and not (self.topic == "networks" and name.startswith("vlan "))
+            )
+        ):
+            # Gone from the fabric, but a part of it is still there.
+            return {"left": True}
+        return found
 
     async def apply(self, before, after):
         if self.topic == "lags":
@@ -21282,11 +22137,14 @@ class _SwitchAdapter(_Undo):
             return await self.shell.restore(before, after)
         if self.topic == "lags" or "twice" in after:
             after = self.wanted
-        lines = (
-            mirror_back(_syntax(self.platform), before, self.wanted, after)
-            if self.topic == "mirrors"
-            else self.undo(before, after)
-        )
+        if self.topic == "mirrors":
+            lines = mirror_back(_syntax(self.platform), before, self.wanted, after)
+        elif self.topic in ("networks", "tenants"):
+            # From what the switch has now: a change can stop halfway.
+            item = self.before or self.wanted
+            lines = _fabric_back(self.topic, item, self.raw, self.now)
+        else:
+            lines = self.undo(before, after)
         if lines:
             await self.shell.send(lines)
 
