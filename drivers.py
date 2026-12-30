@@ -18451,7 +18451,7 @@ SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
     "nxos": (*_LAYER3, "lags", "stp", "acls", "mirrors"),
     "eos": (*_LAYER3, "lags", "stp", "acls", "routing", "mirrors"),
     "aoscx": (*_LAYER3, "lags", "mirrors"),
-    "junos": (*_LAYER3, "lags", "mirrors"),
+    "junos": (*_LAYER3, "lags", "stp", "mirrors"),
     "os10": (*_LAYER3, "lags", "stp", "acls"),
     "cbs": (*_LAYER3, "lags", "stp", "routing", "mirrors"),
     "aoss": (*_LAYER3, "routing", "mirrors"),
@@ -18472,6 +18472,9 @@ STP_MODES = {
     # Cisco Business runs RSTP unless told otherwise. Its trees for each VLAN hold
     # 126 VLANs at most and keep VLAN 1 apart: those are shown and left alone.
     "cbs": ("rstp", "mst"),
+    # Junos keeps each protocol in a part of its own, with the ports below it: the
+    # priority is set in the one the switch runs, and the protocol itself is left alone.
+    "junos": ("rstp", "mstp"),
 }
 STP_WHOLE = (
     "mst",
@@ -19633,6 +19636,8 @@ def switch_valid(platform, topic, before, after):
             return False
         if topic == "lags" and len({before["lacp"], after["lacp"]} - {""}) > 1:
             return False
+        if topic == "stp" and platform == "junos" and before["mode"] != after["mode"]:
+            return False  # Its ports are listed below the protocol.
         # The old values are part of "no ..." lines and of the undo.
         return topic == "routing" or _item_ok(platform, topic, {**before, **plain})
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -20401,9 +20406,48 @@ def _junos_lag_lines(before, after):
     return out
 
 
+def _stp_junos(text):
+    """Junos (Spanning-Tree Protocols User Guide): "set protocols rstp|mstp
+    bridge-priority 16k", in steps of 4k up to 60k; 32k when unsaid."""
+    seen, each, off = set(), {}, set()
+    for raw in text.replace("\r", "").splitlines():
+        w = raw.split()
+        if len(w) < 3 or w[1] != "protocols":
+            continue
+        if w[2] not in ("rstp", "mstp", "vstp", "stp"):
+            continue
+        if w[0] == "deactivate" and len(w) == 3:
+            off.add(w[2])
+        elif w[0] == "set":
+            seen.add(w[2])
+            if w[3:4] == ["bridge-priority"] and len(w) == 5:
+                found = re.fullmatch(r"(\d+)(k?)", w[4])
+                each[w[2]] = (
+                    int(found[1]) * (1024 if found[2] else 1) if found else None
+                )
+    seen -= off
+    # None, or more than one: shown and left alone, as is a priority that is no step.
+    mode = seen.pop() if len(seen) == 1 else "mixed" if seen else "disabled"
+    priority = each.get(mode, STP_DEFAULT)
+    if priority is None or priority % 4096:
+        mode, priority = "other", STP_DEFAULT
+    return {"mode": mode, "priority": priority, "vlans": []}
+
+
+def _junos_stp_lines(before, after):
+    if before["priority"] == after["priority"]:
+        return []
+    base, value = f"protocols {after['mode']} bridge-priority", after["priority"]
+    if value == STP_DEFAULT:
+        return [f"delete {base}"]
+    return [f"set {base} {f'{value // 1024}k' if value else '0'}"]
+
+
 def _junos_lines(topic, before, after):
     if topic == "lags":
         return _junos_lag_lines(before, after)
+    if topic == "stp":
+        return _junos_stp_lines(before, after)
     if topic == "vlans":
         if not after:
             return [f"delete vlans {before['name']}"]
@@ -20609,7 +20653,11 @@ def _other_lines(platform, topic, before, after):
 
 def _other_state(platform, text):
     if platform == "junos":
-        return {**_state_junos(text), "mirrors": _mirrors_junos(text)}
+        return {
+            **_state_junos(text),
+            "mirrors": _mirrors_junos(text),
+            "stp": _stp_junos(text),
+        }
     if platform == "sonic":
         return _state_sonic(text)
     state = _state_cli(platform, text)
@@ -20625,7 +20673,7 @@ def _other_ok(platform, topic, x):
         x[f] != empty.get(f, "") for f in SWITCH_GAPS[platform].get(topic, ()) if f in x
     ):
         return False
-    if topic == "stp" and platform == "cbs":
+    if topic == "stp" and platform in ("cbs", "junos"):
         return not x["vlans"]  # One tree, one priority.
     if topic == "vlans" and platform == "junos":
         # Names its VLANs, and only by a word that is no number.

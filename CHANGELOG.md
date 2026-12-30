@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.7 · 2026-12-30 · `4e48dd5afdb8`
+
+### Features and improvements
+
+- The spanning tree priority of a Juniper switch can be set from Configure, for RSTP and MSTP.
+- Link aggregation on Cisco Business 250 and 350 switches can be set from Configure: the ports of a port-channel, with LACP or always on, its VLANs and its description.
+
 ## 2026.12.30.6 · 2026-12-30 · `535ff1a6b75e`
 
 ### Features and improvements

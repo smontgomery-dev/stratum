@@ -865,3 +865,62 @@ def test_cisco_business_link_aggregation_from_the_form():
     assert lines[:3] == ["interface po2", " switchport access vlan 10", "exit"], lines
     with pytest.raises(Exception, match="1 to 8"):
         switch_config._lag_item("cbs", state, form.model_copy(update={"id": 9}), {})
+
+
+def test_junos_spanning_tree(job):
+    import pytest
+
+    import switch_config
+
+    switch = Junos()
+    # Nothing below protocols: no spanning tree to set a priority in.
+    assert job(switch)["settings"]["stp"]["mode"] == "disabled"
+    switch.running.append("set protocols rstp interface all")
+    start = job(switch)["settings"]["stp"]
+    assert start == {"mode": "rstp", "priority": 32768, "vlans": []}
+    root = {**start, "priority": 4096}
+    assert drivers.switch_lines("junos", "stp", start, root) == [
+        "set protocols rstp bridge-priority 4k"
+    ]
+    assert job(switch, "stp", start, root)["code"] == "applied", switch.sent
+    assert job(switch)["settings"]["stp"] == root
+    last = {**root, "priority": 61440}
+    assert drivers.switch_lines("junos", "stp", root, last) == [
+        "set protocols rstp bridge-priority 60k"
+    ]
+    assert drivers.switch_lines("junos", "stp", root, {**root, "priority": 0}) == [
+        "set protocols rstp bridge-priority 0"
+    ]
+    assert drivers.switch_lines("junos", "stp", root, start) == [
+        "delete protocols rstp bridge-priority"
+    ]
+    assert job(switch, "stp", root, start)["code"] == "applied", switch.sent
+    assert job(switch)["settings"]["stp"] == start
+    # The protocol holds the ports: it is not changed from here.
+    assert not drivers.switch_valid("junos", "stp", start, {**start, "mode": "mstp"})
+    assert not drivers.switch_valid("junos", "stp", start, {**start, "priority": 100})
+    form = switch_config.StpForm(mode="mstp", priority=4096, vlans=[])
+    with pytest.raises(Exception, match="console"):
+        switch_config._stp_item("junos", {}, form, start)
+    form = switch_config.StpForm(mode="rstp", priority=8192, vlans=[])
+    assert switch_config._stp_item("junos", {}, form, start)["priority"] == 8192
+    # MSTP with its priority as Junos shows it; a tree for each VLAN, two protocols
+    # or one that is turned off are shown and left alone.
+    for lines, mode, priority in (
+        (["set protocols mstp bridge-priority 16k"], "mstp", 16384),
+        (["set protocols vstp vlan all"], "vstp", 32768),
+        (["set protocols rstp interface all", "set protocols mstp"], "mixed", 32768),
+        (
+            ["set protocols rstp interface all", "deactivate protocols rstp"],
+            "disabled",
+            32768,
+        ),
+    ):
+        other = Junos()
+        other.running += lines
+        held = job(other)["settings"]["stp"]
+        assert (held["mode"], held["priority"]) == (mode, priority), lines
+        if mode not in ("rstp", "mstp"):
+            assert not drivers.switch_valid(
+                "junos", "stp", held, {**held, "priority": 4096}
+            )
