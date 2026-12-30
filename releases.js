@@ -1,5 +1,21 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.6",
+    "date": "2026-12-30",
+    "id": "cdfebeb5354b",
+    "features": [
+      "Network › VPN tunnels has Connect two firewalls: choose them, see what Stratum will add to each, and it builds an IPsec tunnel with its routes and rules, then checks that it is up. For FortiGate, Palo Alto, Cisco ASA, Juniper SRX, MikroTik, WatchGuard, OPNsense, Sophos and Cisco Meraki MX, each with each. Two Meraki MX stay with Meraki's Auto VPN.",
+      "When the other firewall is another make or not yours, Stratum builds its own end and shows what to enter on the other, with a key it makes.",
+      "If one firewall fails, Stratum takes the tunnel back on both. A tunnel it built is removed with one click. A WatchGuard Firebox end can only be disabled, and the review says so before anything is built.",
+      "Where Stratum may only read a firewall, it asks for an administrator's sign-in for the tunnel and does not store it.",
+      "Advanced in Connect two firewalls: which network of one site reaches which of the other, allowed ports, encryption, how often the keys are renewed, and a pre-shared key of your own.",
+      "Network › VXLAN fabric shows the Nexus switches that carry networks between each other over BGP EVPN: tunnels, neighbors, networks, tenants, and which switch has what.",
+      "Stratum compares the switches of a VXLAN fabric and says which one stands apart, such as another gateway or a missing tunnel, with what to do. These are issues, so alerts work for them.",
+      "An administrator adds and removes networks and tenants of a VXLAN fabric on several Nexus switches at once. The review shows every line, each switch holds an undo, and a switch that refuses goes back to what it had."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.5",
     "date": "2026-12-30",
     "id": "ea7e4837a964",
