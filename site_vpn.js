@@ -49,10 +49,10 @@ const siteVpn = (() => {
     `<div class="uh-cert" role="group" aria-label="Sign in to ${e(name)}"><b>${icon('lock')}Sign in to ${e(name)}</b>
       <p>${/may not|needs Read/.test(need.why) ? `Stratum's key for this firewall is not allowed to build a tunnel. Sign in once as an administrator, and Stratum goes on.` :
         /^Sign in as/.test(need.why) ? 'Stratum only reads this firewall, so it has no sign-in that may change it. Sign in as an administrator, and Stratum goes on.' : e(need.why)}</p>
-      <div class="pair"><label>${f?.platform==='opnsense' ? 'API key' : 'Administrator'}<input name="sign-user" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value="${f?.platform==='opnsense' ? '' : 'admin'}"></label>
-        <label>${f?.platform==='opnsense' ? 'API secret' : 'Password'}<input name="sign-password" type="password" maxlength="256" autocomplete="new-password"></label></div>
+      <div class="pair"><label${f?.platform==='meraki-mx' ? ' hidden' : ''}>${f?.platform==='opnsense' ? 'API key' : 'Administrator'}<input name="sign-user" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value="${f?.platform==='opnsense' ? '' : f?.platform==='meraki-mx' ? 'key' : 'admin'}"></label>
+        <label>${f?.platform==='opnsense' ? 'API secret' : f?.platform==='meraki-mx' ? 'Meraki API key' : 'Password'}<input name="sign-password" type="password" maxlength="256" autocomplete="new-password"></label></div>
       ${f?.platform==='asa' ? `<label>Enable password<input name="sign-enable" type="password" maxlength="128" autocomplete="new-password" placeholder="Empty when it is the same"></label>` : ''}
-      <p>Used for this only and never stored. ${f?.platform==='opnsense' ? 'Make the key under System › Access › Users, for a user who may change IPsec and firewall rules.' : SSH[f?.platform] ? `Stratum signs in over SSH, port ${SSH[f.platform]}.` : f?.platform==='sophos' ? 'Stratum uses the API of the firewall on port 4444. Turn it on under Backup & firmware › API, and allow the address of Stratum there.' : 'It must be an administrator without two-factor sign-in.'}</p>
+      <p>Used for this only and never stored. ${f?.platform==='meraki-mx' ? 'Make the key in the Meraki dashboard under My profile › API access, as an organization administrator with full access.' : f?.platform==='opnsense' ? 'Make the key under System › Access › Users, for a user who may change IPsec and firewall rules.' : SSH[f?.platform] ? `Stratum signs in over SSH, port ${SSH[f.platform]}.` : f?.platform==='sophos' ? 'Stratum uses the API of the firewall on port 4444. Turn it on under Backup & firmware › API, and allow the address of Stratum there.' : 'It must be an administrator without two-factor sign-in.'}</p>
       <button type="button" class="primary" data-sv="sign"${off()}>Sign in and continue</button>
       ${need.rights ? `<details class="fg-less"><summary>Or give Stratum's key the rights</summary><p>${e(need.why)}</p><pre tabindex="0"><code>${e(need.rights)}</code></pre></details>` : ''}</div>`;
 
@@ -60,11 +60,11 @@ const siteVpn = (() => {
   function choose() {
     const list = state.info?.firewalls || [], [a,b] = state.sides;
     const pick = (s,n) => `<label>${n ? 'Second firewall' : 'First firewall'}<select name="device${n}"${off()}><option value="">Choose a firewall</option>
-      ${list.filter(f=>!n ? f.why!=='hand' : f.id!==a.device).map(f=>`<option value="${e(f.id)}"${f.id===s.device?' selected':''}${f.why==='key'?' disabled':''}>${e(f.name)} · ${e(f.site)}${f.why==='key'?' (no API key)':f.why==='hand'?' (you set up its side)':''}</option>`).join('')}
+      ${list.filter(f=>!n ? f.why!=='hand' : f.id!==a.device).map(f=>`<option value="${e(f.id)}"${f.id===s.device?' selected':''}${f.why==='key' || (n && f.key && firewall(a.device)?.key) ?' disabled':''}>${e(f.name)} · ${e(f.site)}${n && f.key && firewall(a.device)?.key ? ' (Meraki to Meraki is Auto VPN)' : f.why==='key'?' (no API key)':f.why==='hand'?' (you set up its side)':''}</option>`).join('')}
       ${n ? `<option value="${HAND}"${s.device===HAND?' selected':''}>Another firewall, not in Stratum</option>` : ''}</select></label>`;
     const o = state.other, hand = b.device && byHand(b);
     const stop = state.info?.why ? `<div class="alert" role="alert">${e(state.info.why)}</div>` : '';
-    const none = state.info && !list.some(f=>!f.why) ? `<p class="uh-note">${icon('warning')}<span>Stratum builds tunnels on FortiGate, Palo Alto, WatchGuard, Cisco ASA, Juniper SRX, OPNsense and MikroTik firewalls. There is none here yet.</span></p>` : '';
+    const none = state.info && !list.some(f=>!f.why) ? `<p class="uh-note">${icon('warning')}<span>Stratum builds tunnels on FortiGate, Palo Alto, WatchGuard, Sophos, Cisco ASA, Juniper SRX, OPNsense, MikroTik and Meraki MX firewalls. There is none here yet.</span></p>` : '';
     return `<p class="fg-lead">Choose the two firewalls. Stratum builds an IPsec tunnel between them, with the routes and rules it needs.</p>
       ${stop}${none}<div class="pair">${pick(a,0)}${pick(b,1)}</div>
       ${hand ? `<p class="fg-lead sv-hand">Stratum builds its own side and shows you what to enter on this one.</p>
@@ -359,7 +359,7 @@ const siteVpn = (() => {
   }
   function show() { mount(); state = fresh(); dialog().showModal() }
   return {
-    capable: d => ['fortigate','panos','watchguard','asa','srx','opnsense','sophos','mikrotik'].includes(d?.platform),
+    capable: d => ['fortigate','panos','watchguard','asa','srx','opnsense','sophos','mikrotik','meraki-mx'].includes(d?.platform),
     // ``device``: the first firewall, already chosen.
     async open(device='') {
       if (!admin) return;
@@ -371,7 +371,7 @@ const siteVpn = (() => {
         const able = info.firewalls.filter(f=>!f.why);
         if (able.some(f=>f.id===device)) state.sides[0] = side(device);
         // With exactly two there is nothing to choose.
-        if (able.length===2 && info.firewalls.length===2) {
+        if (able.length===2 && info.firewalls.length===2 && !able.every(f=>f.key)) {
           const first = able.find(f=>f.id===device) || able[0];
           state.sides = [side(first.id), side(able.find(f=>f!==first).id)];
         }

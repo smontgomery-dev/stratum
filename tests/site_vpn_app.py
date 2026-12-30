@@ -271,3 +271,58 @@ def test_a_firebox_whose_interface_and_networks_are_typed(boxes, monkeypatch):
         g.click("#sv-body button[type=submit]")
         expect(page).to_contain_text("The tunnel is built", timeout=30000)
         assert box.vpn["gateway"][stored()[0]["name"]]["enable"]
+
+
+def test_a_meraki_mx_to_another_make(boxes, monkeypatch):
+    """An MX is changed in the Meraki dashboard, with an API key that may write."""
+    import meraki_lab
+    import site_vpn_meraki as mx
+
+    lab = meraki_lab.Dashboard()
+    monkeypatch.setattr(mx, "TRANSPORT", lab.transport())
+    monkeypatch.setattr(mx.meraki.PACE, "wait", lambda bucket: 0)
+    secret = db.vault().encrypt(json.dumps(["", meraki_lab.KEY]).encode()).decode()
+    with db.engine.begin() as c:
+        db.run(c, "DELETE FROM devices WHERE platform='panos'")
+        db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','Summit Law')")
+        db.run(
+            c,
+            """INSERT INTO devices(id,name,address,site,platform,secret,tenant,collector,due)
+            VALUES('a0a0','Summit Law','api.meraki.com/100003/N_3001','Summit Law','meraki',:x,
+            'default','local',:d)""",
+            x=secret,
+            d=db.now() + 10**6,
+        )
+        db.run(
+            c,
+            """INSERT INTO devices(id,name,address,site,platform,secret,tenant,collector,due,
+            parent,latest) VALUES('a0a1','summit-mx','172.16.5.1','Summit Law','meraki-mx',:x,
+            'default','local',:d,'a0a0',:l)""",
+            x=db.vault().encrypt(json.dumps(["", ""]).encode()).decode(),
+            d=db.now() + 10**6,
+            l=json.dumps({"meraki_member": {"network_id": "N_3001"}}),
+        )
+    with console() as g:
+        shot, page = shooter(g), g.locator("#sv-body")
+        g.evaluate("siteVpn.open()")
+        expect(g.locator("#sv-body [name=device1]")).not_to_have_value("")
+        g.click("#sv-body button[type=submit]")
+        expect(page).to_contain_text("Nothing has been changed yet")
+        expect(page).to_contain_text("non-Meraki VPN peer")
+        assert not lab.peers and not lab.tags
+        shot("18-review-meraki")
+        phone(g, shot, "18-review-meraki-phone")
+        g.click("#sv-body button[type=submit]")
+        # Stratum's own key for Meraki may only read.
+        expect(page).to_contain_text("Sign in to summit-mx", timeout=20000)
+        expect(page.locator("[name=sign-user]")).to_be_hidden()
+        expect(page).to_contain_text("Meraki API key")
+        shot("19-meraki-key")
+        phone(g, shot, "19-meraki-key-phone")
+        g.fill("[name=sign-password]", meraki_lab.WRITE_KEY)
+        g.click("[data-sv=sign]")
+        expect(page).to_contain_text("The tunnel is built", timeout=30000)
+        name = stored()[0]["name"]
+        assert [p["name"] for p in lab.peers["100003"]] == [name]
+        assert meraki_lab.WRITE_KEY not in g.content()
+        shot("20-built-meraki")

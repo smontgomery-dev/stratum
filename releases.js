@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.1",
+    "date": "2026-12-30",
+    "id": "d9d6ab478fb1",
+    "features": [
+      "Connect two firewalls builds the tunnel from a Cisco Meraki MX to a firewall of any other make Stratum builds on. Two MX stay with Meraki's Auto VPN.",
+      "The other VPN peers of the Meraki organization are sent back as they were read and checked afterwards, and the old list is put back when one of them changed."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.29.20",
     "date": "2026-12-29",
     "id": "16ce0544c60f",

@@ -38,9 +38,11 @@ import connection_checks
 import db
 import drivers
 import fortigate_setup as setup
+import meraki
 import platforms
 import port_config
 import site_vpn_fortigate
+import site_vpn_meraki
 import site_vpn_opnsense
 import site_vpn_paloalto
 import site_vpn_shells as shells
@@ -61,9 +63,11 @@ MAKES = {
     "watchguard": site_vpn_watchguard,
     "opnsense": site_vpn_opnsense.End,
     "sophos": site_vpn_sophos.End,
+    meraki.MX: site_vpn_meraki.End,
 }
 PARTS = {"tunnel", "routes", "nat", "policy", "commit", "limit"}
 SIGN_IN = "Sign in as an administrator of this firewall. Stratum has no sign-in that may change it."
+BOTH_MERAKI = "Two Meraki MX connect with Meraki's own Auto VPN, in the Meraki dashboard. Stratum builds a tunnel from an MX to a firewall of another make."
 LEASE = 100  # longer than any job
 NETWORKS, PAIRS = 10, 32
 OLD = "The Stratum Relay of this site is too old for this. It updates itself; try again later."
@@ -160,6 +164,8 @@ def _may(user):
 
 def _firewall(user, uid):
     """An enrolled firewall that Stratum can build an end on, with its stored sign-in."""
+    if mx := site_vpn_meraki.enrolled(user, uid):
+        return mx  # behind the Meraki dashboard, with the key of its organization
     data = connection_checks.enrolled(user, uid)
     if data.platform not in MAKES:
         raise HTTPException(409, "Stratum cannot build a tunnel on this make yet.")
@@ -183,7 +189,9 @@ def _firewalls(c, user):
             continue
         item = {"id": r.id, "name": r.name, "site": r.site, "platform": r.platform}
         why = ""
-        if r.platform not in MAKES or r.parent:
+        if r.platform == meraki.MX and r.parent:
+            item["key"] = True  # an API key is all its sign-in
+        elif r.platform not in MAKES or r.parent or r.platform == meraki.MX:
             why = "hand"
         elif MAKES[r.platform].SIGN:
             item |= {"sign": True, "enable": r.platform == "asa"}
@@ -264,6 +272,8 @@ async def _job(user, session, request, data, device, sign, task):
     if sign:
         task["sign"] = [sign.username, sign.password.get_secret_value()]
         task |= {"pin": sign.pin, "port": sign.port, "enable": sign.enable.get_secret_value()}  # fmt: skip
+    if data.platform == meraki.MX:  # the dashboard is asked from here, not from the site
+        return await site_vpn_meraki.run(data.place, data.key, task)
     found = await connection_checks.run_check(
         user, session, SimpleNamespace(**vars(data)), request, device=device, task=task
     )
@@ -285,7 +295,7 @@ async def _job(user, session, request, data, device, sign, task):
 def _refused(found):
     """Whether another sign-in would help."""
     why = found.get("reason") or ""
-    return any(x in why for x in ("may not", "needs Read/Write", "refuses the sign-in", "refuses this user name", "Sign in as an administrator", "enable password", "Compare the ", "refuses this API key"))  # fmt: skip
+    return any(x in why for x in ("may not", "needs Read/Write", "refuses the sign-in", "refuses this user name", "Sign in as an administrator", "enable password", "Compare the ", "refuses this API key", "may only read", "rejected the API key"))  # fmt: skip
 
 
 def _asks(found, platform):
@@ -448,6 +458,8 @@ async def plan(user, session, request, x: Plan):
 def _routed(x, datas):
     """(routes into the tunnel on both ends, Diffie-Hellman group 20 on both ends)."""
     makes = [MAKES[d.platform] for d in datas]
+    if len(datas) == 2 and all(d.platform == meraki.MX for d in datas):
+        raise HTTPException(422, BOTH_MERAKI)
     return not x.other and all(m.ROUTED for m in makes), all(20 in getattr(m, "DH", (14, 20)) for m in makes)  # fmt: skip
 
 

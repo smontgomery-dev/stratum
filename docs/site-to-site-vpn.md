@@ -12,10 +12,11 @@ Not yet tried on a real firewall. It was built from the vendors' documentation a
 | Cisco ASA, Juniper SRX, MikroTik | Builds this end over SSH, with an administrator's sign-in that you give for the tunnel |
 | OPNsense | Builds this end over its API, with an API key and secret that you give for the tunnel |
 | Sophos Firewall | Builds this end over its API on port 4444, with an administrator's sign-in that you give for the tunnel |
+| Cisco Meraki MX | Adds the tunnel in the Meraki dashboard, with the API key Stratum has, or one with full access that you give for the tunnel. To a firewall of another make only |
 | WatchGuard Firebox | Builds this end over SSH on port 4118, with an administrator's sign-in. You name the external interface and type the networks. Stratum can disable this end, not delete it |
 | Any other make, or a firewall that is not in Stratum | Shows what to enter there: addresses, networks, settings and the key. Stratum builds the other end |
 
-Every make in the first five rows pairs with every other. A tunnel cannot be built between two firewalls of the last row. Meraki to Meraki stays with Meraki's own Auto VPN.
+Every make in the first six rows pairs with every other, except one MX with another. A tunnel cannot be built between two firewalls of the last row. Meraki to Meraki stays with Meraki's own Auto VPN.
 
 Stratum does not build on a FortiGate with VDOMs, in policy-based or transparent mode, or run by a FortiManager. Nor on a Palo Alto firewall with several virtual systems, run by Panorama, with the advanced routing engine, or the passive one of a pair. Nor on an ASA with several security contexts or the standby unit of a pair, an ASA behind a router that translates its address, or RouterOS before 6.44. It says so before anything is changed.
 
@@ -61,6 +62,18 @@ Everything has the name of the tunnel, such as `st-aus-dal-4f1a`. Nothing of you
 - Diffie-Hellman group 14 with an OPNsense at one end, because that is the proposal every release offers.
 - Needs OPNsense 23.7 or later, where firewall rules can be made over the API.
 
+## Cisco Meraki MX
+
+- The MX must be in Stratum through its Meraki organization (**Add device › Meraki**). Stratum asks the Meraki dashboard, not the MX itself.
+- Reading works with the key Stratum has. Most of these keys may only read, so the dialog asks for an API key of an organization administrator with full access when it comes to the change. It is used for the tunnel and not stored.
+- A tunnel to another make is a non-Meraki VPN peer in Meraki, and those are one list for the whole organization that is written at once. Stratum adds its peer at the end, sends every other peer back as it read it, reads the list again, and puts the old list back when another peer came out differently. It writes nothing when Meraki lists the other peers without their keys.
+- The peer is for this network only, by a tag with the name of the tunnel that Stratum puts on the network.
+- An MX sends every network it has in the VPN through each tunnel, so all of them have to be ticked. A network that is not in the VPN yet is put in, and the review says so. Where site-to-site VPN is off, Stratum turns it on as a hub; with other hubs in the organization, Meraki's Auto VPN connects them too. Both stay when the tunnel is removed.
+- Stratum refuses networks of the other site that are in the VPN of the organization already, because Meraki's API does not check that.
+- Diffie-Hellman group 14 with an MX at one end. The MX answers on its active uplink.
+- Not on a network bound to a configuration template, not on the spare of a pair, and not on an MX that translates its addresses in the VPN.
+- **Test** reads from Meraki whether the peer is reachable.
+
 ## Sophos Firewall
 
 - Turn the API on first, under Backup & firmware › API, and allow the address Stratum comes from. Then sign in as an administrator in the dialog. Stratum shows the certificate of the firewall to compare before it sends the sign-in.
@@ -97,7 +110,7 @@ If the tunnel is built and does not come up: check that the internet provider or
 | | |
 | --- | --- |
 | Server | `site_vpn.py`: the choice of addresses, the plan, the row in `site_vpns` (migration 197) and the steps |
-| At the firewalls | `site_vpn_fortigate.py`, `site_vpn_paloalto.py`, `site_vpn_shells.py` (ASA, SRX and MikroTik, on the sessions of `firewall_makes.py`), `site_vpn_watchguard.py`, `site_vpn_opnsense.py`, `site_vpn_sophos.py`, shared parts in `site_vpn_side.py`. They ride on `fortigate_setup.run` with `op` `vpn-read`, `vpn-apply`, `vpn-watch`, `vpn-remove` and `vpn-state` |
+| At the firewalls | `site_vpn_fortigate.py`, `site_vpn_paloalto.py`, `site_vpn_shells.py` (ASA, SRX and MikroTik, on the sessions of `firewall_makes.py`), `site_vpn_watchguard.py`, `site_vpn_opnsense.py`, `site_vpn_sophos.py`, `site_vpn_meraki.py` (asked from Stratum itself, not through a relay), shared parts in `site_vpn_side.py`. They ride on `fortigate_setup.run` with `op` `vpn-read`, `vpn-apply`, `vpn-watch`, `vpn-remove` and `vpn-state` |
 | Page | `site_vpn.js` (the dialog), `vpn.js` (the list) |
 | API | `GET /site-vpn`, `POST /site-vpn/read`, `/plan`, `/site-vpn`, `/{id}/step`, `/{id}/remove`, `/{id}/test` |
 | Tests | `test_site_vpn.py`, `test_site_vpn_shells.py`, `tests/site_vpn_app.py` |
