@@ -17,8 +17,9 @@ autoinstall:
     - mount -o ro /dev/disk/by-label/CIDATA /run/stratum-kit || mount -o ro /dev/disk/by-label/cidata /run/stratum-kit
     - cp /run/stratum-kit/stratum/* /run/stratum-box/
     - umount /run/stratum-kit
-    # What is missing stays on the screen. Nothing was changed then.
-    - sh /run/stratum-box/box-setup.sh check 2> /run/stratum-box/why && sh /run/stratum-box/box-check.sh 2>> /run/stratum-box/why || { TERM=linux clear > /dev/tty1; cat /run/stratum-box/why > /dev/tty1; sleep infinity; }
+    # What is missing stays on the screen. Nothing was changed then. It stands in the middle
+    # with a heading: two small lines in the corner of a large screen look like a black screen.
+    - sh /run/stratum-box/box-setup.sh check 2> /run/stratum-box/why && sh /run/stratum-box/box-check.sh 2>> /run/stratum-box/why || { chvt 1; TERM=linux clear > /dev/tty1; { printf '\n\n\n\n\n\n'; { echo 'STRATUM RELAY - NOT INSTALLED'; echo; cat /run/stratum-box/why; } | fold -s -w 64 | sed 's/^/            /'; } > /dev/tty1; sleep infinity; }
   storage:
     layout:
       name: lvm

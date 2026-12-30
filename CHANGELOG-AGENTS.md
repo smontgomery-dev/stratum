@@ -9,9 +9,11 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 - Branch `claude/relay-screen-black` · base `1617bbf` (main) · tip is the commit adding this entry.
 - Fix — The start menu of the Stratum Relay and VRelay installers has "Black screen? Install with basic graphics" for computers whose screen goes black after Enter, and says "Loading the installer" while it reads the stick. Download the ISO again to get it.
+- Fix — When the installer of a Stratum Relay stops before it changes anything, for example on a computer without a security chip, its reason now stands in the middle of the screen under the heading "STRATUM RELAY - NOT INSTALLED". It was two small lines in the corner, which looked like a black screen.
+- How — `box-user-data.yaml`: the last early command switches to the first console and prints heading and reason folded to 64 columns with a margin. Not a signed file either.
 - How — `box-grub.cfg`, `box-grub-virtual.cfg`: twin entries with `nomodeset` after `---` (the installer keeps words after `---` on the installed system, so the relay's own screen works too) and `gfxpayload=text`; an `echo` before each `linux`. Not a signed file: the server puts the menu into the ISO during the download.
 - API and data — none. Migrations: none.
-- Checks — `test_box_image.py` (menu entries, title length). An ISO built from this tree started in QEMU with Secure Boot: menu shown, "Loading" line shown, the basic graphics entry reached the installer's checks.
+- Checks — `test_box_image.py` (menu entries, title length). An ISO built from this tree started in QEMU with Secure Boot: menu shown, "Loading" line shown, the basic graphics entry reached the installer's checks, and the new message was seen on its screen.
 - Watch — Reported from one real mini PC (black screen, stick written with Rufus); the cause is not confirmed, so this is a way around the most common one, not a proven fix. A menu that the screen never shows still waits for Enter forever, by design. The words after `---` reaching the installed system is the installer's documented behaviour and was not run to the end here.
 
 ## 2026-12-30 · Claude · Combined release: LAGs on Cisco Business, spanning tree on Junos
