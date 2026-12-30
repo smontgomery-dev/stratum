@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.4 · 2026-12-30 · `3390ef15c9af`
+
+### Features and improvements
+
+- Adding a Stratum Relay starts with one question: Installer (ISO), Linux or Windows. The window then shows only the steps of your choice. The installer asks for a mini PC or a virtual machine and has one download button.
+- Download under Relays has the same three choices, now with both installers (ISO). The DHCP/DNS agent, the Docker files, the relay kit and the checksums are under Other files and checksums.
+- The Stratum Relay setup wizard offers the installer (ISO) too.
+
 ## 2026.12.30.3 · 2026-12-30 · `cd5e2047403d`
 
 ### Bug fixes

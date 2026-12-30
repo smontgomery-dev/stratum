@@ -427,10 +427,11 @@ const startWorkflow=(()=>{
 const connectorWizard=(()=>{
   const {esc,options,panel,action}=opUI;
   const title='Stratum Relay setup';
+  // The same three ways, in the same order, as in a site's Stratum Relays window.
   const kinds={
-    app:['Windows app','A Windows PC or server that stays on at the site. Runs as a service with a tray icon and guided setup.'],
-    linux:['Linux or Raspberry Pi','One command to paste into Ubuntu, Debian or Raspberry Pi OS. It installs everything, Docker included.'],
-    windows:['Windows with Docker','One command in PowerShell. Installs Docker Desktop if it is missing.']};
+    iso:['Installer (ISO) · Recommended','For a mini PC or a virtual machine. Sets up the whole computer by itself, Ubuntu included.'],
+    linux:['Linux','Your own Ubuntu, Debian or Raspberry Pi. One line to paste, which installs everything.'],
+    app:['Windows','Your own PC or server. Runs as a service with a tray icon and guided setup.']};
   const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
   const controls=(text,back=true)=>'<footer>'+(back?'<button type="button" data-back>Back</button>':'')+action(text,true)+'</footer>';
   const hubProblem={
@@ -469,22 +470,46 @@ const connectorWizard=(()=>{
     stop();
     let packages={};
     try{packages=preview()?{windows:'demo',windows_version:'0.7.0',tunnel:false}:await api('connectors/downloads')}catch{packages={}}
-    if(!packages.windows&&x.os==='app')x.os='linux';
-    const choice=([k,[name,text]])=>k==='app'&&(!packages.windows||x.manual)?'':
+    if((!packages.windows&&x.os==='app')||x.manual)x.os='linux';
+    const choice=([k,[name,text]])=>(k==='app'&&!packages.windows)||(k!=='linux'&&x.manual)?'':
       `<label class="inline wizard-choice"><input type="radio" name="os" value="${k}" ${x.os===k?'checked':''} required><span><b>${name}${k==='app'&&packages.windows_version?' · '+esc(packages.windows_version):''}</b><small>${text}</small></span></label>`;
     panel(title,heading(2,'Where will it run?')+
       `<p>Pick a computer at <b>${esc(x.site)}</b> that stays on and can reach the switches. ${x.existing?'This site already has '+x.existing+' connected. A second one on another computer gives it a backup.':''}</p>
       ${Object.entries(kinds).map(choice).join('')}
-      ${x.manual?'<p class="guard-note">This server runs with your own Stratum Relay certificates, so the Windows app and one-line installs are not offered. The wizard gives you the pairing code for a manual install (docs/connectors.md).</p>':''}`+
-      controls('Continue'),data=>{x.os=data.os;install()}).querySelector('[data-back]').onclick=choose;
+      ${x.manual?'<p class="guard-note">This server runs with your own Stratum Relay certificates, so the installers and one-line installs are not offered. The wizard gives you the pairing code for a manual install (docs/connectors.md).</p>':''}`+
+      controls('Continue'),data=>{x.os=data.os;x.os==='iso'?installer():install()}).querySelector('[data-back]').onclick=choose;
+  }
+
+  const moves=()=>x.remote?'':`<p class="guard-note">From this step on, the switches at ${esc(x.site)} are polled by its Stratum Relay instead of by the server. Polling pauses until the Stratum Relay is connected.</p>`;
+
+  // The installer makes its own key: its screen shows a claim code, and nothing is issued here.
+  function installer(){
+    stop();
+    const form=panel(title,heading(3,'Download, start and claim')+
+      `<ol class="wizard-steps"><li>Download the installer, about 3 GB.<div class="wizard-iso"><button type="button" data-iso="physical">${icon('download')}Mini PC</button> <button type="button" data-iso="virtual">${icon('download')}Virtual machine</button></div><small id="wizard-iso" role="status"></small></li>
+        <li><b>Mini PC:</b> write it to a USB stick with balenaEtcher and start from the stick. <b>Virtual machine:</b> attach it as the DVD drive (2 processors, 4 GB of memory, a 40 GB disk, UEFI). Press Enter at the first entry. <b>The disk is erased.</b></li>
+        <li>When its screen shows a claim code, enter it here.</li></ol>
+      <label>Claim code<input name="claim" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP"></label>`+
+      moves()+controls('Add Stratum Relay'),async data=>{
+        x.issued=preview()?{id:'demo',claim:data.claim,expires:now()+7776000}:await api('connectors',{site:x.site,name:x.name,claim:data.claim.trim()});
+        x.connected=false;
+        wait();
+      });
+    form.querySelector('[data-back]').onclick=where;
+    const note=form.querySelector('#wizard-iso');
+    for(const b of form.querySelectorAll('[data-iso]'))b.onclick=()=>{
+      if(preview()){note.textContent='The demo has no installer to download.';return}
+      note.textContent='';
+      downloadIso(b.dataset.iso,b,note).catch(error=>{note.textContent=error.message});
+    };
   }
 
   function install(){
     stop();
-    const move=x.remote?'':`<p class="guard-note">From this step on, the switches at ${esc(x.site)} are polled by its Stratum Relay instead of by the server. Polling pauses until the Stratum Relay is connected.</p>`;
+    const move=moves();
     const first=x.os==='app'?`<ol class="wizard-steps"><li>Download the installer and run it on the site computer.<br><a class="button" href="./connectors/download/Stratum-Site-Connector-x64.msi" download>${icon('download')}Download Windows installer</a></li>
         <li>Create the setup code below and paste it into the installer's guided setup.</li></ol>`
-      :`<ol class="wizard-steps"><li>Open ${x.os==='windows'?'PowerShell as an administrator':'a terminal as root or a user with sudo'} on the site computer.</li><li>Create the command below, paste it there and press Enter.</li></ol>`;
+      :`<ol class="wizard-steps"><li>Open a terminal as root or a user with sudo on the site computer.</li><li>Create the command below, paste it there and press Enter.</li></ol>`;
     panel(title,heading(3,'Install and pair')+first+move+
       `<p>The ${x.os==='app'?'setup code':'command'} works once and for one hour. Treat it like a password until it is used.</p>`+
       controls(x.os==='app'?'Create setup code':'Create command'),async()=>{
@@ -497,14 +522,14 @@ const connectorWizard=(()=>{
 
   function wait(){
     stop();
-    const issued=x.issued, text=issued.install?.[x.os]||issued.code;
-    const what=!issued.install?'Pairing code':x.os==='app'?'Setup code':'Command';
+    const issued=x.issued, claimed=x.os==='iso', text=claimed?issued.claim:issued.install?.[x.os]||issued.code;
+    const what=claimed?'Claim code':!issued.install?'Pairing code':x.os==='app'?'Setup code':'Command';
     const form=panel(title,heading(4,'Waiting for the Stratum Relay')+
       `<label>${what}<textarea id="wizard-code" readonly rows="${x.os==='app'||!issued.install?2:7}" spellcheck="false">${esc(text)}</textarea></label>
-      <p><button type="button" id="wizard-copy">${icon('copy')}<span>Copy</span></button> <small>Works once, until ${esc(date(issued.expires))}.</small></p>
-      ${issued.install?'':'<p class="guard-note">Save this code in the Stratum Relay\'s pairing-code file as described in docs/connectors.md.</p>'}
-      <div class="wizard-wait" id="wizard-wait" role="status"><span class="badge pending">Waiting</span> <span>Run it on the site computer. This page notices by itself when the Stratum Relay connects.</span></div>
-      <footer><button type="button" data-back>New code</button><button type="button" id="wizard-done" class="primary" hidden>Done</button></footer>`);
+      <p><button type="button" id="wizard-copy">${icon('copy')}<span>Copy</span></button> <small>${claimed?'Valid':'Works once,'} until ${esc(date(issued.expires))}.</small></p>
+      ${issued.install||claimed?'':'<p class="guard-note">Save this code in the Stratum Relay\'s pairing-code file as described in docs/connectors.md.</p>'}
+      <div class="wizard-wait" id="wizard-wait" role="status"><span class="badge pending">Waiting</span> <span>${claimed?'It connects by itself once it is on and has internet access. You can close this window.':'Run it on the site computer. This page notices by itself when the Stratum Relay connects.'}</span></div>
+      <footer><button type="button" data-back ${claimed?'hidden':''}>New code</button><button type="button" id="wizard-done" class="primary" hidden>Done</button></footer>`);
     form.querySelector('[data-back]').onclick=install;
     $('wizard-copy').onclick=async()=>{
       $('wizard-code').select();
@@ -541,7 +566,7 @@ const connectorWizard=(()=>{
   const card=document.createElement('button');
   card.innerHTML=icon('plug')+'<b>'+title+'</b><span>Put a Stratum Relay at a site: pick the computer, install, pair and watch it connect.</span>';
   card.dataset.workflow='connector';
-  card.onclick=()=>{x={os:/Windows/.test(navigator.userAgent)?'app':'linux'};choose()};
+  card.onclick=()=>{x={os:'iso'};choose()};
   $('wizard-grid').append(card);
   return {visible:()=>{card.hidden=!preview()&&!organizationAdmin}};
 })();

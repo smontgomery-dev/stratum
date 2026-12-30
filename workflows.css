@@ -234,6 +234,7 @@ textarea.acl-rules{width:100%;font-family:ui-monospace,monospace;min-height:10re
 .wizard-choice input{width:auto;margin:3px 0 0;flex:none}
 .wizard-choice span{display:grid;gap:3px}
 .wizard-steps{margin:12px 0;padding-left:20px;display:grid;gap:10px;font-size:13px}
+.wizard-steps .wizard-iso{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .wizard-steps a.button{display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;color:var(--text);text-decoration:none}
 .wizard-steps a.button:hover{color:var(--accent);background:var(--tint)}
 .wizard-steps a.button svg{width:15px;height:15px}

@@ -642,22 +642,25 @@
     </div>
     <p id="downloads-status" role="status"></p>
     <section id="connector-downloads" hidden>
-      <a href="./connectors/download/Stratum-Site-Connector-x64.msi" download id="download-msi">
-        <i data-icon="download"></i><span>Windows x64 · MSI<b id="msi-version"></b><small>Windows service with guided setup and tray icon</small></span>
-      </a>
-      <a href="./connectors/download/Stratum-DHCP-DNS-Agent-x64.msi" download id="download-agent-msi" hidden>
-        <i data-icon="download"></i><span>Windows DHCP/DNS Agent · MSI<small>For a Windows DHCP or DNS server: sends leases and names to the Stratum Relay. Add the agent under Site settings › DHCP/DNS agents for its setup code.</small></span>
-      </a>
-      <a href="./connectors/download/stratum-site-connector.zip" download id="download-zip">
-        <i data-icon="download"></i><span>Docker · ZIP<small>Linux, Raspberry Pi and Windows · Build files and guides</small></span>
-      </a>
+      <article><i data-icon="archive"></i><div><b>Installer (ISO)</b><small>A whole computer that sets itself up, Ubuntu included. About 3 GB.</small>
+        <div class="install-row"><button type="button" data-box-image="physical"><i data-icon="download"></i>Mini PC</button><button type="button" data-box-image="virtual"><i data-icon="download"></i>Virtual machine</button></div>
+        <small id="download-iso-help" role="status" hidden></small></div></article>
+      <article id="download-linux"><i data-icon="console"></i><div><b>Linux</b><small id="download-linux-help"></small>
+        <div class="install-row"><textarea readonly spellcheck="false" id="download-linux-line" rows="2" aria-label="Linux install command"></textarea><button type="button" id="copy-download-linux">Copy</button></div></div></article>
+      <article id="download-windows"><i data-icon="desktop"></i><div><b>Windows</b><small>Runs as a service, with guided setup and a tray icon. <span id="msi-version"></span></small>
+        <div class="install-row"><a href="./connectors/download/Stratum-Site-Connector-x64.msi" download id="download-msi" class="button"><i data-icon="download"></i>Installer (MSI)</a></div></div></article>
+      <small>To add one, choose Add Stratum Relay: it shows the same three with every step. Nothing here holds a password or a code.</small>
       <details>
-        <summary>Verify downloads · SHA-256</summary>
-        <div id="windows-hash">Windows x64<code></code></div>
-        <div id="agent-hash" hidden>DHCP/DNS Agent<code></code></div>
-        <div>Docker<code id="docker-hash"></code></div>
+        <summary>Other files and checksums</summary>
+        <ul>
+          <li id="agent-file" hidden><a href="./connectors/download/Stratum-DHCP-DNS-Agent-x64.msi" download id="download-agent-msi">DHCP/DNS agent for Windows (MSI)</a><small>For a Windows DHCP or DNS server. Its setup code is under Site settings › DHCP/DNS agents.</small></li>
+          <li><a href="./connectors/download/stratum-site-connector.zip" download id="download-zip">Docker build files (ZIP)</a><small>For a manual install with your own certificates.</small></li>
+          <li><a href="./connectors/box-kit" download id="box-kit">Relay kit</a><small>For a second USB stick, next to one with Ubuntu Server.</small></li>
+        </ul>
+        <div id="windows-hash">SHA-256 of the Windows installer<code></code></div>
+        <div id="agent-hash" hidden>SHA-256 of the DHCP/DNS agent<code></code></div>
+        <div>SHA-256 of the Docker files<code id="docker-hash"></code></div>
       </details>
-      <small>On Ubuntu, Debian or Raspberry Pi OS you need no download: open Overview → Stratum Relays, create a setup code and copy the Linux command. It installs everything. Packages contain no credentials.</small>
     </section>
   </dialog>
   <dialog id="connectors" aria-labelledby="connector-title">
@@ -671,7 +674,6 @@
       <span><i data-icon="lock"></i>TCP 443</span>
       <span><i data-icon="switch"></i>Stratum Core</span>
     </div>
-    <button type="button" id="site-downloads"><i data-icon="download"></i>Download Stratum Relay</button>
     <p id="connector-help">Loading site assignment…</p>
     <section id="connector-setup" hidden aria-labelledby="connector-setup-title">
       <strong id="connector-setup-title">Before you can create a setup code</strong>
@@ -721,23 +723,57 @@
         </form>
       </details>
     </section>
-    <section class="dhcp-agent-entry" aria-labelledby="dhcp-agent-entry-title">
-      <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>Windows DHCP and DNS servers at this site send client IP addresses, names and device types through this Stratum Relay.</small></div>
-      <button type="button" id="add-dhcp-agent" class="primary"><i data-icon="plus"></i>Add DHCP/DNS agent</button>
+    <section id="add-relay" hidden aria-labelledby="add-relay-title">
+      <h3 id="add-relay-title">Add a Stratum Relay</h3>
+      <div class="relay-kinds" id="relay-kinds" role="group" aria-label="How to install it">
+        <button type="button" data-relay="iso" aria-pressed="false" aria-controls="relay-iso"><i data-icon="archive"></i><b>Installer (ISO)</b><small>Mini PC or virtual machine</small><span class="badge online">Recommended</span></button>
+        <button type="button" data-relay="linux" aria-pressed="false" aria-controls="pair-connector"><i data-icon="console"></i><b>Linux</b><small>Your own Ubuntu, Debian or Raspberry Pi</small></button>
+        <button type="button" data-relay="windows" aria-pressed="false" aria-controls="pair-connector"><i data-icon="desktop"></i><b>Windows</b><small>Your own PC or server</small></button>
+      </div>
+      <div id="relay-iso" hidden>
+        <div class="segmented" id="iso-kind" role="group" aria-label="What to install it on">
+          <button type="button" data-kind="physical" aria-pressed="true">Mini PC</button><button type="button" data-kind="virtual" aria-pressed="false">Virtual machine</button>
+        </div>
+        <ol>
+          <li><strong>Download the installer</strong>
+            <div class="install-row"><button type="button" id="box-image" class="primary"><i data-icon="download"></i>Download ISO</button><small>About 3 GB. The same file works for every site.</small></div>
+            <small id="box-image-help" role="status" hidden></small></li>
+          <li data-for="physical"><strong>Start the mini PC from a USB stick</strong>
+            <small>Write the ISO to a stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. Plug in a network cable, start from the stick and press Enter at “Install Stratum Relay”. <strong>The largest disk is erased.</strong> Take the stick out when it restarts.</small></li>
+          <li data-for="virtual" hidden><strong>Start a new virtual machine from it</strong>
+            <small>Give it 2 processors, 4 GB of memory, a 40 GB disk and UEFI firmware, with Secure Boot and a virtual TPM where the host has them. Attach the ISO as its DVD drive, start it and press Enter at “Install Stratum VRelay”. <strong>Its disk is erased.</strong> Disconnect the ISO when it restarts.</small></li>
+          <li><strong>Enter the claim code from its screen</strong>
+            <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay"><button class="primary">Add relay</button></form>
+            <small>You can do this in your office and ship the relay after that. The code stays valid for 90 days.</small>
+            <form id="stock-box" hidden><small>Or take one from your stock, without a code:</small><select id="stock-serial" aria-label="Relay in stock"></select><input id="stock-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay from stock"><button>Add from stock</button></form></li>
+        </ol>
+        <details><summary>Security chip, disk encryption and checks</summary>
+          <small>The installer first checks that UEFI is on and that it reaches the internet and this server. If something is missing, it says what and changes nothing.</small>
+          <small>With a security chip (TPM 2.0) the disk is encrypted and opens only in that computer, and Secure Boot must be on. A mini PC without one has its own entry in the start menu. Its disk is not encrypted, and Stratum shows that.</small>
+          <small>Ubuntu is hardened, nobody can sign in to it, and no password is kept on it. It gets its updates from this server.</small></details>
+      </div>
+      <form id="pair-connector" hidden>
+        <small id="own-install-help"></small>
+        <label for="connector-name" id="connector-name-label">Stratum Relay name</label>
+        <div>
+          <input id="connector-name" required maxlength="64" autocomplete="off" placeholder="branch-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens">
+          <button id="issue-code" class="primary">Create pairing code</button>
+        </div>
+      </form>
     </section>
     <section id="connector-install" hidden>
       <ol id="install-steps">
-        <li><strong>Copy the setup code</strong>
+        <li id="step-code"><strong>Copy the setup code</strong>
           <div class="install-row"><input readonly spellcheck="false" id="setup-code" autocomplete="off" aria-label="Setup code"><button type="button" id="copy-setup-code" class="primary">Copy</button></div>
           <small id="setup-code-help"></small>
         </li>
-        <li><strong>Install on the site computer</strong>
-          <div class="install-row"><span>Windows</span><a id="install-msi" class="button" download><i data-icon="download"></i>Download the installer</a><button type="button" id="copy-msi-link" hidden>Copy link</button></div>
+        <li><strong id="step-install">Install on the site computer</strong>
+          <div class="install-row" id="install-windows-row"><span>Windows</span><a id="install-msi" class="button" download><i data-icon="download"></i>Download the installer</a><button type="button" id="copy-msi-link" hidden>Copy link</button></div>
           <div class="install-row" id="install-linux-row"><span>Linux</span><textarea readonly spellcheck="false" id="install-linux" rows="2" aria-label="Linux install command"></textarea><button type="button" id="copy-linux">Copy</button></div>
           <div class="install-row" id="install-docker-row"><span>Docker</span><textarea readonly spellcheck="false" id="install-docker" rows="2" aria-label="Docker install command"></textarea><button type="button" id="copy-docker">Copy</button></div>
           <small id="install-run-help"></small>
         </li>
-        <li><strong>Paste the code when it asks</strong>
+        <li id="step-paste"><strong>Paste the code when it asks</strong>
           <small id="install-done-help"></small>
         </li>
       </ol>
@@ -762,47 +798,10 @@
       <div><input readonly spellcheck="false" id="pairing-code" autocomplete="off"><button id="copy-code">Copy</button></div>
       <small id="pairing-help"></small>
     </section>
-    <details id="box-setup" hidden>
-      <summary>Set up a Stratum Relay or VRelay <span class="badge online">Recommended</span></summary>
-      <p>Both install themselves: Ubuntu Server, hardened, with the Stratum Relay on it. Nobody types anything at the site, nobody can sign in to them, and no password is kept on them. They get their updates from this server.</p>
-      <ol>
-        <li><strong>Download the installer</strong>
-          <div class="box-kinds">
-            <section>
-              <b>Stratum Relay</b>
-              <small>The physical one: a mini PC at the site.</small>
-              <button type="button" id="box-image" data-kind="physical" class="primary"><i data-icon="download"></i>Download for a mini PC (ISO)</button>
-              <small>Write it to a USB stick of 4 GB or more with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>.</small>
-            </section>
-            <section>
-              <b>Stratum VRelay</b>
-              <small>The virtual appliance: a virtual machine on a host at the site.</small>
-              <button type="button" id="box-image-virtual" data-kind="virtual" class="primary"><i data-icon="download"></i>Download for a virtual machine (ISO)</button>
-              <small>Attach it to a new virtual machine as its DVD drive: 2 processors, 4 GB of memory, a 40 GB disk, UEFI firmware.</small>
-            </section>
-          </div>
-          <small id="box-image-help">About 3 GB each. The same installer works for every client and holds nothing secret.</small></li>
-        <li><strong>Start from it</strong>
-          <small><b>Mini PC:</b> plug in a network cable with internet access, start from the USB stick and press Enter at “Install Stratum Relay”. <strong>Its largest disk is erased.</strong> Take the stick out when it restarts.</small>
-          <small><b>Virtual machine:</b> turn on Secure Boot and a virtual TPM where the host has them (Hyper-V: Generation 2, VMware: EFI with a virtual TPM), start the machine and press Enter at “Install Stratum VRelay”. Disconnect the ISO when it restarts.</small>
-          <small>The installer checks first that UEFI is on and that it reaches the internet and this server. With a security chip (TPM 2.0) the disk is encrypted and opens only in that computer, and Secure Boot must be on. If something is missing, it says what and changes nothing. When it is ready, its screen shows a claim code.</small>
-          <small>A mini PC without a security chip has its own entry in the start menu. Its disk is not encrypted, and Stratum shows that.</small></li>
-        <li><strong>Enter the claim code for this site</strong>
-          <form id="stock-box" hidden><select id="stock-serial" aria-label="Relay in stock"></select><input id="stock-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay from stock"><button class="primary">Add relay</button><small>From your stock: no code to type. Or enter the claim code of another relay:</small></form>
-          <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay"><button class="primary">Add relay</button></form>
-          <small>You can do this in your office and ship the relay after that. The code stays valid for 90 days and works for that one relay only.</small></li>
-      </ol>
-      <small>You already have a stick with Ubuntu Server? <a href="./connectors/box-kit" download id="box-kit">Download only the relay kit</a> for a second stick.</small>
-    </details>
-    <form id="pair-connector" hidden>
-      <small id="own-install-help">Or install the Stratum Relay on a computer of your own. On Ubuntu and other Linux it offers the same in Stratum as a relay from the installer above. On Windows it cannot capture packets, detect intrusions, run decoys or block DNS names. Stratum hardens and encrypts only a relay it installed itself: a computer of your own stays as you set it up.</small>
-      <label for="connector-name" id="connector-name-label">Stratum Relay name</label>
-      <small id="backup-help" hidden>Install it on a separate machine at the site with its own client certificate. It connects out to the same hub on TCP 443. Pairing it does not interrupt polling.</small>
-      <div>
-        <input id="connector-name" required maxlength="64" autocomplete="off" placeholder="branch-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens">
-        <button id="issue-code" class="primary">Create pairing code</button>
-      </div>
-    </form>
+    <section class="dhcp-agent-entry" aria-labelledby="dhcp-agent-entry-title">
+      <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>Windows DHCP and DNS servers at this site send client IP addresses, names and device types through this Stratum Relay.</small></div>
+      <button type="button" id="add-dhcp-agent" class="primary"><i data-icon="plus"></i>Add DHCP/DNS agent</button>
+    </section>
     <div id="connector-error" class="alert" role="alert" hidden></div>
     <div class="actions">
       <button id="restore-worker" hidden>Restore polling worker</button>

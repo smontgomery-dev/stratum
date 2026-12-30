@@ -198,6 +198,14 @@ def linux_command(host, code, token, mode=""):
     )
 
 
+def line(name):
+    """The whole Linux install in one line, the same for every site. It asks for the
+    code. Only behind a public certificate: otherwise wget cannot check the hub."""
+    if not enabled() or not tunnel():
+        return None
+    return f"wget -qO- https://{connector_pki.host()}{PREFIX}{name} | sudo sh"
+
+
 def commands(code):
     """Copy-paste commands for a fresh pairing code, or None if the hub cannot enroll."""
     if not enabled():
@@ -231,8 +239,8 @@ def commands(code):
         # The code is asked for on the site computer: it is not in the command,
         # the shell history or the process list. One line each: a system service
         # on Linux itself, or a Docker container. wget is on Ubuntu, Debian and Raspberry Pi OS as installed.
-        result["simple"] = f"wget -qO- {url}linux.sh | sudo sh"
-        result["docker"] = f"wget -qO- {url}docker.sh | sudo sh"
+        result["simple"] = line("linux.sh")
+        result["docker"] = line("docker.sh")
         result["msi"] = f"{url}{WINDOWS}"
         # https:// tells the app to pair and run through the tunnel, where the
         # hub proves its key inside the channel instead of by TLS.
