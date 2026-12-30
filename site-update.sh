@@ -289,6 +289,23 @@ look() {
     go_on
 }
 
+# An install from before the relay had its web page: publish TCP 447 once, when nothing
+# else holds it. A choice that somebody wrote into .env stays.
+web_port() {
+    grep -q '^WEB_PUBLISH=' "$DIR/.env" && return 0
+    grep -q 'WEB_PUBLISH' "$DIR/compose.connector.yaml" || return 0
+    have ss || return 0
+    [ -z "$(ss -Hltn 'sport = :447' 2>/dev/null)" ] || return 0
+    (
+        umask 077
+        sed -e '$a\' "$DIR/.env" > "$DIR/.env.next" &&
+            printf 'WEB_PUBLISH=0.0.0.0:447\n' >> "$DIR/.env.next" &&
+            mv "$DIR/.env.next" "$DIR/.env"
+    ) || return 0
+    (cd "$DIR" && compose up -d connector) >/dev/null 2>&1 || true
+    say "Published TCP 447 for the relay's web page"
+}
+
 run() {
     [ -f "$DIR/.env" ] && [ -f "$DIR/compose.connector.yaml" ] || exit 0
     if have flock; then
@@ -307,6 +324,7 @@ run() {
             go_on
             ;;
     esac
+    web_port
     [ -f "$STATE/off" ] || look
     resting
 }

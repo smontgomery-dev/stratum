@@ -5182,3 +5182,5 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .relay-sign-in {display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:4px 0 10px;align-items:baseline}
 .relay-sign-in dt {color:var(--muted)}
 .relay-sign-in dd {margin:0;font-size:20px;letter-spacing:.04em;user-select:all}
+#own-install-help {display:block;color:var(--secondary);line-height:1.5;margin:0 0 10px}
+#box-setup summary .badge {margin-left:8px}

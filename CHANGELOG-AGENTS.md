@@ -115,6 +115,36 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — `drivers.py` is in the release that relays fetch by themselves, so every relay takes one update. The signed installers do not change. An address that guessed passwords at one site is now medium, before low. A site set to medium and high blocks it from then on.
 - Next — Try it on a real Palo Alto, MX and UniFi gateway.
 
+## 2026-12-30 · Claude · Sign the installers 2026.12.29.21
+
+- Branch `claude/relay-install-parity` · base `57d5dfa` · tip is the commit adding this entry. Sam signed on 2026-12-30 (UTC).
+- How — Both MSIs built on Sam's computer from `57d5dfa` in the clean build environment, and the publisher's signature in `outer-windows.json`, `outer-docker.json` and `outer-native.json`. The Docker and Linux archives are those of `57d5dfa`.
+- API and data: none. Migrations: none.
+- Checks — `outer_build.py check`: signed and current. The modules in both MSIs match the commit, upgrade code and product names are unchanged, the firewall rule for TCP 447 is in both, `verify_tray.py` and the secret scan on both. `test_outer_build.py` on Windows.
+- Watch — Not tested: these MSIs on a computer, TCP 447 on a real relay, or an automatic update to them. The MSIs now also carry `flare*` and `connector_hub`, through `threat_feeds`; a later build could leave them out.
+- Next — Merge to main.
+
+## 2026-12-29 · Claude · Docker and Linux installs 2026.12.29.21: the box's network from the relay's page
+
+- Branch `claude/relay-install-parity` · on top of `3be7fd7` · tip is the commit adding this entry. Carries `e863a9f` of `claude/relay-box-network` (box_screen.py reads `network-request.json`, see that commit).
+- Fix — A folder where the relay's restart request belongs no longer stops the security check of a relay from the installer.
+- How — `box_guard.asked()` looks at the kind of file before it opens it as one. `DOCKER` in `outer_version.py` and `VERSION` in `outer_linux.py` are 2026.12.29.21 and both archives are rebuilt. `WINDOWS` is 2026.12.29.21 too, so that one number names all three.
+- API and data — none. Migrations: none.
+- Checks — `test_box.py`, `test_box_screen.py`, `test_site_install.py` pass; `test_outer_build.py` fails only on the three signatures.
+- Watch — `outer_version.py` is an input of the Windows installers too, so MSIs built from `3be7fd7` do not match this commit: build them again from this one, or sign 2026.12.29.20 at `3be7fd7` first and this one afterwards. Nothing is signed.
+
+## 2026-12-29 · Claude · One relay from every installer, and TCP 447 for its web page
+
+- Branch `claude/relay-install-parity` · base `01e4020` (main) · tip is the commit adding this entry.
+- Feature — A Stratum Relay you install on your own Ubuntu or other Linux server now allows the same as one from the installer: packet capture, intrusion detection (in Docker, from 4 GB of memory), decoys and DNS blocking. Nothing opens until you turn it on in Stratum. Where the server already uses TCP 23, 80, 445 or port 53, decoys or DNS blocking stay off.
+- Feature — The installer for a mini PC or a virtual machine is the recommended way in Sites › Stratum Relays and opens first. The guide lists what each way to install does and what Windows cannot do.
+- Feature — Every install opens TCP 447 for the relay's own web page, for the site's own networks only. Relays in Docker get it with the update of their install, when the port is free.
+- How — `install-site.sh`: `NEW_INSTALL` (no `.env` yet) sets the defaults before the `STRATUM_CAPTURE`/`IDS`/`DECOYS`/`DNS` cases, and stores `WEB_PUBLISH=0.0.0.0:447`. `compose.connector.yaml`: port `${WEB_PUBLISH:-127.0.0.1:}:8447/tcp` and `CONNECTOR_WEB_PUBLISHED`. `site-update.sh` `web_port` (every run, once) adds `WEB_PUBLISH` to an older `.env`. `site-firewall.sh`: 447/tcp from the site's networks for the Linux service. `windows/site_firewall.py`: rule `Web`. The page itself is on `claude/relay-web-page` (`feed_serve.py`), which changes no signed file.
+- API and data — none. Migrations: none.
+- Checks — `test_site_install.py`, `test_site_firewall.py`, `test_box.py`, `test_box_image.py`, `test_outer_update.py` pass; `test_outer_build.py` fails only on the three signatures. `tests/connector_stock.cjs` passes, and the window was looked at in a browser. `outer_build.py build docker` and `build native` are done for 2026.12.29.20.
+- Watch — Not signed: Sam builds the MSIs (`python windows/build.py`) and signs (`python outer_build.py sign windows docker native`). Not run on a real relay: the page on 447 (it is on the other branch), and `web_port` with a real Docker. Docker Desktop on Windows (`site-update.ps1`) does not publish 447 yet. Installs from before keep their choices for capture, decoys and DNS.
+- Next — Merge together with `claude/relay-web-page`, then one install from the ISO and one on Ubuntu with the page open.
+
 ## 2026-12-29 · Claude · Combined release: Stratum Flare for UniFi and WatchGuard
 
 - Branch `claude/release-1229i` · base `83a0e9f` (main) · tip is the commit adding this entry. Joins `claude/flare-unifi-watchguard` at `9c8e85a`.

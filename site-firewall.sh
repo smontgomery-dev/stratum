@@ -10,7 +10,8 @@
 # those are removed. Allowed senders are the site's management networks. To
 # choose them yourself, set SYSLOG_FROM in .env (comma-separated IPv4 networks,
 # or none for no rules) and run apply again. The port for DHCP/DNS agents (TCP 6516)
-# is always for the site's own networks: SYSLOG_FROM is about device records.
+# and the relay's web page (TCP 447) are always for the site's own networks: SYSLOG_FROM
+# is about device records.
 set -eu
 
 DIR=$(cd "$(dirname "$0")" && pwd)
@@ -125,6 +126,8 @@ apply() {
         case $publish in ''|127.*|*:|*:*[!0-9]*) ;; *) ports="$ports ${publish##*:}" ;; esac
         case $(setting INTAKE_TLS_PUBLISH) in ''|127.*) ;; *) ports="$ports 6514/tcp" ;; esac
         case $(setting AGENT_PUBLISH) in ''|127.*) ;; *) agents=6516/tcp ;; esac
+        # The relay's web page, for the site's own networks like the agents' port.
+        agents="$agents 447/tcp"
     fi
     # Decoys (decoy.py): open to every private address, because an intruder can be in any
     # network of the site. The door there answers only the site's own ones.
