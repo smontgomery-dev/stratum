@@ -14733,15 +14733,17 @@ PORT_FEATURES = {
     "nxos": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "storm", "mtu"),
     "eos": (*PORT_BASE, "edge", "bpdu_guard", "storm"),
     "aoscx": PORT_BASE,
-    "cbs": (*PORT_BASE, "edge", "poe", "storm"),
+    "cbs": (*PORT_BASE, "edge", "bpdu_guard", "poe", "storm"),
     "fortiswitch": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "poe"),
     "junos": (*PORT_BASE, "mtu"),
-    "os10": (*PORT_BASE, "mtu"),
+    "os10": (*PORT_BASE, "edge", "bpdu_guard", "mtu"),
     # SONiC has no command for a description.
     "sonic": (*PORT_BASE[1:], "mtu"),
-    "aoss": PORT_BASE,
+    "aoss": (*PORT_BASE, "edge", "bpdu_guard"),
     "unifi-device": (*PORT_BASE, "speed", "duplex", "poe", "storm"),
 }
+# BPDU guard is on or off here: there is no "as the switch decides" for one port.
+BPDU_TWO = ("fortiswitch", "os10", "aoss")
 # One VLAN setting serves as the access VLAN or as the trunk's native VLAN.
 ONE_TAG = ("aoscx", "fortiswitch", "junos", "os10", "sonic", "aoss", "unifi-device")
 # Storm control takes whole percentages. The next ones check the whole change before
@@ -15109,7 +15111,9 @@ def port_valid(platform, before, after):
         ),
         "voice_vlan": lambda x: x == "off" or vlan(x),
         "edge": lambda x: type(x) is bool,
-        "bpdu_guard": lambda x: x in ("on", "off") or (x == "default" and not forti),
+        "bpdu_guard": lambda x: (
+            x in ("on", "off") or (x == "default" and platform not in BPDU_TWO)
+        ),
         "speed": lambda x: (
             x == "auto"
             or (isinstance(x, str) and x.isdecimal() and x in map(str, PORT_SPEEDS))
@@ -21414,11 +21418,16 @@ def switch_valid_item(topic):
 #   "set interfaces <name> native-vlan-id <id>". All in one commit with a timer.
 # - OS10 (User Guide, "Trunk mode"): "switchport mode access|trunk", "switchport access
 #   vlan <id>" for the untagged VLAN in both modes, "[no] switchport trunk allowed vlan".
+#   Its "EdgePort" and "BPDU extensions": "[no] spanning-tree port type edge" and
+#   "spanning-tree bpduguard enable|disable", which is off until it is enabled.
 # - SONiC (Command Reference): "config interface startup|shutdown", "config switchport
 #   mode access|trunk", "config vlan member add|del [-u] <id> <port>".
 # - ArubaOS-Switch (Advanced Traffic Management Guide): "vlan <id>" with "untagged
 #   <port>", "tagged <port>" and their "no" forms; "interface <port>" with "name",
 #   "enable" and "disable". A port is a trunk here when it carries a tagged VLAN.
+#   "Configuring per-port spanning tree": "[no] spanning-tree <port-list>
+#   admin-edge-port" and "[no] spanning-tree <port-list> bpdu-protection", both off
+#   until they are set.
 PORT_OTHERS = ("junos", "os10", "sonic", "aoss")
 _OTHER_PORTS = {
     "junos": r"(?:ge|xe|et|mge|fe)-\d+/\d+/\d+(?::\d+)?|ae\d+",
@@ -21572,7 +21581,8 @@ def _port_os10(name, text):
     c = port_parse("os10", name, text)
     mode = c["mode"] if c["mode"] in ("access", "trunk", "routed") else "other"
     tagged = set() if c["allowed_vlans"] == "all" else vlan_members(c["allowed_vlans"])
-    values = {k: c[k] for k in ("description", "enabled", "channel", "mtu")}
+    values = {k: c[k] for k in ("description", "enabled", "channel", "mtu", "edge")}
+    values["bpdu_guard"] = "on" if c["bpdu_guard"] == "on" else "off"
     return _other_filled("os10", values, mode, c["access_vlan"], tagged)
 
 
@@ -21632,7 +21642,12 @@ def _port_aoss(name, text):
     parts = _sections(text)
     if not any(re.match(r"(?:hostname|vlan|interface)\b", head) for head, _ in parts):
         raise PortProblem("unreadable")
-    values: dict = {"description": "", "enabled": True}
+    values: dict = {
+        "description": "",
+        "enabled": True,
+        "edge": False,
+        "bpdu_guard": "off",
+    }
     untagged, tagged = None, set()
     for head, lines in parts:
         if found := re.fullmatch(r"vlan (\d+)", head):
@@ -21649,6 +21664,14 @@ def _port_aoss(name, text):
                     values["description"] = found[1]
                 elif line == "disable":
                     values["enabled"] = False
+        elif (found := re.fullmatch(r"spanning-tree (\S+) (.+)", head)) and _aoss_lists(
+            name, found[1]
+        ):
+            # One line holds every setting of the ports it lists.
+            words = found[2].split()
+            values["edge"] = values["edge"] or "admin-edge-port" in words
+            if "bpdu-protection" in words:
+                values["bpdu_guard"] = "on"
         elif (
             found := re.fullmatch(r"trunk (\S+) (\S+)(?: .*)?", head)
         ) and _aoss_lists(name, found[1]):
@@ -21773,6 +21796,13 @@ def other_port_lines(platform, name, before, after):
             steps += [(v, f"tagged {name}") for v in sorted(more)]
             for number, line in steps:
                 out += [f"vlan {number}", " " + line, "exit"]
+        for field, word in (
+            ("edge", "admin-edge-port"),
+            ("bpdu_guard", "bpdu-protection"),
+        ):
+            if field in changed:
+                on = after[field] in (True, "on")
+                out.append(f"{'' if on else 'no '}spanning-tree {name} {word}")
         return out
     lines = []
     if "description" in changed:
@@ -21785,6 +21815,11 @@ def other_port_lines(platform, name, before, after):
         lines.append(f"switchport access vlan {new[0]}")
     if more:
         lines.append("switchport trunk allowed vlan " + vlan_text(more))
+    if "edge" in changed:
+        lines.append(("" if after["edge"] else "no ") + "spanning-tree port type edge")
+    if "bpdu_guard" in changed:
+        word = "enable" if after["bpdu_guard"] == "on" else "disable"
+        lines.append(f"spanning-tree bpduguard {word}")
     if "mtu" in changed:
         lines.append("no mtu" if after["mtu"] == "default" else f"mtu {after['mtu']}")
     if "enabled" in changed:

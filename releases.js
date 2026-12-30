@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.4",
+    "date": "2026-12-30",
+    "id": "1255cfd0eccf",
+    "features": [
+      "Edge port and BPDU guard can be set on the ports of Dell OS10 and ArubaOS-Switch switches.",
+      "BPDU guard can be set on the ports of Cisco Business 250 and 350 switches."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.3",
     "date": "2026-12-30",
     "id": "c672ef48ec83",

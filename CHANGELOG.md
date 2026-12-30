@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.4 · 2026-12-30 · `1255cfd0eccf`
+
+### Features and improvements
+
+- Edge port and BPDU guard can be set on the ports of Dell OS10 and ArubaOS-Switch switches.
+- BPDU guard can be set on the ports of Cisco Business 250 and 350 switches.
+
 ## 2026.12.30.3 · 2026-12-30 · `c672ef48ec83`
 
 ### Features and improvements

@@ -13,9 +13,10 @@ const portConfig = (() => {
     nxos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe'].includes(f)),
     eos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe','speed','duplex','mtu'].includes(f)),
     aoscx:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans'],
-    cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','poe','storm'],
+    cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','bpdu_guard','poe','storm'],
     'unifi-device':['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','speed','duplex','poe','storm'],
   };
+  const BPDU_TWO = ['fortiswitch','os10','aoss']; // drivers.BPDU_TWO
   const WAIT = 180000;
   const UNDOING = 25*60000; // Longer than port_config.UNDO_UNTIL.
   const BULK = 200; // Matches approvals.BULK.
@@ -207,7 +208,7 @@ const portConfig = (() => {
       <h4 class="pc-part">Protection</h4>
       <div class="pc-grid">
         ${pick('edge', 'Edge port (PortFast)', [['','Off'],['1','On: for end devices only']], v.edge ? '1' : '')}
-        ${pick('bpdu_guard', 'BPDU guard', [...(ctx.d.platform === 'fortiswitch' ? [] : [['default','Switch default']]),['on','On'],['off','Off']], v.bpdu_guard)}
+        ${pick('bpdu_guard', 'BPDU guard', [...(BPDU_TWO.includes(ctx.d.platform) ? [] : [['default','Switch default']]),['on','On'],['off','Off']], v.bpdu_guard)}
         <label>Storm control %<input name="storm" inputmode="decimal" autocomplete="off" value="${escapeText(off('storm') || ['off','custom'].includes(v.storm) ? '' : v.storm ?? '')}" placeholder="${off('storm') ? '—' : v.storm==='custom' ? own : 'Off'}"${off('storm')?' disabled':''}>${tip('storm')}</label>
       </div>
       ${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}
@@ -773,7 +774,7 @@ const portConfig = (() => {
       <details class="pc-more"><summary>More settings</summary><div class="pc-grid">
         <label>Voice VLAN<input name="voice_vlan" autocomplete="off" placeholder="Leave as is, or a VLAN or off"></label>
         <label>Edge port (PortFast)${select('edge', [['true','On'], ['false','Off']])}</label>
-        <label>BPDU guard${select('bpdu_guard', [['on','On'], ['off','Off'], ['default','Switch default']])}</label>
+        <label>BPDU guard${select('bpdu_guard', [['on','On'], ['off','Off'], ...(BPDU_TWO.includes(ctx.d.platform) ? [] : [['default','Switch default']])])}</label>
         <label>Speed${select('speed', [['auto','Automatic'], ...SPEEDS.map(s => [s, speedName(s)])])}</label>
         <label>Duplex${select('duplex', [['auto','Automatic'], ['full','Full'], ['half','Half']])}</label>
         <label>Storm control %<input name="storm" autocomplete="off" placeholder="Leave as is, or 5 or off"></label>
