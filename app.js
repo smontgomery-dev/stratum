@@ -2957,7 +2957,10 @@ function manageConnectors(site) {
       const valid = c.certificate_expires ? (c.certificate==='expired' ? ' · expired ' : ' · valid until ')+day(c.certificate_expires) : '';
       const cert = c.fingerprint ? `<details><summary>Certificate SHA-256${escapeText(valid)}</summary><code>${escapeText(c.fingerprint)}</code></details>` : '';
       const certWarn = {expired:['error','Certificate expired'],expiring:['partial','Certificate expires '+day(c.certificate_expires)]}[c.certificate];
-      const rot = c.rotation;
+      // Never seen yet: it has reported no version and no certificate rotation, which says
+      // nothing about how old it is. Say so only once it has connected.
+      const unseen = !c.last_seen && !c.version;
+      const rot = unseen ? null : c.rotation;
       const selfRenewing = rot && rot.state !== 'manual';
       const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="${selfRenewing ? 'It gets a new certificate as soon as it connects.' : 'Pair a Stratum Relay with a renewed certificate, then revoke this one.'}">${escapeText(certWarn[1])}</span>` : '';
       const rotation = rot ? `<span class="version">${escapeText({
@@ -2987,7 +2990,7 @@ function manageConnectors(site) {
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
       const [utone,ulabel] = updateStates[c.update] || [];
-      const version = c.update ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Linux service'}[c.runtime]||c.runtime) : ''}
+      const version = c.update && !unseen ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Linux service'}[c.runtime]||c.runtime) : ''}
         <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
       const update = ['available','queued','rolled_back'].includes(c.update) ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
       const leaving = c.uninstall ? `<p class="uninstall-note"><span class="badge pending">Being removed</span> ${escapeText('It finishes its work and stops. It is gone from Stratum at the latest 10 minutes after you chose Remove.')}</p>` : '';

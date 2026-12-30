@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.7",
+    "date": "2026-12-30",
+    "id": "0b2411077275",
+    "features": [],
+    "fixes": [
+      "A Stratum Relay that was just claimed and has not connected yet no longer shows \"predates automatic updates. Reinstall it once\" and \"Certificate does not rotate\". Those lines appear only for a relay that has connected."
+    ]
+  },
+  {
     "version": "2026.12.30.6",
     "date": "2026-12-30",
     "id": "cdfebeb5354b",

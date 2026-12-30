@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.7 · 2026-12-30 · `0b2411077275`
+
+### Bug fixes
+
+- A Stratum Relay that was just claimed and has not connected yet no longer shows "predates automatic updates. Reinstall it once" and "Certificate does not rotate". Those lines appear only for a relay that has connected.
+
 ## 2026.12.30.6 · 2026-12-30 · `cdfebeb5354b`
 
 ### Features and improvements
