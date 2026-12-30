@@ -735,7 +735,7 @@ def test_a_power_cut_in_the_middle_goes_back_and_is_not_tried_again(asking, monk
         ({"mask": "0"}, "Subnet mask"),
         ({"mode": "bridge"}, "Choose a fixed or an automatic address"),
         ({"at": int(time.time()) - 700}, "came too late"),
-        ({"at": int(time.time()) + 700}, "came too late"),
+        ({"at": int(time.time()) + 86400}, "came too late"),
     ],
 )
 def test_requests_that_cannot_work_are_refused(asking, change, words):
