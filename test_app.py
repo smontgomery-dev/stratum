@@ -218,7 +218,8 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         assert client.get(path[1:]).status_code == 401
     assets -= downloads
     css = client.get("/style.css").text
-    assets.update(re.findall(r'url\("([^"]+)"\)', css))
+    # A picture inside the stylesheet is no file.
+    assets.update(re.findall(r'url\("(?!data:)([^"]+)"\)', css))
     assert assets == {
         "./stratum.png",
         "./style.css",
