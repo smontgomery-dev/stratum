@@ -565,6 +565,7 @@ def test_the_first_screen(box, monkeypatch):
     (tmp / "log").write_text(
         "---- 2026-12-30 10:00:00 setting up\n"
         "Error: The image did not build. Check this computer's internet connection\n"
+        "Error: GDBus.Error:org.freedesktop.systemd1.UnitMasked: Unit packagekit.service is masked.\n"
         "Details are in /var/log/stratum-site-install.log\n\n"
         "Stratum Relay: The Stratum Relay could not be installed. It is tried again in a minute.\n"
         "\n---- 2026-12-30 10:01:00 setting up\n"

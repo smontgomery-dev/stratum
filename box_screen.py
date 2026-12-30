@@ -554,7 +554,10 @@ def overview():
         said = []
         for attempt in reversed(read(LOG).split("\n---- ")[-2:]):
             tail = "\n".join(attempt.splitlines()[-20:])
-            said = re.findall(r"^Error: (.*)$", tail, re.MULTILINE) or re.findall(
+            # apt says "Error: GDBus..." about a service this relay has turned off.
+            said = re.findall(
+                r"^Error: (?!GDBus)(.*)$", tail, re.MULTILINE
+            ) or re.findall(
                 r"^(?:Stratum Relay|Stratum box): (.*)$", tail, re.MULTILINE
             )
             if said:
