@@ -185,6 +185,22 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.locator('#people-list tr',{hasText:'bravo-second'}).waitFor();
     assert.equal(await page.locator('#people-list tr',{hasText:'operator'}).count(),0);
     await shot('bravo-people');
+    // A person opens in the center, stays open through a refresh and under a change, and closes with the page.
+    await page.locator('#people-list tr',{hasText:'bravo-second'}).locator('[data-do=details]').click();
+    await page.waitForSelector('#person-panel[open]');
+    await page.waitForFunction(()=>{ const b = $('person-panel').getBoundingClientRect(); return Math.abs(b.left-(innerWidth-b.right))<=1 && Math.abs(b.top-(innerHeight-b.bottom))<=1 });
+    await page.evaluate(()=>drawPeople());
+    await page.click('#person-panel [data-person-act=edit]');
+    assert(await page.isVisible('#manage'));
+    await page.locator('#editor [data-close]').first().click();
+    assert(await page.isVisible('#person-panel'));
+    await page.click('#person-panel [data-person-act=close]');
+    await page.evaluate(()=>drawPeople());
+    assert.equal(await page.locator('#person-panel[open]').count(),0);
+    await page.evaluate(()=>{ openPerson('bravo-second'); navigate('devices') });
+    assert.equal(await page.locator('#person-panel[open]').count(),0);
+    await page.click('nav [data-page=members]');
+    await page.locator('#people-list tr',{hasText:'bravo-second'}).waitFor();
     const blocked = await page.evaluate(async()=>{
       const r = await fetch('./organizations',{method:'POST',headers:{'Content-Type':'application/json','X-Stratum':'1'},
         body:JSON.stringify({name:'Mine',collector:'mine'})});

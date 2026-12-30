@@ -1176,6 +1176,7 @@ function navigate(next,filter='',view={}) {
   }
   if (!accessible(next)) return;
   if (next!=='noc') monitor.wall(false);
+  if (next!=='members') openPerson('');
   if(next!==page)$('port-switch').value='';
   page = next;
   sensorView.choose(page==='connectors' && view.box || '',view.tab);
@@ -3612,7 +3613,7 @@ function drawPeople() {
       <div class="panel-title"><div class="records-label"><h2>Administrators</h2><span>${formatCount(rows.length)} of ${formatCount(members.length)}</span></div>
         <div class="field filter">${icon('search')}<input id="people-search" type="search" aria-label="Search people" placeholder="Search people" autocomplete="off"></div>${sites}</div>
       <div id="people-list">${table_}</div>
-    </section><aside id="person-panel" class="person-panel" hidden></aside>`;
+    </section>`;
   const focused = document.activeElement?.id;
   $('directory').innerHTML = html;
   paintAvatars($('directory'));

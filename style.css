@@ -107,10 +107,11 @@ form label {display:block;font-weight:520;font-size:13px;margin-bottom:8px}
 #access-mode.settings-form {grid-template-columns:1fr}
 .access-modes label.inline span {display:grid;gap:2px}
 .access-modes label.inline small {color:var(--muted);font-size:12px}
-.person-panel {position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);z-index:30;overflow:auto;background:var(--panel,var(--raised));border-left:1px solid var(--border);box-shadow:-8px 0 24px rgb(0 0 0 / .18);padding:18px 20px;display:grid;gap:14px;align-content:start}
-.person-panel header {display:flex;align-items:center;justify-content:space-between;gap:10px}
-.person-panel h2 {margin:0 auto 0 0;font-size:18px}
-.person-panel header .avatar {--size:44px;font-size:15px}
+#person-panel {width:min(520px,94vw);padding:20px 22px}
+#person-panel[open] {display:grid;gap:14px;align-content:start}
+#person-panel header {background:none;border:0;padding:0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+#person-panel h2 {margin:0 auto 0 0;font-size:18px}
+#person-panel header .avatar {--size:44px;font-size:15px}
 .person-actions {display:grid;gap:8px}
 .person-actions button {justify-content:flex-start}
 .person-signin {display:grid;gap:2px}
@@ -771,7 +772,15 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #matches {padding-top:8px}
 #matches button {width:100%;justify-content:flex-start;min-height:42px;background:none;border:none}
 #matches small {margin-left:auto}
-#detail,#ap-panel,#client-panel {--inset:26px;width:min(810px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base);scroll-padding-top:105px}
+/* Devices, access points and clients open in the center of the screen. The height is
+   fixed so the window stays in place while its content loads. */
+#detail,#ap-panel,#client-panel,#client-drill {
+  --inset:26px;--wide:860px;--gap:clamp(12px,3dvh,32px);
+  width:min(var(--wide),100% - 48px);height:min(1100px,100dvh - 2*var(--gap));max-width:none;max-height:none;margin:auto;
+  padding:0 var(--inset) var(--inset);background:var(--base);scroll-padding-top:105px
+}
+#detail {--wide:1160px}
+#client-drill {--wide:920px}
 #detail .dialog-head,#ap-panel .dialog-head,#client-panel .dialog-head {
   flex-wrap:wrap;position:sticky;top:0;z-index:1;background:var(--base);
   padding:16px var(--inset);margin:0 calc(-1 * var(--inset)) 15px;border-bottom:1px solid var(--line)
@@ -813,7 +822,8 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 .station-link {text-align:left;line-height:1.45}
 .station-link small {font:11.5px/1.6 var(--mono);margin:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
 .station-link svg {flex:none}
-#client-panel::backdrop,#detail[open] ~ #ap-panel::backdrop {background:#03050921;backdrop-filter:none}
+/* A window on top of another one dims it without blurring twice. */
+#client-panel::backdrop,#detail[open] ~ #ap-panel::backdrop {background:#03050980;backdrop-filter:none}
 #client-meta {margin:0 0 18px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 #client-facts dd {white-space:pre-wrap}
 #client-facts dt,#client-panel .trend-head h3,.move strong,#signal-readout span {display:flex;align-items:center;gap:8px}
@@ -877,7 +887,6 @@ dd {overflow-wrap:anywhere;font-size:13px}
 .port-caption b {font-size:13px;font-weight:550}
 .port-caption small {margin:0;font-size:11px}
 /* A continuous rack face. Small screens pan across the same two rows. */
-#detail:has(.port-panel) {width:min(1100px,100%)}
 #detail:has(.port-panel) .dialog-head {z-index:3}
 #face-window {overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--stroke) var(--raised);padding:0 1px 6px;container-type:inline-size}
 #face-nav {display:flex;gap:6px}
@@ -1171,7 +1180,7 @@ input[readonly] {color:var(--muted)}
   .panel-title {padding:12px 14px}
   .filter {flex:1;max-width:none;min-width:120px}
   #shell {--gutter:14px}
-  #detail,#ap-panel,#client-panel {--inset:13px}
+  #detail,#ap-panel,#client-panel,#client-drill {--inset:13px;width:100%;height:100dvh;border:0;border-radius:0}
   #detail dl,#client-panel dl {grid-template-columns:1fr 1fr}
   #detail .dialog-head h2,#ap-panel .dialog-head h2,#client-panel .dialog-head h2 {font-size:17px}
   #detail th,#detail td {padding:10px}
@@ -1391,7 +1400,7 @@ input[readonly] {color:var(--muted)}
 #terminal-step {margin-right:auto;color:var(--accent)}
 @media(max-width:760px) {
   #switch-actions,#firewall-actions,#wireless-actions,#unifi-actions,#route-tools .actions {margin:0;width:100%}
-  #switch-actions button,#firewall-actions button,#wireless-actions button,#unifi-actions button,#route-tools button {flex:1;font-size:12px;padding:0 6px}
+  #switch-actions button,#firewall-actions button,#wireless-actions button,#unifi-actions button,#route-tools button {flex:1 0 auto;font-size:12px;padding:0 6px}
   #route-tools label:first-child {flex-basis:100%}
   #route-metrics {grid-template-columns:1fr 1fr;row-gap:16px;padding:13px 0}
   #route-metrics div:nth-child(3) {border-left:0}
@@ -2926,7 +2935,6 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .vpn-sources li {display:flex;gap:10px;align-items:flex-start}
 .fw-firewalls-logo {display:inline-flex;vertical-align:middle;margin-right:6px}
 /* Client drill-down and DHCP/DNS servers (clientdetail.js) */
-#client-drill {--inset:26px;width:min(920px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base)}
 #client-drill .dialog-head,#dhcp-servers .dialog-head {display:flex;align-items:center;gap:12px}
 #client-drill .dialog-head {position:sticky;top:0;z-index:1;background:var(--base);padding:16px var(--inset);margin:0 calc(-1 * var(--inset)) 6px;border-bottom:1px solid var(--line)}
 #client-drill .dialog-head h2,#dhcp-servers .dialog-head h2 {flex:auto;min-width:0;overflow-wrap:anywhere;margin:0}

@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.2 · 2026-12-30 · `9f4b96ba1306`
+
+### Features and improvements
+
+- Switches, firewalls and other devices, access points, clients and people under Administrators open in the center of the screen instead of at its side. On a phone they fill the screen.
+
+### Bug fixes
+
+- A person's details under Administrators open on a phone too.
+- On a phone, the buttons above a switch are no longer cut off.
+
 ## 2026.12.30.1 · 2026-12-30 · `79e5a052836d`
 
 ### Features and improvements
