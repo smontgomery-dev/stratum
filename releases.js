@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.8",
+    "date": "2026-12-30",
+    "id": "024dd97924b3",
+    "features": [],
+    "fixes": [
+      "The start menu of the Stratum Relay and VRelay installers has \"Black screen? Install with basic graphics\" for computers whose screen goes black after Enter, and says \"Loading the installer\" while it reads the stick. Download the ISO again to get it."
+    ]
+  },
+  {
     "version": "2026.12.30.7",
     "date": "2026-12-30",
     "id": "3fadf0759834",

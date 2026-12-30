@@ -230,11 +230,17 @@ def test_the_start_menu_erases_nothing_without_a_person(hub):
     menu = box_image.slots()["/boot/grub/grub.cfg"].decode()
     assert re.findall(r"^set timeout=(.*)$", menu, re.MULTILINE) == ["-1"]
     # The mini PC: the second entry is for a computer without a security chip.
-    assert re.findall(r"autoinstall (.*)---", menu) == ["", "stratum.nochip "]
+    # Each has a twin for a screen that goes black: no graphics driver, on the installed relay too.
+    assert re.findall(r"autoinstall (.*)---(.*)", menu) == [
+        ("", ""), ("stratum.nochip ", ""), ("", " nomodeset"), ("stratum.nochip ", " nomodeset"),
+    ]
+    assert max(len(x) for x in re.findall(r'^menuentry "(.*)"', menu, re.MULTILINE)) < 79
     assert "NOT encrypted" in menu
     virtual = box_image.slots("virtual")["/boot/grub/grub.cfg"].decode()
     assert re.findall(r"^set timeout=(.*)$", virtual, re.MULTILINE) == ["-1"]
-    assert re.findall(r"autoinstall (.*)---", virtual) == ["stratum.virtual "]
+    assert re.findall(r"autoinstall (.*)---(.*)", virtual) == [
+        ("stratum.virtual ", ""), ("stratum.virtual ", " nomodeset"),
+    ]
     # box-setup.sh reads exactly these words.
     script = Path("box-setup.sh").read_text()
     assert "chosen virtual" in script and "chosen nochip" in script

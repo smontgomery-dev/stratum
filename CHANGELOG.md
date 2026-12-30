@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.8 · 2026-12-30 · `024dd97924b3`
+
+### Bug fixes
+
+- The start menu of the Stratum Relay and VRelay installers has "Black screen? Install with basic graphics" for computers whose screen goes black after Enter, and says "Loading the installer" while it reads the stick. Download the ISO again to get it.
+
 ## 2026.12.30.7 · 2026-12-30 · `3fadf0759834`
 
 ### Features and improvements
