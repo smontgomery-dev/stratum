@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.4",
+    "date": "2026-12-30",
+    "id": "1f1029eb5e13",
+    "features": [
+      "Switch faces have a cleaner look on every make: sharper ports, empty sockets that show their contacts, and one outline around the ports you select. Each vendor keeps its own faceplate."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.3",
     "date": "2026-12-30",
     "id": "cd5e2047403d",

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.4 · 2026-12-30 · `1f1029eb5e13`
+
+### Features and improvements
+
+- Switch faces have a cleaner look on every make: sharper ports, empty sockets that show their contacts, and one outline around the ports you select. Each vendor keeps its own faceplate.
+
 ## 2026.12.30.3 · 2026-12-30 · `cd5e2047403d`
 
 ### Bug fixes
