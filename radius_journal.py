@@ -48,6 +48,8 @@ _PORTS = (
     ("gigabitethernet", "Gi"),
     ("tengigabitethernet", "Te"),
     ("twentyfivegige", "Twe"),
+    ("twogigabitethernet", "Tw"),
+    ("fivegigabitethernet", "Fi"),
     ("fortygigabitethernet", "Fo"),
     ("hundredgige", "Hu"),
     ("port-channel", "Po"),

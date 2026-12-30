@@ -134,7 +134,11 @@ def test_single_resolution_preserves_host_and_sni(monkeypatch):
     calls = []
     conn = dict(CONN, url="https://ai.lan:8443", api_key="")
 
+    lookup = provider.socket.getaddrinfo
+
     def resolve(host, *args, **kwargs):
+        if host != "ai.lan":  # a probe another test left running
+            return lookup(host, *args, **kwargs)
         calls.append(host)
         return [
             (None, None, None, "", (ip, 0))

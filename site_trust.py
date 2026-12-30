@@ -36,7 +36,7 @@ def _authorities(text):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     try:
         context.load_verify_locations(cadata=text)
-    except (ssl.SSLError, ValueError) as exc:
+    except (ssl.SSLError, ValueError, TypeError) as exc:  # TypeError: not only ASCII
         raise ValueError("ca") from exc
     count = context.cert_store_stats()["x509"]
     if not count:

@@ -43,6 +43,17 @@ from connector_link import Pump, Wire, read_frame
 from site_jobs import ROUTE
 
 LOG = logging.getLogger(__name__)
+_RUNNING: set = set()
+
+
+def _keep(work):
+    """Run a coroutine beside the caller. The event loop holds tasks only weakly, so
+    one that nobody keeps can vanish before it finishes."""
+    task = asyncio.ensure_future(work)
+    _RUNNING.add(task)
+    task.add_done_callback(_RUNNING.discard)
+
+
 PERIOD = 1.5
 # A connector that lost its link reconnects within seconds. A new connection of a job
 # that is under way waits this long for it.
@@ -404,7 +415,7 @@ class Site:
         self.linked.set()
         if old is not None:
             old.close()
-            asyncio.ensure_future(self.end(old))
+            _keep(self.end(old))
         if self.worker is None:
             self.worker = asyncio.create_task(self.run())
         watch = asyncio.create_task(self.watch(wire))
@@ -496,7 +507,7 @@ class Site:
             except Exception as exc:  # noqa: BLE001 - the type is enough
                 LOG.debug("Relay task: %s", type(exc).__name__)
 
-        asyncio.ensure_future(quiet())
+        _keep(quiet())
 
     async def trust(self, payload):
         held = json.loads(payload)
@@ -635,7 +646,7 @@ class Site:
             wire, self.wire = self.wire, None
             self.linked.clear()
             wire.close()
-            asyncio.ensure_future(self.end(wire, 1008, "Registration rejected"))
+            _keep(self.end(wire, 1008, "Registration rejected"))
 
     def delivered(self, message, completed):
         if completed is not None:

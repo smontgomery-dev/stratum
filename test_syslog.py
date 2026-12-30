@@ -458,6 +458,10 @@ def test_hub_store_and_analysis(client):
     found = client.get("/syslog/messages?severity=7").json()["messages"]
     assert len(found) == 9 and all(m["device"] == uid for m in found)
     assert {m["transport"] for m in found} == {"udp", "snmp"}
+    # % and _ are searched as typed.
+    for term, count in (("PLATFORM_ENV", 1), ("sec_login", 1), ("LINK_3", 0), ("%", 8)):
+        hits = client.get("/syslog/messages", params={"severity": 7, "q": term})
+        assert len(hits.json()["messages"]) == count, term
     errors = client.get("/syslog/messages?severity=3").json()["messages"]
     assert {m["kind"] for m in errors} == {"link_down", "hardware"}
     summary = client.get("/syslog/summary").json()

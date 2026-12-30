@@ -2,7 +2,7 @@
 const editKinds=['Interface','Access VLAN','Trunk','VLAN','Routed port','SVI','Neighbor discovery',...routingProtocols];
 function portList(d) {
   return (d.latest.ports||[]).map(p=>p.port).filter(name=>
-    /^(?:Eth(?:ernet)?|Gi(?:gabitEthernet)?|Te(?:nGigabitEthernet)?|Fa(?:stEthernet)?|Fo(?:rtyGigabitEthernet)?|Hu(?:ndredGigE)?|Twe(?:ntyFiveGigE)?|Po(?:rt-channel)?|Vlan|Lo(?:opback)?)\d+(?:[/.]\d+){0,4}$/i.test(name));
+    /^(?:Eth(?:ernet)?|Gi(?:gabitEthernet)?|Te(?:nGigabitEthernet)?|Fa(?:stEthernet)?|Fo(?:rtyGigabitEthernet)?|Hu(?:ndredGigE)?|Twe(?:ntyFiveGigE)?|Tw(?:oGigabitEthernet)?|Fi(?:veGigabitEthernet)?|Po(?:rt-channel)?|Vlan|Lo(?:opback)?)\d+(?:[/.]\d+){0,4}$/i.test(name));
 }
 function portPolicy(kind,p) {
   const id=(value,max=4094)=>{

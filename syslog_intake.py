@@ -1123,7 +1123,6 @@ def messages(
     severity = max(0, min(int(severity), 7))
     since = now() - max(1, min(int(hours), 24 * 400)) * 3600
     term = search.strip()[:120]
-    like = "%" + term.lower().replace("%", "").replace("_", "") + "%"
     with db.engine.connect() as c:
         rows = run(
             c,
@@ -1132,15 +1131,16 @@ def messages(
             FROM syslog_messages m LEFT JOIN devices d ON d.id=m.device
             WHERE {where} AND m.severity<=:sev AND m.stamp>=:since
             AND (:before=0 OR m.stamp<:before) AND (:kind='' OR m.kind=:kind)
-            AND (:term='' OR LOWER(m.message) LIKE :like OR LOWER(COALESCE(m.tag,'')) LIKE :like
-                 OR LOWER(COALESCE(m.subject,'')) LIKE :like)
+            AND (:term='' OR LOWER(m.message) LIKE :like ESCAPE '\\'
+                 OR LOWER(COALESCE(m.tag,'')) LIKE :like ESCAPE '\\'
+                 OR LOWER(COALESCE(m.subject,'')) LIKE :like ESCAPE '\\')
             ORDER BY m.stamp DESC, m.id DESC LIMIT :limit""",
             sev=severity,
             since=since,
             before=int(before or 0),
             kind=kind if kind in KINDS else "",
             term=term,
-            like=like,
+            like=db.like(term),
             limit=max(1, min(int(limit), 1000)),
             **params,
         ).mappings()

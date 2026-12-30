@@ -869,7 +869,11 @@ def test_the_connector_hands_its_trust_files_over_once(client, tmp_path, monkeyp
 
     # An administrator changes them, and only with something that can be read.
     body = {"site": SITE, "ca": "", "hosts": ""}
-    for bad in ({"ca": "hello"}, {"hosts": "192.0.2.20 ssh-ed25519 nonsense"}):
+    for bad in (
+        {"ca": "hello"},
+        {"ca": "é"},
+        {"hosts": "192.0.2.20 ssh-ed25519 nonsense"},
+    ):
         assert client.post("/connectors/trust", json=body | bad).status_code == 422
     assert client.post("/connectors/trust", json=body).is_success
     assert client.get(place).json()["ca"] == ""
