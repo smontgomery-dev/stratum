@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.10",
+    "date": "2026-12-30",
+    "id": "8c1b056dc287",
+    "features": [],
+    "fixes": [
+      "The installer of a Stratum Relay now says before it loads that the screen can stand still for several minutes, and shows \"STRATUM RELAY - checking\" and \"INSTALLING. Leave it on.\" once it runs. The Add a Stratum Relay screen and the guide say how long the install takes. Download the ISO again to get it."
+    ]
+  },
+  {
     "version": "2026.12.30.9",
     "date": "2026-12-30",
     "id": "492a4bf2ae4a",
