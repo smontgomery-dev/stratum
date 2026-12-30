@@ -676,3 +676,57 @@ def test_saving_where_only_the_shell_can(platform, job):
     vlan = {"id": 20, "name": ""}
     done = job(switch, "vlans", {}, vlan, save=True)
     assert (done["code"], done["saved"], switch.saved) == ("applied", "saved", 1)
+
+
+class BusinessTree(Business):
+    """Takes the spanning tree lines of the Cisco Business CLI guide."""
+
+    def line(self, line):
+        off, rest = line.startswith("no "), line.removeprefix("no ")
+        if self.where or not rest.startswith("spanning-tree "):
+            return super().line(line)
+        stem = " ".join(rest.split()[:2])
+        assert stem in ("spanning-tree mode", "spanning-tree priority"), line
+        if stem.endswith("mode"):
+            assert not off and rest.split()[2] in ("stp", "rstp", "mst"), line
+        else:
+            assert off is (len(rest.split()) == 2), line
+            assert off or int(rest.split()[2]) % 4096 == 0, line
+        self.top = [x for x in self.top if not x.startswith(stem)]
+        if not off:
+            self.top.append(rest)
+        return None
+
+
+def test_cisco_business_spanning_tree(job):
+    switch = BusinessTree()
+    start = job(switch)["settings"]["stp"]
+    # Nothing in the configuration: RSTP with the normal priority.
+    assert start == {"mode": "rstp", "priority": 32768, "vlans": []}
+    root = {**start, "priority": 4096}
+    assert drivers.switch_lines("cbs", "stp", start, root) == [
+        "spanning-tree priority 4096"
+    ]
+    assert job(switch, "stp", start, root)["code"] == "applied"
+    assert job(switch)["settings"]["stp"] == root
+    mst = {**root, "mode": "mst", "priority": 32768}
+    assert drivers.switch_lines("cbs", "stp", root, mst) == [
+        "spanning-tree mode mst",
+        "no spanning-tree priority",
+    ]
+    assert job(switch, "stp", root, mst)["code"] == "applied"
+    assert job(switch)["settings"]["stp"] == mst
+    assert not drivers.switch_valid("cbs", "stp", mst, {**mst, "mode": "rapid-pvst"})
+    assert not drivers.switch_valid("cbs", "stp", mst, {**mst, "priority": 100})
+    each = [{"vlans": "10", "priority": 4096}]
+    assert not drivers.switch_valid("cbs", "stp", mst, {**mst, "vlans": each})
+    # A tree for each VLAN, or none at all, is shown and left alone.
+    for line, mode in (
+        ("spanning-tree mode rapid-pvst", "rapid-pvst"),
+        ("no spanning-tree", "disabled"),
+    ):
+        other = BusinessTree()
+        other.top.append(line)
+        held = job(other)["settings"]["stp"]
+        assert held["mode"] == mode
+        assert not drivers.switch_valid("cbs", "stp", held, {**held, "priority": 4096})

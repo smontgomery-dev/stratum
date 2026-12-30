@@ -774,7 +774,7 @@ const portConfig = (() => {
       <details class="pc-more"><summary>More settings</summary><div class="pc-grid">
         <label>Voice VLAN<input name="voice_vlan" autocomplete="off" placeholder="Leave as is, or a VLAN or off"></label>
         <label>Edge port (PortFast)${select('edge', [['true','On'], ['false','Off']])}</label>
-        <label>BPDU guard${select('bpdu_guard', [['on','On'], ['off','Off'], ...(BPDU_TWO.includes(ctx.d.platform) ? [] : [['default','Switch default']])])}</label>
+        <label>BPDU guard${select('bpdu_guard', [['on','On'], ['off','Off'], ...(list.every(t => BPDU_TWO.includes(t.d.platform)) ? [] : [['default','Switch default']])])}</label>
         <label>Speed${select('speed', [['auto','Automatic'], ...SPEEDS.map(s => [s, speedName(s)])])}</label>
         <label>Duplex${select('duplex', [['auto','Automatic'], ['full','Full'], ['half','Half']])}</label>
         <label>Storm control %<input name="storm" autocomplete="off" placeholder="Leave as is, or 5 or off"></label>

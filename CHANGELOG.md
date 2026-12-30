@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.5 · 2026-12-30 · `e1d1aa81b972`
+
+### Features and improvements
+
+- Spanning tree on Cisco Business 250 and 350 switches can be set from Configure: RSTP or MST, and how likely the switch is to be the root.
+
+### Bug fixes
+
+- Editing several ports together opens again (the commit before this one on the branch broke it; never released).
+
 ## 2026.12.30.4 · 2026-12-30 · `1255cfd0eccf`
 
 ### Features and improvements

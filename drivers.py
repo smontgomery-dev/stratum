@@ -18453,7 +18453,7 @@ SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
     "aoscx": (*_LAYER3, "lags", "mirrors"),
     "junos": (*_LAYER3, "lags", "mirrors"),
     "os10": (*_LAYER3, "lags", "stp", "acls"),
-    "cbs": (*_LAYER3, "routing", "mirrors"),
+    "cbs": (*_LAYER3, "stp", "routing", "mirrors"),
     "aoss": (*_LAYER3, "routing", "mirrors"),
     "sonic": _LAYER3,
     # Through their FortiGate or UniFi console: nothing but port mirrors here.
@@ -18469,6 +18469,9 @@ STP_MODES = {
     "eos": ("mstp", "rapid-pvst"),
     # OS10 runs Rapid PVST+ unless told otherwise.
     "os10": ("rapid-pvst", "mst", "rstp"),
+    # Cisco Business runs RSTP unless told otherwise. Its trees for each VLAN hold
+    # 126 VLANs at most and keep VLAN 1 apart: those are shown and left alone.
+    "cbs": ("rstp", "mst"),
 }
 STP_WHOLE = (
     "mst",
@@ -20045,6 +20048,8 @@ def _state_cli(platform, text):
         state["lags"], state["ports"] = _os10_lags(text)
         state["stp"] = _os10_stp(parts)
         state["acls"] = sorted(acls, key=lambda a: a["name"])
+    if platform == "cbs":
+        state["stp"] = _cbs_stp(parts)
     return state
 
 
@@ -20087,6 +20092,35 @@ def _os10_stp_lines(before, after):
         )
     same = {"mode": after["mode"], "priority": after["priority"]}
     return out + _stp_lines("os10", {**before, **same}, after)
+
+
+def _cbs_stp(parts):
+    """Cisco Business (CLI guide, "Spanning Tree Commands"): "spanning-tree mode
+    stp|rstp|mst|pvst|rapid-pvst", RSTP when unsaid, and one bridge priority,
+    "spanning-tree priority <0-61440>", for RSTP and for the common tree of MST."""
+    mode, priority = "rstp", STP_DEFAULT
+    for head, _ in parts:
+        if found := re.fullmatch(r"spanning-tree mode (\S+)", head):
+            mode = found[1]
+        elif head == "no spanning-tree":
+            mode = "disabled"  # Not one of STP_MODES: shown and left alone.
+        elif found := re.fullmatch(r"spanning-tree priority (\d+)", head):
+            priority = int(found[1])
+    return {"mode": mode, "priority": priority, "vlans": []}
+
+
+def _cbs_stp_lines(before, after):
+    out = []
+    if before["mode"] != after["mode"]:
+        out.append(f"spanning-tree mode {after['mode']}")
+    if before["priority"] != after["priority"]:
+        value = after["priority"]
+        out.append(
+            f"spanning-tree priority {value}"
+            if value != STP_DEFAULT
+            else "no spanning-tree priority"
+        )
+    return out
 
 
 def _os10_lags(text):
@@ -20383,7 +20417,11 @@ def _cli_lines(platform, topic, before, after):
     if topic == "lags":
         return _os10_lag_lines(before, after)
     if topic == "stp":
-        return _os10_stp_lines(before, after)
+        return (
+            _cbs_stp_lines(before, after)
+            if platform == "cbs"
+            else _os10_stp_lines(before, after)
+        )
     if topic == "acls":
         # As the others write a list, with "seq" before each number.
         lines = _acl_lines("os10", before, after)
@@ -20503,6 +20541,8 @@ def _other_ok(platform, topic, x):
         x[f] != empty.get(f, "") for f in SWITCH_GAPS[platform].get(topic, ()) if f in x
     ):
         return False
+    if topic == "stp" and platform == "cbs":
+        return not x["vlans"]  # One tree, one priority.
     if topic == "vlans" and platform == "junos":
         # Names its VLANs, and only by a word that is no number.
         return bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,31}", x["name"]))

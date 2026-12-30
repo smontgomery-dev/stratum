@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.5",
+    "date": "2026-12-30",
+    "id": "e1d1aa81b972",
+    "features": [
+      "Spanning tree on Cisco Business 250 and 350 switches can be set from Configure: RSTP or MST, and how likely the switch is to be the root."
+    ],
+    "fixes": [
+      "Editing several ports together opens again (the commit before this one on the branch broke it; never released)."
+    ]
+  },
+  {
     "version": "2026.12.30.4",
     "date": "2026-12-30",
     "id": "1255cfd0eccf",
