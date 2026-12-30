@@ -795,6 +795,11 @@ def _stp_item(platform, state, form, before):
         )
     if form.mode not in modes:
         raise bad("Choose one of the listed modes.")
+    if platform == "junos" and form.mode != before["mode"]:
+        raise bad(
+            "Junos lists its ports below the protocol it runs. Change the protocol in "
+            "the console; the priority can be set here."
+        )
     if form.priority % 4096 or any(x.priority % 4096 for x in form.vlans):
         raise bad("A priority is a multiple of 4096, from 0 to 61440.")
     each: dict[int, int] = {}

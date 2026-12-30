@@ -730,3 +730,197 @@ def test_cisco_business_spanning_tree(job):
         held = job(other)["settings"]["stp"]
         assert held["mode"] == mode
         assert not drivers.switch_valid("cbs", "stp", held, {**held, "priority": 4096})
+
+
+class BusinessPorts(Business):
+    """Ports and the port-channels a Cisco Business switch has from the start."""
+
+    HEAD = r"interface (vlan \d+|GigabitEthernet\d+|Port-Channel\d+)$"
+
+    def __init__(self, **more):
+        super().__init__(**more)
+        self.sections.update(
+            {f"interface GigabitEthernet{n}": [] for n in range(5, 9)}
+            | {"interface Port-Channel1": []}
+        )
+
+    def line(self, line):
+        if found := re.fullmatch(r"interface po(\d+)", line):
+            line = f"interface Port-Channel{found[1]}"
+        port = self.where and not self.where.startswith("interface vlan")
+        if not port or line == "exit":
+            return super().line(line)
+        held = self.sections[self.where]
+        off, rest = line.startswith("no "), line.removeprefix("no ")
+        if rest.startswith("channel-group"):
+            assert self.where.startswith("interface Gigabit"), line
+            assert off or re.fullmatch(r"channel-group [1-8] mode (on|auto)", rest)
+            assert off is any(x.startswith("channel-group") for x in held), line
+        stem = rest.split()[0] if rest in ("shutdown",) else " ".join(rest.split()[:2])
+        if rest.startswith("switchport trunk"):
+            stem = " ".join(rest.split()[:3])
+        held[:] = [x for x in held if not x.startswith(stem)]
+        if not off:
+            held.append(rest)
+        return None
+
+
+def test_cisco_business_link_aggregation(job):
+    switch = BusinessPorts()
+    start = job(switch)["settings"]
+    assert start["lags"] == []
+    assert [p["name"] for p in start["ports"]] == [
+        f"GigabitEthernet{n}" for n in range(5, 9)
+    ]
+    lag = {
+        "id": 1,
+        "description": "To the core",
+        "lacp": "active",
+        "members": ["GigabitEthernet5", "GigabitEthernet6"],
+        "mode": "trunk",
+        "access_vlan": 1,
+        "native_vlan": 1,
+        "allowed_vlans": "10,20",
+    }
+    assert drivers.switch_valid("cbs", "lags", {}, lag)
+    assert drivers.switch_lines("cbs", "lags", {}, lag) == [
+        "interface po1",
+        ' description "To the core"',
+        " switchport trunk allowed vlan 10,20",
+        " switchport mode trunk",
+        "exit",
+        "interface GigabitEthernet5",
+        " channel-group 1 mode auto",
+        " no shutdown",
+        "exit",
+        "interface GigabitEthernet6",
+        " channel-group 1 mode auto",
+        " no shutdown",
+        "exit",
+    ]
+    assert job(switch, "lags", {}, lag)["code"] == "applied", switch.sent
+    assert job(switch)["settings"]["lags"] == [lag]
+    # One port more, one less.
+    moved = {**lag, "members": ["GigabitEthernet5", "GigabitEthernet7"]}
+    assert drivers.switch_lines("cbs", "lags", lag, moved) == [
+        "interface GigabitEthernet6",
+        " shutdown",
+        " no channel-group",
+        "exit",
+        "interface GigabitEthernet7",
+        " channel-group 1 mode auto",
+        " no shutdown",
+        "exit",
+    ]
+    assert job(switch, "lags", lag, moved)["code"] == "applied", switch.sent
+    assert job(switch)["settings"]["lags"] == [moved]
+    # Taken away: its ports leave, and the port-channel goes back to how it began.
+    gone = drivers.switch_lines("cbs", "lags", moved, {})
+    assert gone[-5:] == [
+        "interface po1",
+        " no description",
+        " switchport trunk allowed vlan all",
+        " switchport mode access",
+        "exit",
+    ], gone
+    assert job(switch, "lags", moved, {})["code"] == "applied", switch.sent
+    assert job(switch)["settings"]["lags"] == []
+    # It is there by its ports, and LACP is "auto": no passive, no ninth one.
+    assert not drivers.switch_valid("cbs", "lags", {}, {**lag, "members": []})
+    assert not drivers.switch_valid("cbs", "lags", {}, {**lag, "lacp": "passive"})
+    assert not drivers.switch_valid("cbs", "lags", {}, {**lag, "id": 9})
+    assert not drivers.switch_valid(
+        "cbs", "lags", {}, {**lag, "members": ["Port-channel2"]}
+    )
+
+
+def test_cisco_business_link_aggregation_from_the_form():
+    import pytest
+
+    import switch_config
+
+    state = {
+        "ports": [
+            {
+                "name": f"GigabitEthernet{n}",
+                "mode": "access",
+                "channel": None,
+                "enabled": True,
+            }
+            for n in (5, 6)
+        ],
+        "lags": [],
+    }
+    form = switch_config.LagForm(
+        id=2,
+        members=["GigabitEthernet6", "GigabitEthernet5"],
+        lacp="active",
+        mode="access",
+        access_vlan=10,
+    )
+    item = switch_config._lag_item("cbs", state, form, {})
+    assert item["members"] == ["GigabitEthernet5", "GigabitEthernet6"]
+    assert drivers.switch_valid("cbs", "lags", {}, item), item
+    lines = drivers.switch_lines("cbs", "lags", {}, item)
+    assert lines[:3] == ["interface po2", " switchport access vlan 10", "exit"], lines
+    with pytest.raises(Exception, match="1 to 8"):
+        switch_config._lag_item("cbs", state, form.model_copy(update={"id": 9}), {})
+
+
+def test_junos_spanning_tree(job):
+    import pytest
+
+    import switch_config
+
+    switch = Junos()
+    # Nothing below protocols: no spanning tree to set a priority in.
+    assert job(switch)["settings"]["stp"]["mode"] == "disabled"
+    switch.running.append("set protocols rstp interface all")
+    start = job(switch)["settings"]["stp"]
+    assert start == {"mode": "rstp", "priority": 32768, "vlans": []}
+    root = {**start, "priority": 4096}
+    assert drivers.switch_lines("junos", "stp", start, root) == [
+        "set protocols rstp bridge-priority 4k"
+    ]
+    assert job(switch, "stp", start, root)["code"] == "applied", switch.sent
+    assert job(switch)["settings"]["stp"] == root
+    last = {**root, "priority": 61440}
+    assert drivers.switch_lines("junos", "stp", root, last) == [
+        "set protocols rstp bridge-priority 60k"
+    ]
+    assert drivers.switch_lines("junos", "stp", root, {**root, "priority": 0}) == [
+        "set protocols rstp bridge-priority 0"
+    ]
+    assert drivers.switch_lines("junos", "stp", root, start) == [
+        "delete protocols rstp bridge-priority"
+    ]
+    assert job(switch, "stp", root, start)["code"] == "applied", switch.sent
+    assert job(switch)["settings"]["stp"] == start
+    # The protocol holds the ports: it is not changed from here.
+    assert not drivers.switch_valid("junos", "stp", start, {**start, "mode": "mstp"})
+    assert not drivers.switch_valid("junos", "stp", start, {**start, "priority": 100})
+    form = switch_config.StpForm(mode="mstp", priority=4096, vlans=[])
+    with pytest.raises(Exception, match="console"):
+        switch_config._stp_item("junos", {}, form, start)
+    form = switch_config.StpForm(mode="rstp", priority=8192, vlans=[])
+    assert switch_config._stp_item("junos", {}, form, start)["priority"] == 8192
+    # MSTP with its priority as Junos shows it; a tree for each VLAN, two protocols
+    # or one that is turned off are shown and left alone.
+    for lines, mode, priority in (
+        (["set protocols mstp bridge-priority 16k"], "mstp", 16384),
+        (["set protocols vstp vlan all"], "vstp", 32768),
+        (["set protocols rstp interface all", "set protocols mstp"], "mixed", 32768),
+        (
+            ["set protocols rstp interface all", "deactivate protocols rstp"],
+            "disabled",
+            32768,
+        ),
+    ):
+        other = Junos()
+        other.running += lines
+        held = job(other)["settings"]["stp"]
+        assert (held["mode"], held["priority"]) == (mode, priority), lines
+        if mode not in ("rstp", "mstp"):
+            assert not drivers.switch_valid(
+                "junos", "stp", held, {**held, "priority": 4096}
+            )

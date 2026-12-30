@@ -52,8 +52,8 @@ Every switch has every entry. Where Stratum has no commands yet for a topic on t
 | DHCP relay | — | ✓ | — | ✓ | — |
 | VRF of an interface or route | ✓ | ✓ | ✓ | — | — |
 | Static routes, one next hop each | ✓ | ✓ | ✓, without distance | ✓ | ✓ |
-| Port-channels | ✓, ae0 to ae127 | ✓, numbers 1 to 128 | — | — | — |
-| Spanning tree | — | ✓, Rapid PVST+, RSTP or MST | — | — | ✓, RSTP or MST |
+| Port-channels | ✓, ae0 to ae127 | ✓, numbers 1 to 128 | — | — | ✓, 1 to 8, with LACP or always on |
+| Spanning tree | ✓, the priority of RSTP or MSTP | ✓, Rapid PVST+, RSTP or MST | — | — | ✓, RSTP or MST |
 | IPv4 access lists | — | ✓, without TCP replies and logging | — | — | — |
 | IP routing on or off | — | — | — | ✓ | ✓ |
 | Port mirrors | ✓ | — | — | ✓ | ✓ |
@@ -61,7 +61,9 @@ Every switch has every entry. Where Stratum has no commands yet for a topic on t
 
 Port-channels on these five: Junos and Dell OS10 have them, with LACP active, passive or always on; the VLANs of one are changed under **Ports** like those of a port. A port that leaves is shut down first. On Junos, port-channel 4 is `ae4`; Stratum raises the chassis `device-count` when a new one needs room and never lowers it, and a port that joins loses its own unit 0. OS10 cannot undo by itself, so when the switch refuses a line in the middle, Stratum takes back what it can and says what stayed. Cisco Business is left out because no Cisco page that could be read shows how a port leaves a port-channel. SONiC and ArubaOS-Switch are still open.
 
-Spanning tree and access lists on these five: Dell OS10 has both. An OS10 switch runs Rapid PVST+ unless its configuration says otherwise; RSTP and MST have one priority for the switch, and Stratum writes the priority of the mode it turns on. A switch with spanning tree turned off is shown and left alone. An access list on OS10 goes on a VLAN's IP interface, in or out; a list with a rule Stratum has no field for (a remark, a counter, TCP flags) is shown and left alone. Cisco Business has spanning tree: RSTP, which it runs unless told otherwise, or MST, with the one priority of the switch (`spanning-tree mode`, `spanning-tree priority`). A Cisco Business switch that runs a tree for each VLAN (PVST+ or Rapid PVST+, 126 VLANs at most) or has spanning tree turned off is shown and left alone. Junos (firewall filters), SONiC and ArubaOS-Switch are still open for both, and Cisco Business for access lists.
+Port-channels on Cisco Business: the switch has them from the start, so one is listed once it has a port. Adding one sets its VLANs and description on `interface po<n>` and joins the ports with `channel-group <n> mode auto` (LACP) or `mode on`; taking one away takes its ports out and puts the port-channel back to how it began. There is no passive LACP on these switches. A Cisco Business 250 has fewer than eight, and refuses a number it does not have.
+
+Spanning tree and access lists on these five: Dell OS10 has both. An OS10 switch runs Rapid PVST+ unless its configuration says otherwise; RSTP and MST have one priority for the switch, and Stratum writes the priority of the mode it turns on. A switch with spanning tree turned off is shown and left alone. An access list on OS10 goes on a VLAN's IP interface, in or out; a list with a rule Stratum has no field for (a remark, a counter, TCP flags) is shown and left alone. Cisco Business has spanning tree: RSTP, which it runs unless told otherwise, or MST, with the one priority of the switch (`spanning-tree mode`, `spanning-tree priority`). A Cisco Business switch that runs a tree for each VLAN (PVST+ or Rapid PVST+, 126 VLANs at most) or has spanning tree turned off is shown and left alone. Junos has the spanning tree priority: Stratum sets `bridge-priority` (in steps of 4k, as Junos writes it) below the protocol the switch runs, RSTP or MSTP. The protocol itself is changed in the console, because Junos lists the ports below it. A Junos switch that runs VSTP, more than one protocol or none is shown and left alone. SONiC and ArubaOS-Switch are still open for both, and Junos (firewall filters) and Cisco Business for access lists.
 
 The page leaves out what the platform does not take. Settings and interfaces it cannot change are shown and left alone. OSPF, BGP, HSRP, VRRP and DHCP servers are not covered.
 

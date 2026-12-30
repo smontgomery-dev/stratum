@@ -124,6 +124,29 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Simulated firewalls only, nothing was tried on a real one. Least certain: the JSON of FortiOS `monitor/vpn/ipsec`, and the answers of `show routing route` and `show vpn ipsec-sa` on PAN-OS. Not run: the whole suite on PostgreSQL, the Docker images.
 - Next — Sam asked on 2026-12-29 for every common make, each with each, except Meraki to Meraki. They follow on this branch, WatchGuard first. Try it on two spare firewalls.
 
+## 2026-12-30 · Claude · Spanning tree priority on Junos
+
+- Branch `claude/switch-junos-stp` · base `fa68829` (`claude/switch-vendor-gaps`, PR 67, not on main yet) · tip is the commit adding this entry.
+- Feature — The spanning tree priority of a Juniper switch can be set from Configure, for RSTP and MSTP.
+- Feature — Link aggregation on Cisco Business 250 and 350 switches can be set from Configure: the ports of a port-channel, with LACP or always on, its VLANs and its description.
+- How — `drivers.SWITCH_TOPICS["junos"]` has `stp`; `STP_MODES["junos"]` is RSTP and MSTP. `_stp_junos` reads which of `protocols rstp|mstp|vstp|stp` the switch has and its `bridge-priority`; `_junos_stp_lines` writes `set protocols <protocol> bridge-priority <n>k` or deletes it for the default. `switch_valid` and `switch_config._stp_item` refuse a change of protocol. Source: Juniper, Spanning-Tree Protocols User Guide, "Configuring MSTP" (`set protocols mstp bridge-priority 16k`, shown as `bridge-priority 16k;`) and the `bridge-priority` statement (levels `[edit protocols rstp]` and `[edit protocols mstp]`, 0 through 61,440 in increments of 4096, default 32,768).
+- API and data — none; `stp_modes` lists the two for these switches.
+- Migrations — none.
+- Checks — `test_switch_vendors.py` (`test_junos_spanning_tree` new), `test_port_vendors.py`, `test_switch_config.py`, `test_deploy.py`, `test_product_name.py`; `tests/switch_config.cjs` in Chrome. Not run: the full Python suite, PostgreSQL, any real switch.
+- Next — Access lists on Cisco Business and Junos (firewall filters); spanning tree, access lists and link aggregation on ArubaOS-Switch and SONiC; spanning tree and access lists on AOS-CX; the port settings still greyed out.
+- Watch — The second Feature line repeats the entry below, which is not released yet; drop it here if PR 67 is released first. MSTP instances (`msti`) and VSTP are left to the console.
+
+## 2026-12-30 · Claude · Link aggregation on Cisco Business switches
+
+- Branch `claude/switch-vendor-gaps` · base `bcf22b3` (main) · tip is the commit adding this entry. Follows `claude/switch-config-overhaul`, which is on main.
+- Feature — Link aggregation on Cisco Business 250 and 350 switches can be set from Configure: the ports of a port-channel, with LACP or always on, its VLANs and its description.
+- How — `drivers.SWITCH_TOPICS["cbs"]` has `lags`, `LAG_MAX["cbs"]` is 8. `_cbs_lags` reads the ports and the port-channels (one is listed once it has a port); `_cbs_lag_lines` writes `interface po<n>` with the lines of `port_lines`, and `channel-group <n> mode on|auto` or `no channel-group` on each port, shut first when it leaves. `_other_ok` refuses one without ports and passive LACP. Source: Cisco Business 350 CLI guide, "Port Channel Commands" (`channel-group port-channel mode {on | auto}`, `no channel-group`), "Introduction" (`interface po1`) and "Ethernet Configuration Commands" (`description`, `shutdown` on a port channel).
+- API and data — none; `GET /devices/{id}/switch-config` lists `lags` among the topics of these switches.
+- Migrations — none.
+- Checks — `test_switch_vendors.py` (`test_cisco_business_link_aggregation` and `…_from_the_form`, new, with a simulator of the ports), `test_cbs.py`, `test_port_vendors.py`, `test_switch_config.py`, `test_port_config.py`, `test_deploy.py`, `test_product_name.py`; `tests/switch_config.cjs` in Chrome. Not run: the full Python suite, PostgreSQL, any real switch.
+- Next — Access lists on Cisco Business; spanning tree, access lists and link aggregation on ArubaOS-Switch and SONiC; spanning tree and firewall filters on Junos; spanning tree and access lists on AOS-CX; the port settings still greyed out.
+- Watch — The number of port-channels (8) is not on the pages read: a 250 has fewer and refuses the line, which Stratum reports. A port-channel that holds settings but no port is not listed; adding it again writes from the defaults, and the read-back catches a difference. The running configuration is read as `interface Port-Channel<n>` or `interface po<n>`; no real output was at hand.
+
 ## 2026-12-30 · Claude · Combined release: adding a relay, configuring switches, switch faces
 
 - Branch `claude/release-1230b` · base `3fd591a` (main) · tip is the commit adding this entry. Joins `claude/relay-download-choices` e60572a, `claude/switch-config-overhaul` f3fe040 (PR 66) and `claude/switch-face-restyle` 40b1bfe. Sam asked on 2026-12-30 to put all of it on main.

@@ -18652,9 +18652,9 @@ SWITCH_TOPICS: dict[str, tuple[str, ...]] = {
     "nxos": (*_LAYER3, "lags", "stp", "acls", "mirrors", "networks", "tenants"),
     "eos": (*_LAYER3, "lags", "stp", "acls", "routing", "mirrors"),
     "aoscx": (*_LAYER3, "lags", "mirrors"),
-    "junos": (*_LAYER3, "lags", "mirrors"),
+    "junos": (*_LAYER3, "lags", "stp", "mirrors"),
     "os10": (*_LAYER3, "lags", "stp", "acls"),
-    "cbs": (*_LAYER3, "stp", "routing", "mirrors"),
+    "cbs": (*_LAYER3, "lags", "stp", "routing", "mirrors"),
     "aoss": (*_LAYER3, "routing", "mirrors"),
     "sonic": _LAYER3,
     # Through their FortiGate or UniFi console: nothing but port mirrors here.
@@ -18673,6 +18673,9 @@ STP_MODES = {
     # Cisco Business runs RSTP unless told otherwise. Its trees for each VLAN hold
     # 126 VLANs at most and keep VLAN 1 apart: those are shown and left alone.
     "cbs": ("rstp", "mst"),
+    # Junos keeps each protocol in a part of its own, with the ports below it: the
+    # priority is set in the one the switch runs, and the protocol itself is left alone.
+    "junos": ("rstp", "mstp"),
 }
 STP_WHOLE = (
     "mst",
@@ -18686,6 +18689,8 @@ LAG_MAX = {
     "eos": 2000,
     "aoscx": 256,
     "os10": 128,
+    # Cisco Business has its port-channels from the start: eight of them on a 350.
+    "cbs": 8,
     # ae0 to ae127.
     "junos": 127,
 }
@@ -20466,6 +20471,8 @@ def switch_valid(platform, topic, before, after):
             return False
         if topic == "lags" and len({before["lacp"], after["lacp"]} - {""}) > 1:
             return False
+        if topic == "stp" and platform == "junos" and before["mode"] != after["mode"]:
+            return False  # Its ports are listed below the protocol.
         # The old values are part of "no ..." lines and of the undo.
         return topic == "routing" or _item_ok(platform, topic, {**before, **plain})
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -20885,6 +20892,7 @@ def _state_cli(platform, text):
         state["acls"] = sorted(acls, key=lambda a: a["name"])
     if platform == "cbs":
         state["stp"] = _cbs_stp(parts)
+        state["lags"], state["ports"] = _cbs_lags(text)
     return state
 
 
@@ -20999,6 +21007,83 @@ def _os10_lags(text):
     return sorted(lags, key=lambda r: r["id"]), sorted(
         ports, key=lambda r: _natural(r["name"])
     )
+
+
+def _cbs_lags(text):
+    """The port-channels of Cisco Business, and its ports with the one each belongs to.
+
+    CLI guide, "Port Channel Commands" and "Ethernet Configuration Commands": the
+    port-channels are there from the start, "interface po<n>" opens one, and a port
+    joins with "channel-group <n> mode on|auto" (auto is LACP) and leaves with "no
+    channel-group". A port-channel is listed here once it has a port."""
+    ports, channels, modes = [], {}, {}
+    for head, lines in _sections(text):
+        found = re.fullmatch(
+            r"(?i)interface (\S*Ethernet ?[\d/]+|(?:Port-Channel|po) ?\d+)", head
+        )
+        if not found:
+            continue
+        name = found[1].replace(" ", "")
+        try:
+            port = port_parse("cbs", name, text.replace(head, "interface " + name))
+        except ValueError:
+            continue
+        if number := re.fullmatch(r"(?i)(?:Port-Channel|po)(\d+)", name):
+            channels[int(number[1])] = port
+            continue
+        ports.append(
+            {k: port[k] for k in ("mode", "channel", "enabled")} | {"name": name}
+        )
+        for line in lines:
+            if joined := re.fullmatch(r"channel-group (\d+)(?: mode (\S+))?", line):
+                mode = {"auto": "active", "on": "on"}.get(joined[2] or "on", "mixed")
+                modes.setdefault(int(joined[1]), set()).add(mode)
+    lags = []
+    for number in sorted(modes):
+        port = channels.get(number) or port_defaults("cbs")
+        found = modes[number]
+        lags.append(
+            {
+                "id": number,
+                "description": port["description"] or "",
+                "lacp": found.pop() if len(found) == 1 else "mixed",
+                "members": sorted(
+                    (p["name"] for p in ports if p["channel"] == number), key=_natural
+                ),
+                **{k: port[k] for k in LAG_VLANS},
+            }
+        )
+    return lags, sorted(ports, key=lambda r: _natural(r["name"]))
+
+
+def _cbs_lag_lines(before, after):
+    number = (before or after)["id"]
+    old, new = before.get("members", []), after.get("members", [])
+    blank = {**port_defaults("cbs"), "mode": "access"}
+    held = lambda item: {**blank, **{k: item[k] for k in (*LAG_VLANS, "description")}}
+    out = []
+    for port in old:
+        if port not in new:
+            # Shut first: two live cables without a LAG are a loop.
+            out += [f"interface {port}", " shutdown", " no channel-group", "exit"]
+    # The port-channel stays when its last port leaves: it goes back to how it began.
+    was = held(before) if before else blank
+    now = held(after) if after else blank
+    if before and after:
+        now = {**was, "description": after["description"]}
+    lines = port_lines("cbs", f"po{number}", was, now)
+    if lines:
+        out += [*lines, "exit"]
+    word = {"active": "auto", "on": "on"}.get(after.get("lacp"), "on")
+    for port in new:
+        if port not in old:
+            out += [
+                f"interface {port}",
+                f" channel-group {number} mode {word}",
+                " no shutdown",
+                "exit",
+            ]
+    return out
 
 
 def _os10_lag_lines(before, after):
@@ -21156,9 +21241,48 @@ def _junos_lag_lines(before, after):
     return out
 
 
+def _stp_junos(text):
+    """Junos (Spanning-Tree Protocols User Guide): "set protocols rstp|mstp
+    bridge-priority 16k", in steps of 4k up to 60k; 32k when unsaid."""
+    seen, each, off = set(), {}, set()
+    for raw in text.replace("\r", "").splitlines():
+        w = raw.split()
+        if len(w) < 3 or w[1] != "protocols":
+            continue
+        if w[2] not in ("rstp", "mstp", "vstp", "stp"):
+            continue
+        if w[0] == "deactivate" and len(w) == 3:
+            off.add(w[2])
+        elif w[0] == "set":
+            seen.add(w[2])
+            if w[3:4] == ["bridge-priority"] and len(w) == 5:
+                found = re.fullmatch(r"(\d+)(k?)", w[4])
+                each[w[2]] = (
+                    int(found[1]) * (1024 if found[2] else 1) if found else None
+                )
+    seen -= off
+    # None, or more than one: shown and left alone, as is a priority that is no step.
+    mode = seen.pop() if len(seen) == 1 else "mixed" if seen else "disabled"
+    priority = each.get(mode, STP_DEFAULT)
+    if priority is None or priority % 4096:
+        mode, priority = "other", STP_DEFAULT
+    return {"mode": mode, "priority": priority, "vlans": []}
+
+
+def _junos_stp_lines(before, after):
+    if before["priority"] == after["priority"]:
+        return []
+    base, value = f"protocols {after['mode']} bridge-priority", after["priority"]
+    if value == STP_DEFAULT:
+        return [f"delete {base}"]
+    return [f"set {base} {f'{value // 1024}k' if value else '0'}"]
+
+
 def _junos_lines(topic, before, after):
     if topic == "lags":
         return _junos_lag_lines(before, after)
+    if topic == "stp":
+        return _junos_stp_lines(before, after)
     if topic == "vlans":
         if not after:
             return [f"delete vlans {before['name']}"]
@@ -21250,7 +21374,11 @@ def _cli_lines(platform, topic, before, after):
     """OS10, Cisco Business and ArubaOS-Switch."""
     item = after or before
     if topic == "lags":
-        return _os10_lag_lines(before, after)
+        return (
+            _cbs_lag_lines(before, after)
+            if platform == "cbs"
+            else _os10_lag_lines(before, after)
+        )
     if topic == "stp":
         return (
             _cbs_stp_lines(before, after)
@@ -21360,7 +21488,11 @@ def _other_lines(platform, topic, before, after):
 
 def _other_state(platform, text):
     if platform == "junos":
-        return {**_state_junos(text), "mirrors": _mirrors_junos(text)}
+        return {
+            **_state_junos(text),
+            "mirrors": _mirrors_junos(text),
+            "stp": _stp_junos(text),
+        }
     if platform == "sonic":
         return _state_sonic(text)
     state = _state_cli(platform, text)
@@ -21376,7 +21508,7 @@ def _other_ok(platform, topic, x):
         x[f] != empty.get(f, "") for f in SWITCH_GAPS[platform].get(topic, ()) if f in x
     ):
         return False
-    if topic == "stp" and platform == "cbs":
+    if topic == "stp" and platform in ("cbs", "junos"):
         return not x["vlans"]  # One tree, one priority.
     if topic == "vlans" and platform == "junos":
         # Names its VLANs, and only by a word that is no number.
@@ -21386,9 +21518,13 @@ def _other_ok(platform, topic, x):
             r[f] for r in x["rules"] for f in SWITCH_GAPS[platform].get("acls", ())
         )
     if topic == "lags":
+        if platform == "cbs" and (not x["members"] or x["lacp"] == "passive"):
+            # One exists here by its ports, and LACP is "auto": there is no passive.
+            return False
         # _other_kind calls every other name a port: a member is named as one here.
         return all(
-            port_name(platform, p) == p and not p.startswith(("port-channel", "ae"))
+            port_name(platform, p) == p
+            and not p.lower().startswith(("port-channel", "ae"))
             for p in x["members"]
         )
     if topic == "interfaces":
