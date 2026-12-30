@@ -93,6 +93,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [changeguard.md](changeguard.md) — Stratum ChangeGuard timed rollback and BGP peering.
 - [routing.md](routing.md) — routing views and switch access.
 - [vpc.md](vpc.md) — guided Nexus vPC setup.
+- [vxlan.md](vxlan.md) — VXLAN fabric: tunnels, EVPN neighbors, networks and tenants of Nexus switches, what does not fit together, and adding networks and tenants to several switches.
 - [acls.md](acls.md) — vendor-neutral access lists.
 - [security-overview.md](security-overview.md) — Security → Overview: what needs a look, what found nothing and what cannot see anything yet, the marks in the menu, and dismissing alerts.
 - [suspicious-clients.md](suspicious-clients.md) — access ports and wired clients that behave oddly (replugs, many MACs, spoofing, security violations), with an optional AI review.

@@ -144,7 +144,7 @@ def _wan(c, tenant, since, t):
 
 
 # Slow wear and remarks join an incident. They are not one.
-MILD = {"cable_errors", "link_slow", "optic_weak", "ups_overload", "meraki_alert"}
+MILD = {"cable_errors", "link_slow", "optic_weak", "ups_overload", "meraki_alert", "fabric_mismatch"}
 # One port, not the whole device.
 PART = {"link_down", "err_disabled", "ups_battery"}
 

@@ -43,7 +43,16 @@ from tenancy import log, require_admin
 
 TOPICS = drivers.SWITCH_TOPICS
 Topic = Literal[
-    "vlans", "interfaces", "routes", "lags", "stp", "acls", "routing", "mirrors"
+    "vlans",
+    "interfaces",
+    "routes",
+    "lags",
+    "stp",
+    "acls",
+    "routing",
+    "mirrors",
+    "networks",
+    "tenants",
 ]
 # Settings that belong to an address: they go when the interface moves to another VRF.
 ON_ADDRESS = ("ip ", "ipv6", "standby", "vrrp", "hsrp", "glbp", "active-gateway")
@@ -151,6 +160,60 @@ class MirrorItem(Item):
     locked: bool
 
 
+Vni = Annotated[int, Field(ge=1, le=drivers.FABRIC_VNIS)]
+Mtu = Annotated[int, Field(ge=0, le=99999)]
+
+
+class NetworkItem(Item):
+    vlan: Vlan | None
+    vni: Vni
+    name: Name
+    member: bool
+    flood: Name
+    arp: bool
+    rt: Name
+    svi: bool
+    enabled: bool
+    anycast: bool
+    vrf: Name
+    gateway: Name
+    mtu: Mtu
+    other: list[Name] = Field(max_length=20)
+
+
+class TenantItem(Item):
+    name: Name
+    vni: Vni
+    vlan: Vlan | None
+    rt: Name
+    member: bool
+    svi: bool
+    enabled: bool
+    forward: bool
+    mtu: Mtu
+    asn: Name
+    map: Name
+    other: list[Name] = Field(max_length=20)
+
+
+class FabricItem(Item):
+    """What a Nexus needs for any network of a fabric."""
+
+    features: list[Name] = Field(max_length=16)
+    asn: Name
+    gateway_mac: Name
+    nve: bool
+    enabled: bool
+    bgp: bool
+    source: Name
+    address: Name
+    shared: Name
+    flood: Name
+    arp: bool
+    vpc: Annotated[int, Field(ge=0, le=99999)] | None
+    rewrite: bool
+
+
 class State(Item):
     vlans: list[VlanItem] = Field(max_length=4094)
     interfaces: list[InterfaceItem] = Field(max_length=5000)
@@ -163,6 +226,10 @@ class State(Item):
     routing: bool | None
     gateway: bool
     mirrors: list[MirrorItem] = Field(default_factory=list, max_length=200)
+    # Nexus switches in a VXLAN fabric. Older connectors send none.
+    fabric: FabricItem | None = None
+    networks: list[NetworkItem] = Field(default_factory=list, max_length=4094)
+    tenants: list[TenantItem] = Field(default_factory=list, max_length=4094)
     # Junos: how many aeN the switch has room for (chassis device-count).
     lag_count: Annotated[int, Field(ge=0, le=4096)] | None = None
 
@@ -175,6 +242,9 @@ def clean(outcome):
         settings = found.model_dump()
         if settings["lag_count"] is None:
             del settings["lag_count"]  # Only Junos has one.
+        if settings["fabric"] is None:
+            for key in ("fabric", "networks", "tenants"):
+                del settings[key]
         return {"settings": settings}
     offer = drivers.ssh_key_line(outcome.offer) if outcome.code == "ssh_key" else None
     return {"offer": offer} if offer else None
@@ -255,6 +325,28 @@ class MirrorForm(Form):
     target: Name
 
 
+class NetworkForm(Form):
+    vlan: Vlan
+    vni: Vni
+    name: str = Field("", max_length=32)
+    # The VRF and the gateway. Without a gateway the network is only a wire.
+    vrf: str = Field("", max_length=32)
+    gateway: str = Field("", max_length=40)
+    mtu: Annotated[int, Field(ge=1500, le=drivers.FABRIC_MTU)] = 1500
+    arp: bool = False
+    # Broadcasts: "" as this switch does for its other networks, bgp or a group.
+    flood: str = Field("", max_length=15)
+    rt: str = Field("", max_length=21)
+
+
+class TenantForm(Form):
+    name: str = Field(min_length=1, max_length=32)
+    vni: Vni
+    vlan: Vlan
+    mtu: Annotated[int, Field(ge=1500, le=drivers.FABRIC_MTU)] = drivers.FABRIC_MTU
+    rt: str = Field("", max_length=21)
+
+
 FORMS: dict[str, type[Form]] = {
     "vlans": VlanForm,
     "interfaces": InterfaceForm,
@@ -264,6 +356,8 @@ FORMS: dict[str, type[Form]] = {
     "acls": AclForm,
     "routing": RoutingForm,
     "mirrors": MirrorForm,
+    "networks": NetworkForm,
+    "tenants": TenantForm,
 }
 
 
@@ -797,6 +891,184 @@ def _mirror_item(platform, state, form, before):
     }
 
 
+FABRIC_NEEDS = {
+    "evpn": "nv overlay evpn",
+    "overlay": "feature nv overlay",
+    "vn-segment": "feature vn-segment-vlan-based",
+    "gateway": "feature fabric forwarding",
+    "interface-vlan": "feature interface-vlan",
+    "bgp": "feature bgp",
+}
+
+
+def _fabric(state, routed):
+    """What a network needs of this switch. HTTPException when it is not there: the
+    tunnel endpoint is built once, in the console (the guide under Tasks writes it)."""
+    fabric = state.get("fabric")
+    if not fabric or not fabric["nve"]:
+        raise HTTPException(
+            409,
+            "This switch has no VXLAN tunnel endpoint (interface nve1). Set it up first: "
+            "Operations › Wizards has the lines for a leaf.",
+        )
+    need = ["evpn", "overlay", "vn-segment", "bgp"]
+    if routed:
+        need += ["gateway", "interface-vlan"]
+    missing = [FABRIC_NEEDS[x] for x in need if x not in fabric["features"]]
+    if missing:
+        raise HTTPException(
+            409, f"The switch is missing {', '.join(missing)}. Add that in its console."
+        )
+    if not fabric["bgp"] or not fabric["source"] or not fabric["asn"]:
+        raise HTTPException(
+            409,
+            "The tunnel endpoint of this switch does not learn over BGP EVPN, and "
+            "Stratum adds networks only to fabrics that do.",
+        )
+    if routed and not fabric["gateway_mac"]:
+        raise HTTPException(
+            409,
+            "The switch has no gateway MAC address for the fabric (fabric forwarding "
+            "anycast-gateway-mac). Give it the one the other leaf switches have first.",
+        )
+    return fabric
+
+
+def _segment(state, vlan, vni):
+    """The VLAN a network or a tenant takes, as the switch has it now, or None."""
+    if not drivers._segment_ok(vlan):
+        raise bad(
+            f"Choose a VLAN from 2 to {drivers.FABRIC_VLANS}. A Nexus keeps the others "
+            "for itself."
+        )
+    for row in (*state["networks"], *state["tenants"]):
+        if row["vni"] == vni:
+            what = f"tenant {row['name']}" if "asn" in row else f"VLAN {row['vlan']}"
+            raise HTTPException(409, f"VNI {vni} already belongs to {what} here.")
+        if row["vlan"] == vlan:
+            raise HTTPException(409, f"VLAN {vlan} already has VNI {row['vni']} here.")
+    name = f"Vlan{vlan}"
+    if any(x["name"] == name for x in state["interfaces"]):
+        raise HTTPException(
+            409,
+            f"{name} already is an IP interface of this switch. Remove that one first, "
+            "or choose another VLAN.",
+        )
+    return next((x for x in state["vlans"] if x["id"] == vlan), None)
+
+
+def _target(text):
+    if text and not drivers.ROUTE_TARGET.fullmatch(text):
+        raise bad("A route target looks like 65000:10030.")
+    return text
+
+
+def _flood(state, fabric, wanted):
+    """How broadcasts reach the other switches: as the other networks here do it."""
+    if fabric["flood"] and wanted in ("", fabric["flood"]):
+        return ""  # Already set for every network.
+    if wanted:
+        if wanted != "bgp" and not drivers._group_ok(wanted):
+            raise bad("The multicast group is an address such as 239.1.1.30.")
+        return wanted
+    if any(x["flood"] not in ("", "bgp") for x in state["networks"]):
+        raise bad(
+            "The networks of this switch send broadcasts to a multicast group. Give "
+            "this one a group too, such as 239.1.1.30."
+        )
+    return "bgp"
+
+
+def _network_item(platform, state, form, before):
+    if before:
+        raise bad("Remove this network and add it again to change it.")
+    gateway = _address(form.gateway)
+    fabric = _fabric(state, bool(gateway))
+    vlan = _segment(state, form.vlan, form.vni)
+    name = form.name
+    if vlan and vlan["name"]:
+        name = vlan["name"]  # The name it has stays.
+        if not drivers.VLAN_LABEL.fullmatch(name):
+            raise bad(
+                f"VLAN {form.vlan} is called {name} here, which Stratum cannot write. "
+                "Rename it first."
+            )
+    elif name:
+        _vlan_item(platform, state, VlanForm(id=form.vlan, name=name), {})
+    if form.vrf and not gateway:
+        raise bad("Give the network a gateway address, or leave out the tenant.")
+    if form.vrf and all(x["name"] != form.vrf for x in state["tenants"]):
+        raise HTTPException(
+            409, f"This switch does not have the tenant {form.vrf} yet. Add that first."
+        )
+    if form.arp and not gateway:
+        raise bad("Answering ARP on the switch needs a gateway address.")
+    if gateway:
+        net = ipaddress.IPv4Interface(gateway).network
+        for row in state["interfaces"]:
+            if row["vrf"] != form.vrf:
+                continue
+            for text in filter(None, (row["address"], *row["secondary"])):
+                if net.overlaps(ipaddress.ip_interface(text).network):
+                    raise bad(f"{row['name']} already uses {text} in this network.")
+    routed = bool(gateway)
+    return {
+        "vlan": form.vlan,
+        "vni": form.vni,
+        "name": name,
+        "member": True,
+        "flood": _flood(state, fabric, form.flood),
+        "arp": form.arp and not fabric["arp"],
+        "rt": _target(form.rt),
+        "svi": routed,
+        "enabled": routed,
+        "anycast": routed,
+        "vrf": form.vrf,
+        "gateway": gateway,
+        "mtu": form.mtu if routed else 1500,
+        "other": [],
+    }
+
+
+def _tenant_item(platform, state, form, before):
+    if before:
+        raise bad("Remove this tenant and add it again to change it.")
+    fabric = _fabric(state, True)
+    if not drivers.VRF_NAME.fullmatch(form.name) or form.name.lower() in (
+        "default",
+        "management",
+    ):
+        raise bad(
+            "The name can use letters, numbers and . _ -, without spaces, and is not "
+            "default or management."
+        )
+    if any(x.lower() == form.name.lower() for x in state["vrfs"]):
+        raise HTTPException(
+            409,
+            f"The switch already has a VRF {form.name}. Give the tenant another name.",
+        )
+    if _segment(state, form.vlan, form.vni):
+        raise HTTPException(
+            409,
+            f"The switch already has VLAN {form.vlan}. A tenant needs a VLAN that "
+            "nothing else uses.",
+        )
+    return {
+        "name": form.name,
+        "vni": form.vni,
+        "vlan": form.vlan,
+        "rt": _target(form.rt),
+        "member": True,
+        "svi": True,
+        "enabled": True,
+        "forward": True,
+        "mtu": form.mtu,
+        "asn": fabric["asn"],
+        "map": drivers.FABRIC_MAP,
+        "other": [],
+    }
+
+
 ITEMS = {
     "vlans": _vlan_item,
     "interfaces": _interface_item,
@@ -806,6 +1078,8 @@ ITEMS = {
     "acls": _acl_item,
     "routing": _routing_item,
     "mirrors": _mirror_item,
+    "networks": _network_item,
+    "tenants": _tenant_item,
 }
 
 
@@ -861,6 +1135,10 @@ def _title(topic, item):
         return f"access list {item['name']}"
     if topic == "mirrors":
         return f"port mirror to {item['target']}"
+    if topic == "networks":
+        return f"network {item['name'] or item['vni']}"
+    if topic == "tenants":
+        return f"tenant {item['name']}"
     return "spanning tree" if topic == "stp" else "routing"
 
 
@@ -937,6 +1215,27 @@ def _rows(topic, item):
             ("To", item["target"]),
             ("Direction", {"rx": "In only", "tx": "Out only"}.get(item["way"], "Both")),
         ]
+    if topic == "networks":
+        flood = {"bgp": "To every switch with this network", "": "As set for nve1"}
+        return [
+            ("VNI", str(item["vni"])),
+            ("VLAN", str(item["vlan"] or "")),
+            ("Name", item["name"]),
+            ("Tenant", item["vrf"]),
+            ("Gateway on every switch", item["gateway"]),
+            ("Largest packet", f"{item['mtu']} bytes" if item["gateway"] else ""),
+            ("Broadcasts", flood.get(item["flood"], f"Group {item['flood']}")),
+            ("ARP answered by the switch", "Yes" if item["arp"] else ""),
+            ("Route target", item["rt"].replace("auto", "Automatic")),
+        ]
+    if topic == "tenants":
+        return [
+            ("Tenant", item["name"]),
+            ("VNI", str(item["vni"])),
+            ("VLAN", str(item["vlan"] or "")),
+            ("Route target", item["rt"] or "Automatic"),
+            ("Networks shared through", f"BGP {item['asn']}" if item["asn"] else ""),
+        ]
     return [("Routing between VLANs", "On" if item["enabled"] else "Off")]
 
 
@@ -988,12 +1287,24 @@ def _short(names):
     return ", ".join(names[:6]) + more
 
 
+def _vni_of(state, vlan):
+    """The VNI a VLAN has in the fabric, or None."""
+    rows = (*state.get("networks", ()), *state.get("tenants", ()))
+    return next((x["vni"] for x in rows if x["vlan"] == vlan), None)
+
+
 def _judge_vlans(platform, state, latest, managed, before, after):
     if after:
         return [], False
     vlan = before["id"]
     if vlan == 1:
         raise HTTPException(409, "VLAN 1 belongs to the switch and stays.")
+    if vni := _vni_of(state, vlan):
+        raise HTTPException(
+            409,
+            f"VLAN {vlan} carries VNI {vni} of the VXLAN fabric. Remove that first under "
+            "Network › VXLAN fabric.",
+        )
     for row in state["interfaces"]:
         if (
             row["name"].lower().replace(" ", "") == f"vlan{vlan}"
@@ -1028,6 +1339,22 @@ def _judge_interfaces(platform, state, latest, managed, before, after):
             409, "Stratum shows this interface and changes it only in the console."
         )
     moved = bool(now_ and then) and now_["vrf"] != then["vrf"]
+    if name.startswith("Vlan") and now_:
+        vlan = int(name[4:]) if name[4:].isdecimal() else 0
+        for x in state.get("tenants", ()):
+            if x["vlan"] == vlan:
+                raise HTTPException(
+                    409,
+                    f"{name} connects tenant {x['name']} to the VXLAN fabric. Manage that "
+                    "under Network › VXLAN fabric.",
+                )
+        fabric = _vni_of(state, vlan)
+        if fabric and any(now_[k] != then.get(k) for k in ("address", "vrf")):
+            warn.append(
+                f"This is the gateway of VNI {fabric} in the VXLAN fabric, and the other "
+                "switches keep the old settings. They have to be the same everywhere."
+            )
+            serious = True
     if name == managed and (
         not then or moved or any(now_[k] != then[k] for k in ("address", "enabled"))
     ):
@@ -1232,6 +1559,18 @@ def _judge_mirrors(platform, state, latest, managed, before, after):
     return port_mirror.judge(platform, state, latest, before, after)
 
 
+def _judge_networks(platform, state, latest, managed, before, after):
+    import fabric
+
+    return fabric.judge("networks", state, latest, managed, before, after)
+
+
+def _judge_tenants(platform, state, latest, managed, before, after):
+    import fabric
+
+    return fabric.judge("tenants", state, latest, managed, before, after)
+
+
 JUDGES = {
     "vlans": _judge_vlans,
     "interfaces": _judge_interfaces,
@@ -1241,6 +1580,8 @@ JUDGES = {
     "acls": _judge_acls,
     "routing": _judge_routing,
     "mirrors": _judge_mirrors,
+    "networks": _judge_networks,
+    "tenants": _judge_tenants,
 }
 
 
@@ -1256,7 +1597,7 @@ def _harmless(topic, before, after):
     return False
 
 
-def _plan(c, row, state, data):
+def _plan(c, row, state, data, chosen=()):
     platform = row["platform"]
     before, after = _wanted(platform, state, data)
     try:
@@ -1269,6 +1610,11 @@ def _plan(c, row, state, data):
 
         # Who is on the ports, which the last poll alone does not say.
         latest = {**latest, "places": port_mirror.places(c, row)}
+    if data.topic in ("networks", "tenants"):
+        import fabric
+
+        # What the other switches of the fabric have, which this one does not say.
+        latest = {**latest, "others": fabric.others(c, row, chosen)}
     warnings, serious = JUDGES[data.topic](
         platform, state, latest, managed, before, after
     )
@@ -1283,6 +1629,10 @@ def _plan(c, row, state, data):
         # It never goes to a port that leads anywhere (port_mirror.judge), so the undo
         # is a help here and not a condition.
         undo = "try"
+    if data.topic in ("networks", "tenants") and after:
+        # In a new VLAN there is nothing yet that could be cut off.
+        new = all(x["id"] != after["vlan"] for x in state["vlans"])
+        undo = "skip" if new else "must"
     if undo == "must" and platform not in drivers.SWITCH_UNDOES:
         # Said before anything is sent, instead of a refusal afterwards.
         undo, serious = "skip", True
@@ -1321,67 +1671,75 @@ def change(user, uid, data):
     """Return the plan of a change, or queue it once the plan is approved."""
     require_admin(user)
     with db.engine.begin() as c:
-        row = _switch(c, user, uid)
-        shown = _view(c, user, row)
-        if shown["blocked"]:
-            raise HTTPException(409, shown["blocked"])
-        if data.topic not in shown["topics"]:
-            raise HTTPException(409, "Stratum does not configure this on this switch.")
-        if not shown["state"]:
-            raise HTTPException(409, "Read the switch first.")
-        if data.topic == "mirrors" and not data.remove and not intake.on(c, user["tenant"], row["site"]):  # fmt: skip
-            # Removing one always works, also after the plugin was turned off.
-            raise HTTPException(
-                409,
-                "Port mirrors are part of Stratum Intake. Add it under Relays › Plugins first.",
-            )
-        data.save = bool(data.save and shown["can_save"])
-        plan = _plan(c, row, shown["state"], data)
-        if data.approve is None:
-            return {"plan": plan}
-        if not secrets.compare_digest(data.approve, plan["digest"]):
-            raise HTTPException(
-                409, "The change differs from the one you reviewed. Review it again."
-            )
-        if plan["needs_confirm"] and not data.confirm:
-            raise HTTPException(409, "Confirm that you have read the warnings.")
-        skipped = plan["undo"] == "must" and data.without_undo
-        warnings = list(plan["warnings"])
-        if skipped:
-            warnings.append(
-                "Without automatic undo: if this cuts Stratum off, somebody has to put "
-                "the settings back at the switch."
-            )
-        payload = {
-            "switch": {
-                "topic": data.topic,
-                "before": plan["before"],
-                "after": plan["after"],
-                "undo": "skip" if skipped else plan["undo"],
-                "save": data.save,
+        return change_in(c, user, uid, data)
+
+
+def change_in(c, user, uid, data, chosen=(), batch=None, position=0):
+    """The same inside a transaction. chosen: every switch that gets this change with it
+    (fabric.py), which a second administrator then decides on as one request."""
+    row = _switch(c, user, uid)
+    shown = _view(c, user, row)
+    if shown["blocked"]:
+        raise HTTPException(409, shown["blocked"])
+    if data.topic not in shown["topics"]:
+        raise HTTPException(409, "Stratum does not configure this on this switch.")
+    if not shown["state"]:
+        raise HTTPException(409, "Read the switch first.")
+    if data.topic == "mirrors" and not data.remove and not intake.on(c, user["tenant"], row["site"]):  # fmt: skip
+        # Removing one always works, also after the plugin was turned off.
+        raise HTTPException(
+            409,
+            "Port mirrors are part of Stratum Intake. Add it under Relays › Plugins first.",
+        )
+    data.save = bool(data.save and shown["can_save"])
+    plan = _plan(c, row, shown["state"], data, chosen)
+    if data.approve is None:
+        return {"plan": plan}
+    if not secrets.compare_digest(data.approve, plan["digest"]):
+        raise HTTPException(
+            409, "The change differs from the one you reviewed. Review it again."
+        )
+    if plan["needs_confirm"] and not data.confirm:
+        raise HTTPException(409, "Confirm that you have read the warnings.")
+    skipped = plan["undo"] == "must" and data.without_undo
+    warnings = list(plan["warnings"])
+    if skipped:
+        warnings.append(
+            "Without automatic undo: if this cuts Stratum off, somebody has to put "
+            "the settings back at the switch."
+        )
+    payload = {
+        "switch": {
+            "topic": data.topic,
+            "before": plan["before"],
+            "after": plan["after"],
+            "undo": "skip" if skipped else plan["undo"],
+            "save": data.save,
+        },
+        "title": plan["title"],
+    }
+    if shown["approval"]:
+        key = drivers.switch_key(data.topic, plan["before"] or plan["after"])
+        asked = approvals.ask(
+            c,
+            user,
+            "switch",
+            target=f"{row['id']} {data.topic} {key}"[:300],
+            device=row,
+            reason=data.reason,
+            payload={
+                **payload,
+                "ports": plan["ports"],
+                "changes": plan["changes"],
+                "devices": [{"name": row["name"], "lines": plan["lines"]}],
+                "warnings": warnings,
             },
-            "title": plan["title"],
-        }
-        if shown["approval"]:
-            key = drivers.switch_key(data.topic, plan["before"] or plan["after"])
-            asked = approvals.ask(
-                c,
-                user,
-                "switch",
-                target=f"{row['id']} {data.topic} {key}"[:300],
-                device=row,
-                reason=data.reason,
-                payload={
-                    **payload,
-                    "ports": plan["ports"],
-                    "changes": plan["changes"],
-                    "devices": [{"name": row["name"], "lines": plan["lines"]}],
-                    "warnings": warnings,
-                },
-            )
-            return {**_view(c, user, row), "asked": asked}
-        send(c, user, row, payload)
-        return _view(c, user, row)
+            batch=batch,
+            position=position,
+        )
+        return {**_view(c, user, row), "asked": asked}
+    send(c, user, row, payload)
+    return _view(c, user, row)
 
 
 def send(c, user, row, payload):

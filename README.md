@@ -261,6 +261,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check network.js
     node --check switch.js
     node --check vpc.js
+    node --check fabric.js
     node --check appearance.js
     node --check releases.js
     node --check app.js

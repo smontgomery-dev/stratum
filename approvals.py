@@ -814,6 +814,8 @@ def _impact(row, payload):
         return {"effect": "change", "targets": target, "change": change}
     if kind == "switch" and uid and payload.get("switch"):
         item = {k: payload["switch"][k] for k in ("topic", "before", "after")}
+        if item["topic"] in ("mirrors", "networks", "tenants"):
+            return None  # Their own review says what they affect (fabric.py).
         return {"effect": "change", "targets": whole, "change": item}
     if kind == "firmware" and uid:
         return {"effect": "restart", "targets": whole}

@@ -611,7 +611,7 @@ Two findings look deliberate rather than accidental. The rest are most likely do
         const hours=Number(params.get('hours'))||24;
         const listed=raised.filter(i=>i.closed==null||i.closed>=end-hours*3600);
         const active=listed.filter(i=>i.closed==null);
-        const kinds=['device_down','link_down','port_flap','err_disabled','neighbor_down','route_flap','hardware','mac_flap','cable_errors','link_slow','optic_weak'];
+        const kinds=['device_down','link_down','port_flap','err_disabled','neighbor_down','route_flap','hardware','mac_flap','cable_errors','link_slow','optic_weak','fabric_down','fabric_mismatch'];
         return {issues:listed,hours,window:1800,changes:4,syslog_seen:end-45,summary:{active:active.length,
           critical:active.filter(i=>i.severity==='critical').length,warning:active.filter(i=>i.severity==='warning').length,
           devices:new Set(active.map(i=>i.device)).size,kinds:Object.fromEntries(kinds.map(k=>[k,active.filter(i=>i.kind===k).length]))}};
@@ -637,6 +637,28 @@ Two findings look deliberate rather than accidental. The rest are most likely do
     }
     // Simulated CVE matches and scheduled tasks for the NOC dashboard. The CVEs and
     // Scheduled tasks pages say they need the server and do not read these.
+    // A simulated VXLAN fabric on the Nexus switches of the first site.
+    if (route==='fabric') {
+      const site=new URLSearchParams(query).get('site');
+      const rows=window.previewData('inventory',tenant).devices.filter(d=>['dc1-spine-01','dc1-spine-02','dc1-leaf-01','dc1-leaf-02'].includes(d.name));
+      const nexus=window.previewData('inventory',tenant).devices.filter(d=>d.platform==='nxos'&&(!site||d.site===site)).length;
+      if (rows.length<4 || site && rows[0].site!==site) return {fabrics:[],nexus,blocked:''};
+      const [s1,s2,l1,l2]=['dc1-spine-01','dc1-spine-02','dc1-leaf-01','dc1-leaf-02'].map(name=>rows.find(d=>d.name===name));
+      const neighbors=(list,down)=>list.map((address,i)=>({address,asn:'65000',up:i!==down,state:i===down?'Idle':'Established',routes:i===down?0:42}));
+      const leaf=(d,n,sessions)=>({id:d.id,name:d.name,site:d.site,model:d.latest.model,release:d.latest.release,role:'leaf',asn:'65000',router_id:'10.0.0.1'+n,vtep:'10.0.1.1'+n,shared:'10.0.1.100',vpc:7,
+        up:true,read:end-120,config_read:end-1500,fresh:true,configured:true,peers:{up:0,all:0},peer_list:[],sessions,vnis:3});
+      const spine=(d,n)=>({id:d.id,name:d.name,site:d.site,model:d.latest.model,release:d.latest.release,role:'spine',asn:'65000',router_id:'10.0.0.10'+n,vtep:'',shared:'',vpc:null,up:null,read:end-120,config_read:end-1500,
+        fresh:true,configured:true,peers:null,peer_list:[],sessions:neighbors(['10.0.0.11','10.0.0.12'],n===2?1:-1),vnis:0});
+      const net=(vni,name,vlan,gateway,on)=>({vni,name,vrf:gateway?'prod':'',gateway,mtu:9000,arp:true,flood:'bgp',rt:'',leafs:Object.fromEntries(on.map(d=>[d.id,{vlan,gateway,up:true}]))});
+      const wrong=(d,severity,subject,text,action,since)=>({device:d.id,name:d.name,severity,subject,text,action,since});
+      const problems=[
+        wrong(l2,'critical','EVPN 10.0.0.102','EVPN neighbor 10.0.0.102 (dc1-spine-02) is Idle','Check that both loopbacks can reach each other and that the AS numbers match on both sides.',end-2400),
+        wrong(l2,'warning','VNI 10050','dc1-leaf-01 has VNI 10050 (VLAN 50) and this switch, its vPC partner, does not','Add the network here too. Traffic arrives at either of the two.',end-86400)];
+      return {nexus,blocked:'The offline demo changes no switches.',fabrics:[{id:s1.id,title:s1.site+' · AS 65000',problem_count:2,problems,pairs:[[l1.id,l2.id]],
+        switches:[leaf(l1,1,neighbors(['10.0.0.101','10.0.0.102'],-1)),leaf(l2,2,neighbors(['10.0.0.101','10.0.0.102'],1)),spine(s1,1),spine(s2,2)],
+        networks:[net(10030,'web',30,'172.16.30.1/24',[l1,l2]),net(10040,'app',40,'172.16.40.1/24',[l1,l2]),net(10050,'backup',50,'',[l1])],
+        tenants:[{name:'prod',vni:50999,mtu:9216,rt:'',leafs:{[l1.id]:{vlan:999,up:true},[l2.id]:{vlan:999,up:true}}}]}]};
+    }
     if (route==='links' || /^devices\/[^/]+\/links$/.test(route)) {
       const params=new URLSearchParams(query), DAY=86400;
       const rows=window.previewData('inventory',tenant).devices.filter(d=>!params.get('site')||params.get('site')===d.site);
