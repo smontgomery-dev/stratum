@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.30.6",
+    "date": "2026-12-30",
+    "id": "535ff1a6b75e",
+    "features": [
+      "Link aggregation on Cisco Business 250 and 350 switches can be set from Configure: the ports of a port-channel, with LACP or always on, its VLANs and its description."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.5",
     "date": "2026-12-30",
     "id": "ea7e4837a964",

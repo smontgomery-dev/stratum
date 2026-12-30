@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.6 · 2026-12-30 · `535ff1a6b75e`
+
+### Features and improvements
+
+- Link aggregation on Cisco Business 250 and 350 switches can be set from Configure: the ports of a port-channel, with LACP or always on, its VLANs and its description.
+
 ## 2026.12.30.5 · 2026-12-30 · `ea7e4837a964`
 
 ### Features and improvements
