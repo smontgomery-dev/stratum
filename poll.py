@@ -126,8 +126,11 @@ def claim():
             return None
         backup = backups.claim(c, row["id"])
         listed = flare_unifi.claim(c, row["id"], row["platform"])
-        if backup or listed:
-            # Room for a large configuration after the poll itself.
+        clock = reboots.clock_job(c, row["id"])
+        order = reboots.claim(c, row["id"])
+        if clock or order or backup or listed:
+            # Room for a large configuration, a clock read, a save and a restart after
+            # the poll itself, as in connector_hub.claim_poll.
             run(
                 c,
                 "UPDATE devices SET until_at=:u WHERE id=:id",
@@ -140,8 +143,8 @@ def claim():
             save=config_save.claim(c, row["id"]),
             port=port_config.claim(c, row["id"], row["platform"]),
             host_key=routing.host_key(c, row["id"]),
-            clock=reboots.clock_job(c, row["id"]),
-            restart=reboots.claim(c, row["id"]),
+            clock=clock,
+            restart=order,
             flare=listed,
         )
 

@@ -39,6 +39,8 @@ services:
       CONNECTOR_FLOW_PUBLISHED: "netflow=${FLOW_NETFLOW_PUBLISH:-127.0.0.1:},sflow=${FLOW_SFLOW_PUBLISH:-127.0.0.1:}"
       # RADIUS accounting (radius_collector.py), when Authentication is on in Stratum.
       CONNECTOR_RADIUS_PUBLISHED: "accounting=${RADIUS_ACCT_PUBLISH:-127.0.0.1:}"
+      # The relay's own web page (feed_serve.py). Closed unless install.sh published TCP 447.
+      CONNECTOR_WEB_PUBLISHED: "${WEB_PUBLISH:-127.0.0.1:}"
       CONNECTOR_BUSY: ${INTAKE_BUSY:-}
       CONNECTOR_SYSLOG_NAME: ${CONNECTOR_SYSLOG_NAME:-}
       CONNECTOR_SYSLOG_ADDRESSES: ${CONNECTOR_SYSLOG_ADDRESSES:-}
@@ -59,6 +61,8 @@ services:
       - "${RADIUS_ACCT_PUBLISH:-127.0.0.1:}:1813/udp"
       # DHCP/DNS agents on this site's Windows servers push here (dhcp_role.py).
       - "${AGENT_PUBLISH:-127.0.0.1:}:6516/tcp"
+      # The relay's web page for the people at the site, on TCP 447 of this computer.
+      - "${WEB_PUBLISH:-127.0.0.1:}:8447/tcp"
     # A TPM 2.0 on the host: the connector keeps its private key inside it, where
     # it cannot be copied (connector_keys.py). install.sh sets TPM_DEVICE, TPM_TARGET
     # and TPM_GID (the group that owns the device) in .env when /dev/tpmrm0 exists.

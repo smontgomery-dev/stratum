@@ -1123,8 +1123,12 @@ def messages(
     severity = max(0, min(int(severity), 7))
     since = now() - max(1, min(int(hours), 24 * 400)) * 3600
     term = search.strip()[:120]
-    like = "%" + term.lower().replace("%", "").replace("_", "") + "%"
-    with db.engine.connect() as c:
+    limit = max(1, min(int(limit), 1000))
+    # Viewers see "***" for a user name, so a search must not find it either: each hit
+    # is compared once more with what they are shown.
+    full = user["role"] == "admin"
+    out = []
+    with db.engine.connect().execution_options(stream_results=True) as c:
         rows = run(
             c,
             f"""SELECT m.id,m.stamp,m.sent,m.site,m.device,d.name AS device_name,m.source,m.host,
@@ -1132,22 +1136,30 @@ def messages(
             FROM syslog_messages m LEFT JOIN devices d ON d.id=m.device
             WHERE {where} AND m.severity<=:sev AND m.stamp>=:since
             AND (:before=0 OR m.stamp<:before) AND (:kind='' OR m.kind=:kind)
-            AND (:term='' OR LOWER(m.message) LIKE :like OR LOWER(COALESCE(m.tag,'')) LIKE :like
-                 OR LOWER(COALESCE(m.subject,'')) LIKE :like)
-            ORDER BY m.stamp DESC, m.id DESC LIMIT :limit""",
+            AND (:term='' OR LOWER(m.message) LIKE :like ESCAPE '\\'
+                 OR LOWER(COALESCE(m.tag,'')) LIKE :like ESCAPE '\\'
+                 OR LOWER(COALESCE(m.subject,'')) LIKE :like ESCAPE '\\')
+            ORDER BY m.stamp DESC, m.id DESC {"LIMIT :limit" if full else ""}""",
             sev=severity,
             since=since,
             before=int(before or 0),
             kind=kind if kind in KINDS else "",
             term=term,
-            like=like,
-            limit=max(1, min(int(limit), 1000)),
+            like=db.like(term),
+            **({"limit": limit} if full else {}),
             **params,
-        ).mappings()
-        out = [dict(r) for r in rows]
-    if user["role"] != "admin":
-        for r in out:
-            r["message"] = mask_users(r["message"])
+        )
+        for r in rows.mappings():
+            item = dict(r)
+            if not full:
+                item["message"] = mask_users(item["message"])
+                shown = (item["message"], item["tag"], item["subject"])
+                if term and not any(term.lower() in (x or "").lower() for x in shown):
+                    continue
+            out.append(item)
+            if len(out) >= limit:
+                rows.close()
+                break
     return {"messages": out, "severities": SEVERITIES, "kinds": KINDS}
 
 

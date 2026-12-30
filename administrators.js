@@ -1,7 +1,7 @@
 'use strict';
 
 // Administrators page additions (administrators.py): sign-in facts in the table,
-// a side panel with every action on one person, and the five-step Add
+// a window with every action on one person, and the five-step Add
 // administrator wizard. drawPeople() in app.js draws the table and calls in here.
 let personOpen = '', wizardState = null;
 
@@ -17,13 +17,12 @@ function openPerson(name) { personOpen = name; drawPersonPanel() }
 function drawPersonPanel() {
   const panel = $('person-panel');
   const m = members.find(p=>p.username===personOpen);
-  if (!panel) return;
-  if (!m) { panel.hidden = true; return }
+  if (!m) { panel.close(); return }
   const self = m.username===currentUser.name;
   const orgAdmin = platformAdmin || currentUser.access==='full';
   const act = (id, label, extra='') => `<button type="button" data-person-act="${id}" ${extra}>${label}</button>`;
-  panel.hidden = false;
-  panel.innerHTML = `<header>${avatarHtml(m.username,m.picture)}<h2>${escapeText(m.display_name || m.username)}</h2><button type="button" class="icon" data-person-act="close" aria-label="Close">${icon('close')}</button></header>
+  const focused = panel.contains(document.activeElement) && document.activeElement.dataset.personAct;
+  panel.innerHTML = `<header>${avatarHtml(m.username,m.picture)}<h2 id="person-title">${escapeText(m.display_name || m.username)}</h2><button type="button" class="icon" data-person-act="close" aria-label="Close">${icon('close')}</button></header>
     <dl class="access-facts">
       <dt>Username</dt><dd>${escapeText(m.username)}${self ? ' (you)' : ''}</dd>
       <dt>Email</dt><dd>${escapeText(m.email || '—')}</dd>
@@ -41,9 +40,12 @@ function drawPersonPanel() {
       ${!self && canChange(m) ? act('revoke','Remove access here','class="danger"') : ''}
     </div><p class="alert" id="person-error" hidden></p>`;
   paintAvatars(panel);
+  if (!panel.open) panel.showModal();
+  else if (focused) panel.querySelector(`[data-person-act="${focused}"]`)?.focus();
 }
+$('person-panel').onclose = () => { personOpen = '' };
 async function personCall(path, body, note) {
-  try { await api(path, body); await sync(); if (note) message('warning', note) }
+  try { await api(path, body); await sync(); if (note) { openPerson(''); message('warning', note) } }
   catch (err) { const e = $('person-error'); if (e) { e.hidden = false; e.textContent = err.message } }
 }
 document.addEventListener('click', async e=>{
@@ -51,7 +53,7 @@ document.addEventListener('click', async e=>{
   if (!b || page!=='members') return;
   const m = members.find(p=>p.username===personOpen);
   const act = b.dataset.personAct;
-  if (act==='close') { personOpen = ''; return drawPersonPanel() }
+  if (act==='close') return openPerson('');
   if (!m) return;
   if (act==='edit' || act==='sites') return editMember(m);
   if (act==='revoke') return editor('Remove access',`Remove ${m.username} from ${activeOrganization().name}? They lose access at once. Their account and access to other organizations stay.`,
@@ -64,6 +66,7 @@ document.addEventListener('click', async e=>{
     data=>api('administrators/profile',{username:m.username,...data}),'Save');
   if (act==='invite') {
     const addresses = await api('administrators/addresses').catch(()=>[]);
+    if (!addresses.length) openPerson('');
     if (!addresses.length) return message('warning','No Cloudflare Access address for this organization yet. A Global administrator adds one in Settings › Authentication.');
     return editor('Invite to a sign-in address',`${m.username} opens the address and signs in with Microsoft 365. An administrator then approves the identity on this page or in Settings.`,
       dropdown('Address','app',addresses.map(a=>[a.id,a.hostname+(a.internal ? ' (internal)' : '')+(a.status==='operational' ? '' : ' · '+a.status)]),addresses[0].id)+

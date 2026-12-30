@@ -599,6 +599,228 @@ def test_it_needs_nothing_but_ubuntus_python_and_no_shell():
     assert text.count("subprocess.run(") == 1
 
 
+# --------------------------------------------- asked for on the relay's own page
+
+
+def ask(tmp, **more):
+    """What the relay leaves in its folder for the page."""
+    request = {
+        "id": f"{random.getrandbits(128):032x}",
+        "at": int(time.time()),
+        "mode": "fixed",
+        "card": "enp1s0",
+        "address": "192.0.2.20",
+        "mask": "255.255.255.0",
+        "router": "192.0.2.1",
+        "dns": "192.0.2.53",
+    } | more
+    (tmp / "volume" / box_screen.ASKED).write_text(json.dumps(request))
+    return request
+
+
+@pytest.fixture
+def asking(box, monkeypatch):
+    tmp, ran = box
+    (tmp / "state/ready").touch()
+    (tmp / "site/updater").mkdir()
+    monkeypatch.setattr(box_screen, "UPDATING", tmp / "journal")
+    monkeypatch.setattr(box_screen.threading.Thread, "start", lambda self: None)
+    monkeypatch.setattr(box_screen.time, "sleep", lambda seconds: None)
+    return tmp, ran, box_screen.Remote()
+
+
+def told(tmp):
+    place = tmp / "site/updater" / box_screen.SAID
+    assert place.stat().st_mode & 0o777 == 0o644  # the relay is not root
+    return json.loads(place.read_text())
+
+
+def test_the_page_sets_a_fixed_address(asking):
+    tmp, ran, remote = asking
+    remote.look()
+    first = told(tmp)
+    assert first["able"] and first["now"] == NOW and first["order"] == {}
+    assert [c["name"] for c in first["cards"]] == ["enp1s0", "enp2s0"]
+    request = ask(tmp)
+    remote.look()
+    said = told(tmp)
+    assert said["order"]["id"] == request["id"] and said["order"]["state"] == "kept"
+    assert said["now"]["address"] == "192.0.2.20/24" and said["now"]["fixed"]
+    written = yaml.safe_load((tmp / "netplan" / box_screen.FIXED).read_text())
+    assert written["network"]["ethernets"]["enp1s0"]["addresses"] == ["192.0.2.20/24"]
+    assert ("sh", str(tmp / "home/box-setup.sh"), "capture", "enp1s0") in ran
+    assert not (tmp / "state/network.before").exists()
+    # Stratum hears of it like of a change at the keyboard.
+    event = json.loads((tmp / "state/screen-events").read_text())
+    assert event["detail"].startswith("fixed address 192.0.2.20/24, router 192.0.2.1")
+    assert event["detail"].endswith("set on the relay's own page")
+
+
+def test_the_same_request_is_used_once(asking):
+    tmp, ran, remote = asking
+    ask(tmp)
+    remote.look()
+    (tmp / "netplan" / box_screen.FIXED).unlink()  # somebody went back to DHCP since
+    done = len(ran)
+    for _ in range(3):
+        remote.look()
+    # Also a new program, after a restart of the box, does not use it again.
+    box_screen.Remote().look()
+    assert len(ran) == done and not (tmp / "netplan" / box_screen.FIXED).exists()
+    assert told(tmp)["order"]["state"] == "kept"
+
+
+def test_without_stratum_the_old_settings_come_back(asking, monkeypatch):
+    tmp, _ran, remote = asking
+    (tmp / "netplan" / box_screen.CAPTURE).write_text("the listening cards\n")
+    before = saved(tmp)
+    monkeypatch.setattr(box_screen, "network_test", lambda say=None: "N5")
+    for more in ({}, {"mode": "automatic"}):
+        request = ask(tmp, **more)
+        remote.look()
+        said = told(tmp)["order"]
+        assert said["id"] == request["id"] and said["state"] == "undone"
+        assert said["why"] == "The relay did not reach Stratum: Stratum Core does not answer (N5)."  # fmt: skip
+        assert saved(tmp) == before
+        assert not (tmp / "state/network.before").exists()
+    assert not (tmp / "state/screen-events").exists()
+    # Reached, but with another address than the one asked for: not kept either.
+    monkeypatch.setattr(box_screen, "network_test", lambda say=None: None)
+    monkeypatch.setattr(box_screen, "network", lambda: dict(NOW))
+    ask(tmp)
+    remote.look()
+    assert told(tmp)["order"]["why"] == "The relay did not get this address."
+    assert saved(tmp) == before
+    # Netplan does not take them: back as well.
+    monkeypatch.setattr(box_screen, "command", lambda *w, **k: (1, ""))
+    ask(tmp)
+    remote.look()
+    assert told(tmp)["order"]["state"] == "undone" and saved(tmp) == before
+
+
+def test_a_power_cut_in_the_middle_goes_back_and_is_not_tried_again(asking, monkeypatch):  # fmt: skip
+    tmp, _ran, remote = asking
+    request = ask(tmp)
+
+    def cut(say=None):
+        raise KeyboardInterrupt  # the power goes while it tests
+
+    with monkeypatch.context() as patch:
+        patch.setattr(box_screen, "network_test", cut)
+        patch.setattr(box_screen.Change, "undo", lambda self: None)
+        with pytest.raises(KeyboardInterrupt):
+            remote.look()
+    assert (tmp / "netplan" / box_screen.FIXED).exists()
+    assert json.loads((tmp / "state" / box_screen.ORDER).read_text())["state"] == "taken"  # fmt: skip
+    # The box starts again: main() calls recover(), then the loop starts Remote.
+    box_screen.recover()
+    again = box_screen.Remote()
+    again.look()
+    assert not (tmp / "netplan" / box_screen.FIXED).exists()
+    said = told(tmp)["order"]
+    assert said["id"] == request["id"] and said["state"] == "undone"
+    assert said["why"] == "The relay restarted in the middle."
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"address": "192.0.2.20; reboot"}, "Address: type four numbers"),
+        ({"address": "192.0.2.255"}, "is not for a device"),
+        ({"router": "198.51.100.1"}, "is not in the relay's network"),
+        ({"card": "docker0"}, "Choose a network socket"),
+        ({"card": "../../etc/passwd"}, "Choose a network socket"),
+        ({"card": "enp1s0:\n      dhcp4: true"}, "Choose a network socket"),
+        ({"dns": "192.0.2.53\n      search: [evil.example]"}, "DNS server"),
+        ({"mask": "0"}, "Subnet mask"),
+        ({"mode": "bridge"}, "Choose a fixed or an automatic address"),
+        ({"at": int(time.time()) - 700}, "came too late"),
+        ({"at": int(time.time()) + 86400}, "came too late"),
+    ],
+)
+def test_requests_that_cannot_work_are_refused(asking, change, words):
+    tmp, ran, remote = asking
+    request = ask(tmp, **change)
+    remote.look()
+    said = told(tmp)["order"]
+    assert said["id"] == request["id"] and said["state"] == "refused"
+    assert words in said["why"]
+    assert not ran and not saved(tmp) and not (tmp / "state/screen-events").exists()
+
+
+def test_when_no_request_is_taken(asking, monkeypatch):
+    tmp, ran, remote = asking
+    # During an update of the install.
+    (tmp / "journal").touch()
+    ask(tmp)
+    remote.look()
+    assert "installing an update" in told(tmp)["order"]["why"]
+    (tmp / "journal").unlink()
+    # Before the box is set up, and on a computer whose network is somebody else's.
+    (tmp / "state/ready").unlink()
+    ask(tmp)
+    remote.look()
+    assert "still being set up" in told(tmp)["order"]["why"]
+    assert told(tmp)["able"] is False
+    (tmp / "state/ready").touch()
+    (tmp / "state/managed-disk").unlink()
+    ask(tmp)
+    remote.look()
+    assert "not set by Stratum" in told(tmp)["order"]["why"]
+    (tmp / "state/managed-disk").touch()
+    # While somebody changes the network at the screen, or setup sorts the cards.
+    monkeypatch.setattr(box_screen.Change, "hold", lambda self: False)
+    ask(tmp)
+    remote.look()
+    assert "sorting its network cards" in told(tmp)["order"]["why"]
+    assert not ran and not saved(tmp)
+
+
+def test_what_lies_in_the_relays_folder_is_not_trusted(asking):
+    tmp, ran, remote = asking
+    place = tmp / "volume" / box_screen.ASKED
+    good = ask(tmp)
+    for content in (
+        b"",
+        b"not json",
+        b"[1, 2]",
+        b'"text"',
+        b"[" * 5000,
+        json.dumps(good | {"id": "A" * 32}).encode(),
+        json.dumps(good | {"id": "../" * 8}).encode(),
+        json.dumps(good | {"at": "now"}).encode(),
+        json.dumps(good | {"at": True}).encode(),
+        json.dumps(good | {"address": ["192.0.2.20"]}).encode(),
+        json.dumps(good | {"dns": "1" * 65}).encode(),
+        json.dumps(good | {"more": "x" * 3000}).encode(),
+    ):
+        place.write_bytes(content)
+        assert box_screen.asked() is None, content[:40]
+    # A link to a file only root reads, a folder and a pipe are not opened or read.
+    secret = tmp / "state/secret"
+    secret.write_text(json.dumps(good))
+    place.unlink()
+    place.symlink_to(secret)
+    assert box_screen.asked() is None
+    place.unlink()
+    place.mkdir()
+    assert box_screen.asked() is None
+    place.rmdir()
+    os.mkfifo(place)
+    assert box_screen.asked() is None
+    remote.look()
+    assert not ran and told(tmp)["order"] == {}
+    # Nothing of the request but checked values is ever written or run.
+    place.unlink()
+    ask(tmp, card="enp1s0", address="192.0.2.20/24", mask="", dns="192.0.2.53, 192.0.2.54")  # fmt: skip
+    remote.look()
+    assert told(tmp)["order"]["state"] == "kept"
+    text = (tmp / "netplan" / box_screen.FIXED).read_text()
+    assert text == box_screen.plan(box_screen.settings("enp1s0", "192.0.2.20/24", "", "192.0.2.1", "192.0.2.53 192.0.2.54"))  # fmt: skip
+    for words in ran:
+        assert words[0] in ("sh", "netplan") and "192.0.2" not in " ".join(words)
+
+
 # --------------------------------------------------------------- setup and guard
 
 

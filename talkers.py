@@ -154,9 +154,14 @@ def store(c, device, tenant, stamp, seconds, rates=(), counters=()):
             )
         }
         run(c, "DELETE FROM talker_counters WHERE device=:d", d=device)
-        fresh = []
-        for key, rx, tx, identity in counters:
+        fresh, done = [], set()
+        # A roaming station can still be listed at the access point it left. The larger
+        # count is the one that keeps growing from poll to poll, whatever the order.
+        for key, rx, tx, identity in sorted(counters, key=lambda s: -(s[1] + s[2])):
             client = token(tenant, key)
+            if client in done:
+                continue
+            done.add(client)
             fresh.append({"d": device, "c": client, "t": stamp, "rx": rx, "tx": tx})
             before = known.get(client)
             change = moved(before, stamp, rx, tx)

@@ -83,7 +83,7 @@ PORTS = 5
 FIREWALLS = 3
 CLIENTS = 5
 MOST = {"attack": 1000, "scan": 5000}  # per organization
-ROOM = 10_000  # entries of the firewalls' file
+ROOM = threat_sources.FLARE_ROOM  # entries of the firewalls' file
 SHOWN = 200
 MAIL = (25, 465, 587)
 # Services that listen above 1023. The list is short on purpose: the more of these ports

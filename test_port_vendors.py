@@ -4,6 +4,7 @@ the way the vendor describes them and shows its configuration again. No real swi
 is contacted."""
 
 import asyncio
+import re
 
 import httpx
 import pytest
@@ -190,6 +191,16 @@ class OS10Ports(OS10):
             "shutdown",
             "description",
         ), "a member takes its VLANs from the port-channel"
+        if rest.startswith("spanning-tree "):
+            # On a port: an edge port, and BPDU guard by "enable" or "disable".
+            assert rest == "spanning-tree port type edge" or (
+                not off and re.fullmatch(r"spanning-tree bpduguard (en|dis)able", rest)
+            ), line
+            stem = " ".join(rest.split()[:2])
+            held[:] = [x for x in held if not x.startswith(stem)]
+            if not off:
+                held.append(rest)
+            return
         allowed = "switchport trunk allowed vlan "
         if rest.startswith(allowed):
             # The list is added to, and taken from with "no".
@@ -337,6 +348,11 @@ class ArubaPorts(ArubaOS):
     def line(self, line):
         off, rest = line.startswith("no "), line.removeprefix("no ")
         word = rest.split()[0]
+        if not self.where and re.fullmatch(
+            r"spanning-tree \d+ (admin-edge-port|bpdu-protection)", rest
+        ):
+            self.top = [x for x in self.top if x != rest] + ([] if off else [rest])
+            return None
         if not self.where or word not in (
             "untagged",
             "tagged",
@@ -662,6 +678,46 @@ def test_review_in_the_console(client, platform):
     else:
         with pytest.raises(Exception, match="List the VLANs"):
             plan(mode="trunk", allowed_vlans="all")
+
+
+def test_edge_port_and_bpdu_guard(job):
+    """OS10 and ArubaOS-Switch, each in the words of its own guide."""
+    said = {
+        "os10": (
+            ["spanning-tree port type edge", "spanning-tree bpduguard enable"],
+            ["no spanning-tree port type edge", "spanning-tree bpduguard disable"],
+        ),
+        "aoss": (
+            ["spanning-tree 5 admin-edge-port", "spanning-tree 5 bpdu-protection"],
+            [
+                "no spanning-tree 5 admin-edge-port",
+                "no spanning-tree 5 bpdu-protection",
+            ],
+        ),
+    }
+    for platform, (on, off) in said.items():
+        switch = SWITCHES[platform]()
+        before, after, done = change(job, switch, edge=True, bpdu_guard="on")
+        assert (before["edge"], before["bpdu_guard"]) == (False, "off"), platform
+        assert done == {"code": "applied", "config": after}, switch.sent
+        assert all(line in switch.sent for line in on), switch.sent
+        del switch.sent[:]
+        _, back, done = change(job, switch, edge=False, bpdu_guard="off")
+        assert done == {"code": "applied", "config": back} and back == before
+        assert all(line in switch.sent for line in off), switch.sent
+        # On or off: one port has no "as the switch decides" here.
+        assert not drivers.port_valid(
+            platform, after, {**after, "bpdu_guard": "default"}
+        )
+    for platform in ("junos", "sonic"):
+        assert job(SWITCHES[platform]())["config"]["edge"] is None
+    # A list of ports on one line, as ArubaOS-Switch writes them.
+    switch = SWITCHES["aoss"]()
+    switch.top.append("spanning-tree 1-8 admin-edge-port bpdu-protection")
+    held = job(switch)["config"]
+    assert (held["edge"], held["bpdu_guard"]) == (True, "on")
+    switch.top[-1] = "spanning-tree 9-24 admin-edge-port"
+    assert job(switch)["config"]["edge"] is False
 
 
 def test_mtu(job):

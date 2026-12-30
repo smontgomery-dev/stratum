@@ -458,6 +458,10 @@ def test_hub_store_and_analysis(client):
     found = client.get("/syslog/messages?severity=7").json()["messages"]
     assert len(found) == 9 and all(m["device"] == uid for m in found)
     assert {m["transport"] for m in found} == {"udp", "snmp"}
+    # % and _ are searched as typed.
+    for term, count in (("PLATFORM_ENV", 1), ("sec_login", 1), ("LINK_3", 0), ("%", 8)):
+        hits = client.get("/syslog/messages", params={"severity": 7, "q": term})
+        assert len(hits.json()["messages"]) == count, term
     errors = client.get("/syslog/messages?severity=3").json()["messages"]
     assert {m["kind"] for m in errors} == {"link_down", "hardware"}
     summary = client.get("/syslog/summary").json()
@@ -499,6 +503,13 @@ def test_viewer_scope_and_masking(client):
     login(client, "viewer")
     shown = client.get("/syslog/messages").json()["messages"][0]["message"]
     assert "bob" not in shown and "***" in shown
+    # Nor does a search tell a viewer that the name is there.
+
+    def found(q):
+        return client.get("/syslog/messages", params={"q": q}).json()["messages"]
+
+    assert found("bob") == [] and found("BOB") == []
+    assert len(found("login failed")) == 1 and len(found("sec_login")) == 1
     assert client.get("/syslog/status").status_code == 403
     assert client.get("/events").status_code == 403
     assert (
@@ -507,6 +518,31 @@ def test_viewer_scope_and_masking(client):
         ).status_code
         == 403
     )
+
+
+def test_viewer_search_looks_past_hidden_hits(client):
+    """Hits that only a hidden name explains do not use up the page."""
+    login(client)
+    enroll(client)
+    raw = "<188>%SEC_LOGIN-4-LOGIN_FAILED: "
+    with db.engine.begin() as c:
+        for i in range(5):
+            text = "Login failed [user: bob]" if i else "Cable of bob failed"
+            intake.accept_from_site(
+                c,
+                remote_for(c),
+                {"syslog": [{"source": "192.0.2.20", "raw": raw + text}]},
+                lambda remote, address: True,
+            )
+        db.run(
+            c, "UPDATE syslog_messages SET stamp=stamp-9 WHERE message LIKE 'Cable%'"
+        )
+    ask = {"q": "bob", "limit": 2}
+    assert len(client.get("/syslog/messages", params=ask).json()["messages"]) == 2
+    client.post("/logout")
+    login(client, "viewer")
+    (only,) = client.get("/syslog/messages", params=ask).json()["messages"]
+    assert "Cable of bob failed" in only["message"]
 
 
 def test_snmp_credentials_delivery(client):

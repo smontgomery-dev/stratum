@@ -79,7 +79,7 @@ import db
 import events
 import security
 from db import now, run
-from tenancy import denied, log
+from tenancy import checked, denied, log
 
 NAME = "cloudflare_access"
 HEADER = "cf-access-jwt-assertion"
@@ -943,8 +943,7 @@ def _clean_app(c, data: App) -> dict:
         if data.tenant is None:
             raise HTTPException(422, "Group mappings apply to a customer's address")
         clean = [
-            sso.Mapping.model_validate(m | {"tenant": data.tenant})
-            for m in data.mappings
+            checked(sso.Mapping, m | {"tenant": data.tenant}) for m in data.mappings
         ]
         if any(m.level == "platform" for m in clean):
             raise HTTPException(422, "Groups cannot grant Global administrator")

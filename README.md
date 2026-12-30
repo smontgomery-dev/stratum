@@ -126,7 +126,7 @@ Select a **connected client** for hostname, IP address, current AP, SSID and sig
 
 Use **Sites → Stratum Relays** to pair a trusted remote collector with the full installation. The optional hub accepts outbound site connections over mutual TLS. The site service needs no inbound port or database access. It handles scheduled read-only monitoring and the Add switch connection test. Creating the first code pauses local collection for that site until it pairs or you restore its polling worker.
 
-Platform administrators can open **Sites → Download Stratum Relay** before creating a site. Choose **Windows x64** for the service and tray app or **Docker** for build files and guides. Tunnel deployments use Docker. [Downloading](docs/connectors.md#download-a-stratum-relay) leaves polling unchanged. The CLI equivalent for the ZIP is `python package_connector.py`. The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
+Administrators can open **Relays › All relays › Download** before creating a site: the installer (ISO) for a mini PC or a virtual machine, the line for Linux and the Windows installer. The Docker build files are under **Other files and checksums**. Tunnel deployments use Docker. [Downloading](docs/connectors.md#download-a-stratum-relay) leaves polling unchanged. The CLI equivalent for the ZIP is `python package_connector.py`. The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
 
 ## Install with one command
 
@@ -279,6 +279,8 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node tests/menu.cjs
     node tests/switch_face.cjs
     node tests/motion.cjs
+    node tests/centered.cjs
+    node tests/add_relay.cjs
 
 For browser tests, install Playwright for Node and Chromium in your development environment. Run `node tests/browser.cjs` from this directory. Set TEST_BROWSER to msedge to use installed Edge, or TEST_PYTHON to the path of your Python interpreter. Set STRATUM_TEST_DEADLINE=1 to include a real 60-second rehearsal timeout with the page closed. Tests start a temporary loopback server with a new database, exercise authentication and the local demo, then save screenshots under .ui_cache/.
 

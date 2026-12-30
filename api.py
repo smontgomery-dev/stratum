@@ -32,7 +32,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr, model_validator
-from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, OperationalError
 
 import administrators
 import ai_review
@@ -46,6 +46,7 @@ import automation_catalog
 import automations
 import backups
 import behavior
+import body_limit
 import box_image
 import box_kit
 import box_security
@@ -413,6 +414,9 @@ async def observe(request: Request, call_next):
     response.headers["X-Request-ID"] = rid
     return response
 
+
+# Counts a request's body before anything keeps it in memory.
+app.add_middleware(body_limit.BodyLimit)
 
 # Outermost: a request to the address of the firewall pages never gets to the console.
 app.add_middleware(firewall_web.Gate)
@@ -1362,6 +1366,20 @@ async def database_error(request, exc):
     if getattr(exc, "connection_invalidated", False) or failover_error(exc):
         return await database_unreachable(request, exc)
     raise exc
+
+
+@app.exception_handler(DataError)
+@app.exception_handler(OverflowError)
+async def unusable_value(request, exc):
+    # A number past 64 bits or a NUL character: SQLite's driver raises OverflowError,
+    # PostgreSQL's a DataError. Nothing was written.
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": "A value in this request is too large or has characters that "
+            "cannot be stored."
+        },
+    )
 
 
 @app.exception_handler(IntegrityError)
@@ -2667,6 +2685,11 @@ async def ssh_console(uid: str, ws: WebSocket):
 def access_websocket(ws) -> str | None:
     current = cf_access.state()
     if current["mode"] == "off":
+        # The earlier tunnel-wide gate, if set, counts here as it does for a page.
+        if security.access_required(ws) and not security.access_identity(
+            ws.headers.get("cf-access-jwt-assertion", "")
+        ):
+            return "missing"
         return None
     try:
         app, ident = cf_access.identify(ws, current)
@@ -4681,6 +4704,7 @@ def connector_downloads(user: ScopedUser):
         if (ASSETS / WINDOWS_AGENT).is_file()
         else None,
         "docker": hashlib.sha256(connector_zip()).hexdigest(),
+        "linux": site_install.line("linux.sh"),
     }
 
 
@@ -7574,6 +7598,9 @@ def application_events(
     """Stratum's own log (System log page). Platform administrators only."""
     access.require_admin(user, platform=True)
     since = (time.time() - max(1, min(hours, 24 * 400)) * 3600) * 1000
+    q = q.strip()
+    if q.isdigit() and not re.fullmatch(r"[0-9]{1,9}", q):
+        q = "number " + q  # too long for an event id, which the query would read it as
     with engine.connect() as c:
         return events.query(
             c, user, level=level, category=category, search=q, since_ms=since
@@ -7747,12 +7774,19 @@ def oidc_callback(provider: str, request: Request):
 async def saml_acs(provider: str, request: Request):
     from urllib.parse import parse_qs
 
-    body = await request.body()
-    if len(body) > 600_000:
-        return _sso_page(
-            request, "Sign-in did not finish", "The SAML response is too large.", 413
-        )
-    form = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
+    try:
+        body = await request.body()
+    except Exception:  # noqa: BLE001 - the browser left, or body_limit stopped it
+        raise HTTPException(400, "The SAML response did not arrive whole.") from None
+    try:
+        form = {
+            k: v[0]
+            for k, v in parse_qs(
+                body.decode("utf-8", "replace"), max_num_fields=20
+            ).items()
+        }
+    except ValueError:
+        form = {}
 
     def check():
         with engine.begin() as c:

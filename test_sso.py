@@ -26,6 +26,7 @@ ACS = "https://test/auth/saml/duo/acs"
 SP = "https://test/auth/saml/duo/metadata"
 IDP = "https://sso-test.sso.duosecurity.com/saml2/sp/DIXXXXXXXX/metadata"
 TENANT = "11111111-2222-3333-4444-555555555555"
+EXCLUSIVE = "http://www.w3.org/2001/10/xml-exc-c14n#"
 CLIENT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
 
@@ -51,6 +52,13 @@ def keypair(name="Duo test"):
         ),
         cert.public_bytes(serialization.Encoding.PEM).decode(),
     )
+
+
+@pytest.fixture(autouse=True)
+def fresh_metadata():
+    import sso
+
+    sso._refreshed.clear()
 
 
 @pytest.fixture(scope="module")
@@ -1193,3 +1201,66 @@ def TestClientFor(client):
     import api
 
     return TestClient(api.app, base_url="https://test", headers={"x-stratum": "1"})
+
+
+def crafted(namespaces=0, nodes=0, signatures=1, transform=EXCLUSIVE):
+    """A response from a stranger whose signature is slow to check."""
+    declared = " ".join(f'xmlns:a{i}="urn:u{i}"' for i in range(namespaces))
+    signature = f"""<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#r"><ds:Transforms><ds:Transform Algorithm="{transform}">{"<x/>" * nodes}</ds:Transform></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>{base64.b64encode(b"x" * 256).decode()}</ds:SignatureValue></ds:Signature>"""
+    return f"""<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="r" {declared}><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>{signature * signatures}</samlp:Response>""".encode()
+
+
+def test_responses_built_to_be_slow_are_refused_unchecked(duo_keys, monkeypatch):
+    import sso
+
+    item = {"label": "Duo", "certificate": duo_keys[1], "idp_entity_id": IDP}
+    places = {"acs": ACS, "entity_id": SP}
+
+    def read(document):
+        encoded = base64.b64encode(document).decode()
+        return sso.read_saml_response(encoded, item, "_1", places)
+
+    # An ordinary shape gets as far as the signature, which is refused. So is one that
+    # the signature schema does not allow, instead of failing.
+    for document in (crafted(), crafted(transform="urn:x")):
+        with pytest.raises(sso.SignatureMismatch):
+            read(document)
+    monkeypatch.setattr(sso, "_verify_signature", lambda *_: pytest.fail("checked"))
+    for document in (
+        crafted(namespaces=4000, nodes=8000),
+        crafted(nodes=sso.MAX_SIGNED_INFO),
+        crafted(signatures=sso.MAX_SIGNATURES + 1),
+        crafted().replace(
+            b"<ds:Signature ", b'<ds:Signature xmlns:q="urn:' + b"q" * 1100 + b'" '
+        ),
+    ):
+        with pytest.raises(sso.SignInError, match="could not be read"):
+            read(document)
+
+
+def test_a_strangers_responses_do_not_fetch_metadata_each_time(monkeypatch):
+    import sso
+
+    fetched = []
+    monkeypatch.setattr(sso, "open_flow", lambda *_: {"request_id": "_1"})
+    item = {"id": "duo", "protocol": "saml", "enabled": True}
+    monkeypatch.setattr(sso, "read", lambda c: ({"connections": [item]}, {}, {}))
+    monkeypatch.setattr(sso, "urls", lambda *_: {"acs": ACS, "entity_id": SP})
+
+    def refuse(*_):
+        raise sso.SignatureMismatch("no")
+
+    def refresh(c, cid, actor):
+        fetched.append(cid)
+        return False, ""
+
+    monkeypatch.setattr(sso, "read_saml_response", refuse)
+    monkeypatch.setattr(sso, "refresh_metadata", refresh)
+    for _ in range(3):
+        with pytest.raises(sso.SignatureMismatch):
+            sso.saml_callback(None, None, "duo", {"RelayState": "x"})
+    assert fetched == ["duo"]
+    monkeypatch.setattr(sso, "REFRESH_SECONDS", 0)
+    with pytest.raises(sso.SignatureMismatch):
+        sso.saml_callback(None, None, "duo", {"RelayState": "x"})
+    assert fetched == ["duo"] * 2

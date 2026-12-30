@@ -324,6 +324,16 @@ def test_schedule_and_restart(client, monkeypatch):
     assert listed and listed[0]["device_name"]
 
 
+def test_the_lease_leaves_room_for_a_clock_check(client):
+    login(client)
+    uid = enroll(client)
+    assert client.post(f"/devices/{uid}/clock").is_success
+    assert poll.claim()["clock"]
+    with db.engine.connect() as c:
+        until = db.run(c, "SELECT until_at FROM devices WHERE id=:i", i=uid).scalar()
+    assert until - db.now() > 120
+
+
 def test_bad_clock_blocks_scheduling(client, monkeypatch):
     login(client)
     uid = enroll(client)

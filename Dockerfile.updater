@@ -1,12 +1,15 @@
 # Opt-in in-app update service. It needs the Docker socket, so it is not part
 # of the default Compose profile. See docs/updates.md before enabling it.
-FROM python:3.12-alpine
+# The digest names the exact image. Take the newest one of the same tag now and then:
+# it carries the operating system's fixes, and servers get it with the next update.
+FROM python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc
 # pg_dump must be at least the PostgreSQL server's major version.
 RUN apk add --no-cache git openssh-client docker-cli docker-cli-compose docker-cli-buildx postgresql17-client
 # cryptography lets backup verification decrypt a stored credential and encrypts
 # off-box copies; asyncssh sends them to an SFTP server (backup_offsite.py).
-RUN pip install --no-cache-dir cryptography==51.0.1 asyncssh==2.24.2
 WORKDIR /srv
+COPY requirements-updater.lock ./
+RUN pip install --no-cache-dir --require-hashes -r requirements-updater.lock
 COPY updater.py system_backup.py backup_offsite.py ./
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 CMD ["python","updater.py"]

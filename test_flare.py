@@ -3,6 +3,8 @@ take part, and that nobody learns whose firewall reported an address.
 The addresses are arbitrary public ones."""
 
 import json
+import subprocess
+import sys
 
 import pytest
 
@@ -544,3 +546,10 @@ def test_a_failed_round_keeps_the_list(firewall, monkeypatch):
     with db.engine.connect() as c:
         assert set(flare.hits(c)) == {GUESSER}
         assert flare._state(c)[0]["error"]
+
+
+@pytest.mark.parametrize("name", ["flare", "reports", "firewall_feeds"])
+def test_it_loads_as_the_first_module(name):
+    """flare.py and firewall_feeds.py need each other. No order of loading may break them."""
+    done = subprocess.run([sys.executable, "-c", f"import {name}"], check=False, capture_output=True, text=True)  # fmt: skip
+    assert done.returncode == 0, done.stderr[-2000:]

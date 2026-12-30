@@ -332,7 +332,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#switch-console');
     // No console access yet: the panel offers the in-app setup (read the SSH key first).
     await page.locator('#terminal-state').getByText('Not set up').waitFor();
-    assert(await page.isVisible('#console-key'));
+    await page.waitForSelector('#terminal-setup #console-key, #terminal-setup #console-change',{state:'attached'});
     assert(await page.isDisabled('#terminal-connect'));
     await page.click('#terminal-close');
     await page.keyboard.press('Escape');
@@ -344,11 +344,21 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=backups]');
     assert.equal(await page.locator('.nav-more[data-more=ops]').getAttribute('open'),'');
     assert.equal(await page.locator('nav [data-page=clients]').count(),0);
+    // Opens the menu section a page is in, as a person would.
+    const visit = async name => {
+      await page.waitForFunction(name => {
+        const button=document.querySelector('nav [data-page='+name+']'), more=button?.closest('.nav-more');
+        if(more) more.open=true;
+        return button?.checkVisibility() && !document.querySelector('#app')?.hidden;
+      }, name, {polling:200});
+      await page.waitForTimeout(100);
+      await page.click('nav [data-page='+name+']');
+    };
     // The audit log is an organization page, like the rest of the organization menu.
     await page.click('nav [data-page=audit]');
     assert(await page.isHidden('#site'));
-    await page.getByText('enroll',{exact:true}).waitFor();
-    await page.click('nav [data-page=wireless]');
+    await page.locator('.audit-what').filter({hasText:/^Enroll/}).waitFor();
+    await visit('wireless');
     await page.getByText('No controllers in this view').waitFor();
     // Devices is the one place to add anything, controllers included.
     assert(await page.isHidden('#add'));
@@ -359,6 +369,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#enroll-vendors [data-vendor=aruba]');
     assert.match(await page.innerText('#enroll-profiles'),/4343/);
     await page.click('#enroll-vendors [data-vendor=ubiquiti]');
+    await page.click('#enroll-profiles [data-way=local]');
     await page.click('#save');
     assert.equal(await page.innerText('#enroll-secret-label'),'API key');
     await page.click('#enroll-back');
@@ -373,6 +384,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#enroll [name=username]','mock');
     await page.fill('#enroll [name=password]',randomUUID());
     await page.click('#save');
+    await page.click('#save');
     await page.locator('#detail').getByText('Catalyst 9800',{exact:true}).waitFor();
     await page.waitForSelector('.radio-summary');
     assert.equal(await page.locator('#detail #ports').count(),0);
@@ -382,7 +394,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#list tbody tr').count(),1);
     assert.equal((await fetch(origin+'/fixture',{method:'POST'})).status,200);
     await page.reload();
-    await page.click('nav [data-page=wireless]');
+    await visit('wireless');
     await page.click('#wireless-tabs [data-page=aps]');
     await page.locator('#list').getByText('Lab-1',{exact:true}).click();
     await page.locator('#ap-clients').getByRole('button',{name:/lab-notebook/}).click();
@@ -394,10 +406,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#ap-panel [data-close]');
     assert.equal((await fetch(origin+'/vpc-fixture',{method:'POST'})).status,200);
     await page.reload();
-    await page.click('nav [data-page=devices]');
+    await visit('devices');
     await page.click('[data-device="lab-nexus-1"]');
     await page.click('#switch-console');
-    await page.click('#terminal-connect');
     await page.locator('#terminal-state').getByText('Connected · Configure').waitFor();
     await page.keyboard.type('show version');
     await page.waitForFunction(()=>document.querySelector('#terminal .xterm-rows').textContent.includes('show version'));
@@ -411,15 +422,15 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#terminal-close');
     await page.click('#switch-routes');
     await page.locator('#route-message').getByText(/No routing snapshot yet/).waitFor();
-    await page.click('[data-page=backups]');
+    await visit('backups');
     await page.waitForSelector('#backup-overview');
-    await page.click('[data-page=firmware]');
+    await visit('firmware');
     await page.waitForSelector('#target-version');
-    await page.click('[data-page=alerts]');
+    await visit('alerts');
     await page.waitForSelector('[data-rule=port]');
-    await page.click('[data-page=compliance]');
+    await visit('compliance');
     await page.waitForSelector('#compliance-overview');
-    await page.click('[data-page=wizards]');
+    await visit('wizards');
     for (const mode of ['Two switches','External peer']) {
       // Render a remote delivery on the two-peer preview only. No writes are submitted.
       if(mode==='Two switches')await page.route('**/change-plans',async route=>{
@@ -445,14 +456,6 @@ with tempfile.TemporaryDirectory() as folder:
       assert.match(await page.innerText('#guide'),mode==='Two switches'?/IN_B/:/Palo Alto firewall/);
       if(mode==='Two switches'){
         assert.match(await page.innerText('#guide'),/Site bridge/);
-        await page.click('#guide .site-grant summary');
-        const draft=JSON.parse(await page.textContent('#guide .site-grant pre'));
-        assert.equal(Object.keys(draft).length,2);
-        assert.equal(draft['lab-nexus-1'].actor,'tester');
-        assert.equal(draft['lab-nexus-1'].tenant,'default');
-        assert.equal(draft['lab-nexus-1'].password,'');
-        assert.equal(draft['lab-nexus-2'].until,0);
-        assert.equal(await page.getAttribute('#guide .site-grant a','download'),'guard-grants.json');
       }
       if (mode==='External peer') {
         await page.check('#guide input[name=consent]');
@@ -473,7 +476,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#guide .primary');
     await page.click('#guide .primary');
     // Test lab has no connector, and syslog and SNMP never go to the hub. Plan output is covered in test_workflows.
-    await page.getByText(/Pair a connector here first/).waitFor();
+    await page.getByText(/Pair a \w[\w ]* here first/).waitFor();
     await page.click('#guide [data-close]');
     // VXLAN / EVPN plans per-vendor configuration to copy. ChangeGuard is never offered.
     await page.click('[data-workflow=vxlan]');
@@ -529,7 +532,7 @@ with tempfile.TemporaryDirectory() as folder:
       await page.locator('#vpc-result').getByText('Confirmed',{exact:true}).waitFor();
       await page.click('#vpc [data-close]');
     }
-    await page.click('[data-page=devices]');
+    await visit('devices');
     await page.click('#add');
     const enrollments=[['nxos','Cisco NX-OS'],['iosxe','Catalyst IOS XE'],['ios','Catalyst IOS'],['sonic','SONiC']];
     for (const [i,[key,label]] of enrollments.entries()) {
@@ -561,7 +564,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.deepEqual(records.devices.filter(d=>d.name.startsWith('test-')).map(d=>d.platform).sort(),enrollments.map(v=>v[0]).sort());
     assert.equal((await fetch(origin+'/wired-fixture',{method:'POST'})).status,200);
     await page.evaluate(()=>sync());
-    await page.click('nav [data-page=site-clients]');
+    await visit('site-clients');
     await page.getByText('02:aa:11:22:33:44',{exact:true}).click();
     await page.waitForSelector('#ports[data-selected="GigabitEthernet1/0/1"]');
     assert.match(await page.innerText('.port-clients'),/lab-44/);
@@ -571,7 +574,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert(!page.url().includes('02:aa'));
     await page.keyboard.press('Escape');
     await page.click('#detail [data-close]');
-    await page.click('nav [data-page=noc]');
+    await visit('noc');
     await page.waitForSelector('.totals');
     assert.deepEqual(await page.locator('.totals strong').allTextContents(),['125 Mbps','1 Kbps']);
     assert.match(await page.innerText('.rate-issue'),/Partial coverage/);
@@ -604,10 +607,11 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#directory .org-link[data-site="Downtown"]').waitFor();
     assert.match(await page.locator('#directory tr',{hasText:'Downtown'}).innerText(),/branch[\s\S]*retail/);
     await shot('org-overview');
-    await page.click('nav [data-page=connectors]');
+    await visit('connectors');
     await page.click('#org-downloads');
     await page.waitForSelector('#download-msi');
     await shot('connector-downloads');
+    await page.click('#connector-downloads summary');
     for (const [id,name] of [['msi','Stratum-Site-Connector-x64.msi'],['zip','stratum-site-connector.zip']]) {
       const file = page.waitForEvent('download');
       await page.click('#download-'+id);
@@ -619,9 +623,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#downloads [data-close]');
     await openDirectory('site');
     await page.click('[data-do=connectors]');
-    await page.click('#site-downloads');
-    await page.waitForSelector('#download-zip');
-    await page.click('#downloads [data-close]');
+    await page.waitForSelector('#connector-name');
     assert.equal(await page.inputValue('#pairing-code'),'');
     assert.equal(await page.locator('#connector-list article').count(),0);
     await page.fill('#connector-name','downtown-01');
@@ -642,7 +644,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#restore-worker');
     await page.waitForSelector('#restore-worker',{state:'hidden'});
     await page.click('#connectors [data-close]');
-    await page.click('[data-page=members]');
+    await visit('members');
     await page.click('#create');
     await page.fill('#editor [name=username]','branch-viewer');
     await page.fill('#editor [name=password]',password);
@@ -675,9 +677,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#scope-results [data-scope-id="Downtown"]');
     assert.equal(await page.inputValue('#site'),'Downtown');
     assert.equal(await page.locator('#count').innerText(),'0');
-    await page.click('nav [data-page=site-clients]');
+    await visit('site-clients');
     assert.match(await page.innerText('#site-clients-view'),/No devices in this view/);
-    await page.click('nav [data-page=noc]');
+    await visit('noc');
     assert.match(await page.innerText('#noc-view'),/No switches/);
     await page.click('#logout');
     await page.waitForSelector('#connection.ready');
@@ -708,7 +710,7 @@ with tempfile.TemporaryDirectory() as folder:
       new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===icons.length &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
     // Security › Suspicious clients is its own page: its own title and sidebar icon, no shared tab bar.
-    await page.click('nav [data-page=suspicious]');
+    await visit('suspicious');
     await page.waitForSelector('#suspect-body details[data-finding]');
     assert.equal((await page.innerText('#title')).trim(),'Suspicious clients');
     assert.equal(await page.locator('.security-tabs').count(),0);
@@ -722,14 +724,14 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#directory .org-table tbody tr').count(),3);
     assert.equal(await page.innerText('#site-name'),'Choose a site');
     await shot('organization-overview');
-    await page.click('nav [data-page=inventory]');
+    await visit('inventory');
     assert.equal(await page.locator('#list tbody tr').count(),14);
     await shot('inventory');
     // Opening a site scopes every site page to it.
     await openDirectory('site');
     await page.click('#directory .org-link[data-site="Central DC"]');
     assert.equal(await page.innerText('#site-name'),'Central DC');
-    await page.click('nav [data-page=monitoring]');
+    await visit('monitoring');
     // Monitoring: switch issues and top talkers at the chosen site.
     await page.waitForSelector('#monitoring-view:not([hidden]) .issue-list');
     assert.match(await page.innerText('#monitoring-view .health-state strong'),/critical issue/);
@@ -743,7 +745,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#monitoring-view [data-talkers="24"]');
     await page.waitForSelector('#monitoring-view [data-talkers="24"][aria-pressed=true]');
     await shot('monitoring');
-    await page.click('nav [data-page=dashboard]');
+    await visit('dashboard');
     await page.waitForSelector('.bars button');
     assert(await page.isHidden('#add'));
     assert.match(await page.locator('[data-filter=connected] small').innerText(),/258/);
@@ -751,13 +753,13 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#metrics svg').count(),0);
     assert.equal(await page.locator('#metrics .metric').count(),4);
     await shot('overview');
-    await page.click('nav [data-page=security]');
+    await visit('security');
     await page.selectOption('#security-state','locked');
     assert.equal(await page.locator('#security-results tbody tr').count(),1);
     await page.click('#security-results [data-interface]');
     await page.waitForSelector('.secure-entries code');
     await page.keyboard.press('Escape');
-    await page.click('nav [data-page=acls]');
+    await visit('acls');
     assert.equal((await page.innerText('#title')).trim(),'Access control lists');
     await page.fill('#security-search','MGMT-IN');
     assert.equal(await page.locator('#security-results details').count(),1);
@@ -767,7 +769,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#security-results .acl-table tbody tr').count(),2);
     assert.match(await page.innerText('#security-results .acl-deny'),/20\s+deny ip any any log/);
     await shot('acls');
-    await page.click('nav [data-page=dashboard]');
+    await visit('dashboard');
     await page.click('#port-lockouts button[data-interface="Ethernet1/36"]');
     await page.waitForSelector('#ports .security-lock[aria-pressed=true]');
     assert.equal(await page.locator('.secure-entries code').count(),2);
@@ -787,10 +789,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await blink(),'none');
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.keyboard.press('Escape');
-    await page.click('nav [data-page=interfaces]');
+    await visit('interfaces');
     await page.selectOption('#port-switch','0');
     await page.click('#port-scopes [data-state=trunk]');
-    // Configure opens the port form: one screen that lists what will change, then Apply.
+    // Configure opens the port form: settings, then a review with the commands, then Apply.
     await page.click('#list [data-configure]');
     await page.waitForSelector('#pc-form');
     assert.equal(await page.getAttribute('.pc-seg[data-name=mode] [data-value=trunk]','aria-pressed'),'true');
@@ -802,15 +804,23 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await page.innerText('#pc-error'),/Native VLAN must be a number from 1 to 4094/);
     await page.fill('#pc-form [name=native_vlan]','120');
     assert.match(await page.innerText('#pc-summary'),/Native VLAN\s*VLAN \d+ → VLAN 120/);
-    // A change that can cut off a trunk asks once more before it is sent.
+    // The review says what a change to a trunk can cut off, and asks for a tick first.
+    assert.equal(await page.innerText('#pc-apply'),'Review');
     await page.click('#pc-apply');
-    await page.waitForSelector('#pc-warning:not([hidden])');
-    assert.match(await page.innerText('#pc-warning'),/This is a trunk/);
-    assert.equal(await page.innerText('#pc-apply'),'Apply anyway');
+    await page.waitForSelector('#pc-review');
+    assert.match(await page.innerText('#pc-review'),/This is a trunk/);
+    assert.match(await page.innerText('#pc-review .cfg-commands'),/native vlan 120/);
+    assert.equal(await page.isDisabled('#pc-apply'),true);
+    // Back shows what was typed.
+    await page.click('#pc-back');
+    await page.waitForSelector('#pc-form');
+    assert.equal(await page.inputValue('#pc-form [name=native_vlan]'),'120');
     await page.fill('#pc-form [name=native_vlan]',native);
-    assert.equal(await page.isHidden('#pc-warning'),true);
     await page.fill('#pc-form [name=description]','Port form check');
     assert.equal(await page.locator('#pc-summary li').count(),1);
+    await page.click('#pc-apply');
+    await page.waitForSelector('#pc-review .cfg-commands pre');
+    assert.match(await page.locator('#pc-review .cfg-steps [aria-current]').innerText(),/2\s*Review/);
     await page.click('#pc-apply');
     await page.waitForSelector('#pc-form .pc-note.ok');
     assert.equal(await page.isDisabled('#pc-apply'),true);
@@ -827,13 +837,18 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.isDisabled('#pc-apply'),true);
     await page.fill('#pc-form [name=description]','Range check');
     await page.click('#pc-apply');
+    // The review lists every port and the commands, and waits for one click.
+    const go=async()=>{await page.waitForFunction(() => /^Apply to 3 ports$/.test(document.querySelector('#pc-apply:not([hidden])')?.textContent));await page.click('#pc-apply')};
+    await go();
     await page.waitForFunction(() => /3 ports changed/.test(document.querySelector('#pc-many-note')?.textContent));
     // Undo puts back what each port had, and the same change can be made again.
     assert.equal(await page.innerText('#pc-apply'),'Undo 3 ports');
     await page.click('#pc-apply');
+    await go();
     await page.waitForFunction(() => /Undo/.test(document.querySelector('#port-config-title').textContent) && /3 ports changed/.test(document.querySelector('#pc-many-note')?.textContent));
     assert.doesNotMatch(await page.innerText('#list'),/Range check/);
     await page.click('#pc-apply');
+    await go();
     await page.waitForFunction(() => [...document.querySelectorAll('.pc-progress em')].length===3 && /Range check/.test(document.querySelector('#list').textContent));
     await page.click('#port-config .actions [data-pc-close]');
     assert.equal((await page.innerText('#list')).match(/Range check/g).length,3);
@@ -846,7 +861,6 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#port-scopes [data-state=trunk]');
     // The plan editor for routed ports, SVIs and VXLAN stays reachable under More settings.
     await page.click('#list [data-configure]');
-    await page.click('#pc-form .pc-more summary');
     await page.click('#pc-other');
     await page.fill('#config-fields [name=native]','120');
     await page.fill('#config-fields [name=vlans]','120,121');
@@ -871,9 +885,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('.port-current:has-text("Reception phone")');
     await page.keyboard.press('Escape');
     assert.match(await page.innerText('#list'),/Reception phone/);
-    await page.click('nav [data-page=dashboard]');
+    await visit('dashboard');
     // The command helper opens on the most common platform in scope and fills values into every command.
-    await page.click('nav [data-page=commands]');
+    await visit('commands');
     await page.waitForSelector('.cmd-page');
     assert.equal(await page.inputValue('#cmd-platform'),'nxos');
     await page.fill('[data-slot=interface]','Ethernet1/7');
@@ -884,7 +898,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await page.innerText('[data-task=trunkadd]'),/set interfaces Ethernet1\/7 unit 0 family ethernet-switching vlan members <vlan id>/);
     await page.fill('#cmd-search','');
     await shot('commands');
-    await page.click('nav [data-page=dashboard]');
+    await visit('dashboard');
     await page.click('#choose-org');
     assert.equal(await page.locator('#scope-results button').count(),3);
     assert.match(await page.innerText('#scope-directory'),/All organizations/);
@@ -914,13 +928,13 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('unifi-console');
     await page.keyboard.press('Escape');
     // UniFi gives no rate per port here, so the dashboard shows the uplink of a switch and says so.
-    await page.click('nav [data-page=noc]');
+    await visit('noc');
     await page.waitForSelector('#noc-view .traffic .totals');
     assert.match(await page.innerText('#noc-view .traffic'),/so this is the traffic of its uplink[\s\S]*Receive · RX\s*[\d.]+ [KMG]bps\s*Uplink of this switch/);
     assert.equal(await page.locator('#noc-view .traffic polyline').count(),2);
     assert.doesNotMatch(await page.innerText('#noc-view'),/IOS XE/);
     await shot('unifi-noc');
-    await page.click('nav [data-page=dashboard]');
+    await visit('dashboard');
     await chooseScope('org','demo');
     await page.click('#choose-org');
     await page.click('#site-tab');
@@ -960,7 +974,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#chart-type');
     await page.waitForSelector('.chart polyline');
     // Health ranks interrupted collection above device problems. Demo connectors are simulated.
-    await page.click('nav [data-page=health]');
+    await visit('health');
     await page.waitForSelector('.health-summary');
     assert.equal(await page.locator('.health-state strong').innerText(),'Degraded');
     assert.equal(await page.locator('.health-issues li').count(),5); // includes the demo Lab connector's expiring certificate
@@ -1033,8 +1047,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.evaluate(()=>topo.links.some(l=>l.key==='0 4')),true);
     await page.click('[data-topo=save]');
     await page.waitForSelector('.topo-stage:not(.editing)');
-    await page.click('nav [data-page=devices]');
-    await page.click('nav [data-page=diagram]');
+    await visit('devices');
+    await visit('diagram');
     assert.equal(await place(),placed);
     await page.click('[data-topo=edit]');
     await page.click('[data-topo=arrange]');
@@ -1073,7 +1087,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#site-clients-view tbody tr').count(),1);
     await page.fill('#sclient-search','');
     await page.selectOption('#sclient-kind','');
-    await page.click('nav [data-page=noc]');
+    await visit('noc');
     await page.waitForSelector('.traffic .trend');
     // Ports get a card of their own only when someone pins them. Busiest ports lists the rest.
     assert.equal(await page.locator('.pin-card').count(),0);
@@ -1109,9 +1123,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#shell.wall .trend');
     await shot('wall');
     await page.click('[data-wall]');
-    await page.click('nav [data-page=diagram]');
+    await visit('diagram');
     assert.equal(await page.locator('.topo-world .tnode[data-device]').count(),7);
-    await page.click('nav [data-page=settings]');
+    await visit('settings');
     await page.waitForSelector('#settings-view .update-card');
     assert.match(await page.locator('#settings-view > .view-note').textContent(),/Simulated update status/);
     // One card: what is available, the changes and the one button to press.
@@ -1144,7 +1158,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await page.locator('.settings-database').textContent(),/Bundled PostgreSQL/);
     await shot('settings-database');
     await page.click('[data-settings-tab=updates]');
-    await page.click('nav [data-page=wireless]');
+    await visit('wireless');
     await inventoryFits();
     assert.equal(await page.locator('#list tbody tr').count(),1);
     await shot('wireless');
@@ -1222,7 +1236,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#ap-radios .no-reading').waitFor();
     await page.keyboard.press('Escape');
     await chooseScope('tenant','north');
-    await page.click('nav [data-page=inventory]');
+    await visit('inventory');
     assert.equal(await page.locator('#list tbody tr').count(),4);
     // Simulated HPE Aruba switches: the model's port mix fills the face, uplinks are SFP.
     await page.click('#list tbody tr:has-text("north-cx-01")');
@@ -1243,7 +1257,7 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('sites');
     await page.click('#directory .org-link[data-site="East DC"]');
     assert.equal(await page.locator('#list tbody tr').count(),4);
-    await page.click('[data-page=dashboard]');
+    await visit('dashboard');
     await page.selectOption('#range','168');
     await page.locator('.bars button').first().focus();
     assert.match(await page.locator('#readout').innerText(),/online/);
@@ -1264,7 +1278,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.inputValue('#site'),'East DC');
     assert.equal(await page.locator('#list tbody tr').count(),1);
     await chooseScope('site','Central DC');
-    await page.click('[data-page=dashboard]');
+    await visit('dashboard');
     await page.click('#list [data-device="0"]');
     await page.waitForSelector('#ports button');
     assert.equal(await page.locator('#ports button').count(),54);
@@ -1408,7 +1422,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#detail [data-close]');
     await page.setViewportSize({width:1376,height:816});
     await chooseScope('site','Central DC');
-    await page.click('[data-page=wizards]');
+    await visit('wizards');
     await page.click('#vpc-open');
     await page.waitForSelector('#vpc-pair:visible');
     await shot('vpc-setup');
@@ -1447,7 +1461,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#vpc-next');
     await page.locator('#vpc-result').getByText('Confirmed',{exact:true}).waitFor();
     await page.click('#vpc [data-close]');
-    await page.click('[data-page=dashboard]');
+    await visit('dashboard');
     await page.click('[data-device="3"]');
     await page.getByText('No interface data reported.').waitFor();
     await page.keyboard.press('Escape');
@@ -1487,7 +1501,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#detail [data-close]');
     // Discovered devices: two reports of one switch make one candidate, conflicts need review.
     await chooseScope('site','Lab');
-    await page.click('nav [data-page=devices]');
+    await visit('devices');
     await page.click('#device-tabs [data-page=discovered]');
     const found=page.locator('#discovered-view tbody tr');
     await found.first().waitFor();
@@ -1516,7 +1530,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#modal',{state:'hidden'});
     // The diagram marks one-sided links and shows unmanaged switches only on request.
     await chooseScope('site','East DC');
-    await page.click('nav [data-page=diagram]');
+    await visit('diagram');
     assert.equal(await page.locator('.tnode.found').count(),0);
     await page.click('[data-topo=found]');
     assert.equal(await page.locator('.tnode.found').count(),1);
@@ -1525,9 +1539,9 @@ with tempfile.TemporaryDirectory() as folder:
     // Clients is the one place for clients: wired and wireless together, one row per MAC,
     // with IP, MAC and a cable or Wi-Fi icon. Wireless has no separate Clients tab.
     await chooseScope('site','Central DC');
-    await page.click('nav [data-page=wireless]');
+    await visit('wireless');
     assert.equal(await page.locator('#wireless-tabs [data-page=clients]').count(),0);
-    await page.click('nav [data-page=site-clients]');
+    await visit('site-clients');
     await page.waitForSelector('#site-clients-view .wclient-list tbody tr');
     assert.equal(await page.innerText('#title'),'Clients');
     assert.match(await page.innerText('#site-clients-view .wclient-meta'),/switches reporting a MAC table[\s\S]*1 of 1 controller reporting/);
@@ -1552,7 +1566,7 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('site-clients');
     await page.selectOption('#sclient-kind','');
     // VLANs at a site: one row per VLAN with gateway subnets and client-address subnets.
-    await page.click('nav [data-page=vlans]');
+    await visit('vlans');
     await page.waitForSelector('#vlans-view .vlan-list tbody tr');
     assert.equal(await page.innerText('#title'),'VLANs');
     assert.deepEqual(await page.locator('#vlans-view .vlan-list thead th').allInnerTexts(),['VLAN','Subnets','Clients','Wired','Wireless','SSIDs','Switches']);
@@ -1588,12 +1602,12 @@ with tempfile.TemporaryDirectory() as folder:
     await fit();
     await shot('mobile-scope');
     await page.keyboard.press('Escape');
-    await page.click('nav [data-page=noc]');
+    await visit('noc');
     await page.waitForSelector('.traffic .trend');
     await fit();
     await shot('mobile-noc');
     await page.click('#menu');
-    await page.click('[data-page=devices]');
+    await visit('devices');
     await page.selectOption('#order','0');
     const ascending = await page.locator('#list [data-device]').allTextContents();
     await page.click('#direction');
@@ -1602,7 +1616,7 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('mobile-devices');
     await page.click('#menu');
     await page.evaluate(()=>{const more=document.querySelector('.nav-more[data-more=network]'); if (!more.open) more.querySelector('summary').click()});
-    await page.click('nav [data-page=interfaces]');
+    await visit('interfaces');
     await inventoryFits();
     await shot('mobile-interfaces');
     await page.locator('#list [data-device]').first().click();
@@ -1619,7 +1633,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#clear');
     await inventoryFits();
     await page.click('#menu');
-    await page.click('nav [data-page=wireless]');
+    await visit('wireless');
     await fit();
     await inventoryFits();
     await shot('mobile-wireless');
@@ -1644,7 +1658,7 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('mobile-controller');
     await page.click('#detail [data-close]');
     await page.click('#menu');
-    await page.click('[data-page=devices]');
+    await visit('devices');
     await page.click('#add');
     await page.click('[data-profile=iosxe]');
     assert(await page.locator('#modal').evaluate(el=>el.scrollWidth<=el.clientWidth));

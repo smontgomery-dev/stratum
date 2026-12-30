@@ -32,12 +32,12 @@ function topoKey(value) {
 }
 function shortPort(name) {
   return String(name || '').replace(/^ethernet/i,'Eth').replace(/^gigabitethernet/i,'Gi').replace(/^tengigabitethernet/i,'Te')
-    .replace(/^twentyfivegige/i,'Twe').replace(/^fortygigabitethernet/i,'Fo').replace(/^hundredgige/i,'Hu').replace(/^port-channel/i,'Po');
+    .replace(/^twentyfivegige/i,'Twe').replace(/^twogigabitethernet/i,'Tw').replace(/^fivegigabitethernet/i,'Fi').replace(/^fortygigabitethernet/i,'Fo').replace(/^hundredgige/i,'Hu').replace(/^port-channel/i,'Po');
 }
 // The same port is written differently by the two ends: Et1, Ethernet1; Gi 1/0/1; ge-0/0/1.0; Port 5, 5.
 function portKey(name) {
   return shortPort(String(name || '').trim()).toLowerCase().replace(/\s+/g,'').replace(/^interface/,'')
-    .replace(/^twogigabitethernet/,'tw').replace(/^fivegigabitethernet/,'fi').replace(/^fastethernet/,'fa').replace(/^tengige/,'te')
+    .replace(/^fastethernet/,'fa').replace(/^tengige/,'te')
     .replace(/^et(?=\d)/,'eth').replace(/^port(?=\d)/,'').replace(/^((?:ge|xe|et|mge|fe|ae)-?[\d/:]+)\.\d+$/,'$1');
 }
 const samePortName = (a,b) => portKey(a) === portKey(b);

@@ -485,3 +485,53 @@ def test_new_accounts_need_a_good_password(client):
     assert refused.status_code == 422 and "easy to guess" in refused.text
     body["password"] = "violet tractor canyon"
     assert client.post("/members", json=body).is_success
+
+
+def test_large_requests_are_refused_before_they_are_kept(client, monkeypatch):
+    import body_limit
+
+    big = body_limit.STRANGER + 1
+    post = {"content-type": "application/json"}
+
+    def pieces(size):
+        for _ in range(size // 65536 + 1):
+            yield b" " * 65536
+
+    # A stranger: by its Content-Length, or counted while it comes in without one.
+    for path, size in (
+        ("/login", body_limit.SIGN_IN + 1),
+        ("/auth/passkey", body_limit.SIGN_IN + 1),
+        ("/auth/saml/duo/acs", body_limit.SAML + 1),
+        ("/flare/intended", big),
+    ):
+        for content in (b" " * size, pieces(size)):
+            refused = client.post(path, content=content, headers=post)
+            assert refused.status_code == 413, path
+            assert refused.headers["connection"] == "close"
+            assert "content-security-policy" in refused.headers
+    # A made-up session does not raise the limit.
+    client.cookies.set("session", "made-up")
+    assert client.post("/flare/intended", content=b" " * big).status_code == 413
+    client.cookies.clear()
+    # A normal sign-in fits, and a valid session may send more, up to its own limit.
+    assert sign_in(client).is_success
+    assert client.post("/no-such-page", content=b" " * big).status_code in (404, 405)
+    monkeypatch.setattr(body_limit, "MEMBER", big)
+    assert client.post("/no-such-page", content=b" " * (big + 1)).status_code == 413
+    # Image chunks go to a file and are counted there.
+    chunk = "/software/uploads/" + "0" * 32
+    assert client.put(chunk, content=b" " * (big + 1)).status_code != 413
+    client.post("/logout")
+    assert client.put(chunk, content=b" " * (big + 1)).status_code == 413
+
+
+def test_older_access_gate_covers_the_console_socket(client, monkeypatch):
+    import api
+    import security
+
+    ws = SimpleNamespace(headers={"cf-access-jwt-assertion": "a.b.c"})
+    monkeypatch.setattr(security, "access_required", lambda request: True)
+    monkeypatch.setattr(security, "access_identity", lambda token: None)
+    assert api.access_websocket(ws) == "missing"
+    monkeypatch.setattr(security, "access_identity", lambda token: {"email": "a@b.c"})
+    assert api.access_websocket(ws) is None

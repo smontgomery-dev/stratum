@@ -34,6 +34,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import io
 import json
 import re
 import secrets
@@ -1401,9 +1402,51 @@ def start(c, request, cid: str) -> tuple[str, str]:
     return oidc_start(c, request, item)
 
 
+# Real responses stay far below these. Checking a signature means writing its XML out in
+# a fixed form first, before anything shows who sent it, and that work grows with the
+# namespaces in scope times the elements. A crafted response of 150 KB took minutes.
+MAX_NAMESPACES = 64  # different ones in the whole response
+MAX_NAMESPACE_TEXT = 1024
+MAX_SIGNATURES = 4
+MAX_SIGNED_INFO = 100  # elements in one SignedInfo
+
+
+def _check_shape(document: bytes, who: str):
+    """Refuse a response that is only built to be slow to check."""
+    from lxml import etree
+
+    seen = set()
+    events = etree.iterparse(
+        io.BytesIO(document),
+        events=("start-ns", "end"),
+        resolve_entities=False,
+        no_network=True,
+        load_dtd=False,
+        huge_tree=False,
+    )
+    signatures = 0
+    for event, found in events:
+        if event == "start-ns":
+            seen.add(found)
+            fits = (
+                len(seen) <= MAX_NAMESPACES
+                and sum(map(len, found)) <= MAX_NAMESPACE_TEXT
+            )
+        elif found.tag == f"{{{DS}}}Signature":
+            signatures += 1
+            fits = signatures <= MAX_SIGNATURES
+        elif found.tag == f"{{{DS}}}SignedInfo":
+            fits = sum(1 for _ in found.iter()) <= MAX_SIGNED_INFO
+        else:
+            continue
+        if not fits:
+            raise SignInError(f"{who}'s SAML response could not be read.")
+
+
 def _verify_signature(document: bytes, certificate: str, who: str):
     """Return the elements the IdP signed (Response or Assertion), verified
     against any of the saved certificates."""
+    from lxml import etree
     from signxml import InvalidInput, InvalidSignature, SignatureMethod, XMLVerifier
     from signxml.verifier import SignatureConfiguration
 
@@ -1426,7 +1469,7 @@ def _verify_signature(document: bytes, certificate: str, who: str):
             results = XMLVerifier().verify(
                 document, x509_cert=cert, expect_config=config, parser=_parser()
             )
-        except (InvalidSignature, InvalidInput, ValueError):
+        except (InvalidSignature, InvalidInput, ValueError, etree.LxmlError):
             continue
         results = results if isinstance(results, list) else [results]
         return [r.signed_xml for r in results if r.signed_xml is not None]
@@ -1472,6 +1515,7 @@ def read_saml_response(
             f"{who} did not complete the sign-in."
             + (f" {message[:300]}" if message else "")
         )
+    _check_shape(document, who)
     signed = _verify_signature(document, item["certificate"], who)
     # Read only from what the signature covers, never from the outer document.
     assertions = []
@@ -1538,6 +1582,20 @@ class SignatureMismatch(SignInError):
     """The response did not verify with the saved certificate."""
 
 
+# A response that does not verify costs its sender nothing, so the metadata is not read
+# again for each one: connection -> when it last was.
+REFRESH_SECONDS = 60
+_refreshed: dict[str, float] = {}
+
+
+def _refresh_due(cid: str) -> bool:
+    t = time.monotonic()
+    if t - _refreshed.get(cid, -REFRESH_SECONDS) < REFRESH_SECONDS:
+        return False
+    _refreshed[cid] = t
+    return True
+
+
 def saml_callback(c, request, cid: str, form: dict) -> str:
     handle = form.get("RelayState", "")
     flow = open_flow(c, cid, handle)
@@ -1553,6 +1611,8 @@ def saml_callback(c, request, cid: str, form: dict) -> str:
     except SignatureMismatch:
         # The identity provider may have rolled its certificate: read the
         # metadata URL once and try again with what it publishes now.
+        if not _refresh_due(cid):
+            raise
         try:
             changed = refresh_metadata(c, cid, "sso")[0]
         except HTTPException:

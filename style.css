@@ -107,10 +107,11 @@ form label {display:block;font-weight:520;font-size:13px;margin-bottom:8px}
 #access-mode.settings-form {grid-template-columns:1fr}
 .access-modes label.inline span {display:grid;gap:2px}
 .access-modes label.inline small {color:var(--muted);font-size:12px}
-.person-panel {position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);z-index:30;overflow:auto;background:var(--panel,var(--raised));border-left:1px solid var(--border);box-shadow:-8px 0 24px rgb(0 0 0 / .18);padding:18px 20px;display:grid;gap:14px;align-content:start}
-.person-panel header {display:flex;align-items:center;justify-content:space-between;gap:10px}
-.person-panel h2 {margin:0 auto 0 0;font-size:18px}
-.person-panel header .avatar {--size:44px;font-size:15px}
+#person-panel {width:min(520px,94vw);padding:20px 22px}
+#person-panel[open] {display:grid;gap:14px;align-content:start}
+#person-panel header {background:none;border:0;padding:0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+#person-panel h2 {margin:0 auto 0 0;font-size:18px}
+#person-panel header .avatar {--size:44px;font-size:15px}
 .person-actions {display:grid;gap:8px}
 .person-actions button {justify-content:flex-start}
 .person-signin {display:grid;gap:2px}
@@ -692,24 +693,29 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #site-network input {flex:1;min-width:0;font-family:var(--mono)}
 #connector-setup .setup-command {display:flex;gap:8px;align-items:center;margin-top:12px}
 #connector-setup .setup-command code {flex:1;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:12px var(--mono);overflow-x:auto;white-space:nowrap}
-#site-downloads {margin-top:14px}
 #connector-downloads {display:grid;gap:12px;margin-top:16px}
 #connector-downloads details {color:var(--muted);font-size:12px}
 #connector-downloads summary {cursor:pointer}
 #connector-downloads details div {margin-top:10px}
 #connector-downloads code {display:block;overflow-wrap:anywhere;color:var(--text);user-select:all}
-#connector-downloads a {padding:12px;gap:12px;color:var(--text);border:1px solid var(--border);border-radius:9px;background:var(--raised)}
-#connector-downloads a:hover {background:var(--hover);border-color:var(--accent);text-decoration:none}
-#connector-downloads svg {color:var(--accent)}
-#connector-downloads small {display:block;font-weight:400;line-height:1.4}
-#connector-downloads a small {margin-top:3px}
+#connector-downloads article {display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--raised)}
+#connector-downloads article[hidden] {display:none}
+#connector-downloads article>svg {color:var(--accent);margin-top:1px}
+#connector-downloads article b {display:block;font-size:14px;font-weight:600}
+#connector-downloads small {display:block;margin:3px 0 0;font-weight:400;line-height:1.5;color:var(--secondary)}
+#connector-downloads .install-row {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+#connector-downloads .install-row[hidden] {display:none}
+#connector-downloads textarea {flex:1 1 200px;min-width:0;resize:none;font:12px/1.5 var(--mono);background:var(--input);border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);word-break:break-all}
+#connector-downloads a.button {display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 14px;border:1px solid var(--border);border-radius:8px;color:var(--text);text-decoration:none;font-weight:550}
+#connector-downloads a.button:hover {border-color:var(--accent)}
+#connector-downloads ul {list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px}
 #connector-list article {border-top:1px solid var(--line);padding:15px 0;display:flex;gap:12px;align-items:center;justify-content:space-between}
 #connector-list strong {margin-right:12px;overflow-wrap:anywhere}
 #connector-list small {margin:4px 0 0}
 #connector-list button {min-height:31px;font-size:12px;color:var(--red)}
 #connector-list details {font-size:12px;color:var(--muted);margin-top:6px;overflow-wrap:anywhere}
 #connector-list summary {cursor:pointer}
-#pair-connector,#connector-code {border-top:1px solid var(--line)}
+#connector-code {border-top:1px solid var(--line)}
 #connector-install {border-top:1px solid var(--line);padding-top:12px;display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
 #install-steps {margin:0;padding-left:20px;display:grid;gap:12px}
 #install-steps li {padding-left:4px}
@@ -735,7 +741,7 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #install-help {color:var(--muted);font-size:12px;line-height:1.5;flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
 #connector-failover {border-top:1px solid var(--line);padding-top:12px}
 #connector-failover > div {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
-#connector-failover span,#backup-help {color:var(--muted);font-size:12px}
+#connector-failover span {color:var(--muted);font-size:12px}
 #connector-failover select,#connector-updates select {width:100%}
 #connector-trust {border-top:1px solid var(--line);padding-top:12px}
 #connector-trust > div {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
@@ -771,7 +777,15 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #matches {padding-top:8px}
 #matches button {width:100%;justify-content:flex-start;min-height:42px;background:none;border:none}
 #matches small {margin-left:auto}
-#detail,#ap-panel,#client-panel {--inset:26px;width:min(810px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base);scroll-padding-top:105px}
+/* Devices, access points and clients open in the center of the screen. The height is
+   fixed so the window stays in place while its content loads. */
+#detail,#ap-panel,#client-panel,#client-drill {
+  --inset:26px;--wide:860px;--gap:clamp(12px,3dvh,32px);
+  width:min(var(--wide),100% - 48px);height:min(1100px,100dvh - 2*var(--gap));max-width:none;max-height:none;margin:auto;
+  padding:0 var(--inset) var(--inset);background:var(--base);scroll-padding-top:105px
+}
+#detail {--wide:1160px}
+#client-drill {--wide:920px}
 #detail .dialog-head,#ap-panel .dialog-head,#client-panel .dialog-head {
   flex-wrap:wrap;position:sticky;top:0;z-index:1;background:var(--base);
   padding:16px var(--inset);margin:0 calc(-1 * var(--inset)) 15px;border-bottom:1px solid var(--line)
@@ -813,7 +827,8 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 .station-link {text-align:left;line-height:1.45}
 .station-link small {font:11.5px/1.6 var(--mono);margin:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
 .station-link svg {flex:none}
-#client-panel::backdrop,#detail[open] ~ #ap-panel::backdrop {background:#03050921;backdrop-filter:none}
+/* A window on top of another one dims it without blurring twice. */
+#client-panel::backdrop,#detail[open] ~ #ap-panel::backdrop {background:#03050980;backdrop-filter:none}
 #client-meta {margin:0 0 18px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 #client-facts dd {white-space:pre-wrap}
 #client-facts dt,#client-panel .trend-head h3,.move strong,#signal-readout span {display:flex;align-items:center;gap:8px}
@@ -877,9 +892,8 @@ dd {overflow-wrap:anywhere;font-size:13px}
 .port-caption b {font-size:13px;font-weight:550}
 .port-caption small {margin:0;font-size:11px}
 /* A continuous rack face. Small screens pan across the same two rows. */
-#detail:has(.port-panel) {width:min(1100px,100%)}
 #detail:has(.port-panel) .dialog-head {z-index:3}
-#face-window {overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--stroke) var(--raised);padding:0 1px 6px;container-type:inline-size}
+:is(#face-window,#ss-face-window) {overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--stroke) var(--raised);padding:0 1px 6px;container-type:inline-size}
 #face-nav {display:flex;gap:6px}
 #face-nav button {padding:0 6px;min-height:33px;min-width:33px;border-radius:7px;justify-content:center}
 #face-nav button:disabled {opacity:.4}
@@ -890,102 +904,118 @@ dd {overflow-wrap:anywhere;font-size:13px}
 .face-label.rear-label {margin-top:8px}
 /* A rack-mount front panel drawn after the real model: rack ears, the vendor's
    finish, port blocks where the model has them, uplink module plates and the
-   management and console ports. Skins: silver (Catalyst 9000, Nexus), graphite
+   management and console ports. Ports, cages and screws look the same on every
+   make; the skin is the vendor's: silver (Catalyst 9000, Nexus), graphite
    (Catalyst 2960-X, Juniper, Aruba), slate (Arista), black (Dell, SONiC), white (UniFi). */
 .chassis {
   /* Sized so a 48 + 6 panel fits the detail view; larger faces pan. */
-  --face-col:clamp(22px,calc((100cqw - 345px)/27),30px);
-  --face-top:#3a4859;--face-bottom:#212c3a;--face-ink:#f2f5f9;--face-ear:#2c3846;--face-edge:#141b24;--face-plate:#1b2430;
-  display:flex;align-items:stretch;min-height:126px;border-radius:5px;position:relative;color:var(--face-ink);
+  --face-col:clamp(22px,calc((100cqw - 372px)/27),30px);
+  --socket-high:calc((var(--face-col) - 2px) * .88);
+  --face-top:#2b3644;--face-bottom:#1c2530;--face-ink:#eef2f7;--face-ear:#26303d;--face-edge:#3b4655;--face-plate:#151c25;
+  --cage-top:#929aa6;--cage-bottom:#646c79;--cage-edge:#a9b1bc;
+  display:flex;align-items:stretch;min-height:128px;border-radius:6px;position:relative;color:var(--face-ink);
   background:linear-gradient(180deg,var(--face-top),var(--face-bottom));
-  box-shadow:inset 0 1px #ffffff2e,inset 0 -1px #0000004d,0 3px 8px #0006,0 0 0 1px var(--face-edge)
+  box-shadow:inset 0 0 0 1px var(--face-edge),0 4px 12px #0005
 }
-.chassis.skin-silver {--face-top:#e9ecef;--face-bottom:#c9ced4;--face-ink:#1d242c;--face-ear:#d3d8dd;--face-edge:#8c949d;--face-plate:#b9bfc6}
-.chassis.skin-graphite {--face-top:#4c535b;--face-bottom:#383e45;--face-ink:#eef1f4;--face-ear:#454b52;--face-edge:#1c2024;--face-plate:#2c3137}
-.chassis.skin-slate {--face-top:#5b6673;--face-bottom:#46505b;--face-ink:#f3f6f8;--face-ear:#525c67;--face-edge:#252b31;--face-plate:#353d46}
-.chassis.skin-black {--face-top:#2b2e32;--face-bottom:#17191c;--face-ink:#e8ebee;--face-ear:#26292d;--face-edge:#050607;--face-plate:#0e1012}
-.chassis.skin-white {--face-top:#fbfbfc;--face-bottom:#e3e6e9;--face-ink:#2a3038;--face-ear:#eceef0;--face-edge:#a6adb5;--face-plate:#d2d6db}
+.chassis.skin-silver {--face-top:#dfe3e8;--face-bottom:#c3c9d1;--face-ink:#1d242c;--face-ear:#ced4db;--face-edge:#98a1ac;--face-plate:#aeb6c0;--cage-top:#8a93a0;--cage-bottom:#68717e;--cage-edge:#5c6572}
+.chassis.skin-graphite {--face-top:#434a54;--face-bottom:#30363f;--face-ear:#3b424b;--face-edge:#59626e;--face-plate:#242931}
+.chassis.skin-slate {--face-top:#4f5e70;--face-bottom:#3a4655;--face-ear:#465364;--face-edge:#687789;--face-plate:#2b3541}
+.chassis.skin-black {--face-top:#1e252f;--face-bottom:#17191b;--face-ear:#1f262f;--face-edge:#353d49;--face-plate:#0e1115}
+.chassis.skin-white {--face-top:#f7f8fa;--face-bottom:#e2e6ea;--face-ink:#262d36;--face-ear:#eaedf0;--face-edge:#b3bac3;--face-plate:#ced3d9;--cage-top:#99a2ae;--cage-bottom:#757e8b;--cage-edge:#69727f}
 .chassis.rear {min-height:96px}
 .rack-ear {
   width:20px;flex:none;display:flex;flex-direction:column;justify-content:space-between;align-items:center;
-  padding:9px 0;background:var(--face-ear);border-right:1px solid var(--face-edge);border-radius:3px 0 0 3px
+  padding:8px 0;background:var(--face-ear);border:1px solid var(--face-edge);border-radius:6px 0 0 6px
 }
-.rack-ear:last-child {border-right:0;border-left:1px solid var(--face-edge);border-radius:0 3px 3px 0}
+.rack-ear:last-child {border-radius:0 6px 6px 0}
+/* Hex-socket screws. */
 .rack-ear::before,.rack-ear::after {
-  content:"";width:10px;height:10px;border-radius:50%;border:1px solid #10151b;
-  background:radial-gradient(circle at 35% 35%,#c2c9d2,#6b7582 55%,#3b4450);
-  box-shadow:0 1px #fff2;mask:linear-gradient(135deg,#000 44%,transparent 44% 56%,#000 56%)
+  content:"";width:11px;height:11px;border-radius:50%;box-shadow:0 1px 1px #0005;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Ccircle cx='11' cy='11' r='10' fill='%238b94a1' stroke='%23444c57' stroke-width='1.6'/%3E%3Cpath d='M11 5.6l4.7 2.7v5.4L11 16.4l-4.7-2.7V8.3z' fill='%2322282f' stroke='%23b9c0c9'/%3E%3C/svg%3E") center/contain no-repeat
 }
 /* The printed vendor and model name with status LEDs. */
-.face-id {display:flex;flex-direction:column;justify-content:center;gap:3px;flex:none;width:84px;padding:0 4px;font:600 8px/1.15 Inter,system-ui,sans-serif;letter-spacing:.3px}
-.face-id b {font-size:10.5px;font-weight:800;letter-spacing:1.6px}
-.face-id span {opacity:.8;overflow-wrap:break-word}
-.face-id .leds {width:30px;height:5px;margin-top:4px;background:radial-gradient(circle,#59d16b 1.8px,transparent 2.2px) 0 0/7.5px 5px}
+.face-id {display:flex;flex-direction:column;justify-content:center;gap:3px;flex:none;width:84px;padding:0 4px;font:500 9px/1.25 Inter,system-ui,sans-serif;letter-spacing:.2px}
+.face-id b {font-size:12px;font-weight:700;letter-spacing:.6px}
+.face-id span {opacity:.72;overflow-wrap:break-word}
+.face-id .leds {width:30px;height:5px;margin-top:4px;background:radial-gradient(circle,#4cd964 1.9px,transparent 2.4px) 0 0/7.5px 5px}
 .face-deco {display:flex;flex-direction:column;justify-content:center;gap:5px;flex:none}
 .deco-port {display:flex;flex-direction:column;align-items:center;gap:1px;width:var(--face-col)}
-.deco-port .socket {width:calc(100% - 4px);height:22px}
-.deco-port small {font:700 7px/1 Inter,system-ui,sans-serif;letter-spacing:.4px;opacity:.75}
-.tone-deco {color:#40474f}
-.face-deco .usb {display:block;width:9px;height:20px;border:2px solid #9aa3ad;border-radius:2px;background:#22272d}
+.deco-port .socket {width:calc(100% - 4px);height:20px}
+.deco-port small {color:inherit;font:700 7px/1 Inter,system-ui,sans-serif;letter-spacing:.4px;opacity:.75}
+.face-deco .usb {display:block;width:9px;height:20px;border:2px solid var(--cage-top);border-radius:2px;background:#151b22}
 .face-gap {flex:none;width:calc(var(--face-col) * var(--cols))}
 /* A field-replaceable uplink module: a recessed plate with its own screws. */
 .face-plate {display:flex;align-items:center;gap:8px;align-self:stretch;margin:8px 0;padding:0 8px;min-width:calc(var(--face-col) * 3);
-  border-radius:3px;background:var(--face-plate);box-shadow:inset 0 1px 3px #0006,0 1px #ffffff26}
+  border-radius:5px;background:var(--face-plate);box-shadow:inset 0 0 0 1px var(--face-edge)}
 .face-ports {display:flex;align-items:center;gap:10px;padding:0 12px 0 8px;flex:1 0 auto}
 .socket-bank {
   display:grid;grid-template-rows:repeat(2,auto);grid-auto-flow:column;grid-auto-columns:var(--face-col);
-  flex:none;column-gap:2px;padding:0 4px;position:relative
+  flex:none;column-gap:2px;row-gap:6px;padding:0 4px;position:relative
 }
 .socket-bank.rows-1 {grid-template-rows:auto}
 .socket-bank.rows-3 {grid-template-rows:repeat(3,auto)}
-/* The metal bezel behind the sockets. */
+/* The metal cage around the sockets. */
 .socket-bank::before {
-  content:"";position:absolute;inset:18px 0;border-radius:3px;z-index:0;
-  background:linear-gradient(180deg,#dfe4ea,#b9c1cb);box-shadow:inset 0 0 0 1px #8b95a2,0 1px 2px #0008
+  content:"";position:absolute;inset:18px 0;border-radius:4px;z-index:0;
+  background:linear-gradient(180deg,var(--cage-top),var(--cage-bottom));box-shadow:inset 0 0 0 1px var(--cage-edge),0 1px 3px #0005
 }
 .socket-bank.rows-1::before {inset:18px 0 0}
-.socket-bank.optic::before {background:linear-gradient(180deg,#a9b0b8,#7d858e)}
-.socket-bank.wide {grid-auto-columns:calc(var(--face-col) + 6px)}
-.bank-divider {align-self:stretch;margin:12px 2px;border-left:2px solid var(--face-edge);box-shadow:1px 0 #ffffff1a;flex:none}
-.jack,#ports button.jack {
+.socket-bank.wide {grid-auto-columns:calc(var(--face-col) + 8px)}
+.bank-divider {align-self:stretch;margin:12px 2px;border-left:1px solid var(--face-edge);flex:none}
+.jack,:is(#ports,#ss-ports) button.jack {
   display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;padding:0;position:relative;z-index:1;
   border:0;border-radius:3px;min-height:0;color:inherit;font:500 11px/14px Inter,system-ui,sans-serif;
   font-variant-numeric:tabular-nums;background:none;white-space:nowrap
 }
 .jack>span {min-height:14px}
-.jack.bottom,#ports button.jack.bottom {flex-direction:column-reverse}
+.jack.bottom,:is(#ports,#ss-ports) button.jack.bottom {flex-direction:column-reverse}
 .jack.middle>span {display:none}
 .socket-bank.rows-3 .jack.middle {padding-block:2px}
-.jack.bottom .socket.rj45 :is(.opening,.pins,.mark) {transform-origin:16px 12px;transform:scaleY(-1)}
-.jack.bottom .socket.rj45 .mark {transform:none}
-.socket {width:19px;height:16px;vertical-align:middle}
-.jack .socket {width:calc(100% - 4px);height:27px;margin:0 2px;overflow:visible;display:block}
-.socket .frame {fill:#d4dae1;stroke:#7d8794;stroke-width:1}
-.socket .opening {fill:currentColor;stroke:#0b0f14;stroke-width:.9;stroke-linejoin:round}
-.socket .pins {stroke:#c4a54b;stroke-width:1;opacity:.9}
-.socket .latch {stroke:#00000055;stroke-width:1.6}
-.socket .mark {fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round}
-.tone-live {color:#7ad046}
+.jack.bottom .socket.rj45 .body {transform-origin:16px 14px;transform:scaleY(-1)}
+.socket {width:19px;height:17px;vertical-align:middle}
+.jack .socket {width:calc(100% - 2px);height:var(--socket-high,24px);margin:0 1px;overflow:visible;display:block}
+.jack.top .socket {margin-top:4px}
+.jack.bottom .socket,.rows-1 .jack .socket {margin-bottom:4px}
+.socket .well {fill:#0d1218;stroke:#2c343e;stroke-width:1.2}
+.socket .opening {fill:currentColor}
+.socket .shine {fill:none;stroke:#fff;stroke-opacity:.32;stroke-width:1.2;stroke-linecap:round}
+.socket .lip {fill:#000;fill-opacity:.2}
+.socket .pins {fill:none;stroke:#000;stroke-opacity:.28;stroke-width:1}
+.socket .mark {fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+/* Nothing plugged in, or a port drawn for its position only: the empty socket. */
+.socket:is(.tone-down,.tone-missing,.tone-deco) .opening {fill:#1b232c;stroke:#3a4550;stroke-width:.9;stroke-linejoin:round}
+.socket:is(.tone-down,.tone-missing,.tone-deco) .pins {stroke:#66727f;stroke-opacity:1}
+.socket:is(.tone-down,.tone-missing,.tone-deco):not(.rj45) .pins {stroke-width:5;stroke-dasharray:1 1.2}
+.socket .latch {fill:none;stroke:#7d8996;stroke-width:1.2}
+.tone-live {color:#7ed83f}
 .tone-slow {color:#2a8a47}
 .tone-disabled {color:#9aa3ae}
-.tone-disabled .pins {opacity:.45}
 .tone-down {color:#06080b}
 .tone-fault {color:#f04848}
 .tone-warn,.tone-blocked {color:#ff9d36}
 .tone-unknown {color:#adbbce}
 .tone-missing {color:#c9cfd6}
-.tone-missing .opening {fill:#c9cfd6;stroke:#8f98a4;stroke-dasharray:2.5 2;stroke-width:1.1}
-.tone-missing .pins {opacity:0}
+.socket.tone-missing .well {fill-opacity:.35;stroke-dasharray:3 2.4}
+.socket.tone-missing .body {opacity:.4}
 .jack.absent {color:color-mix(in srgb,var(--face-ink) 55%,transparent)}
-#ports button.jack:is(:hover,:focus-visible):enabled .socket .frame {stroke:#fff;stroke-width:2}
-#ports button.jack[aria-pressed=true]:enabled .socket .frame {stroke:var(--orange,#f07e1b);stroke-width:3}
-#ports button.jack:focus-visible {outline:none}
-#ports button.jack[aria-pressed=true] span {color:#f07e1b;font-weight:750}
+/* The same face is in Configure › Ports as #ss-ports.
+   Selected ports get one outline; two above each other share it. */
+.jack::after {content:"";position:absolute;inset:18px -1px 0;border:2px solid transparent;border-radius:5px;pointer-events:none}
+.jack.middle::after {inset:-1px}
+.jack.bottom::after {inset:0 -1px 18px}
+button.jack:is(:hover,:focus-visible):enabled::after {border-color:color-mix(in srgb,var(--face-ink) 75%,transparent)}
+button.jack[aria-pressed=true]:enabled::after {border-color:var(--orange,#f07e1b)}
+button.jack[aria-pressed=true]:enabled:has(+ .jack[aria-pressed=true]:enabled:not(.top))::after {bottom:-3px;border-bottom:0;border-radius:5px 5px 0 0}
+button.jack[aria-pressed=true]:enabled + .jack[aria-pressed=true]:enabled:not(.top)::after {top:-3px;border-top:0;border-radius:0 0 5px 5px}
+button.jack[aria-pressed=true]:enabled + .jack.middle[aria-pressed=true]:enabled:has(+ .jack[aria-pressed=true]:enabled)::after {border-radius:0}
+:is(#ports,#ss-ports) button.jack:focus-visible {outline:none}
+:is(#ports,#ss-ports) .chassis button.jack[aria-pressed=true] span {color:color-mix(in srgb,var(--orange,#f07e1b) 72%,var(--face-ink));font-weight:700}
 .face-key {display:flex;align-items:center;flex-wrap:wrap;gap:9px 22px;margin-top:10px;color:var(--secondary);font-size:12px}
 .face-key span,.port-status {display:inline-flex;align-items:center;gap:7px}
 /* The switch-face socket at list size: every port state in the console uses it. */
-.port-glyph {width:22px;height:17px;flex:none;overflow:visible}
-.face-key .port-glyph {width:24px;height:18px}
+.port-glyph {width:21px;height:18px;flex:none;overflow:visible}
+.port-glyph .well {stroke:#5b6674}
+.face-key .port-glyph {width:22px;height:19px}
 .port-status {font-size:12px;color:var(--text);vertical-align:middle}
 #port-info .port-status {font-weight:500}
 .port-tools {display:flex;gap:8px;align-items:center;margin-bottom:15px;flex-wrap:wrap}
@@ -1171,7 +1201,7 @@ input[readonly] {color:var(--muted)}
   .panel-title {padding:12px 14px}
   .filter {flex:1;max-width:none;min-width:120px}
   #shell {--gutter:14px}
-  #detail,#ap-panel,#client-panel {--inset:13px}
+  #detail,#ap-panel,#client-panel,#client-drill {--inset:13px;width:100%;height:100dvh;border:0;border-radius:0}
   #detail dl,#client-panel dl {grid-template-columns:1fr 1fr}
   #detail .dialog-head h2,#ap-panel .dialog-head h2,#client-panel .dialog-head h2 {font-size:17px}
   #detail th,#detail td {padding:10px}
@@ -1391,7 +1421,7 @@ input[readonly] {color:var(--muted)}
 #terminal-step {margin-right:auto;color:var(--accent)}
 @media(max-width:760px) {
   #switch-actions,#firewall-actions,#wireless-actions,#unifi-actions,#route-tools .actions {margin:0;width:100%}
-  #switch-actions button,#firewall-actions button,#wireless-actions button,#unifi-actions button,#route-tools button {flex:1;font-size:12px;padding:0 6px}
+  #switch-actions button,#firewall-actions button,#wireless-actions button,#unifi-actions button,#route-tools button {flex:1 0 auto;font-size:12px;padding:0 6px}
   #route-tools label:first-child {flex-basis:100%}
   #route-metrics {grid-template-columns:1fr 1fr;row-gap:16px;padding:13px 0}
   #route-metrics div:nth-child(3) {border-left:0}
@@ -2348,7 +2378,7 @@ button.health-metric:focus-visible {outline-offset:-3px}
 .uports-head small {font-size:11.5px}
 .uports-row {display:flex;flex-wrap:wrap;gap:4px}
 .uport {display:inline-flex;flex-direction:column;align-items:center;gap:2px;min-width:26px;padding:2px 1px;border-radius:5px;font:10.5px var(--mono);color:var(--muted)}
-.uport .port-glyph {width:24px;height:19px}
+.uport .port-glyph {width:24px;height:21px}
 .uport.up small {color:var(--text)}
 .uport.poe {box-shadow:inset 0 -2px var(--accent)}
 .uports-legend {display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin-top:10px;font-size:11.5px}
@@ -2597,13 +2627,13 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #port-lockouts button:hover {border-color:var(--red)}
 #port-lockouts button svg {width:14px;height:14px}
 .port-status.security-lock {color:var(--red);font-weight:600}
-#ports .jack.security-lock span {color:#ff9393}
+:is(#ports,#ss-ports) .jack.security-lock span {color:#ff9393}
 @keyframes security-blink {
   0%,100% {color:#ff5c61;box-shadow:0 0 7px #ff354eaa}
   50% {color:#af293a;box-shadow:0 0 0 transparent}
 }
 @media(prefers-reduced-motion:no-preference) {
-  #ports .jack.security-lock:enabled .socket {animation:security-blink 1.3s ease-in-out infinite}
+  :is(#ports,#ss-ports) .jack.security-lock:enabled .socket {animation:security-blink 1.3s ease-in-out infinite}
 }
 #port-info .port-current {margin-bottom:12px}
 #edit-description {margin-left:auto;font-size:12px;min-height:30px;padding:5px 10px}
@@ -2778,7 +2808,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #terminal-setup .console-form label {display:grid;gap:4px}
 #terminal-setup .console-form label.inline {display:flex;gap:8px;align-items:center}
 #terminal-setup .actions {display:flex;gap:8px;justify-content:flex-end}
-#ports .chassis:is(.skin-silver,.skin-white) .jack.security-lock span {color:#c62828}
+:is(#ports,#ss-ports) .chassis:is(.skin-silver,.skin-white) .jack.security-lock span {color:#c62828}
 .writes-body {padding:0 20px 20px}
 .writes-body > p {margin:0 0 16px;color:var(--muted);font-size:13px}
 .writes-option {display:flex;gap:12px;align-items:flex-start;font-size:13px;line-height:1.55;max-width:760px;cursor:pointer}
@@ -2926,7 +2956,6 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .vpn-sources li {display:flex;gap:10px;align-items:flex-start}
 .fw-firewalls-logo {display:inline-flex;vertical-align:middle;margin-right:6px}
 /* Client drill-down and DHCP/DNS servers (clientdetail.js) */
-#client-drill {--inset:26px;width:min(920px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base)}
 #client-drill .dialog-head,#dhcp-servers .dialog-head {display:flex;align-items:center;gap:12px}
 #client-drill .dialog-head {position:sticky;top:0;z-index:1;background:var(--base);padding:16px var(--inset);margin:0 calc(-1 * var(--inset)) 6px;border-bottom:1px solid var(--line)}
 #client-drill .dialog-head h2,#dhcp-servers .dialog-head h2 {flex:auto;min-width:0;overflow-wrap:anywhere;margin:0}
@@ -3100,7 +3129,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 }
 
 /* Configure switch and firewall dialog (switchsetup.js, firewallsetup.js) */
-#switch-setup {width:min(1080px,96vw)}
+#switch-setup {width:min(1180px,96vw)}
 #switch-setup .dialog-head>svg {color:var(--accent);width:21px;height:21px}
 #switch-setup #switch-setup-context {margin:4px 0 18px;color:var(--muted)}
 #switch-setup p {margin:0}
@@ -3127,7 +3156,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #ss-doing .pc-note {margin-bottom:14px}
 #ss-doing .pc-note p {margin-top:4px}
 #ss-doing .actions {margin-top:12px}
-#switch-setup {min-height:min(690px,94dvh)}
+#switch-setup {min-height:min(760px,94dvh)}
 #switch-setup h4 {margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);font-weight:600}
 .ss-conn {border:1px solid var(--border);border-radius:10px;background:var(--base);padding:12px 14px;margin-bottom:18px}
 .ss-conn>div {display:grid;grid-template-columns:auto 1fr;gap:0 10px;align-items:center;font-size:13px;padding:4px 0}
@@ -3161,6 +3190,53 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #switch-setup .pc-note.warn {border-color:var(--yellow)}
 #switch-setup .pc-note.failed {border-color:var(--red)}
 #switch-setup .pc-note.ok {border-color:var(--green)}
+#ss-face-window {overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--stroke) var(--raised);padding:0 1px 6px;container-type:inline-size}
+#ss-ports button.jack {
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;padding:0;position:relative;z-index:1;
+  border:0;border-radius:3px;min-height:0;color:inherit;font:500 11px/14px Inter,system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;background:none;white-space:nowrap
+}
+#ss-ports button.jack.bottom {flex-direction:column-reverse}
+#ss-ports button.jack:is(:hover,:focus-visible):enabled .socket .frame {stroke:#fff;stroke-width:2}
+#ss-ports button.jack[aria-pressed=true]:enabled .socket .frame {stroke:var(--orange,#f07e1b);stroke-width:3}
+#ss-ports button.jack:focus-visible {outline:none}
+#ss-ports button.jack[aria-pressed=true] span {color:#f07e1b;font-weight:750}
+#ss-ports button:disabled {opacity:.22}
+#ss-ports .jack.security-lock span {color:#ff9393}
+#ss-ports .chassis:is(.skin-silver,.skin-white) .jack.security-lock span {color:#c62828}
+/* Configure: the same three steps for every change, and the commands of this switch. */
+.cfg-steps {list-style:none;display:flex;gap:6px;margin:0 0 16px;padding:0;font-size:12px;color:var(--muted)}
+.cfg-steps li {display:flex;align-items:center;gap:7px;padding:5px 12px 5px 6px;border:1px solid var(--border);border-radius:999px;background:var(--base)}
+.cfg-steps b {display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--raised);font-weight:650;font-size:11px}
+.cfg-steps li[aria-current] {color:var(--text);border-color:var(--accent)}
+.cfg-steps li[aria-current] b {background:var(--accent);color:#14171c}
+.cfg-steps li.done b {background:var(--green);color:#14171c}
+.cfg-commands {margin-top:16px;border:1px solid var(--border);border-radius:10px;background:var(--base);overflow:hidden}
+.cfg-commands header {display:flex;align-items:center;gap:10px;padding:9px 13px;border-bottom:1px solid var(--border)}
+.cfg-commands h4,#switch-setup .cfg-commands h4 {margin:0;font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);font-weight:600}
+.cfg-commands header span {font-size:12px;font-weight:600;color:var(--accent);margin-right:auto}
+.cfg-commands header button {min-height:27px;padding:0 10px;font-size:12px;width:auto}
+.cfg-commands pre {margin:0;padding:12px 15px;font:13px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+.cfg-commands .pc-hint {margin:0!important;padding:11px 13px}
+#switch-setup .pc-grid,#port-config .pc-grid {align-items:start}
+.pc-why {display:block;margin:4px 0 0;font-size:11px;font-weight:400;color:var(--muted)}
+.pc-label .pc-why {margin-top:2px}
+.pc-part {margin:22px 0 0!important;padding-top:14px;border-top:1px solid var(--border);font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);font-weight:600}
+.pc-part+.pc-grid>label {margin-top:10px}
+#pc-form input:disabled,#pc-form select:disabled,#ss-form input:disabled {opacity:.45}
+#pc-many-commands>div {margin-top:4px}
+.ss-face {border:1px solid var(--border);border-radius:10px;background:var(--base);padding:12px 12px 8px;margin-bottom:12px;overflow-x:auto}
+.ss-face #ss-ports {margin:0}
+.ss-bar {display:flex;align-items:center;gap:10px;min-height:38px;margin-bottom:8px;font-size:13px;color:var(--muted)}
+.ss-bar b {color:var(--text);margin-right:auto}
+.ss-bar button {min-height:31px;padding:0 13px;font-size:13px;width:auto}
+#ss-pane .ss-pick {width:16px;height:16px;margin:2px 0 0;cursor:pointer}
+#ss-pane td:has(.ss-pick) {width:28px;padding-right:0}
+.ss-bar span {margin-right:auto}
+.ss-face .face-key {display:none}
+.ss-face .rack-title:empty {display:none}
+.ss-nav button.ss-off {color:var(--muted)}
+.ss-nav button.ss-off small::after {content:"—"}
 #switch-setup label.pc-check {display:flex;gap:11px;align-items:flex-start;font-weight:400;line-height:1.5;cursor:pointer}
 #switch-setup .pc-changes {margin-top:12px}
 #switch-setup .pc-changes td {color:var(--text);text-align:left}
@@ -3916,14 +3992,33 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #connector-list .box-actions button {color:inherit}
 #connector-list article:has(.box-panel) {flex-wrap:wrap}
 #connector-list article:has(.box-panel)>div:first-child {flex:1 1 100%;min-width:0}
-#box-setup {margin:14px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
-#box-setup summary {cursor:pointer;font-weight:600}
-#box-setup ol {margin:12px 0 0;padding-left:20px;display:grid;gap:14px}
-#box-setup small {display:block;color:var(--secondary);line-height:1.5}
-#box-setup small a {display:inline}
-#box-setup .box-kinds {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:8px 0}
-#box-setup .box-kinds section {display:grid;gap:7px;align-content:start;padding:12px;border:1px solid var(--line);border-radius:8px}
-#box-setup .box-kinds button {justify-self:start}
+/* Adding a connector: one choice of three, then only the steps of that one. */
+#add-relay {border-top:1px solid var(--line);padding-top:16px;margin-bottom:18px}
+#add-relay h3 {margin:0 0 12px;font-size:15px;text-transform:none;letter-spacing:0;color:var(--text)}
+#add-relay small {display:block;margin:0;color:var(--secondary);line-height:1.5}
+#add-relay small a {display:inline}
+.relay-kinds {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.relay-kinds[hidden] {display:none}
+#connectors .relay-kinds button {display:grid;grid-template-rows:auto auto 1fr auto;justify-items:start;align-items:start;gap:4px;padding:13px;height:auto;text-align:left;white-space:normal;border:1px solid var(--border);border-radius:10px;background:var(--raised)}
+#connectors .relay-kinds button:hover {border-color:var(--accent)}
+#connectors .relay-kinds button[aria-pressed=true] {border-color:var(--orange);background:var(--tint)}
+.relay-kinds svg {color:var(--accent);margin-bottom:4px}
+.relay-kinds b {font-size:13.5px;font-weight:600}
+.relay-kinds .badge {margin-top:4px}
+#relay-iso,#add-relay #pair-connector {margin-top:16px}
+#relay-iso ol {margin:14px 0;padding-left:20px;display:grid;gap:16px}
+#relay-iso li::marker {color:var(--accent);font-weight:650}
+#relay-iso li>strong {display:block;font-size:13px;margin-bottom:5px}
+#relay-iso .install-row {display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:6px}
+#relay-iso summary {cursor:pointer;font-size:12px;color:var(--muted)}
+#relay-iso details small {margin-top:8px}
+@media(max-width:530px) {
+  .relay-kinds {grid-template-columns:minmax(0,1fr)}
+  #connectors .relay-kinds button {grid-template:auto auto/auto minmax(0,1fr) auto;column-gap:12px}
+  .relay-kinds svg {grid-row:1/3}
+  .relay-kinds small {grid-area:2/2/auto/-1}
+  .relay-kinds .badge {grid-area:1/3;margin:0}
+}
 #claim-box,#stock-box {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 #stock-box small {flex:1 0 100%}
 #connector-stock .panel {margin-top:18px}
@@ -5214,3 +5309,4 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .relay-sign-in {display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:4px 0 10px;align-items:baseline}
 .relay-sign-in dt {color:var(--muted)}
 .relay-sign-in dd {margin:0;font-size:20px;letter-spacing:.04em;user-select:all}
+#own-install-help {display:block;color:var(--secondary);line-height:1.5;margin:0 0 10px}

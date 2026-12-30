@@ -5,7 +5,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 077 (198 `claude/vxlan-fabric` the last reading of a Nexus fabric switch, 197 `claude/site-to-site-vpn`, 195 `claude/meraki-managed` logins Stratum makes and changes itself, 194 `claude/watchguard-setup` Stratum's own administrator on a Firebox, 196 `claude/relay-web-page` the relay's own page on TCP 447, 190 to 193 `claude/flare-next` Flare's watch over firewalls, threat levels, trial and monthly report, 183 `claude/flare-unifi-watchguard` Flare's list on UniFi gateways, 182 `claude/flare-paloalto` Flare's address database, 181 `claude/flare-paloalto` Flare's rules on Meraki, 180 `claude/flare-hits` hits on Flare's list and false positives, 179 `claude/flare-fortigate` addresses that give the Flare list, 178 `claude/stratum-flare` addresses firewalls reported, 177 `claude/lookalike-domains` lookalikes of domains, 176 `claude/relay-reboot-logs` restarts and logs of relays, 175 `claude/segmentation` purposes of networks and accepted gaps, 174 `claude/unusual-behavior`, 173 `claude/meraki-firewall-sites` firewalls read from the Meraki dashboard, 172 `claude/connector-visibility` history of a connector, 171 `claude/connector-plugins` visits to decoys, 170 `claude/stratum-intake` where a copy is in use, 169 `claude/connector-plugins` plugins, 168 `claude/connector-fleet` fleet list, 167 `claude/connector-ship-swap` boxes in stock and swaps, 166 `claude/connector-serials` serial numbers of sensors, 165 `claude/sensor-dns-blocking` DNS blocking, 163 `claude/firewall-threat-feeds` threat lists for firewalls, 162 `claude/security-alert-marks` marks, 164 `claude/fortigate-quarantine`, 161 `claude/detection-chain` security profiles of a firewall, 160 `claude/call-quality` call quality, 148 `claude/dns-lookups` DNS lookups per client, 147 `claude/threat-intel-all` threat lists, 146 `claude/intrusion-any-traffic` detection on logs and any mirror, 143 `claude/dhcp-dns-autotrust` roles of DHCP/DNS agents, 141 `claude/intrusion-preset` presets and findings of intrusion detection, 142 `claude/mark-devices-offline` devices marked offline, 145 `claude/capacity-unifi` DHCP ranges of a device, 140 `claude/server-side-sign-in` device sign-ins from the server, 139 `claude/intrusion-detection` intrusion detection, 138 `claude/wireless-config` Wi-Fi access, 137 `claude/firewall-config` firewall access, 136 `claude/decrypted-traffic` decrypted traffic, 135 `claude/connector-projection` projected connector traffic, 131 `claude/auto-quarantine` quarantine recommendations, 132 `claude/firewall-rule-cleanup` firewall rules, 134 `claude/change-timeline` device restarts, 129 `claude/firewall-log-tabs` firewall event details, 126 `claude/replace-switch` replaced switches, 128 `claude/rotate-credentials` switch password rotation, 127 `claude/cable-optic-health` cable and optic health, 125 `claude/capacity-forecast` capacity forecasts, 123 `claude/agent-hardening-2` agent release, 122 `claude/client-vpn` client VPN sessions, 121 `claude/ping-test` ping tests, 120 `claude/client-quarantine` client quarantine, 119 `claude/bulk-port-changes` bulk approval requests, 117 `claude/notes` notes, 116 `claude/connector-listeners` what connectors receive, 115 `claude/authentication`, 114 `claude/rogue-dhcp-arp` DHCP servers and ARP bindings, 113 `claude/packet-capture` packet captures, 112 `claude/network-search` client places, 111 `claude/device-testing` real device tests, 110 `claude/synthetic-monitoring` synthetic checks, 109 `claude/mobile-app` phone app, 101 `claude/flow-analysis` flow analysis, 102 `claude/ipam` subnets, DHCP scopes and address conflicts, 106 `claude/scheduled-reports` weekly reports, 103 `claude/audit-log` audit address and request, 105 `claude/change-approvals` change approvals, 100 `claude/firmware-rollouts` site firmware rollouts, 099 `claude/config-compliance` baselines, outcomes and exceptions, 098 `claude/config-backups` backup policies and version notes, 097 `claude/connector-key-protection` connector key storage and overlap, 096 `claude/long-history` long history, 071–073 `claude/cloudflare-access-sso` multi-tenant administration and Cloudflare Access, 074–075 automation engine, 076 client nicknames, 077 UPS monitoring, 078 external database and onboard fallback, 079 free again (scale-out cluster, rolled back before any deploy), 080 alert email over OAuth, 081 `claude/switch-port-config` port configuration jobs, 082 `claude/network-diagram` saved site diagrams, 085 `claude/site-internet-outages`, 086 `claude/speed-test`, 087 `claude/project-thread-omtj9p` one-click alert email and SMTP (085 on its branch), 088 `claude/profile-picture` profile pictures, 093 `claude/getting-started` setup guide state, 091 `claude/cisco-cbs` Cisco Business platform, 089 `claude/esxi-hosts` VMware ESXi hosts, 094 `claude/proxmox-hosts` Proxmox VE hosts, 095 `claude/hyperv-hosts` Hyper-V hosts, 090 `claude/syslog-firewall` connector syslog and trap ports, 083 and 084 `claude/site-map` site positions and WAN links, 070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
-## 2026-12-29 · Claude · VXLAN fabric: Nexus switches with BGP EVPN
+## 2026-12-30 · Claude · VXLAN fabric: Nexus switches with BGP EVPN
 
 - Branch `claude/vxlan-fabric` · base `955c659` (main) · tip is the commit adding this entry. Sam asked for work on the Nexus features and for Stratum to be really good at managing VXLAN and EVPN.
 - Feature — Network › VXLAN fabric shows the Nexus switches that carry networks between each other over BGP EVPN: tunnels, neighbors, networks, tenants, and which switch has what.
@@ -14,8 +14,191 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - API and data — `GET /fabric?site=`, `GET /fabric/status?devices=`, `POST /fabric/read`, `POST /fabric/change`, `GET /fabric.js`. New `fabric.py`, `fabric.js`. `drivers.FabricMonitor` reads beside a poll of `nxos`: four show commands every 5 minutes, `show running-config` once an hour, of which only parsed values are kept. `switch_config.py` has the topics `networks` and `tenants` for `nxos`; its VLAN and interface forms leave what belongs to a fabric alone. `remote_results.Switch.fabric` (`_fabric`). Issue kinds `fabric_down` and `fabric_mismatch`.
 - Migrations — 198 (`fabric_state`).
 - Checks — Full suite on SQLite: 4,551 passed, 43 skipped, 7 failed. Six expected the old list of commands, files or settings; one showed that `/fabric/status` echoed the id of a switch of another organization that the caller had sent, which is now a 404. After the fixes those 7 and the files around them passed, not the whole suite again. `test_fabric.py` and `test_tenant_isolation.py` also on PostgreSQL 16. `tests/fabric_app.py` (wide and phone) and `tests/menu.cjs` in Chromium. `drivers.fabric_parse` read one published NX-OS 9.3(4) configuration. The Docker images were not built.
+- Checks — 2026-12-30, with `claude/release-1230b` bcf22b3 merged in: full suite on SQLite 4,603 passed, 43 skipped, 1 failed (`test_app.py::test_relative_assets`, corrected by bcf22b3; `test_app.py`, `test_fabric.py` and `test_product_name.py` passed after it). `tests/fabric_app.py`, `tests/switch_config.cjs` and `tests/menu.cjs` in Chromium. PostgreSQL not run again.
 - Watch — Not tried on a real Nexus. Changes need NX-OS 9.3 or newer. `drivers.py`, `switch_config.py` and `remote_results.py` changed, so every relay takes one update. No signed file changed.
 - Next — Try it on a lab leaf pair. Then: building a new fabric (underlay, nve1, BGP), editing a network in place, DHCP relay on a gateway, other vendors.
+
+## 2026-12-30 · Claude · Combined release: adding a relay, configuring switches, switch faces
+
+- Branch `claude/release-1230b` · base `3fd591a` (main) · tip is the commit adding this entry. Joins `claude/relay-download-choices` e60572a, `claude/switch-config-overhaul` f3fe040 (PR 66) and `claude/switch-face-restyle` 40b1bfe. Sam asked on 2026-12-30 to put all of it on main.
+- Feature — Adding a Stratum Relay starts with one question: Installer (ISO), Linux or Windows. The window then shows only the steps of your choice, in a few words each. The installer asks for a mini PC or a virtual machine and has one download button.
+- Feature — Download under Relays has the same three choices, now with both installers (ISO). The DHCP/DNS agent, the Docker files, the relay kit and the checksums are under Other files and checksums.
+- Feature — The Stratum Relay setup wizard offers the installer (ISO) too.
+- Feature — Configuring a switch is the same on every make: the same menu, the same forms and the same three steps, Settings, Review and Apply.
+- Feature — Every review shows the commands for that switch's own software, with a Copy button. The commands are the only part that differs between makes.
+- Feature — The Ports page of Configure shows the front of the switch. Tick several ports, or Ctrl-click them on the switch, and edit them together.
+- Feature — A port change is reviewed before it is sent, like every other change to a switch.
+- Feature — A setting or topic that Stratum has no commands for on a switch stays in its place, greyed out, and says so.
+- Feature — Spanning tree on Cisco Business 250 and 350 switches can be set from Configure: RSTP or MST, and how likely the switch is to be the root.
+- Feature — Edge port and BPDU guard can be set on the ports of Dell OS10 and ArubaOS-Switch switches, and BPDU guard on Cisco Business 250 and 350.
+- Feature — Switch faces have a cleaner look on every make: sharper ports, empty sockets that show their contacts, and one outline around the ports you select. Each vendor keeps its own faceplate.
+- API and data — See the entries below. No signed file changed.
+- Migrations — none.
+- Watch — Not tried on real switches.
+- Next — Site-to-site VPN and the Nexus fabric page.
+
+## 2026-12-30 · Claude · Security audit
+
+- Branch `claude/security-audit` · base `cceebae` (main) · tip is the commit adding this entry. Sam asked for a full audit, above all of sign-in and stored credentials, and to put it on main once the findings are fixed.
+- Fix — Signing in and other requests have size limits, so a stranger cannot overload the server with very large or specially built ones.
+- Fix — A viewer's syslog search no longer finds user names that viewers are not shown.
+- Fix — Updates bring the operating system fixes of the server's images.
+- API and data — `body_limit.BodyLimit` (new, in front of the console, behind `firewall_web.Gate`) answers 413: a route that takes more than 1 MB needs a session, more than 16 MB needs its own rule there. `sso._check_shape` runs before a SAML signature is checked. `sso._refresh_due` paces metadata reads. `syslog_intake.messages` filters a viewer's hits again after masking. `api.access_websocket` covers the older Access gate. `gateway.authorize` refuses a disabled account. Base images are named by digest. `requirements-updater.lock` and `requirements-ha.lock` are new; the updater restarts itself when the first changes. websockets 17.4 on the server. No signed file changed.
+- Migrations — none.
+- Checks — Full suite on SQLite: 4,531 passed, 43 skipped. PostgreSQL, the changed areas: 222 passed, 2 skipped; the full suite there was not run. Ruff. `pip-audit` on the four lock files. The size limits against a running server.
+- Watch — The three images were not built: no Docker here. Both new lock files were installed with their hashes on Linux x86-64. The first upgrade fetches new base images. A single sign-on response with more than 64 different XML namespaces is refused; real ones have about ten.
+- Next — [security.md](docs/security.md#december-30-2026-full-audit) lists what is open. With the next signed install: cryptography 51.0.1 and websockets 17.4 for relays, and `events.query` (System log search ignores `_` and `%`).
+
+## 2026-12-30 · Claude · Shorter steps for the installer (ISO)
+
+- Branch `claude/relay-download-choices` · base `1165acf` · tip is the commit adding this entry. Sam asked for less text on 2026-12-30.
+- Feature — The steps for the installer (ISO) of a Stratum Relay are down to a few words each. The guide has the details.
+- API and data — none, only texts in `index.html`.
+- Migrations — none.
+- Checks — `tests/add_relay.cjs`, `test_app.py`, `test_product_name.py`, `test_release_notes.py`. Not run: the full suite, only texts changed.
+- Watch — Keep the warning that the disk is erased.
+- Next — Release to main on Sam's word.
+
+## 2026-12-30 · Claude · One choice of three to add a Stratum Relay
+
+- Branch `claude/relay-download-choices` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for it on 2026-12-30.
+- Feature — Adding a Stratum Relay starts with one question: Installer (ISO), Linux or Windows. The window then shows only the steps of your choice. The installer asks for a mini PC or a virtual machine and has one download button.
+- Feature — Download under Relays has the same three choices, now with both installers (ISO). The DHCP/DNS agent, the Docker files, the relay kit and the checksums are under Other files and checksums.
+- Feature — The Stratum Relay setup wizard offers the installer (ISO) too.
+- API and data — `GET /connectors/downloads` also returns `linux`, the one-line install (`site_install.line`), or null without a public certificate. In the page, `#add-relay` replaces `#box-setup`, `#site-downloads` and the free-standing `#pair-connector`; `downloadIso` in `app.js` serves the three places. The wizard no longer lists Windows with Docker; it stays under Other ways to install.
+- Migrations — none.
+- Checks — Full SQLite suite 4,514 passed, 0 failed. `tests/add_relay.cjs` (new: with and without a public certificate, desktop and phone), connector_stock, tenancy, centered, menu and sensor_page. A hub with its own certificates was tried by hand. Main `cceebae` was merged in after that run; the tests of the files it changed and of the relay pages were run again. `tests/browser.cjs` stops at line 569 as on main, so its changed connector steps did not run. PostgreSQL not run: no query changed.
+- Watch — The real ISO is not downloaded in the test, `box_image` is replaced there. Nothing signed changed.
+- Next — Release to main on Sam's word.
+
+## 2026-12-30 · Claude · Configure a switch: joined with the bug check
+
+- Branch `claude/switch-config-overhaul` · merges main `cceebae` (the bug check of the whole platform); tip is the commit adding this entry. The public lines of the three entries below are said again here, because a release takes them from the top entry.
+- Feature — Spanning tree on Cisco Business 250 and 350 switches can be set from Configure: RSTP or MST, and how likely the switch is to be the root.
+- Feature — Edge port and BPDU guard can be set on the ports of Dell OS10 and ArubaOS-Switch switches.
+- Feature — BPDU guard can be set on the ports of Cisco Business 250 and 350 switches.
+- Feature — Configuring a switch is the same on every make: the same menu, the same forms and the same three steps, Settings, Review and Apply.
+- Feature — Every review shows the commands for that switch's own software, with a Copy button. The commands are the only part that differs between makes.
+- Feature — The Ports page of Configure shows the front of the switch. Tick several ports, or Ctrl-click them on the switch, and edit them together.
+- Feature — A port change is reviewed before it is sent, like every other change to a switch.
+- Feature — A setting or topic that Stratum has no commands for on a switch stays in its place, greyed out, and says so.
+- API and data — none beyond the entries below.
+- Migrations — none.
+- Checks — after the merge: `test_port_vendors.py`, `test_switch_vendors.py`, `test_port_config.py`, `test_switch_config.py`, `test_cbs.py`, `test_deploy.py`, `test_product_name.py`; `tests/switch_config.cjs` in Chrome. Not run: the full Python suite, PostgreSQL, any real switch.
+- Next — As in the entries below.
+- Watch — `tests/browser.cjs` merged without a conflict but was changed on both sides.
+
+## 2026-12-30 · Claude · Spanning tree on Cisco Business switches
+
+- Branch `claude/switch-config-overhaul` · base `26c18c8` (main) · tip is the commit adding this entry.
+- Feature — Spanning tree on Cisco Business 250 and 350 switches can be set from Configure: RSTP or MST, and how likely the switch is to be the root.
+- How — `drivers.SWITCH_TOPICS["cbs"]` has `stp`; `STP_MODES["cbs"]` is RSTP and MST. `_cbs_stp` reads `spanning-tree mode` (RSTP when unsaid), `spanning-tree priority` and `no spanning-tree`; `_cbs_stp_lines` writes the first two. A switch in another mode is shown and left alone, as on the other makes. Source: Cisco Business 250 and 350 CLI guides, "Spanning Tree Commands" (`spanning-tree mode {stp | rstp | mst | pvst | rapid-pvst}`, default RSTP; `spanning-tree priority <0–61440>`, a multiple of 4096, `no spanning-tree priority`).
+- API and data — none. `stp_modes` of `GET /devices/{id}/switch-config` lists the two modes for these switches.
+- Migrations — none.
+- Fix — Editing several ports together opens again (the commit before this one on the branch broke it; never released).
+- Checks — `test_switch_vendors.py` (`test_cisco_business_spanning_tree` new), `tests/switch_config.cjs` in Chrome. Not run: the full Python suite, PostgreSQL, any real switch.
+- Next — Spanning tree on ArubaOS-Switch, AOS-CX, Junos and SONiC; access lists and link aggregation where `SWITCH_TOPICS` has none; the port settings named in the entry below.
+- Watch — `claude/switch-face-restyle` owns how the switch face looks. Its rules select `#ss-ports` and `#ss-face-window` too; once it is in, the copies of the `#ss-ports button.jack`, `#ss-ports` security-lock and `#ss-face-window` rules in `style.css` can go (keep `.ss-face` and `#ss-ports button:disabled`). Left out on purpose: the trees for each VLAN on Cisco Business (`spanning-tree vlan <2-4094> priority` leaves VLAN 1 to `spanning-tree priority`, and the modes hold 126 VLANs) and MST instances 1 to 7.
+
+## 2026-12-30 · Claude · Edge port and BPDU guard on more makes
+
+- Branch `claude/switch-config-overhaul` · base `26c18c8` (main) · tip is the commit adding this entry. The first of the greyed-out settings of the entry below.
+- Feature — Edge port and BPDU guard can be set on the ports of Dell OS10 and ArubaOS-Switch switches.
+- Feature — BPDU guard can be set on the ports of Cisco Business 250 and 350 switches.
+- How — `drivers.PORT_FEATURES` for `os10`, `aoss` and `cbs`. `_port_os10` keeps what `port_parse` already read; `_port_aoss` reads the `spanning-tree <port-list> …` lines of the whole switch; `other_port_lines` writes them. `BPDU_TWO` names the makes where BPDU guard of one port is on or off, with no switch default (`portconfig.js` has the same list). Sources: Dell SmartFabric OS10 User Guide 10.5 ("EdgePort", "BPDU extensions": `spanning-tree port type edge`, `spanning-tree bpduguard enable|disable`); Aruba 2530 Advanced Traffic Management Guide 16.09 ("Configuring per-port spanning tree": `[no] spanning-tree <port-list> admin-edge-port`, `bpdu-protection`); Cisco Business 250 and 350 CLI guides, "Spanning Tree Commands" (`spanning-tree bpduguard {enable | disable}`, `no spanning-tree bpduguard`).
+- API and data — none. The port form offers the fields by `features`, as before.
+- Migrations — none.
+- Checks — `test_port_vendors.py` (`test_edge_port_and_bpdu_guard` new, its OS10 and ArubaOS-Switch simulators take the lines), `test_port_config.py`, `test_switch_config.py`, `test_switch_vendors.py`, `test_platforms.py`, `test_replacement.py`, `test_ports.py`, `test_cbs.py`, `test_safe_undo.py`, `test_deploy.py`, `test_product_name.py`. Not run: the full Python suite, PostgreSQL, any real switch.
+- Next — The rest of the greyed-out settings. Looked at and left for now: PoE on Junos (`set poe interface <name> disable` is documented, but turning it back on depends on `interface all`, which the port's settings do not carry), edge port on Junos (under the protocol the switch runs), PoE and speed on EOS and everything on AOS-CX (not yet read in the vendors' references).
+- Watch — The "no" form of `spanning-tree port type edge` on OS10 and the ArubaOS-Switch `bpdu-protection` syntax line were not on the pages read; they follow the guides' own pattern. `docs/port-config.md` used to say BPDU guard works differently on Cisco Business; both CLI guides document the interface command used here. None of it ran on a real switch.
+
+## 2026-12-30 · Claude · Configure a switch: one flow for every make
+
+- Branch `claude/switch-config-overhaul` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for it on 2026-12-30, with the Meraki dashboard as the model. The remote console is untouched.
+- Feature — Configuring a switch is the same on every make: the same menu, the same forms and the same three steps, Settings, Review and Apply.
+- Feature — Every review shows the commands for that switch's own software, with a Copy button. The commands are the only part that differs between makes.
+- Feature — The Ports page of Configure shows the front of the switch. Tick several ports, or Ctrl-click them on the switch, and edit them together.
+- Feature — A port change is reviewed before it is sent, like every other change to a switch.
+- Feature — A setting or topic that Stratum has no commands for on a switch stays in its place, greyed out, and says so.
+- How — `portConfig.steps`, `commands` and `wireCopy` in `portconfig.js` draw the step bar and the Commands box for every form (`switchsetup.js` uses them too). The port form's `form` plans and hands over to `review`; `manyRun` always waits for one click after its checks. `switchSetup.frame` lists every topic (`MENU`), `absent` is the page of one Stratum cannot change, `ports` draws `switchFace.render` under the id `ss-ports` and keeps the ticked ports in `chosen`, `several` mounts `portConfig.many`.
+- API and data — none. The server is unchanged.
+- Migrations — none.
+- Checks — `tests/switch_config.cjs` (new) in Chrome against `tests/switch_lab.py` (new): one simulated switch of each of the ten makes, the menu and the forms compared between them, a port and a VLAN changed on each, two ports together; three runs in a row. `tests/safe_undo.cjs`, `tests/menu.cjs`. `test_deploy.py`, `test_product_name.py`, `test_port_config.py`, `test_switch_config.py`, `test_switch_vendors.py`, `test_port_vendors.py`, `test_platforms.py` (195 passed). `ruff`, `node --check`. `tests/browser.cjs` still stops at line 335 (`#console-key`) as on main, so its port steps, rewritten for the review, did not run. Not run: the full Python suite (no server code changed), PostgreSQL, the offline demo, a phone width, any real switch.
+- Next — The greyed-out parts, each from the vendor's documentation: port settings beyond the basics on Junos, OS10, SONiC, AOS-CX, ArubaOS-Switch and EOS; spanning tree and access lists where `drivers.SWITCH_TOPICS` has none; link aggregation on SONiC, ArubaOS-Switch and Cisco Business.
+- Watch — `claude/bug-check` and the security audit of the same day may touch `portconfig.js` and `switchsetup.js`. `tests/switch_lab.py` reuses the simulators of the pytest files, so it follows them.
+
+## 2026-12-30 · Claude · New look for the switch faces
+
+Branch `claude/switch-face-restyle` on main `cceebae`. sam asked for it with an example picture: one style for ports, cages, screws and selection on every make, vendor finishes and layouts kept. Only `socket()` in `visuals.js` and the face rules of `style.css`; see [switch-face.md](docs/switch-face.md#look).
+
+- Feature — Switch faces have a cleaner look on every make: sharper ports, empty sockets that show their contacts, and one outline around the ports you select. Each vendor keeps its own faceplate.
+- API and data — none. Migrations — none.
+- Checks — `tests/switch_face.cjs`, `tests/motion.cjs`, `tests/centered.cjs`; faces of 14 models compared before and after; device page in the demo on desktop, phone and Daylight; merged locally with `claude/switch-config-overhaul`, its Ports page on Dell with two ports selected. `tests/browser.cjs` stops at line 569 (client link to its port) and `tests/switch_config.cjs` at line 112, both the same without this change. Not run: pytest (no Python changed).
+- Next — After merging with PR 66, remove its `#ss-ports button.jack` and `#ss-face-window` copies: the shared rules cover them.
+- Watch — The svg class `.frame` is now `.well`.
+
+## 2026-12-30 · Claude · Bug check of the whole platform
+
+- Branch `claude/bug-check` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for a full bug check with the fixes; the security audit is a thread of its own that follows.
+- Fix — A link that went down or came back while a switch did not answer is now noticed at the first answer. Before, such a link problem could stay on Monitoring for ever, or never appear. Old ones that no longer apply close by themselves.
+- Fix — A power supply, fan or temperature that recovered closes its problem, also on switches that log the recovery as critical (Nexus and Catalyst).
+- Fix — Log messages about 2.5 and 5 gigabit ports are matched to the right port, and the wizards offer these ports.
+- Fix — Top talkers and link problems no longer miss a poll when a roaming Wi-Fi client is listed at two access points.
+- Fix — The result of a scheduled restart or a clock check is kept when the switch answers slowly.
+- Fix — Searching logs for text with an underscore or a percent sign finds it.
+- Fix — A wrong value while setting up a new organization says which field is wrong instead of "internal error".
+- API and data — `DataError` and `OverflowError` answer 422 (a number past 64 bits, or a NUL character on PostgreSQL, gave a 500 on many routes). `tenancy.checked` answers a nested model's error as a 422. `db.like` escapes a LIKE term, the query needs `ESCAPE`. `issues.answered` is the last sample with ports, `issues.settle` closes `link_down` and `err_disabled` of ports that are up or shut. `poll.claim` gives 150 seconds when a clock check or a restart rides along, as `connector_hub.claim_poll` did. Tasks started beside the relay link are held until they end (`site_relay._keep`). `/connectors/trust` refuses a CA with other than ASCII text. No signed file changed.
+- Migrations — none.
+- Checks — Full suite on SQLite: 4,526 passed, 43 skipped. PostgreSQL, the changed areas: 331 passed, 2 skipped; the full suite there was not run. Ruff. In Chrome: switch face, safe undo, NOC and Wi-Fi settings. Before the fixes, every read route and most write routes were sent unusual values on both databases, and the pages were clicked through with a filled database.
+- Watch — `events.py` is in the signed installs, so its own search (System log) still drops `_` and `%`: fix it with the next signed install. `tests/browser.cjs` had not been kept up for a long time: it is up to date to line 568, and the rest, from a client opened out of Clients on, still expects older pages. Its steps were not all compared by hand. Not tried on real switches.
+- Next — The security audit. The rest of `tests/browser.cjs`.
+
+## 2026-12-30 · Claude · Devices open in the center of the screen
+
+- Branch `claude/centered-devices` · base `84b7ad6` (main) · tip is the commit adding this entry. Sam asked for it on 2026-12-30.
+- Feature — Switches, firewalls and other devices, access points, clients and people under Administrators open in the center of the screen instead of at its side. On a phone they fill the screen.
+- Fix — A person's details under Administrators open on a phone too.
+- Fix — On a phone, the buttons above a switch are no longer cut off.
+- API and data — none. `#detail`, `#ap-panel`, `#client-panel` and `#client-drill` share one rule in `style.css`; `#person-panel` is a dialog in `index.html` now.
+- Migrations — none.
+- Checks — `tests/centered.cjs` (new, four screen sizes), `tests/tenancy.cjs` (a person's window added), menu, switch face, motion and sensor page; `test_deploy.py`, `test_product_name.py`, `test_release_notes.py`. `tests/browser.cjs` fails at line 335 (`#console-key`), the same on main without this change. Not run: the full Python suite, no Python changed.
+- Watch — `claude/*` for the bug check of the same day may touch the same files. `tests/browser.cjs` is behind the console in more than one place.
+- Next — Release with the bug fixes.
+
+## 2026-12-30 · Claude · Combined release: the signed installers 2026.12.29.21
+
+- Branch `claude/release-1230a` · base `9d69f1b` (main) · tip is the commit adding this entry. Joins `claude/relay-install-parity` 92e60c7, which Sam signed.
+- Feature — Every install opens TCP 447 for the relay's own web page, for the site's own networks only. Relays in Docker get it with the update of their install, when the port is free.
+- Feature — A relay installed from Stratum's image takes a new network address from its own page, once it has this update of its install.
+- Feature — A Stratum Relay you install on your own Ubuntu or other Linux server now allows the same as one from the installer: packet capture, intrusion detection (in Docker, from 4 GB of memory), decoys and DNS blocking. Nothing opens until you turn it on in Stratum. Where the server already uses TCP 23, 80, 445 or port 53, decoys or DNS blocking stay off.
+- Feature — The installer for a mini PC or a virtual machine is the recommended way in Sites › Stratum Relays and opens first. The guide lists what each way to install does and what Windows cannot do.
+- Fix — A folder where the relay's restart request belongs no longer stops the security check of a relay from the installer.
+- API and data — See the three entries below. Signed: Windows, Docker and Linux installs 2026.12.29.21.
+- Migrations — none.
+- Checks — Full suite: SQLite 4,514 passed; PostgreSQL 4,525 passed, 1 failed: `test_box_screen.py` computed "700 seconds from now" when the run started and used it minutes later. It is a day now, the only change after those runs; the file passes on both. Upgrade rehearsed on the built image. `web_port` run with a real Docker: 447 is published once, and not when something else holds it.
+- Watch — Not tried: these installers and the update to them on a real relay, and TCP 447 on a real relay. Docker Desktop on Windows does not publish 447 yet.
+- Next — Upgrade one relay of each kind and open its page.
+
+## 2026-12-29 · Claude · Combined release: a relay's network address on its own page
+
+- Branch `claude/release-1229m` · base `955c659` (main) · tip is the commit adding this entry. Joins `claude/relay-page-settings` 4f6b532 and `claude/flare-import` 9be928b.
+- Feature — On a relay installed from Stratum's image, its own page at the site sets the network address: automatic or fixed, with subnet mask, router, DNS servers and network socket. If the relay does not reach Stratum with new settings within a minute, it goes back to the old ones by itself. The relay needs the next update of its install for this; until then the page says so.
+- Feature — The relay's page shows the relay's clock and says when it differs from your computer's.
+- API and data — See the two entries below. No signed file changed.
+- Migrations — none.
+- Watch — The page's part is here; the part that changes the address (`box_screen.py`) waits in `claude/relay-install-parity` for Sam's signature. Not tried on a real relay.
+- Next — `claude/relay-install-parity` after Sam's signature.
+
+## 2026-12-29 · Claude · Set a relay's network address from its own page
+
+- Branch `claude/relay-page-settings` · base `955c659` (main) · tip is the commit adding this entry. Sam asked to configure relays from the page on port 447 when on site. The root side is `e863a9f` (`claude/relay-box-network`), merged into `claude/relay-install-parity` as `1ff78a5` and built as Docker and Linux install 2026.12.29.21, which waits for Sam's signature.
+- Feature — On a relay installed from Stratum's image, its own page at the site sets the network address: automatic or fixed, with subnet mask, router, DNS servers and network socket. If the relay does not reach Stratum with new settings within a minute, it goes back to the old ones by itself.
+- Feature — The relay's page shows the relay's clock and says when it differs from your computer's.
+- API and data — Page: `POST /api/network`, `network` in `/api/state`. `feed_serve.network_check`, `Quiet.network`, `Quiet.network_ask`; `connector.PageHost` writes `network-request.json` in the relay's state and reads `updater/box-network.json`. Event kind `network` from a relay's page (`connector_web.Event`). `box_screen.py` (signed, on the other branch): `asked`, `remote`, `Remote`. Nothing signed changed on this branch.
+- Migrations — None.
+- Checks — `test_connector_web.py`: 27 passed on SQLite and on PostgreSQL; with the connector update, deploy, firewall list, relay log, product name, key and signed install tests 145 passed, 5 skipped. `test_box_screen.py` on `claude/relay-box-network`: 55 passed, 1 skipped. The request a real `PageHost` writes was fed to the real `box_screen.Remote` once by hand and gave the expected netplan file. The page in Chrome.
+- Watch — This is the one path from the relay's container to root on a box: values only, each through `box_screen.settings`, undone without the page. A relay that reaches Stratum but whose new address the person on site cannot reach keeps the new address: Stratum shows it. Before a relay has ever connected it has no page, so a site without DHCP still needs the keyboard for the first address. Not run on a real box.
+- Next — Try it on a box after 2026.12.29.21 is signed. A page before the first connection would need a sign-in that does not come from Stratum, for example the claim code on the relay's screen.
 
 ## 2026-12-29 · Claude · Add any firewall with one sign-in
 
@@ -28,6 +211,13 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — `test_firewall_setup.py`: every make simulated from vendor documentation, over real SSH, SNMP and `httpx.MockTransport`, one test through a real Stratum Relay. `tests/add_firewall_app.py` and `tests/watchguard_setup_app.py` in Chromium, wide and at 390 px, and `tests/meraki_app.py`. Full suite on SQLite in six parts, on `32ddca6`: 4,485 passed, 43 skipped, 2 failed, both from the relay's web page and fixed in `4e6f72e`, where they pass. Not run: PostgreSQL, the Docker images.
 - Watch — Not tried on any real firewall. Least certain: PAN-OS SNMP protocol names, FortiOS sign-in before 7.x, Check Point's messages. Firepower, SonicWall, pfSense and Barracuda stay by hand: no documented way found.
 - Next — Try one spare firewall of each make.
+
+## 2026-12-29 · Claude · Stratum Flare's modules load in any order
+
+- Branch `claude/flare-import` · on main 4e6f72e · tip is the commit adding this entry. Found by the thread that releases to main.
+- API and data — None. `import flare` or `import reports` as the first module failed, because `firewall_feeds.py` read `flare.ROOM` while `flare.py` was half loaded. The number is `threat_sources.FLARE_ROOM` now. The server's own programs always loaded in an order that works. Migrations: none.
+- Checks — SQLite, only Flare, threat and firewall lists and reports: 215 passed. Each `flare*.py`, `reports.py`, `firewall_feeds.py`, `threat_feeds.py`, `plugins.py` and `incidents.py` loaded alone. Not run: the full suite and PostgreSQL.
+- Watch — Deleting the temporary folder of a passed test failed three times in full parallel runs ("Directory not empty": `test_connector_link_faults.py`, `test_hardening.py`, `test_flare_known.py`). Eight runs of the last two at the same time did not show it. The cause is not known.
 
 ## 2026-12-29 · Claude · Combined release: the relay's own page, WatchGuard and Meraki set up by Stratum
 
@@ -98,6 +288,36 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — With them: full suite on SQLite 4,348 passed, 43 skipped, and again one error while a test that passed deleted its temporary folder, this time in `test_hardening.py` ("Directory not empty"). The cause is not known: nothing here starts a thread. PostgreSQL, the same files as above: 368 passed. `tests/flare_app.py` and `tests/flare_unifi_app.py` in Chromium.
 - Watch — `drivers.py` is in the release that relays fetch by themselves, so every relay takes one update. The signed installers do not change. An address that guessed passwords at one site is now medium, before low. A site set to medium and high blocks it from then on.
 - Next — Try it on a real Palo Alto, MX and UniFi gateway.
+
+## 2026-12-30 · Claude · Sign the installers 2026.12.29.21
+
+- Branch `claude/relay-install-parity` · base `57d5dfa` · tip is the commit adding this entry. Sam signed on 2026-12-30 (UTC).
+- How — Both MSIs built on Sam's computer from `57d5dfa` in the clean build environment, and the publisher's signature in `outer-windows.json`, `outer-docker.json` and `outer-native.json`. The Docker and Linux archives are those of `57d5dfa`.
+- API and data: none. Migrations: none.
+- Checks — `outer_build.py check`: signed and current. The modules in both MSIs match the commit, upgrade code and product names are unchanged, the firewall rule for TCP 447 is in both, `verify_tray.py` and the secret scan on both. `test_outer_build.py` on Windows.
+- Watch — Not tested: these MSIs on a computer, TCP 447 on a real relay, or an automatic update to them. The MSIs now also carry `flare*` and `connector_hub`, through `threat_feeds`; a later build could leave them out.
+- Next — Merge to main.
+
+## 2026-12-29 · Claude · Docker and Linux installs 2026.12.29.21: the box's network from the relay's page
+
+- Branch `claude/relay-install-parity` · on top of `3be7fd7` · tip is the commit adding this entry. Carries `e863a9f` of `claude/relay-box-network` (box_screen.py reads `network-request.json`, see that commit).
+- Fix — A folder where the relay's restart request belongs no longer stops the security check of a relay from the installer.
+- How — `box_guard.asked()` looks at the kind of file before it opens it as one. `DOCKER` in `outer_version.py` and `VERSION` in `outer_linux.py` are 2026.12.29.21 and both archives are rebuilt. `WINDOWS` is 2026.12.29.21 too, so that one number names all three.
+- API and data — none. Migrations: none.
+- Checks — `test_box.py`, `test_box_screen.py`, `test_site_install.py` pass; `test_outer_build.py` fails only on the three signatures.
+- Watch — `outer_version.py` is an input of the Windows installers too, so MSIs built from `3be7fd7` do not match this commit: build them again from this one, or sign 2026.12.29.20 at `3be7fd7` first and this one afterwards. Nothing is signed.
+
+## 2026-12-29 · Claude · One relay from every installer, and TCP 447 for its web page
+
+- Branch `claude/relay-install-parity` · base `01e4020` (main) · tip is the commit adding this entry.
+- Feature — A Stratum Relay you install on your own Ubuntu or other Linux server now allows the same as one from the installer: packet capture, intrusion detection (in Docker, from 4 GB of memory), decoys and DNS blocking. Nothing opens until you turn it on in Stratum. Where the server already uses TCP 23, 80, 445 or port 53, decoys or DNS blocking stay off.
+- Feature — The installer for a mini PC or a virtual machine is the recommended way in Sites › Stratum Relays and opens first. The guide lists what each way to install does and what Windows cannot do.
+- Feature — Every install opens TCP 447 for the relay's own web page, for the site's own networks only. Relays in Docker get it with the update of their install, when the port is free.
+- How — `install-site.sh`: `NEW_INSTALL` (no `.env` yet) sets the defaults before the `STRATUM_CAPTURE`/`IDS`/`DECOYS`/`DNS` cases, and stores `WEB_PUBLISH=0.0.0.0:447`. `compose.connector.yaml`: port `${WEB_PUBLISH:-127.0.0.1:}:8447/tcp` and `CONNECTOR_WEB_PUBLISHED`. `site-update.sh` `web_port` (every run, once) adds `WEB_PUBLISH` to an older `.env`. `site-firewall.sh`: 447/tcp from the site's networks for the Linux service. `windows/site_firewall.py`: rule `Web`. The page itself is on `claude/relay-web-page` (`feed_serve.py`), which changes no signed file.
+- API and data — none. Migrations: none.
+- Checks — `test_site_install.py`, `test_site_firewall.py`, `test_box.py`, `test_box_image.py`, `test_outer_update.py` pass; `test_outer_build.py` fails only on the three signatures. `tests/connector_stock.cjs` passes, and the window was looked at in a browser. `outer_build.py build docker` and `build native` are done for 2026.12.29.20.
+- Watch — Not signed: Sam builds the MSIs (`python windows/build.py`) and signs (`python outer_build.py sign windows docker native`). Not run on a real relay: the page on 447 (it is on the other branch), and `web_port` with a real Docker. Docker Desktop on Windows (`site-update.ps1`) does not publish 447 yet. Installs from before keep their choices for capture, decoys and DNS.
+- Next — Merge together with `claude/relay-web-page`, then one install from the ISO and one on Ubuntu with the page open.
 
 ## 2026-12-29 · Claude · Combined release: Stratum Flare for UniFi and WatchGuard
 

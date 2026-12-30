@@ -1201,6 +1201,9 @@ PARSERS = {
 
 # What Stratum Flare lists (flare.py). These are not in FEEDS: there is nothing to
 # download or to switch, and only sites with the plugin are told about them.
+# Entries of the file firewalls read. Here, because firewall_feeds.py needs it while flare.py
+# may be half loaded.
+FLARE_ROOM = 10_000
 FLARE = {
     "flare": Feed("flare", "Stratum Flare", "", ATTACKED, "medium", ""),
     # Scanners try every published server, so an allowed connection means little.

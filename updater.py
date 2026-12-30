@@ -59,7 +59,12 @@ HISTORY = 25
 # the Settings page knows the updater is alive during a long build or backup.
 HEARTBEAT_SECONDS = 5
 # Files whose change means the updater itself must restart on its new version.
-SELF = ("updater.py", "system_backup.py", "Dockerfile.updater")
+SELF = (
+    "updater.py",
+    "system_backup.py",
+    "Dockerfile.updater",
+    "requirements-updater.lock",
+)
 # What git says when GitHub refuses a private repository without a token.
 REFUSED = (
     "could not read username",

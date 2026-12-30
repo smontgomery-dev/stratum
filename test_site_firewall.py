@@ -175,18 +175,19 @@ def test_linux_service_opens_all_its_ports(host):
     assert host.rules() == [udp]
     host.env(networks="192.0.2.0/25", SITE_MODE="linux", **more)
     out = host.run()
-    tls, agents = (
-        udp.replace("514 proto udp", f"{p} proto tcp") for p in ("6514", "6516")
+    # 447 is the relay's own web page, for the site's networks like the agents' port.
+    tls, agents, web = (
+        udp.replace("514 proto udp", f"{p} proto tcp") for p in ("6514", "6516", "447")
     )
     traps = udp.replace("514", "162")
-    assert host.rules() == [udp, traps, tls, agents]
+    assert host.rules() == [udp, traps, tls, agents, web]
     assert "Allowed TCP 6516 from 192.0.2.0/25 in ufw" in out
     host.run()
-    assert host.rules() == [udp, traps, tls, agents]
+    assert host.rules() == [udp, traps, tls, agents, web]
     # Other syslog senders do not get at the port for DHCP/DNS agents, nor lose it.
     host.env(networks="192.0.2.0/25", SITE_MODE="linux", SYSLOG_FROM="none", **more)
     host.run()
-    assert host.rules() == [agents]
+    assert host.rules() == [agents, web]
     host.env(networks="0.0.0.0/0", SITE_MODE="linux", SYSLOG_FROM="none", **more)
     host.run()
     assert host.rules() == []
@@ -194,7 +195,8 @@ def test_linux_service_opens_all_its_ports(host):
     host.firewalld()
     host.env(networks="192.0.2.0/25", SITE_MODE="linux", **more)
     host.run()
-    assert 'port port="6516" protocol="tcp" accept' in host.rules("fw-permanent")[-1]
+    assert 'port port="6516" protocol="tcp" accept' in host.rules("fw-permanent")[-2]
+    assert 'port port="447" protocol="tcp" accept' in host.rules("fw-permanent")[-1]
     host.run("remove")
     assert host.rules("fw-permanent") == host.rules("fw-runtime") == []
 

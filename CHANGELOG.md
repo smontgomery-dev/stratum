@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.30.1 · 2026-12-30 · `1e65f2023bb7`
+
+### Features and improvements
+
+- Network › VXLAN fabric shows the Nexus switches that carry networks between each other over BGP EVPN: tunnels, neighbors, networks, tenants, and which switch has what.
+- Stratum compares the switches of a VXLAN fabric and says which one stands apart, such as another gateway, a network that one of two paired switches lacks, or a tunnel that is missing, with what to do. These are issues, so alerts work for them.
+- An administrator adds and removes networks and tenants of a VXLAN fabric on several Nexus switches at once. The review shows every line and refuses what would not fit the other switches, each switch holds an undo, and a switch that refuses goes back to what it had.
+
 ## 2026.12.29.16 · 2026-12-29 · `a91fa0cbec0f`
 
 ### Features and improvements

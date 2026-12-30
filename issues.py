@@ -189,6 +189,23 @@ def change(c, device, topic, subject, state, stamp, source):
     return count
 
 
+def answered(c, device, latest):
+    """The device's last sample that listed its ports. The sample of a failed poll
+    has none, so what changed during an outage is compared with the one before it."""
+    if latest.get("status") != "error":
+        return latest
+    row = run(
+        c,
+        """SELECT payload FROM samples WHERE device=:d AND status IN ('online','partial')
+        ORDER BY stamp DESC LIMIT 1""",
+        d=device,
+    ).first()
+    try:
+        return json.loads(row[0]) if row else latest
+    except ValueError:
+        return latest
+
+
 def resolve(c, device, port):
     """The polled name of a port named in short form, and whether it is infrastructure."""
     from syslog_events import port_name
@@ -196,6 +213,7 @@ def resolve(c, device, port):
     latest = json.loads(
         run(c, "SELECT latest FROM devices WHERE id=:d", d=device).scalar() or "{}"
     )
+    latest = answered(c, device, latest)
     name = port_name(port, latest.get("ports"))
     return name, infrastructure(name, latest.get("neighbors"))
 
@@ -262,6 +280,27 @@ def tables(report):
     }
 
 
+def settle(c, device, ports, stamp):
+    """Close port issues of ports that are up, or shut on purpose, whatever the last
+    sample said. An event newer than this poll's reading is left for the next poll."""
+    states = {
+        clean(p.get("port")): port_state(p.get("state"))
+        for p in ports
+        if isinstance(p, dict)
+    }
+    for row in run(
+        c,
+        """SELECT subject FROM issues WHERE device=:d AND closed IS NULL
+        AND kind IN ('link_down','err_disabled') AND seen<:cut""",
+        d=device,
+        cut=stamp - 60,
+    ).all():
+        if states.get(row.subject) in ("up", "admin"):
+            port_event(
+                c, device, row.subject, states[row.subject], stamp, "poll", infra=False
+            )
+
+
 def observe(
     c, device, previous, current, stamp, *, routing=None, previous_routing=None
 ):
@@ -276,10 +315,13 @@ def observe(
         close_issue(c, device, "device_down", "", stamp)
         if isinstance(current.get("ups"), dict):
             ups(c, device, current["ups"], stamp)
+    after = current.get("ports")
+    if isinstance(after, list):
+        previous = answered(c, device, previous)
+        settle(c, device, after, stamp)
     before = {
         p.get("port"): p for p in previous.get("ports") or [] if isinstance(p, dict)
     }
-    after = current.get("ports")
     if before and isinstance(after, list):
         links = previous.get("neighbors")
         # A physical adapter that carries a virtual switch (virtual.summary).
