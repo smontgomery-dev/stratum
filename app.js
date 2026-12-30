@@ -1176,6 +1176,7 @@ function navigate(next,filter='',view={}) {
   }
   if (!accessible(next)) return;
   if (next!=='noc') monitor.wall(false);
+  if (next!=='members') openPerson('');
   if(next!==page)$('port-switch').value='';
   page = next;
   sensorView.choose(page==='connectors' && view.box || '',view.tab);
@@ -2996,11 +2997,15 @@ function manageConnectors(site) {
     const ready = readiness(setup, remote);
     $('connector-help').textContent = !ready ? 'Finish the steps below, then name the Stratum Relay and create its setup code here.' :
       remote ? 'Only paired Stratum Relays poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
-      'Name the Stratum Relay and create a setup code. Then download the installer on the site computer, run it and paste the code. Creating a code moves monitoring of this site to its Stratum Relays; polling pauses until one pairs.';
+      'Set up a relay with the installer below. For a computer of your own, name the Stratum Relay and create a setup code at the end of this window, then run its installer there and paste the code. Creating a code moves monitoring of this site to its Stratum Relays; polling pauses until one pairs.';
     $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
     form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;
-    $('box-setup').hidden = !ready || setup?.hub !== 'ready' || !!activeCode;
+    const boxShown = ready && setup?.hub === 'ready' && !activeCode;
+    // The installer is the first choice: open it for a site that has no relay yet.
+    if (boxShown && $('box-setup').hidden && !connectors.length) $('box-setup').open = true;
+    $('box-setup').hidden = !boxShown;
+    $('own-install-help').hidden = !boxShown || backup;
     if (!$('claim-name').value && document.activeElement !== $('claim-name')) $('claim-name').value = connectors.length ? nextName(connectors.map(c=>c.name)) : 'relay-01';
     $('plain-snmp').hidden = !plainSnmp.length;
     $('plain-snmp').querySelector('small').textContent = plainSnmp.length ? plainSnmp.slice(0,5).join(', ')+(plainSnmp.length>5 ? ' and '+(plainSnmp.length-5)+' more' : '')
@@ -3610,7 +3615,7 @@ function drawPeople() {
       <div class="panel-title"><div class="records-label"><h2>Administrators</h2><span>${formatCount(rows.length)} of ${formatCount(members.length)}</span></div>
         <div class="field filter">${icon('search')}<input id="people-search" type="search" aria-label="Search people" placeholder="Search people" autocomplete="off"></div>${sites}</div>
       <div id="people-list">${table_}</div>
-    </section><aside id="person-panel" class="person-panel" hidden></aside>`;
+    </section>`;
   const focused = document.activeElement?.id;
   $('directory').innerHTML = html;
   paintAvatars($('directory'));

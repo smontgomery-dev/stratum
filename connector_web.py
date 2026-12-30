@@ -124,6 +124,7 @@ class Event(BaseModel):
         "settings",
         "restart-software",
         "restart-computer",
+        "network",
     ]
     address: str = Field(default="", max_length=45)
     user: str = Field(default="", max_length=100)
@@ -155,6 +156,11 @@ WORDS = {
     "restart-computer": (
         "restarted the whole relay from its page",
         "restart whole relay at its page",
+        "",
+    ),
+    "network": (
+        "asked for a new network address of the relay on its page",
+        "change relay network address at its page",
         "",
     ),
     "locked": ("", "", "bad"),

@@ -765,7 +765,7 @@
       <small id="pairing-help"></small>
     </section>
     <details id="box-setup" hidden>
-      <summary>Set up a Stratum Relay or VRelay</summary>
+      <summary>Set up a Stratum Relay or VRelay <span class="badge online">Recommended</span></summary>
       <p>Both install themselves: Ubuntu Server, hardened, with the Stratum Relay on it. Nobody types anything at the site, nobody can sign in to them, and no password is kept on them. They get their updates from this server.</p>
       <ol>
         <li><strong>Download the installer</strong>
@@ -797,6 +797,7 @@
       <small>You already have a stick with Ubuntu Server? <a href="./connectors/box-kit" download id="box-kit">Download only the relay kit</a> for a second stick.</small>
     </details>
     <form id="pair-connector" hidden>
+      <small id="own-install-help">Or install the Stratum Relay on a computer of your own. On Ubuntu and other Linux it offers the same in Stratum as a relay from the installer above. On Windows it cannot capture packets, detect intrusions, run decoys or block DNS names. Stratum hardens and encrypts only a relay it installed itself: a computer of your own stays as you set it up.</small>
       <label for="connector-name" id="connector-name-label">Stratum Relay name</label>
       <small id="backup-help" hidden>Install it on a separate machine at the site with its own client certificate. It connects out to the same hub on TCP 443. Pairing it does not interrupt polling.</small>
       <div>
@@ -820,6 +821,7 @@
     <div id="offboard-body"></div>
     <div class="alert" role="alert" id="offboard-error" hidden></div>
   </dialog>
+  <dialog id="person-panel" aria-labelledby="person-title"></dialog>
   <dialog id="manage" aria-labelledby="manage-title">
     <form id="editor" method="post">
       <div class="dialog-head"><h2 id="manage-title"></h2><button type="button" class="icon" aria-label="Close editor" data-close><i data-icon="close"></i></button></div>

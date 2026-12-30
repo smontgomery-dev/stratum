@@ -137,15 +137,91 @@ def test_device_down_and_error_disabled(client, switch, monkeypatch):
     clock.t += 120
     poll_with(switch, sample({"Gi1/0/2": "err-disabled"}))
     found, _ = active(client)
-    # An error sample has no ports, so the comparison waits for two port lists.
-    assert ("device_down", "") not in found
-    clock.t += 120
-    poll_with(switch, sample({"Gi1/0/2": "err-disabled"}))
+    # An error sample has no ports, so the comparison is with the sample before it.
+    assert set(found) == {("err_disabled", "Gi1/0/2")}
     clock.t += 120
     poll_with(switch, sample())
     clock.t += 120
     poll_with(switch, sample({"Gi1/0/2": "err-disabled"}))
     assert ("err_disabled", "Gi1/0/2") in active(client)[0]
+
+
+def test_links_that_changed_during_an_outage(client, switch, monkeypatch):
+    clock = Clock(monkeypatch)
+
+    def outage():
+        for _ in range(2):
+            clock.t += 120
+            poll_with(switch, {"status": "error", "reason": "Timeout"})
+        clock.t += 120
+
+    poll_with(switch, sample())
+    outage()
+    poll_with(switch, sample({"Te1/1/1": "notconnect"}))
+    assert set(active(client)[0]) == {("link_down", "Te1/1/1")}
+    outage()
+    poll_with(switch, sample())
+    assert not active(client)[0]
+
+
+def test_an_old_link_issue_of_a_port_that_is_up_ends(client, switch, monkeypatch):
+    import db
+    import issues
+
+    clock = Clock(monkeypatch)
+    poll_with(switch, sample())
+    with db.engine.begin() as c:
+        for port in ("Te1/1/1", "Gi1/0/9"):
+            issues.open_issue(c, switch, "link_down", port, clock.t, "poll")
+    # Reported moments ago: this poll may have read the port before that.
+    clock.t += 30
+    poll_with(switch, sample())
+    assert ("link_down", "Te1/1/1") in active(client)[0]
+    clock.t += 120
+    poll_with(switch, sample())
+    # A port the device does not list is not known to be up.
+    assert set(active(client)[0]) == {("link_down", "Gi1/0/9")}
+
+
+@pytest.mark.parametrize(
+    "raw,clear",
+    [
+        ("%PLATFORM-2-PS_OK: Power supply 1 ok (Serial number ABC)", True),
+        (
+            "%PLATFORM-2-MOD_TEMPOK: Module-1 recovered from minor temperature alarm",
+            True,
+        ),
+        (
+            "%PLATFORM_FEP-1-FRU_PS_SIGNAL_OK: Switch 1: signal on power supply 1 is restored",
+            True,
+        ),
+        ("%PLATFORM-2-PS_FAIL: Power supply 1 failed", False),
+        ("%PLATFORM-2-PS_NOT_OK: Power supply 1 state unknown", False),
+        ("%PLATFORM-2-FAN_FAIL: Fan 1 failed and has not recovered", False),
+    ],
+)
+def test_a_recovery_logged_at_the_severity_of_its_fault(raw, clear):
+    import syslog_events
+
+    (event,) = syslog_events.parse(f"<186>{raw}".encode())
+    assert event["type"] == "hardware" and event["clear"] is clear
+
+
+def test_multigigabit_ports_match_their_polled_names():
+    import radius_journal
+    from syslog_events import port_name
+
+    for long, short in (
+        ("TwoGigabitEthernet1/0/1", "Tw1/0/1"),
+        ("FiveGigabitEthernet1/0/1", "Fi1/0/1"),
+        ("TwentyFiveGigE1/0/1", "Twe1/0/1"),
+    ):
+        assert port_name(long, [{"port": "Twe1/0/9"}, {"port": short}]) == short
+        assert port_name(short, [{"port": long}]) == long
+        assert any(
+            long.lower().startswith(a) and short.startswith(b)
+            for a, b in radius_journal._PORTS
+        )
 
 
 def test_routing_neighbor_down_and_flap(client, switch, monkeypatch):
@@ -512,6 +588,20 @@ def test_wireless_top_talkers(client, monkeypatch):
     poll_with(uid, controller(10, 10))
     assert client.get("/wireless/clients").json()["clients"][0]["tx_bps"] == 0
     assert talkers.number("18446744073709551615") is None
+
+
+def test_a_roaming_station_listed_twice_is_counted_once(client, switch):
+    import db
+    import talkers
+
+    who = {"name": "laptop", "mac": "02:00:00:00:00:09"}
+    twice = [("02:00:00:00:00:09", 1, 1, who), ("02:00:00:00:00:09", 900, 900, who)]
+    with db.engine.begin() as c:
+        for stamp, listed in ((1000, twice), (1120, twice[::-1])):
+            talkers.store(c, switch, "default", stamp, 120, counters=listed)
+        rows = db.run(c, "SELECT rx,tx FROM talker_counters").all()
+        assert [tuple(r) for r in rows] == [(900, 900)]
+        assert not db.run(c, "SELECT COUNT(*) FROM talker_usage WHERE rx>0").scalar()
 
 
 def test_wireless_counters_from_restconf():

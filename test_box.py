@@ -837,6 +837,10 @@ def test_guard_never_restarts_a_computer_somebody_else_set_up(restarting):
 
 def test_guard_does_not_trust_the_request_file(restarting):
     box, place = restarting, box_guard.REQUEST
+    # A folder of that name must not stop the guard.
+    place.mkdir()
+    assert box_guard.asked() is None
+    place.rmdir()
     good = {"id": "a" * 32, "at": box.now}
     for bad in (
         "",

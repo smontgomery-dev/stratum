@@ -108,6 +108,69 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Simulated firewalls only, nothing was tried on a real one. Least certain: the JSON of FortiOS `monitor/vpn/ipsec`, and the answers of `show routing route` and `show vpn ipsec-sa` on PAN-OS. Not run: the whole suite on PostgreSQL, the Docker images.
 - Next — Sam asked on 2026-12-29 for every common make, each with each, except Meraki to Meraki. They follow on this branch, WatchGuard first. Try it on two spare firewalls.
 
+## 2026-12-30 · Claude · Bug check of the whole platform
+
+- Branch `claude/bug-check` · base `26c18c8` (main) · tip is the commit adding this entry. Sam asked for a full bug check with the fixes; the security audit is a thread of its own that follows.
+- Fix — A link that went down or came back while a switch did not answer is now noticed at the first answer. Before, such a link problem could stay on Monitoring for ever, or never appear. Old ones that no longer apply close by themselves.
+- Fix — A power supply, fan or temperature that recovered closes its problem, also on switches that log the recovery as critical (Nexus and Catalyst).
+- Fix — Log messages about 2.5 and 5 gigabit ports are matched to the right port, and the wizards offer these ports.
+- Fix — Top talkers and link problems no longer miss a poll when a roaming Wi-Fi client is listed at two access points.
+- Fix — The result of a scheduled restart or a clock check is kept when the switch answers slowly.
+- Fix — Searching logs for text with an underscore or a percent sign finds it.
+- Fix — A wrong value while setting up a new organization says which field is wrong instead of "internal error".
+- API and data — `DataError` and `OverflowError` answer 422 (a number past 64 bits, or a NUL character on PostgreSQL, gave a 500 on many routes). `tenancy.checked` answers a nested model's error as a 422. `db.like` escapes a LIKE term, the query needs `ESCAPE`. `issues.answered` is the last sample with ports, `issues.settle` closes `link_down` and `err_disabled` of ports that are up or shut. `poll.claim` gives 150 seconds when a clock check or a restart rides along, as `connector_hub.claim_poll` did. Tasks started beside the relay link are held until they end (`site_relay._keep`). `/connectors/trust` refuses a CA with other than ASCII text. No signed file changed.
+- Migrations — none.
+- Checks — Full suite on SQLite: 4,526 passed, 43 skipped. PostgreSQL, the changed areas: 331 passed, 2 skipped; the full suite there was not run. Ruff. In Chrome: switch face, safe undo, NOC and Wi-Fi settings. Before the fixes, every read route and most write routes were sent unusual values on both databases, and the pages were clicked through with a filled database.
+- Watch — `events.py` is in the signed installs, so its own search (System log) still drops `_` and `%`: fix it with the next signed install. `tests/browser.cjs` had not been kept up for a long time: it is up to date to line 568, and the rest, from a client opened out of Clients on, still expects older pages. Its steps were not all compared by hand. Not tried on real switches.
+- Next — The security audit. The rest of `tests/browser.cjs`.
+
+## 2026-12-30 · Claude · Devices open in the center of the screen
+
+- Branch `claude/centered-devices` · base `84b7ad6` (main) · tip is the commit adding this entry. Sam asked for it on 2026-12-30.
+- Feature — Switches, firewalls and other devices, access points, clients and people under Administrators open in the center of the screen instead of at its side. On a phone they fill the screen.
+- Fix — A person's details under Administrators open on a phone too.
+- Fix — On a phone, the buttons above a switch are no longer cut off.
+- API and data — none. `#detail`, `#ap-panel`, `#client-panel` and `#client-drill` share one rule in `style.css`; `#person-panel` is a dialog in `index.html` now.
+- Migrations — none.
+- Checks — `tests/centered.cjs` (new, four screen sizes), `tests/tenancy.cjs` (a person's window added), menu, switch face, motion and sensor page; `test_deploy.py`, `test_product_name.py`, `test_release_notes.py`. `tests/browser.cjs` fails at line 335 (`#console-key`), the same on main without this change. Not run: the full Python suite, no Python changed.
+- Watch — `claude/*` for the bug check of the same day may touch the same files. `tests/browser.cjs` is behind the console in more than one place.
+- Next — Release with the bug fixes.
+
+## 2026-12-30 · Claude · Combined release: the signed installers 2026.12.29.21
+
+- Branch `claude/release-1230a` · base `9d69f1b` (main) · tip is the commit adding this entry. Joins `claude/relay-install-parity` 92e60c7, which Sam signed.
+- Feature — Every install opens TCP 447 for the relay's own web page, for the site's own networks only. Relays in Docker get it with the update of their install, when the port is free.
+- Feature — A relay installed from Stratum's image takes a new network address from its own page, once it has this update of its install.
+- Feature — A Stratum Relay you install on your own Ubuntu or other Linux server now allows the same as one from the installer: packet capture, intrusion detection (in Docker, from 4 GB of memory), decoys and DNS blocking. Nothing opens until you turn it on in Stratum. Where the server already uses TCP 23, 80, 445 or port 53, decoys or DNS blocking stay off.
+- Feature — The installer for a mini PC or a virtual machine is the recommended way in Sites › Stratum Relays and opens first. The guide lists what each way to install does and what Windows cannot do.
+- Fix — A folder where the relay's restart request belongs no longer stops the security check of a relay from the installer.
+- API and data — See the three entries below. Signed: Windows, Docker and Linux installs 2026.12.29.21.
+- Migrations — none.
+- Checks — Full suite: SQLite 4,514 passed; PostgreSQL 4,525 passed, 1 failed: `test_box_screen.py` computed "700 seconds from now" when the run started and used it minutes later. It is a day now, the only change after those runs; the file passes on both. Upgrade rehearsed on the built image. `web_port` run with a real Docker: 447 is published once, and not when something else holds it.
+- Watch — Not tried: these installers and the update to them on a real relay, and TCP 447 on a real relay. Docker Desktop on Windows does not publish 447 yet.
+- Next — Upgrade one relay of each kind and open its page.
+
+## 2026-12-29 · Claude · Combined release: a relay's network address on its own page
+
+- Branch `claude/release-1229m` · base `955c659` (main) · tip is the commit adding this entry. Joins `claude/relay-page-settings` 4f6b532 and `claude/flare-import` 9be928b.
+- Feature — On a relay installed from Stratum's image, its own page at the site sets the network address: automatic or fixed, with subnet mask, router, DNS servers and network socket. If the relay does not reach Stratum with new settings within a minute, it goes back to the old ones by itself. The relay needs the next update of its install for this; until then the page says so.
+- Feature — The relay's page shows the relay's clock and says when it differs from your computer's.
+- API and data — See the two entries below. No signed file changed.
+- Migrations — none.
+- Watch — The page's part is here; the part that changes the address (`box_screen.py`) waits in `claude/relay-install-parity` for Sam's signature. Not tried on a real relay.
+- Next — `claude/relay-install-parity` after Sam's signature.
+
+## 2026-12-29 · Claude · Set a relay's network address from its own page
+
+- Branch `claude/relay-page-settings` · base `955c659` (main) · tip is the commit adding this entry. Sam asked to configure relays from the page on port 447 when on site. The root side is `e863a9f` (`claude/relay-box-network`), merged into `claude/relay-install-parity` as `1ff78a5` and built as Docker and Linux install 2026.12.29.21, which waits for Sam's signature.
+- Feature — On a relay installed from Stratum's image, its own page at the site sets the network address: automatic or fixed, with subnet mask, router, DNS servers and network socket. If the relay does not reach Stratum with new settings within a minute, it goes back to the old ones by itself.
+- Feature — The relay's page shows the relay's clock and says when it differs from your computer's.
+- API and data — Page: `POST /api/network`, `network` in `/api/state`. `feed_serve.network_check`, `Quiet.network`, `Quiet.network_ask`; `connector.PageHost` writes `network-request.json` in the relay's state and reads `updater/box-network.json`. Event kind `network` from a relay's page (`connector_web.Event`). `box_screen.py` (signed, on the other branch): `asked`, `remote`, `Remote`. Nothing signed changed on this branch.
+- Migrations — None.
+- Checks — `test_connector_web.py`: 27 passed on SQLite and on PostgreSQL; with the connector update, deploy, firewall list, relay log, product name, key and signed install tests 145 passed, 5 skipped. `test_box_screen.py` on `claude/relay-box-network`: 55 passed, 1 skipped. The request a real `PageHost` writes was fed to the real `box_screen.Remote` once by hand and gave the expected netplan file. The page in Chrome.
+- Watch — This is the one path from the relay's container to root on a box: values only, each through `box_screen.settings`, undone without the page. A relay that reaches Stratum but whose new address the person on site cannot reach keeps the new address: Stratum shows it. Before a relay has ever connected it has no page, so a site without DHCP still needs the keyboard for the first address. Not run on a real box.
+- Next — Try it on a box after 2026.12.29.21 is signed. A page before the first connection would need a sign-in that does not come from Stratum, for example the claim code on the relay's screen.
+
 ## 2026-12-29 · Claude · Add any firewall with one sign-in
 
 - Branch `claude/easy-firewall-setup` · base `4e6f72e` (`claude/release-1229k`) · tip is the commit adding this entry. Sam asked that Add a firewall asks for an API key or the admin sign-in and does the whole setup, SNMP and syslog included, and to commit it to main.
@@ -119,6 +182,13 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — `test_firewall_setup.py`: every make simulated from vendor documentation, over real SSH, SNMP and `httpx.MockTransport`, one test through a real Stratum Relay. `tests/add_firewall_app.py` and `tests/watchguard_setup_app.py` in Chromium, wide and at 390 px, and `tests/meraki_app.py`. Full suite on SQLite in six parts, on `32ddca6`: 4,485 passed, 43 skipped, 2 failed, both from the relay's web page and fixed in `4e6f72e`, where they pass. Not run: PostgreSQL, the Docker images.
 - Watch — Not tried on any real firewall. Least certain: PAN-OS SNMP protocol names, FortiOS sign-in before 7.x, Check Point's messages. Firepower, SonicWall, pfSense and Barracuda stay by hand: no documented way found.
 - Next — Try one spare firewall of each make.
+
+## 2026-12-29 · Claude · Stratum Flare's modules load in any order
+
+- Branch `claude/flare-import` · on main 4e6f72e · tip is the commit adding this entry. Found by the thread that releases to main.
+- API and data — None. `import flare` or `import reports` as the first module failed, because `firewall_feeds.py` read `flare.ROOM` while `flare.py` was half loaded. The number is `threat_sources.FLARE_ROOM` now. The server's own programs always loaded in an order that works. Migrations: none.
+- Checks — SQLite, only Flare, threat and firewall lists and reports: 215 passed. Each `flare*.py`, `reports.py`, `firewall_feeds.py`, `threat_feeds.py`, `plugins.py` and `incidents.py` loaded alone. Not run: the full suite and PostgreSQL.
+- Watch — Deleting the temporary folder of a passed test failed three times in full parallel runs ("Directory not empty": `test_connector_link_faults.py`, `test_hardening.py`, `test_flare_known.py`). Eight runs of the last two at the same time did not show it. The cause is not known.
 
 ## 2026-12-29 · Claude · Combined release: the relay's own page, WatchGuard and Meraki set up by Stratum
 
@@ -189,6 +259,36 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — With them: full suite on SQLite 4,348 passed, 43 skipped, and again one error while a test that passed deleted its temporary folder, this time in `test_hardening.py` ("Directory not empty"). The cause is not known: nothing here starts a thread. PostgreSQL, the same files as above: 368 passed. `tests/flare_app.py` and `tests/flare_unifi_app.py` in Chromium.
 - Watch — `drivers.py` is in the release that relays fetch by themselves, so every relay takes one update. The signed installers do not change. An address that guessed passwords at one site is now medium, before low. A site set to medium and high blocks it from then on.
 - Next — Try it on a real Palo Alto, MX and UniFi gateway.
+
+## 2026-12-30 · Claude · Sign the installers 2026.12.29.21
+
+- Branch `claude/relay-install-parity` · base `57d5dfa` · tip is the commit adding this entry. Sam signed on 2026-12-30 (UTC).
+- How — Both MSIs built on Sam's computer from `57d5dfa` in the clean build environment, and the publisher's signature in `outer-windows.json`, `outer-docker.json` and `outer-native.json`. The Docker and Linux archives are those of `57d5dfa`.
+- API and data: none. Migrations: none.
+- Checks — `outer_build.py check`: signed and current. The modules in both MSIs match the commit, upgrade code and product names are unchanged, the firewall rule for TCP 447 is in both, `verify_tray.py` and the secret scan on both. `test_outer_build.py` on Windows.
+- Watch — Not tested: these MSIs on a computer, TCP 447 on a real relay, or an automatic update to them. The MSIs now also carry `flare*` and `connector_hub`, through `threat_feeds`; a later build could leave them out.
+- Next — Merge to main.
+
+## 2026-12-29 · Claude · Docker and Linux installs 2026.12.29.21: the box's network from the relay's page
+
+- Branch `claude/relay-install-parity` · on top of `3be7fd7` · tip is the commit adding this entry. Carries `e863a9f` of `claude/relay-box-network` (box_screen.py reads `network-request.json`, see that commit).
+- Fix — A folder where the relay's restart request belongs no longer stops the security check of a relay from the installer.
+- How — `box_guard.asked()` looks at the kind of file before it opens it as one. `DOCKER` in `outer_version.py` and `VERSION` in `outer_linux.py` are 2026.12.29.21 and both archives are rebuilt. `WINDOWS` is 2026.12.29.21 too, so that one number names all three.
+- API and data — none. Migrations: none.
+- Checks — `test_box.py`, `test_box_screen.py`, `test_site_install.py` pass; `test_outer_build.py` fails only on the three signatures.
+- Watch — `outer_version.py` is an input of the Windows installers too, so MSIs built from `3be7fd7` do not match this commit: build them again from this one, or sign 2026.12.29.20 at `3be7fd7` first and this one afterwards. Nothing is signed.
+
+## 2026-12-29 · Claude · One relay from every installer, and TCP 447 for its web page
+
+- Branch `claude/relay-install-parity` · base `01e4020` (main) · tip is the commit adding this entry.
+- Feature — A Stratum Relay you install on your own Ubuntu or other Linux server now allows the same as one from the installer: packet capture, intrusion detection (in Docker, from 4 GB of memory), decoys and DNS blocking. Nothing opens until you turn it on in Stratum. Where the server already uses TCP 23, 80, 445 or port 53, decoys or DNS blocking stay off.
+- Feature — The installer for a mini PC or a virtual machine is the recommended way in Sites › Stratum Relays and opens first. The guide lists what each way to install does and what Windows cannot do.
+- Feature — Every install opens TCP 447 for the relay's own web page, for the site's own networks only. Relays in Docker get it with the update of their install, when the port is free.
+- How — `install-site.sh`: `NEW_INSTALL` (no `.env` yet) sets the defaults before the `STRATUM_CAPTURE`/`IDS`/`DECOYS`/`DNS` cases, and stores `WEB_PUBLISH=0.0.0.0:447`. `compose.connector.yaml`: port `${WEB_PUBLISH:-127.0.0.1:}:8447/tcp` and `CONNECTOR_WEB_PUBLISHED`. `site-update.sh` `web_port` (every run, once) adds `WEB_PUBLISH` to an older `.env`. `site-firewall.sh`: 447/tcp from the site's networks for the Linux service. `windows/site_firewall.py`: rule `Web`. The page itself is on `claude/relay-web-page` (`feed_serve.py`), which changes no signed file.
+- API and data — none. Migrations: none.
+- Checks — `test_site_install.py`, `test_site_firewall.py`, `test_box.py`, `test_box_image.py`, `test_outer_update.py` pass; `test_outer_build.py` fails only on the three signatures. `tests/connector_stock.cjs` passes, and the window was looked at in a browser. `outer_build.py build docker` and `build native` are done for 2026.12.29.20.
+- Watch — Not signed: Sam builds the MSIs (`python windows/build.py`) and signs (`python outer_build.py sign windows docker native`). Not run on a real relay: the page on 447 (it is on the other branch), and `web_port` with a real Docker. Docker Desktop on Windows (`site-update.ps1`) does not publish 447 yet. Installs from before keep their choices for capture, decoys and DNS.
+- Next — Merge together with `claude/relay-web-page`, then one install from the ISO and one on Ubuntu with the page open.
 
 ## 2026-12-29 · Claude · Combined release: Stratum Flare for UniFi and WatchGuard
 

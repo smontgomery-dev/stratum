@@ -64,6 +64,8 @@ def firewall(syslog=SYSLOG_PORT, traps=TRAP_PORT):
         ("Radius", "UDP", "1813", f"{TITLE} (RADIUS accounting)"),
         ("Tls", "TCP", "6514", f"{TITLE} (TCP 6514)"),
         ("Agents", "TCP", "6516", f"{TITLE} (TCP 6516)"),
+        # The relay's own web page for the people at the site.
+        ("Web", "TCP", "447", f"{TITLE} (TCP 447)"),
     )
 
 

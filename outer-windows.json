@@ -4,13 +4,13 @@
   "connector_runtime.py": "085a1d6ff27837a4bf55141dacf68cc6e9da29d54d13883e00a41b0df991a434",
   "events.py": "fd5553772ece23096cc98b90f821673eebec41c9538a70f7a968c32067a0d2a4",
   "outer_update.py": "e141fd04d66b0ef1bcb282ab5f3ef5f844e4c6cb0fc37b9affc5b7d0daf6effa",
-  "outer_version.py": "8430d62a48d01ab09e1a10feedaca914fda05a4340629788f35d60ee31c445b3",
+  "outer_version.py": "9eac49cdbf2de9a0d33e9aa62a123b72cfc6eaba6ea2242bb6a25d1f1ee2ae59",
   "requirements-connector.txt": "8608fd51cff096c525fefdd9b74dacf4f230f28bdc0a859db7fea87e7d9cb04f",
   "windows/build.py": "2fadb7b07f9b032080e139fd696f6ca5ae99ab632c0ef356002353752d3ef7a6",
   "windows/installer.py": "d5ad601c8f3f6df9d0af26b2a3b075ce432d55fab9e4792e5f4005e10438d8b0",
   "windows/installer_names.py": "45208d086968acaa68a816d584a06221147e07991609eee3238284f792993e8b",
   "windows/requirements-build.txt": "c07f1f7708cf8df7daaffde978526e71a93698d77bab0f2ea4b5242cb8b612f5",
-  "windows/site_firewall.py": "5611af9d125ea434bc6b5f9940ad463049e38a309bd7887238396e927bf3dee7",
+  "windows/site_firewall.py": "19d6797a0feabe58c855b62e43350dcdaa0b5ebe2fe9ccb91bc8cfc173f615f3",
   "windows/site_icons.py": "5dae595393131a203f983823231765caeb9917085095da858bd77e295c206e78",
   "windows/site_menu.py": "8c510d7322f5977a7077b033a61670253ee6133fe7e732de41509c6dc08a2f44",
   "windows/site_pairing.py": "b9feade11561b1e079050714cb1a93273f8a338b87716b4d3768672cd019d8ef",
@@ -23,17 +23,17 @@
  "manifest": {
   "files": {
    "agent.msi": {
-    "sha256": "cc45a78b4169f546ddff979cd6292f4e582c1262224af51dda8c13b9ae5c87e2",
-    "size": 24477696
+    "sha256": "226b8ca182d018d455af5902e6506d2425bab27fd75f5bc935b146cbd334e13b",
+    "size": 24780800
    },
    "connector.msi": {
-    "sha256": "aecd1876f4d21b8f952b15140e80f9b016ed10e86e2998b27f5cce5c9a7058ea",
-    "size": 24473600
+    "sha256": "7704a86e3f65a64dbf68f34dc2f2d68305beb27d5249c341f06792f30cb76cbd",
+    "size": 24780800
    }
   },
   "format": 1,
   "kind": "windows",
-  "version": "2026.12.29.6"
+  "version": "2026.12.29.21"
  },
- "signature": "MEQCIDd5sxriniW2gI0T5VA4AxsmlvmebkxP5MYOEoNjn5CnAiAHFBR2ZzhytALtUdFBspkCjnTpAIhty2j7Bf5ReimDcQ=="
+ "signature": "MEUCICbifekMhyLRoDTmLibtOnps8JBSalR0itV6vWT62Z1aAiEAsPLCFyoVpQ6ELQ3KinAAchTRR2yetiGIcd9Kx189w+Y="
 }
