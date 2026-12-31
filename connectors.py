@@ -631,6 +631,7 @@ def back_to_worker(c, tenant, site):
             409,
             "Verify outstanding Stratum ChangeGuard runs before restoring local polling.",
         )
+    tenancy.needs_relay(c, tenant, site)
     if not run(
         c, "DELETE FROM remote_sites WHERE tenant=:t AND site=:s", **params
     ).rowcount:

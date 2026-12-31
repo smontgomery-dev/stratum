@@ -957,6 +957,7 @@ def test_a_site_without_a_connector_is_scanned_by_the_server(client):
     login(client)
     client.post("/devices", json=device)
     name = device["site"]
+    sql("UPDATE organizations SET networks='192.0.2.0/24' WHERE id='default'")
     sql("UPDATE sites SET networks='192.0.2.0/24' WHERE name=:s", s=name)
     assert not seen(client, name)["remote"]
     body = {"site": name, "kind": "network", "networks": "192.0.2.0/29"}

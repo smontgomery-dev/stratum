@@ -138,6 +138,8 @@ def remove(user, uid, data):
                 409,
                 "Another Stratum Relay reads the devices of this site. Remove that one first.",
             )
+        if data.local:
+            tenancy.needs_relay(c, row.tenant, row.site)
         run(
             c,
             """UPDATE site_connectors SET removed_by=:a,then_local=:l,then_block=:b

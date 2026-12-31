@@ -19,6 +19,7 @@ import secrets
 import issues
 import offboard
 import talkers
+import tenancy
 from db import run, vault
 from drivers import permitted, uptime_seconds
 
@@ -184,19 +185,12 @@ def usable(c, console, address):
         # A hosted controller's site: the address is on the customer's network and
         # is only shown, never contacted (see unifi_hosted.py).
         return True
-    if not permitted(address):
-        return False
-    org = run(
-        c, "SELECT networks FROM organizations WHERE id=:t", t=console["tenant"]
-    ).scalar()
-    site = run(
-        c,
-        "SELECT networks FROM sites WHERE tenant=:t AND name=:s",
-        t=console["tenant"],
-        s=console["site"],
-    ).scalar()
-    return (not org or permitted(address, org)) and (
-        not site or permitted(address, site)
+    place = tenancy.site_place(c, console["tenant"], console["site"])
+    if place and place.networks and place.remote:
+        return tenancy.reachable(address, place)
+    return permitted(address) and all(
+        not networks or permitted(address, networks)
+        for networks in ((place.networks, place.parent) if place else ())
     )
 
 

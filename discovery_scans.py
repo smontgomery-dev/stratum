@@ -139,15 +139,11 @@ def create(user, data):
         if sum(n.num_addresses for n in nets) > MAX_HOSTS:
             raise HTTPException(422, f"Scan at most {MAX_HOSTS} addresses at a time.")
         for net in nets:
-            if not inside(net, site.networks) or (
-                site.parent and not inside(net, site.parent)
-            ):
+            if not inside(net, site.networks):
                 raise HTTPException(
                     422, "Scan only inside the site's assigned management networks."
                 )
-            if not permitted(str(net.network_address)) or not permitted(
-                str(net.broadcast_address)
-            ):
+            if not inside(net, tenancy.reach(site.networks, site.parent)):
                 raise HTTPException(
                     422,
                     tenancy.outside_message([str(net)], tenancy.allowed_networks()),
@@ -336,9 +332,7 @@ def claim(c, remote):
         n
         for n in row.networks.split(",")
         if all(
-            permitted(str(edge))
-            and permitted(str(edge), remote["networks"])
-            and permitted(str(edge), remote["parent"])
+            permitted(str(edge), tenancy.reach(remote["networks"], remote["parent"]))
             for edge in (
                 IPv4Network(n).network_address,
                 IPv4Network(n).broadcast_address,

@@ -16,6 +16,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Why the M470 refused `log-setting syslog-server 1 enable <ip>` is not known: two other forms are tried after it. `device-mgmt-user` for an existing account was refused too, so a password change of the service account may not work there.
 - Next — Read the reason the M470 gives now.
 
+## 2026-12-31 · Claude · Subnets are entered on the site, without the organization first
+
+- Branch `claude/site-subnets` · base `5eef76c` (main) · tip is the commit adding this entry. Sam asked for it on 2026-12-31, for site administrators too.
+- Feature — The subnets of a site are entered on the site and nowhere else. An organization administrator does it with Add site, where the subnets now stand on the form itself, Edit site or in the Stratum Relays window, without a platform administrator adding them to the organization first.
+- Feature — A site administrator can change the subnets of the site under Site settings, Edit subnets.
+- How — `tenancy.relay_only`: site networks outside the organization's work through the relay of that site only, never from this server, and are not added to the organization or `/state/management-networks`. `tenancy.reach` is what a relay may be asked to contact, `within` and `reachable` are the checks per address: use them instead of comparing with `organizations.networks`. `connectors.back_to_worker` refuses while devices are in such a network.
+- How — Organizations are compared with each other's site networks as well (`held_elsewhere`), in both directions. Not given to other administrators: public ranges (Flare spares the networks of all sites) and ranges larger than /16.
+- API and data — `POST /sites?original=` accepts `networks` from an administrator of that site; other fields must be unchanged. Migrations: none. No signed file changed.
+- Checks — Full SQLite suite: 4,754 passed, 16 failed because two test files gave a site networks its organization did not have; corrected and passed. PostgreSQL: `test_site_subnets.py`, connector setup, connectors, tenant isolation and firewall logs. `tests/site_subnets.cjs` in Chromium. Not run against a real relay.
+- Next — Release to main when Sam says so.
+- Watch — A relay-only range that another customer uses is still refused, because one collector pool holds each address once. An administrator who tries ranges can learn that one is in use, not by whom; refusals are logged as `auth.permission.denied`.
+
 ## 2026-12-30 · Claude · The relay installer has a way past a black screen
 
 - Branch `claude/relay-screen-black` · base `1617bbf` (main) · tip is the commit adding this entry.
@@ -207,7 +219,6 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Migrations — none.
 - Watch — Not tried on real switches.
 - Next — Site-to-site VPN and the Nexus fabric page.
-
 
 ## 2026-12-30 · Claude · VXLAN fabric: Nexus switches with BGP EVPN
 

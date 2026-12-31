@@ -633,6 +633,7 @@ def relay(client, lab, monkeypatch):
     monkeypatch.setattr(receiver_ports, "receivers", lambda *a, **k: [there])
     monkeypatch.setattr(port_config, "enabled", lambda c: True)
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24,172.16.5.0/24")
+    sql("UPDATE organizations SET networks='172.16.5.0/24' WHERE id='default'")
     sql("UPDATE sites SET networks='172.16.5.0/24' WHERE name='Summit Law'")
     poll_now(client)
     return f"/meraki/networks/{network}/reporting", there

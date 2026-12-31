@@ -1063,25 +1063,13 @@ def link_firewall(c, org, member, uid, site, name, vlans, events, stamp):
     is accepted too once its LAN address is inside the site's management networks."""
     import firewall_logs
     from db import now, run
-    from drivers import permitted
+    from tenancy import site_place, within
 
     if member.get("warm_spare") == "spare":
         return None  # Events belong to the network, so they are kept once.
-    nets = run(
-        c,
-        """SELECT s.networks,o.networks AS parent FROM sites s JOIN organizations o
-        ON o.id=s.tenant WHERE s.tenant=:t AND s.name=:s""",
-        t=org["tenant"],
-        s=site,
-    ).first()
+    nets = site_place(c, org["tenant"], site)
     address = log_source(c, org, member, vlans, site)
-    local = bool(
-        address
-        and nets
-        and nets.networks
-        and permitted(address, nets.networks)
-        and permitted(address, nets.parent or nets.networks)
-    )
+    local = bool(address and nets and within(address, nets))
     rows = run(
         c,
         """SELECT id,device,address FROM firewalls WHERE tenant=:t
@@ -1141,26 +1129,15 @@ def _register_firewall(c, org, member, uid, site, name):
     """An MX with a LAN address inside the site's networks is registered for its
     syslog (flows, URLs, IDS, VPN and DHCP) on Security, Firewall logs."""
     from db import now, run
-    from drivers import permitted
+    from tenancy import site_place, within
 
     address = member.get("lan_ip")
     if not address:
         return
     try:
         with c.begin_nested():
-            row = run(
-                c,
-                """SELECT s.networks,o.networks AS parent FROM sites s JOIN organizations o
-                ON o.id=s.tenant WHERE s.tenant=:t AND s.name=:s""",
-                t=org["tenant"],
-                s=site,
-            ).first()
-            if not row or not row.networks:
-                return
-            if not (
-                permitted(address, row.networks)
-                and permitted(address, row.parent or row.networks)
-            ):
+            row = site_place(c, org["tenant"], site)
+            if not row or not within(address, row):
                 return
             if run(
                 c,

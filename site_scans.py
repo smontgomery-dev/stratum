@@ -191,11 +191,18 @@ def _site(c, tenant, site):
 def reachable(net, place):
     """Whether a network lies in the management networks of the site, of its
     organization and of this server."""
-    limits = [place.networks or ""] + ([place.parent] if place.parent else [])
+    if place.remote:
+        limits = [tenancy.reach(place.networks, place.parent)]
+    else:
+        limits = [place.networks or "", place.parent or ""]
     return all(
         any(net.subnet_of(n) for n in tenancy.ranges(limit)) for limit in limits
-    ) and all(
-        permitted(str(edge)) for edge in (net.network_address, net.broadcast_address)
+    ) and (
+        bool(place.remote)
+        or all(
+            permitted(str(edge))
+            for edge in (net.network_address, net.broadcast_address)
+        )
     )
 
 

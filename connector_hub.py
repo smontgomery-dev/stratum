@@ -68,6 +68,7 @@ import software_updates
 import speedtests
 import synthetics
 import syslog_intake
+import tenancy
 import unifi_actions
 import wan_quality
 from connector_link import (
@@ -86,11 +87,7 @@ from drivers import permitted
 
 
 def allowed(remote, address):
-    return (
-        permitted(address)
-        and permitted(address, remote["networks"])
-        and permitted(address, remote["parent"])
-    )
+    return permitted(address, tenancy.reach(remote["networks"], remote["parent"]))
 
 
 # Matches connector.LONG_POLL.
@@ -433,11 +430,7 @@ def work(uid, message):
                 software_updates.finish(
                     c, step["id"], {"code": "unreachable"}, owner=remote["id"]
                 )
-        jobs["networks"] = [
-            drivers.server_networks(),
-            remote["networks"],
-            remote["parent"],
-        ]
+        jobs["networks"] = [tenancy.reach(remote["networks"], remote["parent"])]
         jobs["trust"] = site_trust.held(c, remote["tenant"], remote["site"])
         # The site's RADIUS shared secret, to answer accounting and to ask its servers.
         radius = radius_auth.config(c, remote["tenant"], remote["site"])

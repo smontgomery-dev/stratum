@@ -525,8 +525,151 @@ def allow_networks(c, user, networks):
     log(c, user["name"], "allow management networks", ", ".join(map(str, networks)))
 
 
+def relay_only(networks, parent):
+    """The networks of a site that its organization was not given: an organization or
+    site administrator entered them on the site.
+
+    They work through a Stratum Relay at that site and nowhere else. The server itself
+    never connects to them, so nobody can point it at another customer's network or at
+    its own surroundings by typing an address range."""
+    given = ranges(parent or "")
+    return ",".join(
+        str(n)
+        for n in ranges(networks or "")
+        if not any(n.subnet_of(parent) for parent in given)
+    )
+
+
+def within(address, place):
+    """Whether an address belongs to a site, whose row has networks, parent (those of
+    its organization) and remote (a Stratum Relay reads it)."""
+    return permitted(address, place.networks or "") and (
+        permitted(address, place.parent or "")
+        or bool(place.remote)
+        and permitted(address, relay_only(place.networks, place.parent))
+    )
+
+
+def reach(networks, parent):
+    """What Stratum may contact through the relay of a site: what the server, the
+    organization and the site all allow, and what was entered on the site only."""
+
+    def common(one, other):
+        return {a if a.subnet_of(b) else b for a in one for b in other if a.overlaps(b)}
+
+    given = common(ranges(networks or ""), ranges(parent or ""))
+    own = ranges(relay_only(networks, parent))
+    return ",".join(map(str, sorted({*common(given, allowed_networks()), *own})))
+
+
+def reachable(address, place):
+    """within, and the server's own list for what it was given."""
+    if place.remote:
+        return permitted(address, reach(place.networks, place.parent))
+    return within(address, place) and permitted(address)
+
+
+def site_place(c, tenant, site):
+    """{networks, parent, remote} of a site, or None."""
+    return run(
+        c,
+        """SELECT s.networks,o.networks AS parent,EXISTS(SELECT 1 FROM remote_sites r
+        WHERE r.tenant=s.tenant AND r.site=s.name) AS remote
+        FROM sites s JOIN organizations o ON o.id=s.tenant
+        WHERE s.tenant=:t AND s.name=:s""",
+        t=tenant,
+        s=site,
+    ).first()
+
+
+def needs_relay(c, tenant, site):
+    """Refuse to let this server read a site itself while it has devices in networks
+    that were entered on the site only (relay_only)."""
+    place = site_place(c, tenant, site)
+    own = relay_only(place.networks, place.parent) if place else ""
+    if not own:
+        return
+    found = run(
+        c,
+        f"""SELECT address FROM devices WHERE tenant=:t AND site=:s AND {NOT_CLOUD}
+        UNION SELECT address FROM firewalls WHERE tenant=:t AND site=:s""",
+        t=tenant,
+        s=site,
+    ).all()
+    for (address,) in found:
+        try:
+            there = permitted(address, own)
+        except ValueError:  # a cloud address or a name
+            continue
+        if there:
+            raise HTTPException(
+                409,
+                f"{own} was entered on this site only, so its devices are read through"
+                " a Stratum Relay there. A platform administrator can add it to the"
+                " organization; then this server can read them itself.",
+            )
+
+
+def held_elsewhere(c, tenant, pool):
+    """(organization, networks) of every other organization on a collector pool: what
+    it was given, and what was entered on its sites."""
+    return run(
+        c,
+        """SELECT name,networks FROM organizations WHERE id<>:t AND collector=:p
+        UNION ALL SELECT o.name,s.networks FROM sites s JOIN organizations o
+        ON o.id=s.tenant WHERE o.id<>:t AND o.collector=:p""",
+        t=tenant,
+        p=pool,
+    ).all()
+
+
+# A larger range than this could hold the networks of other customers, now or later.
+OWN_SMALLEST_PREFIX = 16
+
+
+def check_own_networks(c, user, pool, nets):
+    """Networks an organization or site administrator enters on a site, beyond what the
+    organization was given. See relay_only for what they are good for."""
+    for net in nets:
+        if net.is_loopback or net.is_link_local or not net.is_private:
+            raise HTTPException(
+                422,
+                f"{net} is not a private network. Only a platform administrator can"
+                " add a public one.",
+            )
+        if net.prefixlen < OWN_SMALLEST_PREFIX:
+            raise HTTPException(
+                422,
+                f"{net} is too large. Enter the subnets of this site, each a"
+                f" /{OWN_SMALLEST_PREFIX} or smaller, or ask a platform administrator.",
+            )
+    taken = [
+        n for row in held_elsewhere(c, user["tenant"], pool) for n in ranges(row[1])
+    ]
+    taken += [
+        ipaddress.IPv4Network(ip)
+        for (ip,) in run(
+            c,
+            f"SELECT address FROM devices WHERE collector=:p AND tenant<>:t AND {NOT_CLOUD}",
+            p=pool,
+            t=user["tenant"],
+        )
+    ]
+    for net in nets:
+        if any(net.overlaps(other) for other in taken):
+            # Another customer's network: do not say whose. Refusals are logged, so
+            # somebody who tries range after range can be seen.
+            denied(user, f"site network {net}")
+            raise HTTPException(
+                409,
+                f"{net} cannot be used here because it is already in use on this"
+                " server. Ask a platform administrator.",
+            )
+
+
 def check_networks(c, data, tenant, user=None):
-    # Only platform owners define routable networks. Do not delegate overlapping ranges.
+    # Only platform owners define what the server itself may reach. Organizations on one
+    # collector pool never share a range.
     requested = ranges(data.networks)
     for net in requested:
         if (
@@ -544,17 +687,22 @@ def check_networks(c, data, tenant, user=None):
     ]
     if outside and not (user and user.get("platform_admin")):
         raise HTTPException(422, outside_message(list(map(str, outside)), allowed))
-    peers = run(
-        c,
-        "SELECT networks FROM organizations WHERE collector=:pool AND id<>:t",
-        pool=data.collector,
-        t=tenant,
-    )
-    for row in peers:
-        if any(n.overlaps(other) for n in requested for other in ranges(row[0])):
+    for name, networks in held_elsewhere(c, tenant, data.collector):
+        if any(n.overlaps(other) for n in requested for other in ranges(networks)):
             raise HTTPException(
-                409, "Another organization uses this network on the same collector"
+                409,
+                "Another organization uses this network on the same collector"
+                + (f": {name}" if user and user.get("platform_admin") else ""),
             )
+    # Networks entered on the sites only, which the organization need not hold.
+    before = (
+        run(c, "SELECT networks FROM organizations WHERE id=:t", t=tenant).scalar()
+        or ""
+    )
+    sites = [
+        r[0] for r in run(c, "SELECT networks FROM sites WHERE tenant=:t", t=tenant)
+    ]
+    own = ",".join(filter(None, (relay_only(nets, before) for nets in sites)))
     # Meraki organizations, switches and appliances are read from the cloud API:
     # their addresses are not management targets (see meraki.py).
     addresses = run(
@@ -565,13 +713,14 @@ def check_networks(c, data, tenant, user=None):
     for ip, owner in addresses:
         inside = permitted(ip, data.networks)
         if (tenant != owner and inside) or (
-            tenant == owner and requested and not inside
+            tenant == owner and requested and not inside and not permitted(ip, own)
         ):
             raise HTTPException(409, "Network conflicts with existing devices")
-    for row in run(c, "SELECT networks FROM sites WHERE tenant=:t", t=tenant):
+    for nets in sites:
         if any(
             not any(net.subnet_of(parent) for parent in requested)
-            for net in ranges(row[0])
+            and net not in ranges(own)
+            for net in ranges(nets)
         ):
             raise HTTPException(409, "Update site networks first")
     if outside:
@@ -922,10 +1071,47 @@ def delete_organization(c, user, data):
     return True
 
 
+def _own_site(c, user, data, original):
+    """What an administrator of one site may save: its networks, nothing else. Its tags
+    decide who has access and its name is the organization's."""
+    require_admin(user)
+    if original != user["scope"]:
+        denied(user, "administration")
+        raise HTTPException(403, "Insufficient administrative access")
+    held = _site_facts(c, user["tenant"], original)
+    if held is None:
+        raise HTTPException(404, "Site unavailable")
+    if (
+        any(
+            getattr(data, key) != (held[key] or "")
+            for key in {"name", "location", "tags"} & data.model_fields_set
+        )
+        or {"latitude", "longitude", "copy_alerts"} & data.model_fields_set
+    ):
+        denied(user, "administration")
+        raise HTTPException(
+            403,
+            "You can change the subnets of this site. An organization administrator"
+            " changes the rest.",
+        )
+    return Site(
+        name=held["name"],
+        location=held["location"] or "",
+        tags=held["tags"] or "",
+        networks=data.networks
+        if "networks" in data.model_fields_set
+        else held["networks"] or "",
+    )
+
+
 def save_site(c, user, data, original=None):
-    require_admin(user, organization=True)
+    require_admin(user, organization=not (user["scope"] and original))
     tenant = user["tenant"]
+    # Networks are compared with every organization's, as in save_organization.
+    run(c, "UPDATE organizations SET name=name WHERE id='default'")
     run(c, "UPDATE organizations SET name=name WHERE id=:t", t=tenant)
+    if user["scope"]:
+        data = _own_site(c, user, data, original)
     nets = check_site(c, user, data, original)
     fields = {
         "t": tenant,
@@ -941,14 +1127,25 @@ def save_site(c, user, data, original=None):
 
 
 def check_site(c, user, data, original=None):
-    """Refuse subnets outside the organization, overlapping another site or its switches."""
+    """Refuse subnets of another organization, another site or another site's switches."""
     tenant = user["tenant"]
     org = run(
         c, "SELECT networks,collector FROM organizations WHERE id=:t", t=tenant
     ).one()
     parents = ranges(org.networks)
     nets = ranges(data.networks)
-    missing = [n for n in nets if not any(n.subnet_of(p) for p in parents)]
+    held = run(
+        c,
+        "SELECT networks FROM sites WHERE tenant=:t AND name=:n",
+        t=tenant,
+        n=original or "",
+    ).scalar()
+    # What the site has already was checked when it was entered. Saving the site for
+    # another reason must not hand it to the server too.
+    kept = ranges(held or "")
+    missing = [
+        n for n in nets if n not in kept and not any(n.subnet_of(p) for p in parents)
+    ]
     if missing and user.get("platform_admin") and user["role"] == "admin":
         # A platform administrator could add the range to the organization
         # first; do it for them with the same checks instead of a dead end.
@@ -959,12 +1156,7 @@ def check_site(c, user, data, original=None):
         run(c, "UPDATE organizations SET networks=:r WHERE id=:t", r=wider, t=tenant)
         log(c, user["name"], "extend organization networks", wider, tenant)
     elif missing:
-        raise HTTPException(
-            422,
-            "Site networks must be within the organization networks"
-            f" ({org.networks or 'none set'}). Ask a platform administrator to add"
-            f" {', '.join(map(str, missing))} to the organization.",
-        )
+        check_own_networks(c, user, org.collector, missing)
     for row in run(
         c,
         "SELECT networks FROM sites WHERE tenant=:t AND name<>:n",
@@ -1357,21 +1549,35 @@ def enrollment_target(c, user, site, address, *, create_site=True, cloud=False):
         site_nets = ""
     if cloud:
         return pool
-    if not permitted(address):
-        raise HTTPException(422, "Address outside MANAGEMENT_CIDRS")
-    if (org_nets or not user["platform_admin"]) and not permitted(address, org_nets):
-        raise HTTPException(422, "Address outside assigned organization networks")
+    place = site_place(c, tenant, site)
+    own = permitted(address, relay_only(site_nets, org_nets))
+    if own and not (place and place.remote) and not permitted(address, org_nets):
+        raise HTTPException(
+            422,
+            f"The subnet of {address} was entered on this site only, so it is reached"
+            " through a Stratum Relay there. Set up the Stratum Relay first, or ask a"
+            " platform administrator to add the subnet to the organization.",
+        )
+    if not own:
+        if not permitted(address):
+            raise HTTPException(422, "Address outside MANAGEMENT_CIDRS")
+        if (org_nets or not user["platform_admin"]) and not permitted(
+            address, org_nets
+        ):
+            raise HTTPException(422, "Address outside assigned organization networks")
     if (site_nets or user["scope"]) and not permitted(address, site_nets):
         raise HTTPException(422, "Address outside assigned site networks")
-    peers = run(
-        c,
-        """SELECT networks FROM organizations WHERE id<>:t AND collector=:p
-                UNION ALL SELECT networks FROM sites WHERE tenant=:t AND name<>:s""",
-        t=tenant,
-        p=pool,
-        s=site,
-    )
-    if any(permitted(address, row[0]) for row in peers):
+    peers = [networks for _, networks in held_elsewhere(c, tenant, pool)]
+    peers += [
+        row[0]
+        for row in run(
+            c,
+            "SELECT networks FROM sites WHERE tenant=:t AND name<>:s",
+            t=tenant,
+            s=site,
+        )
+    ]
+    if any(permitted(address, networks) for networks in peers):
         raise HTTPException(409, "Address reserved for a different scope")
     return pool
 

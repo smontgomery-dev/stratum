@@ -355,9 +355,10 @@ def test_organization_administrators_manage_their_own(client):
     assert client.get(STATUS).json()["connectors"] == []
     assert client.post("/connectors/local", json={"name": SITE}).is_success
     assert "issue connector code" in client.get("/audit").text
-    # Only a platform administrator brings in networks the organization lacks.
-    wider = {"name": SITE, "networks": "192.0.2.0/25, 198.51.100.0/24"}
-    assert client.post("/sites?original=" + SITE, json=wider).status_code == 422
+    # A public network, or a very large one, still takes a platform administrator.
+    for wide in ("8.8.8.0/24", "10.0.0.0/8"):
+        wider = {"name": SITE, "networks": "192.0.2.0/25, " + wide}
+        assert client.post("/sites?original=" + SITE, json=wider).status_code == 422
     asked = client.get(STATUS, headers={"X-Stratum-Organization": other})
     assert asked.status_code == 403
 
