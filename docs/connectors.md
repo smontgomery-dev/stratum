@@ -78,7 +78,7 @@ Use a trusted connection to the console. Expand **Other files and checksums** to
 
 ## Who can manage Stratum Relays
 
-Platform administrators, and administrators with Full access to an organization for the sites of that organization: create setup codes, see, prefer, update, rotate, uninstall and forget Stratum Relays, and change their syslog and trap ports. Site administrators, read-only accounts and other organizations are refused by the server.
+Platform administrators, and administrators with Full access to an organization for the sites of that organization: create setup codes, see, prefer, update, rotate, uninstall and forget Stratum Relays, and change their syslog and trap ports. Site administrators, read-only accounts and other organizations are refused by the server. A site administrator can change the subnets of the site under **Site settings → Edit subnets**.
 
 Setting up a Stratum Relay shows nobody a password: [they stay on the server](#passwords-stay-on-the-server). Use dedicated read-only accounts for monitoring all the same.
 
@@ -88,7 +88,7 @@ The server's own list of allowed networks and the hub certificate are shown to p
 
 **Sites → Stratum Relays** on a site lists what pairing still needs and fixes what it can:
 
-1. **This site's management network.** Enter it in the dialog and choose **Save network** (or use **Edit** on the site). For a platform administrator, a network that the server or the organization does not include yet is added to both as it is saved. Server-wide networks added this way are stored in `/state/management-networks`, combined with `MANAGEMENT_CIDRS` from `.env`, and audited as *allow management networks*. Only `.env` can narrow the list. Ranges wider than /8, loopback, link-local, multicast and reserved ranges are refused. Organization administrators can choose any network inside the organization's own; a range outside it takes a platform administrator.
+1. **This site's management network.** Enter it in the dialog and choose **Save network** (or use **Edit** on the site). For a platform administrator, a network that the server or the organization does not include yet is added to both as it is saved. Server-wide networks added this way are stored in `/state/management-networks`, combined with `MANAGEMENT_CIDRS` from `.env`, and audited as *allow management networks*. Only `.env` can narrow the list. Ranges wider than /8, loopback, link-local, multicast and reserved ranges are refused. Organization administrators can enter any private subnet of the site here, /16 or smaller, without anybody adding it to the organization first; see [subnets entered on a site](administration.md#subnets-entered-on-a-site).
 2. **Stratum Relay hub.** The address Stratum Relays dial on TCP 443. The dialog shows *Not running* when the hub has not checked in for 90 seconds (it beats every 30). Run `cd /opt/stratum && sudo ./stratumctl setup` on the server: it asks for the address (suggesting the server's IPv4) or restarts a stopped hub, and waits until the hub is ready. `sudo ./stratumctl set-hub ADDRESS` does the same directly; it refuses when another program holds TCP 443 and puts `CONNECTOR_HOST` back if the hub cannot start.
 
 The Stratum Relay name and **Create setup code** appear only when both are done, so the dialog never hands out a code the Windows app cannot use.

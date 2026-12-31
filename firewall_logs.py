@@ -1362,8 +1362,7 @@ def _scope(user, site):
 
 
 def add(user, data: Firewall):
-    from drivers import permitted
-    from tenancy import audit, require_admin
+    from tenancy import audit, require_admin, site_place, within
 
     require_admin(user)
     _scope(user, data.site)
@@ -1371,20 +1370,10 @@ def add(user, data: Firewall):
     if not address or ":" in address:
         raise HTTPException(422, "Enter the firewall's IPv4 address.")
     with db.engine.begin() as c:
-        site = run(
-            c,
-            """SELECT s.networks,o.networks AS parent FROM sites s JOIN organizations o ON o.id=s.tenant
-            WHERE s.tenant=:t AND s.name=:s""",
-            t=user["tenant"],
-            s=data.site,
-        ).first()
+        site = site_place(c, user["tenant"], data.site)
         if not site:
             raise HTTPException(404, "Site unavailable")
-        if not (
-            site.networks
-            and permitted(address, site.networks)
-            and permitted(address, site.parent or site.networks)
-        ):
+        if not within(address, site):
             raise HTTPException(
                 422,
                 "The firewall must send from an address inside this site's management "

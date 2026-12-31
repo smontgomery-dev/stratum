@@ -110,19 +110,6 @@ def expire(c):
     )
 
 
-def _site(c, tenant, site):
-    """{remote, networks, parent} of a site, or None."""
-    return run(
-        c,
-        """SELECT s.networks,o.networks AS parent,EXISTS(SELECT 1 FROM remote_sites r
-        WHERE r.tenant=s.tenant AND r.site=s.name) AS remote
-        FROM sites s JOIN organizations o ON o.id=s.tenant
-        WHERE s.tenant=:t AND s.name=:s""",
-        t=tenant,
-        s=site,
-    ).first()
-
-
 def _target(c, user, data, place):
     """(device id, its name, address), or an HTTPException."""
     if data.device:
@@ -151,8 +138,10 @@ def _target(c, user, data, place):
             raise HTTPException(422, "Enter an IPv4 address, such as 10.0.0.20.")
 
     def inside(ip):
-        # The networks of the site and its organization, as connector_hub.allowed.
-        limits = [n or "" for n in (place.networks, place.parent) if n or place.remote]
+        if place.remote:  # as connector_hub.allowed
+            return tenancy.reachable(ip, place)
+        # The networks of the site and its organization, when they have any.
+        limits = [n or "" for n in (place.networks, place.parent) if n]
         return all(permitted(ip, n) for n in [None, *limits])
 
     if not synthetic_probe.usable(address, inside):
@@ -170,7 +159,7 @@ def create(user, data):
     try:
         with db.engine.begin() as c:
             expire(c)
-            place = _site(c, user["tenant"], data.site)
+            place = tenancy.site_place(c, user["tenant"], data.site)
             if not place:
                 raise HTTPException(404, "Site unavailable")
             runner, connector = "", None
@@ -432,7 +421,7 @@ def report(user, site=""):
     t = now()
     with db.engine.begin() as c:
         expire(c)
-        place = _site(c, user["tenant"], site)
+        place = tenancy.site_place(c, user["tenant"], site)
         if not place:
             return {"runner": None, "connectors": [], "devices": [], "tests": []}
         live = [r.id for r in connectors.live(c, user["tenant"], site, t)]

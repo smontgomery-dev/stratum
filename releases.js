@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.31.1",
+    "date": "2026-12-31",
+    "id": "da6db56bb422",
+    "features": [
+      "The subnets of a site are entered on the site and nowhere else. An organization administrator does it with Add site, where the subnets now stand on the form itself, Edit site or in the Stratum Relays window, without a platform administrator adding them to the organization first.",
+      "A site administrator can change the subnets of the site under Site settings, Edit subnets."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.9",
     "date": "2026-12-30",
     "id": "492a4bf2ae4a",

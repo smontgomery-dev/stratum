@@ -2668,9 +2668,9 @@ function drawSiteSettings() {
   const name = $('site').value;
   const row = locations.find(s=>s.name===name);
   const canEdit = admin && !currentUser.scope;
-  $('create').hidden = !canEdit || !row;
-  $('create').innerHTML = icon('configure')+'Edit site';
-  $('create').onclick = () => editSite(row);
+  $('create').hidden = !admin || !row;
+  $('create').innerHTML = icon('configure')+(canEdit ? 'Edit site' : 'Edit subnets');
+  $('create').onclick = () => canEdit ? editSite(row) : editSubnets(row);
   if (!row) {
     $('directory').innerHTML = '<div class="panel">'+empty('pin','No site chosen','Add a site first: open the site list at the top of the menu and choose Add site.')+'</div>';
     return;
@@ -2903,7 +2903,8 @@ function manageConnectors(site) {
   }
   // Pairing needs a site network and a running hub. Say which is missing and
   // fix the site network right here instead of a dead end. A platform
-  // administrator's network is allowed on the server as it is saved.
+  // administrator's network is allowed on the server as it is saved. Anybody else's
+  // works through this site's Stratum Relay only (tenancy.relay_only).
   function readiness(setup, remote) {
     const box = $('connector-setup');
     if (!setup) { box.hidden = true; return true; }
@@ -2918,8 +2919,7 @@ function manageConnectors(site) {
     mark('site', network, network ? site.networks
       : 'The IPv4 network of the switches this Stratum Relay will poll, such as 10.42.50.0/24.'
         + (platformAdmin ? setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''
-          : setup.organization_networks ? ' It must be inside your organization’s networks: ' + setup.organization_networks + '.'
-          : ' Your organization has no networks yet. Ask a platform administrator to add them, then come back here.'));
+          : ' Entering it here is enough.'));
     mark('hub', hub, {
       ready: 'Stratum Relays dial this server on TCP 443.',
       manual: 'Runs with your own certificates. Save the code in the site’s pairing-code file; the Windows app needs the built-in certificates.',
@@ -2930,7 +2930,7 @@ function manageConnectors(site) {
         off:'This server has no address for Stratum Relays yet. Ask a platform administrator to set it up.'})
     }[setup.hub] || '', setup.hub === 'down' ? 'error' : 'pending');
     const networkForm = $('site-network');
-    networkForm.hidden = network || (!platformAdmin && !setup.organization_networks);
+    networkForm.hidden = network;
     box.querySelector('.setup-command').hidden = hub || setup.hub === 'starting' || !platformAdmin;
     box.hidden = network && hub && (setup.hub === 'ready' || remote);
     return network && hub;
@@ -3560,16 +3560,28 @@ function editSite(row=null,name='') {
   editor(row?'Edit site':'Add site',row ? activeOrganization().name : 'One building or location in '+activeOrganization().name+'. You can change all of this later.',
     field('Site name','name',row?.name ?? name,'required maxlength="80" autocomplete="off"'+(row?'':' autofocus'))+
     siteMap.locationFields(row)+
+    networkField(row?.networks,'No networks yet. The site uses the organization\'s networks.')+
+    '<small>Site admins can enroll devices, and the Stratum Relay accepts syslog, only within these networks.'+siteNetworksNote()+'</small>'+
     moreOptions(field('Tags','tags',row?.tags,'maxlength="400" placeholder="For example: retail east-region" spellcheck="false"')+
-      '<small>Short words that group sites. People can be given access to every site with a tag.</small>'+
-      networkField(row?.networks,'No networks yet. The site uses the organization\'s networks.')+
-      '<small>Site admins can enroll devices, and the Stratum Relay accepts syslog, only within these networks.</small>'+copy,!!row),
+      '<small>Short words that group sites. People can be given access to every site with a tag.</small>'+copy,!!row),
     async data=>{
       if (!data.copy_alerts) delete data.copy_alerts;
       await api('sites'+(row?'?original='+encodeURIComponent(row.name):''),siteMap.position(data));
       if (!row || siteChoice===row.name) chooseSite(data.name.trim());
     },row?'Save':'Add site',row ? null : siteReady);
   siteMap.wireLocation($('editor-fields'),!row);
+}
+// What an administrator below the platform enters on a site is reached through its
+// Stratum Relay only: the server checks that again.
+function siteNetworksNote() {
+  return platformAdmin ? '' : ' A subnet your organization does not have yet works through the Stratum Relay of this site.';
+}
+// An administrator of one site changes its subnets and nothing else.
+function editSubnets(row) {
+  editor('Edit subnets',row.name,
+    networkField(row.networks,'No subnets yet. Add the ones this site\'s devices are managed on.')+
+      '<small>Devices are added, and the Stratum Relay accepts syslog, only within these networks.'+siteNetworksNote()+'</small>',
+    data=>api('sites?original='+encodeURIComponent(row.name),{name:row.name,networks:data.networks}),'Save');
 }
 // A new site shows nothing until something reads its devices, so ask that next.
 function siteReady(entered) {

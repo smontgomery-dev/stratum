@@ -34,7 +34,9 @@ def device(c, user, uid):
         db.run(
             c,
             """SELECT id,name,address,platform,site,collector,due,latest,
-        EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site) AS remote FROM devices
+        EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site) AS remote,
+        (SELECT s.networks FROM sites s WHERE s.tenant=devices.tenant AND s.name=devices.site) AS site_networks,
+        (SELECT o.networks FROM organizations o WHERE o.id=devices.tenant) AS org_networks FROM devices
         WHERE id=:id AND tenant=:tenant AND (:scope='' OR site=:scope) AND platform NOT IN ('aos8','c9800','unifi','fortiswitch','fortiap')""",
             id=uid,
             **tenancy.scope(user),
@@ -74,7 +76,13 @@ def unavailable(row):
         return "The remote console is turned off on this server."
     if not remote(row) and row["collector"] != os.getenv("COLLECTOR", "local"):
         return "This switch is polled by another Stratum Core."
-    if not permitted(row["address"]):
+    if not permitted(row["address"]) and not (
+        remote(row)
+        and permitted(
+            row["address"],
+            tenancy.relay_only(row["site_networks"], row["org_networks"]),
+        )
+    ):
         return "The switch address is outside this server's management networks."
     return None
 

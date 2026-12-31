@@ -13,8 +13,10 @@ const setupGuide = (() => {
     networks:{title:'Choose your management networks', brief:'The IP ranges Stratum may connect to.',
       text:'List the ranges your switches, firewalls and controllers are managed on, such as 10.20.0.0/16. Stratum only connects to addresses inside them.',
       facts:() => data.networks ? [['Networks', data.networks]] : [],
-      wait:() => platformAdmin || state('networks') === 'done' ? '' : 'A platform administrator assigns the networks of your organization. Ask them to add yours.',
-      actions:() => platformAdmin ? [{label:data.networks ? 'Change networks' : 'Add networks', run:() => editOrg(activeOrganization())}] : []},
+      // Below the platform, subnets are entered on each site, or in its relay's window.
+      actions:() => platformAdmin ? [{label:data.networks ? 'Change networks' : 'Add networks', run:() => editOrg(activeOrganization())}]
+        : [locations.length ? {label:'Add a site’s subnets', sites:true, run:() => editSite(locations.find(s => s.name === site) || locations[0])}
+          : {label:'Add a site with its subnets', run:() => editSite()}]},
     sites:{title:'Add your sites', brief:'One for each building or location.',
       text:'Every device belongs to a site, and most pages show one site at a time. Add the address and the site appears on the map.',
       facts:() => locations.length ? [['Sites', names(locations.map(s => s.name))]] : [],
@@ -22,8 +24,8 @@ const setupGuide = (() => {
         ...(locations.length ? [{label:'See all sites', page:'locations'}] : [])]},
     connector:{title:'Set up Stratum Relays', brief:'Connects a site’s devices to Stratum.',
       text:'A Stratum Relay is a small program on a Windows or Linux computer at the site. It polls the devices there and sends the results here over an outbound connection. Install one at each site this server cannot reach directly. If it reaches all your devices itself, mark this step as not needed.',
-      // A connector needs its site's network, inside the organization's.
-      needs:() => !locations.length ? 'sites' : platformAdmin || data.networks ? '' : 'networks',
+      // A connector needs its site's network, which its window asks for.
+      needs:() => locations.length ? '' : 'sites',
       facts:() => locations.filter(s => s.remote).map(s => [s.name, s.connected ? `${s.connected} connected` : 'Waiting for its Stratum Relay']),
       actions:() => [{label:'Set up a Stratum Relay', sites:true, run:() => manageConnectors(locations.find(s => s.name === site) || locations[0])},
         ...(locations.some(s => s.remote) ? [{label:'See Stratum Relays', page:'connectors'}] : [])]},

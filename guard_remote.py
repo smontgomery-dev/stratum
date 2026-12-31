@@ -9,6 +9,7 @@ import secrets
 import changeguard as guard
 import connectors
 import guard_worker
+import tenancy
 from db import run, vault
 from drivers import permitted
 
@@ -227,11 +228,9 @@ def dispatch(c, remote, message, info):
                 if recovering or row["state"] == "confirming"
                 else message.get("guard_targets", [])
             )
-            and all(
-                permitted(d["address"], net)
-                for net in (remote["networks"], remote["parent"])
+            and permitted(
+                d["address"], tenancy.reach(remote["networks"], remote["parent"])
             )
-            and permitted(d["address"])
             for d in devices
         ):
             continue

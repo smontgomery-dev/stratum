@@ -18,6 +18,6 @@
 - **Not needed** takes an optional step off the list for the whole organization. Open the step again to put it back.
 - When a step opens another page, a strip at the top says what to do there and leads back to the guide.
 - **Hide from the menu** hides the guide for the organization. It also leaves the menu when no steps are left. Search the console (Ctrl+K) for "Getting started" to open it again.
-- Platform administrators and administrators with Full organization access see the guide. Site administrators do not. Both can set up Stratum Relays. Only a platform administrator can give the organization its networks, which a Stratum Relay's site needs.
+- Platform administrators and administrators with Full organization access see the guide. Site administrators do not. Both can set up Stratum Relays. A Stratum Relay's site needs its subnets, which either of them enters on the site ([subnets entered on a site](administration.md#subnets-entered-on-a-site)).
 
 The API is `GET` and `POST /setup-guide` (`setup_guide.py`). Migration 093 stores only what was skipped and whether the guide is hidden.

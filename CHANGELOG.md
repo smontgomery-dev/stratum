@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.31.1 · 2026-12-31 · `da6db56bb422`
+
+### Features and improvements
+
+- The subnets of a site are entered on the site and nowhere else. An organization administrator does it with Add site, where the subnets now stand on the form itself, Edit site or in the Stratum Relays window, without a platform administrator adding them to the organization first.
+- A site administrator can change the subnets of the site under Site settings, Edit subnets.
+
 ## 2026.12.30.9 · 2026-12-30 · `492a4bf2ae4a`
 
 ### Bug fixes

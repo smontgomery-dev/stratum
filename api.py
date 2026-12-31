@@ -2223,6 +2223,8 @@ def inventory(request: Request, user: ScopedUser):
                 user["platform_admin"]
                 or (org_nets and (not user["scope"] or current[0].networks))
             )
+            # A subnet entered on a site works through the Stratum Relay there.
+            or any(s.remote and s.networks for s in current)
         ),
         "devices": [],
     }
