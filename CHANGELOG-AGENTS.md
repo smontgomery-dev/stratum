@@ -28,6 +28,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Next — Release to main when Sam says so.
 - Watch — A relay-only range that another customer uses is still refused, because one collector pool holds each address once. An administrator who tries ranges can learn that one is in use, not by whom; refusals are logged as `auth.permission.denied`.
 
+## 2026-12-31 · Claude · A device alert waits for five minutes of downtime
+
+- Branch `claude/offline-alert-delay` · base `5eef76c` (main) · tip is the commit adding this entry.
+- Feature — The alert rule for a device that is down now sends its alert after 5 minutes without an answer. A device that answers again sooner sends nothing, and the recovery is still sent at once.
+- How — `alerts._down_long_enough`: the rule's snapshot keeps when a device was first seen down (`~~<device>`) and when the rule was last looked at (`~~`). After a pause of more than two minutes, such as an upgrade, the 5 minutes start again. Maintenance windows note a device as muted after the same 5 minutes.
+- API and data — none. The rule is called "Device down for 5 minutes" on the Alerts page. No signed file changed.
+- Migrations — none.
+- Checks — `test_alerts.py` runs the rule on a made-up clock: short blips, five minutes, an overdue poll, a pause of the server, a maintenance window, a removed device. `test_alert_channels.py`, `test_mobile.py`, `test_offline.py` set the wait to 0. See the commit's thread for the full run.
+- Watch — One poll without an answer still marks a device "Poll error" in the console, opens an issue and can start an incident until the next poll about two minutes later (`drivers.observe` has 25 seconds and no second try). The incident rule, automations and status webhooks do not wait. Only the device rule changed.
+
 ## 2026-12-30 · Claude · The relay installer has a way past a black screen
 
 - Branch `claude/relay-screen-black` · base `1617bbf` (main) · tip is the commit adding this entry.

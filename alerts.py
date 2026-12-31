@@ -42,6 +42,13 @@ from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
 from tenancy import audit, changes, require_admin, scope
 
+# A device has to be down this long, without a break, before its alert is sent. One poll
+# that gets no answer marks a device down until the next one, about two minutes later.
+DEVICE_DOWN_SECONDS = 300
+# Nobody looked for this long (an upgrade, a restart): what was seen before is too old
+# to count, and the devices are polled again first.
+LOOK_GAP = 120
+
 
 class Rule(BaseModel):
     site: str
@@ -266,6 +273,25 @@ def drift(c, device, words, *, failing):
     )
 
 
+def _down_long_enough(device, down, old, state, stamp):
+    """Whether to treat a device as down for its alert: only after DEVICE_DOWN_SECONDS.
+
+    "~~<device>" in the snapshot is when it was first seen down, until it is alerted on
+    or answers again, and "~~" is when the rule was last looked at.
+    """
+    if not down:
+        return False
+    if old.get("~" + device, old.get(device)):
+        return True  # already told
+    since = old.get("~~" + device, stamp)
+    if stamp - old.get("~~", stamp) > LOOK_GAP:
+        since = stamp
+    if stamp - since >= DEVICE_DOWN_SECONDS:
+        return True
+    state["~~" + device] = since
+    return False
+
+
 def evaluate():
     with db.engine.begin() as c:
         stamp = now()
@@ -279,7 +305,7 @@ def evaluate():
         covered: dict[str, tuple] = {}
         for t, s, k, channels, snapshot in due:
             old = json.loads(snapshot)
-            state: dict[str, bool] = {}
+            state: dict[str, bool | int] = {}
             if t not in covered:
                 covered[t] = maintenance.coverage(c, t, stamp)
             sites, devices = covered[t]
@@ -454,6 +480,8 @@ def evaluate():
                 for key, label, down, words in found:
                     visit(key, label, down, words=words)
             else:
+                if k == "device":
+                    state["~~"] = stamp
                 for r in run(
                     c,
                     "SELECT id,name,due,latest,offline_at FROM devices WHERE tenant=:t AND site=:s",
@@ -479,7 +507,12 @@ def evaluate():
                     )
                     quiet = s in sites or r.id in devices
                     if k == "device":
-                        visit(r.id, r.name, down, quiet=quiet)
+                        visit(
+                            r.id,
+                            r.name,
+                            _down_long_enough(r.id, down, old, state, stamp),
+                            quiet=quiet,
+                        )
                     elif down or not d.get("ports"):
                         state.update(
                             {

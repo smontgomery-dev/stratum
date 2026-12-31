@@ -26,6 +26,12 @@ URLS = {
 
 
 @pytest.fixture(autouse=True)
+def without_the_wait(monkeypatch):
+    """These look at what is sent. test_alerts.py covers how long a device is down first."""
+    monkeypatch.setattr(alerts, "DEVICE_DOWN_SECONDS", 0)
+
+
+@pytest.fixture(autouse=True)
 def names_resolve(monkeypatch):
     monkeypatch.setattr("security._addresses", lambda host: [])
 
