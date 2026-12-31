@@ -3,6 +3,7 @@ Simulated switches and lists only; addresses are documentation ranges."""
 
 import json
 import secrets
+from pathlib import Path
 
 import pytest
 
@@ -363,8 +364,9 @@ def test_stratum_holds_a_clear_case_by_itself(net):
     turn_on(client, uid, "dhcp", hours=8)
     offer(uid, at=db.now() + 1)
     ((qid, state, actor, method, vlan, hours),) = acts(client, uid, switch)
-    assert (state, actor, method, vlan, hours) == ("active", "stratum", "vlan", 30, 8)
-    assert "switchport access vlan 30" in "\n".join(map(str, switch.sent))
+    # The port is shut, although the site has a quarantine VLAN.
+    assert (state, actor, method, vlan, hours) == ("active", "stratum", "shut", None, 8)
+    assert switch.sent == ["shutdown"]
     (x,) = advice(client)
     assert x["state"] == "held" and x["auto"] and x["quarantine"]["id"] == qid
     assert why(client, x["id"])["alone"] == "Stratum quarantined this client by itself."
@@ -373,12 +375,42 @@ def test_stratum_holds_a_clear_case_by_itself(net):
     # A person lets it go: Stratum does not take it again, but keeps recommending.
     assert client.post(f"/quarantine/{qid}/release", json={}).is_success
     run_poll(uid, switch.nxapi)
-    assert row(qid)["state"] == "released"
+    assert row(qid)["state"] == "released" and switch.sent[-1] == "no shutdown"
     aq.work()
     offer(uid, at=db.now() + 60)
     assert len(acts(client, uid, switch)) == 1
     (x,) = advice(client)
     assert x["state"] == "open" and "released this client" in x["problem"]
+
+
+def test_a_site_can_keep_its_vlan(net):
+    client, uid, switch = net
+    # Before 199.sql the VLAN was the preset. Afterwards it is a choice.
+    turn_on(client, uid, "dhcp", method="vlan")
+    sql((Path(aq.__file__).parent / "199.sql").read_text())
+    (site,) = client.get("/quarantine/advice").json()["sites"]
+    assert (site["method"], site["vlan"], site["kinds"]) == ("shut", 30, ["dhcp"])
+    turn_on(client, uid, "dhcp", method="vlan")
+    offer(uid, at=db.now() + 1)
+    ((_, state, _, method, vlan, _),) = acts(client, uid, switch)
+    assert (state, method, vlan) == ("active", "vlan", 30)
+    assert "switchport access vlan 30" in switch.sent
+
+
+def test_not_a_port_with_a_phone(net):
+    client, uid, switch = net
+    phone = {
+        "port": "Eth1/5",
+        "remote_name": "desk-phone",
+        "capabilities": ["bridge", "telephone"],
+    }
+    latest = json.dumps({"ports": [{"port": "Eth1/5"}], "neighbors": [phone]})
+    sql("UPDATE devices SET latest=:l WHERE id=:i", l=latest, i=uid)
+    turn_on(client, uid, "dhcp")
+    offer(uid, at=db.now() + 1)
+    assert acts(client, uid, switch) == [] and not switch.sent
+    (x,) = advice(client)
+    assert x["state"] == "open" and "A phone is on the same port" in x["problem"]
 
 
 def test_it_ends_by_itself_and_comes_back_only_with_the_threat(net, monkeypatch):
@@ -546,8 +578,12 @@ def test_a_server_that_cannot_tell_its_own_address(net, monkeypatch):
 
 def test_the_settings_are_checked(net):
     client, uid, _ = net
-    assert "VLAN" in turn_on(client, uid, "dhcp", ok=False, vlan=None)["detail"]
-    turn_on(client, uid, "dhcp", vlan=None, method="shut")
+    r = turn_on(client, uid, "dhcp", ok=False, vlan=None, method="vlan")
+    assert "VLAN" in r["detail"]
+    # A site that only ever set its VLAN starts with the port, too.
+    (site,) = client.get("/quarantine/advice").json()["sites"]
+    assert site["method"] == "shut"
+    assert turn_on(client, uid, "dhcp", vlan=None)["method"] == "shut"
     turn_on(client, uid, "dhcp", ok=False, never=["not an address"])
     turn_on(client, uid, "nonsense", ok=False)
     turn_on(client, uid, "dhcp", ok=False, hours=0)

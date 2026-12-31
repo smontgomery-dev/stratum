@@ -111,9 +111,10 @@ const quarantineView = (() => {
     if (alive(mine)) form();
   }
 
+  // The first one that works is chosen: a wired client's port is shut.
   const LABELS = {
-    vlan:['Move it to a quarantine VLAN','Its port joins your quarantine VLAN. It reaches only what that VLAN allows.'],
     shut:['Shut its switch port','It loses its connection at once. Works with any device.'],
+    vlan:['Move it to a quarantine VLAN','Its port joins your quarantine VLAN. For a port that must stay up, such as a phone with a computer behind it.'],
     block:['Block it on the controller','The controller refuses its MAC address everywhere it manages.'],
     firewall:['Block it at the firewall','The FortiGate drops its traffic and ends its connections. Its own network stays reachable.'],
   };
@@ -129,7 +130,7 @@ const quarantineView = (() => {
     const wake = !walls.length && !open.some(q=>q.method==='firewall') ? k.firewalls.find(f=>f.can_enable) : null;
     const wakeButton = wake ? `<button type="button" data-q-wall="${esc(wake.id)}">Turn on quarantine at ${esc(wake.name)}</button>` : '';
     const wakeHint = wake && !wake.writes ? '<p class="q-hint">This also turns on Settings › Device writes › Block clients on controllers and firewalls, for the whole installation.</p>' : '';
-    const pick = saved?.method && usable.includes(saved.method) ? saved.method : usable.includes('vlan') && k.vlan ? 'vlan' : usable.includes('shut') && !k.vlan ? 'shut' : usable[0];
+    const pick = saved?.method && usable.includes(saved.method) ? saved.method : usable[0];
     const where = k.place ? `${k.place.current ? 'Connected to' : 'Last seen on'} <b>${esc([k.place.device_name,k.place.port ? shortPort(k.place.port) : null].filter(Boolean).join(' · '))}</b>${k.place.vlan!=null ? `, VLAN ${esc(k.place.vlan)}` : ''}${k.place.detail ? `, ${esc(k.place.detail)}` : ''}` : 'Not seen on a managed switch, controller or host.';
     const held = open.map(summary).join('');
     if (!usable.length || (heldHere && !saved?.more)) {
@@ -321,7 +322,7 @@ const quarantineView = (() => {
     root.innerHTML = `<div class="ipam quarantine-page">${adviceView.slot('open')}<section class="panel"><div class="panel-title"><h2>${objectIcon('quarantine')} In quarantine${data.open.length ? ` · ${formatCount(data.open.length)}` : ''}</h2><button type="button" data-q-go="site-clients">${icon('plus')}Choose a client</button></div>
         ${data.open.length ? `<div class="q-cards">${data.open.map(card).join('')}</div>` : empty('shield','No client is in quarantine','Choose Quarantine on a client in Network › Clients.')}
         ${off.length ? `<p class="wclient-meta">${off.map(esc).join(' ')} ${platformAdmin ? '<button type="button" class="link" data-q-writes>Open Device writes</button>' : 'A platform administrator can change this under Settings › Device writes.'}</p>` : ''}</section>
-      <section class="panel"><div class="panel-title"><h2>Quarantine VLAN</h2></div><p class="wclient-meta">One per site. Give it no route to the rest of the network: your firewall decides what it can reach.</p>
+      <section class="panel"><div class="panel-title"><h2>Quarantine VLAN</h2></div><p class="wclient-meta">Only for clients you move to it instead of shutting their port. One per site. Give it no route to the rest of the network: your firewall decides what it can reach.</p>
         ${table(['Site','VLAN','Set by',''],data.sites.map((s,i)=>[esc(s.site),s.vlan ? `VLAN ${s.vlan}` : '<span class="muted">Not set</span>',esc(s.vlan ? s.actor : '—'),`<button type="button" data-q-vlan="${i}">${s.vlan ? 'Change' : 'Set'}</button>`]))}</section>
       ${adviceView.settings(advice)}
       ${data.past.length ? `<section class="panel"><div class="panel-title"><h2>Ended</h2></div>${table(['Client','Where',...(site ? [] : ['Site']),'What','Started','Ended','By'],rows.map(q=>[

@@ -518,11 +518,11 @@ def test_never_chosen_without_a_person(net):
 
     client, _switch, wall, _ = net
     allow(client, wall)
-    assert aq.Auto.model_fields["method"].annotation.__args__ == ("vlan", "shut")
+    assert aq.Auto.model_fields["method"].annotation.__args__ == ("shut", "vlan")
     everything = {"vlan": "", "shut": "", "block": "", "firewall": ""}
-    assert aq._best({"methods": {**everything, "firewall": ""}}, 30) == "vlan"
+    assert aq._best({"methods": {**everything, "firewall": ""}}) == "shut"
     only = dict.fromkeys(everything, "no") | {"firewall": ""}
-    assert aq._best({"methods": only}, 30) == "firewall"
+    assert aq._best({"methods": only}) == "firewall"
 
 
 def test_words_and_rows_survive(client):

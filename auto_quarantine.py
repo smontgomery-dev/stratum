@@ -136,7 +136,7 @@ class Auto(BaseModel):
     site: str = Field(min_length=1, max_length=80)
     # Empty turns it off.
     kinds: set[Kind] = Field(max_length=3)
-    method: Literal["vlan", "shut"] = "vlan"
+    method: Literal["shut", "vlan"] = "shut"
     hours: Annotated[int, Field(ge=1, le=168, strict=True)] = 24
     limit: Annotated[int, Field(ge=1, le=20, strict=True)] = 3
     # IP and MAC addresses to leave alone.
@@ -1215,19 +1215,19 @@ def summary(kind, d):
     )
 
 
-def _best(at, vlan):
-    """The way to hold this client that the console and the phone offer first."""
-    for method in ("vlan", "shut", "block", "firewall"):
-        if not at["methods"][method] and (method != "vlan" or vlan):
+def _best(at):
+    """The way to hold this client that the console and the phone offer first. A port that
+    can move to a VLAN can also be shut, so the VLAN is left to who asks for it."""
+    for method in ("shut", "block", "firewall"):
+        if not at["methods"][method]:
             return method
-    # Only a VLAN would do, and the person can still name one.
-    return "vlan" if not at["methods"]["vlan"] else None
+    return None
 
 
 def _view(c, user, row, settings):
     at = quarantine.options(c, user, row["site"], row["mac"])
     place, vlan = at["place"], (settings or {}).get("vlan")
-    method = _best(at, vlan)
+    method = _best(at)
     held = None
     if row["quarantine"]:
         q = quarantine._row(c, row["quarantine"])
@@ -1236,7 +1236,7 @@ def _view(c, user, row, settings):
     refused = ""
     if not method:
         kind = place["kind"] if place else ""
-        refused = at["methods"]["block" if kind == "wireless" else "vlan"]
+        refused = at["methods"]["block" if kind == "wireless" else "shut"]
     return {
         **{
             k: row[k]
@@ -1323,7 +1323,7 @@ def _public_settings(site, s):
         "site": site,
         "vlan": s.get("vlan"),
         "kinds": s.get("auto") or [],
-        "method": s.get("auto_method") or "vlan",
+        "method": s.get("auto_method") or "shut",
         "hours": s.get("auto_hours") or 24,
         "limit": s.get("auto_limit") or 3,
         "never": s.get("never") or [],

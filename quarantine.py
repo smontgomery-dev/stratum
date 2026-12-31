@@ -3,8 +3,9 @@
 An administrator opens a client's profile, reviews the exact change and sends it. There
 are four ways to hold a client:
 
-- vlan:  its switch port moves to the site's quarantine VLAN,
-- shut:  its switch port is shut down,
+- shut:  its switch port is shut down. This is what a wired client gets unless a person
+  chooses otherwise,
+- vlan:  its switch port moves to the site's quarantine VLAN, for a port that has to stay up,
 - block: its controller, UniFi console or FortiGate refuses its MAC address,
 - firewall: the site's FortiGate bans its IP addresses (firewall_ban.py), wherever it is
   connected. ``work`` checks the ban every HOLD seconds: it follows the client to a new
@@ -70,8 +71,8 @@ RETRY = 600  # a timed release that failed is tried again, less often each time
 RETRY_MOST = 6 * 3600
 SETTLED = WRITE + 300  # a place is written this often: a later sighting is a new one
 METHODS = {
-    "vlan": "Move to the quarantine VLAN",
     "shut": "Shut the port",
+    "vlan": "Move to the quarantine VLAN",
     "block": "Block on the controller",
     "firewall": "Block at the firewall",
 }
@@ -314,6 +315,16 @@ def _port_problem(place, item, latest):
             return f"The port leads to {name}, an access point."
         if roles & {"router", "bridge"} and not roles & {"telephone", "station"}:
             return f"The port leads to {name}, another switch or router."
+    return ""
+
+
+def _phone(latest, port):
+    """The name of the phone on this port, or ''."""
+    for n in latest.get("neighbors") or []:
+        if not isinstance(n, dict) or not impact.same(n.get("port"), port):
+            continue
+        if "telephone" in {str(r).lower() for r in n.get("capabilities") or []}:
+            return n.get("remote_name") or n.get("remote_address") or "a phone"
     return ""
 
 
@@ -863,8 +874,8 @@ def save_settings(user, data):
         before = _vlan(c, user["tenant"], data.site)
         run(
             c,
-            """INSERT INTO quarantine_settings(tenant,site,vlan,actor,updated)
-            VALUES(:t,:s,:v,:a,:u) ON CONFLICT(tenant,site)
+            """INSERT INTO quarantine_settings(tenant,site,vlan,actor,updated,auto_method)
+            VALUES(:t,:s,:v,:a,:u,'shut') ON CONFLICT(tenant,site)
             DO UPDATE SET vlan=:v,actor=:a,updated=:u""",
             t=user["tenant"],
             s=data.site,
@@ -977,9 +988,21 @@ def _port_plan(c, user, data, place, item, latest, warnings):
         risky = True
         names = ", ".join(o["name"] or o["ip"] or o["mac"] for o in held[:5])
         more = f" and {len(held) - 5} more" if len(held) > 5 else ""
+        one = len(held) == 1
+        what = (
+            f"{'loses its' if one else 'lose their'} connection"
+            if data.method == "shut"
+            else f"{'goes' if one else 'go'} into quarantine"
+        )
         warnings.append(
-            f"{len(held)} other device{'s' * (len(held) > 1)} on this port "
-            f"{'go' if len(held) > 1 else 'goes'} into quarantine too: {names}{more}."
+            f"{len(held)} other device{'' if one else 's'} on this port {what} too: "
+            f"{names}{more}."
+        )
+    if data.method == "shut" and (phone := _phone(latest, data.port)):
+        risky = True
+        warnings.append(
+            f"The phone on this port ({phone}) stops working too. A quarantine VLAN "
+            "holds only the computer behind it."
         )
     if data.method == "vlan":
         if run(

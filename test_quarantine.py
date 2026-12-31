@@ -323,6 +323,28 @@ def test_warnings_need_a_confirmation(port):
     assert client.post("/clients/quarantine", json={**data, "confirm": True}).is_success
 
 
+def test_a_phone_with_a_computer_behind_it(port):
+    client, uid, switch = port
+    near = {
+        "port": "Eth1/5",
+        "remote_name": "SEP0011",
+        "capabilities": ["bridge", "telephone"],
+    }
+    latest = json.dumps({"ports": [{"port": "Eth1/5"}], "neighbors": [near]})
+    sql("UPDATE devices SET latest=:l WHERE id=:i", l=latest, i=uid)
+    revision = read(client, uid, switch)
+    view = about(client, uid)
+    assert view["methods"]["shut"] == view["methods"]["vlan"] == ""
+
+    def plan(method):
+        data = body(uid, method, revision=revision)
+        return client.post("/clients/quarantine", json=data).json()["plan"]
+
+    shut = plan("shut")
+    assert shut["needs_confirm"] and any("SEP0011" in w for w in shut["warnings"])
+    assert not any("SEP0011" in w for w in plan("vlan")["warnings"])
+
+
 def test_ports_switch_off_stops_it(port):
     client, uid, switch = port
     revision = read(client, uid, switch)

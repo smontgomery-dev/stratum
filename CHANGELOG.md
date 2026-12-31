@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.31.4 · 2026-12-31 · `67bdb7370ce9`
+
+### Features and improvements
+
+- Quarantining a wired client shuts its switch port. That is the first choice in the console, what the phone app does, and what Stratum does when it acts by itself. Moving the client to the quarantine VLAN is still there as the second choice, for a port that has to stay up.
+- Sites where Stratum quarantines by itself shut the port from now on, also when they used the VLAN before. You can change it back per site under Security, Quarantine.
+- When a phone is on the port, the review says that it stops working too and asks for a confirmation.
+
 ## 2026.12.31.3 · 2026-12-31 · `5a9a7148a219`
 
 ### Features and improvements

@@ -55,6 +55,11 @@ all of this is true. Otherwise it recommends, and **Why?** says what held it bac
 This setting never uses the [firewall](client-quarantine.md#block-it-at-the-firewall). For that, make
 an [automation](automations.md#block-a-client-at-the-firewall).
 
+A wired client's switch port is shut. You can choose the site's quarantine VLAN instead. A port
+with a phone on it is never shut without a person: Stratum only recommends there, or moves the
+computer when the site uses the VLAN. The update that
+brought this (`199.sql`) set every site to shutting the port.
+
 Everything is checked twice: before the port is read, and again before the change is sent. A
 check that cannot be made counts as a no. An automatic quarantine always ends by itself,
 after the time you chose, and **Release** ends it sooner. The audit log names `stratum`.

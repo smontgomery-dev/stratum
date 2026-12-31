@@ -14,15 +14,20 @@ Stratum also recommends clients to quarantine, and can act by itself if you allo
 
 | Choice | What happens | Where it works |
 |---|---|---|
-| Move it to a quarantine VLAN | The access VLAN of its switch port changes. The voice VLAN stays, so a phone on the same port keeps working. | Wired clients on an access port of a switch Stratum can configure |
-| Shut its switch port | The port goes down. | Wired clients, trunk ports after an extra confirmation |
+| Shut its switch port | The port goes down. | Wired clients of a switch Stratum can configure, trunk ports after an extra confirmation |
+| Move it to a quarantine VLAN | The access VLAN of its switch port changes. The voice VLAN stays, so a phone on the same port keeps working. | Wired clients on an access port of such a switch |
 | Block it on the controller | The controller refuses the client's MAC address. | Catalyst 9800, UniFi consoles, FortiGates with FortiSwitches or FortiAPs |
 | Block it at the firewall | The firewall bans the client's IP address: what the client sends through it is dropped, and its open connections end. | Any client with a known IPv4 address at a site with a FortiGate, on any make of switch or Wi-Fi |
+
+**A wired client's port is shut** unless you choose another way in the dialog. The phone app and
+Stratum acting by itself do the same. A Wi-Fi client has no port, so it is blocked on its
+controller, or at the firewall. Shutting a port cuts off everything on it: with a phone or
+another device there, Stratum names it and asks first. The quarantine VLAN is for those ports.
 
 The switches are those of **Configure port**: Cisco IOS, IOS XE and NX-OS, Arista EOS, HPE
 Aruba CX, Cisco Business and FortiSwitch. Sites with a Stratum Relay work the same way.
 
-**You make the quarantine VLAN.** Stratum moves the port into it and nothing else. Create it
+**You make the quarantine VLAN,** if you want one. Stratum moves the port into it and nothing else. Create it
 on the switches and give it no route to the rest of the network. Each site has one, set in
 the dialog or on the Quarantine page.
 
@@ -89,6 +94,10 @@ review. If something else on the port changed in between, only the quarantine is
 its VLAN or state itself was changed on the switch, Stratum leaves the port alone and says
 so: set it with **Configure port**, then choose **Mark as ended**.
 
+A port that was shut comes back up with the settings it had. A client that was put on a
+quarantine VLAN goes back to its earlier VLAN, also when it was put there before shutting
+the port became the first choice. To shut its port instead, release it and quarantine it again.
+
 A quarantine can also end by itself, after 1 hour to 1 week. When that release fails,
 Stratum tries again after 10 minutes, then less often, up to every 6 hours. **Change timer**
 sets a new end, counted from now.
@@ -147,5 +156,5 @@ it on the new port too.
 - Tested with simulated switches and controllers only. Try it on a spare client first.
 
 Code: `quarantine.py`, `quarantine.js`, `drivers.client_block`, `firewall_ban.py`, migrations
-`120.sql` and `164.sql`, `test_quarantine.py`, `test_firewall_ban.py`,
+`120.sql`, `164.sql` and `199.sql`, `test_quarantine.py`, `test_firewall_ban.py`,
 `tests/firewall_quarantine_app.py`.
