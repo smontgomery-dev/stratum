@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.31.2",
+    "date": "2026-12-31",
+    "id": "2126d04d8c70",
+    "features": [
+      "The subnets of a site are entered on the site itself. An organization administrator does it with Add site, Edit site or in the Stratum Relays window, without a platform administrator adding them to the organization first. A subnet the organization does not have works through the Stratum Relay of that site.",
+      "A site administrator can change the subnets of the site under Site settings, Edit subnets.",
+      "The alert rule for a device that is down now sends its alert after 5 minutes without an answer. A device that answers again sooner sends nothing, and the recovery is still sent at once."
+    ],
+    "fixes": [
+      "The installer of a Stratum Relay now says before it loads that the screen can stand still for several minutes, and shows \"STRATUM RELAY - checking\" and \"INSTALLING. Leave it on.\" once it runs. Download the ISO again to get it."
+    ]
+  },
+  {
     "version": "2026.12.31.1",
     "date": "2026-12-31",
     "id": "d6658f5e786d",
