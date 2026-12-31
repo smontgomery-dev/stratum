@@ -101,8 +101,8 @@ const upsView = (() => {
     const watts = live.map(d => d.latest.ups.watts).filter(Number.isFinite);
     const tile = (label, value, tone='', hint='') => `<article class="op-box"><small>${label}</small><b class="${tone}" style="font-size:26px;display:block">${value}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</article>`;
     const add = admin && enrollmentEnabled && location.protocol !== 'file:' ? '<button class="primary" id="ups-add">Add UPS</button>' : '';
-    const empty = !all.length ? `<section class="op-box"><p>No UPS is monitored at ${site ? 'this site' : 'any site'} yet. Add one with its network management card's address and a read-only SNMP user. Stratum reads APC, Eaton, CyberPower, Vertiv, Tripp Lite and any card that publishes the standard UPS-MIB (RFC 1628).</p>${add}</section>` : '';
-    root.innerHTML = `<p>Battery, runtime, load and input power of every UPS, read from its network card over SNMP at each poll. Stratum only reads; it never switches a UPS, its outlets or a self-test.</p>
+    const empty = !all.length ? `<section class="op-box"><p>No UPS at ${site ? 'this site' : 'any site'} yet. Add its network management card with a read-only SNMP user: APC, Eaton, CyberPower, Vertiv, Tripp Lite or any standard UPS-MIB (RFC 1628).</p>${add}</section>` : '';
+    root.innerHTML = `
       <div class="fw-tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0">
         ${tile('UPS units', formatCount(all.length))}${tile('On battery', formatCount(onBattery), onBattery ? 'error' : 'online')}
         ${tile('Need attention', formatCount(problems), problems ? 'partial' : '')}
@@ -125,7 +125,7 @@ const upsView = (() => {
       c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inspect(c.dataset.device, true) } };
     }
     const addButton = root.querySelector('#ups-add');
-    if (addButton) addButton.onclick = () => enroll(false, {platform:'ups-apc', site, note:'Choose the UPS maker, then enter its network card address and SNMP details.'});
+    if (addButton) addButton.onclick = () => enroll(false, {platform:'ups-apc', site, note:'Choose the maker, then its network card\'s address and SNMP details.'});
   }
 
   // The device panel of a UPS: its power state, then the recent polls.

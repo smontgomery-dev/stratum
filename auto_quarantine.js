@@ -60,7 +60,7 @@ const adviceView = (() => {
       if (!items.length && !(always || here && gone.length)) { root.innerHTML = ''; continue }
       root.innerHTML = `<section class="panel advice-panel ${data.waiting ? 'waiting' : ''}" aria-label="Recommended for quarantine">
         <div class="panel-title"><h2>${icon('lock')}Recommended for quarantine</h2>${data.waiting ? `<span class="count">${formatCount(data.waiting)}</span>` : ''}${here ? '' : '<button type="button" class="link" data-advice-page>Open quarantine</button>'}</div>
-        ${items.length ? `<ul class="advice-list">${items.map(item).join('')}</ul>` : `<p class="advice-none">${icon('check')}<span>No client needs to be quarantined. Rogue DHCP servers, ARP spoofing and clients that talk to a known bad address appear here.</span></p>`}
+        ${items.length ? `<ul class="advice-list">${items.map(item).join('')}</ul>` : `<p class="advice-none">${icon('check')}<span>No client needs to be quarantined.</span></p>`}
         ${gone.length ? `<p class="advice-gone"><button type="button" class="link" data-advice-gone aria-expanded="${state.dismissed}">${state.dismissed ? 'Hide' : 'Show'} ${plural(gone.length,'dismissed threat')}</button></p>
           ${state.dismissed ? `<ul class="advice-list">${gone.map(x=>`<li class="advice gone"><div class="advice-main"><p><b>${esc(who(x))}</b> ${esc(x.title)}</p><small>Dismissed by ${esc(x.decided_by)}, ${ago(x.decided)} ago${x.note ? `: “${esc(x.note)}”` : ''}</small></div>
             <div class="advice-actions"><button type="button" data-advice-why="${esc(x.id)}">Why?</button><button type="button" data-advice-watch="${esc(x.id)}">Recommend again</button></div></li>`).join('')}</ul>` : ''}` : ''}</section>`;
@@ -123,11 +123,11 @@ const adviceView = (() => {
 
   // ------------------------------------------------------------ acting without a person
 
-  const KINDS = {dhcp:['Rogue DHCP server','A switch blocked its answers (DHCP snooping) on the port it is on.'],arp:['ARP spoofing','A switch blocked its forged packets (ARP inspection) on the port it is on.'],
-    address:['Talks to a botnet server','It keeps calling a server on a botnet list, and few other clients do.']};
+  const KINDS = {dhcp:['Rogue DHCP server','A switch blocked its answers (DHCP snooping).'],arp:['ARP spoofing','A switch blocked its forged packets (ARP inspection).'],
+    address:['Talks to a botnet server','It keeps calling a server on a botnet list.']};
   function settings(data) {
     return `<section class="panel"><div class="panel-title"><h2>Acting without a person</h2></div>
-      <p class="wclient-meta">Off unless you turn it on for a site. Stratum then quarantines the clearest cases by itself, always for a limited time, and tells you. It leaves everything else to you, and never touches uplinks, managed devices, servers of the network, Stratum Relays or its own address.${data.approval ? ' Your organization requires a second administrator for every change, so Stratum only recommends.' : ''}</p>
+      <p class="wclient-meta">Off unless you turn it on for a site. Quarantines only the clearest cases, for a limited time, and tells you. Never uplinks, managed devices, network servers, Stratum Relays or itself.${data.approval ? ' Your organization requires a second administrator, so Stratum only recommends.' : ''}</p>
       ${table(['Site','By itself','How','Set by',''],data.sites.map((s,i)=>[esc(s.site),s.kinds.length ? s.kinds.map(k=>esc(KINDS[k][0])).join('<br>') : '<span class="muted">Off</span>',
         s.kinds.length ? `${s.method==='vlan' ? 'Move to '+(s.vlan ? 'VLAN '+esc(s.vlan) : 'the quarantine VLAN') : 'Shut the port'}<small class="port-sub">For ${plural(s.hours,'hour')}, up to ${formatCount(s.limit)} a day</small>` : '—',esc(s.actor || '—'),
         `<button type="button" data-advice-auto="${i}">Change</button>`]))}</section>`;
@@ -137,11 +137,11 @@ const adviceView = (() => {
       const s = data.sites[Number(b.dataset.adviceAuto)];
       const f = panel(`Acting without a person at ${s.site}`,`<fieldset class="advice-kinds"><legend>Quarantine by itself</legend>${Object.entries(KINDS).map(([k,[title,text]])=>`<label class="inline"><input type="checkbox" name="kinds" value="${k}" ${s.kinds.includes(k) ? 'checked' : ''}><span><b>${title}</b><small>${esc(text)}</small></span></label>`).join('')}</fieldset>
         <label>How <select name="method">${options([['vlan',s.vlan ? `Move the port to VLAN ${s.vlan}` : 'Move the port to the quarantine VLAN (not set yet)'],['shut','Shut the port']],s.method)}</select></label>
-        <p>A Wi-Fi client is blocked on its controller, if that is turned on.</p>
+        <p>Wi-Fi clients are blocked on their controller, if that is on.</p>
         <label>Release after <select name="hours">${options(HOURS,String(s.hours))}</select></label>
         <label>At most, in 24 hours <input name="limit" type="number" min="1" max="20" required value="${esc(s.limit)}"></label>
         <label>Never quarantine <textarea name="never" rows="3" placeholder="IP or MAC addresses, one on each line">${esc(s.never.join('\n'))}</textarea></label>
-        <p>Add the address of your Stratum Core, and anything that must stay online. It only acts on threats that begin after you save.</p><footer>${action('Save',true)}</footer>`,async v=>{
+        <p>Add your Stratum Core and anything that must stay online. Only new threats count after you save.</p><footer>${action('Save',true)}</footer>`,async v=>{
         await api('quarantine/auto',{site:s.site,kinds:new FormData(f).getAll('kinds'),method:v.method,hours:Number(v.hours),limit:Number(v.limit),never:v.never.split(/[\s,;]+/).filter(Boolean)});
         $('guide').close(); after();
       });

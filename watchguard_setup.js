@@ -20,12 +20,12 @@ const watchguardSetup = (() => {
 
   function draw() {
     const k = state.kept, f = state.found, alert = text => text ? `<div class="alert" role="alert">${text}</div>` : '';
-    const inner = !k ? '' : !k.managed ? `<p class="fg-lead">Stratum has no administrator on this Firebox, because it was added by hand. To let Stratum manage its passwords, remove it here and add it again with its admin sign-in.</p>` :
-      `<p class="fg-lead">Stratum signs in to this Firebox with its own service account <b>${e(k.name)}</b> and the SNMP user <b>stratum</b>. It made both passwords and keeps them encrypted. Last changed ${e(date(k.changed))} by ${e(k.actor)}.</p>
+    const inner = !k ? '' : !k.managed ? `<p class="fg-lead">This Firebox was added by hand. To let Stratum manage its passwords, remove it and add it again with its admin sign-in.</p>` :
+      `<p class="fg-lead">Stratum uses its own account <b>${e(k.name)}</b> and the SNMP user <b>stratum</b>. Both passwords are kept encrypted. Last changed ${e(date(k.changed))} by ${e(k.actor)}.</p>
       ${f?.setup ? lines(f.setup) : ''}
-      ${alert(k.unsure ? 'Stratum did not see how the last change ended. It has the old and the new passwords and can find out which ones work.' : '')}
+      ${alert(k.unsure ? 'It is unknown how the last change ended. Stratum has both passwords and can find out which work.' : '')}
       ${alert(e(k.blocked || ''))}
-      <p class="uh-hint">${icon('guide')}<span>Removing this firewall from Stratum leaves the account ${e(k.name)} and the policy Stratum-SNMP on the Firebox. Delete them there under System, Users and Roles, and Firewall Policies.</span></p>`;
+      <p class="uh-hint">${icon('guide')}<span>Removing this firewall leaves the account ${e(k.name)} and the policy Stratum-SNMP on the Firebox. Delete them there under System, Users and Roles, and Firewall Policies.</span></p>`;
     body().innerHTML = `<div class="dialog-head"><h2 id="wg-title">Access Stratum manages</h2>
         <button type="button" class="icon" aria-label="Close" data-wg="close"${off()}>${icon('close')}</button></div>${inner}${alert(e(state.error))}
       <div class="uh-progress" role="status" aria-live="polite">${state.busy ? '<span class="uh-spin"></span>'+e(state.busy) : ''}</div>

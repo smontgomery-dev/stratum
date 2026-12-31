@@ -3,66 +3,66 @@
 // One wizard for every device: choose what it is, its vendor and platform, then the
 // connection. The platform key is also the poller's driver key.
 const enroll = (() => {
-  const SNMP_SWITCH='Any switch that answers SNMP: Stratum reads its name, model, serial, software version, ports with link state, speed, traffic and VLAN, trunks, LLDP neighbors and learned MACs from standard MIBs. Create a read-only SNMPv3 user (authentication and AES privacy) and allow SNMP from the Stratum Relay. Backups, ACLs, routing and Stratum ChangeGuard need the vendor API, so prefer that platform when the switch has one.';
-  const UPS_CARD='The UPS needs a network management card. Stratum reads its battery state, charge, runtime, load, input and output power, temperature, self-test result and alarms over SNMP every poll. It never switches the UPS, its outlets or a self-test. Create a read-only SNMPv3 user (SHA authentication and AES privacy), or use SNMPv2c with a read-only community on cards that offer nothing else.';
+  const SNMP_SWITCH='For any switch that answers SNMP. Create a read-only SNMPv3 user (authentication and AES privacy) and allow the Stratum Relay. Backups, ACLs, routing and Stratum ChangeGuard need the vendor\'s own platform instead.';
+  const UPS_CARD='Needs a network management card. Create a read-only SNMPv3 user (SHA and AES), or a read-only SNMPv2c community on older cards.';
   const profiles={
     nxos:{vendor:'cisco',name:'Cisco Nexus',os:'NX-OS',protocol:'NX-API',example:'dc1-leaf-01',
-      requirement:'Enable NX-API over HTTPS with read access to version and interface status.'},
+      requirement:'Enable NX-API over HTTPS with read access.'},
     iosxe:{vendor:'cisco',name:'Cisco Catalyst',os:'IOS XE',protocol:'RESTCONF',example:'campus-sw-01',
-      requirement:'Enable RESTCONF with read access to the IOS XE inventory and interface models.'},
+      requirement:'Enable RESTCONF with read access.'},
     ios:{vendor:'cisco',name:'Cisco Catalyst',os:'Classic IOS',protocol:'SSH',example:'access-sw-01',
-      requirement:'Pin the switch host key on the worker. Use an account that supports read-only SSH exec without paging.'},
+      requirement:'Use an account with read-only SSH exec, without paging.'},
     cbs:{vendor:'cisco',name:'Cisco Business',os:'CBS250 and CBS350',protocol:'SSH',example:'office-sw-01',
-      requirement:'On the switch, turn on SSH with ip ssh server and, for sign-in within SSH, ip ssh password-auth. Use an account with privilege level 15: a lower level still shows ports, neighbors and learned MACs, but not VLANs, descriptions or configuration backups, and it cannot change ports. Test connection shows the SSH key to confirm. For traffic charts, or for a Cisco Business 220, choose the SNMP entry.'},
+      requirement:'Turn on SSH: ip ssh server and ip ssh password-auth. Use privilege level 15, or VLANs, descriptions, backups and port changes are missing. For traffic charts or a Cisco Business 220, choose the SNMP entry.'},
     eos:{vendor:'arista',name:'Arista Networks',os:'EOS',protocol:'eAPI',example:'dc1-spine-01',
-      requirement:'Enable eAPI over HTTPS. Allow read-only JSON requests for version and interface status.'},
+      requirement:'Enable eAPI over HTTPS with read-only access.'},
     sonic:{vendor:'sonic',name:'SONiC',os:'OpenConfig',protocol:'RESTCONF',example:'rack-sw-01',
-      requirement:'Use a distribution with OpenConfig system and interface models over RESTCONF and HTTP Basic authentication.'},
+      requirement:'Needs OpenConfig models over RESTCONF with HTTP Basic authentication.'},
     junos:{vendor:'juniper',name:'Juniper Networks',os:'Junos OS',protocol:'REST API',port:3443,example:'campus-ex-01',
-      requirement:'Enable the Junos REST API over HTTPS on port 3443 with a trusted certificate. Use a read-only login class.'},
+      requirement:'Enable the Junos REST API over HTTPS on port 3443. Use a read-only login class.'},
     os10:{vendor:'dell',name:'Dell PowerSwitch',os:'SmartFabric OS10',protocol:'RESTCONF',example:'dc1-leaf-dell-01',
-      requirement:'Enable RESTCONF with rest api restconf and a trusted HTTPS certificate. Use a sysadmin or netoperator account.'},
+      requirement:'Enable RESTCONF with rest api restconf. Use a sysadmin or netoperator account.'},
     aoscx:{vendor:'aruba',name:'HPE Aruba Networking',os:'AOS-CX',protocol:'REST API',example:'campus-cx-01',
-      requirement:'Enable the REST API on the management VRF with https-server vrf mgmt. Keep the default read-only access mode and use an operator account.'},
+      requirement:'Enable the REST API with https-server vrf mgmt. An operator account is enough.'},
     aoss:{vendor:'aruba',name:'HPE Aruba Networking',os:'AOS-S (ProCurve)',protocol:'REST API',example:'access-ps-01',
-      requirement:'Enable web-management ssl and rest-interface. An operator account reads status, ports, LLDP and MACs. ARP and config backups need a manager account.'},
+      requirement:'Enable web-management ssl and rest-interface. Operator is enough; ARP and backups need a manager account.'},
     unifi:{vendor:'ubiquiti',kind:'both',name:'Ubiquiti UniFi',os:'UniFi Network',protocol:'Network API',example:'lake-house',
-      requirement:'Use the UniFi OS console\'s management IP (UniFi Network 9.0 or later; 10.0 or later for SSIDs, WAN names and backups). '+
-        'Create an API key in UniFi Network under Settings, Control Plane, Integrations. Enter the UniFi site name, default for a single-site console, or all. '+
-        'Test connection shows the console certificate to confirm. Stratum reads, and only restarts or power-cycles PoE from approved plans when device writes are on.'},
+      requirement:'Use the console\'s management IP (UniFi Network 9.0 or later; 10.0 for SSIDs, WAN names and backups). '+
+        'API key: UniFi Network, Settings, Control Plane, Integrations. Site name: default for a single site, or all. '+
+        'Stratum only reads, unless device writes are on.'},
     // Opens its own walkthrough (unifi_hosted.js): sign in, then match UniFi sites to Stratum sites.
     unifihosted:{vendor:'ubiquiti',kind:'both',guided:true,name:'UniFi hosted or cloud controller',os:'unifi.ui.com, a hosting provider or your own server',protocol:'Guided setup',example:'',
       requirement:''},
     aos8:{vendor:'aruba',kind:'controller',name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
-      requirement:'Allow read-only SSID profile access on the local controller node. AP and client telemetry are unavailable.'},
+      requirement:'Allow read-only SSID profile access. APs and clients are not available.'},
     fortigate:{vendor:'fortinet',kind:'firewall',name:'Fortinet FortiGate',os:'FortiOS',protocol:'SNMP',port:161,example:'edge-fw-01',
-      requirement:'Create a read-only SNMPv3 user on the FortiGate (System, SNMP: security level Authentication and Private, SHA-256 and AES, queries enabled) and tick SNMP under Administrative Access on the interface that faces the Stratum Relay. Create the API key under System, Administrators, REST API Admin. The last step has the syslog commands.'},
+      requirement:'On the FortiGate: a read-only SNMPv3 user (System, SNMP; SHA-256 and AES), SNMP ticked on the interface that faces the Stratum Relay, and an API key (System, Administrators, REST API Admin).'},
     asa:{vendor:'cisco',kind:'firewall',name:'Cisco Secure Firewall ASA',os:'ASA',protocol:'SNMP',port:161,example:'edge-asa-01',
-      requirement:'On the ASA: snmp-server group stratum v3 priv, snmp-server user stratum stratum v3 auth sha256 (authentication password) priv aes 128 (privacy password), and snmp-server host (interface) (Stratum Relay address) poll version 3 stratum. Use the address of the interface that faces the Stratum Relay. Stratum only reads: CPU, memory, connections, failover state, interfaces and every site-to-site VPN tunnel.'},
+      requirement:'On the ASA: snmp-server group stratum v3 priv, snmp-server user stratum stratum v3 auth sha256 (authentication password) priv aes 128 (privacy password), and snmp-server host (interface) (Stratum Relay address) poll version 3 stratum. Use the interface that faces the Stratum Relay.'},
     ftd:{vendor:'cisco',kind:'firewall',name:'Cisco Secure Firewall Threat Defense',os:'FTD (Firepower)',protocol:'SNMP',port:161,example:'edge-ftd-01',
-      requirement:'In the management center: Devices, Platform Settings, SNMP: enable SNMP servers, add an SNMPv3 user (security level Priv, SHA-256 and AES-128) and a host entry for the Stratum Relay with Poll ticked, on the interface that faces it. Stratum only reads: CPU, memory, connections, failover state, interfaces and site-to-site VPN tunnels.'},
+      requirement:'In the management center: Devices, Platform Settings, SNMP. Add an SNMPv3 user (Priv, SHA-256, AES-128) and the Stratum Relay as a host with Poll ticked.'},
     panos:{vendor:'paloalto',kind:'firewall',name:'Palo Alto Networks',os:'PAN-OS',protocol:'SNMP',port:161,example:'edge-pa-01',
-      requirement:'Device, Setup, Operations, SNMP Setup: version V3 with a view on .1 (or .1.3.6.1) and a user with SHA-256 authentication and AES-128 privacy. Add SNMP to the interface management profile on the interface that faces the Stratum Relay, and permit the Stratum Relay address. Stratum only reads: data-plane CPU, sessions, GlobalProtect users, HA state, interfaces and tunnel.N interfaces as VPN tunnels.'},
+      requirement:'Device, Setup, Operations, SNMP Setup: V3, a view on .1.3.6.1 and a user with SHA-256 and AES-128. Allow SNMP and the Stratum Relay in the interface management profile.'},
     watchguard:{vendor:'watchguard',kind:'firewall',name:'WatchGuard Firebox',os:'Fireware',protocol:'SNMP',port:161,example:'edge-firebox-01',
-      requirement:'System, SNMP: version v3 with authentication protocol SHA1 and privacy protocol DES, the strongest a Firebox offers. Add an SNMP packet filter policy from the Stratum Relay to Firebox. Stratum only reads: CPU, connections, interfaces and every active branch office VPN tunnel.'},
+      requirement:'System, SNMP: v3 with SHA1 and DES, the strongest a Firebox offers. Add an SNMP policy from the Stratum Relay to Firebox.'},
     sonicwall:{vendor:'sonicwall',kind:'firewall',name:'SonicWall',os:'SonicOS',protocol:'SNMP',port:161,example:'edge-sonicwall-01',
-      requirement:'Device, Settings, SNMP: enable SNMP, then Configure, User/Group: add an SNMPv3 user with SHA authentication and AES privacy (choose SHA-1 under Authentication protocol in the next step if SonicOS offers no SHA-256). Tick SNMP under the management services of the interface that faces the Stratum Relay. Stratum only reads: CPU, memory, connections, interfaces, routes and active VPN tunnels.'},
+      requirement:'Device, Settings, SNMP: enable it and add an SNMPv3 user with SHA and AES (choose SHA-1 in the next step if SHA-256 is missing). Tick SNMP on the interface that faces the Stratum Relay.'},
     sophos:{vendor:'sophos',kind:'firewall',name:'Sophos Firewall',os:'SFOS (XG and XGS)',protocol:'SNMP',port:161,example:'edge-sophos-01',
-      requirement:'Administration, SNMP: enable the agent and add an SNMPv3 user with SHA-256 (or SHA-512) authentication and AES privacy, with the Stratum Relay as an accepted host. Tick SNMP for the zone that faces the Stratum Relay under Administration, Device access. Stratum only reads: memory, disk, interfaces, routes and each IPsec connection as up or down.'},
+      requirement:'Administration, SNMP: enable the agent, add an SNMPv3 user with SHA-256 and AES, and the Stratum Relay as accepted host. Tick SNMP for its zone under Device access.'},
     checkpoint:{vendor:'checkpoint',kind:'firewall',name:'Check Point Quantum',os:'Gaia',protocol:'SNMP',port:161,example:'edge-cp-01',
-      requirement:'Gaia Portal, System Management, SNMP: enable the SNMP agent, version v3-Only, and add a USM user with SHA-256 authentication and AES privacy (read-only). Allow SNMP from the Stratum Relay in the security policy. Stratum only reads: CPU, memory, connections, interfaces, routes and the VPN tunnel table.'},
+      requirement:'Gaia Portal, System Management, SNMP: enable the agent, v3-Only, and add a read-only USM user with SHA-256 and AES. Allow SNMP from the Stratum Relay in the policy.'},
     srx:{vendor:'juniper',kind:'firewall',name:'Juniper SRX',os:'Junos OS',protocol:'SNMP',port:161,example:'edge-srx-01',
-      requirement:'Configure an SNMPv3 USM user with authentication-sha256 and privacy-aes128, a VACM group with a read view, and allow snmp under host-inbound-traffic system-services on the zone or interface that faces the Stratum Relay. Stratum only reads: CPU, memory, flow sessions, interfaces, routes, BGP and OSPF neighbors, and st0 tunnel interfaces as VPN tunnels.'},
+      requirement:'Configure an SNMPv3 USM user (authentication-sha256, privacy-aes128) with a read view, and allow snmp under host-inbound-traffic system-services on the zone that faces the Stratum Relay.'},
     pfsense:{vendor:'netgate',kind:'firewall',name:'Netgate pfSense',os:'pfSense CE and Plus',protocol:'SNMP',port:161,example:'edge-pfsense-01',
-      requirement:'For SNMPv3 install the NET-SNMP package (Services, SNMP (NET-SNMP)): add a read-only user with SHA authentication and AES privacy, and allow UDP 161 from the Stratum Relay. The built-in SNMP service only speaks v2c: choose SNMPv2c in the next step for it. Stratum only reads: processor load, firewall states, interfaces and routes.'},
+      requirement:'Install the NET-SNMP package and add a read-only user with SHA and AES. Allow UDP 161 from the Stratum Relay. The built-in service speaks only SNMPv2c.'},
     opnsense:{vendor:'opnsense',kind:'firewall',name:'OPNsense',os:'OPNsense',protocol:'SNMP',port:161,example:'edge-opnsense-01',
-      requirement:'Install the os-net-snmp plugin (Services, Net-SNMP): enable it and add an SNMPv3 user with SHA authentication and AES privacy, then allow UDP 161 from the Stratum Relay in the firewall rules. Stratum only reads: processor load, interfaces and routes.'},
+      requirement:'Install the os-net-snmp plugin and add an SNMPv3 user with SHA and AES. Allow UDP 161 from the Stratum Relay.'},
     mikrotik:{vendor:'mikrotik',kind:'firewall',name:'MikroTik',os:'RouterOS',protocol:'SNMP',port:161,example:'edge-mikrotik-01',
-      requirement:'IP, SNMP: enable it and add a community with security private, SHA1 authentication and AES encryption (RouterOS names an SNMPv3 user a community; choose SHA-1 under Authentication protocol in the next step), restricted to the Stratum Relay address. Stratum only reads: RouterOS version, processor load, interfaces, routes and BGP and OSPF neighbors where RouterOS publishes them.'},
+      requirement:'IP, SNMP: enable it and add a community with security private, SHA1 and AES, restricted to the Stratum Relay. Choose SHA-1 in the next step.'},
     barracuda:{vendor:'barracuda',kind:'firewall',name:'Barracuda CloudGen Firewall',os:'CloudGen',protocol:'SNMP',port:161,example:'edge-barracuda-01',
-      requirement:'Enable the SNMP service on the box (Infrastructure Services, SNMP Settings) with an SNMPv3 user, authentication and AES privacy, and add the Stratum Relay as a peer. Stratum reads the name, uptime, processor load, interfaces and routes; Barracuda\'s own counters are not read yet.'},
+      requirement:'Infrastructure Services, SNMP Settings: enable it with an SNMPv3 user and AES, and add the Stratum Relay as a peer.'},
     firewall:{vendor:'other',kind:'firewall',name:'Other firewall',os:'Any vendor',protocol:'SNMP',port:161,example:'edge-fw-01',
-      requirement:'Allow read-only SNMP from the Stratum Relay. SNMPv3 with authentication and AES privacy is recommended. Stratum reads the name, uptime, processor load and interfaces.'},
+      requirement:'Allow read-only SNMP from the Stratum Relay, preferably SNMPv3 with AES.'},
     // A UPS read through its network management card. Every vendor shares the ups driver,
     // which reads UPS-MIB (RFC 1628) and, for APC cards, PowerNet-MIB.
     'ups-apc':{vendor:'apc',kind:'ups',platform:'ups',name:'APC Smart-UPS and Symmetra',os:'Network Management Card 2 or 3',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD+' On the card: Configuration, Network, SNMPv3, Access and User Profiles (SHA and AES), and allow the Stratum Relay under Access Control.'},
@@ -75,13 +75,13 @@ const enroll = (() => {
     // steps; user, secret and sample relabel the login fields. A vCenter Server is not needed.
     esxi:{vendor:'vmware',kind:'host',name:'VMware ESXi',os:'6.5 or later',protocol:'vSphere API',example:'esx-01',
       title:'VMware ESXi host',carries:'virtual switches and virtual machines',
-      requirement:'Enter the address of the ESXi host itself, not of vCenter. Create a local user on the host (Manage, Security & users, Users) and give it the Read-only role (Host, Actions, Permissions). Do not use root: ESXi locks an account for 15 minutes after 5 wrong passwords. A host in lockdown mode needs the user on its exception list. The free ESXi license works. Stratum only reads: virtual switches, port groups, virtual machines and the traffic of every virtual adapter.'},
+      requirement:'Use the address of the ESXi host, not vCenter, and a local user with the Read-only role (Host, Actions, Permissions). Not root: 5 wrong passwords lock it. In lockdown mode, add the user to the exception list.'},
     proxmox:{vendor:'proxmox',kind:'host',name:'Proxmox VE',os:'7 or later',protocol:'REST API',port:8006,example:'pve-01',
       title:'Proxmox VE host',carries:'bridges, VLANs, virtual machines and containers',user:'API token ID',secret:'API token secret',sample:'stratum@pve!monitor',
-      requirement:'In Proxmox VE, open Datacenter, Permissions. Add a user such as stratum@pve, then an API token for it, and give both the role PVEAuditor on the path /. Enter the full token ID, user@realm!name, and the secret that Proxmox VE shows once. Add every node of a cluster by its own address: the same token works for all of them. Stratum only reads: bridges, VLANs, SDN, virtual machines, containers and the traffic of each of their adapters.'},
+      requirement:'Datacenter, Permissions: add a user such as stratum@pve and an API token, both with the role PVEAuditor on /. Enter the full token ID, user@realm!name, and its secret. One token works for every node; add each by its own address.'},
     hyperv:{vendor:'microsoft',kind:'host',name:'Microsoft Hyper-V',os:'Windows Server 2016 or later',protocol:'WinRM',port:5986,example:'hv-01',
       title:'Hyper-V host',carries:'virtual switches and virtual machines',user:'Windows account',sample:'stratum or DOMAIN\\stratum',guide:'hyper-v.md',
-      requirement:'The host needs a WinRM listener on HTTPS 5986 and an account in the groups Remote Management Users, Hyper-V Administrators and Performance Monitor Users, with read access to three WMI namespaces. The guide has the commands to paste. Use a separate account, not Administrator. Add each cluster node by its own address. Nothing is installed on the host and Stratum runs no command there. It only reads: virtual switches, VLANs, virtual machines and the traffic of every virtual adapter.'},
+      requirement:'Needs WinRM on HTTPS 5986 and a separate account with read access; the guide has the commands. Add each cluster node by its own address.'},
     // SNMP for switches, offered under each vendor next to its API. The driver key is platform.
     'snmp-cisco':{vendor:'cisco',platform:'snmp',name:'Cisco switch',os:'Any IOS or NX-OS release',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     'snmp-cbs':{vendor:'cisco',platform:'snmp',name:'Cisco Business',os:'CBS220, or any CBS over SNMP',protocol:'SNMP',port:161,example:'office-sw-01',requirement:SNMP_SWITCH},
@@ -96,10 +96,10 @@ const enroll = (() => {
     // A whole Meraki organization as one entry, from before the guided setup. Offered only to
     // administrators of one site, who cannot run the guided setup. Existing entries keep working.
     meraki:{vendor:'meraki',kind:['switch','firewall'],scoped:true,name:'One whole organization',os:'MS and MX only, all at one site',protocol:'Dashboard API',example:'meraki-hq',
-      requirement:'Create an API key in the Meraki dashboard under Organization, API & Webhooks, API keys and access. A read-only organization administrator is enough. '+
-        'Stratum reads the organization from its own server over HTTPS (allow outbound access to the API host); a Stratum Relay is not needed. Every MS switch and MX appliance appears on Devices. Nothing is changed in the dashboard.'},
+      requirement:'Create an API key in the Meraki dashboard: Organization, API & Webhooks. Read-only is enough. '+
+        'Read over HTTPS from the server, without a Stratum Relay. Nothing is changed in the dashboard.'},
     c9800:{vendor:'cisco',kind:'controller',name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
-      requirement:'Enable read-only access to the controller inventory, WLAN configuration, AP and client statistics.'}
+      requirement:'Enable read-only access to the controller.'}
   };
   const dialog=$('modal'),wizard=$('enroll'),fields=wizard.elements;
   const demo=location.protocol==='file:';
@@ -205,14 +205,14 @@ const enroll = (() => {
       const port=unifi()?Number($('unifi-port').value):portOf(platform(),profile());
       checkState('partial',unifi()?'Confirm the console certificate':host()?'Confirm the host certificate':sshKey()?'Confirm the switch SSH key':'Confirm the switch certificate');
       box.innerHTML=`<p>${e(result.reason)}</p><p>SHA-256 fingerprint</p><code class="fingerprint">${e(pinText(result.fingerprint))}</code>`+
-        (sshKey()?sshCompare(fields.address.value):`<p>Open https://${e(fields.address.value)}${port===443?'':':'+e(port)} in a browser on the same network and compare the certificate's SHA-256 fingerprint.</p>`)+
+        (sshKey()?sshCompare(fields.address.value):`<p>Open https://${e(fields.address.value)}${port===443?'':':'+e(port)} in a browser and compare the certificate's SHA-256 fingerprint.</p>`)+
         '<button type="button" class="primary" id="unifi-trust">Trust this '+(sshKey()?'key':'certificate')+' and test again</button>';
       $('unifi-trust').onclick=()=>{showPin(result.fingerprint);$('test-connection').click()};
     } else if (result.steps) {
       checkState(result.status,result.status==='online'?'Connection verified':result.status==='partial'?'Connected, with a problem':'Connection not verified');
       box.innerHTML=testSteps(result);
       if (forti() && result.fingerprint) {
-        box.insertAdjacentHTML('beforeend',`<p>Certificate of the FortiGate, SHA-256. Compare it with the one your browser shows on its web page.</p><code class="fingerprint">${e(pinText(result.fingerprint))}</code><button type="button" class="primary" id="forti-trust">Trust this certificate and test again</button>`);
+        box.insertAdjacentHTML('beforeend',`<p>The FortiGate's certificate, SHA-256. Compare it with the one in your browser.</p><code class="fingerprint">${e(pinText(result.fingerprint))}</code><button type="button" class="primary" id="forti-trust">Trust this certificate and test again</button>`);
         $('forti-trust').onclick=()=>{showPin(result.fingerprint);$('test-connection').click()};
       }
     } else if (result.status==='error') {
@@ -226,7 +226,7 @@ const enroll = (() => {
         ['MS switches',result.meraki?.switches==null?null:String(result.meraki.switches)],['MX appliances',result.meraki?.appliances==null?null:String(result.meraki.appliances)]]:unifi()?[['Console',result.hostname],['UniFi Network',result.release],['Certificate',result.fingerprint&&pinText(result.fingerprint)]]:
         [['Model',result.model],['Serial number',result.serial],['Software version',result.release]])
         .map(([k,v])=>`<div><dt>${k}</dt><dd>${e(v||'Unavailable')}</dd></div>`).join('')+'</dl>';
-      if (partial && !demo) box.insertAdjacentHTML('beforeend','<p>The '+noun()+' returned only part of its identity. Check inventory permissions and platform support.</p>');
+      if (partial && !demo) box.insertAdjacentHTML('beforeend','<p>The '+noun()+' returned only part of its identity. Check its permissions.</p>');
     }
     $('connection-test').scrollIntoView({block:'nearest'});
   }
@@ -265,7 +265,7 @@ const enroll = (() => {
     const known=locations.find(s=>s.name===currentSite());
     const hint=known?.networks?'Assigned networks · '+known.networks:
       currentUser.scope?'Your account is assigned to this site.':
-      !currentSite()?'Choose an existing site or enter a new site name.':
+      !currentSite()?'Choose a site or enter a new name.':
       known?'Existing site in '+activeOrganization().name:'A new site will be created in '+activeOrganization().name+'.';
     message('enroll-site-help',hint);
   }
@@ -281,23 +281,23 @@ const enroll = (() => {
   let unifiWay='';
   const unifiAsks=()=>!demo && !currentUser.scope;
   const UNIFI_WAYS=[
-    ['cloud','unifihosted','wifi','Through Ubiquiti\'s cloud','You open it at unifi.ui.com or in the UniFi app, signed in with a UI account. Also for a controller hosted by another company: no port has to be open to the internet.','An API key from unifi.ui.com'],
-    ['hosted','unifihosted','topology','By a controller hosted somewhere else','A hosting provider or your own server runs the controller, at an address like unifi.example.com:8443.','The address, and a user name and password or an API key'],
-    ['local','unifi','switch','By a console or controller on this site\'s network','A Dream Machine, Cloud Gateway, Cloud Key or UniFi OS Server that Stratum or the Stratum Relay reaches by its IP address.','The console\'s IP address and an API key'],
-    ['other','unifi','guide','Something else, or I am not sure','For example a switch that was never adopted, or a site you have not seen yet.','']];
+    ['cloud','unifihosted','wifi','Through Ubiquiti\'s cloud','Opened at unifi.ui.com or in the UniFi app. Also when another company hosts it.','An API key from unifi.ui.com'],
+    ['hosted','unifihosted','topology','By a controller hosted somewhere else','Run by a provider or on your own server, like unifi.example.com:8443.','Address, and a sign-in or an API key'],
+    ['local','unifi','switch','By a console or controller on this site\'s network','A Dream Machine, Cloud Gateway, Cloud Key or UniFi OS Server reached by its IP address.','The console\'s IP address and an API key'],
+    ['other','unifi','guide','Something else, or I am not sure','For example a switch that was never adopted.','']];
   function unifiQuestion(firewall) {
     const card=([way,,glyph,title,text,needs])=>`<button type="button" class="enroll-way" aria-pressed="${unifiWay===way}" data-way="${way}">
         ${icon(glyph)}<span><b>${title}</b><small>${text}</small>${needs?`<em>You will need: ${needs}</em>`:''}</span></button>`;
     const help=unifiWay!=='other'?'':`<div class="enroll-way-help" id="enroll-way-help">
         <b>How to tell</b>
         <ul>
-          <li><b>How do you open UniFi today?</b> At <b>unifi.ui.com</b> or in the UniFi app: choose Ubiquiti's cloud. At a web address from a provider or your own server: choose hosted somewhere else. At an IP address on the site's own network, such as https://192.168.1.1: choose on this site's network.</li>
-          <li><b>A console at the site, but Stratum has no Stratum Relay there.</b> Choose Ubiquiti's cloud. The console must be linked to your UI account (Remote Access on). Nothing is installed at the site.</li>
-          <li><b>A UniFi switch or access point with no controller.</b> Stratum reads UniFi equipment through its controller. Adopt the device into a console, a hosted controller or the free UniFi OS Server first, then come back here.</li>
-          <li><b>Not sure a controller exists.</b> Open the UniFi app on a phone at the site, or ask whoever installed the network.</li>
-          <li><b>EdgeSwitch, EdgeRouter or UISP equipment</b> is not UniFi and is not read by this setup.</li>
+          <li><b>How do you open UniFi today?</b> At <b>unifi.ui.com</b> or in the app: Ubiquiti's cloud. At a provider's address: hosted somewhere else. At a local IP address: on this site's network.</li>
+          <li><b>A console here, but no Stratum Relay?</b> Choose Ubiquiti's cloud, with Remote Access on.</li>
+          <li><b>No controller?</b> Adopt the device into a console, a hosted controller or the free UniFi OS Server first.</li>
+          <li><b>Not sure?</b> Open the UniFi app at the site, or ask whoever installed it.</li>
+          <li><b>EdgeSwitch, EdgeRouter and UISP</b> are not UniFi and are not read here.</li>
         </ul>
-        <p>Pick one of the three choices above once you know.</p>
+        <p>Pick one of the three above.</p>
       </div>`;
     return `<p class="enroll-way-ask">How is ${firewall?'this UniFi gateway':'this UniFi equipment'} managed?</p>`+UNIFI_WAYS.map(card).join('')+help;
   }
@@ -378,7 +378,7 @@ const enroll = (() => {
     else if (!demo && $('unifi-pin').value) rows.push([sshKey()?'SSH key':'Device certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
-      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(host()?' It appears under Network → Virtual hosts with its '+profile().carries+'.':ups()?' It appears under Network → UPS power with its battery, runtime and load.':firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
+      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(host()?' It appears under Network → Virtual hosts with its '+profile().carries+'.':ups()?' See it under Network → UPS power.':firewall()?' See it under Devices. Its syslog is accepted under Security → Firewall logs.':controller()?' See it under Wireless.':meraki()?' Its switches and appliances appear under Devices after the first poll.':unifi()?'':snmp()?' See its ports, VLANs, neighbors and MACs under Devices.':' Administrators can open its console from the device page.');
   }
   // A firewall's syslog goes to the site's connector: its port and the firewall's
   // commands belong to the last step (firewall.js logSetup).
@@ -437,9 +437,9 @@ const enroll = (() => {
     for (const el of wizard.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
     for (const name of ['name','address','site','username']) fields[name].value=fields[name].value.trim();
     if (!testOnly && !/^[a-zA-Z0-9_.-]{1,64}$/.test(fields.name.value))
-      return invalid(fields.name,'Use 1–64 letters, digits, dots, underscores or dashes for the device name.');
+      return invalid(fields.name,'Use 1–64 letters, digits, dots, underscores or dashes.');
     if (!testOnly && devices.some(d=>d.name===fields.name.value))
-      return invalid(fields.name,'This name is already in the organization. Choose a unique name.');
+      return invalid(fields.name,'This name is already used in the organization.');
     const ip=fields.address.value;
     const first=Number(ip.split('.')[0]);
     if (meraki()) {
@@ -460,15 +460,15 @@ const enroll = (() => {
       if (community()) fields.username.value='v2c';
       if (snmp() && !community() && fields.password.value.length<8) return invalid(fields.password,'SNMPv3 passwords have at least 8 characters.');
       if (forti() && !$('forti-none').checked) {
-        if (!/^[A-Za-z0-9]{16,200}$/.test($('forti-token').value.trim())) return invalid($('forti-token'),'Paste the REST API key of the FortiGate, or tick Add it without an API key.');
+        if (!/^[A-Za-z0-9]{16,200}$/.test($('forti-token').value.trim())) return invalid($('forti-token'),'Paste the API key, or tick Add it without an API key.');
         if (!(Number($('forti-port').value)>=1 && Number($('forti-port').value)<=65535)) return invalid($('forti-port'),'Enter the HTTPS port of the FortiGate, usually 443.');
       }
       if (!fields.username.value) return invalid(fields.username,snmp()?'Enter the SNMPv3 user name.':unifi()?'Enter the UniFi site name, or default.':meraki()?'Enter the organization ID or name, or default.':'Enter a read-only monitoring username.');
       if (platform()==='proxmox' && !/^[^\s:\/!=;]+@[^\s!]+![^\s!=;]+$/.test(fields.username.value.replace(/;pin=[0-9a-f]{64}$/,'')))
         return invalid(fields.username,'Enter the full token ID, such as stratum@pve!monitor.');
       if (!fields.password.value) return invalid(fields.password,host()&&profile().secret?'Enter the '+profile().secret+'.':unifi()?'Enter the UniFi API key.':meraki()?'Enter the Meraki Dashboard API key.':'Enter the password for this monitoring account.');
-      if (meraki() && !/^[\w .&()'@,+-]{1,64}$/.test(fields.username.value)) return invalid(fields.username,'Enter the organization ID or name as shown in the dashboard.');
-      if (unifi() && fields.username.value.includes(';')) return invalid(fields.username,'Enter only the UniFi site name. Port and certificate have their own fields.');
+      if (meraki() && !/^[\w .&()'@,+-]{1,64}$/.test(fields.username.value)) return invalid(fields.username,'Enter the organization ID or name from the dashboard.');
+      if (unifi() && fields.username.value.includes(';')) return invalid(fields.username,'Enter only the UniFi site name.');
       if (unifi() && !(Number($('unifi-port').value)>=1 && Number($('unifi-port').value)<=65535)) return invalid($('unifi-port'),'Enter the console HTTPS port, usually 443.');
     }
     return true;
@@ -546,7 +546,7 @@ const enroll = (() => {
     event.preventDefault();
     if (busy || testing) return;
     if (step===0 && profile().vendor==='ubiquiti' && unifiAsks() && (!unifiWay || unifiWay==='other'))
-      return message('enroll-error',unifiWay?'Choose one of the first three once you know how the equipment is managed.':'Choose how this UniFi equipment is managed.');
+      return message('enroll-error',unifiWay?'Choose one of the first three.':'Choose how this UniFi equipment is managed.');
     if (step===0 && profile().guided) {
       const site=currentSite(), where=unifiWay==='cloud'?'cloud':unifiWay==='hosted'?'address':'';
       dialog.close();
@@ -573,7 +573,7 @@ const enroll = (() => {
         clearTest();
         fields.name.value=fields.address.value='';
         show(1);
-        message('enroll-success',data.name+' added. Enter the next device or go back to change its type.');
+        message('enroll-success',data.name+' added. Enter the next one, or go back to change its type.');
       } else {
         dialog.close();
         if (devices.some(d=>d.id===result.id)) await inspect(result.id);

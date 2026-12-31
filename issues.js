@@ -114,7 +114,7 @@ const issuesView = (() => {
     const headline = s.critical ? `${formatCount(s.critical)} critical issue${s.critical===1?'':'s'} need attention` :
       s.warning ? `${formatCount(s.warning)} warning${s.warning===1?'':'s'} to review` : 'No active issues';
     const detail = s.active ? `On ${formatCount(s.devices)} device${s.devices===1?'':'s'}${$('site').value ? ' at '+escapeText($('site').value) : ''}.` :
-      'Switches have not raised any flaps, outages or hardware faults in this view.';
+      'No flaps, outages or hardware faults in this view.';
     const chip = (key,label) => `<button data-group="${key}" aria-pressed="${state.group===key}">${label} <small>${formatCount(key ? count(key) : s.active)}</small></button>`;
     const ranges = [['active','Active'],['day','24 hours'],['week','7 days'],['month','30 days'],['quarter','90 days'],['year','1 year']].map(([k,l])=>
       `<button data-range="${k}" aria-pressed="${state.range===k}">${l}</button>`).join('');
@@ -122,7 +122,7 @@ const issuesView = (() => {
     const emptyIssues = state.range==='active' ? empty('check','Nothing is wrong right now','Ended issues stay listed under the longer periods.')
       : empty('check','No issues in this window','Port flaps, links and neighbors going down, and hardware faults appear here.');
     const syslogHint = data.syslog_seen ? `Syslog last reported ${ago(data.syslog_seen)} ago.` :
-      'No syslog received yet. Hardware faults, and flaps shorter than the poll interval, need switches to send syslog to their Stratum Relay.';
+      'No syslog yet. Hardware faults and short flaps need switches to send syslog to the Stratum Relay.';
     view.innerHTML = `${adviceView.slot()}<div class="panel issue-summary ${tone}">
         <div class="health-state"><span class="health-pulse" aria-hidden="true"></span>
           <div><small>Issues${$('site').value ? ' · '+escapeText($('site').value) : ''}</small><strong>${headline}</strong><p>${detail}</p></div></div>
@@ -137,7 +137,7 @@ const issuesView = (() => {
           <div class="panel-title"><h2>Issues</h2><div class="segmented" role="group" aria-label="Time range">${ranges}</div></div>
           <div class="issue-filters" role="group" aria-label="Issue type">${chip('','All')}${chip('links','Links and ports')}${chip('routing','Routing')}${chip('hardware','Hardware')}${chip('devices','Unreachable')}${chip('power','UPS power')}</div>
           ${list.length ? `<ul class="issue-list">${list.map(issueRow).join('')}</ul>` : emptyIssues}
-          <p class="view-note issue-note">${icon('shield')}<span>A port or neighbor that changes state ${formatCount(data.changes)} times within ${Math.round(data.window/60)} minutes is flapping. ${escapeText(syslogHint)}</span></p>
+          <p class="view-note issue-note">${icon('shield')}<span>Flapping: ${formatCount(data.changes)} state changes within ${Math.round(data.window/60)} minutes. ${escapeText(syslogHint)}</span></p>
         </section>
         <section class="panel talkers-panel" aria-label="Top talkers">
           <div class="panel-title"><h2>Top talkers</h2><span class="count">${formatCount(traffic.client_count)}</span>
@@ -145,8 +145,8 @@ const issuesView = (() => {
           ${traffic.clients.length ? `<div class="talker-total"><span>Total measured</span><strong>${bytes(traffic.total.rx+traffic.total.tx)}</strong>
               <small>${bytes(traffic.total.tx)} download · ${bytes(traffic.total.rx)} upload · ${formatCount(traffic.reporting_devices)} reporting device${traffic.reporting_devices===1?'':'s'}</small></div>
             <ol class="talker-list">${traffic.clients.map((c,i)=>talkerRow(c,top,i+1)).join('')}</ol>`
-            : empty('activity','No client traffic measured yet','Traffic appears after two polls of a switch that reports traffic per port, or of a Catalyst 9800.')}
-          <p class="view-note issue-note">${icon('shield')}<span>Wired traffic is the rate of the client’s switch port where the switch reports it; ports to other switches, routers and access points are left out. Wireless traffic comes from Catalyst 9800 client counters. Download is toward the client.${admin ? '' : ' Viewers see shortened MAC addresses.'}</span></p>
+            : empty('activity','No client traffic measured yet','Traffic appears after two polls.')}
+          <p class="view-note issue-note">${icon('shield')}<span>Wired: the rate of the client’s switch port. Wireless: Catalyst 9800 counters. Download is toward the client.${admin ? '' : ' Viewers see shortened MAC addresses.'}</span></p>
         </section>
       </div>`;
     adviceView.mount();

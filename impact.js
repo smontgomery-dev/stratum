@@ -98,7 +98,7 @@ const impact = (() => {
   }
   const strip = v => `<div class="ci-tabs" role="tablist"><button type="button" role="tab" data-ci-tab="" aria-selected="${!v.open}">${esc(v.label)}</button><button type="button" role="tab" data-ci-tab="1" aria-selected="${v.open}">Change impact<i class="ci-dot ${worst(v.list)}" aria-hidden="true"></i></button></div>`;
   const panel = v => v.list.length ? v.list.map(q => box(q.x, q.title)).join('')
-    : '<section class="impact none"><div><div class="impact-head">'+icon('check')+'<div><b>What this change affects</b><p>Nothing yet. Change a setting that can interrupt something, such as the VLAN or On and Off, to see what it affects.</p></div></div></div></section>';
+    : '<section class="impact none"><div><div class="impact-head">'+icon('check')+'<div><b>What this change affects</b><p>Nothing yet. Change a setting to see what it affects.</p></div></div></div></section>';
   const head = v => `${strip(v)}<button type="button" class="ci-line ${worst(v.list)}" data-ci-tab="1" aria-live="polite">${line(v)}</button><div class="ci-panel" role="tabpanel" aria-label="Change impact">${panel(v)}</div>`;
   // Only what differs is drawn again, so the keyboard stays where it is.
   function paint(el, v) {

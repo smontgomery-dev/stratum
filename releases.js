@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.31.3",
+    "date": "2026-12-31",
+    "id": "5a9a7148a219",
+    "features": [
+      "The console says things in fewer words. Introductions, hints, empty pages, dialogs and messages are about half as long, and some that only repeated the page are gone.",
+      "Findings under Suspicious clients, Exposure scan and Intrusion detection are shorter: what it can be, and what to do."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.31.2",
     "date": "2026-12-31",
     "id": "2126d04d8c70",

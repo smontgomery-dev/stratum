@@ -51,7 +51,7 @@ const complianceView = (() => {
       ${platforms.length > 1 ? `<details ${b.platforms.length ? 'open' : ''}><summary>Only some platforms</summary><div class="pick-list">${platforms.map(p => `<label class="inline"><input type="checkbox" name="platform" value="${p}" ${b.platforms.includes(p) ? 'checked' : ''}> ${esc(label(p))}</label>`).join('')}</div></details>` : ''}
       <h3>Checks</h3>${groups.map(([group, items]) => `<h4>${esc(group)}</h4>${items.map(([key, c]) => `<div class="check-pick"><label class="inline"><input type="checkbox" name="check" value="${key}" ${b.checks[key] ? 'checked' : ''}> <span><b>${esc(c.name)}</b><small>${esc(c.why)}</small></span></label>
         ${c.option ? `<div class="check-option">${wants(key, c.option, b.checks[key] || {})}</div>` : ''}</div>`).join('')}`).join('')}
-      <h3>Your own lines</h3><p><small>Exactly as they appear in a backup. * stands for anything. Backups leave out lines with passwords, keys, communities and user names, so those can't be checked.</small></p>
+      <h3>Your own lines</h3><p><small>As they appear in a backup; * is anything. Lines with passwords, keys, communities and user names are not in backups.</small></p>
       <div data-lines>${b.lines.map(l => lineRow(l, platforms)).join('')}</div><button type="button" data-add>Add a line</button>
       <footer>${b.id ? '<button type="button" data-remove>Delete baseline</button>' : ''}${action('Save baseline', true)}</footer>`, async () => {
       const f = new FormData(form), checks = {};
@@ -83,7 +83,7 @@ const complianceView = (() => {
     form.querySelector('[data-lines]').onclick = e => e.target.closest('[data-drop]')?.closest('.own-line').remove();
     const drop = form.querySelector('[data-remove]');
     if (drop) drop.onclick = async () => {
-      if (!confirm(`Delete the baseline “${b.name}”? Accepted exceptions go with it. Devices are not changed.`)) return;
+      if (!confirm(`Delete the baseline “${b.name}”? Its exceptions go too. Devices do not change.`)) return;
       try { await api(`compliance/baselines/${encodeURIComponent(b.id)}/remove`, {}); $('guide').close(); state.note = 'Baseline deleted.'; await again() }
       catch (e) { form.querySelector('[role=alert]').textContent = e.message }
     };
@@ -94,8 +94,8 @@ const complianceView = (() => {
 
   function create(data) {
     const ready = data.devices.filter(d => d.stamp && (!$('site').value || d.site === $('site').value));
-    const form = panel('New baseline', `<div class="lock-kinds"><label><input type="radio" name="from" value="basics" checked><span><b>Security basics</b><br><small>Time, logs, SSH only, idle timeout, a banner and no SNMP communities. You can change it on the next page.</small></span></label>
-      ${ready.length ? `<label><input type="radio" name="from" value="device"><span><b>Copy a device you trust</b><br><small>Starts from the checks its newest backup meets, with its own servers and timeout.</small></span></label>` : ''}
+    const form = panel('New baseline', `<div class="lock-kinds"><label><input type="radio" name="from" value="basics" checked><span><b>Security basics</b><br><small>Time, logs, SSH only, idle timeout, banner, no SNMP communities.</small></span></label>
+      ${ready.length ? `<label><input type="radio" name="from" value="device"><span><b>Copy a device you trust</b><br><small>Starts from what its newest backup meets.</small></span></label>` : ''}
       <label><input type="radio" name="from" value="empty"><span><b>Empty</b></span></label></div>
       ${ready.length ? `<label data-device hidden>Device<select name="device">${ready.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${esc(d.site)}</option>`).join('')}</select></label>` : ''}
       <footer>${action('Continue', true)}</footer>`, async f => {
@@ -143,12 +143,12 @@ const complianceView = (() => {
     if (site) for (const d of data.devices) if (d.site !== site && shows.bad(d)) elsewhere.set(d.site, (elsewhere.get(d.site) || 0) + 1);
     const others = [...elsewhere].sort((a, b) => b[1] - a[1]).slice(0, 12);
     root.innerHTML = `<div id="compliance-overview">
-      <p>A baseline says how devices should be configured. Every new backup is compared with it. Stratum never changes a device because of it.</p>
+      <p>How devices should be configured. Every new backup is compared; devices are never changed.</p>
       ${baselines.length ? `<div class="backup-tiles">${tile('Meet their baseline', n(['ok']), 'online')}${tile('Drifted after a change', n(['drifted']), 'error')}${tile('Do not meet it yet', n(['failing']), 'partial')}${tile('No backup yet', n(['nobackup']))}</div>` : ''}
       ${others.length ? `<p>Other sites that need attention: ${others.map(([name, n]) => `<button type="button" class="link" data-other="${esc(name)}">${esc(name)}</button> (${n})`).join(', ')}</p>` : ''}
       <div class="op-row"><h2>Baselines</h2><button type="button" class="${baselines.length ? '' : 'primary'}" data-new>New baseline</button></div>
       ${baselines.map(b => `<article class="backup-version"><div><b>${esc(b.name)}</b><small>${esc(covers(b))}</small></div><small>${plural(Object.keys(b.checks).length + b.lines.length,'check')}</small>
-        ${b.editable ? `<button type="button" data-edit="${esc(b.id)}">Edit</button>` : '<small>Set for the organization</small>'}</article>`).join('') || '<p>None yet. Start with the security basics or copy a device you trust.</p>'}
+        ${b.editable ? `<button type="button" data-edit="${esc(b.id)}">Edit</button>` : '<small>Set for the organization</small>'}</article>`).join('') || '<p>None yet. Start with the security basics or copy a trusted device.</p>'}
       <p role="status" class="backup-status">${esc(state.note)}</p>
       ${baselines.length && all.length ? `<h2>Devices</h2><div class="op-row backup-tools"><div class="segmented" role="group" aria-label="Show">${[['all','All'],['bad','Need attention'],['ok','Meet it'],['rest','Not checked']].map(([k, t]) =>
           `<button type="button" data-show="${k}" aria-pressed="${state.show === k}">${t}</button>`).join('')}</div>
@@ -191,14 +191,14 @@ const complianceView = (() => {
           ${x.fix.length && !x.accepted ? `<pre class="backup-text">${esc(x.fix.join('\n'))}</pre>` : ''}</div>
           ${x.accepted && x.state === 'fail' ? badge(['muted','Accepted']) : badge(marks[x.state])}
           ${x.accepted ? `<button type="button" data-undo="${x.i}">Undo</button>` : x.state === 'fail' ? `<button type="button" data-accept="${x.i}">Accept</button>` : ''}</article>`).join('')}` : '' }).join('')}
-      ${lines.length ? `<div class="op-box"><h2>Lines to paste</h2><p>For ${plural(failing,'failing check')}, where Stratum knows the lines. Review them, then paste them in configuration mode. Work from the console if a line touches how you are connected. Stratum sends nothing.</p>
+      ${lines.length ? `<div class="op-box"><h2>Lines to paste</h2><p>For ${plural(failing,'failing check')}, where the lines are known. Review and paste them yourself, from the console if they touch your connection.</p>
         <pre class="backup-text">${esc(lines.join('\n'))}</pre><button type="button" data-copy>Copy</button></div>` : ''}`;
     const base = `devices/${encodeURIComponent(d.id)}/compliance/exceptions`;
     root.querySelector('[data-back]').onclick = () => { state.device = ''; state.note = ''; again() };
     root.querySelector('[data-backups]').onclick = () => backupsView.open(d.id);
     for (const b of root.querySelectorAll('[data-accept]')) b.onclick = () => {
       const x = items[b.dataset.accept];
-      panel('Accept “' + x.name + '”', `<p>${esc(d.name)} may differ from the baseline here. It no longer counts as failing and raises no alert.</p><label>Reason<input name="reason" maxlength="200" required></label>${action('Accept', true)}`, async f => {
+      panel('Accept “' + x.name + '”', `<p>${esc(d.name)} may differ here. No longer failing, no alert.</p><label>Reason<input name="reason" maxlength="200" required></label>${action('Accept', true)}`, async f => {
         await api(base, {baseline:x.baseline, item:x.key, reason:f.reason});
         $('guide').close(); await again();
       });
@@ -215,7 +215,7 @@ const complianceView = (() => {
 
   async function page(root, current) {
     clearTimeout(state.timer);
-    if (preview()) { root.innerHTML = '<div id="compliance-overview"><p>Sign in to Stratum Core to compare configurations with a baseline.</p></div>'; return }
+    if (preview()) { root.innerHTML = '<div id="compliance-overview"><p>Sign in to Stratum Core first.</p></div>'; return }
     const data = await api('compliance');
     if (!current()) return;
     const known = data.devices.find(d => d.id === state.device && (!$('site').value || d.site === $('site').value));

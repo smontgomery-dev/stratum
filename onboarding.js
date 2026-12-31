@@ -12,17 +12,17 @@ async function onboardingDrafts() {
   const list = await api('onboarding').catch(()=>[]);
   if (!list?.length || !$('onboarding-drafts')) return;
   box.innerHTML = `<section class="panel onboarding-drafts"><div class="panel-title"><h2>Onboarding drafts</h2></div>
-    <p>These organizations exist, but their own people cannot sign in until you open them.</p><ul>${list.map(d=>`<li><b>${escapeText(d.name)}</b><small>Step ${d.step} of 6 · ${escapeText(onboardSteps[d.step-1] || '')} · saved ${escapeText(date(d.updated))} by ${escapeText(d.actor)}</small>
+    <p>Their own people cannot sign in until you open them.</p><ul>${list.map(d=>`<li><b>${escapeText(d.name)}</b><small>Step ${d.step} of 6 · ${escapeText(onboardSteps[d.step-1] || '')} · saved ${escapeText(date(d.updated))} by ${escapeText(d.actor)}</small>
       <button type="button" class="primary" data-onboard-open="${escapeText(d.id)}" data-name="${escapeText(d.name)}">Open now</button><button type="button" data-onboard="${escapeText(d.id)}">Continue setup</button><button type="button" class="danger" data-onboard-discard="${escapeText(d.id)}" data-name="${escapeText(d.name)}">Discard</button></li>`).join('')}</ul></section>`;
   box.onclick = async e => {
     e.stopPropagation();
     const go = e.target.closest('[data-onboard]');
     if (go) return onboardCustomer(go.dataset.onboard);
     const ready = e.target.closest('[data-onboard-open]');
-    if (ready) return editor('Open '+ready.dataset.name,'Its people can sign in right away. Steps you have not done are skipped; you can do them later inside the organization.',
+    if (ready) return editor('Open '+ready.dataset.name,'Its people can sign in right away. Skipped steps can be done later.',
       '',()=>api(`onboarding/${ready.dataset.onboardOpen}/finish?skip=true`,{}).then(()=>{ orgSummary = null }),'Open organization');
     const gone = e.target.closest('[data-onboard-discard]');
-    if (gone) editor('Discard draft',`Delete ${gone.dataset.name} and everything the wizard created in it? Accounts that were created stay, without access.`,
+    if (gone) editor('Discard draft',`Delete ${gone.dataset.name} and everything the wizard created in it? New accounts stay, without access.`,
       field('Type the organization name to confirm','confirm','','required autocomplete="off"'),
       data=>api(`onboarding/${gone.dataset.onboardDiscard}/discard`,data).then(()=>{ orgSummary = null }),'Discard');
   };
@@ -32,7 +32,7 @@ async function onboardCustomer(id,name='') {
   onboard = id ? await api('onboarding/'+encodeURIComponent(id)).catch(err=>{ message('warning',err.message); return null }) : {name, step:1, data:{}, steps:onboardSteps};
   if (!onboard) return;
   onboard.view = Math.min(onboard.step, 6);
-  editor('Guided setup', id ? onboard.name+' · draft' : 'Six steps, saved after each one. The organization opens to its people at the last step.', '', async()=>{}, 'Next');
+  editor('Guided setup', id ? onboard.name+' · draft' : 'Six steps, saved after each one.', '', async()=>{}, 'Next');
   onboardDraw();
   $('editor').onsubmit = async e => { e.preventDefault(); await onboardNext(e.submitter?.dataset.skip==='1') };
 }
@@ -46,8 +46,8 @@ function onboardDraw() {
     + field('Customer identifier','customer_id',org.customer_id || '','pattern="[a-z0-9][a-z0-9\\-]{1,39}" placeholder="acme"')
     + field('Time zone','timezone',org.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || '','placeholder="America/Chicago"')
     + field('Primary contact','contact',org.contact || '','maxlength="200"')
-    + (o.id ? '' : field('Collector','collector',org.collector || 'local','pattern="[a-zA-Z0-9_.\\-]{1,48}"')+'<small>Which collector polls this customer\'s devices. Leave “local” for this server.</small>');
-  if (step===2) body = `<p>Each customer signs in at its own address, with its own Microsoft 365. Set these up by hand; Stratum needs no Cloudflare credentials and changes nothing there.</p>
+    + (o.id ? '' : field('Collector','collector',org.collector || 'local','pattern="[a-zA-Z0-9_.\\-]{1,48}"')+'<small>What polls its devices. “local” is this server.</small>');
+  if (step===2) body = `<p>Each customer signs in at its own address with its own Microsoft 365. Set these up by hand in Cloudflare.</p>
     <dl class="auth-copy-list">${copy('Entra › Enterprise app › SAML › Identifier (Entity ID)', g.entity_id || '')}${copy('Reply URL', g.reply_url || '')}
       ${(g.saml_attributes || []).map(x=>copy('Cloudflare SAML attribute', x)).join('')}</dl>`
     + field('Hostname','hostname',a.hostname || '','placeholder="acme.stratumnetops.com"')
@@ -59,17 +59,17 @@ function onboardDraw() {
     + field('Username','username',d.administrator?.username || '','pattern="[\\w.@\\-]+" maxlength="100"')
     + field('Display name','display_name','','maxlength="120"')
     + field('Microsoft 365 email','email',d.administrator?.email || '','type="email"')
-    + (o.address ? `<small>They are invited to ${escapeText(o.address.hostname)} and have no Stratum password. After their first sign-in there, approve them on the Administrators page.</small>`
+    + (o.address ? `<small>They are invited to ${escapeText(o.address.hostname)}. Approve them under Administrators after their first sign-in.</small>`
       : field('Password (14+ characters, only while Cloudflare Access sign-in is off)','password','','type="password" minlength="14" autocomplete="new-password"'));
   if (step===4) body = `<label>Sites, one per line<textarea name="sites" rows="6" placeholder="Headquarters\nWarehouse">${escapeText((o.sites?.length ? o.sites : d.sites || []).join('\n'))}</textarea></label>
-    <small>Up to 120. Afterwards, the map on Network-wide asks for each site&#39;s address or coordinates. Networks and tags can be set later too.</small>`;
-  if (step===5) body = `<p>Stratum Relays link the customer's networks to Stratum over an outbound connection. Install one per site from Stratum Relays after the organization opens${g.connector_host ? `; they connect to <code>${escapeText(g.connector_host)}</code>` : ''}.</p>
-    <p class="muted">Stratum Relays never use the sign-in address: they authenticate with their own certificate and are never sent to an interactive login.</p>`;
+    <small>Up to 120. Addresses, networks and tags can follow later.</small>`;
+  if (step===5) body = `<p>Install one per site after the organization opens${g.connector_host ? `; they connect to <code>${escapeText(g.connector_host)}</code>` : ''}.</p>
+    <p class="muted">Stratum Relays use their own certificate, not the sign-in address.</p>`;
   if (step===6) body = `<dl class="access-facts"><dt>Organization</dt><dd>${escapeText(org.display_name || org.name || o.name)}${org.customer_id ? ' · '+escapeText(org.customer_id) : ''}</dd>
     <dt>Sign-in address</dt><dd>${o.address ? escapeText(o.address.hostname)+' · '+escapeText(o.address.status)+(o.address.audience ? '' : ' · AUD still missing') : 'skipped'}</dd>
     <dt>Administrators</dt><dd>${o.people?.length ? o.people.map(escapeText).join(', ') : 'none yet'}</dd>
     <dt>Sites</dt><dd>${o.sites?.length ? o.sites.map(escapeText).join(', ') : 'none yet'}</dd></dl>
-    <p>Opening the organization lets its people in. Make its sign-in address operational in Settings › Authentication once the first administrator has signed in.</p>`;
+    <p>This lets its people in. After the first administrator signed in, make its address operational in Settings › Authentication.</p>`;
   $('editor-fields').innerHTML = `<ol class="auth-steps">${onboardSteps.map((s,i)=>`<li class="${i+1===step ? 'active' : i+1<step ? 'done' : ''}">${i+1<step ? icon('check') : `<span>${i+1}</span>`}${s}</li>`).join('')}</ol>
     ${body}<div class="onboard-nav">${step>1 ? '<button type="button" id="onboard-back">Back</button>' : ''}${[2,3,4,5].includes(step) ? '<button type="submit" data-skip="1">Skip for now</button>' : ''}</div>`;
   $('apply').textContent = step===6 ? 'Open organization' : 'Save and continue';

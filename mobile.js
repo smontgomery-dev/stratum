@@ -159,7 +159,7 @@ async function askPasskey() {
   if (!signin.supported || store.get('no-passkey') === '1') return;
   const me = await api('account').catch(() => null);
   if (!me || !me.passkeys_offered || me.passkeys.length) return store.set('no-passkey', me ? '1' : '');
-  if ($('ask-passkey')) $('ask-passkey').innerHTML = `<div class="card note"><h3>Sign in without a password</h3><p><small>Use ${esc(signin.name)} the next time Stratum asks who you are.</small></p>
+  if ($('ask-passkey')) $('ask-passkey').innerHTML = `<div class="card note"><h3>Sign in without a password</h3><p><small>Use ${esc(signin.name)} the next time Stratum asks.</small></p>
       <div class="actions"><button type="button" class="primary" data-do="passkey">Set up</button><button type="button" data-do="nopasskey">Not now</button></div></div>`;
 }
 actions.nopasskey = () => { store.set('no-passkey', '1'); $('ask-passkey').innerHTML = '' };
@@ -170,9 +170,9 @@ actions.endsession = async b => { await api('account/sessions/end', {id:b.datase
 async function ask(covered) {
   const state = await phoneState().catch(() => '');
   if (!state || !$('ask')) return;
-  $('ask').innerHTML = state !== 'on' && store.get('later') !== '1' ? `<div class="card note"><h3>Get alerts on this phone</h3><p><small>A notification when something goes down, and when it is back.</small></p>
+  $('ask').innerHTML = state !== 'on' && store.get('later') !== '1' ? `<div class="card note"><h3>Get alerts on this phone</h3><p><small>When something goes down, and when it is back.</small></p>
       <div class="actions"><button type="button" class="primary" data-do="settings">Set up</button><button type="button" data-do="later">Not now</button></div></div>`
-    : state === 'on' && !covered && isAdmin() ? `<div class="card note"><h3>No rule sends to phones yet</h3><p><small>Turn on alerts for devices and Stratum Relays that go down at ${home.sites.length === 1 ? 'your site' : `all ${home.sites.length} sites`}. You can change this under Alerts in the console.</small></p>
+    : state === 'on' && !covered && isAdmin() ? `<div class="card note"><h3>No rule sends to phones yet</h3><p><small>Get alerts for devices and Stratum Relays that go down at ${home.sites.length === 1 ? 'your site' : `all ${home.sites.length} sites`}.</small></p>
       <div class="actions"><button type="button" class="primary" data-do="rules">Turn on</button></div></div>` : '';
 }
 actions.later = () => { store.set('later', '1'); $('ask').innerHTML = '' };
@@ -272,7 +272,7 @@ actions.bounce = async b => {
   const {plan} = await api(`devices/${encodeURIComponent(device.id)}/port-bounce`, {port:b.dataset.port});
   sheet(`<h2 id="sheet-title">${powers() ? 'Restart the power of' : 'Bounce'} ${esc(b.dataset.port)}?</h2><small>${esc(device.name)} ${powers() ? 'turns the PoE power of this port off and on' : 'shuts the port down and turns it back on after a few seconds'}.</small>
     <ul>${plan.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul><div id="loses" role="status"></div>
-    ${plan.approval ? '<p>Your organization asks a second administrator to approve this first.</p><label class="setting">Reason<input id="reason" maxlength="300"></label>' : ''}
+    ${plan.approval ? '<p>A second administrator has to approve this first.</p><label class="setting">Reason<input id="reason" maxlength="300"></label>' : ''}
     <button type="button" class="danger wide" data-do="confirm" data-port="${esc(b.dataset.port)}">${plan.approval ? 'Ask for approval' : powers() ? 'Restart power' : 'Bounce port'}</button><button type="button" class="wide" data-do="close">Cancel</button>`);
   // What goes with it (impact.py). The bounce does not wait for the answer.
   const box = $('loses');
@@ -287,8 +287,8 @@ actions.bounce = async b => {
 actions.confirm = async b => {
   const port = b.dataset.port, uid = device.id;
   const sent = await api(`devices/${encodeURIComponent(uid)}/port-bounce`, {port, confirm:true, reason:$('reason')?.value || ''});
-  if (sent.asked) return sheet(`<h2 id="sheet-title">Waiting for approval</h2><p>It happens as soon as a second administrator approves it.</p>${close}`);
-  sheet(`<h2 id="sheet-title">${powers() ? 'Restarting' : 'Bouncing'} ${esc(port)}…</h2><p role="status">This takes about 15 seconds. It goes on if you close this.</p>${close}`);
+  if (sent.asked) return sheet(`<h2 id="sheet-title">Waiting for approval</h2><p>It happens once a second administrator approves it.</p>${close}`);
+  sheet(`<h2 id="sheet-title">${powers() ? 'Restarting' : 'Bouncing'} ${esc(port)}…</h2><p role="status">About 15 seconds. You can close this.</p>${close}`);
   const marker = $('sheet-error'), id = sent.job.id;
   let undoing = false;
   for (let i = 0; i < (undoing ? 750 : 150); i++) {
@@ -306,7 +306,7 @@ actions.confirm = async b => {
     show(true);
     return;
   }
-  sheetError('Still waiting for the switch. The result is on the port in the console.');
+  sheetError('Still waiting for the switch. See the port in the console.');
 };
 
 // ------------------------------------------------------------------ quarantine
@@ -336,7 +336,7 @@ const still = marker => $('sheet').open && $('sheet-error') === marker;
 actions.hold = async b => {
   const x = threat(b.dataset.id);
   if (!x) throw Error('This is already dealt with.');
-  if (x.method === 'vlan' && !x.vlan) throw Error('Set the quarantine VLAN of this site in the console first, under Security › Quarantine.');
+  if (x.method === 'vlan' && !x.vlan) throw Error('First set this site\'s quarantine VLAN in the console, under Security › Quarantine.');
   sheet(`<h2 id="sheet-title">Quarantine ${esc(threatName(x))}?</h2><p role="status">${['block', 'firewall'].includes(x.method) ? 'Preparing the change…' : 'Reading the switch port. Nothing is changed yet.'}</p>${close}`);
   const marker = $('sheet-error');
   const known = await about(x), wall = x.method === 'firewall' ? known.firewalls[0] : null, place = wall ? {device:wall.id} : known.place;
@@ -369,7 +369,7 @@ async function review() {
     ${rows([['On', [plan.device_name, request.port].filter(Boolean).join(' · ')], ...plan.changes.map(c => [c.label, `${c.before} → ${c.after}`])])}
     ${plan.warnings.length ? `<ul>${plan.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
     <label class="setting">Release it<select id="hold-hours">${[['4', 'After 4 hours'], ['24', 'After 1 day'], ['168', 'After 1 week'], ['', 'When someone releases it']].map(([k, v]) => `<option value="${k}" ${String(request.hours ?? '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-    ${plan.approval ? '<p>Your organization asks a second administrator to approve this first.</p>' : ''}
+    ${plan.approval ? '<p>A second administrator has to approve this first.</p>' : ''}
     <button type="button" class="danger wide" data-do="holdnow">${plan.approval ? 'Ask for approval' : 'Quarantine now'}</button><button type="button" class="wide" data-do="close">Cancel</button>`);
   $('hold-hours').onchange = e => { request.hours = e.target.value ? Number(e.target.value) : null; review().catch(err => sheetError(err.message)) };
 }
@@ -458,10 +458,10 @@ async function keep({level = 'all', everywhere, tenant} = {}) {
 }
 
 const WHY = {
-  insecure:'<p>Notifications need an https:// address with a certificate this phone trusts. Open Stratum at its secure address.</p>',
-  install:'<p>On an iPhone or iPad, add Stratum to the Home Screen first:</p><ol><li>In Safari, tap <b>Share</b>.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open Stratum from the Home Screen and come back here.</li></ol>',
+  insecure:'<p>Notifications need an https:// address this phone trusts.</p>',
+  install:'<p>On an iPhone or iPad, add Stratum to the Home Screen first:</p><ol><li>In Safari, tap <b>Share</b>.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Then open Stratum from there and come back here.</li></ol>',
   unsupported:'<p>This browser cannot receive notifications. Use Chrome, Edge, Firefox or Samsung Internet on Android, or Safari on iOS 16.4 or later.</p>',
-  denied:'<p>Notifications from Stratum are blocked on this phone. Allow them in the settings of the browser or phone, then come back.</p>'
+  denied:'<p>Notifications are blocked. Allow them in the browser or phone settings, then come back.</p>'
 };
 async function settingsPage(r, current) {
   title('Settings');
@@ -471,12 +471,12 @@ async function settingsPage(r, current) {
   const picks = (name, text, list, value) => `<label class="setting">${text}<select data-set="${name}">${list.map(([k, v]) => `<option value="${esc(k)}" ${k === value ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
   const theme = (() => { try { return localStorage.getItem('stratum.theme') || 'stratum' } catch { return 'stratum' } })();
   $('view').innerHTML = `<section class="card"><h3>Alerts on this phone</h3>
-      ${state === 'on' ? `<p><small>On. Alerts come from the rules that send to phones, for sites you can open.</small></p>
+      ${state === 'on' ? `<p><small>On, for rules that send to phones and sites you can open.</small></p>
         ${phone.problem ? `<p class="error">${esc(phone.problem)}</p>` : ''}
         ${picks('level', 'Send', [['all', 'Every alert'], ['outages', 'Only devices and Stratum Relays that go down']], phone.level)}
         ${many ? picks('everywhere', 'For', [...(phone.tenant && phone.tenant !== home.user.tenant ? [[phone.tenant, 'Only ' + phone.organization]] : []), [home.user.tenant, 'Only ' + orgName], ['', 'Every organization I can open']], phone.tenant || '') : ''}
         <div class="actions"><button type="button" data-do="test">Send a test</button><button type="button" data-do="off">Turn off</button></div><p role="status" id="tested"></p>`
-      : state === 'off' ? '<p><small>A notification when something goes down, and when it is back.</small></p><button type="button" class="primary wide" data-do="on">Turn on</button>' : WHY[state]}</section>
+      : state === 'off' ? '<p><small>When something goes down, and when it is back.</small></p><button type="button" class="primary wide" data-do="on">Turn on</button>' : WHY[state]}</section>
     ${state !== 'install' && !installed && !apple ? '<section class="card"><h3>Install the app</h3><p><small>Open the browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.</small></p></section>' : ''}
     ${phones?.phones.some(p => p !== phone) ? `<h2>Your other phones</h2><ul class="list">${phones.phones.filter(p => p !== phone).map(p => `<li><div><span class="text"><b>${esc(p.label)}</b><small>${esc(p.organization || 'Every organization')} · ${p.problem ? esc(p.problem) : p.delivered ? 'last alert ' + ago(p.delivered) : 'since ' + ago(p.created)}</small></span><button type="button" data-do="remove" data-id="${esc(p.id)}">Remove</button></div></li>`).join('')}</ul>` : ''}
     <h2>View</h2><section class="card">
@@ -492,7 +492,7 @@ async function settingsPage(r, current) {
       ${me.devices.map(d => `<div class="row"><span class="text"><b>${esc(d.label)}</b><small>${d.current ? 'This device' : 'Used ' + ago(d.seen)}${d.kept ? ' · until ' + new Date(d.ends * 1000).toLocaleDateString(undefined, {dateStyle:'medium'}) : ''}</small></span>${d.current ? '' : `<button type="button" data-do="endsession" data-id="${esc(d.id)}">Sign out</button>`}</div>`).join('')}</section>
     <button type="button" class="wide" data-do="console">Open the full console</button>
     <button type="button" class="wide" data-do="signout">Sign out</button>
-    ${state === 'on' ? '<p><small>Signing out also turns off alerts on this phone. If you are signed out after a while without use, alerts keep coming.</small></p>' : ''}`;
+    ${state === 'on' ? '<p><small>Signing out also turns off alerts on this phone.</small></p>' : ''}`;
   for (const s of document.querySelectorAll('[data-set]')) s.onchange = () => setters[s.dataset.set](s.value).catch(e => message(e.message));
 }
 const setters = {
@@ -507,7 +507,7 @@ actions.on = async () => {
   // iOS shows the question only right after the tap, so nothing is fetched first.
   if (await Notification.requestPermission() !== 'granted') return show(true);
   try { await save({everywhere:home.user.organizations.length > 1}) } catch (e) {
-    throw e instanceof Failure ? e : Error('This browser could not reach its notification service. Check the connection and try again.');
+    throw e instanceof Failure ? e : Error('The notification service could not be reached. Try again.');
   }
   store.set('later', '');
   await show(true);

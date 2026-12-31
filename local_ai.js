@@ -30,9 +30,9 @@ async function localAISettings(root) {
               `<option value="${id}" ${id===c?.api?'selected':''}>${name}</option>`).join('')}</select></label>
             <label>Server URL<input name="url" type="url" maxlength="300" value="${esc(c?.url || '')}" required spellcheck="false"></label>
           </div>
-          <p class="lai-hint">Use a private address reachable from Stratum. Select a local model and disable upstream cloud providers on your server.</p>
-          <p id="local-ai-http" class="lai-warning" hidden>HTTP sends prompts and any API key in clear text on the LAN. Use HTTPS where possible.</p>
-          <p id="local-ai-change" class="lai-warning" hidden>A different server or provider clears saved credentials and turns off AI, schedules and configuration sharing at every site.</p>
+          <p class="lai-hint">Use a private address and a local model, without cloud providers on your server.</p>
+          <p id="local-ai-http" class="lai-warning" hidden>HTTP sends prompts and API keys in clear text. Use HTTPS where possible.</p>
+          <p id="local-ai-change" class="lai-warning" hidden>Another server or provider clears saved credentials and turns off AI at every site.</p>
           <div class="lai-model">
             <label>Model<input name="model" list="local-ai-models" required maxlength="200" spellcheck="false"
               placeholder="Enter a model or discover one" value="${esc(c?.model || '')}"></label>
@@ -62,9 +62,9 @@ async function localAISettings(root) {
         <div class="lai-access">
           ${c ? `<p><b>${esc(providers[c.api])} · ${esc(c.model)}</b><br>${esc(c.url)}</p>
             <p>${formatCount(active)} ${active===1?'site':'sites'} enabled across all organizations${c.enabled?'':'. Requests are paused'}.</p>`
-            : '<p>One server handles AI requests across all organizations. Each site starts with AI off.</p>'}
-          ${!c && legacy ? `<p class="lai-warning">Saving a shared server suspends existing AI reviews at ${formatCount(legacy)} ${legacy===1?'site':'sites'}. Each site must opt in again.</p>` : ''}
-          <p>Choose a site in <b>Site settings</b> or <b>Recommendations → AI review</b> to enable reviews and select what to share.</p>
+            : '<p>One server for all organizations. Each site starts with AI off.</p>'}
+          ${!c && legacy ? `<p class="lai-warning">Saving this suspends AI reviews at ${formatCount(legacy)} ${legacy===1?'site':'sites'}. Each site must opt in again.</p>` : ''}
+          <p>Enable reviews per site in <b>Site settings</b> or <b>Recommendations → AI review</b>.</p>
           ${c ? `<button type="button" id="local-ai-sites">Manage site reviews ${icon('arrow')}</button>
             <small>Saved by ${esc(c.actor)} · ${date(c.updated)}</small>` : ''}
         </div>
@@ -128,7 +128,7 @@ async function localAISettings(root) {
       }
       if (ids.length === 1 && !f.model.value.trim()) f.model.value = ids[0];
       message(ids.length ? `Found ${ids.length} ${ids.length===1?'model':'models'} in ${elapsed} ms.${ids.length>4?' Type to filter all models.':''}`
-        : 'The server returned no models. Enter a model name to test it.');
+        : 'No models returned. Enter a model name to test it.');
     }
 
     async function request(action) {
@@ -136,9 +136,9 @@ async function localAISettings(root) {
       const data = {revision:c?.revision ?? null};
       if (action==='pause') {
         data.paused = c.enabled;
-        if (!confirm(`${c.enabled?'Pause':'Resume'} AI across all sites using the saved connection? Unsaved edits will be discarded.`)) return;
+        if (!confirm(`${c.enabled?'Pause':'Resume'} AI at all sites? Unsaved edits are lost.`)) return;
       } else if (action==='remove') {
-        if (!confirm('Disconnect the AI server for all organizations? This removes the saved connection and turns off site AI.')) return;
+        if (!confirm('Disconnect the AI server for all organizations? AI turns off at every site.')) return;
       } else {
         if (!f.url.reportValidity() || (action!=='discover' && !f.model.reportValidity())) return;
         if (!f.timeout.checkValidity()) {
@@ -153,7 +153,7 @@ async function localAISettings(root) {
           else if (f[key].value.trim()) data[key] = f[key].value.trim();
         }
         if (action==='save' && (changed() || (!c && legacy)) &&
-            !confirm('Switch to this server across all organizations? Site AI, schedules and configuration sharing will turn off until each site opts in again.')) return;
+            !confirm('Switch to this server for all organizations? AI, schedules and configuration sharing turn off until each site opts in again.')) return;
       }
       const busy = state => {
         fieldset.disabled = state;

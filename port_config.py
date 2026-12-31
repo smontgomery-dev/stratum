@@ -96,8 +96,8 @@ ELSEWHERE = {
     "meraki-ms": "Meraki",
 }
 OLD_CONNECTOR = (
-    "The Stratum Relay is too old to configure ports. It updates itself to this "
-    "server's version; try again after it has."
+    "The Stratum Relay is too old to configure ports. It updates itself: try again in a few "
+    "minutes."
 )
 MESSAGES = {
     "read": "Settings read from the switch.",
@@ -123,9 +123,12 @@ MESSAGES = {
     "busy": "A guided change started on this switch first. Nothing was sent.",
     "already_blocked": "The client was already blocked on the controller, outside Stratum. Nothing was sent.",
     "no_undo": "The switch could not hold an automatic undo, and this change can cut Stratum off from it. Nothing was changed. You can apply it without automatic undo.",
-    "undoing": "Stratum lost contact after the change. The switch puts the previous settings back by itself within about 4 minutes. Stratum then reads the port again and shows the result here.",
+    "undoing": "Stratum lost contact after the change. The switch puts the previous settings "
+    "back by itself within about 4 minutes. The result then shows here.",
     "undone": "The change cut Stratum off, so the previous settings were put back.",
-    "undo_unknown": "Stratum lost contact after the change and could not read the port since. The switch was set to put the previous settings back by itself. Check that you can reach it.",
+    "undo_unknown": "Stratum lost contact after the change and could not read the port since. "
+    "The switch was set to put the previous settings back by itself. Check "
+    "that you can reach it.",
     "ssh_key": "Stratum does not trust this switch's SSH key yet. Nothing was sent.",
     "offline": "The switch is not connected to its controller. Nothing was sent.",
     "uplink": "This port is the switch's own uplink, and this change would cut the switch off from its controller. Nothing was sent. Change it in UniFi.",
@@ -157,7 +160,8 @@ BOUNCE_MESSAGES = {
     "busy": "A guided change started on this switch first. The port was not bounced.",
     "undoing": "The port was shut down and Stratum lost contact. The switch turns it back on by itself within about 4 minutes. Stratum then reads the port again.",
     "undo_unknown": "The port was shut down and Stratum could not read it since. The switch was set to turn it back on by itself. Check it now.",
-    "old": "The Stratum Relay is too old to bounce ports. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Relay is too old to bounce ports. It updates itself: try again in a "
+    "few minutes.",
 }
 # A VLAN is created on the FortiGate, so its outcomes read differently.
 VLAN_MESSAGES = {
@@ -178,7 +182,8 @@ VLANSET_MESSAGES = {
     "partial": "The switch created only some of the VLANs. Check its VLAN list.",
     "unconfirmed": "The VLANs were sent but Stratum could not read the list afterwards.",
     "unreadable": "Stratum could not read the switch's VLAN list. Nothing was sent.",
-    "unsupported": "The Stratum Relay is too old to create VLANs. It updates itself to this server's version; try again after it has.",
+    "unsupported": "The Stratum Relay is too old to create VLANs. It updates itself: try "
+    "again in a few minutes.",
     "lost": "The poller did not report back. Try again: VLANs that exist are left alone.",
 }
 # Listing and adding VRFs (vrfs.py).
@@ -191,9 +196,11 @@ VRF_MESSAGES = {
     "partial": "Only part of the VRF was added and Stratum could not remove it again. Check the VRF on the switch.",
     "unconfirmed": "The VRF was sent but Stratum could not confirm it. Read the VRFs again before trying once more.",
     "unreadable": "Stratum could not read the VRFs of this switch. Its model or release may not have them.",
-    "unsupported": "Stratum could not read VRFs here. If the site has a Stratum Relay, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum could not read VRFs here. The site's Stratum Relay may still be "
+    "updating: try again in a few minutes.",
     "lost": "The poller did not report back. Read the VRFs again to see what is on the switch.",
-    "old": "The Stratum Relay is too old for VRFs. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Relay is too old for VRFs. It updates itself: try again in a few "
+    "minutes.",
 }
 # Reading and changing a switch's configuration (switch_config.py).
 SWITCH_MESSAGES = {
@@ -207,11 +214,14 @@ SWITCH_MESSAGES = {
     "unconfirmed": "The change was sent but Stratum could not read the switch afterwards. Read it again to see what it has.",
     "unreachable": "The switch could not be reached on the connection this needs. Nothing was sent. Cisco IOS, IOS XE, Cisco Business, AOS-CX, Junos, OS10 and SONiC need SSH open from Stratum, or from the Stratum Relay.",
     "unreadable": "Stratum could not read this switch's configuration.",
-    "unsupported": "Stratum could not do this here. If the site has a Stratum Relay, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum could not do this here. The site's Stratum Relay may still be "
+    "updating: try again in a few minutes.",
     "lost": "The poller did not report back. Read the switch again to see what it has.",
-    "undoing": "Stratum lost contact after the change. The switch puts the previous settings back by itself within about 4 minutes. Stratum then reads it again and shows the result here.",
+    "undoing": "Stratum lost contact after the change. The switch puts the previous settings "
+    "back by itself within about 4 minutes. The result then shows here.",
     "undo_unknown": "Stratum lost contact after the change and could not read the switch since. It was set to put the previous settings back by itself. Check that you can reach it.",
-    "old": "The Stratum Relay is too old for this. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Relay is too old for this. It updates itself: try again in a few "
+    "minutes.",
 }
 # Reading and changing a firewall's rules, addresses and services (firewall_config.py).
 FIREWALL_MESSAGES = {
@@ -228,10 +238,12 @@ FIREWALL_MESSAGES = {
     "unreachable": "The firewall could not be reached on its HTTPS port, or its certificate is not trusted yet. Its device page says which. Nothing was sent.",
     "outside": "The firewall is outside the permitted management networks.",
     "unreadable": "Stratum could not read this firewall's configuration.",
-    "unsupported": "Stratum could not do this here. If the site has a Stratum Relay, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum could not do this here. The site's Stratum Relay may still be "
+    "updating: try again in a few minutes.",
     "off": "Changes were turned off for this firewall before this was sent.",
     "lost": "The poller did not report back. Read the firewall again to see what it has.",
-    "old": "The Stratum Relay is too old for this. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Relay is too old for this. It updates itself: try again in a few "
+    "minutes.",
 }
 # Reading and changing the Wi-Fi of a controller (wireless_config.py).
 WIFI_MESSAGES = {
@@ -247,11 +259,13 @@ WIFI_MESSAGES = {
     "unreachable": "The controller could not be reached over HTTPS. Nothing was sent.",
     "outside": "The controller is outside the permitted management networks.",
     "unreadable": "Stratum could not read this controller's Wi-Fi configuration. RESTCONF has to be on, and the login needs {hint}.",
-    "unsupported": "Stratum could not do this here. If the site has a Stratum Relay, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum could not do this here. The site's Stratum Relay may still be "
+    "updating: try again in a few minutes.",
     "off": "Changes were turned off for this controller before this was sent.",
     "busy": "A guided change started on this controller first. Nothing was sent.",
     "lost": "The poller did not report back. Read the controller again to see what it has.",
-    "old": "The Stratum Relay is too old for this. It updates itself to this server's version; try again after it has.",
+    "old": "The Stratum Relay is too old for this. It updates itself: try again in a few "
+    "minutes.",
 }
 RESTART_MESSAGES = {
     "applied": "The controller took the restart. The access point is back in about 5 minutes.",
@@ -274,7 +288,8 @@ UNIFI_MESSAGES = {
     "unreachable": "The UniFi controller could not be reached. Nothing was sent.",
     "outside": "The UniFi controller is outside the permitted management networks.",
     "unreadable": "Stratum could not read this port from the UniFi controller.",
-    "unsupported": "Stratum cannot do this here. If the site has a Stratum Relay, it may still be updating itself to this server's version; try again after it has.",
+    "unsupported": "Stratum cannot do this here. The site's Stratum Relay may still be "
+    "updating: try again in a few minutes.",
     "off": "Changes were turned off for this controller before this was sent.",
 }
 UNIFI_BOUNCE = {
@@ -310,7 +325,8 @@ BLOCK_MESSAGES = {
     "unreachable": "The controller could not be reached. Nothing was sent.",
     "outside": "The controller is outside the permitted management networks.",
     "unreadable": "Stratum could not look up this client on the controller. Its release, or the login stored for it, may not allow that. Nothing was sent.",
-    "unsupported": "Clients cannot be blocked here yet. If the site has a Stratum Relay, it may still be updating itself to this server's version.",
+    "unsupported": "Clients cannot be blocked here yet. The site's Stratum Relay may still be "
+    "updating.",
     "lost": "The poller did not report back. Check the client on the controller.",
     "off": "Blocking clients on controllers and firewalls is turned off in Settings › Device writes. Nothing was sent.",
     "busy": "A guided change started on this controller first. Nothing was sent.",
@@ -327,7 +343,8 @@ BAN_MESSAGES = {
     "unreachable": "The firewall could not be reached on its HTTPS port, or its certificate is not trusted yet. Its device page says which. Nothing was sent.",
     "outside": "The firewall is outside the permitted management networks.",
     "unreadable": "Stratum could not read the list of banned addresses on this firewall. Nothing was sent.",
-    "unsupported": "Clients cannot be held at this firewall yet. If the site has a Stratum Relay, it may still be updating itself to this server's version.",
+    "unsupported": "Clients cannot be held at this firewall yet. The site's Stratum Relay may "
+    "still be updating.",
     "lost": "The poller did not report back. Check the Quarantine monitor on the firewall.",
     "off": "Holding clients at this firewall is turned off. Nothing was sent.",
     "busy": "A guided change started on this firewall first. Nothing was sent.",
@@ -1511,9 +1528,8 @@ def plan(
             else "a port with a neighbouring switch or access point"
         )
         warnings.append(
-            "This port carries several networks, as every UniFi port does until it is "
-            "set up. If another switch or an access point is behind it, the change can "
-            "cut that off."
+            "This port carries several networks, as every UniFi port does until it is set up. "
+            "The change can cut off a switch or access point behind it."
             if platform == "unifi-device" and was_trunk
             else f"This is {what}. The change can cut off everything behind it, "
             "including Stratum's own path to this switch."
@@ -1532,8 +1548,8 @@ def plan(
         warnings.append("Connected devices lose the network for a few seconds.")
     if "mtu" in fields:
         warnings.append(
-            "Set the same MTU on the other end of this link, or large packets are "
-            "dropped. The link can restart when the MTU changes."
+            "Set the same MTU on the other end, or large packets are dropped. The link can "
+            "restart."
         )
     known = {int(v) for v in vlans or [] if str(v).isdecimal()}
     if known:

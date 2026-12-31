@@ -97,7 +97,7 @@ def test_lists_for_the_firewalls(client):
         mine = box.locator(".flow-site", has=g.locator(f"b:text-is('{SITE}')"))
         dialog = g.locator("#guide")
         to("local")
-        expect(box).to_contain_text("This site has none")
+        expect(box).to_contain_text("this site has none")
         to(SITE)
         expect(mine).to_contain_text("Off")
         shot("1-off", box)

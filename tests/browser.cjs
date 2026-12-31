@@ -421,7 +421,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#terminal-connect');
     await page.click('#terminal-close');
     await page.click('#switch-routes');
-    await page.locator('#route-message').getByText(/No routing snapshot yet/).waitFor();
+    await page.locator('#route-message').getByText(/No routing yet/).waitFor();
     await visit('backups');
     await page.waitForSelector('#backup-overview');
     await visit('firmware');
@@ -494,7 +494,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#guide [data-rehearse]').count(),0);
     assert.equal(await page.locator('#guide [data-copy-plan]').count(),2);
     assert.match(await page.innerText('#guide'),/member vni 10100[\s\S]*VTEP 10\.255\.0\.2/);
-    assert.match(await page.innerText('#guide'),/does not push this configuration/);
+    assert.match(await page.innerText('#guide'),/does not push this/);
     await shot('wizard-vxlan');
     await page.click('#guide [data-close]');
     // ACL: one rule list, rendered in each switch's syntax for copying by hand.
@@ -566,6 +566,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.evaluate(()=>sync());
     await visit('site-clients');
     await page.getByText('02:aa:11:22:33:44',{exact:true}).click();
+    await page.locator('#client-drill [data-drill-port]').first().click();
     await page.waitForSelector('#ports[data-selected="GigabitEthernet1/0/1"]');
     assert.match(await page.innerText('.port-clients'),/lab-44/);
     await page.click('.trace-link');
@@ -852,7 +853,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForFunction(() => [...document.querySelectorAll('.pc-progress em')].length===3 && /Range check/.test(document.querySelector('#list').textContent));
     await page.click('#port-config .actions [data-pc-close]');
     assert.equal((await page.innerText('#list')).match(/Range check/g).length,3);
-    assert.match(await page.innerText('#port-selection'),/Tick ports to change several at once/);
+    assert.match(await page.innerText('#port-selection'),/Tick several to change them at once/);
     assert.equal(await page.isHidden('#port-bulk'),true);
     // Select all takes every page of the filtered list, not only the rows on screen.
     await page.click('#port-select-shown');
@@ -930,7 +931,7 @@ with tempfile.TemporaryDirectory() as folder:
     // UniFi gives no rate per port here, so the dashboard shows the uplink of a switch and says so.
     await visit('noc');
     await page.waitForSelector('#noc-view .traffic .totals');
-    assert.match(await page.innerText('#noc-view .traffic'),/so this is the traffic of its uplink[\s\S]*Receive · RX\s*[\d.]+ [KMG]bps\s*Uplink of this switch/);
+    assert.match(await page.innerText('#noc-view .traffic'),/so this is the uplink[\s\S]*Receive · RX\s*[\d.]+ [KMG]bps\s*Uplink of this switch/);
     assert.equal(await page.locator('#noc-view .traffic polyline').count(),2);
     assert.doesNotMatch(await page.innerText('#noc-view'),/IOS XE/);
     await shot('unifi-noc');
@@ -1127,7 +1128,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.topo-world .tnode[data-device]').count(),7);
     await visit('settings');
     await page.waitForSelector('#settings-view .update-card');
-    assert.match(await page.locator('#settings-view > .view-note').textContent(),/Simulated update status/);
+    assert.match(await page.locator('#settings-view > .view-note').textContent(),/Simulated/);
     // One card: what is available, the changes and the one button to press.
     assert.match(await page.locator('.update-card h2').textContent(),/An update is available/);
     assert.equal(await page.locator('.update-changes li').count(),3);

@@ -23,18 +23,18 @@ const connectorSelf = (() => {
     if (!o || now()-o.changed > 3600) return '';
     const what = things[o.what], words = {
       asked:`Asking it to restart the ${what}…`,
-      taken:o.what==='computer' ? 'Its computer restarts. This takes a few minutes.' : 'The relay software restarts. This takes less than a minute.',
+      taken:o.what==='computer' ? 'Its computer restarts. This takes a few minutes.' : 'The relay software restarts, in less than a minute.',
       done:`The ${what} was restarted.`}[o.state] || `The ${what} was not restarted. ${o.why || ''}`;
     return `<p class="alert${['asked','taken','done'].includes(o.state) ? ' info' : ''}" id="sensor-order" role="status">${esc(words)} <small>${esc('Asked by '+o.by+', '+date(o.at))}</small></p>`;
   }
   function restart(data, done) {
     const both = data.restart.computer;
-    const alone = data.alone ? `It is the only Stratum Relay connected at ${data.site}. Until it is back, the devices there are not read, and what they send in that time can be lost.`
+    const alone = data.alone ? `The only Stratum Relay connected at ${data.site}. Until it is back, devices are not read and what they send can be lost.`
       : `The other Stratum Relay at ${data.site} takes over meanwhile.`;
     editor('Restart '+data.name, alone,
       dropdown('What to restart', 'what', [['software','The relay software, less than a minute'], ...(both ? [['computer','The whole computer, a few minutes']] : [])], 'software')
-      + (both ? '<small data-computer hidden>DNS blocking and the other services on this relay stop too until it is back. If it does not come back, somebody has to look at it at the site.</small>'
-        : '<small>Only the software can be restarted from here. Restarting the whole computer needs a mini PC or virtual machine that was installed from Stratum’s own image, with its current install.</small>'),
+      + (both ? '<small data-computer hidden>DNS blocking and its other services stop too until it is back. If it stays away, somebody has to look at the site.</small>'
+        : '<small>Only the software restarts. Restarting the computer needs Stratum’s own image, up to date.</small>'),
       ({what}) => api(path(data.id)+'/restart', {what}), 'Restart', done);
     const pick = $('editor-fields').querySelector('[name=what]'), more = $('editor-fields').querySelector('[data-computer]');
     if (more) pick.onchange = () => { more.hidden = pick.value !== 'computer' };
@@ -69,7 +69,7 @@ const connectorSelf = (() => {
       const [tone,label] = badges[l.level] || [], extra = facts(l.fields);
       return `<li class="${tone==='error' ? 'bad' : tone ? 'warn' : ''}"><time>${esc(date(l.at))}</time><span>${label ? `<span class="badge ${tone}">${label}</span>` : ''}<small>${esc(parts[l.source] || l.source)}</small><span>${esc(l.text)}</span>${extra ? `<small>${esc(extra)}</small>` : ''}</span></li>`;
     }).join('');
-    const nothing = !first.supported ? 'This Stratum Relay does not send its log yet. It starts with its next update.' : view.search || view.level!=='info' ? 'No line matches.' : 'Nothing yet.';
+    const nothing = !first.supported ? 'No log yet. It starts with the next update.' : view.search || view.level!=='info' ? 'No line matches.' : 'Nothing yet.';
     return `<section class="panel sensor-lines"><div class="panel-title"><h2>Log of this relay</h2><small class="muted">Last ${first.days} days</small>
         <a class="button" href="./${path(view.id)}/log/file" download>${icon('download')}Download</a></div>
       <div class="sensor-line-tools"><select id="line-level" aria-label="Which lines">${Object.entries(levels).map(([k,name]) => `<option value="${k}"${k===view.level ? ' selected' : ''}>${name}</option>`).join('')}</select>
@@ -77,7 +77,7 @@ const connectorSelf = (() => {
       ${view.at ? `<p class="sensor-note">Lines up to ${esc(date(Number(view.at)-1))}. <button type="button" class="cell-link" data-newest>Show the newest</button></p>` : ''}
       ${list ? `<ol class="sensor-log">${list}</ol>` : `<p class="sensor-note">${nothing}</p>`}
       ${more ? '<p class="sensor-note"><button type="button" data-older>Show older lines</button></p>' : ''}
-      <p class="sensor-note">What the relay software says about itself. It keeps this log on its own disk, so lines from an outage or from before a crash arrive once it is connected again. It holds no passwords and nothing that a device sent.</p></section>`;
+      <p class="sensor-note">Also covers outages: kept on the relay and sent when it is back. No passwords, nothing from devices.</p></section>`;
   }
   // Handles a click or change on the tab. again: draws the page.
   function clicked(target, first, again) {
@@ -110,15 +110,15 @@ const connectorSelf = (() => {
   // How to take the program off its computer. Nothing here runs remotely.
   function cleanup(runtime, box) {
     if (box) return `<details><summary>Use or throw away this ${box==='virtual' ? 'virtual machine' : 'mini PC'}</summary><p>${box==='virtual'
-      ? 'Delete the virtual machine and its disk at the host.' : 'To use it at a site again, install it again from the USB stick. That erases its disk.'}</p></details>`;
+      ? 'Delete the virtual machine and its disk.' : 'To use it again, install it from the USB stick. That erases its disk.'}</p></details>`;
     const steps = runtime==='windows'
-      ? '<p>On the site computer open Settings › Apps, find Stratum Site Connector and choose Uninstall.</p>'
+      ? '<p>On the site computer: Settings › Apps › Stratum Site Connector › Uninstall.</p>'
       : runtime==='native'
       ? '<p>On the site computer:</p><code>sudo stratum-site uninstall</code>'
       : `<p>Linux or Raspberry Pi:</p><code>sudo stratum-site uninstall</code>
         <p>An install from before that command existed:</p><code>cd /opt/stratum-site &amp;&amp; { [ ! -f site-firewall.sh ] || sudo sh site-firewall.sh remove; } &amp;&amp; sudo docker compose -f compose.connector.yaml down -v --rmi local &amp;&amp; cd / &amp;&amp; sudo rm -rf /opt/stratum-site</code>
         <p>Windows with Docker Desktop (PowerShell as administrator):</p><code>cd $env:ProgramData\\StratumSite; docker compose -f compose.connector.yaml down -v --rmi local; cd \\; Remove-Item -Recurse -Force $env:ProgramData\\StratumSite</code>`;
-    return `<details><summary>Remove the software from its computer</summary>${steps}<small>Use the folder you installed into if you changed it.</small></details>`;
+    return `<details><summary>Remove the software from its computer</summary>${steps}<small>Adjust the folder if you changed it.</small></details>`;
   }
 
   const many = (n, one, more) => n===1 ? one : more.replace('#', formatCount(n));
@@ -127,19 +127,19 @@ const connectorSelf = (() => {
     if (!r) return;
     const up = r.state==='connected', loses = [];
     if (r.last) {
-      if (r.devices) loses.push(`It is the last Stratum Relay at ${r.site}. ${many(r.devices, 'One device', '# devices')} there ${r.devices===1 ? 'is' : 'are'} not read any more.`);
-      else loses.push(`It is the last Stratum Relay at ${r.site}.`);
-    } else loses.push(`Another Stratum Relay at ${r.site} takes over the reading of devices.`);
+      if (r.devices) loses.push(`The last Stratum Relay at ${r.site}. ${many(r.devices, 'One device', '# devices')} there ${r.devices===1 ? 'is' : 'are'} not read any more.`);
+      else loses.push(`The last Stratum Relay at ${r.site}.`);
+    } else loses.push(`Another Stratum Relay at ${r.site} takes over.`);
     if (r.senders) loses.push(`${many(r.senders, 'One device sends', '# devices send')} logs to ${r.address || 'its address'}. Point ${r.senders===1 ? 'it' : 'them'} to another address.`);
     if (r.agents && r.last) loses.push(`${many(r.agents, 'One DHCP/DNS agent reports', '# DHCP/DNS agents report')} through it.`);
-    if (r.replacement) loses.push(`${r.replacement} still takes over its name and settings when it connects.`);
-    editor('Remove '+r.name, up ? 'It finishes its work, deletes its key and stops. Then it is gone from Stratum, at the latest after 10 minutes.'
-      : `It is offline${r.last_seen ? ' since '+date(r.last_seen) : ''}. It is removed from Stratum now, and its key does not work any more.`,
-      `<ul class="removal-list">${loses.map(text => `<li>${esc(text)}</li>`).join('')}<li>Its history, the logs of the devices and the audit log stay.</li></ul>
+    if (r.replacement) loses.push(`${r.replacement} still takes over its name and settings.`);
+    editor('Remove '+r.name, up ? 'It finishes its work, deletes its key and stops, within 10 minutes.'
+      : `It is offline${r.last_seen ? ' since '+date(r.last_seen) : ''}. It is removed now and its key stops working.`,
+      `<ul class="removal-list">${loses.map(text => `<li>${esc(text)}</li>`).join('')}<li>History, device logs and the audit log stay.</li></ul>
       ${r.last && r.devices ? dropdown('Afterwards the devices are read by', 'local', [['no','Nobody, until a new relay is added'],['yes','This server itself, if it can reach them']], 'no') : ''}
       ${up ? '<label class="check"><input type="checkbox" name="now"> Remove it at once, without waiting for it</label>' : ''}
-      ${r.serial ? `<label class="check"><input type="checkbox" name="block"> It is lost or stolen: never let ${esc(r.serial)} join again</label>` : ''}
-      ${r.replacement ? '' : '<small>Do you have another one for this site? Choose Swap under Manage instead. It keeps the name and the settings.</small>'}`,
+      ${r.serial ? `<label class="check"><input type="checkbox" name="block"> Lost or stolen: never let ${esc(r.serial)} join again</label>` : ''}
+      ${r.replacement ? '' : '<small>Have another one? Swap under Manage keeps the name and settings.</small>'}`,
       v => api(path(id)+'/remove', {now:!!v.now, block:!!v.block, local:v.local==='yes'}), 'Remove', done);
   }
 
@@ -149,14 +149,14 @@ const connectorSelf = (() => {
     const free = (data.waiting || []).filter(w => w.devices);
     const items = [...rows.map(c => `<li><span class="badge stale">${c.state==='expired' ? 'Never came' : 'Offline'}</span><span><b>${esc(c.name)}</b> <small class="muted">${esc(c.site)}</small> ${c.state==='expired' ? 'Its setup code was never used.' : 'Not seen since '+esc(date(c.last_seen))+'.'}</span>
         ${preview() ? '' : `<button type="button" data-remove="${esc(c.id)}" data-plain="${c.state==='expired' ? 1 : ''}" aria-label="Remove ${esc(c.name)}">Remove</button>`}</li>`),
-      ...free.map(w => `<li><span class="badge partial">No relay</span><span><b>${esc(w.site)}</b> ${many(w.devices, 'One device is', '# devices are')} not read, because this site waits for a Stratum Relay and has none.</span>
+      ...free.map(w => `<li><span class="badge partial">No relay</span><span><b>${esc(w.site)}</b> ${many(w.devices, 'One device is', '# devices are')} not read: this site has no Stratum Relay.</span>
         ${preview() ? '' : `<button type="button" data-local="${esc(w.site)}" title="Stop waiting for a Stratum Relay">Read from this server</button>`}</li>`)];
     return items.length ? `<section class="panel sensor-problems sensor-old"><div class="panel-title"><h2>To clean up</h2></div><ul>${items.join('')}</ul></section>` : '';
   }
   function gone(data) {
     if (!data.removed?.length) return '';
     return `<details class="panel sensor-gone"><summary>Removed in the last 90 days <small class="muted">${data.removed.length}</small></summary><ul>${data.removed.map(g => `<li><b>${esc(g.name)}</b> <small class="muted">${esc([g.site, g.serial].filter(Boolean).join(' · '))}</small>
-      ${g.blocked ? '<span class="badge error">Blocked</span>' : ''}<p>${esc('Removed '+date(g.at)+(g.by && g.by!=='connector' ? ' by '+g.by : '')+'. '+(g.stopped ? 'It stopped and deleted its key.' : 'It was not connected, so its software may still be there. It cannot connect any more.'))}</p>${cleanup(g.runtime, g.box)}</li>`).join('')}</ul></details>`;
+      ${g.blocked ? '<span class="badge error">Blocked</span>' : ''}<p>${esc('Removed '+date(g.at)+(g.by && g.by!=='connector' ? ' by '+g.by : '')+'. '+(g.stopped ? 'It stopped and deleted its key.' : 'It was offline, so its software may still be there. It cannot connect any more.'))}</p>${cleanup(g.runtime, g.box)}</li>`).join('')}</ul></details>`;
   }
   // A click in either of them. again: draws the page.
   function cleaned(target, again, failed) {

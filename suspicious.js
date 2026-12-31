@@ -84,7 +84,7 @@ const suspiciousView = (() => {
       `<span class="badge ${feedTone[f.state]}">${feedState[f.state]}</span>${f.error ? ` <small>${esc(f.error)}</small>` : ''}`,
       f.count==null ? '—' : formatCount(f.count), f.fetched ? esc(ago(f.fetched)) : '—',
       platformAdmin && feeds.enabled && f.state!=='consent' ? `<label class="inline"><input type="checkbox" data-feed="${esc(f.id)}" ${f.state==='disabled'?'':'checked'}> Use</label>` : '']);
-    const vt = feeds.vt_key ? (feeds.vt ? `On: the most-reached public destinations are checked each refresh, ${formatCount(feeds.vt_checked)} answers kept. ${feeds.vt_minimum} or more engines must call one malicious.` : 'Key saved, lookups off.') : 'Not set up.';
+    const vt = feeds.vt_key ? (feeds.vt ? `On: ${formatCount(feeds.vt_checked)} answers kept. ${feeds.vt_minimum} or more engines must call a destination malicious.` : 'Key saved, lookups off.') : 'Not set up.';
     const settings = platformAdmin && feeds.enabled ? `<details class="cve-settings"><summary>Threat feed settings</summary>
         <form id="feed-abuse" class="op-row"><label>abuse.ch Auth-Key <input name="key" type="password" autocomplete="off" maxlength="100" ${feeds.abuse_key_env?'disabled':''}
           placeholder="${feeds.abuse_key_env ? 'Set on the server (STRATUM_ABUSECH_KEY)' : feeds.abuse_key ? 'Saved. Enter a new key to replace it.' : 'Free from auth.abuse.ch: adds URLhaus and ThreatFox'}"></label>
@@ -93,11 +93,10 @@ const suspiciousView = (() => {
           placeholder="${feeds.vt_key_env ? 'Set on the server (STRATUM_VIRUSTOTAL_KEY)' : feeds.vt_key ? 'Saved. Enter a new key to replace it.' : 'Optional'}"></label>
           ${feeds.vt_key_env ? '' : `<button class="primary">Save key</button>${feeds.vt_key ? '<button type="button" data-remove-key="vt_key">Remove key</button>' : ''}`}
           ${feeds.vt_key ? `<label class="inline"><input type="checkbox" id="feed-vt-on" ${feeds.vt?'checked':''}> Look up top destinations</label>` : ''}</form>
-        <p><small>Keys are encrypted at rest and never shown again. The lists are downloads: nothing about your network is sent. VirusTotal is a lookup: with it on, the public addresses and domains clients reach most (never client addresses or names) are sent to VirusTotal. The free API allows 500 lookups a day.</small></p>
+        <p><small>Keys are encrypted and not shown again. VirusTotal is sent the public addresses and domains clients reach most, never client addresses or names. Its free API allows 500 lookups a day.</small></p>
       </details>` : '';
     return `<article class="suspect-feeds"><h2>${icon('shield')}Threat feeds</h2>
-      <p>${feeds.enabled ? `Firewall traffic and DNS lookups from the last 7 days are checked against ${formatCount(feeds.indicators)} listed addresses, networks and domains from ${ready} open feed${ready===1?'':'s'}, refreshed every ${feeds.hours} hours.
-        Send firewall syslog to Stratum (Monitor › Firewall logs) for these signals.` : 'Threat feeds are turned off on this server (STRATUM_THREAT_INTEL=0 or STRATUM_THREAT_FEEDS=0).'}</p>
+      <p>${feeds.enabled ? `Firewall traffic and DNS lookups of 7 days, checked against ${formatCount(feeds.indicators)} entries from ${ready} open feed${ready===1?'':'s'} every ${feeds.hours} hours. Needs firewall syslog (Monitor › Firewall logs).` : 'Threat feeds are off on this server (STRATUM_THREAT_INTEL=0 or STRATUM_THREAT_FEEDS=0).'}</p>
       ${table(['Feed','Lists','State','Entries','Updated',''],rows)}
       <p><small>VirusTotal: ${esc(vt)}${feeds.vt_error ? ' '+esc(feeds.vt_error) : ''}</small></p>
       ${platformAdmin && feeds.enabled ? `<p class="op-row"><button id="feed-refresh" ${feeds.running||feeds.pending?'disabled':''}>${feeds.running?'Refreshing…':feeds.pending?'Refresh queued':'Refresh feeds now'}</button></p>` : ''}
@@ -110,15 +109,15 @@ const suspiciousView = (() => {
     const site = $('site').value;
     let body;
     if (!ai) body = '<p>Loading…</p>';
-    else if (!ai.connected) body = `<p>Connect your organization's AI server first: Operations › Recommendations › AI review. Stratum sends these findings to that server only, never to a public service.</p>
+    else if (!ai.connected) body = `<p>Connect your own AI server first: Operations › Recommendations › AI review. Findings go only there.</p>
       <p><button data-go="recommendations">${icon('arrow')}Open AI review settings</button></p>`;
-    else if (!site) body = '<p>Choose a site at the top to ask the AI about its clients.</p>';
+    else if (!site) body = '<p>Choose a site at the top first.</p>';
     else if (!ai.sites[site]) body = `<p>AI review is off for ${esc(site)}. Turn it on in Operations › Recommendations › AI review.</p>
       <p><button data-go="recommendations">${icon('arrow')}Open AI review settings</button></p>`;
     else {
       const reports = ai.reports || [];
       const running = reports.some(r=>r.state==='running');
-      body = `<p>Sends this site's suspicious-client findings, with the MAC and IP addresses and names on each flagged port, to ${esc(ai.model)} on your AI server. It answers with what looks hostile, what is likely benign and what to check. Advice only.</p>
+      body = `<p>Sends this site's findings, with addresses and names, to ${esc(ai.model)} on your AI server. Advice only.</p>
         <p class="op-row"><button class="primary" id="suspect-ai" ${running?'disabled':''}>${running?'Reviewing…':'Ask AI about these clients'}</button>
         <button id="suspect-ai-preview">What is sent</button><small role="status">${esc(state.note)}</small></p>
         ${reports.length ? table(['Requested','By','Model','Findings','State'],reports.slice(0,10).map(r=>[
@@ -126,7 +125,7 @@ const suspiciousView = (() => {
           `<span class="badge ${r.state==='done'?'online':r.state==='failed'?'error':'partial'}">${r.state==='done'?'Ready':r.state==='failed'?'Failed':'Running'}</span>`])) : ''}`;
     }
     const open = state.report ? `<div class="ai-report"><h3>Review of ${esc(state.report.site)} · ${date(state.report.stamp)}</h3>
-      <p><small>${esc(state.report.model)} · ${formatCount(state.report.findings ?? 0)} findings sent · advice only, nothing was changed</small></p>
+      <p><small>${esc(state.report.model)} · ${formatCount(state.report.findings ?? 0)} findings sent · advice only</small></p>
       ${state.report.error ? `<p class="alert">${esc(state.report.error)}</p>` : recommendationsView.prose(state.report.advice)}</div>` : '';
     return `<article class="suspect-ai"><h2>${icon('wand')}AI review</h2>${body}${open}</article>`;
   }
@@ -149,14 +148,11 @@ const suspiciousView = (() => {
         <input name="q" type="search" placeholder="Switch, port, MAC, IP or name" aria-label="Find a client" value="${esc(state.q)}">
         ${d.expected ? `<label class="inline"><input type="checkbox" name="expected" ${state.expected?'checked':''}> Show ${formatCount(d.expected)} marked expected</label>` : ''}
       </form>
-      <div id="suspect-list">${list.length ? list.map(row).join('') : `<article>${empty('check','Nothing suspicious here','No access port or client matched a signal in this view.')}</article>`}</div>
+      <div id="suspect-list">${list.length ? list.map(row).join('') : `<article>${empty('check','Nothing suspicious here','Nothing suspicious in this view.')}</article>`}</div>
       ${behaviorView.card(usual)}
       ${aiCard(ai)}
       ${feedsCard(feeds)}
-      <p class="view-note">${icon('shield')}<span>Only access ports count: trunks, port channels and ports facing switches, routers or access points are skipped.
-        Replugs: ${t.replug_24h.low}, ${t.replug_24h.medium} and ${t.replug_24h.high} unplugs in 24 hours for low, medium and high. MACs per port: ${t.macs_per_port.low}, ${t.macs_per_port.medium} and ${t.macs_per_port.high} (an IP phone adds one).
-        A MAC with ${t.ips_per_mac} or more IP addresses counts as a router at a desk. ${d.time_zone ? `After hours is ${esc(t.night)}.` : 'Set a site time zone (Site settings) to also flag after-hours plug-ins.'}
-        Polling sees a replug only if it lasts past a poll; send syslog to Stratum to catch every one. Threat-list matches come from firewall syslog. See docs/suspicious-clients.md and docs/threat-intel.md.</span></p>`;
+      <p class="view-note">${icon('shield')}<span>Access ports only. Replugs in 24 hours: ${t.replug_24h.low}, ${t.replug_24h.medium} and ${t.replug_24h.high} for low, medium and high. MACs per port: ${t.macs_per_port.low}, ${t.macs_per_port.medium} and ${t.macs_per_port.high}. ${t.ips_per_mac} or more IP addresses on one MAC counts as a router. ${d.time_zone ? `After hours is ${esc(t.night)}.` : 'Set a site time zone (Site settings) to flag after-hours plug-ins.'} Send syslog to catch every replug. See docs/suspicious-clients.md and docs/threat-intel.md.</span></p>`;
     bind(root, d, ai);
   }
 
@@ -165,7 +161,7 @@ const suspiciousView = (() => {
     const apply = () => {
       const v = new FormData(f);
       Object.assign(state,{rule:v.get('rule')||'', severity:v.get('severity')||'', q:v.get('q')||'', expected:v.has('expected')});
-      root.querySelector('#suspect-list').innerHTML = d.findings.filter(matches).map(row).join('') || `<article>${empty('check','Nothing suspicious here','No access port or client matched a signal in this view.')}</article>`;
+      root.querySelector('#suspect-list').innerHTML = d.findings.filter(matches).map(row).join('') || `<article>${empty('check','Nothing suspicious here','Nothing suspicious in this view.')}</article>`;
       bindRows(root, d, ai);
     };
     f.onchange = apply; f.onsubmit = e => { e.preventDefault(); apply() };

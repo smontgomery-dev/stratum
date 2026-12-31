@@ -68,209 +68,171 @@ SEVERITY = {"high": 3, "medium": 2, "low": 1}
 RULES = {
     "port_replug": (
         "Port unplugged and replugged repeatedly",
-        (
-            "Someone may be swapping devices on this port, or moving a cable between "
-            "machines. A failing cable, NIC or docking station looks the same."
-        ),
-        (
-            "Check what is plugged in. If it is a hot desk dock or a sleeping PC, mark it "
-            "as expected."
-        ),
+        ("Devices swapped on this port, or a failing cable, network card or dock."),
+        ("Check what is plugged in. A dock or a sleeping PC: mark it as expected."),
     ),
     "many_macs": (
         "Many MAC addresses on one access port",
         (
-            "More devices than a desk port should carry: an unmanaged switch, hub, wireless "
-            "router, VM host or a MAC flooding tool."
+            "Often an unmanaged switch, hub, wireless router or VM host. Can be a MAC "
+            "flooding tool."
         ),
         (
-            "Find out what is behind the port. Limit it with port security (maximum MACs) "
-            "or move it to a trunk if it is a sanctioned switch."
+            "Find out what is behind the port. Limit its MAC addresses, or make it a trunk if "
+            "the switch belongs there."
         ),
     ),
     "mac_two_ports": (
         "Same MAC address on two access ports",
-        (
-            "One address seen on two desk ports at once points to a cloned or spoofed MAC, "
-            "or a loop between two wall ports."
-        ),
-        (
-            "Compare the two ports' devices. A spoofed MAC usually tries to borrow another "
-            "device's network access."
-        ),
+        ("A cloned or spoofed MAC, or a loop between two wall ports."),
+        ("Compare the devices on the two ports."),
     ),
     "ip_two_macs": (
         "One IP address claimed by several MAC addresses",
+        ("ARP spoofing (a man-in-the-middle), or an address conflict."),
         (
-            "Two devices answering for one address is ARP spoofing (a man-in-the-middle) or "
-            "an address conflict."
-        ),
-        (
-            "Check which MAC owns the address in DHCP. Turn on dynamic ARP inspection on "
-            "the VLAN if it is not on."
+            "Check in DHCP which MAC owns the address. Turn on dynamic ARP inspection for the "
+            "VLAN."
         ),
     ),
     "mac_many_ips": (
         "Many IP addresses behind one MAC address",
         (
-            "A router, NAT gateway or virtualization host plugged into a desk port, or a "
-            "client cycling addresses."
+            "A router, NAT gateway or VM host on a desk port, or a client changing addresses."
         ),
-        "Find the device. A private router at a desk is a common rogue DHCP source.",
+        "Find the device. A private router is a common rogue DHCP source.",
     ),
     "mac_flap": (
         "MAC address moving between ports",
         "The switch saw one MAC jump between ports: a loop, or a spoofed MAC.",
-        (
-            "Look at both ports named in the message. Spanning tree and BPDU guard on "
-            "access ports stop loops."
-        ),
+        ("Look at both ports in the message. Spanning tree and BPDU guard stop loops."),
     ),
     "security_lockout": (
         "Port security locked the port",
-        "Port security shut the port because an unknown or extra device connected.",
-        "Confirm who plugged in. Clear the lockout only once the device is known.",
+        "An unknown or extra device connected, so port security shut the port.",
+        "Find out who plugged in, then clear the lockout.",
     ),
     "err_disabled_security": (
         "Port shut by a security feature",
         (
-            "BPDU guard, port security, DHCP snooping, ARP inspection or storm control "
-            "error-disabled the port. BPDU guard means a switch was plugged into a desk port."
+            "A protection feature shut this port. BPDU guard means a switch was plugged into "
+            "a desk port."
         ),
         "Find the device that triggered it before bouncing the port.",
     ),
     "security_logs": (
         "Security violations logged on the port",
         (
-            "The switch logged port security, DHCP snooping, ARP inspection, IP source "
-            "guard, storm control or 802.1X failures for this port."
+            "A protection feature (port security, DHCP snooping, ARP inspection, 802.1X or "
+            "similar) logged a failure on this port."
         ),
         (
-            "Open the port's syslog messages. A rogue DHCP server or failed 802.1X logins "
-            "from one port need a look."
+            "Open the port's syslog messages. Look for a rogue DHCP server or failed 802.1X "
+            "sign-ins."
         ),
     ),
     "duplicate_ip": (
         "Duplicate IP address logged",
-        (
-            "The switch or router logged two hosts using one address: a conflict or "
-            "someone impersonating a host."
-        ),
+        ("An address conflict, or someone impersonating a host."),
         "Find both MAC addresses in the message and check DHCP.",
     ),
     "random_mac": (
         "Randomized or locally administered MAC on a wired port",
         (
-            "Randomized MACs on cable are unusual. They come from VMs, containers, some "
-            "phones tethering, or tools that hide the real hardware."
+            "Unusual on cable. VMs, containers and tethered phones do this, and tools that "
+            "hide the real hardware."
         ),
-        "Usually harmless (VMs). Worth knowing on a port that also shows other signals.",
+        "Usually harmless. Matters more with other signals on the port.",
     ),
     "threat_destination": (
         "Client reached an address on a threat list",
         (
-            "Traffic from this client went to an address that an open threat feed lists: "
-            "botnet command and control, a hijacked network, a compromised host or a malware "
-            "site. Repeated attempts to a command-and-control server, even blocked ones, "
-            "usually mean the client is infected."
+            "This client exchanged traffic with an address on an open threat feed. Repeated "
+            "attempts to a command-and-control server, even blocked ones, usually mean it is "
+            "infected."
         ),
         (
-            "Find the client and scan it for malware. Block the address on the firewall if "
-            "it is allowed. If the address is a known partner or a false positive, mark it as "
-            "expected."
+            "Scan the client for malware and block the address on the firewall. A known "
+            "partner or false positive: mark it as expected."
         ),
     ),
     "threat_domain": (
         "Client looked up a domain on a threat list",
+        ("This client looked up a domain that an open threat feed lists for malware."),
         (
-            "This client asked DNS for a domain that an open threat feed lists for malware "
-            "distribution or malware infrastructure."
-        ),
-        (
-            "Check what on the client made the lookup (browser history, scheduled tasks, "
-            "unknown software) and scan it. Block the domain in DNS filtering."
+            "Find what made the lookup and scan the client. Block the domain in DNS "
+            "filtering."
         ),
     ),
     "threat_inbound": (
         "Address on a threat list connected in",
         (
-            "The firewall allowed a connection from a listed address to this internal "
-            "address, usually through a port forward or a published service."
+            "The firewall let a listed address connect to this internal address, usually "
+            "through a port forward."
         ),
         (
-            "Check the rule or port forward that allowed it, restrict it to the sources that "
-            "need it, and look at the target's logs for that time."
+            "Restrict the rule or port forward to the sources that need it, and check the "
+            "target's logs for that time."
         ),
     ),
     "device_threat": (
         "Managed device talked to an address on a threat list",
         (
-            "A switch, firewall or controller that Stratum manages exchanged traffic or DNS "
-            "with a listed address or domain. Network devices should only reach update, "
-            "time, logging and management servers."
+            "A managed switch, firewall or controller exchanged traffic or DNS with a listed "
+            "address. It should only reach update, time, logging and management servers."
         ),
         (
-            "Check the device's configuration for unknown accounts, scripts or changed "
-            "servers, compare it with the last backup, and look for a vendor advisory on its "
-            "release (CVEs page)."
+            "Check its configuration for unknown accounts, scripts or servers, compare it "
+            "with the last backup, and check its release on the CVEs page."
         ),
     ),
     "unusual_upload": (
         "Unusual upload to the internet",
         (
-            "This device sent far more to the internet in an hour than it ever did before, or "
-            "than it ever did at this time of the day. Stolen data leaves a network like this. "
-            "A new cloud backup, a large file somebody shares or a camera that now records to "
-            "the cloud looks the same."
+            "Far more sent to the internet in an hour than ever before, or than usual at this "
+            "time. It can be stolen data, or a new cloud backup, a large shared file or a "
+            "camera recording to the cloud."
         ),
         (
-            "Look at where it went to and what the device is for. If it belongs there, mark it "
-            "as expected: Stratum then learns it as normal for this device."
+            "Look at where it went. If it belongs there, mark it as expected and Stratum "
+            "learns it as normal."
         ),
     ),
     "unusual_spread": (
         "Device contacted unusually many others",
         (
-            "This device contacted many more addresses inside the network than ever before. "
-            "Malware that spreads, or somebody who looks around, does this. So does a network "
-            "scanner or a management tool that is new."
+            "Far more addresses inside the network than ever before. Malware that spreads "
+            "does this, and so does a new network scanner or management tool."
         ),
         (
-            "Find out what runs on the device. File sharing, Remote Desktop or SSH to many "
-            "addresses needs a look now. If it is a tool of your own, mark it as expected: "
-            "Stratum then learns it as normal for this device."
+            "Find out what runs on it. File sharing, Remote Desktop or SSH to many addresses "
+            "needs a look now. Your own tool: mark it as expected."
         ),
     ),
     "unusual_contacts": (
         "Device contacted unusually many internet addresses",
         (
-            "This device contacted many more addresses on the internet than ever before. An "
-            "infected device that attacks others or sends spam does this. File sharing "
-            "programs and some games do it too."
+            "Far more internet addresses than ever before. Infected devices do this, and so "
+            "do file sharing programs and some games."
         ),
-        (
-            "Look at the services it used. If it is harmless, mark it as expected: Stratum "
-            "then learns it as normal for this device."
-        ),
+        ("Look at the services it used. If it is harmless, mark it as expected."),
     ),
     "unusual_service": (
         "Device used a service it never used before",
         (
-            "This device always used the same few services, and now used another one. That is "
-            "how a camera, printer or server that somebody took over stands out. An update or "
-            "a new setting can be the reason too."
+            "A device that always used the same few services now used another. It may be "
+            "taken over, or updated."
         ),
         (
-            "Look at where it connected to. If somebody changed the device, mark it as "
-            "expected."
+            "Look at where it connected. If somebody changed the device, mark it as expected."
         ),
     ),
     "after_hours": (
         "Plugged in after hours",
         "A device connected to an access port at night, site local time.",
         (
-            "Check whether someone was on site. Cleaning staff or a scheduled wake-on-LAN "
-            "are common reasons."
+            "Check whether someone was on site. Cleaning staff and wake-on-LAN are common "
+            "reasons."
         ),
     ),
 }

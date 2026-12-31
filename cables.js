@@ -83,7 +83,7 @@ const cablesView = (() => {
         ...fact('Received light', rx?.length ? dbm(Math.min(...rx)) : ''), ...fact('Transceiver', o?.type), ...fact('Temperature', o?.temp != null ? `${o.temp} °C` : '')])}
       <div class="segmented" role="group" aria-label="Period"><button type="button" data-unit="days" aria-pressed="true">90 days</button><button type="button" data-unit="hours" aria-pressed="false">48 hours</button></div>
       <div class="cable-charts"></div>${lanes(o)}
-      ${data.reset ? `<p class="wclient-meta">Marked as fixed ${ago(data.reset.stamp)} ago by ${esc(data.reset.actor)}. Older readings no longer count.</p>` : ''}
+      ${data.reset ? `<p class="wclient-meta">Marked as fixed ${ago(data.reset.stamp)} ago by ${esc(data.reset.actor)}.</p>` : ''}
       <div class="cable-actions"><button type="button" data-port>Open port</button>${admin && data.problems.length ? '<button type="button" class="primary" data-fixed>Mark as fixed</button>' : ''}</div><div role="alert"></div></div>`;
     const box = form.querySelector('.cable-charts');
     charts(box, data, 'days');
@@ -97,7 +97,7 @@ const cablesView = (() => {
   }
 
   function fixed(device, port) {
-    panel(`Mark ${port} as fixed`, `<p>Use this after you replaced the cable or transceiver, or when the port is fine as it is. Stratum forgets the old readings of this port and takes its present speed and light as normal. If the problem is still there, it shows again.</p>${opUI.action('Mark as fixed', true)}`,
+    panel(`Mark ${port} as fixed`, `<p>Use this after replacing the cable or transceiver, or when the port is fine. Old readings are forgotten; a remaining problem shows again.</p>${opUI.action('Mark as fixed', true)}`,
       async () => {
         await api(`devices/${encodeURIComponent(device)}/links/fixed`, {port});
         $('guide').close(); state.note = `${port} is judged again from now on.`; again();
@@ -132,7 +132,7 @@ const cablesView = (() => {
     return `<section class="panel"><div class="panel-title"><h2>What Stratum can see</h2></div>
       <ul class="lan-sources">${rows.map(([name, n, on, off]) => `<li class="${n ? 'on' : ''}"><i aria-hidden="true">${n ? '✓' : '–'}</i><span><b>${name}</b><small>${n ? on : off}.</small></span></li>`).join('')}</ul>
       ${c.waiting ? `<p class="wclient-meta">${plural(c.waiting, 'device has', 'devices have')} sent nothing for more than a day.</p>` : ''}
-      <p class="wclient-meta">Damaged frames and light are read about every 15 minutes from Cisco IOS, IOS XE and NX-OS, Arista EOS and Juniper Junos. SONiC, Dell OS10 and switches over SNMP give damaged frames only. Other platforms are checked for speed only.</p></section>`;
+      <p class="wclient-meta">Read every 15 minutes from Cisco IOS, IOS XE and NX-OS, Arista EOS and Junos. SONiC, Dell OS10 and SNMP give damaged frames only, others speed only.</p></section>`;
   }
 
   function draw(root, data) {
@@ -143,10 +143,10 @@ const cablesView = (() => {
     root.innerHTML = `<div class="cables">
       <section class="panel"><div class="wclient-stats">${tile('', 'Ports to look at', data.problems.length)}${Object.entries(kinds).map(([k, name]) => tile(k, name, c[k])).join('')}</div>
         ${state.note ? `<p class="wclient-meta" role="status">${esc(state.note)}</p>` : ''}
-        ${list.map(x => card(x, every)).join('') || `<p class="wclient-meta">${data.coverage.devices ? 'No failing cable or optic found.' : 'No readings yet. They start with the next poll of a switch.'}</p>`}
+        ${list.map(x => card(x, every)).join('') || `<p class="wclient-meta">${data.coverage.devices ? 'No failing cable or optic found.' : 'No readings yet. They start with the next poll.'}</p>`}
         ${shown.length > list.length ? `<p class="wclient-meta"><button type="button" class="link" data-all>Show all ${formatCount(shown.length)}</button></p>` : ''}</section>
       ${data.optics.length ? `<section class="panel"><div class="panel-title"><h2>Fiber optics</h2><input type="search" aria-label="Find a transceiver" placeholder="Device, port or type" value="${esc(state.query)}"></div>
-        <p class="wclient-meta">Weakest first. The reserve is how far the received light is above the warning level of the transceiver.</p><div class="cable-optics"></div></section>` : ''}
+        <p class="wclient-meta">Weakest first. Reserve: received light above the warning level.</p><div class="cable-optics"></div></section>` : ''}
       ${coverage(data.coverage)}</div>`;
     const rows = () => {
       const q = state.query.trim().toLowerCase();
@@ -157,7 +157,7 @@ const cablesView = (() => {
       box.innerHTML = found.length ? table(['Port', ...(every ? ['Site'] : []), 'Reserve', 'Connected to', 'Received', 'Sent', 'Temperature'], found.slice(0, 200).map(x => [
         `<button type="button" class="link" data-history ${ref(x)}>${esc(x.device_name)} <span class="mono">${esc(x.port)}</span></button>${x.optic.type ? `<small class="port-sub">${esc(x.optic.type)}</small>` : ''}`,
         ...(every ? [esc(x.site)] : []), room(x), esc(x.peer || x.description || '—'), dbm(least(x.optic, 'rx')), dbm(least(x.optic, 'tx')), x.optic.temp == null ? '—' : `${x.optic.temp} °C`]))
-        + (found.length > 200 || data.optic_count > data.optics.length ? `<p class="wclient-meta">The 200 weakest are shown. Search to find another one.</p>` : '') : '<p class="wclient-meta">No transceiver matches.</p>';
+        + (found.length > 200 || data.optic_count > data.optics.length ? `<p class="wclient-meta">The 200 weakest. Search for others.</p>` : '') : '<p class="wclient-meta">No transceiver matches.</p>';
       box.querySelectorAll('[data-history]').forEach(b => b.onclick = () => open(b.dataset.deviceId, b.dataset.portId));
     };
     rows();

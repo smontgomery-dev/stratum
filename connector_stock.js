@@ -21,7 +21,7 @@ const connectorStock = (() => {
         (b.expired ? 'Did not connect by ' : 'Joins when plugged in, until ') + esc(date(b.expires)),
         `<span class="row-actions">${act('site', b, 'Open site')}</span>`])];
     const list = rows.length ? table(['Serial number', 'State', 'When', ''], rows)
-      : empty('desktop', 'No relays in stock', 'Set up a mini PC in your office and enter its claim code here once. Later you only pick its serial number and a site.');
+      : empty('desktop', 'No relays in stock', 'Enter a mini PC\'s claim code here once. Later you only pick its serial number and a site.');
     const past = blocked.length ? `<details class="stock-blocked"><summary>Blocked serial numbers · ${blocked.length}</summary>${table(['Serial number', 'Was', 'Replaced by', 'Last tried to connect'],
       blocked.map(b => [`<b class="mono">${esc(b.serial)}</b>`, esc([b.site, b.name].filter(Boolean).join(' · ') || '—'),
         `<span class="mono">${esc(b.replaced_by || '—')}</span><br><small class="muted">${esc(date(b.blocked))}</small>`,
@@ -46,18 +46,18 @@ const connectorStock = (() => {
   }
 
   function add() {
-    editor('Take in a relay', 'Do this once, in your office, while the relay shows its claim code.',
+    editor('Take in a relay', 'Do this once, while the relay shows its claim code.',
       field('Claim code on its screen', 'claim', '', 'required maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-2345-MNOP" autofocus') +
       field('Note', 'note', '', 'maxlength="200" autocomplete="off" placeholder="For example: shelf 2"') +
       moreOptions(field('Serial number on its label', 'serial', '', 'maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ST-7K3F-9Q2M"') +
-        '<small>Only for a relay that was installed again and should keep its number. Otherwise leave this empty: Stratum gives it one.</small>'),
+        '<small>Only for a reinstalled relay that keeps its number. Otherwise leave empty.</small>'),
       async data => {
         const {serial} = await api('connectors/stock', data);
         await show();
         taken = serial;
       }, 'Take in', () => {
-        editor('Relay taken in', 'Write this serial number on the relay, or print it on its label.',
-          `<p class="stock-number mono">${esc(taken)}</p><small>You can switch the relay off now. Assign it to a site when you ship it: it joins by itself when it is plugged in there. The number is not a secret. Stratum knows the relay by its own key, not by this number.</small>`,
+        editor('Relay taken in', 'Write this serial number on the relay.',
+          `<p class="stock-number mono">${esc(taken)}</p><small>You can switch it off now. Assigned to a site, it joins by itself when plugged in there. The number is not a secret.</small>`,
           async () => {}, 'Done');
         $('manage').classList.add('one-button');
       });
@@ -70,12 +70,12 @@ const connectorStock = (() => {
   };
   function assign(serial) {
     const sites = locations.filter(s => s.networks);
-    if (!sites.length) return editor('Assign ' + serial, 'No site has management networks yet. Add them to the site first.', '', async () => {}, 'Close');
+    if (!sites.length) return editor('Assign ' + serial, 'No site has management networks yet. Add them first.', '', async () => {}, 'Close');
     const now = sites.some(s => s.name === $('site').value) ? $('site').value : sites[0].name;
-    editor('Assign ' + serial, 'The relay joins this site by itself when it has power and network. Nobody types a code there.',
+    editor('Assign ' + serial, 'It joins by itself with power and network. No code needed.',
       dropdown('Site', 'site', sites.map(s => [s.name, s.name]), now) +
       field('Name of the relay', 'name', nameFor(now), 'required maxlength="64" pattern="[a-zA-Z0-9_.\\-]+" title="Use letters, numbers, dots, underscores or hyphens" autocomplete="off"') +
-      '<small>A site without a Stratum Relay is read through this relay from now on, so polling there pauses until it connects. It has 90 days to do that.</small>',
+      '<small>A site without a Stratum Relay is read through this one from now on: polling pauses until it connects, within 90 days.</small>',
       async data => { await api('connectors', {...data, serial}); await show(); }, 'Assign');
   }
 
@@ -105,13 +105,13 @@ const connectorStock = (() => {
   async function swap(entry, made) {
     const boxes = await options(), up = entry.state === 'connected';
     let answer;
-    editor('Swap ' + entry.name, `The replacement takes over the site, the name, the ports and the other settings of ${entry.name}${entry.serial ? ' (' + entry.serial + ')' : ''}. The old one is blocked: it cannot connect again.`,
+    editor('Swap ' + entry.name, `The replacement takes over the site, name, ports and settings of ${entry.name}${entry.serial ? ' (' + entry.serial + ')' : ''}. The old one is blocked for good.`,
       dropdown('Replacement', 'with', [...boxes, ['claim', 'A relay that shows a claim code'], ['code', 'Another computer, with a setup code']], boxes[0]?.[0] || 'claim') +
       `<div data-claim>${field('Claim code on its screen', 'claim', '', 'maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-2345-MNOP"')}</div>` +
       dropdown('Block the old one', 'old', [['later', 'When the replacement connects'], ['now', 'Now, for example because it was stolen']], up ? 'later' : 'now') +
-      (entry.address ? `<small>Devices at the site send their logs to ${esc(entry.address)}. Give the replacement the same address in the site’s DHCP server, or change it on the devices.</small>` : ''),
+      (entry.address ? `<small>Devices send their logs to ${esc(entry.address)}. Give the replacement the same address in DHCP, or change it on the devices.</small>` : ''),
       async ({with: chosen, claim, old}) => {
-        if (chosen === 'claim' && !claim.trim()) throw Error('Enter the claim code on the screen of the replacement.');
+        if (chosen === 'claim' && !claim.trim()) throw Error('Enter the replacement\'s claim code.');
         answer = await api('connectors/' + encodeURIComponent(entry.id) + '/swap',
           {old, ...(chosen === 'claim' ? {claim} : chosen === 'code' ? {} : {serial: chosen})});
       }, 'Swap', () => made(answer));

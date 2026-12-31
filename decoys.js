@@ -24,8 +24,8 @@ const decoysView = (() => {
 
   const sites = list => list.length > 2 ? plural(list.length, 'other site') : list.map(esc).join(' and ');
   const title = x => x.signins ? 'tried to sign in to a decoy' : 'connected to a decoy';
-  const check = x => x.accounts.length ? 'Find the device and ask who uses it. If nobody there did this, disconnect the device and change that account\'s password.'
-    : 'Find the device and ask who uses it. If it is your own scanner, approve it. If nobody can explain it, disconnect the device.';
+  const check = x => x.accounts.length ? 'Find the device and ask who uses it. If nobody did this, disconnect it and change that account\'s password.'
+    : 'Find the device and ask who uses it. Approve your own scanner; disconnect what nobody can explain.';
   const facing = x => x.name ? `<b>${esc(x.name)}</b> ${mono(x.source)}` : `<b class="mono">${esc(x.source)}</b>`;
 
   function card(x, i) {
@@ -33,7 +33,7 @@ const decoysView = (() => {
       `It reached the ${esc(words(x.services))}${x.hits ? ` with ${plural(x.hits, 'connection')}` : ''}, last ${seen(x.last_seen)}.`,
       x.signins ? `${plural(x.signins, 'sign-in was', 'sign-ins were')} tried${x.accounts.length ? ` with the Windows account ${x.accounts.map(mono).join(', ')}` : ''}.` : '',
       x.computer ? `It calls itself ${mono(x.computer)}.` : '',
-      x.listed ? '' : 'The address is outside this site\'s networks, so the decoy did not answer it.',
+      x.listed ? '' : 'The address is outside this site\'s networks, so it got no answer.',
     ].filter(Boolean).join(' ');
     const signs = [...x.signs, ...(x.elsewhere.length ? [`The same visitor or account was also at ${sites(x.elsewhere)}.`] : [])];
     return `<article class="ip-conflict ${x.severity === 'high' ? '' : 'soft'}"><div>${icon('warning')}<span>${facing(x)} <strong>${title(x)}</strong>${every() ? ` <small>${esc(x.site)}</small>` : ''}
@@ -46,7 +46,7 @@ const decoysView = (() => {
   function did(v) {
     if (!v.answered) return 'Got no answer';
     const parts = [v.signins ? `${v.signins === 1 ? 'Tried to sign in' : `Tried to sign in ${formatCount(v.signins)} times`}${v.account ? ` as ${mono(v.account)}` : ''}` : '', ...v.did.map(esc)].filter(Boolean);
-    if (!parts.length) return v.silent ? 'Connected and said nothing, as a check for open ports does' : 'Talked to the decoy without signing in';
+    if (!parts.length) return v.silent ? 'Connected and said nothing, like a port scan' : 'Talked to the decoy without signing in';
     const text = parts.join(', ');
     return text[0].toUpperCase() + text.slice(1);
   }
@@ -74,14 +74,14 @@ const decoysView = (() => {
         ${x.approved || !x.open ? '' : `<p class="wclient-meta"><b>What to do:</b> ${check(x)}</p>`}
         ${facts}
         <dl class="decoy-known">${known.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-        ${x.computers.length || x.systems.length || x.tools.length ? '<p class="wclient-meta">The computer name, system and program are what the visitor says about itself. It can lie.</p>' : ''}
+        ${x.computers.length || x.systems.length || x.tools.length ? '<p class="wclient-meta">Computer name, system and program come from the visitor and can be false.</p>' : ''}
         ${x.incident ? `<p class="wclient-meta">Part of the incident <button type="button" class="link" data-incident>${esc(x.incident.title)}</button>.</p>` : ''}</section>
       ${x.elsewhere.length ? `<section class="panel"><div class="panel-title"><h2>Also seen elsewhere</h2></div><div class="ip-table">${table(['Site','Address','Recognized by',''], x.elsewhere.map((e, i) => [esc(e.site), mono(e.source), `${reason[e.kind]}, ${mono(e.name)}`, `<button type="button" data-other="${i}">See visits</button>`]))}</div></section>` : ''}
       <section class="panel"><div class="panel-title"><h2>Every visit</h2></div>
         ${x.visits.length ? `<div class="ip-table">${table(['When','Decoy','What it did','How long','Stratum Relay'], x.visits.map(v => [`<span title="${ago(v.at)} ago">${esc(date(v.at))}</span>`, `${LABELS[v.service]}`, `${did(v)}${v.tool || v.computer ? `<small class="port-sub">${[v.tool, v.computer].filter(Boolean).map(esc).join(' · ')}</small>` : ''}`, v.seconds < 1 ? 'Under 1 s' : `${v.seconds} s`, esc(v.connector || '–')]))}</div>
           ${x.described > x.visits.length ? `<p class="wclient-meta">The newest ${x.visits.length} of ${formatCount(x.described)} described visits.</p>` : ''}
-          ${x.hits > x.described ? `<p class="wclient-meta">${plural(x.hits - x.described, 'more connection was', 'more connections were')} counted without details: only the first ones of a burst are described.</p>` : ''}`
-          : '<p class="wclient-meta">Only the number of connections is known. The Stratum Relay describes single visits once its install is updated.</p>'}</section></div>`;
+          ${x.hits > x.described ? `<p class="wclient-meta">${plural(x.hits - x.described, 'more connection was', 'more connections were')} counted without details.</p>` : ''}`
+          : '<p class="wclient-meta">Only the number of connections is known until the Stratum Relay is updated.</p>'}</section></div>`;
     const bind = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     const back = () => { state.who = null; state.note = ''; again() };
     bind('[data-back]', back);
@@ -113,7 +113,7 @@ const decoysView = (() => {
   function accounts(d) {
     if (!d.accounts.length) return '';
     return `<section class="panel"><div class="panel-title"><h2>Accounts somebody tried</h2></div>
-      <p class="wclient-meta">Windows accounts used against the file share. If one of them is real, somebody has its password or is guessing it: change it.</p>
+      <p class="wclient-meta">Windows accounts used here. If one is real, change its password.</p>
       <div class="ip-table">${table(['Account','Tried by','Last time'], d.accounts.map(a => [mono(a.account), a.by.slice(0, 4).map(b => `<button type="button" class="link mono" data-visitor="${esc(b.source)}" data-site="${esc(b.site)}">${esc(b.source)}</button>${every() ? ` <small>${esc(b.site)}</small>` : ''}`).join(', ') + (a.by.length > 4 ? ` and ${a.by.length - 4} more` : ''), seen(a.last)]))}</div></section>`;
   }
 
@@ -127,7 +127,7 @@ const decoysView = (() => {
     }).join('');
     const fine = ['running','partial'].includes(b.state);
     return `<div class="decoy-box"><p><b>${esc(b.name)}</b>${fine ? '' : ' ' + esc(b.text)}</p>${fine ? `<div class="decoy-tiles">${tiles}</div>` : ''}
-      ${b.counts ? '<p class="wclient-meta">These decoys count connections only. What single visits did shows once this Stratum Relay\'s install is updated.</p>' : ''}</div>`;
+      ${b.counts ? '<p class="wclient-meta">Connections only. Details show once the Stratum Relay is updated.</p>' : ''}</div>`;
   }
 
   function siteBlock(s) {
@@ -138,7 +138,7 @@ const decoysView = (() => {
       ${!s.connector ? '<p>Decoys run beside a Stratum Relay. This site has none.</p>' : !s.enabled ? '' : `<p>Visitors see a computer named ${mono(s.name)}.</p>
       ${s.boxes.map(box).join('') || '<p>No Stratum Relay of this site is paired.</p>'}
       ${s.command ? `<div class="cap-command"><code>${esc(s.command)}</code><button type="button" data-copy>Copy</button></div>` : ''}
-      ${outside ? `<p class="ids-note">${plural(outside, 'connection')} came from the internet and got no answer. Something forwards a decoy's port to the Stratum Relay: check the port forwards of this site's firewall.</p>` : ''}
+      ${outside ? `<p class="ids-note">${plural(outside, 'connection')} came from the internet and got no answer. Check this firewall's port forwards: one leads to a decoy.</p>` : ''}
       <p>${s.alerts.on.length ? `Contacts are sent by ${esc(ways(s.alerts.on))}. <button type="button" class="link" data-alerts>Change</button>`
         : s.alerts.ready.length ? `<span class="ids-note">Nobody is told when a decoy is touched.</span> <button type="button" data-tell="${esc(s.site)}">Send it by ${esc(ways(s.alerts.ready))}</button>`
         : '<span class="ids-note">Nobody is told when a decoy is touched.</span> <button type="button" data-alerts>Set up alerts</button>'}</p>`}</article>`;
@@ -147,9 +147,9 @@ const decoysView = (() => {
   function verdict(d) {
     const on = d.sites.filter(s => s.enabled), live = on.filter(s => ['running','partial'].includes(s.state));
     if (d.open) return '';
-    if (!on.length) return '<p class="wclient-meta">No decoys yet. Turn them on for a site below, or choose more sites under Plugins. Nobody has a reason to touch one, so a single connection is worth a look.</p>';
-    if (live.length < on.length) return `<p class="wclient-meta">${icon('warning')} ${live.length ? `Decoys listen at ${live.length} of ${plural(on.length, 'site')}.` : 'No decoy listens yet.'} An empty list does not mean that nobody is looking around.</p>`;
-    return `<p class="wclient-meta">Nobody touched a decoy${on.length > 1 ? ` at ${on.length} sites` : ''} in the last ${d.days} days, apart from what is listed below as handled or approved.</p>`;
+    if (!on.length) return '<p class="wclient-meta">No decoys yet. Turn them on below. Nobody has a reason to touch one, so any connection is worth a look.</p>';
+    if (live.length < on.length) return `<p class="wclient-meta">${icon('warning')} ${live.length ? `Decoys listen at ${live.length} of ${plural(on.length, 'site')}.` : 'No decoy listens yet.'} An empty list does not mean nobody is looking around.</p>`;
+    return `<p class="wclient-meta">Nobody touched a decoy${on.length > 1 ? ` at ${on.length} sites` : ''} in the last ${d.days} days, apart from what is handled or approved.</p>`;
   }
 
   // ------------------------------------------------------------ the page
@@ -175,10 +175,10 @@ const decoysView = (() => {
       ${graph ? `<section class="panel"><div class="panel-title"><h2>Visits per day</h2></div>${graph.html}</section>` : ''}
       ${accounts(d)}
       <section class="panel"><div class="panel-title"><h2>Decoys</h2><button type="button" data-plugins>Choose sites</button></div>
-        <p class="wclient-meta">A decoy is a fake service on the Stratum Relay's computer. It leads nowhere, and runs apart from the Stratum Relay and its data. It answers this site's own networks only, never the internet.</p>
+        <p class="wclient-meta">A fake service on the Stratum Relay's computer, apart from its data. It answers only this site's networks.</p>
         ${d.sites.map(siteBlock).join('') || '<p class="wclient-meta">No site yet.</p>'}</section>
       <section class="panel"><div class="panel-title"><h2>Approved scanners</h2><button type="button" data-add>${icon('plus')}Approve a scanner</button></div>
-        <p class="wclient-meta">Stratum's own network scans never count. Add other programs that look at every address, such as a vulnerability scanner, an inventory tool or a monitoring server.</p>
+        <p class="wclient-meta">Add programs that look at every address, such as a vulnerability scanner. Stratum's own scans never count.</p>
         ${d.scanners.length ? `<div class="ip-table">${table(['Address', ...(every() ? ['Site'] : []), 'Note', 'Approved by', ''], d.scanners.map(s => [mono(s.network.replace(/\/32$/, '')), ...(every() ? [esc(s.site)] : []), esc(s.note || '–'), `${esc(s.actor)}<small class="port-sub">${esc(day(s.created))}</small>`, `<button type="button" data-remove="${esc(s.id)}">Remove</button>`]))}</div>` : ''}</section></div>`;
     const bind = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     const site = name => d.sites.find(s => s.site === name);
@@ -206,12 +206,12 @@ const decoysView = (() => {
 
   function setup(s, ports) {
     const tell = !s.alerts.on.length && s.alerts.ready.length;
-    panel(`${s.enabled ? 'Decoys' : 'Turn on decoys'} · ${s.site}`, `<p>These services are fake. Any connection to one shows here${s.enabled ? '' : ' and can raise an alert'}.</p>
+    panel(`${s.enabled ? 'Decoys' : 'Turn on decoys'} · ${s.site}`, `<p>These services are fake. Any connection shows here${s.enabled ? '' : ' and can raise an alert'}.</p>
       ${Object.keys(LABELS).map(k => `<label class="inline"><input type="checkbox" name="${k}" ${s.services.includes(k) ? 'checked' : ''}><span>${LABELS[k]} <small>TCP ${ports[k]}. ${ABOUT[k]}</small></span></label>`).join('')}
       <label>Name it shows<input name="title" maxlength="15" required pattern="[A-Za-z0-9]([A-Za-z0-9\\-]*[A-Za-z0-9])?" value="${esc(s.name)}" autocomplete="off"><small>Choose one that fits your other servers.</small></label>
-      <label>Other networks of this site<input name="networks" maxlength="1000" value="${esc(s.networks)}" placeholder="For example 10.20.0.0/16, 10.30.0.0/16" autocomplete="off"><small>Decoys answer ${esc(s.base || 'the site\'s management networks')}. Add the networks of your clients, so that decoys answer there too. A connection from any other private address is still reported.</small></label>
+      <label>Other networks of this site<input name="networks" maxlength="1000" value="${esc(s.networks)}" placeholder="For example 10.20.0.0/16, 10.30.0.0/16" autocomplete="off"><small>Decoys answer ${esc(s.base || 'the site\'s management networks')}. Add your clients' networks too.</small></label>
       ${tell ? `<label class="inline"><input type="checkbox" name="alert" checked> Tell me by ${esc(ways(s.alerts.ready))}, like this site's other alerts</label>` : ''}
-      <p><small>What somebody types into a decoy is thrown away at the site. Stratum keeps the address, the time, the decoy, that a sign-in was tried, and the name of a Windows account.</small></p><footer>${action(s.enabled ? 'Save' : 'Turn on', true)}</footer>`,
+      <p><small>What somebody types is thrown away. Kept: address, time, decoy, that a sign-in was tried, and a Windows account name.</small></p><footer>${action(s.enabled ? 'Save' : 'Turn on', true)}</footer>`,
       async v => {
         const services = Object.keys(LABELS).filter(k => v[k] === 'on');
         if (!services.length) throw new Error('Choose at least one decoy, or turn decoys off.');
@@ -220,12 +220,12 @@ const decoysView = (() => {
       });
   }
   function off(s) {
-    panel(`Turn off decoys · ${s.site}`, `<p>The fake services at ${esc(s.site)} close within a few seconds. What was noticed so far stays.</p><footer>${action('Turn off', true)}</footer>`,
+    panel(`Turn off decoys · ${s.site}`, `<p>The decoys at ${esc(s.site)} close within seconds. Findings stay.</p><footer>${action('Turn off', true)}</footer>`,
       async () => { await api('decoys/settings', {site:s.site, enabled:false}); done() });
   }
   function approve(x) {
     const site = x?.site || $('site').value;
-    panel(x ? `Approve ${x.source}` : 'Approve a scanner', `<p>${x ? `Contacts from this address at ${esc(site)} raise nothing from now on, and earlier ones count as explained.` : 'Contacts from this address raise nothing.'} Whoever takes over that device goes unnoticed too, so approve only what you know.</p>
+    panel(x ? `Approve ${x.source}` : 'Approve a scanner', `<p>${x ? `Contacts from this address at ${esc(site)} raise nothing from now on.` : 'Contacts from this address raise nothing.'} If somebody takes over that device, that goes unnoticed too.</p>
       ${site ? '' : opUI.field('site', 'Site', locations.map(s => s.name))}<label>Address<input name="network" required maxlength="18" value="${esc(x?.source || '')}" ${x ? 'readonly' : ''} placeholder="10.1.2.3, or a network up to /24" autocomplete="off"></label>
       <label>What it is<input name="note" maxlength="200" placeholder="Optional, for example: vulnerability scanner" autocomplete="off"></label><footer>${action('Approve', true)}</footer>`,
       async v => { await api('decoys/scanners', {site:site || v.site, network:v.network.trim(), note:v.note || ''}); done() });
@@ -251,7 +251,7 @@ const decoysView = (() => {
     if (who) visitor(root, who); else draw(root, data);
   }
   // One line on the Features tab of a connector (connector_features.js).
-  connectorFeatures.add({key:'decoys', page:'decoys', name:'Stratum Deception', line:'Fake services that nobody has a reason to touch, so whoever does stands out.',
+  connectorFeatures.add({key:'decoys', page:'decoys', name:'Stratum Deception', line:'Fake services that nobody should touch, so whoever does stands out.',
     async state(name) {
       const d = await api('decoys?site=' + encodeURIComponent(name)), s = d.sites.find(x => x.site === name);
       if (!s || !hasPlugin('deception',name)) return pluginsView.feature('deception',name);

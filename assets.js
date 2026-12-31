@@ -73,7 +73,7 @@ const assetView = (() => {
         <div class="segmented" role="group" aria-label="Show">${Object.entries(FILTERS).map(([k, [t]]) => `<button type="button" data-show="${k}" aria-pressed="${state.show === k}">${t}</button>`).join('')}</div></div>
       <p class="wclient-meta" role="status">${esc(state.note || plural(list.length, 'device'))}</p>
       ${cells.length ? `<div class="ip-table">${table(['Device', 'Model', 'Vendor support', 'Warranty and contracts', ...(admin ? ['Change'] : [])], cells)}</div>`
-        : data.devices.length ? empty('search', 'No device matches', 'Try another search or filter.') : empty('switch', 'No devices yet', 'Add a device first. Its model and serial number are read at the first poll.')}
+        : data.devices.length ? empty('search', 'No device matches', 'Try another search or filter.') : empty('switch', 'No devices yet', 'Add a device first.')}
       <div class="discovery-foot" ${list.length > rows ? '' : 'hidden'}><small>${state.start + 1}–${Math.min(state.start + rows, list.length)} of ${formatCount(list.length)}</small>
         <button data-step="-1" ${state.start ? '' : 'disabled'}>Previous</button><button data-step="1" ${state.start + rows < list.length ? '' : 'disabled'}>Next</button></div>`;
   }
@@ -85,8 +85,8 @@ const assetView = (() => {
       cell(m.dates?.sale), cell(m.dates?.security || m.dates?.support), cell(m.dates?.support), source(m),
       ...(orgAdmin() ? [`<button type="button" data-model="${n}">${m.dates ? 'Change' : 'Add dates'}</button>`] : [])]);
     return `<div class="wclient-tools">${search('Model or vendor')}</div>
-      <p class="wclient-meta" role="status">${esc(state.note || `Stratum knows published dates for many Cisco, Meraki, Arista, Aruba and Palo Alto Networks models, checked ${written(data.reviewed)}. “No date known” does not mean supported: look it up and add it.`)}</p>
-      ${cells.length ? `<div class="ip-table">${table(['Model', 'Devices', 'State', 'End of sale', 'Last security fixes', 'End of support', 'Source', ...(orgAdmin() ? ['Change'] : [])], cells)}</div>` : empty('search', 'No model matches', 'Models show here after the first poll of a device.')}`;
+      <p class="wclient-meta" role="status">${esc(state.note || `Vendor dates, checked ${written(data.reviewed)}. “No date known” does not mean supported: look it up and add it.`)}</p>
+      ${cells.length ? `<div class="ip-table">${table(['Model', 'Devices', 'State', 'End of sale', 'Last security fixes', 'End of support', 'Source', ...(orgAdmin() ? ['Change'] : [])], cells)}</div>` : empty('search', 'No model matches', 'Models show after a device\'s first poll.')}`;
   }
   function contractList(data, words) {
     const list = data.contracts.filter(c => words([c.name, c.vendor, c.number, c.note]));
@@ -142,10 +142,10 @@ const assetView = (() => {
   const textField = (name, label, value = '') => field(name, label, null, value || '', true);
 
   function edit(d, done) {
-    const a = d.asset, moved = a.check ? `<p class="alert">This was entered for serial number ${esc(a.serial)}. The device now reports ${esc(d.serial)}. Save it only if it is right for the new hardware.</p>` : '';
+    const a = d.asset, moved = a.check ? `<p class="alert">Entered for serial number ${esc(a.serial)}, but the device now reports ${esc(d.serial)}. Save only if it is right for the new hardware.</p>` : '';
     panel(`Warranty of ${d.name}`, `${moved}<p>${esc([d.model, d.serial && 'Serial ' + d.serial].filter(Boolean).join(' · ') || 'Model and serial number were not reported.')}</p>
       ${dateField('purchased', 'Bought on', a.purchased)}${dateField('warranty_end', 'Warranty ends', a.warranty_end)}${textField('warranty', 'Kind of warranty, for example Next business day', a.warranty)}${textField('note', 'Note', a.note)}
-      <p>Clear every field to remove it. Support contracts are under Administration › Lifecycle › Contracts.</p>` + action('Save', true), async v => {
+      <p>Clear every field to remove it.</p>` + action('Save', true), async v => {
       await api('lifecycle/devices/' + encodeURIComponent(d.id), v);
       $('guide').close();
       state.note = `${d.name} saved.`;
@@ -154,7 +154,7 @@ const assetView = (() => {
   }
   function editModel(m) {
     const typed = m.dates?.typed, v0 = m.dates || {};
-    const form = panel(`Support dates of ${m.model}`, `<p>These count for ${plural(m.devices, 'device')} of this model in your organization${m.dates && !typed ? ' and replace the vendor’s dates below' : ''}.</p>
+    const form = panel(`Support dates of ${m.model}`, `<p>For ${plural(m.devices, 'device')} of this model in your organization${m.dates && !typed ? ' and replace the vendor’s dates below' : ''}.</p>
       ${dateField('sale', 'End of sale', v0.sale)}${dateField('security', 'Last security fixes, if the vendor gives another date', v0.security)}${dateField('support', 'End of support', v0.support)}
       <label>Where you found it<input type="url" name="source" maxlength="500" placeholder="https://…" value="${esc(v0.source || '')}"></label>
       ${action('Save', true)}${typed ? '<button type="button" data-clear>Remove my dates</button>' : ''}`, async v => {
@@ -176,7 +176,7 @@ const assetView = (() => {
     }
     const chosen = new Set(c ? data.devices.filter(d => d.contracts.some(x => x.id === c.id)).map(d => d.id) : []);
     const swapped = c ? data.devices.filter(d => d.contracts.some(x => x.id === c.id && x.check)) : [];
-    const form = panel(c ? `Change ${c.name}` : 'Add support contract', `${swapped.length ? `<p class="alert">${esc(swapped.slice(0, 5).map(d => d.name).join(', '))}${swapped.length > 5 ? ` and ${swapped.length - 5} more` : ''} ${swapped.length === 1 ? 'has' : 'have'} a new serial number. Tell the vendor, or clear the device below. Saving confirms the new serial number is covered.</p>` : ''}
+    const form = panel(c ? `Change ${c.name}` : 'Add support contract', `${swapped.length ? `<p class="alert">${esc(swapped.slice(0, 5).map(d => d.name).join(', '))}${swapped.length > 5 ? ` and ${swapped.length - 5} more` : ''} ${swapped.length === 1 ? 'has' : 'have'} a new serial number. Saving confirms it is covered; otherwise clear the device below.</p>` : ''}
       ${field('name', 'Name', null, c?.name || '')}${textField('vendor', 'Vendor or reseller', c?.vendor)}${textField('number', 'Contract number', c?.number)}
       ${dateField('starts', 'Starts', c?.starts)}${dateField('ends', 'Ends', c?.ends, true)}
       <label>Tell me this many days before<input type="number" name="notice" min="1" max="730" required value="${c?.notice || 90}"></label>
@@ -193,7 +193,7 @@ const assetView = (() => {
       const all = matching();
       form.querySelector('[data-count]').textContent = `(${formatCount(chosen.size)})`;
       list.innerHTML = all.slice(0, 100).map(d => `<label class="inline"><input type="checkbox" value="${esc(d.id)}" ${chosen.has(d.id) ? 'checked' : ''}> <span>${esc(d.name)}<small>${esc([d.model, d.serial, d.site].filter(Boolean).join(' · '))}</small></span></label>`).join('')
-        + (all.length > 100 ? `<p>${formatCount(all.length - 100)} more. Search to narrow the list. The buttons below count for all ${formatCount(all.length)}.</p>` : all.length ? '' : '<p>No device matches.</p>');
+        + (all.length > 100 ? `<p>${formatCount(all.length - 100)} more. Search to narrow it. The buttons count for all ${formatCount(all.length)}.</p>` : all.length ? '' : '<p>No device matches.</p>');
     };
     find.oninput = show;
     // Enter in the search field must not save the contract.
@@ -202,7 +202,7 @@ const assetView = (() => {
     on(form, '[data-all]', () => { for (const d of matching()) chosen.add(d.id); show() });
     on(form, '[data-none]', () => { for (const d of matching()) chosen.delete(d.id); show() });
     on(form, '[data-remove]', async () => {
-      if (!confirm(`Delete ${c.name}? Its ${plural(chosen.size, 'device')} will no longer show as covered by it.`)) return;
+      if (!confirm(`Delete ${c.name}? Its ${plural(chosen.size, 'device')} no longer show as covered.`)) return;
       try { await api(`lifecycle/contracts/${encodeURIComponent(c.id)}/remove`, {}); $('guide').close(); state.note = `${c.name} deleted.`; again() }
       catch (error) { form.querySelector('[role=alert]').textContent = error.message }
     });
@@ -213,8 +213,8 @@ const assetView = (() => {
 
   function importFile() {
     let text = '', ready = false;
-    const form = panel('Import warranties and contracts', `<p>Choose a CSV file. Its first row names the columns: <b>Serial</b> or <b>Device</b>, and any of <b>Purchased</b>, <b>Warranty end</b>, <b>Warranty</b>, <b>Contract</b> and <b>Note</b>. Export CSV gives you a file to fill in.</p>
-      <p>Empty cells change nothing. A contract must exist here first.</p>
+    const form = panel('Import warranties and contracts', `<p>A CSV file with <b>Serial</b> or <b>Device</b>, and any of <b>Purchased</b>, <b>Warranty end</b>, <b>Warranty</b>, <b>Contract</b> and <b>Note</b>. Export CSV gives you one to fill in.</p>
+      <p>Empty cells change nothing. Contracts must exist first.</p>
       <label>File<input type="file" name="file" accept=".csv,.txt,text/csv" required></label>
       <label data-order hidden>Dates such as 03/04/2027 are written<select name="order"><option value="">Choose…</option><option value="mdy">Month first (March 4)</option><option value="dmy">Day first (3 April)</option></select></label>
       <div data-result role="status"></div>${action('Check file', true)}`, async v => {
@@ -222,7 +222,7 @@ const assetView = (() => {
       if (r.applied) { $('guide').close(); state.note = `${plural(r.ready, 'device')} updated.`; return again() }
       form.querySelector('[data-order]').hidden = !r.ask_order && !v.order;
       ready = !r.ask_order && r.ready > 0;
-      form.querySelector('[data-result]').innerHTML = r.ask_order ? '<p>Say how the dates in this file are written, then check it again.</p>'
+      form.querySelector('[data-result]').innerHTML = r.ask_order ? '<p>Say how the dates are written, then check again.</p>'
         : `<p><b>${plural(r.ready, 'device')} ready</b>: ${formatCount(r.warranties)} with warranty details, ${formatCount(r.contracts)} for a contract.</p>
           ${r.problems.length ? `<p>${plural(r.problems.length + r.more_problems, 'row')} will be left out:</p><ul class="asset-problems">${r.problems.map(p => `<li>Row ${p.line}, ${esc(p.device || 'no name')}: ${esc(p.why)}</li>`).join('')}</ul>` : ''}`;
       form.querySelector('[type=submit]').textContent = ready ? `Import ${plural(r.ready, 'device')}` : 'Check file';
@@ -268,7 +268,7 @@ const assetView = (() => {
   }
 
   async function show(root, current) {
-    if (preview()) { root.innerHTML = demoOnly('Lifecycle','It needs Stratum Core, which keeps support dates, warranties and contracts.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Lifecycle','It needs Stratum Core.'); return }
     if (root.assetTenant !== tenant) { Object.assign(state, {show:'all', site:'', q:'', start:0, note:''}); root.assetTenant = tenant; root.assetKey = null }
     if (!root.children.length) root.innerHTML = `<section class="panel">${empty('activity', 'Reading support dates', 'Comparing models, warranties and contracts.')}</section>`;
     const site = state.site;

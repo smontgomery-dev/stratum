@@ -35,8 +35,8 @@ const wanView = (() => {
   }
   function hint(l) {
     if (l.now.latency_ms!=null || l.latency_ms!=null || l.status==='down') return '';
-    return l.platform==='fortigate' ? 'For latency, jitter and packet loss, add a performance SLA (SD-WAN) or a link monitor for this interface on the FortiGate. Stratum picks it up at the next poll.'
-      : l.source==='link' ? 'This firewall reports link state over SNMP, but not latency or packet loss.' : '';
+    return l.platform==='fortigate' ? 'For latency, jitter and packet loss, add a performance SLA (SD-WAN) or link monitor on the FortiGate.'
+      : l.source==='link' ? 'Link state only; no latency or packet loss.' : '';
   }
   function link(l) {
     const [tone,word] = quiet(l) ? ['stale','No recent answer'] : words[l.status] || words.unknown;
@@ -63,8 +63,8 @@ const wanView = (() => {
     box.hidden = !data || !links.length && !firewall && !(admin && enrollmentEnabled);
     if (box.hidden) return;
     const body = links.length ? links.map(link).join('') : `<p class="wan-none">${firewall
-      ? 'The firewall at this site has not reported an internet link yet. It appears after the next poll, once the Stratum Relay has updated itself to this version.'
-      : 'Add this site\'s firewall under Devices to see its WAN address and how stable the connection is.'}</p>`;
+      ? 'No internet link reported yet. It appears after the next poll.'
+      : 'Add this site\'s firewall to see its internet connection.'}</p>`;
     const html = `<div class="panel-title"><h2>Internet connection</h2><button type="button" class="link">Second by second</button><select aria-label="Period" ${links.length ? '' : 'hidden'}>${periods.map(([h,t]) => `<option value="${h}" ${h===hours ? 'selected' : ''}>${t}</option>`).join('')}</select></div>${body}`;
     if (shown===html) return;
     const held = document.activeElement===box.querySelector('select');

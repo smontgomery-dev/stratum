@@ -128,10 +128,10 @@ const internetView = (() => {
     return by ? `${by}, ${every[data.settings.every].toLowerCase()}` : '';
   }
   function reason() {
-    if (!data.enabled) return admin ? 'Measuring is turned off for this site. Turn it on under Measurement below.' : 'Measuring is turned off for this site.';
-    if (data.source==='none') return 'Nothing can be measured yet: this site has no Stratum Relay, and no firewall has reported a public address. Add either one, or tell Stratum under Measurement that its server stands at this site.';
-    if (data.source==='outside') return 'The site\'s public address has not answered a ping from Stratum Core. Many firewalls ignore pings on their internet port. Allow ping from the server there, or add a Stratum Relay.';
-    if (data.source==='connector') return 'The Stratum Relay has not reported any measurements yet. It starts by itself about a minute after it has updated to this version.';
+    if (!data.enabled) return admin ? 'Measuring is off for this site. Turn it on under Measurement below.' : 'Measuring is turned off for this site.';
+    if (data.source==='none') return 'Nothing to measure yet. Add a Stratum Relay or firewall, or say under Measurement that this server stands at the site.';
+    if (data.source==='outside') return 'The public address does not answer pings from Stratum Core. Allow ping there, or add a Stratum Relay.';
+    if (data.source==='connector') return 'No measurements from the Stratum Relay yet. They start after its next update.';
     return 'The first figures appear within half a minute.';
   }
   function now_() {
@@ -147,12 +147,12 @@ const internetView = (() => {
       ${l && data.stamp-l.at <= 60 ? `<span class="net-live">Now <b>${ms(l.latency_ms)}</b> · jitter <b>${ms(l.jitter_ms)}</b> · loss <b>${loss(l.loss_pct)}</b></span>` : ''}
       <div class="segmented" role="group" aria-label="Period">${spans.map(([m,t]) => `<button type="button" data-span="${m}" aria-pressed="${m===minutes}">${t}</button>`).join('')}</div></div>
       ${s ? `<dl class="net-facts">${facts.map(([k,v,n]) => `<div><dt>${k}</dt><dd>${v}</dd><small>${esc(n)}</small></div>`).join('')}</dl>${charts()}
-        <p class="net-note">${esc(measured())}.${s.measured_seconds < minutes*60*.95 ? ` Measured for ${lasting(s.measured_seconds)} of this period; the rest is a gap and counts as neither up nor down.` : ''}</p>`
+        <p class="net-note">${esc(measured())}.${s.measured_seconds < minutes*60*.95 ? ` Measured for ${lasting(s.measured_seconds)} of this period; the rest is a gap.` : ''}</p>`
         : `<div class="empty">${icon('activity')}<p>${esc(l ? 'Nothing was measured in this period.' : reason())}</p></div>`}</section>`;
   }
   function blame(o) {
-    return o.gateway==='answered' ? 'The provider\'s gateway still answered: the fault was beyond it, in the provider\'s network.'
-      : o.gateway==='silent' ? 'The provider\'s gateway was silent too: the line, the modem or the provider\'s nearest equipment.' : '';
+    return o.gateway==='answered' ? 'The provider\'s gateway still answered: the fault was further away.'
+      : o.gateway==='silent' ? 'The provider\'s gateway was silent too: the line, modem or provider\'s nearest equipment.' : '';
   }
   function outages() {
     if (!data.live && !data.outages.length) return '';
@@ -160,7 +160,7 @@ const internetView = (() => {
     return `<section class="panel"><div class="panel-title"><h2>Outages measured here</h2></div>${rows.length
       ? `<div class="table-scroll"><table><thead><tr><th>Started</th><th>Lasted</th><th>What it looked like</th></tr></thead><tbody>${rows.map(o =>
         `<tr><td>${esc(moment(o.started))}</td><td><b>${lasting(o.ended-o.started)}</b>${o.ongoing ? ' <span class="badge error">Still down</span>' : ''}</td><td>${esc(blame(o)) || '<span class="net-quiet">No answer from any internet target</span>'}</td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="net-none">No outage in this period. Three pings in a row without any answer count as one.</p>'}</section>`;
+      : '<p class="net-none">No outage in this period (three unanswered pings in a row).</p>'}</section>`;
   }
   function spark(t) {
     const top = Math.max(1,...t.points.map(p => p.latency_ms || 0));
@@ -172,8 +172,8 @@ const internetView = (() => {
     return `<section class="panel"><div class="panel-title"><h2>What was pinged</h2></div><div class="table-scroll"><table><thead><tr><th>Target</th><th>Latency</th><th>Highest</th><th>Jitter</th><th>Loss</th><th>Over time</th></tr></thead><tbody>${data.targets.map(t =>
       `<tr><td><b>${esc(t.name || t.address || 'Site address')}</b>${t.name && t.address ? ` <small>${esc(t.address)}</small>` : ''}${t.method==='tcp' ? ' <span class="tag" title="This network drops pings, so the time to open a TCP connection to port 443 is measured">TCP</span>' : ''}</td>${t.answers
         ? `<td>${ms(t.latency_ms)}</td><td>${ms(t.high_ms)}</td><td>${ms(t.jitter_ms)}</td><td>${loss(t.loss_pct)}</td><td>${spark(t)}</td>`
-        : `<td colspan="5"><span class="net-quiet">${t.kind==='gateway' ? 'Does not answer pings, which is common for a provider\'s gateway' : 'No answer in this period'}</span></td>`}</tr>`).join('')}</tbody></table></div>
-      <p class="net-note">The site's figures follow the target that answered best, so one busy server is not taken for a bad line.</p></section>`;
+        : `<td colspan="5"><span class="net-quiet">${t.kind==='gateway' ? 'Does not answer pings, which is common' : 'No answer in this period'}</span></td>`}</tr>`).join('')}</tbody></table></div>
+      <p class="net-note">Figures follow the target that answered best.</p></section>`;
   }
   const site_ = (url,text) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   // The provider's own logo, or the first letters of its name until there is one.
@@ -199,7 +199,7 @@ const internetView = (() => {
       return `<article class="net-isp"><div class="net-isp-head">${logo(p,title)}<strong>${esc(title || (p.private ? 'Behind another router' : 'Provider not known yet'))}</strong>
         <span class="tag">${p.link ? `${esc(p.link)} · ${p.main ? 'Primary' : 'Backup'}` : 'Seen by the Stratum Relay'}</span><span class="net-links">${links.join('')}</span></div>
         ${facts.length ? `<dl class="net-facts slim">${facts.map(([k,v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
-        ${title ? '' : `<p class="net-note">${p.private ? 'The firewall has a private address on this link, so it cannot tell the public one.' : isp.lookup ? 'The provider is looked up from the public address within about 15 minutes.' : 'Provider lookup is turned off on this server.'}</p>`}</article>`;
+        ${title ? '' : `<p class="net-note">${p.private ? 'The firewall has a private address on this link.' : isp.lookup ? 'The provider is looked up within about 15 minutes.' : 'Provider lookup is turned off on this server.'}</p>`}</article>`;
     };
     const several = new Set(isp.same_provider.map(s => s.asn)).size > 1;
     const provider = asn => { const p = rows.find(r => r.asn===asn); const name = p?.network?.name || p?.name || 'AS'+asn; return `<span class="net-by">${p ? logo(p,name,'small') : ''}${esc(name)}</span>`; };
@@ -207,7 +207,7 @@ const internetView = (() => {
       `<tr><td>${s.site===data.site ? `<b>${esc(s.site)}</b>` : `<button type="button" class="link" data-site="${esc(s.site)}">${esc(s.site)}</button>`}</td>${several ? `<td>${provider(s.asn)}</td>` : ''}<td>${percent(s.availability)}</td><td>${ms(s.latency_ms)}</td><td>${ms(s.jitter_ms)}</td><td>${loss(s.loss_pct)}</td></tr>`).join('')}</tbody></table></div>` : '';
     const before = isp.earlier.length ? `<p class="net-note">Earlier: ${isp.earlier.map(e => `${esc(e.address || e.name || 'another address')} until ${esc(new Date(e.last_seen*1000).toLocaleDateString())}`).join(', ')}.</p>` : '';
     return `<section class="panel"><div class="panel-title"><h2>Internet provider</h2><button type="button" data-page="outages">${icon('warning')}Outages in the area</button></div>
-      ${rows.length ? rows.map(card).join('') : '<p class="net-none">The provider appears once the Stratum Relay or a firewall has reported the site\'s public address.</p>'}${peers}${before}</section>`;
+      ${rows.length ? rows.map(card).join('') : '<p class="net-none">The provider shows once the public address is known.</p>'}${peers}${before}</section>`;
   }
   function settings() {
     if (!admin || preview()) return '';
@@ -215,9 +215,9 @@ const internetView = (() => {
     return `<details class="panel net-settings" ${editing ? 'open' : ''}><summary>${icon('gear')}Measurement</summary><form>
       <label class="inline"><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''}> Measure this site's internet connection</label>
       <label>How often<select name="every">${Object.entries(every).map(([n,t]) => `<option value="${n}" ${Number(n)===s.every ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <small>Every second uses about 0.5 GB a month with two targets. Choose a longer interval on a metered or cellular line.</small></label>
-      <label>Ping these addresses<input name="targets" value="${esc(s.targets.join(', '))}" maxlength="60" autocomplete="off" spellcheck="false"><small>One to three IPv4 addresses that always answer. The site counts as down only when all of them are silent.</small></label>
-      ${data.source==='connector' ? '' : `<label class="inline"><input type="checkbox" name="here" ${s.here ? 'checked' : ''}> Stratum Core is at this site <small>Measures the server's own internet connection. Otherwise the server pings the site's public address from outside.</small></label>`}
+        <small>Every second uses about 0.5 GB a month. Choose longer on a metered line.</small></label>
+      <label>Ping these addresses<input name="targets" value="${esc(s.targets.join(', '))}" maxlength="60" autocomplete="off" spellcheck="false"><small>One to three IPv4 addresses. The site is down only when all are silent.</small></label>
+      ${data.source==='connector' ? '' : `<label class="inline"><input type="checkbox" name="here" ${s.here ? 'checked' : ''}> Stratum Core is at this site <small>Measures the server's own connection instead of pinging the site from outside.</small></label>`}
       <p id="net-error" class="error" role="alert" hidden></p><button class="primary">Save</button></form></details>`;
   }
 

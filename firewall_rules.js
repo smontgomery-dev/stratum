@@ -27,21 +27,21 @@ const firewallRulesView = (() => {
   const other = by => by ? (by.name ? `${by.name} (ID ${by.id})` : `rule ID ${by.id}`) : 'an earlier rule';
   function words(f, r) {
     if (f.kind === 'hidden') {
-      if (f.same) return [`<b>${esc(other(f.by))}</b> comes first and already ${r.action === 'deny' ? 'blocks' : 'allows'} everything this rule does, so this rule never does anything.`,
-        `Switch it off. Check first that ${other(f.by)} has the security profiles and logging you want, because those are the ones in use.`];
+      if (f.same) return [`<b>${esc(other(f.by))}</b> comes first and already ${r.action === 'deny' ? 'blocks' : 'allows'} all of this, so this rule does nothing.`,
+        `Switch it off. Check first that ${other(f.by)} has the security profiles and logging you want.`];
       return r.action === 'deny'
-        ? [`This rule should block traffic, but <b>${esc(other(f.by))}</b> comes first and allows all of it. Nothing is blocked here.`, `If the traffic must be blocked, move this rule above ${other(f.by)}. If not, switch it off.`]
-        : [`This rule should allow traffic, but <b>${esc(other(f.by))}</b> comes first and blocks all of it.`, `If the traffic is needed, move this rule above ${other(f.by)}. If not, switch it off.`];
+        ? [`<b>${esc(other(f.by))}</b> comes first and allows this traffic, so nothing is blocked here.`, `Move this rule above ${other(f.by)}, or switch it off.`]
+        : [`<b>${esc(other(f.by))}</b> comes first and blocks this traffic, so nothing is allowed here.`, `Move this rule above ${other(f.by)}, or switch it off.`];
     }
     if (f.kind === 'open') return {
-      internet_all:['Anyone on the internet can reach the destination on all ports.', 'Limit the service to the ports you publish and the source to the addresses that need it, or use a VPN instead.'],
-      internet_risky:[`Anyone on the internet can reach ${esc(f.ports.join(', '))}. Attackers scan for ${f.ports.length === 1 ? 'this' : 'these'} all the time.`, 'Use a VPN for this access, or limit the source to the addresses that need it.'],
-      internet_anywhere:['Anyone on the internet may use this service to every address behind the firewall.', 'Set the destination to the one server that offers it.'],
-      internal:['Every device on one side can reach everything on the other side, on all ports. The firewall does not separate these networks.', 'Look at what uses the rule in the traffic log, then allow only those services and addresses.'],
-      outbound:['Every device can use every port to the internet. This is common and often fine.', 'To tighten it, allow only what is needed, such as web, DNS and mail, or limit the source to your own networks.'],
+      internet_all:['Anyone on the internet can reach it on all ports.', 'Allow only the ports you publish and the addresses that need them, or use a VPN.'],
+      internet_risky:[`Anyone on the internet can reach ${esc(f.ports.join(', '))}. Attackers scan for ${f.ports.length === 1 ? 'this' : 'these'} all the time.`, 'Use a VPN, or allow only the addresses that need it.'],
+      internet_anywhere:['Anyone on the internet can use this service on every address behind the firewall.', 'Set the destination to the one server that needs it.'],
+      internal:['Everything on one side can reach everything on the other, on all ports.', 'Check the traffic log, then allow only what is used.'],
+      outbound:['Every device can use every port to the internet. Common, and often fine.', 'To tighten it, allow only web, DNS and mail, or limit the source.'],
     }[f.why];
-    if (f.kind === 'unused') return [f.used ? `Last used ${esc(day(f.used))}. Nothing has matched this rule for ${days(f.idle)}.` : `Nothing has matched this rule in the ${days(f.idle)} Stratum has watched it.`,
-      r.action === 'deny' ? 'A block that has nothing to block can still be there for a reason. Switch it off only if you know it is not needed.' : 'Switch it off, wait a month, then delete it. Think of things that run rarely, such as a yearly job or a backup line.'];
+    if (f.kind === 'unused') return [f.used ? `Last used ${esc(day(f.used))}, ${days(f.idle)} ago.` : `Not used in the ${days(f.idle)} Stratum has watched it.`,
+      r.action === 'deny' ? 'A block can be there for a reason. Switch it off only if you are sure.' : 'Switch it off, wait a month, then delete it. Think of yearly jobs and backup lines.'];
     return [f.since ? `This rule is switched off, since ${esc(day(f.since))} or earlier.` : 'This rule is switched off.', 'Delete it if nobody needs it back.'];
   }
   function card(r, many) {
@@ -57,26 +57,26 @@ const firewallRulesView = (() => {
   // ------------------------------------------------------------ how reading goes
 
   function reading(f) {
-    const help = 'On the FortiGate, open System > Admin Profiles and give the profile of Stratum\'s REST API administrator Read on Firewall.';
+    const help = 'On the FortiGate: System > Admin Profiles, give Stratum\'s REST API administrator Read on Firewall.';
     const why = {
-      no_key:['partial', 'Needs a token', 'Stratum reads rules over the REST API. Add a FortiOS REST API token: open the firewall on Devices and choose Edit. Its profile needs Read on Firewall.'],
+      no_key:['partial', 'Needs a token', 'Needs a FortiOS REST API token with Read on Firewall. Open the firewall on Devices and choose Edit.'],
       denied:['error', 'Not allowed', `The token may not read firewall rules. ${help}`],
-      untrusted:['partial', 'Certificate not trusted', 'Open the firewall, then compare and trust its certificate. The token was not sent.'],
-      changed:['error', 'Certificate changed', 'The certificate is not the one that was trusted, so the token was not sent.'],
+      untrusted:['partial', 'Certificate not trusted', 'Open the firewall and trust its certificate. The token was not sent.'],
+      changed:['error', 'Certificate changed', 'The certificate changed, so the token was not sent.'],
       unreachable:['error', 'Not reached', 'The firewall did not answer on its HTTPS management port.'],
       unavailable:['error', 'No rules', 'The firewall answered, but gave no list of rules.'],
     }[f.state];
     const last = f.read ? ` The rules below were read ${ago(f.read)} ago.` : '';
     if (why) return [why[0], why[1], why[2] + last];
-    if (!f.state) return ['stale', 'Waiting', 'Not read yet. If this stays for an hour, update the Stratum Relay.'];
+    if (!f.state) return ['stale', 'Waiting', 'Not read yet. If this stays, update the Stratum Relay.'];
     if (!f.fresh) return ['stale', 'Not read lately', last.trim()];
-    if (!f.counted) return ['partial', 'No counters', `The rules were read, but not how often they are used, so unused rules cannot be found. ${help}`];
+    if (!f.counted) return ['partial', 'No counters', `Use counts could not be read, so unused rules cannot be found. ${help}`];
     return ['online', 'Read', `${plural(f.rules, 'rule')}, ${formatCount(f.on)} switched on. Read ${ago(f.read)} ago.`];
   }
   function firewalls(data) {
     return `<section class="panel"><div class="panel-title"><h2>Firewalls</h2></div><ul class="vpnc-firewalls fwr-firewalls">${data.firewalls.map(f => {
       const [tone, word, why] = reading(f);
-      const notes = [f.waiting ? `${plural(f.waiting, 'rule has', 'rules have')} no use so far. Stratum has not watched ${f.waiting === 1 ? 'it' : 'them'} for ${data.days} days yet.` : '',
+      const notes = [f.waiting ? `${plural(f.waiting, 'rule has', 'rules have')} no use so far; ${f.waiting === 1 ? 'it' : 'them'} not yet watched for ${data.days} days.` : '',
         f.policy_mode.length ? `${f.policy_mode.length === 1 ? 'VDOM ' + f.policy_mode[0] + ' uses' : 'VDOMs ' + f.policy_mode.join(', ') + ' use'} policy-based mode, which Stratum does not compare.` : '',
         f.complete ? '' : 'Only the first 5,000 rules were read.'].filter(Boolean).join(' ');
       return `<li>${firewallVendors.badge('fortigate')}<span class="vpnc-name"><button type="button" class="link" data-device="${esc(f.id)}">${esc(f.name)}</button>${$('site').value ? '' : `<small>${esc(f.site)}</small>`}</span>
@@ -93,7 +93,7 @@ const firewallRulesView = (() => {
     const many = data.firewalls.length > 1, tile = (k, text, tone) => `<button type="button" class="metric fwr-tile ${tone}" data-pick="${k}" aria-pressed="${state.kind === k}"><span>${text}</span><strong>${formatCount(data.counts[k])}</strong></button>`;
     const live = data.rules.filter(r => r.findings.length && (!state.kind || r.findings.some(f => f.kind === state.kind)));
     const kept = data.rules.flatMap(r => r.kept.map(f => ({...f, rule:r}))), shown = live.slice(0, state.limit), read = data.firewalls.some(f => f.rules);
-    const empty = !read ? 'No rules have been read yet. See the firewalls below.' : state.kind ? 'Nothing of this kind.' : 'Nothing to clean up was found.';
+    const empty = !read ? 'No rules read yet. See the firewalls below.' : state.kind ? 'Nothing of this kind.' : 'Nothing to clean up was found.';
     return `<section class="panel"><div class="wclient-stats">${tile('hidden', 'Hidden by another rule', data.counts.hidden ? 'weak' : '')}${tile('open', 'Too open', data.counts.open ? 'weak' : '')}${tile('unused', 'Unused', data.counts.unused ? 'weak' : '')}${tile('disabled', 'Switched off', '')}</div>
       ${state.note ? `<p class="wclient-meta" role="alert">${esc(state.note)}</p>` : ''}
       ${shown.length ? shown.map(r => card(r, many)).join('') : `<p class="wclient-meta">${empty}</p>`}
@@ -120,9 +120,9 @@ const firewallRulesView = (() => {
   function draw(root, data, all) {
     const none = !data.firewalls.length;
     for (const r of data.rules) r.config = data.firewalls.some(f => f.id === r.device && f.config);
-    root.innerHTML = `<div class="ipam lan-threats fwr">${none ? `<section class="panel">${empty('shield', 'No FortiGate here yet', 'Add a FortiGate on Devices with a REST API token. Stratum then finds rules nothing uses, rules hidden behind others and rules that are too open.')}</section>`
+    root.innerHTML = `<div class="ipam lan-threats fwr">${none ? `<section class="panel">${empty('shield', 'No FortiGate here yet', 'Add a FortiGate with a REST API token to find unused, hidden and too open rules.')}</section>`
       : `<div class="fwr-bar">${segmented([['clean', 'To clean up'], ['all', 'All rules']], state.show, 'show', 'View')}${period(data)}</div>${state.show === 'all' && all ? every(data, all) : clean(data)}${firewalls(data)}
-      <p class="fwr-foot">${data.firewalls.some(f => f.config) ? 'This page only reads the rules. They change only when an administrator reviews and applies a change, on a firewall where that is allowed.' : 'Stratum only reads the rules. It never changes a firewall.'} “Hidden” means one earlier rule covers a rule completely. Objects such as countries and domain names are compared by name.</p>`}</div>`;
+      <p class="fwr-foot">${data.firewalls.some(f => f.config) ? 'Rules change only when an administrator applies a change where that is allowed.' : 'Stratum only reads the rules. It never changes a firewall.'} “Hidden” means an earlier rule covers it completely.</p>`}</div>`;
     const rule = b => [...data.rules, ...(all?.rules || [])].find(r => r.key === (b.dataset.off || b.dataset.keep) && r.device === b.dataset.on);
     const on = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     on('[data-show]', b => { state.show = b.dataset.show; state.limit = 50; again() });
@@ -145,14 +145,14 @@ const firewallRulesView = (() => {
 
   function commands(r) {
     if (r.config) return firewallSetup.open(devices.find(d => d.id === r.device), 'rules', `${r.vdom || 'root'}|${r.id}`);
-    const form = panel(`Switch off ${label(r)}`, `<p>Stratum does not change the firewall. Paste these lines into the command line of ${esc(r.firewall)}. The rule stays there and can be switched on again with <span class="mono">set status enable</span>.</p>
+    const form = panel(`Switch off ${label(r)}`, `<p>Stratum changes nothing here. Paste these lines on ${esc(r.firewall)}. Switch the rule on again with <span class="mono">set status enable</span>.</p>
       <div class="q-lines"><pre>${esc(r.commands)}</pre></div><button type="button" data-copy>Copy</button>`);
     form.querySelector('[data-copy]').onclick = async e => {
       try { await navigator.clipboard.writeText(r.commands); e.target.textContent = 'Copied' } catch { e.target.textContent = 'Select the text to copy it' }
     };
   }
   function keep(r, kind) {
-    panel(`Keep ${label(r)}`, `<p>Stratum stops listing this rule as “${kinds[kind]}”. It lists it again when what the rule matches changes.</p><label>Reason <input name="note" maxlength="200" placeholder="Why it stays, optional"></label>${action('Keep it', true)}`,
+    panel(`Keep ${label(r)}`, `<p>Not listed as “${kinds[kind]}” any more, until the rule matches something else.</p><label>Reason <input name="note" maxlength="200" placeholder="Why it stays, optional"></label>${action('Keep it', true)}`,
       async v => { await api(`firewall-rules/${encodeURIComponent(r.device)}/keep`, {rule:r.key, kind, note:v.note}); $('guide').close(); state.note = ''; again() });
   }
 

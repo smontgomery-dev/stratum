@@ -84,9 +84,9 @@ const timelineView = (() => {
       root.paged = !!more;
       problem.textContent = '';
       const every = !$('site').value;
-      const html = (root.held.length ? `<section class="panel tl-panel">${list(root.held, data.since, every)}</section>` : `<section class="panel">${empty('history', 'Nothing happened here in this period', state.kinds.size || state.device ? 'Choose a longer period or fewer filters.' : 'Changes, restarts, outages and alerts appear here as they happen.')}</section>`)
+      const html = (root.held.length ? `<section class="panel tl-panel">${list(root.held, data.since, every)}</section>` : `<section class="panel">${empty('history', 'Nothing happened here in this period', state.kinds.size || state.device ? 'Choose a longer period or fewer filters.' : 'Changes, restarts, outages and alerts appear here.')}</section>`)
         + (next ? '<button type="button" class="tl-more">Show older entries</button>' : '')
-        + `<p class="view-note">${icon('shield')}<span>${data.complete ? '' : 'Changes made in Stratum, config versions and alerts are shown to administrators only. '}A change shown with a problem happened shortly before it. That does not prove it was the cause. Outages and faults go back ${formatCount(data.kept.issues)} days.</span></p>`;
+        + `<p class="view-note">${icon('shield')}<span>${data.complete ? '' : 'Changes, config versions and alerts are for administrators only. '}A change just before a problem is not proof of its cause. Outages go back ${formatCount(data.kept.issues)} days.</span></p>`;
       // The page refreshes itself: leave it alone when nothing is new.
       const key = JSON.stringify([root.held, next, every, Math.floor(now() / 60)]);
       if (key === root.timelineKey) return;
@@ -102,7 +102,7 @@ const timelineView = (() => {
   function draw(root) {
     const here = devices.filter(d => !$('site').value || d.site === $('site').value).sort((a, b) => collator.compare(a.name, b.name));
     if (state.device && !here.some(d => d.id === state.device)) state.device = '';
-    root.innerHTML = `<div class="timeline"><p>Every configuration change, restart, outage and alert in one list, so you can see what changed just before something broke.</p>
+    root.innerHTML = `<div class="timeline">
       <form class="tl-filter"><div class="segmented" role="group" aria-label="Show"><button type="button" data-kind="" aria-pressed="${!state.kinds.size}">All</button>${Object.entries(kinds).map(([k, name]) => `<button type="button" data-kind="${k}" aria-pressed="${state.kinds.has(k)}">${name}</button>`).join('')}</div>
         <select name="hours" aria-label="Period">${options(periods, state.hours)}</select>
         <select name="device" aria-label="Device">${options([['', 'All devices'], ...here.map(d => [d.id, d.name])], state.device)}</select>

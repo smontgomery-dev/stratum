@@ -16,7 +16,7 @@ function receiverPorts(s) {
   if (s.ports) for (const k of ['udp','snmp']) if (listening.includes(k) && port(k) !== standard[k])
     notes.push(`Set ${k === 'udp' ? 'syslog' : 'SNMP traps'} to UDP port ${port(k)} on the devices.`);
   for (const [k,c] of Object.entries(s.conflicts || {}))
-    notes.push(`${names[k] || k} ${c.port} is held by ${c.owner || 'another program'} on the Stratum Relay's computer. ${k in {udp:1,snmp:1} ? 'Free it, or choose another port with Change ports and set it on the devices.' : 'Free it.'}`);
+    notes.push(`${names[k] || k} ${c.port} is used by ${c.owner || 'another program'} on the Stratum Relay's computer. ${k in {udp:1,snmp:1} ? 'Free it, or choose Change ports and set the new one on the devices.' : 'Free it.'}`);
   return {
     ports: listening.map(title),
     failed: Object.entries(s.failed || {}).map(([k,v]) => `${s.ports ? title(k) : k}: ${v}`),
@@ -40,10 +40,10 @@ const intakePorts = (() => {
   // What to say before a shared port changes.
   function warning(connector, kind, port) {
     const item = connector[kind], n = item.sender_count;
-    const who = n ? `${n} ${n === 1 ? 'device' : 'devices'} sent to it in the last 7 days: ${list(item.senders, n)}. Set the new port on ${n === 1 ? 'it' : 'them'} too, or ${n === 1 ? 'its' : 'their'} messages stop arriving.`
-      : 'No other device has sent to it in the last 7 days. Any that is set up for it needs the new port too.';
-    return `This port belongs to Stratum Relay ${connector.name} and is shared by everything that sends ${kind === 'syslog' ? 'syslog' : 'SNMP traps'} to it. ${who}` +
-      (connector.runtime === 'docker' ? ' This Stratum Relay runs in Docker: you also have to run one command on its host.' : '');
+    const who = n ? `${n} ${n === 1 ? 'device' : 'devices'} sent to it in the last 7 days: ${list(item.senders, n)}. Set the new port on ${n === 1 ? 'it' : 'them'} too, or ${n === 1 ? 'its' : 'their'} messages stop.`
+      : 'Nothing else sent to it in the last 7 days.';
+    return `Port of Stratum Relay ${connector.name}, for everything that sends ${kind === 'syslog' ? 'syslog' : 'SNMP traps'} to it. ${who}` +
+      (connector.runtime === 'docker' ? ' In Docker, you also run one command on its host.' : '');
   }
   // Commands are ready to use only when the connector listens and devices reach it.
   function lines(connector, kinds) {
@@ -52,7 +52,7 @@ const intakePorts = (() => {
       return `<div class="op-row"><span>${esc(names[k])}: UDP ${esc(target(item))}</span><span class="badge ${tone}">${esc(word)}</span></div>
         <p><small>${esc(item.text)}</small></p>` +
         (item.requested && item.actual && item.actual !== item.requested ? `<p><small>Requested UDP ${esc(item.requested)}, in use UDP ${esc(item.actual)}.</small></p>` : '') +
-        (item.behind.length ? `<p class="error">Not heard from since the port changed from ${esc(item.before)}: ${esc(list(item.behind))}. Set UDP ${esc(target(item))} on ${item.behind.length === 1 ? 'it' : 'them'}.</p>` : '');
+        (item.behind.length ? `<p class="error">Not heard since the port changed from ${esc(item.before)}: ${esc(list(item.behind))}. Set UDP ${esc(target(item))} on ${item.behind.length === 1 ? 'it' : 'them'}.</p>` : '');
     }).join('') + (connector.step ? `<p>${esc(connector.step.where)}:</p><pre><code>${esc(connector.step.command)}</code></pre>` : '');
   }
 
@@ -71,7 +71,7 @@ const intakePorts = (() => {
     function build() {
       const c = pick();
       if (!c) {
-        box.innerHTML = `<p role="status">${failure ? esc(failure) : 'No Stratum Relay is paired at this site yet. Pair one first: it receives the messages, on UDP 514 unless you change it.'}</p>`;
+        box.innerHTML = `<p role="status">${failure ? esc(failure) : 'Pair a Stratum Relay at this site first. It receives the messages.'}</p>`;
         return;
       }
       const locked = !data.can_change;
@@ -148,7 +148,7 @@ const intakePorts = (() => {
 
   function open(site, id, name) {
     const form = opUI.panel('Receiving ports · ' + name,
-      `<p>The UDP ports this Stratum Relay receives syslog and SNMP traps on. Change one when another program on its computer needs 514 or 162. Until a port is set here, the Stratum Relay keeps the one from its own installation.</p><div data-ports></div><footer><button type="submit">Close</button></footer>`,
+      `<p>The UDP ports for syslog and SNMP traps. Change one when another program needs 514 or 162.</p><div data-ports></div><footer><button type="submit">Close</button></footer>`,
       () => { edit.stop(); $('guide').close(); if (operationsPages[page]) showOperation() });
     const edit = editor(form.querySelector('[data-ports]'), {site, id, kinds:['syslog','traps']});
     return edit;
@@ -179,7 +179,7 @@ const connectorTraffic = (() => {
     const all = l.minutes.map((n, i) => n + (l.missed[i] || 0)), peak = Math.max(...all, 0);
     if (!peak) return '';
     const end = Math.floor(updated / 60);
-    return `<div class="heard-bars" role="img" aria-label="${esc(`${l.label}: ${formatCount(l.hour)} received and ${formatCount(l.hour_refused)} refused in the last hour, per minute`)}">${all.map((n, i) => {
+    return `<div class="heard-bars" role="img" aria-label="${esc(`${l.label}: ${formatCount(l.hour)} received, ${formatCount(l.hour_refused)} refused in the last hour`)}">${all.map((n, i) => {
       const refused = l.missed[i] || 0, at = new Date((end - all.length + 1 + i) * 60000).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
       return `<span title="${esc(`${at}: ${formatCount(n - refused)} received${refused ? `, ${formatCount(refused)} refused` : ''}`)}"><i class="no" style="height:${refused / peak * 100}%"></i><i style="height:${(n - refused) / peak * 100}%"></i></span>`;
     }).join('')}</div><p class="heard-axis"><span>1 hour ago</span><span>Most in a minute: ${formatCount(peak)}</span><span>Now</span></p>`;
@@ -187,7 +187,7 @@ const connectorTraffic = (() => {
 
   function sender(l, s) {
     const who = s.name ? `<b>${esc(s.name)}</b><small>${esc(s.address)}</small>`
-      : `<b>${esc(s.address)}</b>${s.unknown && s.received ? '<small>Not a device in Stratum, so its messages are not kept</small>' : ''}`;
+      : `<b>${esc(s.address)}</b>${s.unknown && s.received ? '<small>Not a device in Stratum, so not kept</small>' : ''}`;
     return `<tr><td>${who}</td><td>${formatCount(s.received)}</td><td>${s.refused ? `${formatCount(s.refused)}<small>${esc(s.reason)}</small>` : '0'}</td>
       <td>${esc(date(Math.max(s.last || 0, s.last_refused || 0)))}</td></tr>`;
   }
@@ -201,8 +201,8 @@ const connectorTraffic = (() => {
       if (l.refused) facts.push(`${formatCount(l.refused)} refused`);
     }
     if (l.last) facts.push('last received '+date(l.last));
-    const silent = l.verdict === 'silent' && l.state === 'ready' ? `<p class="heard-note">No packet has reached this port. Check that devices send to ${esc(c.address || 'the Stratum Relay')} on ${esc(l.protocol)} ${esc(l.port || '')}, and that no firewall on the way blocks it.${
-      l.kind === 'tls' ? ' A device that does not trust the Stratum Relay’s certificate stops before it sends anything, and shows as nothing here.' : ''}</p>` : '';
+    const silent = l.verdict === 'silent' && l.state === 'ready' ? `<p class="heard-note">Nothing has reached this port. Check that devices send to ${esc(c.address || 'the Stratum Relay')} on ${esc(l.protocol)} ${esc(l.port || '')} and no firewall blocks it.${
+      l.kind === 'tls' ? ' A device that does not trust the Stratum Relay’s certificate shows as nothing here.' : ''}</p>` : '';
     return `<article class="heard"><div class="op-row"><b>${esc(l.label)}</b><span>${esc(l.protocol)}${l.port ? ' '+esc(l.port) : ''}</span><span class="badge ${tone}">${esc(word)}</span></div>
       ${l.state === 'ready' ? '' : `<p class="error">${esc(l.text)}</p>`}
       ${facts.length ? `<p class="heard-facts">${esc(facts.join(' · '))}</p>` : ''}
@@ -217,12 +217,12 @@ const connectorTraffic = (() => {
     const open = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.kind));
     const order = ['refused','failed','receiving','pending','quiet','silent','offline'];
     const sorted = [...c.listeners].sort((a, b) => order.indexOf(a.verdict) - order.indexOf(b.verdict));
-    const html = `${c.online ? '' : `<p class="error">The Stratum Relay is offline${c.last_seen ? ', last seen '+esc(date(c.last_seen)) : ''}. This is what it reported before.</p>`}
+    const html = `${c.online ? '' : `<p class="error">The Stratum Relay is offline${c.last_seen ? ', last seen '+esc(date(c.last_seen)) : ''}. Last report shown.</p>`}
       ${c.counted ? `<p class="heard-note">Updated ${esc(date(c.updated))}${c.since ? ' · counting since the Stratum Relay started, '+esc(date(c.since)) : ''}</p>`
-        : `<p role="status">${c.online ? 'This Stratum Relay has not reported counts yet. That takes up to a minute after it connects. If nothing appears, update the Stratum Relay: older versions do not count per sender.' : 'This Stratum Relay has not reported counts.'}</p>`}
+        : `<p role="status">${c.online ? 'No counts yet. They come within a minute, or after an update of the Stratum Relay.' : 'This Stratum Relay has not reported counts.'}</p>`}
       ${sorted.map(l => listener(c, l)).join('') || '<p>This Stratum Relay does not listen for anything.</p>'}
       ${c.off.length ? `<details data-kind="off"><summary>Not listening for: ${esc(names(c.off))}</summary><ul class="heard-reasons">${c.off.map(o => `<li><b>${esc(o.label)}</b><small>${esc(o.text)}</small></li>`).join('')}</ul></details>` : ''}
-      <p class="heard-note">SNMP polling is not listed: there the Stratum Relay asks the devices, so nothing arrives on a port.</p>`;
+      `;
     if (box.shown === html) return;
     box.shown = html;
     box.innerHTML = html;
@@ -232,7 +232,7 @@ const connectorTraffic = (() => {
   function open(site, id, name) {
     let timer = 0, stopped = false;
     const form = opUI.panel('What it receives · ' + name,
-      '<p>Everything that reaches this Stratum Relay’s ports, also what it refuses. Updates by itself.</p><div data-heard><p role="status">Loading…</p></div><footer><button type="submit">Close</button></footer>',
+      '<p>Everything that reaches these ports, also what is refused.</p><div data-heard><p role="status">Loading…</p></div><footer><button type="submit">Close</button></footer>',
       () => { stopped = true; clearTimeout(timer); $('guide').close() });
     const box = form.querySelector('[data-heard]');
     async function refresh() {
@@ -318,15 +318,15 @@ const syslogView = (() => {
       const cert = s.certificate ? `<button data-cert="${esc(r.name)}">Download TLS certificate</button>` : '';
       return `<article><div class="op-row"><b>${esc(r.connector || r.name)}</b><span>${esc(r.site)}</span>
         <span class="badge ${fresh ? 'online' : 'stale'}">${fresh ? 'Reporting' : 'Last report '+date(r.updated)}</span></div>
-        <p>${open.length ? 'Listening: '+esc(open.join(', ')) : 'No listeners. Reinstall the Stratum Relay from Sites to add syslog and trap intake.'}</p>
+        <p>${open.length ? 'Listening: '+esc(open.join(', ')) : 'No listeners. Reinstall the Stratum Relay to add them.'}</p>
         ${failed.length ? `<p class="error">Could not start: ${esc(failed.join('; '))}</p>` : ''}
         <p><small>Buffered ${s.buffered || 0} · received ${esc(Object.entries(s.received || {}).map(([k,v])=>k+' '+v).join(', ') || 'nothing yet')}
         ${s.snmp ? ' · SNMPv3 user loaded' : ''}${s.mutual_tls ? ' · device certificates required' : ''}</small></p>
         ${notes.map(n => `<p><b>${esc(n)}</b></p>`).join('')}
         ${byId[r.name] ? portLine(byId[r.name], ports.can_change) : ''}
         ${refused.length ? `<p><small>Refused: ${esc(refused.join(', '))}</small></p>` : ''}<button data-heard="${esc(r.name)}" data-site="${esc(r.site)}" data-name="${esc(r.connector || r.name)}">What it receives</button> ${cert}</article>`;
-    }).join('') || '<p>No Stratum Relay has reported yet. Syslog and traps are received by the Stratum Relay, so each site that sends logs needs one.</p>';
-    const unknown = status.unknown.length ? `<h2>Unknown senders</h2><p>These addresses sent syslog but are not enrolled devices at the Stratum Relay's site. Their messages were not kept. Enroll the device, or set the device's logging source interface to its management address.</p>
+    }).join('') || '<p>No Stratum Relay has reported yet. Each site that sends logs needs one.</p>';
+    const unknown = status.unknown.length ? `<h2>Unknown senders</h2><p>Not devices of this site, so their messages were not kept. Add the device, or send its logs from its management address.</p>
       <div class="table-scroll"><table><thead><tr><th>Address</th><th>Host name</th><th>Site</th><th>Messages</th><th>Last seen</th></tr></thead><tbody>
       ${status.unknown.map(u => `<tr><td>${esc(u.source)}</td><td>${esc(u.host)}</td><td>${esc(u.site)}</td><td>${u.count}</td><td>${date(u.last_seen)}</td></tr>`).join('')}</tbody></table></div>` : '';
     const sites = locations.filter(s => !$('site').value || s.name === $('site').value);
@@ -335,9 +335,8 @@ const syslogView = (() => {
       return `<article class="op-row"><b>${esc(s.name)}</b><span>${set ? `User ${esc(set.username)} · ${esc(set.auth.toUpperCase())} / AES-128 · set ${date(set.updated)}` : 'No SNMPv3 trap user'}</span>
         <button data-snmp="${esc(s.name)}">${set ? 'Change' : 'Set up'}</button></article>`;
     }).join('');
-    return `<h2>Receivers</h2><p>Point devices at their Stratum Relay's address: syslog over TLS on TCP 6514 where supported, otherwise UDP 514, and SNMPv3 traps on UDP 162, unless the Stratum Relay below names other ports.
-      The Stratum Relay forwards everything inside its encrypted link, so Stratum Core opens no syslog or SNMP ports. Messages are kept ${status.retention_days} days.</p>${receivers}
-      ${unknown}<h2>SNMPv3 traps</h2><p>Only SNMPv3 with authentication and encryption (authPriv) is accepted. Enter the same user and secrets you set on the switches; the switch setup wizard can create them for you.</p>${snmp}
+    return `<h2>Receivers</h2><p>Send to the site's Stratum Relay: syslog over TLS on TCP 6514 or UDP 514, SNMPv3 traps on UDP 162, unless it lists other ports. Kept ${status.retention_days} days.</p>${receivers}
+      ${unknown}<h2>SNMPv3 traps</h2><p>SNMPv3 authPriv only. Use the same user and secrets as on the switches.</p>${snmp}
       <details><summary>Example device configuration</summary>${examples(ports)}</details>`;
   }
 
@@ -364,7 +363,7 @@ const syslogView = (() => {
       'Juniper Junos': `set system syslog host ${ip} any info\n${on(log, 514, `set system syslog host ${ip} port ${log}\n`)}set snmp v3 usm local-engine user stratum authentication-sha authentication-password &lt;AUTH-SECRET&gt;\nset snmp v3 usm local-engine user stratum privacy-aes128 privacy-password &lt;PRIV-SECRET&gt;\nset snmp v3 target-address STRATUM address ${ip}\n${on(trap, 162, `set snmp v3 target-address STRATUM port ${trap}\n`)}set snmp v3 target-address STRATUM tag-list stratum\nset snmp v3 target-address STRATUM target-parameters STRATUM\nset snmp v3 target-parameters STRATUM parameters message-processing-model v3 security-model usm security-level privacy security-name stratum\nset snmp v3 notify STRATUM type trap tag stratum`,
     };
     return Object.entries(blocks).map(([name, text]) => `<h3>${name}</h3><pre><code>${text}</code></pre>`).join('') + (c && (log !== 514 || trap !== 162) ? `<p>With the ports of Stratum Relay ${esc(c.name)}: syslog UDP ${log}, traps UDP ${trap}.</p>` : '') +
-      '<p>Check each line against your release. Syslog over TLS needs the Stratum Relay certificate in a device trust store first.</p>';
+      '<p>Check each line against your release. Syslog over TLS needs the Stratum Relay certificate on the device first.</p>';
   }
 
   function snmpForm(site, current) {
@@ -375,7 +374,7 @@ const syslogView = (() => {
       field('priv','Privacy',[['aes','AES-128']],'aes') +
       `<label>Authentication secret<input type="password" name="auth_password" minlength="8" maxlength="128" required autocomplete="off"></label>
        <label>Privacy secret<input type="password" name="priv_password" minlength="8" maxlength="128" required autocomplete="off"></label>
-       <p>Stored encrypted. The Stratum Relay receives them over its encrypted link within about a minute and keeps them in memory only. Traps sent before then are refused.</p>` +
+       <p>Stored encrypted. The Stratum Relay has them within a minute.</p>` +
       `<footer>${current ? '<button type="button" data-remove>Remove</button>' : ''}${action('Save',true)}</footer>`,
       async values => {
         await api('syslog/snmp', {site, ...values});
@@ -447,8 +446,7 @@ const syslogView = (() => {
     if (root.key === key && root.children.length) return;
     root.key = key;
     const counts = data.last_day;
-    root.innerHTML = `<p>Stratum's own events from every service: sign-ins, polling, Stratum Relays, alerts, syslog intake and internal errors.
-        Warnings, errors and key events are kept here; everything is also written to the container logs as JSON lines. When the console shows an error reference, search for it here.</p>
+    root.innerHTML = `<p>Stratum's own warnings, errors and key events. Search an error reference here.</p>
       <div class="op-grid">${['error','warning','info'].map(l => `<article class="op-box"><small>${{error:'Errors',warning:'Warnings',info:'Info events'}[l]} in 24 hours</small><b class="${counts[l] && l!=='info' ? levelTone[l] : ''}" style="font-size:26px;display:block">${(counts[l]||0) + (l==='error' ? (counts.critical||0) : 0)}</b></article>`).join('')}</div>
       <form id="events-filter" class="op-row">
         <label>Level <select name="level">${options([['','All'],['warning','Warnings and worse'],['error','Errors and worse']], ev.level)}</select></label>

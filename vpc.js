@@ -83,8 +83,8 @@
     if ([...b.options].some(o=>o.value===old)) b.value=old;
     diagram(pair());
     next.disabled=!b.value;
-    $('vpc-note').textContent=!b.value?'Two online Nexus switches with interface data are needed at one site.':
-      'Create a new domain. Existing vPC domains require separate review.';
+    $('vpc-note').textContent=!b.value?'Needs two online Nexus switches with interface data at one site.':
+      'Creates a new domain. Review existing vPC domains separately.';
   }
   a.onchange=choosePeer;
   b.onchange=domain.oninput=channel.oninput=()=>diagram(pair());
@@ -115,7 +115,7 @@
       }
       area.append(group);
     }
-    $('vpc-note').textContent='Both members must have matching speeds. The plan uses the management VRF for keepalive.';
+    $('vpc-note').textContent='Speeds must match. Keepalive uses the management VRF.';
     changeStep(1);
   }
   function settings() {
@@ -163,8 +163,8 @@
     $('vpc-consent').textContent=plan.lab?'I verified both full candidates, backups, recovery access and the lab maintenance window.':
       'I reviewed both peers and the proposed changes.';
     next.textContent=plan.lab?'Apply to lab pair':'Start rehearsal';
-    $('vpc-note').textContent=plan.lab?'Lab deployment replaces both running configurations. Each switch starts its own 60-second rollback timer.':
-      'Rehearsal only. No switch writes. Confirm the simulated change within 60 seconds or it rolls back.';
+    $('vpc-note').textContent=plan.lab?'Replaces both running configurations. Each switch has its own 60-second rollback timer.':
+      'Rehearsal only. No switch writes. Confirm within 60 seconds or it rolls back.';
   }
   function countdown() {
     if (!dialog.open || !job || job.status!=='pending') return;
@@ -186,16 +186,16 @@
       <div class="vpc-grid">${job.plan.peers.map((p,i)=>`<div><b>${value(p.name)}</b> · ${value(i?job.right_state:job.left_state)}
         <small>${value(p.interfaces.join(' + '))}</small></div>`).join('')}</div>`;
     const notes={
-      pending:lab?'Unconfirmed changes revert on each switch. Confirmation needs time for health checks and closes five seconds early.':
-        'This rehearsal rolls back automatically in 60 seconds, even if you close this window.',
+      pending:lab?'Unconfirmed changes revert on each switch. Confirming closes five seconds early.':
+        'Rolls back in 60 seconds, even if you close this window.',
       confirmed:lab?'Both peers confirmed. Startup configuration was left untouched.':'Rehearsal confirmed. No switch configuration changed.',
       rolled_back:lab?'Both running configurations match their approved baselines.':'The simulated changes were discarded. No switches were modified.',
-      reverting:'Do not retry. Wait for the native timers and independent verification of both baselines.',
-      uncertain:'Verify each peer using out-of-band access. The pair stays locked until recovery is verified.',
+      reverting:'Do not retry. Wait for the timers and the check of both baselines.',
+      uncertain:'Check each peer out of band. The pair stays locked until recovery is verified.',
       rejected:'Lab preflight failed. No replacement was attempted.',
-      cancelled:'The worker did not start in time. No changes were applied.'
+      cancelled:'The worker did not start. No changes were applied.'
     };
-    $('vpc-note').textContent=notes[job.status]||'Stratum ChangeGuard is checking each peer independently. Keep recovery access available.';
+    $('vpc-note').textContent=notes[job.status]||'Stratum ChangeGuard is checking each peer. Keep recovery access available.';
     back.hidden=!pending;
     back.textContent=lab?'Let timers expire':'Roll back now';
     const verify=lab && job.status==='uncertain' && platformAdmin;

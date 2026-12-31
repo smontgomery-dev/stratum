@@ -23,10 +23,10 @@ const decryptedView = (() => {
   // docs/decrypted-traffic.md lists the vendor pages these steps come from.
   const vendors = {
     fortigate:['FortiGate',`<ol>
-        <li>Pick a free port that belongs to no switch, zone or aggregate. On small models, first remove it from the built-in switch (Network › Interfaces). It needs no address.</li>
-        <li>Connect it to the Stratum Relay's extra card, by its own cable or its own VLAN.</li>
-        <li>In Policy &amp; Objects › Firewall Policy, open the policy your clients use to reach the internet. Set SSL inspection to a <b>full (deep) inspection</b> profile, and keep at least one security profile on, such as Web filter.</li>
-        <li>Turn on <b>Decrypted traffic mirror</b>, accept Fortinet's terms, press <b>+</b> and choose the free port. Leave the destination MAC address at ff:ff:ff:ff:ff:ff and the traffic source at client.</li></ol>`,
+        <li>Pick a free port that belongs to no switch, zone or aggregate. On small models, first remove it from the built-in switch (Network › Interfaces).</li>
+        <li>Connect it to the Stratum Relay's extra card, on its own cable or VLAN.</li>
+        <li>Policy &amp; Objects › Firewall Policy: open your clients' internet policy. Set SSL inspection to a <b>full (deep) inspection</b> profile and keep one security profile on, such as Web filter.</li>
+        <li>Turn on <b>Decrypted traffic mirror</b>, accept the terms, press <b>+</b> and choose the free port. Destination MAC ff:ff:ff:ff:ff:ff, traffic source client.</li></ol>`,
       `config firewall decrypted-traffic-mirror
     edit "Stratum"
         set dstmac ff:ff:ff:ff:ff:ff
@@ -43,17 +43,17 @@ config firewall policy
 end`],
     paloalto:['Palo Alto',`<ol>
         <li>Get the free <b>Decryption Port Mirror</b> license in Palo Alto's support portal, retrieve it under Device › Licenses, and restart the firewall.</li>
-        <li>Device › Setup › Content-ID: turn on <b>Allow forwarding of decrypted content</b>. With several virtual systems, set it per system under Device › Virtual Systems.</li>
-        <li>Network › Interfaces › Ethernet: set a free port to the type <b>Decrypt Mirror</b> and connect it to the Stratum Relay's extra card, by its own cable or its own VLAN.</li>
+        <li>Device › Setup › Content-ID: turn on <b>Allow forwarding of decrypted content</b>. With several virtual systems: Device › Virtual Systems.</li>
+        <li>Network › Interfaces › Ethernet: set a free port to <b>Decrypt Mirror</b> and connect it to the Stratum Relay's extra card, on its own cable or VLAN.</li>
         <li>Objects › Decryption Profile: choose that port under Decryption Mirroring. <b>Forwarded Only</b> leaves out what a security rule blocks.</li>
-        <li>Policies › Decryption: use the profile in a rule whose action is Decrypt, then commit.</li></ol>`,'']
+        <li>Policies › Decryption: use the profile in a rule with action Decrypt, then commit.</li></ol>`,'']
   };
 
   function guide() {
     const [,steps,commands] = vendors[state.vendor];
     return `<div class="op-row"><div class="segmented" role="group" aria-label="Firewall">${Object.entries(vendors).map(([k,v]) => `<button type="button" data-vendor="${k}" aria-pressed="${k===state.vendor}">${v[0]}</button>`).join('')}</div></div>
       ${steps}${commands ? `<details data-keep="cli"><summary>The same as commands</summary><pre><code>${esc(commands)}</code></pre></details>` : ''}
-      <p><small>The copy leaves the firewall readable, so nothing else may be on that cable or VLAN. Clients must trust the firewall's certificate, or their browsers show warnings. Traffic over QUIC (HTTP/3) is not read: block UDP 443 to the internet and browsers use HTTPS instead. Leave banking and health sites out of decryption.</small></p>`;
+      <p><small>The copy is readable: put nothing else on that cable or VLAN. Clients must trust the firewall's certificate. Block UDP 443 to the internet, because QUIC is not read. Leave banking and health sites out.</small></p>`;
   }
 
   const badges = {reading:['online','Reading'],starting:['stale','Starting'],waiting:['pending','Waiting for traffic'],silent:['stale','Quiet'],encrypted:['partial','Still encrypted'],
@@ -65,10 +65,10 @@ end`],
     const button = `<button type="button" data-settings="${esc(s.site)}" class="${s.enabled ? '' : 'primary'}">${s.enabled ? 'Settings' : 'Turn on'}</button>`;
     const blocked = s.connectors.filter(k => !k.ready);
     const locked = blocked.some(k => k.reason==='permission'), command = s.command || (!s.enabled && !cards && locked);
-    const needs = s.enabled || cards ? '' : !s.connectors.length ? 'This needs a Stratum Relay on Linux, and this site has none yet.'
-      : locked ? 'The Stratum Relay may not read network cards yet. Run the command below once on its computer.'
-      : blocked.length===s.connectors.length ? blocked.every(k => k.reason==='windows') ? 'This needs a Stratum Relay on Linux. A Stratum Relay on Windows cannot read network cards.' : 'The Stratum Relay has not reported its network cards yet. That follows once it runs the current version.'
-      : 'The Stratum Relay needs a second network card, with nothing on it but the cable from the firewall.';
+    const needs = s.enabled || cards ? '' : !s.connectors.length ? 'Needs a Stratum Relay on Linux. This site has none.'
+      : locked ? 'The Stratum Relay may not read network cards yet. Run this once on its computer.'
+      : blocked.length===s.connectors.length ? blocked.every(k => k.reason==='windows') ? 'Needs a Stratum Relay on Linux. Windows cannot read network cards.' : 'The Stratum Relay has not reported its network cards yet.'
+      : 'The Stratum Relay needs a second network card, only for the firewall\'s cable.';
     const figures = s.enabled && c.connections ? `<p><small>Since the reader started: ${plural(c.connections,'connection')}, ${plural(c.requests,'request')}${c.encrypted ? `, ${formatCount(c.encrypted)} still encrypted` : ''}${c.gaps ? `, ${plural(c.gaps,'gap')} in the copy` : ''}${c.dropped ? `, ${plural(c.dropped,'packet')} missed because the computer was busy` : ''}.</small></p>` : '';
     return `<article class="flow-site"><div class="op-row"><b>${esc(s.site)}</b><span class="badge ${tone}">${word}</span>${s.enabled || cards ? button : ''}${s.stored ? `<button type="button" data-clear-site="${esc(s.site)}">Delete stored data</button>` : ''}</div>
       <p>${esc(s.enabled ? s.text : needs || 'Off. Nothing is read.')}${s.enabled && s.connector_name ? ` <small>${esc(s.connector_name)}</small>` : ''}</p>${figures}
@@ -82,9 +82,9 @@ end`],
     panel('Decrypted traffic · '+s.site,
       `<label class="inline"><input type="checkbox" name="enabled" checked> Read decrypted traffic at this site</label>
        <label>Network card the firewall's copy arrives on<select name="card">${options(cards.map(c => c.slice(0,2)),chosen)}</select></label>
-       <p>Use a card without an address that carries nothing else. Anything on it is read, also ordinary traffic of the computer.</p>
-       <label class="inline"><input type="checkbox" name="agreed" ${s.enabled ? 'checked' : ''}> I have the right to inspect this traffic, and the people who use this network were told.</label>
-       <p>Stratum keeps who used which site, how much, and findings. It never keeps page addresses, passwords, messages or files. Only administrators see it, and it is deleted after ${state.days} days.</p>
+       <p>Use a card without an address. Everything on it is read.</p>
+       <label class="inline"><input type="checkbox" name="agreed" ${s.enabled ? 'checked' : ''}> I may inspect this traffic, and the people who use this network were told.</label>
+       <p>Kept for ${state.days} days: who used which site, how much, and findings. Never page addresses, passwords, messages or files. Administrators only.</p>
        <footer>${action('Save',true)}</footer>`,
       async values => {
         const [connector,iface] = String(values.card || '').split('|');
@@ -102,12 +102,12 @@ end`],
 
   function findings(d) {
     const kinds = [...new Map(d.findings.map(f => [f.kind,f])).values()];
-    if (!kinds.length) return `<p class="net-quiet">Nothing to report in this period.${d.feeds ? '' : ' Threat lists are off, so sites are not compared with them.'}</p>`;
+    if (!kinds.length) return `<p class="net-quiet">Nothing to report in this period.${d.feeds ? '' : ' Threat lists are off, so sites are not compared.'}</p>`;
     return kinds.map(k => {
       const rows = d.findings.filter(f => f.kind===k.kind), all = d.counts[k.kind];
       return `<details class="dec-kind" data-keep="kind-${k.kind}" ${k.severity==='high' ? 'open' : ''}><summary><span class="badge ${tones[k.severity]}">${words[k.severity]}</span> <b>${esc(k.title)}</b> <small>${formatCount(all)}</small></summary>
         <p>${esc(k.advice)}</p>${table(['Client','Site','Detail',k.kind==='upload' ? 'Sent' : 'Times','Last'],rows.map(f => [client(d,f.client),host(f.host),esc(f.detail || '–'),k.kind==='upload' ? scaled(f.hits) : formatCount(f.hits),esc(ago(f.last_seen))]))}
-        ${all > rows.length ? `<p class="net-note">The newest ${rows.length} of ${formatCount(all)}. Choose a client or a site to see the others.</p>` : ''}</details>`;
+        ${all > rows.length ? `<p class="net-note">The newest ${rows.length} of ${formatCount(all)}. Choose a client or site to narrow it.</p>` : ''}</details>`;
     }).join('');
   }
 
@@ -146,7 +146,7 @@ end`],
   }
 
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Decrypted traffic','This needs Stratum Core, a Stratum Relay and a firewall that sends it a decrypted copy.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Decrypted traffic','Needs Stratum Core, a Stratum Relay and a firewall that sends a decrypted copy.'); return }
     const {list,data} = await load();
     if (!current()) return;
     const key = JSON.stringify([list,data,state]);
@@ -158,8 +158,8 @@ end`],
         <div class="segmented" role="group" aria-label="Period">${periods.filter(([h]) => h <= Math.max(24,24*list.days)).map(([h,t]) => `<button type="button" data-hours="${h}" aria-pressed="${h===state.hours}">${t}</button>`).join('')}</div></div>
       ${state.client || state.host ? `<div class="op-row flow-filters"><span>Showing only</span>${state.client ? `<button type="button" data-drop="client">${esc(data.names[state.client] || state.client)} ${icon('close')}</button>` : ''}${state.host ? `<button type="button" data-drop="host">${esc(state.host)} ${icon('close')}</button>` : ''}</div>` : ''}` : '';
     const working = list.sites.some(s => ['reading','silent'].includes(s.state));
-    root.innerHTML = `${data ? `<section class="panel hist flows">${head}${body(data)}</section>` : `<p>A firewall that decrypts HTTPS can send a readable copy to the Stratum Relay at its site. Stratum then shows which sites clients use, how much they move, and what needs a look: threat-listed sites, passwords in web addresses, downloaded programs, large uploads. Contents are never kept.</p>`}
-      <h2>Where it is read</h2>${list.sites.map(siteBlock).join('') || '<p>Stratum Intake is not on here. Add it for this site under Relays › Plugins.</p>'}
+    root.innerHTML = `${data ? `<section class="panel hist flows">${head}${body(data)}</section>` : `<p>A firewall that decrypts HTTPS can send a copy to the Stratum Relay. Stratum shows sites, volumes and risky traffic. Contents are never kept.</p>`}
+      <h2>Where it is read</h2>${list.sites.map(siteBlock).join('') || '<p>Needs Stratum Intake. Add it under Relays › Plugins.</p>'}
       <details class="flow-site dec-guide" data-keep="guide" ${working ? '' : 'open'}><summary>Set up the firewall</summary>${guide()}</details>`;
     root.querySelectorAll('details[data-keep]').forEach(e => { if (kept.has(e.dataset.keep)) e.open = kept.get(e.dataset.keep) });
     const box = root.querySelector('.hist-chart');
@@ -173,7 +173,7 @@ end`],
     on('[data-vendor]','onclick',e => show({vendor:e.dataset.vendor}));
     on('[data-copy]','onclick',async e => { await navigator.clipboard.writeText(e.previousElementSibling.textContent); e.textContent = 'Copied' });
     on('[data-settings]','onclick',e => settings(list.sites.find(s => s.site===e.dataset.settings)));
-    on('[data-clear-site]','onclick',e => opUI.panel('Delete stored data · '+e.dataset.clearSite,`<p>This deletes every site, client and finding stored from decrypted traffic at ${esc(e.dataset.clearSite)}. Reading goes on if it is turned on.</p><footer>${opUI.action('Delete',true)}</footer>`,
+    on('[data-clear-site]','onclick',e => opUI.panel('Delete stored data · '+e.dataset.clearSite,`<p>Deletes every site, client and finding stored at ${esc(e.dataset.clearSite)}. Reading goes on if it is turned on.</p><footer>${opUI.action('Delete',true)}</footer>`,
       async () => { await api('decrypted/clear',{site:e.dataset.clearSite}); $('guide').close(); again(true) }));
   }
   return {page};

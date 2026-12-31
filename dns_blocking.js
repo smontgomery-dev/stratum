@@ -25,11 +25,11 @@ const dnsBlocking = (() => {
       ? `${addresses(s).length ? `<button type="button" class="primary" data-block-steps="${esc(s.site)}">Send clients here</button>` : ''}<button type="button" data-block-set="${esc(s.site)}">Change</button><button type="button" data-block-stop="${esc(s.site)}">Turn off</button>`
       : `<button type="button" class="primary" data-block-set="${esc(s.site)}">Turn on</button>`;
     const counts = s.queries ? `<p>${plural(s.queries, 'question')} in the last 24 hours, ${formatCount(s.blocked)} blocked${s.failed ? `, ${formatCount(s.failed)} without an answer` : ''}.</p>`
-      : s.state === 'running' ? '<p class="ids-note">No device asks it yet. Choose <b>Send clients here</b> for the steps.</p>' : '';
+      : s.state === 'running' ? '<p class="ids-note">No device uses it yet. Choose <b>Send clients here</b>.</p>' : '';
     return `<article class="flow-site"><div class="op-row"><b>${esc(s.site)}</b><span class="badge ${css}">${word}</span>${buttons}</div>
       ${!s.connector ? '<p>A Stratum Relay answers DNS. This site has none.</p>' : !s.enabled ? '' : `
       ${s.boxes.map(b => `<p><b>${esc(b.name)}</b> ${b.text.map(esc).join(' ')}</p>`).join('')}${s.command ? code(s.command) : ''}${counts}
-      ${s.boxes.filter(b => b.addresses.length).length === 1 ? '<p><small>One Stratum Relay answers here. A second one at this site keeps names working while the first is away.</small></p>' : ''}`}</article>`;
+      ${s.boxes.filter(b => b.addresses.length).length === 1 ? '<p><small>One Stratum Relay answers here. A second one keeps names working while it is away.</small></p>' : ''}`}</article>`;
   }
 
   function rows(d) {
@@ -44,13 +44,13 @@ const dnsBlocking = (() => {
         x.test ? '' : `<div class="drill-row-actions">${!x.relay && quarantineView.can(target) ? `<button type="button" data-block-hold="${i}">Quarantine</button>` : ''}${platformAdmin ? `<button type="button" data-block-allow="${i}">Allow</button>` : ''}</div>`];
     };
     return `<h3>Blocked names</h3><div class="ip-table">${table(['', 'Name', 'Client', 'Times', 'Last', ''], d.rows.map(line))}</div>
-      <p class="wclient-meta">${d.total > d.rows.length ? `The latest ${formatCount(d.rows.length)} of ${formatCount(d.total)}, from` : 'From'} the last ${plural(d.days, 'day')}. A client here got no address. Something on it still asked, so check it for malware. Names that are not blocked are not kept.</p>`;
+      <p class="wclient-meta">${d.total > d.rows.length ? `The latest ${formatCount(d.rows.length)} of ${formatCount(d.total)}, from` : 'From'} the last ${plural(d.days, 'day')}. The client got no address, but something on it asked: check it for malware.</p>`;
   }
 
   function html(d) {
     if (!d || !d.enabled) return '';
     return `<section class="panel" id="dns-blocking"><div class="panel-title"><h2>DNS blocking</h2></div>
-      <p class="wclient-meta">A Stratum Relay can answer DNS for its site and leave out the names on the threat lists, so a device that asks for one gets no address.${d.list ? ` The list has ${plural(d.list.items, 'name')}.` : ''} It keeps answering while Stratum is away.</p>
+      <p class="wclient-meta">The Stratum Relay answers DNS and blocks names on the threat lists.${d.list ? ` The list has ${plural(d.list.items, 'name')}.` : ''} It works while Stratum is away.</p>
       ${d.hold ? `<p class="wclient-meta">${esc(d.hold)}${d.list ? ' The list from before stays in use.' : ''}</p>` : ''}
       ${state.note ? `<p class="wclient-meta" role="alert">${esc(state.note)}</p>` : ''}
       ${d.sites.map(block).join('') || '<p class="wclient-meta">No site yet.</p>'}${rows(d)}</section>`;
@@ -63,7 +63,7 @@ const dnsBlocking = (() => {
     const zones = {};
     for (const line of text.split('\n').map(l => l.trim()).filter(Boolean)) {
       const [zone, ...servers] = line.split(/[\s,;]+/).filter(Boolean);
-      if (!servers.length) throw new Error(`Write the address of the DNS server after ${zone}, for example: ${zone} 10.0.0.10`);
+      if (!servers.length) throw new Error(`The DNS server's address after ${zone}, for example: ${zone} 10.0.0.10`);
       zones[zone] = servers;
     }
     return zones;
@@ -75,8 +75,8 @@ const dnsBlocking = (() => {
     panel(`${s.enabled ? 'DNS blocking' : 'Turn on DNS blocking'} · ${s.site}`, `<label>Who answers names that are not blocked<select name="provider">${options(Object.keys(PROVIDERS).filter(k => k === 'own' || d.presets[k]).map(k => [k, PROVIDERS[k]]), provider)}</select></label>
       <label data-own>Their IPv4 addresses<input name="forward" maxlength="100" autocomplete="off" value="${esc(s.forward.join(', '))}" placeholder="For example 192.0.2.1, 192.0.2.2"></label>
       <label>Your own domains and their DNS servers<textarea name="zones" rows="4" spellcheck="false" placeholder="corp.example.com 10.0.0.10, 10.0.0.11">${esc(written(fresh ? s.suggested : s.zones))}</textarea>
-        <small>One per line. <b>With Active Directory this is needed</b> if clients ask the Stratum Relay directly: write the domain and the addresses of your domain controllers, or sign-in stops working.${fresh && more.length ? ' Filled in from your DHCP/DNS agents. Please check it.' : more.length ? ` Your DHCP/DNS agents also know ${esc(more.join(', '))}.` : ''}</small></label>
-      <p><small>Turning this on changes nothing for your clients yet. They use it once your DNS or DHCP server sends them there. The steps come next.</small></p>
+        <small>One per line. <b>Active Directory needs this</b>: your domain and domain controllers, or sign-in stops working.${fresh && more.length ? ' Filled in from your DHCP/DNS agents. Please check it.' : more.length ? ` Your DHCP/DNS agents also know ${esc(more.join(', '))}.` : ''}</small></label>
+      <p><small>Nothing changes for your clients until your DNS or DHCP server sends them there.</small></p>
       <footer>${action(s.enabled ? 'Save' : 'Turn on', true)}</footer>`,
       async v => {
         const forward = v.provider === 'own' ? v.forward.split(/[\s,;]+/).filter(Boolean) : d.presets[v.provider];
@@ -89,8 +89,8 @@ const dnsBlocking = (() => {
   }
 
   function stop(s) {
-    panel(`Turn off DNS blocking · ${s.site}`, `<p><b>First point your clients somewhere else.</b> Take ${addresses(s).map(mono).join(' and ') || 'the Stratum Relay'} out of the forwarders of your DNS servers, or out of the DNS servers that DHCP hands out, and wait until the leases are renewed.</p>
-      <p>Stratum then closes the port at once. A device that still asks there cannot open websites or sign in.</p><footer>${action('Turn off', true)}</footer>`,
+    panel(`Turn off DNS blocking · ${s.site}`, `<p><b>First point your clients somewhere else.</b> Take ${addresses(s).map(mono).join(' and ') || 'the Stratum Relay'} out of your DNS forwarders or DHCP settings, and wait until the leases are renewed.</p>
+      <p>The port closes at once. A device that still asks there cannot open websites or sign in.</p><footer>${action('Turn off', true)}</footer>`,
       async () => { await api('dns-blocking/settings', {site:s.site, enabled:false}); $('guide').close(); again() });
   }
 
@@ -98,24 +98,24 @@ const dnsBlocking = (() => {
 
   function windows(s, at) {
     const spare = s.forward.find(f => !at.includes(f));
-    return `<ol class="feed-steps"><li><p>On each Windows DNS server, open PowerShell as administrator and write down what is there now:</p>${code('Get-DnsServerForwarder')}</li>
+    return `<ol class="feed-steps"><li><p>On each Windows DNS server, open PowerShell as administrator and note what is there now:</p>${code('Get-DnsServerForwarder')}</li>
       <li><p>Send its questions to the Stratum Relay first${spare ? `, and to ${mono(spare)} only while the Stratum Relay does not answer` : ''}:</p>${code(`Set-DnsServerForwarder -IPAddress ${[...at, spare].filter(Boolean).join(',')} -EnableReordering $false -UseRootHint $false -Timeout 3`)}</li></ol>
-      <p>Your clients keep their DNS servers and your own domain is not touched. ${spare ? 'If the Stratum Relay is away, names still work and are not blocked by Stratum until it is back. ' : ''}Blocked names show with your DNS server as the client. With a DHCP/DNS agent on it, the lookups on this page say which device asked.</p>`;
+      <p>Your clients and your own domain keep working as they are. ${spare ? 'If the Stratum Relay is away, names still work, unblocked. ' : ''}Blocked names show your DNS server as the client, unless it has a DHCP/DNS agent.</p>`;
   }
   function dhcp(s, at) {
     const zones = Object.keys(s.zones);
-    return `${zones.length ? '' : '<p class="ids-note"><b>No domain of your own is set.</b> If you have Active Directory, add it under <b>Change</b> first, or use the Windows DNS way. Otherwise sign-in stops working.</p>'}
-      <ol class="feed-steps"><li><p>In your DHCP server's settings for the clients, set the DNS server to ${at.map(mono).join(' and ')}, and take the others out. A client may use any server on its list, so a public one there lets bad names through.</p></li>
-      <li><p>Try it with one network first. Clients change over when they renew their lease, or at once after they reconnect.</p></li></ol>
-      <p>${at.length > 1 ? 'Each Stratum Relay answers for the other.' : '<b>While this one Stratum Relay is off, these clients cannot open anything by name.</b> Add a second Stratum Relay to this site for that.'} Servers and domain controllers keep their own DNS settings.</p>`;
+    return `${zones.length ? '' : '<p class="ids-note"><b>No domain of your own is set.</b> With Active Directory, add it under <b>Change</b> first, or sign-in stops working.</p>'}
+      <ol class="feed-steps"><li><p>In your DHCP server, set the clients' DNS server to ${at.map(mono).join(' and ')} and take the others out. A public one there lets bad names through.</p></li>
+      <li><p>Try one network first. Clients change over when they renew their lease or reconnect.</p></li></ol>
+      <p>${at.length > 1 ? 'Each Stratum Relay answers for the other.' : '<b>While this one Stratum Relay is off, these clients cannot open anything by name.</b> Add a second one.'} Servers and domain controllers keep their own DNS.</p>`;
   }
 
   function steps(s, d) {
     const at = addresses(s);
     panel(`Send clients to the Stratum Relay · ${s.site}`, `<label>Your clients get their DNS from<select data-way>${options([['windows', 'Windows DNS servers, such as Active Directory'], ['dhcp', 'The router, the firewall or a DHCP server']], s.agents || Object.keys(s.zones).length ? 'windows' : 'dhcp')}</select></label>
       <div data-text></div>
-      <p><b>See whether it works.</b> On a client, look up the test name. It does not exist, and within a minute or two it shows under Blocked names here.</p>${code('nslookup ' + d.test)}
-      <p><small><b>So that nothing goes around it:</b> on your firewall, block TCP and UDP 53 and 853 from clients to the internet, except from ${at.map(mono).join(', ')} and your DNS servers. A browser with its own encrypted DNS over HTTPS, and a client that gets a DNS server over IPv6, can still go around it.</small></p>`, null);
+      <p><b>Test it.</b> Look up the test name on a client. It shows under Blocked names within two minutes.</p>${code('nslookup ' + d.test)}
+      <p><small><b>Close the ways around it:</b> block TCP and UDP 53 and 853 from clients to the internet, except from ${at.map(mono).join(', ')} and your DNS servers. Encrypted DNS in a browser and DNS over IPv6 can still go around it.</small></p>`, null);
     const form = $('guide'), select = form.querySelector('[data-way]');
     const fill = () => { form.querySelector('[data-text]').innerHTML = (select.value === 'windows' ? windows : dhcp)(s, at); copies(form) };
     select.onchange = fill;
@@ -124,8 +124,8 @@ const dnsBlocking = (() => {
 
   function allow(x) {
     const name = x.via || x.name;
-    panel('Allow ' + name, `<p>${esc(name)} is never blocked again, at any site and on every list that Stratum hands out. It takes a few minutes to reach the Stratum Relays.</p><p>Only do this if you know the name is harmless.</p><footer>${action('Allow', true)}</footer>`,
-      async () => { await api('dns-blocking/allow', {name}); $('guide').close(); state.note = `${name} is allowed. The Stratum Relays get the new list within a few minutes.`; again() });
+    panel('Allow ' + name, `<p>${esc(name)} is never blocked again, at any site and on any list. Takes a few minutes.</p><p>Only if you know the name is harmless.</p><footer>${action('Allow', true)}</footer>`,
+      async () => { await api('dns-blocking/allow', {name}); $('guide').close(); state.note = `${name} is allowed within a few minutes.`; again() });
   }
 
   function bind(root, d) {
@@ -142,7 +142,7 @@ const dnsBlocking = (() => {
     if (box) copies(box);
   }
   // One line on the Features tab of a connector (connector_features.js).
-  connectorFeatures.add({key:'dns', page:'dnslookups', name:'DNS blocking', line:'Answers DNS for the site and leaves out malware and phishing names.',
+  connectorFeatures.add({key:'dns', page:'dnslookups', name:'DNS blocking', line:'Answers DNS and blocks malware and phishing names.',
     async state(name) {
       const d = await api('dns-blocking?site=' + encodeURIComponent(name)), s = d.enabled && d.sites.find(x => x.site === name);
       if (!s) return null;

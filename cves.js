@@ -37,7 +37,7 @@ const cveView = (() => {
     const s = d.state;
     const busy = s.running || s.pending;
     const status = !d.enabled ? 'Threat intelligence is off on this server.'
-      : busy ? 'Refreshing threat intelligence. NVD allows a few queries a minute, so this can take several minutes.'
+      : busy ? 'Refreshing. NVD is slow, so this can take several minutes.'
       : s.finished ? `Last refresh ${date(s.finished)}` : 'No refresh yet.';
     return `<div class="op-row cve-tools">
         <p role="status">${esc(status)}</p>
@@ -68,8 +68,8 @@ const cveView = (() => {
     const targetText = !t ? 'No firmware target set' : t.state!=='scanned' ? `Target ${esc(t.version)} · ${esc(t.note||'checked on the next refresh')}`
       : t.same ? `Target ${esc(t.version)} is the running release` : `Target ${esc(t.version)} clears ${t.cleared} of ${c.total}${t.remaining.length?` · ${t.remaining.length} still open`:''}`;
     const life = p.lifecycle && ['security_ended','older','maintenance_ended','ending'].includes(p.lifecycle.state)
-      ? `<p class="cve-life">${icon('warning')}<span>${{security_ended:'Security support for this train has ended.',older:'This train is older than every train the vendor still lists.',
-        maintenance_ended:'Maintenance releases for this train have ended; security fixes continue until '+shortDay(p.lifecycle.security)+'.',
+      ? `<p class="cve-life">${icon('warning')}<span>${{security_ended:'Security support for this train has ended.',older:'This train is older than any the vendor lists.',
+        maintenance_ended:'Maintenance has ended; security fixes continue until '+shortDay(p.lifecycle.security)+'.',
         ending:'Security support for this train ends '+shortDay(p.lifecycle.security)+'.'}[p.lifecycle.state]} ${p.lifecycle.source?link(p.lifecycle.source,'Vendor notice'):''}</span></p>` : '';
     const names = ids => ids.map(id=>byId[id]).filter(Boolean);
     const steps = p.steps.map(s=>`<li><b>${esc(s.title)}.</b> ${esc(s.text)}${
@@ -92,7 +92,7 @@ const cveView = (() => {
         <h3>Remediation steps</h3><ol class="cve-steps">${steps}</ol>
         <h3>Rollout</h3><ul class="cve-waves">${waves}</ul>
         ${p.advisories.length ? `<h3>Advisories</h3><p>${p.advisories.map(a=>link(a.url,a.cve)).join(' · ')}</p>` : ''}
-        ${runs.map(r=>`<p>${icon('chip')} ${formatCount(rolling.filter(x=>x.rollout===r.rollout).length)} of these switches at ${esc(r.site)} go to ${esc(r.version)} in a site rollout${r.state==='paused'?', which is <b class="error">paused</b>':''}. <button class="link" data-page="firmware">Open rollout</button></p>`).join('')}
+        ${runs.map(r=>`<p>${icon('chip')} ${formatCount(rolling.filter(x=>x.rollout===r.rollout).length)} of these switches at ${esc(r.site)} go to ${esc(r.version)} in a rollout${r.state==='paused'?', which is <b class="error">paused</b>':''}. <button class="link" data-page="firmware">Open rollout</button></p>`).join('')}
         <p class="op-row">${viaRollout && admin ? sites.slice(0,6).map(s=>`<button class="primary" data-cve-rollout="${esc(p.platform)}|${esc(p.version)}" data-site="${esc(s)}">${icon('chip')}Upgrade ${sites.length>1||p.sites.length>1?esc(s):'these switches'}</button>`).join('') : ''}${canPlan ? `<button class="primary" data-cve-plan="${esc(p.platform)}|${esc(p.version)}">${icon('sync')}Plan upgrade to ${esc(t.version)}</button>` : ''}
           <button data-page="firmware">${icon('arrow')}Open Firmware</button>
           <button data-cve-show="${esc(p.platform)}|${esc(p.version)}">Show the ${formatCount(c.total)} CVEs</button></p>
@@ -210,24 +210,23 @@ const cveView = (() => {
       </div>` + nextSteps(d) +
       `<div class="settings-tabs cve-tabs" role="tablist">${tabs.map(([k,v,n])=>`<button role="tab" data-cve-tab="${k}" aria-selected="${state.tab===k}">${v} <small>${formatCount(n)}</small>${k==='findings' ? ' <small data-tab-alert="cves" hidden></small>' : ''}</button>`).join('')}</div>
       <div id="cve-tab">${state.tab==='findings' ? findingsTab(d) : state.tab==='devices' ? devicesTab(d) : plansTab(d)}</div>
-      <p class="view-note">${icon('shield')}<span>Matched by release from ${esc(sources(d.state))}. NVD cannot see configuration, so confirm each affected feature before treating a switch as exposed.
-        Priority policy: ${d.policy.map(p=>`${esc(p.label)} ${esc(p.name)} within ${p.days} days`).join(' · ')}. Only vendor, product and release are sent to NVD.</span></p>` +
+      <p class="view-note">${icon('shield')}<span>Matched by release from ${esc(sources(d.state))}. Check that the affected feature is in use. Priority: ${d.policy.map(p=>`${esc(p.label)} ${esc(p.name)} within ${p.days} days`).join(' · ')}. Only vendor, product and release are sent.</span></p>` +
       (platformAdmin ? `<details class="cve-settings"><summary>Optional: faster refresh and Cisco fixed releases</summary>
-        <p><small>Nothing here is needed. Every source above is open and keyless: NVD, CISA KEV, FIRST EPSS, Cisco's public CSAF advisories and Palo Alto's public advisories.</small></p>
+        <p><small>Optional. All sources above work without a key.</small></p>
         <form id="cve-key" class="op-row">
           <label>NVD API key <input name="key" type="password" autocomplete="off" maxlength="100" ${d.state.api_key_env?'disabled':''}
             placeholder="${d.state.api_key_env ? 'Set on the server (STRATUM_NVD_API_KEY)' : d.state.api_key ? 'Saved. Enter a new key to replace it.' : 'Not needed'}"></label>
           ${d.state.api_key_env ? '' : `<button class="primary">Save key</button>${d.state.api_key ? '<button type="button" id="cve-key-remove">Remove key</button>' : ''}`}
           <small role="status"></small>
         </form>
-        <p><small>Without a key Stratum stays inside NVD's public limit of about five queries every 30 seconds, so a refresh takes roughly 6 seconds per release in use. A free key only makes it faster. The key is encrypted at rest and never shown again. ${link('https://nvd.nist.gov/developers/request-an-api-key','Request a key')}</small></p>
+        <p><small>A free key only makes the refresh faster. Encrypted and not shown again. ${link('https://nvd.nist.gov/developers/request-an-api-key','Request a key')}</small></p>
         <form id="cve-psirt" class="op-row">
           <label>Cisco PSIRT client ID <input name="id" autocomplete="off" maxlength="100" ${d.state.psirt_env?'disabled':''} placeholder="${d.state.psirt_env ? 'Set on the server' : d.state.psirt ? 'Saved' : 'Optional'}"></label>
           <label>Client secret <input name="secret" type="password" autocomplete="off" maxlength="200" ${d.state.psirt_env?'disabled':''}></label>
           ${d.state.psirt_env ? '' : `<button class="primary">Save</button>${d.state.psirt ? '<button type="button" id="cve-psirt-remove">Remove</button>' : ''}`}
           <small role="status"></small>
         </form>
-        <p><small>Not needed: Cisco's public CSAF advisories are already checked. A Cisco openVuln API client only adds the first fixed release for each advisory. Only the OS type and release are sent. ${link('https://developer.cisco.com/docs/psirt/getting-started/','Register a client')}</small></p>
+        <p><small>Optional. Only adds the first fixed release for each Cisco advisory. ${link('https://developer.cisco.com/docs/psirt/getting-started/','Register a client')}</small></p>
       </details>` : '');
     bind(root, d);
     securityOverview.marks();
@@ -311,7 +310,7 @@ const cveView = (() => {
         <div id="cve-body"><p role="status">Loading threat intelligence…</p></div></section>`;
     }
     if (preview()) {
-      root.querySelector('#cve-body').innerHTML = `<article>${empty('shield','Not in the offline demo','CVE matching needs Stratum Core, with access to NVD, CISA and FIRST or internal mirrors of them.')}</article>`;
+      root.querySelector('#cve-body').innerHTML = `<article>${empty('shield','Not in the offline demo','Needs Stratum Core, with access to NVD, CISA and FIRST.')}</article>`;
       return;
     }
     const d = await api('cves'+query());

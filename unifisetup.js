@@ -153,7 +153,7 @@ const unifiSetup = (() => {
     networks(x) {
       form('networks', x ? 'Network '+x.name : 'Add a network', `<div class="pc-grid">${where(x)}
         ${input('name', 'Name', x?.name, 'Cameras', 'maxlength="64"')}${input('vlan', 'VLAN', x?.vlan, '2 to 4094', 'inputmode="numeric" maxlength="4"')}</div>
-        <p class="pc-hint">A VLAN for switch ports and Wi-Fi. Its addresses and DHCP come from your router or firewall.</p>`,
+        <p class="pc-hint">For switch ports and Wi-Fi. Addresses and DHCP come from your router.</p>`,
         el => {
           const vlan = +el.vlan.value.trim();
           if (!Number.isInteger(vlan) || vlan < 2 || vlan > 4094) throw Error('The VLAN is a number from 2 to 4094.');
@@ -169,7 +169,7 @@ const unifiSetup = (() => {
         ${select('security', 'Security', kinds, x?.security || 'wpa2wpa3')}
         <label data-key>Password<input name="password" type="password" autocomplete="new-password" maxlength="63" placeholder="${x ? 'Leave empty to keep it' : '8 to 63 characters'}"></label></div>
         ${check('enabled', 'Wi-Fi network is on', x ? x.enabled : true)}${check('hidden', 'Hide its name', x?.hidden)}
-        ${x ? '' : '<p class="pc-hint">It goes out on every access point of the UniFi site, at 2.4 and 5 GHz.</p>'}`,
+        ${x ? '' : '<p class="pc-hint">On every access point of the UniFi site, at 2.4 and 5 GHz.</p>'}`,
         el => ({site:siteOf(el, x), name:x && el.name.value === x.name ? x.name : el.name.value.trim(), network:el.network.value, security:el.security.value,
           password:['open','other'].includes(el.security.value) ? '' : el.password.value, enabled:el.enabled.checked, hidden:el.hidden.checked}), x, (f, el) => {
           const sort = () => { f.querySelector('[data-key]').hidden = ['open','other'].includes(el.security.value) };
@@ -193,7 +193,7 @@ const unifiSetup = (() => {
     pane().innerHTML = `<form id="ss-form" novalidate><h3>${esc(plan.title)}</h3>
       <table class="pc-changes"><tbody>${plan.changes.map(c => `<tr><th>${esc(c.label)}</th><td>${add ? esc(c.after) : gone ? esc(c.before) : `<s>${esc(c.before || 'None')}</s> ${esc(c.after)}`}</td></tr>`).join('')}</tbody></table>
       ${plan.warnings.map(w => `<div class="pc-note warn">${esc(w)}</div>`).join('')}
-      <p class="pc-hint">Stratum sends this to the UniFi controller and reads it back. The controller gives it to the devices and keeps it, also after a restart.</p>
+      <p class="pc-hint">Sent to the UniFi controller and read back. The controller keeps it.</p>
       ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       ${plan.needs_confirm ? '<label class="pc-check pc-confirm"><input type="checkbox" name="confirm"><span>I have read this and want to continue</span></label>' : ''}
       <div id="ss-error" class="alert" role="alert" hidden></div>
@@ -214,7 +214,7 @@ const unifiSetup = (() => {
         return say(err.message);
       }
       if (sent.asked) { approvalsView.refresh(); view = sent; return list({ok:true, text:sent.asked.message}) }
-      waiting(plan.title+'…', 'Sending it to the controller, then reading it back over a new connection.');
+      waiting(plan.title+'…', 'Sending it to the controller, then reading it back.');
       try {
         const found = await follow(sent, now);
         if (!found) return;
@@ -230,9 +230,9 @@ const unifiSetup = (() => {
   function access(said) {
     const off = view.can_allow ? '' : ' disabled';
     pane().innerHTML = `${note(said)}<form id="ss-form" novalidate><h3>Access</h3>
-      <p class="pc-hint">Stratum only reads this controller until you allow more here. ${view.can_allow ? '' : 'Only administrators of the whole organization can change this.'}</p>
+      <p class="pc-hint">Read-only until you allow more here. ${view.can_allow ? '' : 'Only administrators of the whole organization can change this.'}</p>
       <fieldset class="pc-group"${off}><legend>Changes</legend>${check('config', '<b>Let administrators change ports, networks and Wi-Fi</b>', view.config)}
-        <p>Every change goes to the UniFi controller, is reviewed first, read back afterwards, and written to the audit log. The account or API key Stratum uses needs the Site Admin role. With View Only nothing can be changed, whatever is set here.</p></fieldset>
+        <p>Every change is reviewed, read back and audited. Stratum's account or API key needs the Site Admin role; with View Only, nothing can be changed.</p></fieldset>
       <div id="ss-error" class="alert" role="alert" hidden></div>
       ${view.can_allow ? '<div class="actions"><button class="primary" id="ss-next">Save</button></div>' : ''}</form>`;
     $('ss-form').onsubmit = async e => {
@@ -248,11 +248,11 @@ const unifiSetup = (() => {
   }
   function limits() {
     pane().innerHTML = `<h3>What works here</h3>
-      <p class="pc-hint">Stratum changes UniFi through its controller, never over SSH. A UniFi device takes its settings from the controller, so what is typed on the device itself is lost at the next update or restart.</p>
-      <p class="ss-limit"><b>Works:</b> a switch port's description, on or off, VLANs, speed, PoE and broadcast storm control; networks that only carry a VLAN; Wi-Fi networks; restarting a device and the power of a port.</p>
+      <p class="pc-hint">Changes go through the controller, never over SSH.</p>
+      <p class="ss-limit"><b>Works:</b> switch ports, VLAN-only networks, Wi-Fi, and restarting a device or port.</p>
       <h3>Does not work</h3>
       ${view.limits.map(x => `<p class="ss-limit"><b>${esc(x.what)}</b><br>${esc(x.why)}</p>`).join('')}
-      <p class="pc-hint">Ubiquiti's published API cannot set up switch ports, networks on older versions, or everything about Wi-Fi. For those Stratum uses the controller's own API, which Ubiquiti does not document. That is why every change is read back, and called done only when the controller shows it.</p>`;
+      <p class="pc-hint">Some changes use the controller's own API, which Ubiquiti does not document. Every change is read back.</p>`;
   }
 
   $('switch-setup').addEventListener('close', () => { run++ });

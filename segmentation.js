@@ -34,16 +34,16 @@ const segmentationView = (() => {
     if (x.state === 'open' || x.state === 'partly') {
       if (x.state === 'partly') out.push(`${x.exact ? 'Open' : 'Open, for some addresses or under some conditions'}: ${ports(x)}.${x.risky.length ? ` That includes ${some(x.risky)}.` : ''}`);
       if (x.by.length) out.push('Let through by ' + some(x.by.map(r => r.kind === 'firewall' && r.rule ? `rule ${r.name ? `${r.name} (ID ${r.rule})` : `ID ${r.rule}`} on ${r.device}${r.users ? ', for signed-in users' : ''}` : `${r.text} on ${r.device}`)) + '.');
-      else out.push(`${some(x.path)} routes between them, and no access list stands in the way.`);
-    } else if (x.state === 'blocked' || x.state === 'needed') out.push('The rules Stratum read block this, and connections still get an answer. There is another way between the two networks, or a device it does not know.');
-    else out.push('Stratum cannot read the rules in between, but connections get an answer.');
+      else out.push(`${some(x.path)} routes between them without an access list.`);
+    } else if (x.state === 'blocked' || x.state === 'needed') out.push('The rules block this, but connections get an answer. There is another way between the two networks.');
+    else out.push('The rules in between cannot be read, but connections get an answer.');
     if (using(x).length) out.push(`In use in the last day: ${some(using(x).map(use))}.`);
     return out;
   }
   function card(s, x, a, b, i) {
     const manual = x.state === 'open' || x.state === 'partly'
-      ? 'Block traffic between the two networks on the device that routes between them, and allow only the servers and ports that are needed.'
-      : 'Look for a device with an address in both networks, or a router Stratum does not read.';
+      ? 'Block traffic between the two networks where it is routed, and allow only what is needed.'
+      : 'Look for a device in both networks, or a router Stratum does not read.';
     return `<li class="ids-finding ${x.severity}" data-check="${esc(s.site)}|${esc(x.source)}&gt;${esc(x.target)}"><h3>${esc(heading(x, a, b))}</h3>${badge(tones[x.severity], words[x.severity])}
       ${$('site').value ? '' : `<small>${esc(s.site)}</small>`}${reason(x).map(t => `<p>${esc(t)}</p>`).join('')}${x.plan ? '' : `<p><b>What to do:</b> ${esc(manual)}</p>`}
       <div class="ids-actions">${x.plan ? `<button type="button" class="primary" data-plan="${i}">Show the rules to add</button>` : ''}<button type="button" data-accept="${i}">This is meant to be so…</button></div></li>`;
@@ -52,16 +52,16 @@ const segmentationView = (() => {
   // ------------------------------------------------------------ what is missing
 
   const missing = {
-    gateway:() => ['No gateway known', 'No device Stratum reads routes for this network. Add its router or firewall, or check that routing is read for it.'],
-    controller:m => ['Rules not read', `${m.device || 'The controller'} manages this network, and Stratum does not read the firewall rules of UniFi or Meraki. Check there that the network is isolated.`],
-    gateways:m => ['Two gateways', `${m.device} and another device route for this network and do not agree. Enter the gateway address on IP addresses.`],
-    rules:m => ['Rules not read', `Stratum has no rules of ${m.device}. It needs a REST API token with Read on Firewall. Security › Firewall rules shows what is missing.`],
-    vendor:m => ['Rules not read', `Stratum reads the rules of FortiGate firewalls only, and ${m.device} is another make. Check its rules between these networks by hand.`],
-    zones:m => ['Zones not read', `A rule on ${m.device} may name a zone these interfaces are in. The next read shows it, once the Stratum Relay is updated.`],
-    vdom:m => ['VDOM not clear', `${m.device} has more than one VDOM, and no rule names these interfaces.`],
-    mode:m => ['Policy-based mode', `${m.device} uses policy-based mode here, which Stratum does not compare.`],
-    backup:m => ['Access lists not read', `Stratum needs a configuration backup of ${m.device} to see its access lists. Turn it on under Configuration › Backups.`],
-    hop:m => ['Next router not known', `${m.device} sends this traffic to ${m.hop || 'another router'}, which Stratum does not read.`],
+    gateway:() => ['No gateway known', 'No known device routes for this network. Add its router or firewall.'],
+    controller:m => ['Rules not read', `${m.device || 'The controller'} manages this network, and UniFi and Meraki rules are not read. Check there that it is isolated.`],
+    gateways:m => ['Two gateways', `${m.device} and another device both route for this network. Enter the gateway on IP addresses.`],
+    rules:m => ['Rules not read', `No rules of ${m.device}. It needs a REST API token with Read on Firewall.`],
+    vendor:m => ['Rules not read', `Only FortiGate rules are read. Check ${m.device} by hand.`],
+    zones:m => ['Zones not read', `A rule on ${m.device} may name a zone. Shown after the Stratum Relay is updated.`],
+    vdom:m => ['VDOM not clear', `${m.device} has several VDOMs, and no rule names these interfaces.`],
+    mode:m => ['Policy-based mode', `${m.device} uses policy-based mode, which is not compared.`],
+    backup:m => ['Access lists not read', `Needs a configuration backup of ${m.device}. Turn it on under Configuration › Backups.`],
+    hop:m => ['Next router not known', `${m.device} sends this traffic to ${m.hop || 'another router'}, which is not read.`],
     loop:m => ['Routing loop', `The routing tables send this traffic back to ${m.device}.`],
     many:m => ['Too many rules', `The rules of ${m.device} name too many ports to compare.`],
   };
@@ -98,18 +98,18 @@ const segmentationView = (() => {
   const how = {name:'From its name', devices:'From its devices', controller:'Set on the controller', person:'Set by a person'};
   function networks(s, roles) {
     const list = Object.entries(roles);
-    return `<section class="op-box scan-table"><h2>What each network is for</h2><p>Stratum guesses this from names and devices. Correct it where it is wrong: the check depends on it.</p>
+    return `<section class="op-box scan-table"><h2>What each network is for</h2><p>A guess from names and devices. Correct it where it is wrong: the check depends on it.</p>
       ${s.networks.length ? table(['Network', 'Used for', 'Devices', 'Servers'], s.networks.map(n => [
         `${esc(n.name || (n.vlan ? 'VLAN ' + n.vlan : n.prefix))}<small>${esc([n.name && n.vlan ? 'VLAN ' + n.vlan : '', n.prefix].filter(Boolean).join(' · '))}</small>`,
         `<select data-role="${esc(n.prefix)}" aria-label="What ${esc(n.label)} is for">${options([['', n.guess ? `${roles[n.guess]} (guess)` : 'Not known'], ...list], n.how === 'person' ? n.role : '')}</select>${n.how ? `<small>${how[n.how]}</small>` : ''}`,
         formatCount(n.devices),
         n.server_count ? `${esc(some(n.servers.map(x => x.what), 2))}` : '<span class="muted">None known</span>']))
-        : '<p>Stratum knows no networks here yet. They come from routing tables, DHCP servers and controllers, or add them under Network › IP addresses.</p>'}</section>`;
+        : '<p>No networks yet. Add them under Network › IP addresses, or wait for routing tables and DHCP.</p>'}</section>`;
   }
   function mixed(sites) {
     const rows = sites.flatMap(s => s.mixed.map(m => ({...m, s, net:s.of[m.room]})));
     if (!rows.length) return '';
-    return `<section class="panel"><div class="panel-title"><h2>In the same network as servers</h2></div><p class="wclient-meta">No firewall rule can come between devices in one network. Move these to a network of their own.</p><ul class="sec-lines">${rows.map(r =>
+    return `<section class="panel"><div class="panel-title"><h2>In the same network as servers</h2></div><p class="wclient-meta">No firewall rule works within one network. Move these to their own.</p><ul class="sec-lines">${rows.map(r =>
       `<li class="sec-line seg-gap"><span class="sec-name"><b>${plural(r.count, r.kind === 'camera' ? 'camera' : 'phone')}</b></span><span class="sec-state"><span>${esc(r.net.label)}</span><small>${esc($('site').value ? '' : r.s.site)}</small></span></li>`).join('')}</ul></section>`;
   }
 
@@ -122,8 +122,8 @@ const segmentationView = (() => {
     let turn = 0;
     const draw = p => {
       body.innerHTML = `${p.connections.length ? `<p>Everything not ticked here stops.</p><ul class="seg-keep">${p.connections.map(k => `<li><label><input type="checkbox" value="${esc(k.key)}" ${k.keep ? 'checked' : ''}> <span>${esc(k.what)} <small>${esc(k.protocol.toUpperCase())} ${k.port} on ${esc(at(k))}${k.clients ? `, used by ${plural(k.clients, 'device')} in the last day` : ', not seen in use'}</small></span></label></li>`).join('')}</ul>`
-          : '<p>Stratum knows nothing that needs this connection. All of it stops.</p>'}
-        <p>Stratum does not change ${esc(p.device.name)}. Paste these lines into its command line${p.device.kind === 'switch' ? ', in configuration mode' : ''}.</p>
+          : '<p>Nothing known needs this connection. All of it stops.</p>'}
+        <p>Paste these lines on ${esc(p.device.name)} yourself${p.device.kind === 'switch' ? ', in configuration mode' : ''}.</p>
         <div class="q-lines"><pre>${esc(p.lines)}</pre></div><button type="button" data-copy>Copy</button>
         <ul class="seg-notes">${p.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul><p class="speed-error" role="alert" data-bad></p>`;
       body.querySelector('[data-copy]').onclick = async e => {
@@ -148,7 +148,7 @@ const segmentationView = (() => {
     await read();
   }
   function accept(s, x) {
-    opUI.panel('Mark as meant to be so', `<p><b>${esc(heading(x, s.of[x.source], s.of[x.target]))}</b></p><p>It no longer counts as a finding. If something else opens between these networks, it counts again.</p>
+    opUI.panel('Mark as meant to be so', `<p><b>${esc(heading(x, s.of[x.source], s.of[x.target]))}</b></p><p>No longer a finding, until something else opens between these networks.</p>
       <label>Why (optional)<input name="note" maxlength="200" placeholder="Cameras record to this server"></label><footer>${opUI.action('Mark', true)}</footer>`,
       async v => { await api('segmentation/accept', {site:s.site, source:x.source, target:x.target, note:v.note}); $('guide').close(); securityOverview.stale(); again() });
   }
@@ -162,9 +162,9 @@ const segmentationView = (() => {
     const serious = found.filter(({x}) => x.severity !== 'low'), blind = all.filter(({x}) => x.state === 'unknown' && !x.accepted && !x.proved).length;
     const closed = all.filter(({x}) => ['blocked', 'needed'].includes(x.state) && !x.proved).length;
     const lead = !sites.some(s => s.networks.length) ? 'Stratum knows no networks here yet.'
-      : !all.length ? 'There is nothing to compare yet. Stratum found no guest, camera or phone network, or no network with servers. Say below what each network is for.'
+      : !all.length ? 'Nothing to compare yet. Say below what each network is for.'
       : serious.length ? `${plural(serious.length, 'connection')} between networks should not be open.`
-      : blind ? 'No gap was found, but not everything could be checked.' : 'Guests, cameras and phones cannot reach the servers.';
+      : blind ? 'No gap found, but not everything could be checked.' : 'Guests, cameras and phones cannot reach the servers.';
     const tile = (label, n, bad) => `<div class="metric ${bad && n ? 'weak' : ''}"><span>${label}</span><strong>${formatCount(n)}</strong></div>`;
     const shown = state.all ? found : found.slice(0, 20);
     root.innerHTML = `<div class="ipam seg"><section class="panel"><div class="wclient-stats">${tile('Open', serious.length, true)}${tile('Closed', closed)}${tile('Not known', blind)}</div>
@@ -172,8 +172,8 @@ const segmentationView = (() => {
       ${found.length ? `<section class="panel hist flows"><div class="flow-tables ids-found"><ul class="ids-findings">${shown.map(({s, x}) => card(s, x, s.of[x.source], s.of[x.target], all.findIndex(y => y.x === x))).join('')}</ul></div>${shown.length < found.length ? `<p class="net-note"><button type="button" class="link" data-all>Show all ${formatCount(found.length)}</button></p>` : ''}</section>` : ''}
       ${mixed(sites)}${sites.map(matrix).join('')}${unknown(sites)}
       ${kept.length ? `<section class="panel"><div class="panel-title"><h2>Meant to be so</h2></div><ul class="fwr-kept">${kept.map(({s, x}) => `<li><span><b>${esc(s.of[x.source].label)} to ${esc(s.of[x.target].label)}</b><small>${esc([$('site').value ? '' : s.site, x.accepted.actor, day(x.accepted.updated), x.accepted.note].filter(Boolean).join(', '))}</small></span><button type="button" data-reopen="${all.findIndex(y => y.x === x)}">Check again</button></li>`).join('')}</ul></section>` : ''}
-      ${one ? networks(one, data.roles) : '<p class="wclient-meta">Choose one site at the top to see and correct what its networks are for.</p>'}
-      <p class="fwr-foot">This check reads routing tables, FortiGate rules, access lists from configuration backups and flow records. It sends nothing to a device. IPv4 only.${one && !one.flows ? ' This site sends no flow records, so connections in use cannot be shown.' : ''}</p></div>`;
+      ${one ? networks(one, data.roles) : '<p class="wclient-meta">Choose one site at the top to correct what its networks are for.</p>'}
+      <p class="fwr-foot">From routing tables, FortiGate rules, backed-up access lists and flow records. IPv4 only.${one && !one.flows ? ' No flow records here, so connections in use are unknown.' : ''}</p></div>`;
     const on = (query, work) => root.querySelectorAll(query).forEach(b => b.onclick = () => work(b));
     on('[data-plan]', b => plan(all[b.dataset.plan].s, all[b.dataset.plan].x));
     on('[data-accept]', b => accept(all[b.dataset.accept].s, all[b.dataset.accept].x));

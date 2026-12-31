@@ -101,7 +101,7 @@ def test_empty_pages_say_why(firewall):  # noqa: F811
         ).result()
         again()
         to("threatintel")
-        expect(g.locator(".ti")).to_contain_text("names in firewall logs (newest")
+        expect(g.locator(".ti")).to_contain_text("firewall names (newest")
         expect(g.locator(".ti")).to_contain_text(BAD)
         shot("4-threat-intelligence")
         to("firewall")

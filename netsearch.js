@@ -32,10 +32,10 @@ const netSearch = (() => {
     learned:['learned', 'Learned here', 'The only MAC address on this access port.'],
     advertised:['advertised', 'Advertised here', 'It sent LLDP or CDP from this port.'],
     switch:['learned', 'On this switch', 'The switch does not say on which port.'],
-    shared:['shared', 'Shared port', 'Several MAC addresses are on this port. A phone, hub or small switch may sit between.'],
+    shared:['shared', 'Shared port', 'Several MAC addresses here: maybe a phone, hub or small switch in between.'],
     behind:['behind', 'Behind a neighbor', 'It is connected through the device on this port.'],
-    uplink:['uplink', 'Seen through an uplink', 'It is further along: no switch closer to it reports it.'],
-    transit:['transit', 'Seen on a trunk', 'It is further along: no switch closer to it reports it.'],
+    uplink:['uplink', 'Seen through an uplink', 'It is further along than any switch reports.'],
+    transit:['transit', 'Seen on a trunk', 'It is further along than any switch reports.'],
     wireless:['learned', 'Wi-Fi', ''],
     virtual:['learned', 'Virtual machine', '']
   };
@@ -79,7 +79,7 @@ const netSearch = (() => {
         <span class="ns-place">${place}<small>${esc([c.site, s && network(s)].filter(Boolean).join(' · '))}</small></span>
         <span class="ns-ip"><span class="mono">${esc(c.ip || 'No IP address')}</span>${then ? `<small>Had ${what} until ${esc(moment(then.last_seen))}</small>` : ''}</span>
         ${live}</summary>
-      <div class="ns-body">${c.stays.length ? stays(c, limited) : `<p class="ns-note">${c.lease ? `Known from a DHCP lease for ${esc(c.lease.ip)}, last reported ${ago(c.lease.last_seen)}.` : 'Known by name only.'} It may sit behind a device Stratum does not manage.</p>`}
+      <div class="ns-body">${c.stays.length ? stays(c, limited) : `<p class="ns-note">${c.lease ? `Known from a DHCP lease for ${esc(c.lease.ip)}, last reported ${ago(c.lease.last_seen)}.` : 'Known by name only.'} It may be behind an unmanaged device.</p>`}
         ${c.current || !c.stays.length ? `<button type="button" data-drill="${i}">Everything about this client</button>` : ''}</div></details>`;
   }
   function drill(c) {
@@ -111,7 +111,7 @@ const netSearch = (() => {
   function reach(data) {
     const since = data.recorded;
     if (!data.clients) return '';
-    if (!since) return 'Stratum records places from now on. The first ones appear a few minutes after a switch or controller reports.';
+    if (!since) return 'Places are recorded from now on.';
     return `Checked every 2 minutes and kept for ${plural(data.days, 'day')}.${now() - since < data.days * 86400 ? ` Recorded since ${esc(moment(since))}.` : ''}`;
   }
   // Never claims more than the time places have been recorded for.
@@ -123,8 +123,8 @@ const netSearch = (() => {
     if (data.short) return `<p class="ns-note">Type at least two characters.</p>`;
     const list = data.clients || [];
     const other = data.devices.length + data.subnets.length + data.vlans.length + (data.notes?.length || 0) + (data.written?.length || 0);
-    const count = data.total > list.length ? `The first ${formatCount(list.length)} of ${plural(data.total, 'client')}. Type more to narrow it down.` : plural(list.length, 'client');
-    const clients = !data.clients ? `<section class="panel"><p class="ns-note">Clients need an administrator account, because the answers hold full MAC addresses and where people were. Devices, VLANs and subnets are shown.</p></section>`
+    const count = data.total > list.length ? `The first ${formatCount(list.length)} of ${plural(data.total, 'client')}. Type more to narrow it.` : plural(list.length, 'client');
+    const clients = !data.clients ? `<section class="panel"><p class="ns-note">Clients are for administrators only. Devices, VLANs and subnets are shown.</p></section>`
       : list.length ? `<section class="panel"><div class="panel-title"><h2>Clients</h2><span class="ns-count">${count}</span></div><div class="ns-clients">${list.map((c, i) => card(c, data, i, state.open ? state.open.has(c.site + c.mac) : list.length === 1)).join('')}</div></section>`
       : other ? `<p class="ns-note">${esc(none(data))}</p>` : `<section class="panel">${empty('search', 'Nothing found', none(data))}</section>`;
     // The VLAN itself comes before the clients on it.
@@ -135,7 +135,7 @@ const netSearch = (() => {
   // ------------------------------------------------------------ the page
 
   const form = `<div class="netsearch"><form class="ns-box" role="search"><label class="field">${icon('search')}<input type="search" id="ns-query" maxlength="120" autocomplete="off" spellcheck="false" aria-label="Search the network" placeholder="MAC address, IP address, host name or VLAN"></label><button type="submit" class="primary">Search</button></form>
-    <p class="ns-hint">Every site at once. Part of a MAC address or name is enough, and <span class="mono">10.1.2.0/24</span> finds a whole network.</p><div id="ns-answer" aria-live="polite"></div><p class="ns-reach"></p></div>`;
+    <p class="ns-hint">Searches every site. Part of a MAC address or name is enough, and <span class="mono">10.1.2.0/24</span> finds a whole network.</p><div id="ns-answer" aria-live="polite"></div><p class="ns-reach"></p></div>`;
   function draw(root) {
     const box = root.querySelector('#ns-answer');
     if (!box) return;

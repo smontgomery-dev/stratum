@@ -112,10 +112,10 @@ const quarantineView = (() => {
   }
 
   const LABELS = {
-    vlan:['Move it to a quarantine VLAN','Its switch port joins a VLAN you set aside. The client stays connected but can only reach what that VLAN allows.'],
-    shut:['Shut its switch port','The client loses its connection at once. This is the strictest choice, and it works with any device.'],
-    block:['Block it on the controller','The controller refuses its MAC address, on every access point and port it manages.'],
-    firewall:['Block it at the firewall','The FortiGate drops everything it sends through it and ends its open connections. It works wherever the client is connected, but does not separate it from its own network.'],
+    vlan:['Move it to a quarantine VLAN','Its port joins your quarantine VLAN. It reaches only what that VLAN allows.'],
+    shut:['Shut its switch port','It loses its connection at once. Works with any device.'],
+    block:['Block it on the controller','The controller refuses its MAC address everywhere it manages.'],
+    firewall:['Block it at the firewall','The FortiGate drops its traffic and ends its connections. Its own network stays reachable.'],
   };
   function form(note = '') {
     const k = known, open = k.quarantines.filter(q=>['waiting','applying','active','releasing'].includes(q.state));
@@ -128,9 +128,9 @@ const quarantineView = (() => {
     // One click turns on what this person may turn on (firewall_access.py, Settings › Device writes).
     const wake = !walls.length && !open.some(q=>q.method==='firewall') ? k.firewalls.find(f=>f.can_enable) : null;
     const wakeButton = wake ? `<button type="button" data-q-wall="${esc(wake.id)}">Turn on quarantine at ${esc(wake.name)}</button>` : '';
-    const wakeHint = wake && !wake.writes ? '<p class="q-hint">This also turns on Settings › Device writes › Block clients on controllers and firewalls, which counts for the whole installation.</p>' : '';
+    const wakeHint = wake && !wake.writes ? '<p class="q-hint">This also turns on Settings › Device writes › Block clients on controllers and firewalls, for the whole installation.</p>' : '';
     const pick = saved?.method && usable.includes(saved.method) ? saved.method : usable.includes('vlan') && k.vlan ? 'vlan' : usable.includes('shut') && !k.vlan ? 'shut' : usable[0];
-    const where = k.place ? `${k.place.current ? 'Connected to' : 'Last seen on'} <b>${esc([k.place.device_name,k.place.port ? shortPort(k.place.port) : null].filter(Boolean).join(' · '))}</b>${k.place.vlan!=null ? `, VLAN ${esc(k.place.vlan)}` : ''}${k.place.detail ? `, ${esc(k.place.detail)}` : ''}` : 'Not seen on a managed switch, controller or virtual host.';
+    const where = k.place ? `${k.place.current ? 'Connected to' : 'Last seen on'} <b>${esc([k.place.device_name,k.place.port ? shortPort(k.place.port) : null].filter(Boolean).join(' · '))}</b>${k.place.vlan!=null ? `, VLAN ${esc(k.place.vlan)}` : ''}${k.place.detail ? `, ${esc(k.place.detail)}` : ''}` : 'Not seen on a managed switch, controller or host.';
     const held = open.map(summary).join('');
     if (!usable.length || (heldHere && !saved?.more)) {
       const reasons = [...new Set(Object.entries(k.methods).filter(([m])=>m==='firewall' ? k.firewalls.length || !k.place : k.place?.kind==='wireless' ? m==='block' : k.place?.kind==='wired' ? m!=='block' : true).map(([,why])=>why).filter(Boolean))];
@@ -148,15 +148,15 @@ const quarantineView = (() => {
       <fieldset class="q-methods"><legend>How</legend>${Object.entries(LABELS).filter(([m])=>open.length ? usable.includes(m) : !k.methods[m] || (m==='firewall' ? k.firewalls.length : m==='block' ? k.place?.kind==='wireless' || k.can_enable_block : k.place?.kind==='wired')).map(([m,[title,text]])=>`<label class="${k.methods[m] ? 'off' : ''}"><input type="radio" name="method" value="${m}" ${m===pick ? 'checked' : ''} ${k.methods[m] ? 'disabled' : ''}>
         <span><b>${title}</b><small>${esc(k.methods[m] || text)}</small></span></label>`).join('')}</fieldset>
       ${wakeButton ? `<p class="q-wake">${wakeButton}</p>${wakeHint}` : ''}
-      <div data-for="firewall">${walls.length>1 ? `<label>Firewall <select name="wall">${options(walls.map(f=>[f.id,f.name]),s.wall || walls[0].id)}</select></label>` : ''}<p class="q-hint">${walls.length ? `${esc(walls.length>1 ? 'It' : walls[0].name)} bans ${esc(k.addresses.join(', '))}. Stratum moves the ban along when the client gets another address.` : ''}</p></div>
+      <div data-for="firewall">${walls.length>1 ? `<label>Firewall <select name="wall">${options(walls.map(f=>[f.id,f.name]),s.wall || walls[0].id)}</select></label>` : ''}<p class="q-hint">${walls.length ? `${esc(walls.length>1 ? 'It' : walls[0].name)} bans ${esc(k.addresses.join(', '))}. The ban follows when its address changes.` : ''}</p></div>
       <div data-for="vlan"><label>Quarantine VLAN <input name="vlan" inputmode="numeric" maxlength="4" autocomplete="off" list="quarantine-vlans" value="${esc(s.vlan)}" placeholder="1 to 4094"></label>
         <datalist id="quarantine-vlans">${k.vlans.map(v=>`<option value="${v}">`).join('')}</datalist>
-        <p class="q-hint">Stratum moves the port. Your firewall decides what this VLAN can reach, so check that it has no route to the rest of the network.</p>
-        <label class="q-check" data-remember><input type="checkbox" name="remember" ${s.remember ? 'checked' : ''}><span>Use this VLAN for the whole site from now on</span></label>
-        <label class="q-check"><input type="checkbox" name="restart" ${s.restart ? 'checked' : ''}><span>Restart the link, so the client asks for a new IP address. The port is down for about 10 seconds</span></label></div>
+        <p class="q-hint">Check that this VLAN has no route to the rest of the network. Your firewall decides that.</p>
+        <label class="q-check" data-remember><input type="checkbox" name="remember" ${s.remember ? 'checked' : ''}><span>Always use this VLAN at this site</span></label>
+        <label class="q-check"><input type="checkbox" name="restart" ${s.restart ? 'checked' : ''}><span>Restart the link for a new IP address. The port is down for about 10 seconds</span></label></div>
       <label>End <select name="hours">${options(HOURS.map(([k,v])=>[k,k ? 'After '+v : v]),s.hours)}</select></label>
       <label>Reason <input name="reason" maxlength="300" autocomplete="off" value="${esc(s.reason)}" placeholder="${k.approval ? 'Shown to the approver' : 'Optional'}"></label>
-      ${k.can_save ? `<label class="q-check" data-for="vlan shut"><input type="checkbox" name="save" ${s.save ? 'checked' : ''}><span>Save to startup, so a switch restart does not end the quarantine</span></label>` : ''}
+      ${k.can_save ? `<label class="q-check" data-for="vlan shut"><input type="checkbox" name="save" ${s.save ? 'checked' : ''}><span>Save to startup, so a restart does not end it</span></label>` : ''}
       <p class="q-error" role="alert" hidden></p>
       <div class="actions"><button type="button" data-q-cancel>Cancel</button><button class="primary">Review</button></div></form>`);
     wire(body,open,changed);
@@ -172,7 +172,7 @@ const quarantineView = (() => {
       saved = {method,vlan,hours:e.hours.value,reason:e.reason.value.trim(),restart:e.restart.checked,remember:e.remember.checked,save:!!e.save?.checked,wall:e.wall?.value || walls[0]?.id,more:saved?.more};
       if (method==='vlan' && !(/^\d{1,4}$/.test(vlan) && +vlan>=1 && +vlan<=4094)) {
         const box = f.querySelector('.q-error');
-        box.textContent = 'Enter the quarantine VLAN, a number from 1 to 4094.'; box.hidden = false;
+        box.textContent = 'Enter a VLAN from 1 to 4094.'; box.hidden = false;
         e.vlan.focus();
         return;
       }
@@ -231,7 +231,7 @@ const quarantineView = (() => {
   }
   async function review() {
     const mine = ++run, s = saved, wall = s.method==='firewall', block = s.method==='block' || wall;
-    waiting(block ? 'Preparing the change…' : 'Reading the port…',block ? 'Nothing is sent yet.' : `Getting its current settings from ${known.place.device_name}. Nothing is changed yet.`);
+    waiting(block ? 'Preparing the change…' : 'Reading the port…',block ? 'Nothing is sent yet.' : `Reading its settings from ${known.place.device_name}. Nothing is changed yet.`);
     try {
       const revision = block ? '' : await read(mine);
       if (!alive(mine)) return;
@@ -275,7 +275,7 @@ const quarantineView = (() => {
   async function follow(id,mine) {
     const started = Date.now();
     let q = null;
-    waiting('Sending the change…','The device is read back afterwards to confirm it. You can close this window: the change goes on.');
+    waiting('Sending the change…','You can close this window: the change goes on and is checked.');
     try {
       do {
         await pause(Date.now()-started<10000 ? 600 : 2000);
@@ -291,7 +291,7 @@ const quarantineView = (() => {
   function finished(q) {
     const name = known.name || known.mac;
     const say = {waiting:['ok','Sent for approval','Nothing changes until another administrator approves it.'],active:q.stuck ? ['failed','Still in quarantine',''] : ['ok',`${name} is in quarantine`,q.method==='shut' ? 'Its port is down.' : q.method==='firewall' ? 'The firewall blocks its traffic.' : ''],
-      released:['ok',`${name} is released`,'Everything is back as it was.'],failed:['failed','Not quarantined','']}[q.state] || ['','Still on its way','This can take a few minutes. Security › Quarantine shows when it is done.'];
+      released:['ok',`${name} is released`,'Everything is back as it was.'],failed:['failed','Not quarantined','']}[q.state] || ['','Still on its way','This can take a few minutes. See Security › Quarantine.'];
     draw(`<div class="q-note ${say[0]}" role="status"><b>${esc(say[1])}</b>${say[2] ? `<p>${esc(say[2])}</p>` : ''}</div>${summary(q)}<div class="actions"><button type="button" data-q-cancel>Close</button></div>`);
     wire(body,[q],changed);
   }
@@ -316,12 +316,12 @@ const quarantineView = (() => {
     const key = JSON.stringify([site,past,{...data,now:Math.floor(data.now/60)},advice.sites]);
     if (root.quarantineKey===key && root.children.length) { adviceView.mount(); return }
     root.quarantineKey = key;
-    const off = [data.ports ? '' : 'Port changes are turned off, so clients cannot be moved or shut off at their port.',data.block ? '' : 'Blocking clients on wireless controllers, UniFi consoles and FortiGates is off.'].filter(Boolean);
+    const off = [data.ports ? '' : 'Port changes are off, so clients cannot be moved or shut off at their port.',data.block ? '' : 'Blocking on wireless controllers, UniFi consoles and FortiGates is off.'].filter(Boolean);
     const rows = past ? data.past : data.past.slice(0,10);
     root.innerHTML = `<div class="ipam quarantine-page">${adviceView.slot('open')}<section class="panel"><div class="panel-title"><h2>${objectIcon('quarantine')} In quarantine${data.open.length ? ` · ${formatCount(data.open.length)}` : ''}</h2><button type="button" data-q-go="site-clients">${icon('plus')}Choose a client</button></div>
-        ${data.open.length ? `<div class="q-cards">${data.open.map(card).join('')}</div>` : empty('shield','No client is in quarantine','Open a client in Network › Clients and choose Quarantine.')}
-        ${off.length ? `<p class="wclient-meta">${off.map(esc).join(' ')} ${platformAdmin ? '<button type="button" class="link" data-q-writes>Open Device writes</button>' : 'A platform administrator can change this in Settings › Device writes.'}</p>` : ''}</section>
-      <section class="panel"><div class="panel-title"><h2>Quarantine VLAN</h2></div><p class="wclient-meta">Each site can have one. Stratum moves ports into it, and your firewall decides what it can reach. Give it no route to the rest of the network.</p>
+        ${data.open.length ? `<div class="q-cards">${data.open.map(card).join('')}</div>` : empty('shield','No client is in quarantine','Choose Quarantine on a client in Network › Clients.')}
+        ${off.length ? `<p class="wclient-meta">${off.map(esc).join(' ')} ${platformAdmin ? '<button type="button" class="link" data-q-writes>Open Device writes</button>' : 'A platform administrator can change this under Settings › Device writes.'}</p>` : ''}</section>
+      <section class="panel"><div class="panel-title"><h2>Quarantine VLAN</h2></div><p class="wclient-meta">One per site. Give it no route to the rest of the network: your firewall decides what it can reach.</p>
         ${table(['Site','VLAN','Set by',''],data.sites.map((s,i)=>[esc(s.site),s.vlan ? `VLAN ${s.vlan}` : '<span class="muted">Not set</span>',esc(s.vlan ? s.actor : '—'),`<button type="button" data-q-vlan="${i}">${s.vlan ? 'Change' : 'Set'}</button>`]))}</section>
       ${adviceView.settings(advice)}
       ${data.past.length ? `<section class="panel"><div class="panel-title"><h2>Ended</h2></div>${table(['Client','Where',...(site ? [] : ['Site']),'What','Started','Ended','By'],rows.map(q=>[
@@ -339,7 +339,7 @@ const quarantineView = (() => {
       const s = data.sites[Number(b.dataset.qVlan)];
       panel(`Quarantine VLAN at ${s.site}`,`<label>VLAN <input name="vlan" inputmode="numeric" maxlength="4" autocomplete="off" value="${esc(s.vlan ?? '')}" placeholder="1 to 4094, or empty for none"></label><p>Clients already in quarantine stay where they are.</p><footer>${action('Save',true)}</footer>`,async v=>{
         const text = v.vlan.trim();
-        if (text && !(/^\d{1,4}$/.test(text) && +text>=1 && +text<=4094)) throw Error('Enter a number from 1 to 4094, or leave it empty.');
+        if (text && !(/^\d{1,4}$/.test(text) && +text>=1 && +text<=4094)) throw Error('Enter 1 to 4094, or leave it empty.');
         await api('quarantine/settings',{site:s.site,vlan:text ? +text : null});
         $('guide').close(); again();
       });

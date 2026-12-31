@@ -80,12 +80,12 @@ const monitor = (() => {
   }
   function explain(d,p,e) {
     if (!p && e && e.port==null) return {kind:'switch',label:'Connected to this switch',rank:1,
-      reason:'UniFi reports the switch this client connects through, but not the port.'};
+      reason:'UniFi reports the switch, but not the port.'};
     if (!p) return {kind:'unknown',label:'Unmatched port',rank:7,
-      reason:'This port is not in the switch’s latest interface list, so the sighting cannot be placed.'};
+      reason:'This port is not in the switch’s latest interface list.'};
     const here=shortPort(p.port);
     if (e?.name) return {kind:'advertised',label:'Advertised here',rank:0,
-      reason:`Sent LLDP or CDP from this MAC on ${here}. The switch matched the source MAC to the local port.`};
+      reason:`Sent LLDP or CDP from this MAC on ${here}.`};
     const peers=peersOf(d,p);
     const find=peers.length ? siteLookup(d) : null;
     for (const n of peers) {
@@ -93,7 +93,7 @@ const monitor = (() => {
       if (peer && peer!==d) {
         const reporting=available(peer);
         return {kind:'uplink',label:'Seen through uplink',rank:5,peer,peerPort:n.remote_port,
-          reason:`${here} connects to ${peer.name}, a managed switch. The client is attached further along.`+
+          reason:`${here} connects to ${peer.name}, a managed switch. The client is further along.`+
             (reporting ? '' : ` Evidence ends here: ${peer.name} has no current client report.`)};
       }
     }
@@ -104,15 +104,15 @@ const monitor = (() => {
       const via=caps.includes('telephone')?'phone':caps.includes('access-point')?'access point':
         caps.some(c=>['bridge','router'].includes(c))?'unmanaged switch':'neighbor';
       return {kind:'behind',label:'Behind '+via,rank:2,through:peerName(n),
-        reason:`Learned through ${peerName(n)}${what?' ('+what+')':''}, which advertises itself on ${here}. This MAC is a separate device.`+
+        reason:`Learned through ${peerName(n)}${what?' ('+what+')':''} on ${here}. This MAC is a separate device.`+
           (via==='unmanaged switch'?` Evidence ends here: Stratum does not manage ${peerName(n)}.`:'')};
     }
     if (/trunk/i.test(p.vlan)) return {kind:'transit',label:'Trunk',rank:6,
-      reason:`Learned on trunk ${here} with no neighbor report. Evidence ends at this port.`};
+      reason:`Learned on trunk ${here}, without a neighbor report.`};
     if (p.mac_count>1) return {kind:'shared',label:'Shared port',rank:3,
-      reason:`One of ${formatCount(p.mac_count)} MACs on ${here}. A phone, hub or unmanaged switch may sit between.`};
+      reason:`One of ${formatCount(p.mac_count)} MACs on ${here}. Probably behind a phone, hub or unmanaged switch.`};
     return {kind:'learned',label:'Learned here',rank:1,
-      reason:`The only MAC on access port ${here}. Direct attachment is likely but not confirmed.`};
+      reason:`The only MAC on access port ${here}. Probably attached here.`};
   }
   const tag=x=>`<span class="observation ${x.kind}" title="${esc(x.reason)}">${esc(x.label)}</span>`;
   // Name switches whose evidence is missing so a trace never implies full coverage.
@@ -122,7 +122,7 @@ const monitor = (() => {
     const names=missing.slice(0,4).map(s=>s.name+' ('+(fresh(s)?(s.latest.learned_count==null?'no client table':'report expired'):labels[status(s)].toLowerCase())+')');
     return `${switches.length-missing.length} of ${switches.length} switches reported. No evidence from ${names.join(', ')}${missing.length>4?' and '+(missing.length-4)+' more':''}.`;
   }
-  const caution='A learned MAC can be behind an uplink, phone or access point.';
+  const caution='It can be behind an uplink, phone or access point.';
   function port(p,report,d) {
     const peers=report.peers.get(p.port)||[], rows=report.rows.get(p.port)||[];
     const resolve=peers.length ? neighborLookup(devices.filter(other=>other.site===d.site && other!==d)) : null;
@@ -136,8 +136,8 @@ const monitor = (() => {
         <span>${esc(n.protocol||'Neighbor')}</span></div>`;
     }).join('');
     let body='';
-    if (!report.current) body=isGateway(d)?'No current MAC table from this firewall. Wired clients come from switches at the site.':'No current MAC table for this switch.';
-    else if (!mayRead()) body=`${p.mac_count} learned · Sign in as an administrator for addresses.`;
+    if (!report.current) body=isGateway(d)?'No MAC table from this firewall. Wired clients come from the switches.':'No current MAC table for this switch.';
+    else if (!mayRead()) body=`${p.mac_count} learned · Addresses are for administrators.`;
     else if (typeof report.state!=='number') body='Client report unavailable. Waiting for the next refresh.';
     else if (rows.length) {
       const term=$('port-search').value.trim().toLowerCase();
@@ -145,12 +145,12 @@ const monitor = (() => {
       const visible=matching.length?matching:rows;
       const notes=new Map(rows.map(e=>[e,explain(d,p,e)]));
       const kinds=[...new Set([...notes.values()].map(x=>x.kind))];
-      const lead=kinds.length===1 ? notes.get(rows[0]).reason : `${rows.length} records with different explanations. Hover a label for the reason.`;
+      const lead=kinds.length===1 ? notes.get(rows[0]).reason : `${rows.length} records with different explanations. Hover a label.`;
       body=`<p class="observation-lead">${esc(lead)}</p>`+
         table(['MAC address','VLAN','Advertised name','IP address','Observation','Site lookup'],visible.slice(0,50).map(e=>[
           esc(e.mac),esc(e.vlan),esc(e.name),esc(e.ip),tag(notes.get(e)),
           `<button class="trace-link" data-mac="${esc(e.mac)}" data-vlan="${esc(e.vlan)}">${icon('search')}Trace MAC</button>`]))+
-        (visible.length>50 || visible.length!==rows.length?`Showing ${Math.min(visible.length,50)} of ${rows.length}. Search by MAC to narrow the list.`:'');
+        (visible.length>50 || visible.length!==rows.length?`${Math.min(visible.length,50)} of ${rows.length}. Search by MAC.`:'');
     } else body='No dynamic MACs learned.';
     return `<div class="port-clients">${cards}<div class="learned-head"><b>Wired clients</b><span>RX ${rate(p[rx])} · TX ${rate(p[tx])}</span></div>${body}</div>`;
   }
@@ -184,9 +184,9 @@ const monitor = (() => {
       seen.sort((a,b)=>a.why.rank-b.why.rank || collator.compare(a.s.name,b.s.name));
       const best=seen[0]?.why;
       const verdict=!seen.length ? '' : best.kind==='advertised' ? `Advertised on ${seen[0].s.name} ${shortPort(seen[0].e.port)}.` :
-        best.kind==='learned' ? `Most likely attached at ${seen[0].s.name} ${shortPort(seen[0].e.port)}. Not confirmed by a neighbor report.` :
+        best.kind==='learned' ? `Probably at ${seen[0].s.name} ${shortPort(seen[0].e.port)}, not confirmed by a neighbor.` :
         best.kind==='behind' ? `Connected through ${best.through} on ${seen[0].s.name} ${shortPort(seen[0].e.port)}.` :
-        'No access-port sighting. The client may sit behind a device Stratum does not manage.';
+        'Not seen on an access port. It may be behind an unmanaged device.';
       traceResults.innerHTML=`<div class="trace-meta"><b>${esc(mac)}</b> · VLAN ${esc(vlan)} · ${esc(d.site)}</div>
         ${verdict?`<p class="trace-verdict">${esc(verdict)}</p>`:''}
         <p>${esc(coverage(local,reported))} Other VLANs, sites and organizations are excluded.</p>`+
@@ -250,7 +250,7 @@ const monitor = (() => {
   async function clients(view,map=false) {
     const scope=key();
     if (!mayRead()) {
-      view.innerHTML='<p class="panel discovery-note">Full addresses require an administrator account. Select a switch to view counts by port.</p>';
+      view.innerHTML='<p class="panel discovery-note">Addresses need an administrator account. Select a switch for counts by port.</p>';
       return;
     }
     if (view.dataset.scope!==scope || !view.querySelector('input')) {
@@ -303,7 +303,7 @@ const monitor = (() => {
       if (start>=hits.length) start=0;
       field.dataset.start=start;
       const batch=hits.slice(start,start+size);
-      if (!batch.length) list.innerHTML=`<p class="discovery-note">${reporting ? 'No matching addresses.' : 'No current reports. Check the release, table permissions and collector access.'}</p>`;
+      if (!batch.length) list.innerHTML=`<p class="discovery-note">${reporting ? 'No matching addresses.' : 'No reports. Check the release, permissions and collector access.'}</p>`;
       else if (map) list.innerHTML=batch.map(({d,entry:e,why})=>`<button ${link(d,e.port)} title="${esc(why.reason)}">
           <strong>${esc(e.mac)}</strong><span>${esc(d.name)} · ${esc(shortPort(e.port))}</span>
           <small>${esc([e.name,e.ip].filter(Boolean).join(' · ') || why.label)} · VLAN ${esc(e.vlan)}</small></button>`).join('');
@@ -350,12 +350,12 @@ const monitor = (() => {
   }
   // Why a switch shows no rate per port, in the terms of its own platform.
   function noRates(d,uplink) {
-    if (d.platform==='iosxe') return 'No physical port rates reported. Check IOS XE interface statistics.';
+    if (d.platform==='iosxe') return 'No port rates reported. Check the IOS XE interface statistics.';
     if (d.platform!=='unifi-device') return 'This switch reports no traffic per port.';
     // Another switch of the same console with rates means that the sign-in is not the reason.
     const others=devices.some(o=>o.parent===d.parent && o!==d && busiest(o.latest).length);
     const why=others?'':unifiDetail(devices.find(o=>o.id===d.parent));
-    return (uplink?'UniFi reports no traffic per port for this switch, so this is the traffic of its uplink.':'UniFi reports no traffic for this switch.')+
+    return (uplink?'UniFi reports no traffic per port, so this is the uplink.':'UniFi reports no traffic for this switch.')+
       (why && ' '+why.replace('them','the traffic per port'));
   }
   const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
@@ -467,7 +467,7 @@ const monitor = (() => {
       <label class="pin-check"><input name="rank" type="checkbox" ${prefs.rank===false?'':'checked'}>Show busiest ports of this switch</label>
       <fieldset class="noc-panels"><legend>Panels</legend>${Object.entries(panelNames).map(([k,label])=>
         `<label class="pin-check"><input name="panel" type="checkbox" value="${k}" ${hidden(prefs).has(k)?'':'checked'}>${label}</label>`).join('')}</fieldset>
-      <small>Saved in this browser for your account, organization and site filter.</small>
+      <small>Saved in this browser for this view.</small>
       <div class="actions"><button type="button">Cancel</button><button class="primary">Save dashboard</button></div>`;
     const select=form.elements.device, search=form.querySelector('[type=search]'), list=form.querySelector('.pin-list');
     function filter() {
@@ -594,9 +594,9 @@ const monitor = (() => {
   function noClients() {
     const rows=scoped();
     if (rows.some(d=>d.platform==='unifi-device') && !rows.some(d=>busiest(d.latest).length || d.platform==='c9800')) {
-      return 'UniFi reports no traffic per port here, so the traffic of each client cannot be measured.';
+      return 'UniFi reports no traffic per port here, so clients cannot be measured.';
     }
-    return 'No client traffic measured yet. It appears after two polls of a switch that reports traffic per port, or of a Catalyst 9800.';
+    return 'No client traffic yet. It appears after two polls.';
   }
   function clientsPanel(x) {
     const mode=extras.window;
@@ -619,7 +619,7 @@ const monitor = (() => {
         <div class="talker-volume"><strong>${mode==='now'?rate(nowRate(c)):bytes(c.rx+c.tx)}</strong>
           <span class="talker-bar" aria-hidden="true"><i style="width:${width}%"></i></span><small>${split}</small></div></li>`;
     }).join('');
-    const summary=x.clients.length?`<p class="noc-sub">${mode==='now'?'Current rate at the last poll, among the busiest clients of the past hour':`${bytes(x.total.rx+x.total.tx)} measured · ${plural(x.client_count,'client')}`} · Download ↓ is toward the client</p>`:'';
+    const summary=x.clients.length?`<p class="noc-sub">${mode==='now'?'At the last poll, among the busiest clients of the past hour':`${bytes(x.total.rx+x.total.tx)} measured · ${plural(x.client_count,'client')}`} · Download ↓ is toward the client</p>`:'';
     return section('clients','Top clients',rows?`${summary}<ol class="talker-list noc-talkers">${rows}</ol>`:
       quiet(x.clients.length?'No client is moving traffic right now.':noClients()),tabs);
   }
@@ -680,7 +680,7 @@ const monitor = (() => {
     const waiting=rows.filter(d=>status(d)==='pending').length;
     const all=`<button class="link" data-page="monitoring">All issues</button>`;
     const missing=failed(x.issues)?(x.issues?.error?'Issues could not be read. '+x.issues.error:'Loading issues…'):
-      extras.old.issues?'The last refresh of issues failed. This list may be out of date.':'';
+      extras.old.issues?'The last refresh failed. This list may be out of date.':'';
     const several=!$('site').value;
     const items=list.slice(0,isWall()?20:8).map(p=>`<li class="${p.tone}"><span class="health-dot" aria-hidden="true"></span>
       <div><b>${esc(p.what)}${p.subject?` <code>${esc(p.subject)}</code>`:''}${isNew(p)?' <em class="noc-new">New</em>':''}</b>${p.detail?`<small title="${esc(p.detail)}">${esc(p.detail)}</small>`:''}</div>
@@ -853,7 +853,7 @@ const monitor = (() => {
       ${show('summary',()=>summaryStrip(rows,list,fleet))}
       ${row(show('problems',()=>problemsPanel(list,rows,fleet)),show('devices',()=>devicesPanel(rows)))}
       ${isWall()?row(flow,ranked,top)+pinned:row(flow,ranked)+pinned+row(top,later && `<div class="noc-stack">${later}</div>`)}
-      ${board && !isWall()?`<p class="board-note">${history.length} polls · Local time · ${uplink?'Traffic of the uplink, as the UniFi controller reports it.':'Each direction sums physical ports separately. Forwarded traffic can appear in both.'}</p>`:''}`;
+      ${board && !isWall()?`<p class="board-note">${history.length} polls · Local time · ${uplink?'Uplink traffic, from the UniFi controller.':'Forwarded traffic can appear in both directions.'}</p>`:''}`;
     // Leave an unchanged board alone, so a refresh does not take the focus or a chart's cursor away.
     if (html===drawn) return;
     drawn=html;

@@ -19,7 +19,7 @@ const diagram3d = (() => {
       const script = document.createElement('script');
       script.src = './vendor/three.js';
       script.onload = () => { T = THREE; done() };
-      script.onerror = () => { loading = null; script.remove(); failed(Error('The 3D view could not be loaded. Check the connection and try again.')) };
+      script.onerror = () => { loading = null; script.remove(); failed(Error('The 3D view could not be loaded. Try again.')) };
       document.head.append(script);
     });
   }
@@ -252,7 +252,7 @@ const diagram3d = (() => {
       level = Math.min(EASE.length-1,level+(each>33 ? 2 : 1));
       count = 0; late = 0;
       traffic(topo); resize();
-    } else if (each>33.4 && ++late>4) leave('This computer cannot draw a site of this size smoothly in 3D, so the flat diagram is back.');
+    } else if (each>33.4 && ++late>4) leave('This computer is too slow for 3D here, so the flat diagram is back.');
   }
   function ask() {
     dirty = true;
@@ -321,7 +321,7 @@ const diagram3d = (() => {
     controls.addEventListener('change',ask);
     controls.addEventListener('start',() => { if (turn) { turn = false; button() } });
     host.querySelector('[data-turn]').onclick = () => { turn = !turn; button(); ask() };
-    canvas.addEventListener('webglcontextlost',e => { e.preventDefault(); leave('The browser stopped the 3D view, so the flat diagram is back.') });
+    canvas.addEventListener('webglcontextlost',e => { e.preventDefault(); leave('The browser stopped 3D, so the flat diagram is back.') });
     canvas.addEventListener('keydown',e => {
       const by = {ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,-.1],ArrowDown:[0,.1]}[e.key];
       if (e.key==='+' || e.key==='=') zoom(1.2); else if (e.key==='-') zoom(1/1.2); else if (e.key==='0') fit();
@@ -371,7 +371,7 @@ const diagram3d = (() => {
       if (!host) start();
     } catch {
       host = gl = null;
-      return leave('This browser cannot draw in 3D. Turn on hardware acceleration, or use the flat diagram.');
+      return leave('No 3D in this browser. Turn on hardware acceleration, or use the flat diagram.');
     }
     if (host.parentElement!==wrap) wrap.append(host);
     const key = JSON.stringify([tenant,topoView.site,document.documentElement.dataset.theme,topoView.aps,[...topo.place.values()].filter(p => p.d).map(p => [p.id,Math.round(p.x),Math.round(p.y),p.d.name,status(p.d)]),

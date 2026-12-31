@@ -141,7 +141,7 @@ const historyView = (() => {
       ['95th percentile in / out',`${rate(s.rx_p95)} / ${rate(s.tx_p95)}`],
       s.up!=null && ['Link up',share(s.up)]
     ])+chart(data.points,data,{title:data.port+' traffic',format:rate,lines:[{key:'tx'+peak,name:'Out',tone:'out'},{key:'rx'+peak,name:'In',tone:'in'}]})
-      +`<p class="net-note">${level==='max' ? 'The highest poll' : 'The average'} per ${each(data.step)}. Totals are worked out from the rate at each poll.</p>`;
+      +`<p class="net-note">${level==='max' ? 'The highest poll' : 'The average'} per ${each(data.step)}. Totals come from the rate at each poll.</p>`;
   }
   const portHover = (root,data) => hover(root.querySelector('.hist-chart'),data.points,data,p => [['Out',rate(p.tx)],['Highest out',rate(p.tx_max)],['In',rate(p.rx)],['Highest in',rate(p.rx_max)]]);
   const portPath = (device,port,hours,end=0) => query(`devices/${encodeURIComponent(device)}/long-history/port`,{port,hours,end});
@@ -173,27 +173,27 @@ const historyView = (() => {
 
   function interfacesTab(data) {
     const rows = data.interfaces.filter(p => matches([p.port,p.device_name,p.description,p.neighbor]));
-    if (!data.count) return empty('activity','No port traffic in this period','Traffic is recorded for devices that report port rates: Catalyst switches over RESTCONF, FortiSwitch, firewalls read over SNMP and virtual hosts. It is recorded from the first poll after this version was installed, plus the polls that were still stored.');
+    if (!data.count) return empty('activity','No port traffic in this period','Recorded for devices that report port rates: Catalyst over RESTCONF, FortiSwitch, firewalls over SNMP and virtual hosts.');
     const top = Math.max(1,...rows.map(p => p.rx_bytes+p.tx_bytes));
     return table(['Port','Device','Traffic','In','Out','Average use','Highest use','Change'],rows.map(p => [
       openButton('port',p.device,p.port,p.port,p.description || (p.neighbor ? 'to '+p.neighbor : '')),esc(p.device_name),
       meter(p.rx_bytes+p.tx_bytes,top,bytes(p.rx_bytes+p.tx_bytes)),
       `${rate(p.rx)}<small>highest ${rate(p.rx_max)}</small>`,`${rate(p.tx)}<small>highest ${rate(p.tx_max)}</small>`,
       p.use==null ? '—' : p.use+'%',p.use_max==null ? '—' : p.use_max+'%',change(p.change)]))
-      +`<p class="net-note">${data.count > data.interfaces.length ? `The first ${formatCount(data.interfaces.length)} of ${formatCount(data.count)} ports with traffic. ` : ''}${state.hours <= 2208 ? 'Change compares the average rate with the period of the same length before it.' : ''}</p>`;
+      +`<p class="net-note">${data.count > data.interfaces.length ? `The first ${formatCount(data.interfaces.length)} of ${formatCount(data.count)} ports with traffic. ` : ''}${state.hours <= 2208 ? 'Compared with the period of the same length before it.' : ''}</p>`;
   }
   function devicesTab(data) {
     const rows = data.devices.filter(d => matches([d.name,platforms[d.platform]]));
-    if (!data.devices.length) return empty('activity','No polls in this period','Choose a later period, or wait for the next polls to be added up. That happens every 15 minutes.');
+    if (!data.devices.length) return empty('activity','No polls in this period','Choose a later period, or wait up to 15 minutes.');
     const cell = (d,k) => { const f = d.figures[k]; return f ? `${reading(k)(f.avg)}<small>highest ${reading(k)(f.max)}</small>` : '—' };
     return table(['Device','Polls answered','Failed','Processor','Memory','Clients'],rows.map(d => [
       openButton('device',d.id,'',d.name,platforms[d.platform]),share(d.availability),formatCount(d.failed),cell(d,'cpu'),cell(d,'memory'),cell(d,'clients')]))
-      +'<p class="net-note">Polls answered is the share of polls the device replied to. A failed poll can also mean that the path to the device was down.</p>';
+      +'<p class="net-note">Share of polls answered. The path can fail too, not only the device.</p>';
   }
   const who = c => c.name || (c.kind==='shared' ? `${c.clients || 'Several'} clients` : c.ip || c.mac || 'Unknown client');
   function clientsTab(data) {
     const rows = data.clients.filter(c => matches([who(c),c.ip,c.mac,c.device_name]));
-    if (!data.client_count) return empty('activity','No client traffic in this period','Client traffic is measured on switches that report traffic per port and on Catalyst 9800 controllers.');
+    if (!data.client_count) return empty('activity','No client traffic in this period','Measured on switches with traffic per port and on Catalyst 9800.');
     const top = Math.max(1,...rows.map(c => c.rx+c.tx));
     return facts([['Clients',formatCount(data.client_count)],['Downloaded',bytes(data.total.tx)],['Uploaded',bytes(data.total.rx)]])
       +chart(data.timeline,data,{title:'Client traffic',format:bytes,lines:[{key:'tx',name:'Download',tone:'out'},{key:'rx',name:'Upload',tone:'in'}]})
@@ -212,7 +212,7 @@ const historyView = (() => {
     return `<div class="hist-block">${facts([['Polls answered',share(data.availability)],['Polls',formatCount(total)],['Failed',formatCount(data.polls.reduce((n,p) => n+p.error,0))]])}<div class="hist-bar">${pollBar(data)}</div></div>
       <div class="hist-grid">${names.map(n => `<div data-figure="${n}"><h3>${figures[n][0]}</h3>${chart(data.series[n],data,{title:figures[n][0],format:reading(n),top:figures[n][2],band:['min','max'],lines:[{key:'avg',name:'Average',tone:'out'}],height:96})}</div>`).join('')}
       ${flow ? `<div data-figure="flow"><h3>Traffic</h3>${chart(flowPoints(data),data,{title:'Traffic',format:rate,lines:[{key:'tx',name:'Out',tone:'out'},{key:'rx',name:'In',tone:'in'}],height:96})}</div>` : ''}</div>
-      <p class="net-note">Lines are the average per ${each(data.step)}. The shaded band runs from the lowest to the highest reading.</p>
+      <p class="net-note">Average per ${each(data.step)}. The band runs from lowest to highest.</p>
       ${data.ports.length ? `<h3 class="net-sub">Ports with traffic</h3>${table(['Port','Traffic','In','Out','Speed'],data.ports.slice(0,100).map(p => [openButton('port',data.id,p.port,p.port),
         meter(p.rx_bytes+p.tx_bytes,data.ports[0].rx_bytes+data.ports[0].tx_bytes,bytes(p.rx_bytes+p.tx_bytes)),`${rate(p.rx)}<small>highest ${rate(p.rx_max)}</small>`,`${rate(p.tx)}<small>highest ${rate(p.tx_max)}</small>`,p.speed ? rate(p.speed) : '—']))}` : ''}`;
   }
@@ -257,7 +257,7 @@ const historyView = (() => {
   }
   function content(data) {
     const o = state.open;
-    if (o?.kind==='port') return portTraffic(data,state.level) || empty('activity','No traffic in this period','Choose another period. A port only has a chart if its device reports how much it carries.');
+    if (o?.kind==='port') return portTraffic(data,state.level) || empty('activity','No traffic in this period','Choose another period. The device must report port traffic.');
     if (o?.kind==='device') return deviceBody(data);
     if (!o && state.tab==='interfaces' && state.replay && data.count) return '<div data-race></div>';
     if (o?.kind==='client') return data.points.length ? facts([['Downloaded',bytes(data.points.reduce((n,p) => n+p.tx,0))],['Uploaded',bytes(data.points.reduce((n,p) => n+p.rx,0))]])
@@ -300,7 +300,7 @@ const historyView = (() => {
       hover(root.querySelector('.hist-chart'),data.points || data.timeline,data,p => [['Download',bytes(p.tx)],['Upload',bytes(p.rx)],...(p.clients ? [['Clients',formatCount(p.clients)]] : [])]);
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('History','It needs Stratum Core, which adds up every poll over months and years.'); return }
+    if (preview()) { root.innerHTML = demoOnly('History','It needs Stratum Core.'); return }
     const wanted = path(), scope = tenant+'|'+$('site').value;
     // Another organization or site has other devices.
     if (root.histScope!==scope && root.histScope) { state.open = null; state.query = ''; root.histScope = scope; drawn = ''; return page(root,current) }
@@ -345,13 +345,12 @@ const historyView = (() => {
   async function settings(root) {
     const draw = (data,note='') => {
       root.innerHTML = `<form class="panel hist-settings"><div class="panel-title"><h2>How long history is kept</h2></div>
-        <p class="net-note">Database: ${data.external ? 'your own PostgreSQL server' : data.engine==='postgresql' ? 'the PostgreSQL that came with Stratum' : 'SQLite'}${data.database_bytes ? `, ${bytes(data.database_bytes)} in use` : ''}. ${data.external ? 'With your own server the default times are longer.' : ''}
-          Changes apply to every organization, within minutes.${data.filling ? ' Stratum is still adding up the polls stored before this version. Recent days fill in shortly.' : ''}</p>
+        <p class="net-note">Database: ${data.external ? 'your own PostgreSQL server' : data.engine==='postgresql' ? 'the PostgreSQL that came with Stratum' : 'SQLite'}${data.database_bytes ? `, ${bytes(data.database_bytes)} in use` : ''}. ${data.external ? 'With your own server the default times are longer.' : ''} Applies to every organization.${data.filling ? ' Older polls are still being added up.' : ''}</p>
         <div class="table-scroll"><table class="hist-table"><thead><tr><th>History</th><th>Days to keep</th><th>Oldest now</th><th>Size</th></tr></thead><tbody>${data.kinds.map(k => `<tr><td><b>${esc(k.title)}</b><small>${esc(k.text)}</small></td>
           <td><input type="number" name="${k.name}" min="${k.low}" max="${k.high}" step="1" value="${k.chosen ? Math.round(k.days) : ''}" placeholder="${Math.round(k.default)}" aria-label="${esc(k.title)}: days to keep"><small>${k.chosen ? `${span(k.days)} · default ${formatCount(Math.round(k.default))}` : `default, ${span(k.default)}`} · ${formatCount(k.low)} to ${formatCount(k.high)}</small></td>
           <td>${k.oldest ? esc(day(k.oldest)) : '—'}</td><td>${k.bytes==null ? k.name==='hourly' || k.name==='daily' ? '<small>with the 5-minute rows</small>' : '—' : bytes(k.bytes)}</td></tr>`).join('')}</tbody></table></div>
         <div class="hist-save"><p role="status">${esc(note)}</p><button class="primary">Save</button></div>
-        <p class="net-note">Leave a field empty for the default. A longer time cannot bring back what is already deleted. Longer times for full poll results, syslog and firewall logs need the most room.</p></form>`;
+        <p class="net-note">Empty means the default. Deleted history does not come back. Poll results, syslog and firewall logs need the most room.</p></form>`;
       const form = root.querySelector('form'), save = form.querySelector('.hist-save button'), status = form.querySelector('[role=status]');
       const changed = () => Object.fromEntries(data.kinds.map(k => {
         const v = form.elements[k.name].value.trim();
@@ -375,7 +374,7 @@ const historyView = (() => {
         catch (error) { status.textContent = error.message; save.disabled = false }
       };
     };
-    if (preview() || !platformAdmin) { root.innerHTML = `<div class="panel">${empty('activity','History settings',preview() ? 'These settings need Stratum Core.' : 'Only a platform administrator can see and change how long history is kept.')}</div>`; return }
+    if (preview() || !platformAdmin) { root.innerHTML = `<div class="panel">${empty('activity','History settings',preview() ? 'These settings need Stratum Core.' : 'Only for platform administrators.')}</div>`; return }
     root.innerHTML = `<div class="panel">${empty('sync','Loading settings','')}</div>`;
     try { draw(await api('settings/history')) }
     catch (error) { root.innerHTML = `<div class="panel">${empty('warning','Settings unavailable',error.message)}</div>` }

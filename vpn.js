@@ -64,7 +64,7 @@ const vpnView = (() => {
   }
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = demoOnly('VPN tunnels','VPN tunnels are read from firewalls: over SNMP through a Stratum Relay, or from the Meraki dashboard.'); return }
+    if (preview()) { root.innerHTML = demoOnly('VPN tunnels','Read from firewalls over SNMP, or from the Meraki dashboard.'); return }
     const site = $('site').value;
     const [data, own] = await Promise.all([api('vpn/tunnels' + (site ? '?site=' + encodeURIComponent(site) : '')), api('site-vpn')]);
     const vpns = own.vpns.filter(v => !site || v.sides.some(s => s.site === site));
@@ -88,10 +88,10 @@ const vpnView = (() => {
         <small>${ok ? esc(vendorNote[d.platform] || 'Reads tunnels when the firewall reports them') : 'Not answering: '+esc(d.latest?.reason || 'no poll yet')}${f ? '' : ok ? ' · no tunnels reported' : ''}</small></span></li>`;
     }).join('');
     const empty = !polled.length
-      ? `<section class="op-box"><p>No firewall at ${site ? 'this site' : 'any site'} is read yet. Add one on Devices (Add device, Firewall: Cisco Meraki, Cisco ASA or Firepower, Palo Alto Networks, WatchGuard Firebox or FortiGate) and its VPN tunnels appear here after the first poll.</p>
+      ? `<section class="op-box"><p>No firewall at ${site ? 'this site' : 'any site'} is read yet. Add a Cisco Meraki, ASA or Firepower, Palo Alto, WatchGuard or FortiGate under Devices.</p>
          ${admin ? '<button class="primary" data-goto="devices">Open Devices</button>' : ''}</section>`
       : !all.length ? '<section class="op-box"><p>The polled firewalls report no VPN tunnels.</p></section>' : '';
-    root.innerHTML = `<div class="op-row" style="justify-content:space-between"><p>Site-to-site VPN tunnels read from your firewalls at each poll.</p>
+    root.innerHTML = `<div class="op-row" style="justify-content:space-between">
         ${admin ? `<button class="primary" id="vpn-connect">${icon('plug')}Connect two firewalls</button>` : ''}</div>
       ${built(vpns)}
       <div class="fw-tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0">

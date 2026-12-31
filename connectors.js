@@ -36,7 +36,7 @@ const connectorsView = (() => {
 
   function hubNote(data) {
     return data.setup?.hub === 'down' || data.setup?.hub === 'off' ? `<p class="alert" role="status">${data.setup.hub === 'down'
-      ? 'Stratum Relays cannot reach this server right now: its Stratum Relay service is not running.' : 'This server has no address for Stratum Relays yet.'}
+      ? 'Stratum Relays cannot reach this server: its Stratum Relay service is not running.' : 'This server has no address for Stratum Relays yet.'}
       ${platformAdmin ? 'Choose Add Stratum Relay to see how to fix it.' : 'Ask a platform administrator to fix it.'}</p>` : '';
   }
   const tally = (rows, state) => rows.filter(c => c.state === state).length;
@@ -68,11 +68,11 @@ const connectorsView = (() => {
     const [tone, label, words] = !r.enabled ? ['stale','Off','Automatic updates are turned off on this server.']
       : r.state === 'held' ? ['partial','Held back',`${version} goes no further. ${esc(r.by || 'An administrator')} held it back.`]
       : known.length && !behind ? ['online','Everywhere',`Every Stratum Relay runs ${version}.`]
-      : r.state === 'off' ? ['pending','No test group',`${version} goes to every automatic site at once. Choose one or two sites that get updates first, for example your own office.`]
+      : r.state === 'off' ? ['pending','No test group',`${version} goes to every automatic site at once. Choose one or two test sites first, such as your office.`]
       : r.state === 'problem' ? ['error','Stopped',`${version} does not go to the other sites. ${esc(r.text)}`]
       : r.state === 'waiting' ? ['pending','Waiting for the test group',`${version} goes to the test group first. ${esc(r.text)}`]
-      : r.state === 'testing' ? ['pending','On trial',`The test group runs ${version}. The other sites follow from ${esc(date(r.until))} if nothing goes wrong.`]
-      : ['online','Going out',`${version} goes to the other automatic sites, one Stratum Relay at a time at each.`];
+      : r.state === 'testing' ? ['pending','On trial',`The test group runs ${version}. The others follow from ${esc(date(r.until))} if nothing goes wrong.`]
+      : ['online','Going out',`${version} goes to the other automatic sites, one Stratum Relay at a time.`];
     const act = (what, text) => `<button type="button" data-rollout="${what}">${text}</button>`;
     const buttons = preview() || !r.enabled || known.length && !behind && r.state !== 'held' ? '' : r.state === 'held' ? act('resume','Continue')+act('release','Release to all sites now')
       : ['problem','waiting','testing'].includes(r.state) ? act('hold','Hold back')+act('release','Release to all sites now') : r.state === 'open' ? act('hold','Hold back') : '';
@@ -89,14 +89,14 @@ const connectorsView = (() => {
   function fleet(data) {
     const rows = data.connectors, up = tally(rows, 'connected'), down = tally(rows, 'offline');
     const behind = rows.filter(c => c.version && c.update !== 'current').length;
-    return `<div class="sensor-head">${sensorLogo()}<p>The programs that watch your sites from the inside. Click one to see what it does, or Manage to change or replace it.</p></div>${hubNote(data)}${note}
+    return `<div class="sensor-head">${sensorLogo()}</div>${hubNote(data)}${note}
       ${rows.length ? summaryTiles([['Stratum Relays', rows.length], ['Connected', up, 'online'], ['Offline', down, down ? 'attention' : ''], ['Not up to date', behind, behind ? 'attention' : '']]) : ''}
       ${attention(rows, data.rollout)}
       <section class="panel org-table fleet-list"><div class="panel-title"><div class="records-label"><h2>Stratum Relays</h2><span>${formatCount(rows.length)}</span></div>
         <input type="search" class="filter" id="fleet-find" placeholder="Name, site, serial number or version" aria-label="Find a Stratum Relay">
         ${preview() ? '' : `<button id="org-downloads">${icon('download')}Download</button>`}</div>
         ${rows.length ? table(['Status','Stratum Relay','Site','Health','Version','Last seen','Serial number',''], rows.map(row))+'<p class="sensor-note" id="fleet-none" hidden>No Stratum Relay matches.</p>'
-          : empty('desktop','No Stratum Relays yet','Add one for each site that this server cannot reach by itself.')}</section>
+          : empty('desktop','No Stratum Relays yet','One for each site this server cannot reach.')}</section>
       ${connectorSelf.old(data)}
       ${data.lately?.length ? `<section class="panel"><div class="panel-title"><h2>Lately</h2><small class="muted">Last 7 days</small></div>${sensorView.log(data.lately, true)}</section>` : ''}${connectorSelf.gone(data)}`;
   }
@@ -147,14 +147,14 @@ const connectorsView = (() => {
   }
   const questions = {
     release:v => `Update every automatic site to ${v} now, without waiting for the test group?`,
-    hold:v => `Hold ${v} back? No other site takes it until you choose Continue. Sites that already have it keep it.`};
+    hold:v => `Hold ${v} back? Other sites get it only when you choose Continue.`};
   async function decide(action, release, root, current) {
     if (questions[action] && !confirm(questions[action](release))) return;
     await send('connectors/rollout', {action, release}, root, current);
   }
   async function chooseTest(box, root, current) {
     const name = box.dataset.testSite;
-    if (box.dataset.mode === 'manual' && !confirm(name+' updates only when you choose Update. In the test group it takes every update by itself, before all others. Continue?')) { box.checked = false; return }
+    if (box.dataset.mode === 'manual' && !confirm(name+' updates only when you choose Update. In the test group it updates by itself, before all others. Continue?')) { box.checked = false; return }
     picking = true;
     if (!await send('connectors/updates', {site:name, mode:box.checked ? 'test' : 'auto'}, root, current)) box.checked = !box.checked;
   }

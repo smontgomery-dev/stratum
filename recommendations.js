@@ -69,7 +69,7 @@ const recommendationsView = (() => {
         <label>Severity <select name="severity"><option value="">All</option>${Object.entries(sevName).map(([k,v])=>`<option value="${k}" ${state.severity===k?'selected':''}>${v}</option>`).join('')}</select></label>
       </form>
       ${list.length ? list.map(findingRow).join('') : `<article>${empty('check','No recommendations here','Nothing in this view matched a rule.')}</article>`}
-      <p class="view-note">${icon('shield')}<span>Findings come from fixed, documented rules (criteria version ${esc(data.criteria_version)}, lifecycle table reviewed ${esc(data.lifecycle_reviewed)}). The score starts at 100 and loses 20 per critical, 8 per high, 3 per medium and 1 per low finding. See docs/recommendations.md.</span></p>`;
+      <p class="view-note">${icon('shield')}<span>Fixed rules (version ${esc(data.criteria_version)}, lifecycle table ${esc(data.lifecycle_reviewed)}). From 100, minus 20 per critical, 8 per high, 3 per medium and 1 per low. See docs/recommendations.md.</span></p>`;
   }
 
   const tasks = {review:'Site review', incident:'Incident brief', capacity:'Port capacity'};
@@ -96,8 +96,8 @@ const recommendationsView = (() => {
       const server = data.central, s = data.sites.find(row=>row.site===site);
       if (!s) throw Error('This site is unavailable.');
       if (!server?.revision) {
-        body.innerHTML = '<p>'+ (data.connection ? 'This organization uses an existing connection. Manage reviews under Recommendations.' :
-          'A platform administrator must save a local server before this site can use it.')+'</p><div class="actions">'+localSettings()+'<button type="button" id="ai-reviews">AI reviews</button></div>';
+        body.innerHTML = '<p>'+ (data.connection ? 'This organization uses an existing connection.' :
+          'A platform administrator must save a local server first.')+'</p><div class="actions">'+localSettings()+'<button type="button" id="ai-reviews">AI reviews</button></div>';
         $('ai-reviews').onclick = () => { dialog.close(); openAI() };
         const settings = body.querySelector('[data-local-settings]');
         if (settings) settings.onclick = () => { dialog.close(); openLocalAISettings() };
@@ -106,7 +106,7 @@ const recommendationsView = (() => {
       body.innerHTML = `<form id="site-ai-form">
         <div class="site-ai-summary"><span>${icon('spark')} ${esc(server.model)}</span><span class="badge ${server.enabled?'online':'stale'}">${server.enabled?'Server enabled':'Server paused'}</span></div>
         <label class="site-ai-check"><input name="enabled" type="checkbox" ${s.enabled?'checked':''} ${server.enabled || s.enabled?'':'disabled'}>Enable AI for this site</label>
-        <p>${server.enabled ? 'Only this site’s data is sent. Reports are advisory and never change network settings.' : 'Your administrator paused requests. You can still turn off AI for this site before requests resume.'}</p>
+        <p>${server.enabled ? 'Only this site’s data is sent. Reports never change settings.' : 'Your administrator paused requests. You can still turn off AI here.'}</p>
         <fieldset ${server.enabled?'':'disabled'}>
           <label>Site review schedule<select name="schedule"><option value="off">On demand</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
           <div class="site-ai-time">
@@ -114,7 +114,7 @@ const recommendationsView = (() => {
             <label>Hour (UTC)<select name="hour">${Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('')}</select></label>
           </div>
           <label class="site-ai-check"><input type="checkbox" name="configs" ${s.configs?'checked':''}>Include sanitized configuration backups</label>
-          <p>Site reviews include device names, addresses, links, findings and issue history. Backups may still contain sensitive details. Incident and capacity reports always exclude backups.</p>
+          <p>Sends device names, addresses, links, findings and issues. Backups may hold sensitive details; incident and capacity reports leave them out.</p>
         </fieldset>
         <div class="actions"><button type="submit" class="primary" ${server.enabled?'':'disabled'}>Save site settings</button>
         <button type="button" id="ai-reviews">AI reviews ${icon('arrow')}</button></div>
@@ -164,7 +164,7 @@ const recommendationsView = (() => {
         `<button data-preview="${esc(s.site)}">Preview</button><button class="primary" data-run="${esc(s.site)}">Run now</button>` : ''}</div>`
     ]);
     return `<article class="ai-local-overview"><div class="site-ai-summary"><h2>${icon('spark')} Stratum Intelligence</h2>${localSettings()}</div>
-      <p>${!c?.revision ? 'Set up a central LAN server in Settings → Stratum Intelligence, then enable sites individually.' :
+      <p>${!c?.revision ? 'Set up a server in Settings → Stratum Intelligence, then enable sites.' :
         esc(c.model)+' · '+status+' · Each request uses one site. No device changes.'}</p>
       ${c?.revision ? `<label>On-demand report<select id="ai-task">${Object.entries(tasks).map(([id,label])=>`<option value="${id}" ${state.task===id?'selected':''}>${label}</option>`).join('')}</select></label>
         <small id="ai-task-note"></small>
@@ -187,7 +187,7 @@ const recommendationsView = (() => {
         <label>CA certificate (optional, PEM)<textarea name="ca" rows="3" placeholder="${c?.has_ca ? 'Saved. Leave empty to keep it.' : 'Only for a private certificate authority'}"></textarea></label>
         <div class="actions"><button class="primary">Save</button><button type="button" id="ai-test" ${c ? '' : 'disabled'}>Test connection</button>
           ${c ? '<button type="button" id="ai-remove">Remove</button>' : ''}<small role="status">${esc(state.note)}</small></div>
-        <p>https is required unless the server has a private address. The key is encrypted at rest and never shown again.</p>
+        <p>Needs https, unless the server has a private address. The key is encrypted and not shown again.</p>
       </form></article>` : `<article><h2>Connection</h2><p>${c ? `${esc(c.url)} · ${esc(c.model)}` : 'Not set up. An organization administrator saves the connection.'}</p></article>`;
     const siteRows = data.sites.map(s=>`<form class="op-row ai-site" data-site="${esc(s.site)}">
         <b>${esc(s.site)}</b>
@@ -203,11 +203,11 @@ const recommendationsView = (() => {
     const history = reports.length ? table(['Requested','Site','Report','By','Model','Score','State'],reports.map(r=>[
         `<button class="link" data-report="${esc(r.id)}">${date(r.stamp)}</button>`,esc(r.site),tasks[r.task] || tasks.review,esc(r.actor || 'Schedule'),esc(r.model),
         r.score ?? '—',`<span class="badge ${r.state==='done'?'online':r.state==='failed'?'error':'partial'}">${r.state==='done'?'Ready':r.state==='failed'?'Failed':'Running'}</span>`]))
-      : empty('history','No reviews yet','Enable a site, then run a report or set a schedule.');
+      : empty('history','No reviews yet','Enable a site, then run or schedule a report.');
     const open = state.report ? `<article class="ai-report"><h2>${tasks[state.report.task] || tasks.review} · ${esc(state.report.site)} · ${date(state.report.stamp)}</h2>
-        <p><small>${esc(state.report.model)} · ${formatCount(state.report.findings)} findings sent · ${state.report.sent_bytes ? Math.round(state.report.sent_bytes/1024)+' KB' : '—'} · advice only, nothing was applied</small></p>
+        <p><small>${esc(state.report.model)} · ${formatCount(state.report.findings)} findings sent · ${state.report.sent_bytes ? Math.round(state.report.sent_bytes/1024)+' KB' : '—'} · advice only</small></p>
         ${state.report.error ? `<p class="alert">${esc(state.report.error)}</p>` : prose(state.report.advice)}</article>` : '';
-    const sections = data.central || !c ? centralSites(data) : `${platformAdmin ? '<article><h2>Organization connection</h2>'+localSettings()+'</article>' : ''}${connForm}<article><h2>Sites</h2><p>Each site is off until you turn it on. A review sends the site's findings, devices, links, issues and log counts, with real names and addresses. Configurations are added only when you tick them, and passwords, keys and community strings are removed first.</p>${siteRows}</article>
+    const sections = data.central || !c ? centralSites(data) : `${platformAdmin ? '<article><h2>Organization connection</h2>'+localSettings()+'</article>' : ''}${connForm}<article><h2>Sites</h2><p>Off until you turn it on per site. A review sends findings, devices, links, issues and log counts, with real names and addresses. Configurations only when ticked, with secrets removed.</p>${siteRows}</article>
       `;
     return `${sections}${open}<article><h2>Reviews</h2>${history}</article>`;
   }
@@ -246,8 +246,8 @@ const recommendationsView = (() => {
       task.onchange = () => {
         state.task = task.value;
         $('ai-task-note').textContent = {
-          review:'Findings, devices, links and issues. Includes backups only when permitted.',
-          incident:'Seven days of issues and log counts with device status. No configuration data.',
+          review:'Findings, devices, links and issues. Backups only when permitted.',
+          incident:'Seven days of issues, log counts and device status.',
           capacity:'Port availability and current throughput. No configuration data.'
         }[state.task]+' Preview downloads the selected report input as JSON.';
       };
@@ -267,7 +267,7 @@ const recommendationsView = (() => {
       try {
         const r = await api('recommendations/ai/connection/test', {});
         state.models = r.models || null;
-        state.note = r.ok ? (r.model_found ? `Connected. ${r.models.length} models available, including the selected one.` : `Connected, but the selected model is not in the server's list of ${r.models.length}.`) : r.detail;
+        state.note = r.ok ? (r.model_found ? `Connected. ${r.models.length} models available, including the selected one.` : `Connected, but the model is not in the server's list of ${r.models.length}.`) : r.detail;
       } catch (err) { state.note = err.message }
       showOperation();
     };

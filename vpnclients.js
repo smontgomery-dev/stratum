@@ -21,31 +21,31 @@ const vpnClientsView = (() => {
 
   // ------------------------------------------------------------ setting up each vendor
   // Menu names follow each vendor's documentation; docs/client-vpn.md lists the sources.
-  const logTo = 'On the Firewall page in Stratum, choose this firewall for the exact address and port of the Stratum Relay.';
+  const logTo = 'Find the Stratum Relay\'s address and port on the Firewall page in Stratum.';
   const guides = {
     panos:['Palo Alto GlobalProtect',[
-      'On the firewall, open Device > Admin Roles and add a role of type Device. On the XML API tab enable only Operational Requests. Disable everything on the Web UI and REST API tabs and set Command Line to None.',
-      'Open Device > Administrators, add an administrator with that role for Stratum only, and commit.',
-      'Get the API key of that administrator: send type=keygen with its user and password to https://<firewall>/api/ with POST. The key is the text between <key> and </key>.',
-      'In Stratum, open the firewall, choose Edit and paste the key under PAN-OS API key. After the next poll, compare and trust the firewall\'s certificate.'],
-      'SNMP on PAN-OS only gives the number of users, so the names need this key. A firewall that already sends its GlobalProtect log as syslog also shows users without a key, from the next time each one connects.'],
+      'Device > Admin Roles: add a role of type Device. XML API: only Operational Requests. Web UI and REST API: nothing. Command Line: None.',
+      'Device > Administrators: add an administrator with that role, and commit.',
+      'Get its API key: send type=keygen with its user and password to https://<firewall>/api/ with POST. The key is the text between <key> and </key>.',
+      'In Stratum, open the firewall, choose Edit and paste the key. After the next poll, trust the certificate.'],
+      'Without a key, SNMP gives only the number of users. GlobalProtect syslog also shows users, from their next sign-in.'],
     fortigate:['Fortinet FortiGate',[
-      'FortiGates polled over SNMP show SSL VPN users with nothing more to set up.',
-      'For IPsec (FortiClient) users too, add a FortiOS REST API token: System > Administrators > Create New > REST API Admin, with the Stratum Relay as a trusted host. Its profile needs Read on VPN.',
-      'In Stratum, open the firewall, choose Edit and paste the token. If it already has a token, only add Read on VPN to its profile.'],
-      'A FortiGate that sends its VPN event log as syslog also shows connects and disconnects between polls.'],
+      'SSL VPN users show over SNMP without more setup.',
+      'For IPsec (FortiClient) users too: System > Administrators > Create New > REST API Admin, with the Stratum Relay as trusted host and Read on VPN.',
+      'In Stratum, open the firewall, choose Edit and paste the token.'],
+      'VPN syslog also shows connects and disconnects between polls.'],
     asa:['Cisco ASA and Firepower',[
-      'Firewalls polled over SNMP show Secure Client (AnyConnect) and IPsec users with nothing more to set up.',
-      'If the firewall only gives the number of users, send its log to the Stratum Relay at level informational or with messages 722051, 713228 and 113019. '+logTo],
-      'Firepower Threat Defense needs SNMP turned on under Platform Settings.'],
+      'Secure Client (AnyConnect) and IPsec users show over SNMP without more setup.',
+      'If only the number shows, send its log to the Stratum Relay at level informational or with messages 722051, 713228 and 113019. '+logTo],
+      'Firepower Threat Defense needs SNMP on under Platform Settings.'],
     checkpoint:['Check Point',[
-      'Gateways polled over SNMP show each connected address and since when. Check Point does not give user names over SNMP.',
-      'For the names, send the log with Log Exporter in syslog format from the management server: cp_log_export add name stratum target-server <connector> target-port <port> protocol udp format syslog. '+logTo],
+      'SNMP shows each connected address and since when, without user names.',
+      'For names, send the log from the management server: cp_log_export add name stratum target-server <connector> target-port <port> protocol udp format syslog. '+logTo],
       'A name appears the next time that user connects.'],
     watchguard:['WatchGuard Firebox',[
-      'A Firebox does not give its connected users over SNMP, so Stratum reads them from its log. In Fireware Web UI open System > Logging > Syslog Server and send the log to the Stratum Relay. '+logTo,
-      'Leave the event log type enabled, so sign-ins and sign-outs of Mobile VPN are sent.'],
-      'Users who were connected before the log arrived appear the next time they connect.']
+      'Users are read from the log. In Fireware Web UI open System > Logging > Syslog Server and send it to the Stratum Relay. '+logTo,
+      'Keep the event log type enabled.'],
+      'Users who are connected already appear at their next sign-in.']
   };
   guides.ftd = guides.asa;
 
@@ -57,15 +57,15 @@ const vpnClientsView = (() => {
       : ['stale','No sign-in seen','No client VPN sign-in in its log yet.'];
     if (f.answering===false) return ['error','Not answering','The firewall did not answer the last poll.'+listens];
     if (f.platform==='panos') {
-      const why = {no_key:['partial','Needs an API key','Without a key only the number of users is known.'],denied:['error','Key refused','The firewall refused the API key. Check the key and that its admin role allows Operational Requests in the XML API.'],
-        untrusted:['partial','Certificate not trusted','Compare and trust the certificate first. The API key was not sent.'],changed:['error','Certificate changed','The certificate is not the one that was trusted, so the API key was not sent.'],
-        unreachable:['error','API not reached','The Stratum Relay could not reach the HTTPS management interface.'],unavailable:['error','No list','The firewall answered without a list of users. Check that its admin role allows Operational Requests in the XML API.']}[f.state];
+      const why = {no_key:['partial','Needs an API key','Without a key, only the number of users is known.'],denied:['error','Key refused','The firewall refused the API key. Its admin role must allow Operational Requests in the XML API.'],
+        untrusted:['partial','Certificate not trusted','Trust the certificate first. The API key was not sent.'],changed:['error','Certificate changed','The certificate changed, so the API key was not sent.'],
+        unreachable:['error','API not reached','The Stratum Relay could not reach the HTTPS management interface.'],unavailable:['error','No list','No list of users. The admin role must allow Operational Requests in the XML API.']}[f.state];
       if (why) return [why[0],why[1],why[2]+counted+listens];
     }
-    if (!f.state) return ['stale','Waiting','Not read yet. If this stays after the next poll, update the Stratum Relay.'+counted+listens];
+    if (!f.state) return ['stale','Waiting','Not read yet. If this stays, update the Stratum Relay.'+counted+listens];
     if (!f.fresh) return ['stale','Not read lately',(f.read ? `Last read ${esc(ago(f.read))}.` : 'The firewall gave no list of users.')+counted+listens];
-    if (f.platform==='fortigate' && f.method==='snmp') return ['partial','SSL VPN only',({no_key:'IPsec users need a REST API token.',denied:'The REST API token cannot read VPN. Give its profile Read on VPN to add IPsec users.',
-      untrusted:'Trust the REST API certificate to add IPsec users.',changed:'The REST API certificate changed. Trust it to add IPsec users.'}[f.state] || 'The REST API did not answer, so IPsec users are missing.')+listens];
+    if (f.platform==='fortigate' && f.method==='snmp') return ['partial','SSL VPN only',({no_key:'IPsec users need a REST API token.',denied:'The REST API token cannot read VPN. Give its profile Read on VPN for IPsec users.',
+      untrusted:'Trust the REST API certificate to add IPsec users.',changed:'The REST API certificate changed. Trust it for IPsec users.'}[f.state] || 'The REST API did not answer, so IPsec users are missing.')+listens];
     if (f.platform==='checkpoint' && !f.logged) return ['partial','Addresses only','Names need the gateway\'s log.'];
     return ['online','Read at each poll',`Last read ${esc(ago(f.read))}.`+listens];
   }
@@ -95,7 +95,7 @@ const vpnClientsView = (() => {
       <div class="hist-tools"><form class="auth-seek" data-seek role="search"><input name="q" type="search" maxlength="128" aria-label="Search" placeholder="User, address or computer" value="${esc(state.q)}">${firewalls}<button type="submit">${icon('search')}Search</button></form></div>
       ${rows.length ? `<div class="table-scroll"><table class="hist-table auth-table vpnc-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c,i) => `<td data-label="${head[i]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : `<p class="net-quiet net-note">${empty}</p>`}
       ${list.total > rows.length && state.limit < 1000 ? `<p class="auth-more"><button type="button" data-more>Show more</button> <small>The newest ${count(rows.length)} are shown.</small></p>` : ''}
-      <p class="net-note">Traffic is as the firewall counts it: in is from the user. Ended sessions are kept for ${count(overview.days)} days.</p></section>`;
+      <p class="net-note">In is from the user. Ended sessions are kept for ${count(overview.days)} days.</p></section>`;
   }
   function firewallList(d) {
     const many = !$('site').value;
@@ -110,14 +110,14 @@ const vpnClientsView = (() => {
   const setup = open => `<section class="panel hist auth-panel vpnc-setup"><div class="hist-head"><div class="hist-title"><h2>Set up each firewall</h2></div></div>
     ${['panos','fortigate','asa','checkpoint','watchguard'].map(k => { const [title,steps,note] = guides[k];
       return `<details data-keep="${k}"${open===k ? ' open' : ''}><summary>${firewallVendors.badge(k)}<span>${esc(title)}</span></summary><ol class="vpnc-steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p>${esc(note)}</p></details>` }).join('')}
-    <p class="net-note">Stratum only reads. It never disconnects a user or changes a firewall: carry these steps out yourself.</p></section>`;
+    <p class="net-note">Stratum only reads. Carry these steps out yourself.</p></section>`;
 
   function draw(d,list) {
     const range = {start:d.since,end:d.until,step:d.step};
     const read = d.firewalls.filter(f => f.fresh || f.logged).length;
     const twice = list && state.show==='active' ? new Set(list.sessions.filter(r => r.elsewhere.length).map(r => r.who)).size : 0;
     const any = d.firewalls.length, ever = d.connected || d.peak || list?.total;
-    if (!any) return `<section class="op-box"><h2>See who is connected to your VPN</h2><p>No supported firewall is known here yet. Add a Palo Alto, FortiGate, Cisco ASA or Firepower, Check Point or WatchGuard firewall on Devices, or let it send its log to the Stratum Relay.</p>
+    if (!any) return `<section class="op-box"><h2>See who is connected to your VPN</h2><p>No supported firewall yet. Add a Palo Alto, FortiGate, Cisco ASA or Firepower, Check Point or WatchGuard under Devices.</p>
       ${admin ? '<button type="button" class="primary" data-goto="devices">Open Devices</button>' : ''}</section>${setup('')}`;
     const facts = historyView.facts([['Connected now',count(d.connected),d.users && d.users !== d.connected ? plural(d.users,'user') : ''],
       ['Most at once',count(d.peak),d.peak_at ? esc(moment(d.peak_at)) : ''],['Firewalls read',`${count(read)} of ${count(any)}`],
@@ -141,7 +141,7 @@ const vpnClientsView = (() => {
     return data;
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Client VPN','Client VPN users are read from firewalls through a Stratum Relay.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Client VPN','Read from firewalls through a Stratum Relay.'); return }
     const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
     if (typing && !forced && root.children.length) return;
     const d = await get('vpn/clients/overview',{hours:state.hours});

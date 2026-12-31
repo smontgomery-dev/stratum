@@ -83,16 +83,16 @@ const discovery = (() => {
       let state = 'unmanaged', reason;
       if (!live.length) {
         state = 'expired';
-        reason = `Last advertised to ${join([...new Set(g.sightings.map(s=>s.d.name))])}, which ${g.sightings.length>1?'are':'is'} not reporting now. Shown for reference only.`;
+        reason = `Last advertised to ${join([...new Set(g.sightings.map(s=>s.d.name))])}, which ${g.sightings.length>1?'are':'is'} not reporting now.`;
       } else if (g.collision) {
         state = 'ambiguous';
-        reason = 'The advertised name matches more than one enrolled device at this site, so it is not merged with either.';
+        reason = 'The name matches several enrolled devices here, so it is not merged.';
       } else if (addresses.length>1) {
         state = 'ambiguous';
-        reason = `Advertised with ${addresses.length} different addresses (${addresses.join(', ')}). Confirm which device you mean before adding it.`;
+        reason = `Advertised with ${addresses.length} addresses (${addresses.join(', ')}). Check which device you mean.`;
       } else if (g.elsewhere) {
         state = 'ambiguous';
-        reason = `Uses the same ${g.key.startsWith('a:') || g.elsewhere.address===addresses[0] ? 'address' : 'name'} as ${g.elsewhere.name} at ${g.elsewhere.site}. Sites are never merged, so this needs review.`;
+        reason = `Same ${g.key.startsWith('a:') || g.elsewhere.address===addresses[0] ? 'address' : 'name'} as ${g.elsewhere.name} at ${g.elsewhere.site}. Needs review.`;
       } else {
         reason = `Advertised over ${protocol} by ${join(from)}`+(live.length>1 ? `, ${live.length} links with one name${addresses.length?' and one address':''}.` : '.')+
           (addresses.length ? '' : ' No management address was advertised.');
@@ -138,14 +138,14 @@ const discovery = (() => {
     const html = `${tabs('discovered')}
       <section class="panel discovered">
         <div class="panel-title"><h2>Network devices</h2><span class="discovered-counts">${counts.map(([s,n])=>`<span class="badge ${states[s][0]}">${n} ${states[s][1].toLowerCase()}</span>`).join('')}</span></div>
-        <p class="view-note">${icon('shield')}<span>${preview()?'Simulated neighbor reports. ':''}Switches and routers that your devices advertise over LLDP or CDP but Stratum does not monitor. ${esc(coverage)}</span></p>
+        <p class="view-note">${icon('shield')}<span>${preview()?'Simulated neighbor reports. ':''}Seen over LLDP or CDP, but not monitored. ${esc(coverage)}</span></p>
         ${infra.length ? table(head,infra.map(c=>row(c,showSite))) : empty('topology','No unmanaged network devices',
-          reporting.length ? 'Every advertised switch or router in this view is already enrolled.' : 'Neighbor reports appear after switches with LLDP or CDP collection are polled.')}
+          reporting.length ? 'Everything here is already enrolled.' : 'Appears after switches with LLDP or CDP are polled.')}
       </section>
       ${scanPanel()}
       ${readinessPanel(switches)}
       ${others.length ? `<details class="panel discovered-other"><summary><b>Phones, access points and endpoints</b><span>${formatCount(others.length)}</span></summary>
-        <p class="view-note"><span>These advertise themselves to a switch port. They are listed for context and are not candidates for switch monitoring.</span></p>
+        <p class="view-note"><span>Listed for context, not for monitoring.</span></p>
         ${table(head.slice(0,-1),others.map(c=>row(c,showSite).slice(0,-1)))}</details>` : ''}`;
     draw('discovered-view',html);
     view.querySelector('details')?.addEventListener('toggle',e=>{open=e.target.open});
@@ -161,10 +161,10 @@ const discovery = (() => {
     if (!fresh(d)) return ['stale','No current report','Neighbor data returns after the next successful poll.'];
     if (d.latest.neighbors?.length) return null;
     if (d.platform==='ios') return ['pending','Not collected yet','Classic IOS neighbor collection is unavailable.'];
-    if (['os10','sonic'].includes(d.platform) && d.latest.neighbors==null) return ['pending','SSH tables unavailable','Verify DEVICE_KNOWN_HOSTS and the read-only SSH account on the site collector.'];
-    if (['aoscx','aoss'].includes(d.platform) && d.latest.neighbors==null) return ['pending','Aruba tables unavailable','Stratum reads LLDP and MAC tables on AOS-CX 10.08 to 10.16 and AOS-S 16.08 to 16.11. Check the release and the REST account.'];
-    if (d.latest.neighbors==null) return ['error','Neighbor tables unavailable','LLDP and CDP may be off, or the monitoring account cannot read their tables.'];
-    if (!d.latest.neighbors.length) return ['partial','No neighbors reported','LLDP and CDP may be off on this switch or on the ports facing its neighbors.'];
+    if (['os10','sonic'].includes(d.platform) && d.latest.neighbors==null) return ['pending','SSH tables unavailable','Check DEVICE_KNOWN_HOSTS and the read-only SSH account.'];
+    if (['aoscx','aoss'].includes(d.platform) && d.latest.neighbors==null) return ['pending','Aruba tables unavailable','Needs AOS-CX 10.08 to 10.16 or AOS-S 16.08 to 16.11. Check the release and REST account.'];
+    if (d.latest.neighbors==null) return ['error','Neighbor tables unavailable','LLDP and CDP may be off, or the account cannot read them.'];
+    if (!d.latest.neighbors.length) return ['partial','No neighbors reported','LLDP and CDP may be off on this switch or its ports.'];
     return null;
   }
   function readinessPanel(switches) {
@@ -173,13 +173,13 @@ const discovery = (() => {
     const can = admin || preview();
     return `<section class="panel discovered readiness">
       <div class="panel-title"><h2>Discovery readiness</h2><span class="discovered-counts"><span class="badge partial">${formatCount(rows.length)} not contributing</span></span></div>
-      <p class="view-note">${icon('shield')}<span>Discovery reads LLDP and CDP from your switches. Nothing is changed by Stratum. <b>Prepare settings</b> builds a reviewed plan that an administrator with a configure grant types into the switch console.</span></p>
+      <p class="view-note">${icon('shield')}<span>Reads LLDP and CDP; Stratum changes nothing. <b>Prepare settings</b> makes a plan for an administrator to enter in the console.</span></p>
       ${table(['Switch','Platform','Status','What it means',...(can?['']:[])],rows.map(([d,[tone,text,why]])=>[
         `<button class="ap-link" data-device="${esc(d.id)}"><span>${esc(d.name)}</span></button>`,
         esc([platforms[d.platform],d.latest.release].filter(Boolean).join(' ')),`<span class="badge ${tone}">${esc(text)}</span>`,
         `<small class="observation-why">${esc(why)}</small>`,
         ...(can?[tone==='stale' ? '' : prepared(d) ? `<button class="ap-link" data-prepare="${esc(d.id)}">Prepare settings${icon('right')}</button>` :
-          '<small class="observation-why">Configure on the switch. Guided plans cover NX-OS 10.3 and IOS XE 17.12.</small>']:[])
+          '<small class="observation-why">Configure on the switch. Guided for NX-OS 10.3 and IOS XE 17.12.</small>']:[])
       ]))}
     </section>`;
   }
@@ -229,7 +229,7 @@ const discovery = (() => {
     setTimeout(()=>loadScans(false));
     const list = scans.list || [];
     const body = scans.error ? `<p class="view-note">${esc(scans.error)}</p>` : !scans.list ? '<p class="view-note">Loading scans…</p>' :
-      !list.length ? empty('search','No scans yet','Start a scan to find switches on a Stratum Relay site’s management networks.') :
+      !list.length ? empty('search','No scans yet','Start a scan to find switches on the management networks.') :
       list.slice(0,3).map(s=>{
         const [tone,text] = scanStates[s.state] || ['unknown',esc(s.state)];
         const rows = s.found.map(f=>[
@@ -242,12 +242,12 @@ const discovery = (() => {
             <span class="scan-actions">${canScan() && ready ? `<button class="primary" data-adopt="${esc(s.id)}">Adopt selected</button>` : ''}
             ${canScan() ? `<button data-discard="${esc(s.id)}">Discard</button>` : ''}</span></div>
           ${s.found.length ? table(['','Address','Hostname','Platform','Model','Serial','Release','Result'],rows) :
-            `<p class="view-note">${s.state==='complete' ? 'No management port answered in these ranges.' : 'Results appear when the Stratum Relay finishes. A /24 usually takes under a minute.'}</p>`}
+            `<p class="view-note">${s.state==='complete' ? 'No management port answered in these ranges.' : 'A /24 usually takes under a minute.'}</p>`}
         </div>`;
       }).join('');
     return `<section class="panel discovered scans">
       <div class="panel-title"><h2>Scan with a Stratum Relay</h2>${canScan() && sites.length ? '<span class="discovered-counts"><button class="primary" id="new-scan">New scan</button></span>' : ''}</div>
-      <p class="view-note">${icon('shield')}<span>${preview()?'Simulated scan. ':''}The Stratum Relay checks the management ports in the ranges you choose and runs the same read-only identity check as <b>Test connection</b>. It only sends the account to switches whose HTTPS certificate or SSH host key the Stratum Relay already trusts. Nothing is monitored until you adopt it. The account is deleted with the scan after 24 hours.</span></p>
+      <p class="view-note">${icon('shield')}<span>${preview()?'Simulated scan. ':''}Read-only, like <b>Test connection</b>. The account goes only to switches the Stratum Relay already trusts, and is deleted after 24 hours. Nothing is monitored until you adopt it.</span></p>
       <div id="scan-error" class="alert" role="alert" hidden></div>
       ${body}
     </section>`;
@@ -328,9 +328,9 @@ const discovery = (() => {
       <h3>Evidence</h3><ul class="found-evidence">${c.sightings.map(s=>`<li>
         <button class="ap-link" data-device="${esc(s.d.id)}" data-interface="${esc(s.port)}">${esc(s.d.name)} · ${esc(shortPort(s.port))}</button>
         <span>${esc(s.remote ? 'their port '+s.remote : 'remote port not advertised')} · ${s.fresh?'polled '+date(s.stamp):'report expired'}</span></li>`).join('')}</ul>
-      <p class="found-note">${sure ? 'Adding opens the switch wizard with these details filled in. Choose the platform, confirm the address is the switch’s management address and test the connection. Stratum checks your site and network assignment again before saving.' :
-        c.state==='expired' ? 'This advertisement is no longer current, so it cannot be added from here.' :
-        'Resolve the conflict first. The wizard opens without an address so nothing is assumed.'}</p>`;
+      <p class="found-note">${sure ? 'Opens the switch wizard with these details. Check the platform and management address, then test.' :
+        c.state==='expired' ? 'No longer advertised, so it cannot be added here.' :
+        'Resolve the conflict first. The wizard opens without an address.'}</p>`;
     $('discovered-add').hidden = !canAdd(c);
     $('discovered-add').textContent = preview() ? 'Add as simulated switch' : 'Add device';
     dialog.showModal();

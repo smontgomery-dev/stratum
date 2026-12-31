@@ -13,9 +13,9 @@ const pingTests = (() => {
   const sizes = [['56','Normal (56 bytes)'],['512','512 bytes'],['1472','Full size (1,472 bytes)']];
   const kinds = [['ping','Ping'],['trace','Traceroute']];
   const failures = {
-    waiting:'Nothing picked up the test. An older Stratum Relay can run it after it has updated itself to this version. See Site settings, Stratum Relays.',
-    lost:'The Stratum Relay stopped reporting before the test finished. Its link to Stratum may have dropped.',
-    blocked:'The Stratum Relay refused this address because it is outside its management networks.',
+    waiting:'Nothing picked up the test. The Stratum Relay may need an update first.',
+    lost:'The Stratum Relay\'s link dropped before the test finished.',
+    blocked:'This address is outside the Stratum Relay\'s management networks.',
     icmp:'This host does not let Stratum send pings.',
     route:'This host has no network route to the address.',
     failed:'The test stopped on an unexpected error.'
@@ -31,15 +31,15 @@ const pingTests = (() => {
     if (t.kind === 'trace') {
       const last = heard(t).at(-1), at = last ? router(last.routers.at(-1)) : '';
       if (t.ending === 'reached') return ['online', 'Reached', `Reached in ${t.hops.length} ${t.hops.length === 1 ? 'hop' : 'hops'}.`];
-      if (t.port) return ['partial', 'Ignores pings', `The device did not answer the traceroute, but TCP port ${t.port} at this address did. It is most likely up and ignores pings, so the end of the way is not visible.`];
-      if (t.ending === 'refused') return ['error', 'Unreachable', `${at} reported that this address cannot be reached from there. Check its routes, its rules and whether the device is on.`];
-      if (!last) return ['error', 'No answer', 'No router on the way answered, and neither did the device. The first gateway may block traceroutes.'];
-      return ['error', 'Not reached', `The last answer came from ${at}, hop ${last.hop}. Behind it the traffic is blocked or lost, or the routers there do not answer traceroutes.`];
+      if (t.port) return ['partial', 'Ignores pings', `No answer to the traceroute, but TCP port ${t.port} answered. It is probably up and ignores pings.`];
+      if (t.ending === 'refused') return ['error', 'Unreachable', `${at} reported this address as unreachable. Check its routes and rules, and whether the device is on.`];
+      if (!last) return ['error', 'No answer', 'Nothing on the way answered. The first gateway may block traceroutes.'];
+      return ['error', 'Not reached', `The last answer came from ${at}, hop ${last.hop}. Behind it, traffic is blocked or lost, or routers do not answer.`];
     }
     if (t.lost === t.sent) return t.port
-      ? ['partial', 'Ignores pings', `No ping was answered, but TCP port ${t.port} at this address was. The device is most likely up and ignores pings.`]
-      : ['error', 'No answer', 'Nothing answered. The device is off or not connected, the address is wrong, or a firewall in between blocks it.'];
-    if (t.lost) return ['partial', `${t.lost} of ${t.sent} lost`, `${t.lost} of ${t.sent} pings got no answer within a second. Run a longer test to see if it repeats. Some devices also skip pings when they are busy.`];
+      ? ['partial', 'Ignores pings', `No ping answered, but TCP port ${t.port} did. It is probably up and ignores pings.`]
+      : ['error', 'No answer', 'Nothing answered: the device is off, the address is wrong, or a firewall blocks it.'];
+    if (t.lost) return ['partial', `${t.lost} of ${t.sent} lost`, `${t.lost} of ${t.sent} pings got no answer within a second. Run a longer test to see if it repeats.`];
     return ['online', 'All answered', `Every ping was answered, in ${t.average_ms} ms on average.`];
   }
 
@@ -52,8 +52,8 @@ const pingTests = (() => {
     const busy = state.busy || data.tests.some(t => running(t) && t.runner === source);
     const site = esc($('site').value);
     const ready = remote ? usable.length : data.devices.length;
-    const note = !remote ? `<b>${site}</b> has no Stratum Relay. Stratum Core reaches its devices itself, so it runs the test.`
-      : traced ? 'Shows every router between the Stratum Relay and the device. Takes up to half a minute.' : 'The pings leave from the Stratum Relay’s host at the site, one each second.';
+    const note = !remote ? `<b>${site}</b> has no Stratum Relay, so Stratum Core runs the test.`
+      : traced ? 'Shows every router on the way. Up to half a minute.' : 'One ping a second from the Stratum Relay.';
     const away = data.connectors.filter(c => !c.connected);
     return `<section class="op-box"><h2>Test the way to a device</h2>
       ${ready ? `<form id="ping-form"><div class="cap-fields">
@@ -64,7 +64,7 @@ const pingTests = (() => {
         ${traced ? '' : `<label>Send<select name="count" id="ping-count">${options(counts, f.count)}</select></label>
         <label>Packet size<select name="size" id="ping-size">${options(sizes, f.size)}</select></label>`}</div>
         <div class="cap-start"><button type="submit" id="ping-start" class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Running…' : traced ? 'Start traceroute' : 'Start ping'}</button><p>${note}</p></div></form>`
-      : `<p>${remote ? 'No Stratum Relay is connected, so nothing at this site can ping now.' : 'This site has no devices with an address to ping yet.'}</p>`}
+      : `<p>${remote ? 'No Stratum Relay is connected, so nothing here can ping.' : 'No devices with an address to ping yet.'}</p>`}
       ${ready && away.length ? `<p class="speed-note">Not connected now: ${away.map(c => esc(c.name)).join(', ')}.</p>` : ''}
       ${state.error ? `<p class="speed-error" role="alert">${esc(state.error)}</p>` : ''}</section>`;
   }
@@ -98,7 +98,7 @@ const pingTests = (() => {
     const some = t.hops.some(h => h.routers.length && h.ms.includes(null));
     return `<section class="op-box ping-result"><h2>Way to ${esc(target(t))} <span class="badge ${tone}">${esc(word)}</span></h2>
       <p class="ping-verdict" ${live ? '' : 'role="status"'}>${esc(text)}</p>${hops(t)}
-      ${some && !live ? '<p class="speed-note">A missing answer in the middle is normal. Many routers answer only some of these probes.</p>' : ''}
+      ${some && !live ? '<p class="speed-note">A missing answer in the middle is normal.</p>' : ''}
       <p class="speed-note">${t.name ? esc(t.address) + ' · ' : ''}From ${esc(from(t))} · ${esc(date(t.created))} by ${esc(t.actor)}</p></section>`;
   }
 
@@ -150,7 +150,7 @@ const pingTests = (() => {
   async function view(root, current) {
     clearTimeout(state.timer);
     const site = $('site').value;
-    if (!site) { root.innerHTML = '<section class="op-box"><p>Create a site first. These tests run from one site\'s Stratum Relay.</p></section>'; return }
+    if (!site) { root.innerHTML = '<section class="op-box"><p>Create a site first.</p></section>'; return }
     if (state.site !== tenant + '|' + site) Object.assign(state, {site:tenant + '|' + site, form:fresh(), open:'', error:'', busy:false});
     const data = await api('pings?site=' + encodeURIComponent(site));
     if (!current()) return;

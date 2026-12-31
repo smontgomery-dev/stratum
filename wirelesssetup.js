@@ -9,12 +9,12 @@ const wirelessSetup = (() => {
     policy_tags:['Policy tags','policy tag'], site_tags:['Site tags','site tag'], rf_tags:['RF tags','RF tag'], rf_profiles:['RF profiles','RF profile'],
   };
   const ABOUT = {
-    wlans:'A network is on the air where a policy tag has it.',
-    policies:'A policy profile says which VLAN the devices of a network land in, and for how long they stay signed in.',
-    policy_tags:'A policy tag lists the networks an access point broadcasts, each with its policy profile.',
-    site_tags:'A site tag says how an access point joins the controller, and whether it is here or at a remote site.',
-    rf_tags:'An RF tag gives an access point one RF profile for each band.',
-    rf_profiles:'An RF profile limits how loud radios may be and how wide their channels are.',
+    wlans:'On the air where a policy tag has it.',
+    policies:'Sets the VLAN and session time of a network\'s devices.',
+    policy_tags:'The networks an access point broadcasts.',
+    site_tags:'How an access point joins the controller.',
+    rf_tags:'One RF profile for each band.',
+    rf_profiles:'Limits radio power and channel width.',
   };
   const FRESH = 120, WAIT = 180000; // Seconds a read is shown again; longest wait for a poller.
   const MOST = 200; // Rows drawn at once.
@@ -101,7 +101,7 @@ const wirelessSetup = (() => {
       frame();
       const fresh = found.state && Date.now()/1000-found.read < FRESH;
       if (pending(found.job) || again || !fresh) {
-        waiting('Reading '+d.name+'…', 'Getting its networks, tags and access points. A large controller takes up to a minute.');
+        waiting('Reading '+d.name+'…', 'Getting networks, tags and access points, up to a minute.');
         if (!pending(found.job)) found = await api(base()+'/read', {});
         found = await follow(found, mine);
         if (!found) return;
@@ -165,8 +165,8 @@ const wirelessSetup = (() => {
       ${can ? '' : readOnly()}
       ${ABOUT[topic] ? `<p class="pc-hint ws-about">${ABOUT[topic]}</p>` : ''}
       ${rows?.length > 8 || q ? `<div class="ss-filter"><input type="search" id="ss-find" value="${esc(find)}" placeholder="${topic === 'aps' ? 'Name, place, model or tag' : 'Name'}" aria-label="Find in this list"></div>` : ''}
-      ${shown.length ? table([...heads, ...(can ? [''] : [])], shown.map(x => [...cells(x), ...(can ? [acts(x)] : [])])) : `<p class="ss-empty">${rows === null ? 'The controller did not list its access points. Read it again.' : q ? 'Nothing fits.' : 'Nothing here yet.'}</p>`}
-      ${items.length > shown.length ? `<p class="pc-hint">The first ${MOST} of ${formatCount(items.length)} are shown. Search to find the others.</p>` : ''}`;
+      ${shown.length ? table([...heads, ...(can ? [''] : [])], shown.map(x => [...cells(x), ...(can ? [acts(x)] : [])])) : `<p class="ss-empty">${rows === null ? 'No access points listed. Read it again.' : q ? 'Nothing fits.' : 'Nothing here yet.'}</p>`}
+      ${items.length > shown.length ? `<p class="pc-hint">The first ${MOST} of ${formatCount(items.length)}. Search for the others.</p>` : ''}`;
     $('ss-again').onclick = () => load(true);
     if ($('ss-find')) $('ss-find').oninput = e => { const at = e.target.selectionStart; find = e.target.value; list(); $('ss-find')?.focus(); $('ss-find')?.setSelectionRange(at, at) };
     if (!can) return wireReadOnly();
@@ -218,11 +218,11 @@ const wirelessSetup = (() => {
         ${select('security', 'Security', kinds, x?.security || 'psk23')}
         <span data-keyed><label>${x?.has_key ? 'New Wi-Fi password' : 'Wi-Fi password'}<span class="ws-key"><input name="key" type="password" autocomplete="new-password" spellcheck="false" maxlength="64" placeholder="${x?.has_key ? 'Leave empty to keep it' : '8 to 63 characters'}"><button type="button" id="ws-show">Show</button></span></label></span>
         <span data-signed>${input('auth', 'Authentication list (AAA)', x?.auth, 'Name on the controller', 'maxlength="64"')}</span></div>
-        ${own ? '<div class="pc-note">This network has security options that Stratum does not set. They stay as they are.</div>' : ''}
+        ${own ? '<div class="pc-note">This network has other security options. They stay as they are.</div>' : ''}
         ${check('enabled', 'Network is on', x ? x.enabled : true)}
         <details class="pc-more"${x && (x.hidden || x.isolate !== 'none' || x.description) ? ' open' : ''}><summary>More settings</summary>
-          ${check('hidden', 'Hide the name. Devices have to be told about it.', x?.hidden)}
-          ${x?.isolate === 'other' ? '' : check('isolate', 'Keep devices apart, so they cannot reach each other. Usual for guests.', x?.isolate === 'drop')}
+          ${check('hidden', 'Hide the name.', x?.hidden)}
+          ${x?.isolate === 'other' ? '' : check('isolate', 'Keep devices apart. Usual for guests.', x?.isolate === 'drop')}
           <div class="pc-grid">${x ? '' : input('id', 'Number', '', 'Next free from 17', 'inputmode="numeric" maxlength="4"')}${about(x)}</div></details>`,
         el => ({...(x ? {} : {name:el.name.value.trim() || el.ssid.value.trim(), ...(el.id.value.trim() ? {id:number(el.id.value)} : {})}), ssid:el.ssid.value, security:el.security.value,
           key:KEYED.includes(el.security.value) ? el.key.value : '', auth:SIGNED.includes(el.security.value) ? el.auth.value : '',
@@ -251,7 +251,7 @@ const wirelessSetup = (() => {
       form('policy_tags', title('policy_tags', x), `<div class="pc-grid">${nameField(x, 'floor-1')}${about(x)}</div>
         <div id="ws-pairs">${(x?.maps || []).map(row).join('')}</div>
         ${s.wlans.length ? '<button type="button" id="ss-rule">Add a network</button>' : ''}
-        <p class="pc-hint">Up to 16 networks. Give the tag to access points under Access points, Tags.</p>`,
+        <p class="pc-hint">Up to 16 networks. Assign the tag under Access points, Tags.</p>`,
         (el, f) => ({...(x ? {} : {name:el.name.value}), description:el.description.value,
           maps:[...f.querySelectorAll('.ws-pair')].map(p => ({wlan:p.querySelector('[name=wlan]').value, policy:p.querySelector('[name=policy]').value}))}), x, f => {
           const box = $('ws-pairs');
@@ -293,7 +293,7 @@ const wirelessSetup = (() => {
         });
     },
     aps(x) {
-      const fixed = r => r.flexible ? 'This radio can change its band. Set it on the controller.' : r.band === '6' && !view.six_radios ? 'Changing 6 GHz radios needs IOS XE 17.12 or later.' : '';
+      const fixed = r => r.flexible ? 'This radio can change its band. Set that on the controller.' : r.band === '6' && !view.six_radios ? '6 GHz changes need IOS XE 17.12 or later.' : '';
       const channels = r => [['auto', `Automatic${r.channel === 'auto' && r.on_channel ? `, now ${r.on_channel}` : ''}`], ...[...new Set([...(r.channel === 'auto' ? [] : [r.channel]), ...view.channels[r.band]])].sort((a, b) => a-b).map(c => [c, 'Channel '+c])];
       const levels = r => [['auto','Automatic'], ...Array.from({length:r.levels}, (_, i) => [i+1, i ? `Level ${i+1}` : 'Level 1, the loudest'])];
       const radio = r => `<fieldset class="pc-group"${fixed(r) ? '' : ` data-slot="${r.slot}"`}><legend>${esc(r.band)} GHz radio</legend>
@@ -301,7 +301,7 @@ const wirelessSetup = (() => {
         <p>${[r.width && r.width+' MHz wide', r.dbm !== null && r.dbm+' dBm'].filter(Boolean).join(', ') || 'Not on the air'}</p>`}</fieldset>`;
       form('aps', x.name, `<div class="pc-grid">${input('name', 'Name', x.name, 'AP-Lobby', 'maxlength="32"')}${input('location', 'Location', x.location, 'Lobby', 'maxlength="256"')}</div>
         ${check('enabled', 'Access point is on', x.enabled)}${x.radios.map(radio).join('')}
-        <p class="pc-hint">Leave channel and power on Automatic, unless one spot needs a fixed value.</p>`,
+        <p class="pc-hint">Automatic is best, unless one spot needs a fixed value.</p>`,
         (el, f) => ({name:el.name.value, location:el.location.value, enabled:el.enabled.checked, radios:[...f.querySelectorAll('[data-slot]')].map(b => ({slot:+b.dataset.slot, enabled:b.querySelector('[name=radio]').checked,
           channel:number(b.querySelector('[name=channel]').value), power:number(b.querySelector('[name=power]').value)}))}), x);
     },
@@ -309,7 +309,7 @@ const wirelessSetup = (() => {
   function tagsForm(x) {
     const s = state(), pick = (field, label) => select(field, label, names(s[field+'s'].map(t => t.name), x[field], view.defaults[field+'s']), x[field]);
     form('aps', 'Tags of '+x.name, `<div class="pc-grid">${pick('policy_tag', 'Policy tag, which networks it broadcasts')}${pick('site_tag', 'Site tag, how it joins')}${pick('rf_tag', 'RF tag, how its radios behave')}</div>
-      <p class="pc-hint">${x.pinned ? '' : 'It has these tags from a rule or the default of the controller. Once you change them here, they are its own. '}The access point is away for about a minute while it takes new tags.</p>`,
+      <p class="pc-hint">${x.pinned ? '' : 'These tags come from a rule or the default. Changed here, they are its own. '}The access point is away for about a minute.</p>`,
       el => ({policy_tag:el.policy_tag.value, site_tag:el.site_tag.value, rf_tag:el.rf_tag.value}), x);
   }
 
@@ -329,7 +329,7 @@ const wirelessSetup = (() => {
       <table class="pc-changes"><tbody>${plan.changes.map(c => `<tr><th>${esc(c.label)}</th><td>${add ? esc(c.after) : gone ? esc(c.before) : `<s>${esc(c.before || 'None')}</s> ${esc(c.after || 'None')}`}</td></tr>`).join('')}</tbody></table>
       ${plan.warnings.map(w => `<div class="pc-note ${plan.needs_confirm ? 'warn' : ''}">${esc(w)}</div>`).join('') || `<div class="pc-note ok">${plan.clients === 0 ? 'No device loses Wi-Fi.' : 'This interrupts nothing.'}</div>`}
       <details class="pc-more"><summary>Show what is sent</summary><pre>${esc(plan.lines.join('\n'))}</pre></details>
-      ${view.can_save && !change.restart ? '<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so it survives a restart of the controller</span></label>' : ''}
+      ${view.can_save && !change.restart ? '<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so it survives a restart</span></label>' : ''}
       ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       ${plan.needs_confirm ? '<label class="pc-check pc-confirm"><input type="checkbox" name="confirm"><span>I have read this and want to continue</span></label>' : ''}
       <div id="ss-error" class="alert" role="alert" hidden></div>
@@ -365,9 +365,9 @@ const wirelessSetup = (() => {
   function accessForm(said) {
     const off = view.can_allow ? '' : ' disabled';
     pane().innerHTML = `${note(said)}<form id="ss-form" novalidate><h3>Access</h3>
-      <p class="pc-hint">Stratum only reads this controller until you allow more here. ${view.can_allow ? '' : 'Only administrators of the whole organization can change this.'}</p>
+      <p class="pc-hint">Read-only until you allow more here. ${view.can_allow ? '' : 'Only administrators of the whole organization can change this.'}</p>
       <fieldset class="pc-group"${off}><legend>Changes</legend>${check('config', '<b>Let administrators change networks, tags and access points</b>', view.access)}
-        <p>Every change is reviewed first, read back afterwards, and written to the audit log. The login stored for the controller needs privilege 15.</p></fieldset>
+        <p>Every change is reviewed, read back and audited. The controller login needs privilege 15.</p></fieldset>
       ${view.access && view.locked ? readOnly() : ''}
       ${view.actor ? `<p class="pc-hint">Last changed by ${esc(view.actor)}, ${ago(view.stamp)} ago.</p>` : ''}
       <div id="ss-error" class="alert" role="alert" hidden></div>

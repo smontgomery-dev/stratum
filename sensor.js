@@ -39,7 +39,7 @@ const sensorView = (() => {
 
   function system(data) {
     const s = data.system;
-    if (!s) return `<p class="sensor-note">${data.state==='connected' ? 'No system figures have arrived yet. A relay on an older version starts to send them after its next update.' : 'It has not reported any system figures yet.'}</p>`;
+    if (!s) return `<p class="sensor-note">${data.state==='connected' ? 'No system figures yet. An older relay sends them after its next update.' : 'It has not reported any system figures yet.'}</p>`;
     const cpu = s.cpu.now ?? s.cpu.busy;
     const late = data.fresh ? '' : `<p class="sensor-note">These are the last figures it sent, ${esc(ago(data.reported))}.</p>`;
     return `${late}<div class="sensor-gauges${data.fresh ? '' : ' old'}">
@@ -59,10 +59,10 @@ const sensorView = (() => {
 
   function kept(data) {
     const spool = data.system?.spool, done = data.delivered, rows = [];
-    if (!spool) rows.push(data.system ? 'This relay does not receive logs, or its version does not keep them during an outage yet.' : 'Not reported yet.');
-    else if (spool.messages) rows.push(`<b>${formatCount(spool.messages)}</b> log messages wait on the relay, from ${esc(date(spool.oldest))} to ${esc(date(spool.newest))}. They use ${size(spool.bytes || 0)}${spool.limit ? ' of '+size(spool.limit) : ''} and are sent, oldest first, while it is connected.`);
-    else rows.push(`Nothing is waiting. When the internet drops, logs are kept on the relay, encrypted so that only this server can read them${spool.limit ? `, up to ${size(spool.limit)} or 14 days` : ''}.`);
-    if (done) rows.push(`Delivered after an outage in the last 7 days: <b>${formatCount(done.messages)}</b> messages, from ${esc(date(done.began))} to ${esc(date(done.ended))}.`);
+    if (!spool) rows.push(data.system ? 'This relay does not keep logs during an outage, or receives none.' : 'Not reported yet.');
+    else if (spool.messages) rows.push(`<b>${formatCount(spool.messages)}</b> log messages wait on the relay, from ${esc(date(spool.oldest))} to ${esc(date(spool.newest))} (${size(spool.bytes || 0)}${spool.limit ? ' of '+size(spool.limit) : ''}). Oldest first, sent while connected.`);
+    else rows.push(`Nothing is waiting. During an outage, logs are kept encrypted on the relay${spool.limit ? `, up to ${size(spool.limit)} or 14 days` : ''}.`);
+    if (done) rows.push(`Delivered after an outage in 7 days: <b>${formatCount(done.messages)}</b> messages, from ${esc(date(done.began))} to ${esc(date(done.ended))}.`);
     return rows.map(text => `<p class="sensor-note">${text}</p>`).join('');
   }
 
@@ -88,7 +88,7 @@ const sensorView = (() => {
 
   function online(data) {
     const r = data.reachable;
-    if (!r) return '<p class="sensor-note">The time it is online is counted from its next connection.</p>';
+    if (!r) return '<p class="sensor-note">Counted from its next connection.</p>';
     const span = Math.max(1,r.end-r.start), share = r.share===1 ? '100' : Math.min(99.99,r.share*100).toFixed(r.share > .99 ? 2 : 1);
     const gaps = r.gaps.map(([a,b]) => `<i style="left:${((a-r.start)/span*100).toFixed(2)}%;width:${((b-a)/span*100).toFixed(2)}%" title="${esc('Not connected from '+date(a)+' for '+lasted(Math.max(60,b-a)))}"></i>`).join('');
     return `<div class="sensor-online"><p><strong>${share}%</strong> online${r.gaps.length ? `, away ${r.gaps.length===1 ? 'once' : r.gaps.length+' times'}` : ', never away'} since ${esc(date(r.start))}</p>
@@ -108,13 +108,13 @@ const sensorView = (() => {
     const read = !own.length ? '' : `<p class="sensor-note">Stratum reads ${formatCount(own.length)} device${own.length===1 ? '' : 's'} at this site. ${silent.length
       ? `Not answering: ${silent.slice(0,5).map(d => `<button type="button" class="cell-link" data-device="${esc(d.id)}">${esc(d.name)}</button>`).join(', ')}${silent.length > 5 ? ` and ${silent.length-5} more` : ''}.` : 'All of them answer.'}</p>`;
     const {devices:found,more} = data.heard, shown = every ? found : found.slice(0,FIRST);
-    if (!found.length) return read+'<p class="sensor-note">No device sends anything to it yet. Point syslog and SNMP traps of your devices at its address.</p>';
+    if (!found.length) return read+'<p class="sensor-note">Nothing sends to it yet. Point syslog and SNMP traps at its address.</p>';
     const list = table(['Device','Sends','Last heard','Problem'],shown.map(d => [
       `${d.device ? `<button type="button" class="cell-link" data-device="${esc(d.device)}">${esc(d.name)}</button>` : `<b>${esc(d.name || 'Unknown device')}</b>`}<br><small class="muted mono">${esc(d.address)}</small>`,
       d.sends.map(s => `${esc(s.label)} <small class="muted">${formatCount(s.received)}</small>`).join('<br>'),
       d.last ? esc(ago(d.last)) : 'Never',
       d.sends.filter(s => s.problem).map(s => `<span class="badge error">${esc(s.label)} refused</span><br><small>${esc(s.help || s.problem)}</small>`).join('<br>')
-        || (d.unknown ? '<small>This address is no device in Stratum, so its messages are not kept. Add the device.</small>' : '—')]));
+        || (d.unknown ? '<small>Not a device in Stratum, so its messages are not kept.</small>' : '—')]));
     return read+list+(found.length > FIRST ? `<p class="sensor-note"><button type="button" data-every>${every ? 'Show fewer' : `Show all ${formatCount(found.length)} devices`}</button></p>` : '')
       +(more ? `<p class="sensor-note">${formatCount(more)} more sender${more===1 ? ' is' : 's are'} not listed by address.</p>` : '');
   }
@@ -133,14 +133,14 @@ const sensorView = (() => {
       <section class="panel"><div class="panel-title"><h2>Software</h2></div>${historyView.facts([['Version',esc(data.version || '—'),updated],['Runs on',esc(runtimes[data.runtime] || data.runtime || '—')],
         data.certificate_expires && ['Certificate valid until',esc(day(data.certificate_expires)),'renews by itself']])}</section>${connectorWeb.html(data)}`,
       activity:() => `<section class="panel"><div class="panel-title"><h2>What happened</h2><small class="muted">Last 30 days</small></div>${data.log.length ? log(data.log)
-        : '<p class="sensor-note">Nothing yet. Outages, restarts, updates and problems show up here.</p>'}</section>
+        : '<p class="sensor-note">Nothing yet. Outages, restarts and updates show here.</p>'}</section>
       <section class="panel"><div class="panel-title"><h2>Logs kept during an outage</h2></div>${kept(data)}</section>`,
       devices:() => `<section class="panel sensor-heard"><div class="panel-title"><h2>What it receives</h2></div>${carried(data)}${hears(data)}</section>`,
       features:() => connectorFeatures.html(features,data.site),
       logs:() => connectorSelf.html(lines)};
     return `<div class="sensor-head"><button type="button" class="cell-link" data-back>${icon('left')}All Stratum Relays</button>
         <div class="sensor-name">${sensorLogo()}<h2>${esc(data.name)}</h2><span class="badge ${badge}">${label}</span>${preview() ? '' : `<span class="row-actions">${data.restart?.software && !data.leaving ? `<button type="button" data-restart${data.restart.order?.open ? ' disabled' : ''}>Restart</button>` : ''}<button type="button" data-manage>Manage</button>${data.leaving ? '' : '<button type="button" data-remove>Remove</button>'}</span>`}</div>
-        <p>${esc(data.site)}${data.address ? ' · <span class="mono">'+esc(data.address)+'</span>' : ''} · ${data.state==='connected' ? data.connected_since ? 'connected since '+esc(date(data.connected_since)) : 'connected' : data.last_seen ? 'last seen '+esc(ago(data.last_seen)) : 'never connected'}</p></div>${data.leaving ? '<p class="alert info" role="status">It is being removed: it finishes its work and stops, at the latest after 10 minutes.</p>' : connectorSelf.told(data)}
+        <p>${esc(data.site)}${data.address ? ' · <span class="mono">'+esc(data.address)+'</span>' : ''} · ${data.state==='connected' ? data.connected_since ? 'connected since '+esc(date(data.connected_since)) : 'connected' : data.last_seen ? 'last seen '+esc(ago(data.last_seen)) : 'never connected'}</p></div>${data.leaving ? '<p class="alert info" role="status">Being removed: it stops within 10 minutes.</p>' : connectorSelf.told(data)}
       <div class="segmented sensor-tabs" role="group" aria-label="What to show">${Object.entries(tabs).map(([key,name]) =>
         `<button type="button" data-tab="${key}" aria-pressed="${key===shown}">${name}${key==='' && data.problems.length ? `<small title="Problems">${data.problems.length}</small>` : key==='devices' && refused ? `<small title="Devices with a problem">${refused}</small>` : ''}</button>`).join('')}</div>
       ${views[shown]()}`;

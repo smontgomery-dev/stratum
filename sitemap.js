@@ -446,7 +446,7 @@ const siteMap = (() => {
     const list = box.querySelector('.sm-found');
     list.hidden = !rows.length && !none;
     list.innerHTML = rows.length ? rows.map((r,i) => `<button type="button" data-found="${i}">${icon('pin')}<span>${esc(r.label)}</span></button>`).join('')
-      : '<p>No town by that name. Try a nearby city, enter coordinates or click the map.</p>';
+      : '<p>No town by that name. Try a nearby city, coordinates or the map.</p>';
   }
   async function search(text) {
     const id = ++asked;
@@ -576,7 +576,7 @@ const siteMap = (() => {
     target.hidden = !rows.length || !!placing;
     if (!rows.length) showAll = false;
     const can = canPlace();
-    const html = rows.length ? `${showAll ? `<div class="sm-list"><p>${can ? 'Pick a site to place it, or give it an address in its settings.' : 'An administrator can place these sites.'}</p>${rows.map(s => can
+    const html = rows.length ? `${showAll ? `<div class="sm-list"><p>${can ? 'Pick a site to place it.' : 'An administrator can place these sites.'}</p>${rows.map(s => can
       ? `<button type="button" data-place="${esc(s.name)}">${icon('pin')}<span>${esc(s.name)}</span></button>` : `<span>${esc(s.name)}</span>`).join('')}</div>` : ''}
       <button type="button" data-all aria-expanded="${showAll}">${plural(rows.length,'site')} not on the map</button>` : '';
     if (target.shown!==html) { target.innerHTML = html; target.shown = html }
@@ -632,18 +632,18 @@ const siteMap = (() => {
         result.textContent = ok ? 'The pin goes exactly here.' : 'In decimal degrees. South and west are negative.';
         return;
       }
-      if (typed.length < 2) { result.textContent = 'Stratum finds the city and puts the site on the Network-wide map.'; return }
+      if (typed.length < 2) { result.textContent = 'Puts the site on the map.'; return }
       if (preview()) { result.textContent = ''; return }
       let rows = [];
       try {
         rows = await api('places?exact=true&q='+encodeURIComponent(typed));
         if (id!==turn) return;
-        if (rows.length) { result.textContent = `On the map in ${rows[0].label}. For the exact building, use latitude and longitude.`; return }
+        if (rows.length) { result.textContent = `On the map in ${rows[0].label}. For the exact building, use coordinates.`; return }
         rows = await api('places?q='+encodeURIComponent(typed));
       } catch { rows = [] }
       if (id!==turn) return;
       result.innerHTML = rows.length ? 'Which one? '+rows.slice(0,4).map(r => `<button type="button" data-pick="${esc(r.label)}">${esc(r.label)}</button>`).join(' ')
-        : 'City not recognised. Add the city and state, or use latitude and longitude.';
+        : 'City not recognised. Add the state, or use coordinates.';
     }
     function mode(on) {
       part.querySelectorAll('[data-where]').forEach(b => b.setAttribute('aria-pressed',String((b.dataset.where==='exact')===on)));

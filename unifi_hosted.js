@@ -18,23 +18,23 @@ const unifiHosted = (() => {
     cloud:{title:'Ubiquiti cloud',secret:'Site Manager API key',
       needs:'A Site Manager API key',
       steps:['Sign in at <b>unifi.ui.com</b> with the account that owns the consoles.',
-        'Open <b>Settings</b>, then <b>API Keys</b> (on some accounts: the <b>API</b> entry in the left menu).',
-        'Choose <b>Create API Key</b>, name it <b>Stratum</b> and copy the key. It is shown once.',
+        'Open <b>Settings</b>, then <b>API Keys</b> (or <b>API</b> in the left menu).',
+        'Choose <b>Create API Key</b>, name it <b>Stratum</b> and copy it. Shown once.',
         'Paste it here.'],
-      note:'Stratum reads each console through Ubiquiti\'s cloud. A console needs UniFi OS 5.0.3 or later and UniFi Network 9.0 or later. Nothing has to be open to the internet at the controller: Ubiquiti\'s cloud passes each read on to it. Stratum asks for the same detail as a sign-in at the controller (each client\'s switch port and VLAN, port names and traffic, neighbors). A controller that refuses those reads still shows its devices and clients.'},
+      note:'Read through Ubiquiti\'s cloud, so nothing has to be open to the internet. Needs UniFi OS 5.0.3 and UniFi Network 9.0 or later.'},
     login:{title:'User name and password',secret:'Password',
       needs:'The controller\'s address and a local administrator',
-      steps:['Open the controller and go to <b>Settings</b>, then <b>Admins &amp; Users</b> (on older versions: <b>Admins</b>).',
-        'Add an administrator named <b>stratum</b>. Tick <b>Restrict to local access only</b> so it is not a UI.com account.',
-        'Give it <b>View Only</b> on the sites Stratum should read, or <b>Site Admin</b> if you want to change ports, networks and Wi-Fi from Stratum too.',
-        'Enter the address exactly as it is in your browser, then the user name and password.'],
-      note:'Works with every controller: UniFi Network Application at a hosting provider or on your own server, and UniFi OS. The account cannot use multi-factor sign-in.'},
+      steps:['Open <b>Settings</b>, then <b>Admins &amp; Users</b> (or <b>Admins</b>) on the controller.',
+        'Add an administrator named <b>stratum</b>, with <b>Restrict to local access only</b>.',
+        'Give it <b>View Only</b>, or <b>Site Admin</b> to change ports, networks and Wi-Fi from Stratum.',
+        'Enter the address from your browser, the user name and password.'],
+      note:'Works with every controller. The account cannot use multi-factor sign-in.'},
     key:{title:'API key',secret:'API key',
       needs:'The controller\'s address and a Network API key',
-      steps:['Open the controller and go to <b>UniFi Network</b>, <b>Settings</b>, <b>Control Plane</b>, <b>Integrations</b>.',
-        'Choose <b>Create API Key</b>, name it <b>Stratum</b> and copy the key. It is shown once.',
-        'Enter the address exactly as it is in your browser, then paste the key.'],
-      note:'For UniFi OS Server and UniFi OS consoles with UniFi Network 9.0 or later. A UniFi Network Application has no API keys: use a user name there.'}
+      steps:['Open <b>UniFi Network</b>, <b>Settings</b>, <b>Control Plane</b>, <b>Integrations</b>.',
+        'Choose <b>Create API Key</b>, name it <b>Stratum</b> and copy it. Shown once.',
+        'Enter the address from your browser and paste the key.'],
+      note:'For UniFi OS with UniFi Network 9.0 or later. A UniFi Network Application needs a user name instead.'}
   };
   let state = null, timer = null;
 
@@ -69,14 +69,13 @@ const unifiHosted = (() => {
     return `<h3>Where do you open this UniFi controller?</h3>
       <div class="uh-cards">
         ${card('cloud','wifi','At unifi.ui.com',
-          'The console (Dream Machine, Cloud Gateway, Cloud Key) or Official UniFi Hosting is reached through Ubiquiti\'s cloud.',
+          'The console or Official UniFi Hosting, through Ubiquiti\'s cloud.',
           'an API key from unifi.ui.com')}
         ${card('address','topology','At its own address',
-          'A controller at a hosting provider or on your own server, opened at an address like unifi.example.com:8443.',
-          'the address, and a user name and password or an API key')}
+          'At an address like unifi.example.com:8443.',
+          'the address, and a sign-in or an API key')}
       </div>
-      <p class="uh-hint">${icon('shield')}<span>Stratum Core signs in over HTTPS and only reads until you allow changes. No Stratum Relay is involved, so the customer's network needs nothing installed.
-        Is the console on a network Stratum already reaches? <button type="button" class="link" data-uh="local">Add it as a UniFi console instead</button>.</span></p>` +
+      <p class="uh-hint">${icon('shield')}<span>Read over HTTPS, without a Stratum Relay. Nothing changes until you allow it. Is the console on a network Stratum already reaches? <button type="button" class="link" data-uh="local">Add it as a UniFi console instead</button>.</span></p>` +
       actions(`<button type="button" class="primary" data-uh="next"${state.where?'':' disabled'}>Continue${icon('right')}</button>`,false);
   }
 
@@ -84,7 +83,7 @@ const unifiHosted = (() => {
   function signStep() {
     const w = way(), cloud = state.mode==='cloud', login = state.mode==='login';
     if (state.saved) return `<h3>Sign-in updated</h3>
-      <div class="uh-found">${icon('check')}<span>The new sign-in works and is saved for ${formatCount(state.saved)} UniFi ${state.saved===1?'site':'sites'} of ${e(state.resign.label)}. Stratum is reading ${state.saved===1?'it':'them'} again now.</span></div>
+      <div class="uh-found">${icon('check')}<span>The new sign-in is saved for ${formatCount(state.saved)} UniFi ${state.saved===1?'site':'sites'} of ${e(state.resign.label)}. Stratum is reading ${state.saved===1?'it':'them'} now.</span></div>
       <div class="actions"><button type="button" class="primary" data-uh="close">Done</button></div>`;
     const choice = state.where==='address' ? `<div class="uh-switch" role="group" aria-label="Sign in with">
         <button type="button" data-uh-mode="login" aria-pressed="${login}">User name and password</button>
@@ -92,13 +91,12 @@ const unifiHosted = (() => {
     const address = cloud ? '' : `<label>Controller address
         <input name="address" maxlength="300" required autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"
           placeholder="unifi.example.com:8443" value="${e(state.address)}"${state.resign?' readonly':''}>
-        <small>${state.resign ? 'The controller these sites are read from.' : 'Paste it from your browser. Leave the port out if you are not sure: Stratum tries 443, 8443 and 11443.'}</small>${state.resign ? '' : `<small class="uh-closed">${icon('shield')}<span>Stratum Core must be able to reach this address. To keep the controller closed to the internet, and if you can open it at unifi.ui.com, <button type="button" class="link" data-uh="cloud">use Ubiquiti's cloud instead</button>. It needs no open port.</span></small>`}</label>`;
+        <small>${state.resign ? 'The controller these sites are read from.' : 'Paste it from your browser. Without a port, Stratum tries 443, 8443 and 11443.'}</small>${state.resign ? '' : `<small class="uh-closed">${icon('shield')}<span>Stratum Core must reach this address. To keep the controller closed to the internet, and if you can open it at unifi.ui.com, <button type="button" class="link" data-uh="cloud">use Ubiquiti's cloud instead</button>. It needs no open port.</span></small>`}</label>`;
     const user = login ? `<label>User name
         <input name="username" maxlength="120" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="stratum" value="${e(state.username)}"></label>` : '';
     const confirm = state.fingerprint ? `<div class="uh-cert" role="group" aria-label="Controller certificate">
         <b>${icon('lock')}Confirm the controller's certificate</b>
-        <p>This controller uses a certificate that no public authority issued, which is common for self-hosted controllers. Nothing has been sent to it yet.
-          Open the controller in your browser, view its certificate and compare the SHA-256 fingerprint:</p>
+        <p>This controller's certificate is not from a public authority, which is common. Nothing has been sent yet. Compare its SHA-256 fingerprint with the one in your browser:</p>
         <code>${e(pinText(state.fingerprint))}</code>
         <button type="button" class="primary" data-uh="trust"${state.busy?' disabled':''}>It matches. Trust it and sign in</button></div>` : '';
     return `<h3>${state.resign ? 'New sign-in for '+e(state.resign.label) : cloud ? 'Paste a Site Manager API key' : 'Sign in to the controller'}</h3>
@@ -108,12 +106,12 @@ const unifiHosted = (() => {
           <label for="uh-secret">${e(w.secret)}</label>
           <div class="field"><input type="password" id="uh-secret" name="secret" maxlength="512" required autocomplete="new-password" value="${e(state.secret)}">
             <button type="button" class="icon" data-uh="reveal" aria-label="Show ${e(w.secret.toLowerCase())}">${icon('eye')}</button></div>
-          <small>${icon('lock')}Encrypted in Stratum's database. It is sent only to ${cloud ? 'api.ui.com' : 'this controller'}.</small>
+          <small>${icon('lock')}Encrypted, and sent only to ${cloud ? 'api.ui.com' : 'this controller'}.</small>
         </div>
         <div class="uh-guide"><b>Where to find it</b><ol>${w.steps.map(s=>'<li>'+s+'</li>').join('')}</ol><p>${e(w.note)}</p></div>
       </div>
       ${confirm}${alert()}
-      <div class="uh-progress" role="status" aria-live="polite">${state.busy ? '<span class="uh-spin"></span>'+(cloud ? 'Asking Ubiquiti for your consoles and their sites. This can take up to a minute…' : 'Signing in and listing the sites…') : ''}</div>` +
+      <div class="uh-progress" role="status" aria-live="polite">${state.busy ? '<span class="uh-spin"></span>'+(cloud ? 'Asking Ubiquiti for your sites. Can take a minute…' : 'Signing in and listing the sites…') : ''}</div>` +
       actions(`<button type="submit" class="primary"${state.busy?' disabled':''}>${state.resign ? 'Check and save' : 'Sign in and list sites'+icon('right')}</button>`,!state.resign);
   }
 
@@ -153,8 +151,7 @@ const unifiHosted = (() => {
       </div>
       <div class="uh-cols" aria-hidden="true"><span>UniFi site</span><span>Devices · Clients</span><span>Stratum site</span></div>
       <ul class="uh-sites">${rows || '<li class="empty">No UniFi site matches.</li>'}</ul>
-      <p class="uh-hint">${icon('shield')}<span>Each matched site is read on its own, so its switches, access points, clients and networks appear only at that Stratum site.
-        Sites you leave on <b>Do not import</b> are never read. You can come back and add them later.</span></p>
+      <p class="uh-hint">${icon('shield')}<span>Each UniFi site appears only at its Stratum site. <b>Do not import</b> means never read. You can add them later.</span></p>
       ${alert()}` +
       actions(`<button type="submit" class="primary"${n && !state.busy?'':' disabled'}>${state.busy ? 'Starting…' : n ? 'Import '+formatCount(n)+(n===1?' site':' sites') : 'Choose a site to import'}</button>`);
   }
@@ -177,7 +174,7 @@ const unifiHosted = (() => {
       let status, cls;
       if (v.status==='error') { status = v.reason || 'The first read failed.'; cls = 'error'; ready++ }
       else if (f) { status = v.status==='partial' ? 'Read, with some details still missing: '+(v.reason||'') : 'Read. Stratum keeps it up to date from here.'; cls = 'ok'; ready++ }
-      else { status = waited>150 ? 'Still waiting. The poll worker may be busy; this site will fill in on its own.' : 'Waiting for the first read…'; cls = 'wait' }
+      else { status = waited>150 ? 'Still waiting. This site fills in on its own.' : 'Waiting for the first read…'; cls = 'wait' }
       return `<li class="${cls}"><div class="uh-read-head">${cls==='wait' ? '<span class="uh-spin"></span>' : icon(cls==='ok'?'check':'warning')}
           <span><b>${e(a.label)}</b><small>${e(a.site)} · ${e(a.name)}</small></span>
           ${cls==='wait' ? '' : `<button type="button" data-uh-open="${e(a.id)}">Open</button>`}</div>
@@ -189,8 +186,8 @@ const unifiHosted = (() => {
     return `<h3>${state.done ? 'Your UniFi sites are in Stratum' : 'Reading your UniFi sites for the first time'}</h3>
       <ul class="uh-read">${rows}</ul>
       <p class="uh-hint">${icon('shield')}<span>${state.done ?
-        'Switches and gateways are on <b>Devices</b>, access points and SSIDs under <b>Wireless</b>, clients under <b>Clients</b>, and VLANs under <b>Network</b>. Stratum keeps reading on its own from here.' :
-        'You can close this window. The sites keep filling in on their own.'}</span></p>
+        'See <b>Devices</b>, <b>Wireless</b>, <b>Clients</b> and <b>Network</b>.' :
+        'You can close this window.'}</span></p>
       <div class="actions"><button type="button" data-uh="more">Add more sites</button>
         <button type="button" class="primary" data-uh="finish">${state.done ? 'Go to devices' : 'Close'}</button></div>`;
   }
@@ -296,7 +293,7 @@ const unifiHosted = (() => {
     const act = t.dataset.uh;
     if (act==='close') return dialog().close();
     if (act==='reveal') { const f = $('uh-secret'); f.type = f.type==='password' ? 'text' : 'password'; return }
-    if (act==='local') { dialog().close(); return enroll(false,{platform:'unifi',note:'A UniFi console on a network Stratum or a Stratum Relay reaches. Enter its management address and API key.'}) }
+    if (act==='local') { dialog().close(); return enroll(false,{platform:'unifi',note:'For a console on a network Stratum reaches. Enter its management address and API key.'}) }
     if (act==='cloud') { state.where = 'cloud'; state.mode = 'cloud'; state.step = 1; state.error = ''; state.fingerprint = ''; state.secret = ''; return draw(true) }
     if (act==='next') { state.mode = state.where==='cloud' ? 'cloud' : state.mode==='key' ? 'key' : 'login'; state.step = 1; state.error = ''; return draw(true) }
     if (act==='back') { keep(); state.error = ''; state.fingerprint = ''; state.step = Math.max(0,state.step-1); return draw(true) }

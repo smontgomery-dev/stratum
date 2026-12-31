@@ -91,7 +91,7 @@ def test_two_firewalls_and_one_button(boxes):
         shot("5-list")
         phone(g, shot, "5-list-phone")
         g.click("[data-sv-remove]")
-        expect(page).to_contain_text("deletes this tunnel")
+        expect(page).to_contain_text("Deletes the tunnel")
         shot("6-remove")
         g.click("[data-sv=remove]")
         expect(page).to_contain_text("The tunnel is removed", timeout=20000)

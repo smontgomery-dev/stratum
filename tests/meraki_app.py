@@ -280,7 +280,7 @@ def test_one_full_key_sets_up_every_site(client, lab, monkeypatch):  # noqa: F81
         g.locator(f"{guide} [name=revoke]").check()
         lab.waiting = {"100003"}
         g.locator(f"{guide} [data-renew=key]").click()
-        expect(g.locator(guide)).to_contain_text("changes over by itself")
+        expect(g.locator(guide)).to_contain_text("The old key is used until then")
         shot("25-key-on-its-way")
         lab.waiting = set()
         assert side.submit(later).result() == 1
@@ -290,7 +290,7 @@ def test_one_full_key_sets_up_every_site(client, lab, monkeypatch):  # noqa: F81
         g.locator("#detail [data-mk-access]").click()
         expect(g.locator(guide)).to_contain_text("Made by Stratum")
         g.locator(f"{guide} [data-renew=snmp]").click()
-        expect(g.locator(guide)).to_contain_text("Meraki has the new password")
+        expect(g.locator(guide)).to_contain_text("The new password is in use")
         shot("26-access-managed")
         g.set_viewport_size(PHONE)
         assert fits(g)

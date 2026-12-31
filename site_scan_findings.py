@@ -188,11 +188,13 @@ def outside(s):
     if port in REMOTE or name in ("Telnet", "VNC"):
         return (HIGH, where, "Remote control that the whole internet can try passwords on is a leading way in for ransomware.", CLOSE)  # fmt: skip
     if port in (4786, 5555):
-        return (HIGH, where, "Whoever reaches this port can take over the device without a password.", CLOSE)  # fmt: skip
+        return (HIGH, where, ("Whoever reaches this port can take over the device without a "
+                             "password."), CLOSE)  # fmt: skip
     if port in CAMERAS:
         return (HIGH, where, "Cameras and recorders often have known holes, and strangers may watch.", CLOSE)  # fmt: skip
     if port in ADMIN:
-        return (HIGH, where, "This is where the system is managed. A stolen password or a new hole gives everything away.", CLOSE)  # fmt: skip
+        return (HIGH, where, ("The system is managed here. A stolen password or a new hole "
+                             "gives everything away."), CLOSE)  # fmt: skip
     if port in PRINTERS:
         return (MEDIUM, where, "Strangers can print, and read what the printer keeps.", CLOSE)  # fmt: skip
     if name in ("SSH", "FTP") or port in (
@@ -213,8 +215,10 @@ def outside(s):
     if held & {"login", "basic"}:
         page = f" (“{web['title']}”)" if web.get("title") else ""
         return (MEDIUM, f"A sign-in page is open to the internet{page}",
-                "Fine for a page that customers or staff use from outside. Not for the page of a firewall, camera, printer or server.",
-                "If it manages a device, close it to the internet. Otherwise turn on two-step sign-in and accept this finding.")  # fmt: skip
+                ("Fine for a page that people use from outside. Not for the page of a "
+                "firewall, camera, printer or server."),
+                ("If it manages a device, close it to the internet. Otherwise turn on two-step "
+                "sign-in and accept this finding."))  # fmt: skip
     if port in USUAL or web:
         return None
     return (LOW, f"Port {port} is open to the internet",
@@ -241,12 +245,14 @@ def judge(host, public, t, cves=None):
                 "Set a password, and let only the servers that need it connect.")  # fmt: skip
         if "smb1" in flags:
             add("smb1", HIGH, "Old Windows file sharing (SMB version 1) is on",
-                "WannaCry and other ransomware spread through it. Windows no longer installs it.",
-                "Turn off SMB 1 on this device. Update a printer or storage box that still needs it, or replace it.")  # fmt: skip
+                "WannaCry and other ransomware spread through it.",
+                "Turn off SMB 1. Update or replace a printer or storage box that still needs "
+                "it.")  # fmt: skip
         if "no-nla" in flags:
             add("rdp", MEDIUM, "Remote Desktop without Network Level Authentication",
-                "The sign-in screen shows before anybody proved who they are. Holes such as BlueKeep need exactly that.",
-                "On the computer, allow Remote Desktop only with Network Level Authentication.")  # fmt: skip
+                "The sign-in screen shows before anybody proved who they are. Attacks such as "
+                "BlueKeep use that.",
+                "Allow Remote Desktop only with Network Level Authentication.")  # fmt: skip
         if "public" in flags:
             said = f" It says: {banner}" if banner else ""
             add("snmp", HIGH if public else MEDIUM, "SNMP answers to the password “public”",
@@ -254,14 +260,15 @@ def judge(host, public, t, cves=None):
                 "Change the community, or use SNMP version 3. Turn SNMP off where nothing uses it.")  # fmt: skip
         if "recursion" in flags and public:
             add("resolver", HIGH, "An open DNS server",
-                "It looks up names for anybody. Attackers use such servers to flood others, and the provider may block the line.",
+                "Attackers use open DNS servers to flood others, and the provider may block "
+                "the line.",
                 "Let the DNS server answer only the inside, or close port 53 on the firewall.")  # fmt: skip
         if banner.startswith("SSH-1.") and not banner.startswith("SSH-1.99"):
             add("ssh1", HIGH, "Only SSH version 1", "Its encryption has been broken for years.", PATCH)  # fmt: skip
         if not public:
             if name == "Telnet":
                 add("telnet", MEDIUM, "Telnet is on",
-                    "Passwords travel in plain text, so anybody on the way can read them.",
+                    "Passwords travel in plain text.",
                     "Use SSH, then turn Telnet off.")  # fmt: skip
             if s["port"] in RSH:
                 add("rsh", MEDIUM, f"{name} is on", "It trusts the other computer's word instead of a password.", "Use SSH, then turn it off.")  # fmt: skip

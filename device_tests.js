@@ -41,10 +41,10 @@ const deviceTests = (() => {
     unread:['partial','Not read'], fail:['error','Failed'], release:['muted','Not for this release'], hostkey:['partial','SSH key not trusted'],
   };
   const why = {
-    empty:'The device answered with an empty table. That is right only when it really has none.',
-    unread:'The device did not give an answer Stratum understands. The replies below show what it sent.',
-    release:'Stratum does not read this from the release the device runs.',
-    hostkey:'Open Routing on the device page and trust its SSH key, then test again.',
+    empty:'The table is empty. Right only when the device really has none.',
+    unread:'The device\'s answer was not understood. See the replies below.',
+    release:'Not read from this release.',
+    hostkey:'Trust its SSH key under Routing on the device page, then test again.',
   };
   const backupWhy = {offline:'The device stopped answering.', timeout:'The device took too long.', denied:'The sign-in may not read the configuration.', too_large:'The configuration is too large.',
     release:'Stratum does not read backups from this release.', token:'The API token was refused.', certificate:'The certificate could not be checked.', incomplete:'The configuration arrived incomplete.', unreadable:'The configuration could not be read.'};
@@ -52,26 +52,26 @@ const deviceTests = (() => {
   const troubled = c => ['partial','unread','fail','hostkey'].includes(c.state);
 
   const lab = {
-    clients:['Find a client', 'Pick a computer you can see. Search for it under Clients and check that the switch and port are right.'],
-    traffic:['Traffic numbers', 'Copy a large file through one port. Compare the traffic Stratum shows with the counters on the device.'],
-    backup:['Read a backup', 'Open Config backups, back up the device and compare the text with its running configuration.'],
-    syslog:['Receive its logs', 'Send the device’s syslog to Stratum. Unplug an unused port or sign in, and check that the message arrives.'],
-    flows:['Receive its flows', 'Turn on NetFlow or sFlow to Stratum and check that Flow analysis names the right top talkers.'],
-    wifi:['Follow a wireless client', 'Connect a phone, walk to another access point, and check that Stratum shows the change.'],
-    vpn:['Drop a tunnel', 'Take down a test tunnel at the other end. Check that Stratum shows it down, and up again afterwards.'],
-    vms:['Follow a virtual machine', 'Start and stop a test machine and check that Stratum shows both.'],
-    unplug:['Unplug and alert', 'Unplug a test port, or the management cable. Check that the alert arrives and clears when you plug it back in.'],
-    console:['Console', 'Open the console from the device page, run a show command, and close it again.'],
-    port:['Change a port', 'Change the description and VLAN of an unused port from Stratum. Check the result on the device.'],
-    save:['Save the configuration', 'Use Save on the device page, then check that the startup configuration on the device has the change.'],
-    restart:['Restart', 'Restart the device from Stratum and check that it returns, and that Stratum shows the new uptime.'],
-    firmware:['Update firmware', 'Update a lab switch to another release from Stratum and check the release afterwards.'],
-    rollout:['Roll out firmware in waves', 'Plan a rollout for two or more lab switches under Firmware. Check that the pilot goes first, that the next wave waits, and that Roll back returns them to the old release.'],
-    capture:['Capture packets', 'Under Troubleshooting, capture 30 seconds on a port with traffic. Open the download in Wireshark, then check on the switch that no capture point is left (show monitor capture).'],
-    approval:['Change a port with approvals on', 'Turn on Configuration › Approvals, change an unused port, and check on the device that nothing changes until a second administrator approves.'],
-    phone:['Bounce a port from the phone', 'In the phone app, open the device and bounce an unused port. Check on the device that it went down and came back.'],
-    restore:['Go back to an earlier backup', 'Change an unused port on the device, open Config backups and choose Go back to this on the earlier version. Paste the lines it gives and compare a new backup with the earlier one.'],
-    battery:['Run on battery', 'Pull the mains plug for a minute. Check that Stratum reports battery power, then mains again.'],
+    clients:['Find a client', 'Search a computer you can see under Clients. Check its switch and port.'],
+    traffic:['Traffic numbers', 'Copy a large file through one port and compare the traffic with the device\'s counters.'],
+    backup:['Read a backup', 'Back up the device and compare it with its running configuration.'],
+    syslog:['Receive its logs', 'Unplug an unused port or sign in, and check that the syslog message arrives.'],
+    flows:['Receive its flows', 'Send NetFlow or sFlow and check the top talkers in Flow analysis.'],
+    wifi:['Follow a wireless client', 'Walk with a phone to another access point and check the change.'],
+    vpn:['Drop a tunnel', 'Take a test tunnel down at the other end, and up again.'],
+    vms:['Follow a virtual machine', 'Start and stop a test machine and check both.'],
+    unplug:['Unplug and alert', 'Unplug a test port or the management cable. The alert should arrive, then clear.'],
+    console:['Console', 'Open the console, run a show command, close it.'],
+    port:['Change a port', 'Change the description and VLAN of an unused port. Check it on the device.'],
+    save:['Save the configuration', 'Use Save, then check the startup configuration on the device.'],
+    restart:['Restart', 'Restart the device and check its return and new uptime.'],
+    firmware:['Update firmware', 'Update a lab switch and check its release afterwards.'],
+    rollout:['Roll out firmware in waves', 'Plan a rollout for two or more lab switches. The pilot goes first, the next wave waits, and Roll back restores the old release.'],
+    capture:['Capture packets', 'Capture 30 seconds on a busy port and open it in Wireshark. Check that no capture point is left (show monitor capture).'],
+    approval:['Change a port with approvals on', 'Turn on Approvals and change an unused port. Nothing may change until a second administrator approves.'],
+    phone:['Bounce a port from the phone', 'Bounce an unused port from the phone app. Check it on the device.'],
+    restore:['Go back to an earlier backup', 'Change an unused port on the device, then choose Go back to this in Config backups. Paste the lines and compare a new backup.'],
+    battery:['Run on battery', 'Pull the mains plug for a minute. Battery power, then mains again.'],
   };
 
   // ---------------------------------------------------------- starting a test
@@ -86,16 +86,16 @@ const deviceTests = (() => {
     const site = $('site').value;
     const ready = devices.filter(d => !site || d.site === site).filter(d => !data.platforms[d.platform]?.blocked)
       .sort((a, b) => a.site.localeCompare(b.site) || collator.compare(a.name, b.name));
-    if (!ready.length) { panel('Test a device', '<p>Add a device first. Devices read through a FortiGate, a UniFi console or the Meraki cloud can’t be tested on their own.</p>'); return }
+    if (!ready.length) { panel('Test a device', '<p>Add a device first. Devices read through a FortiGate, UniFi console or the Meraki cloud can’t be tested alone.</p>'); return }
     panel('Test a device', `<label>Device<select name="device">${ready.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${esc(d.site)} · ${esc(label(d.platform))}</option>`).join('')}</select></label>
-      <p><small>Stratum reads the device once, as a poll does. It changes nothing. This takes up to two minutes.</small></p><footer>${action('Start test', true)}</footer>`,
+      <p><small>Reads the device once and changes nothing. Up to two minutes.</small></p><footer>${action('Start test', true)}</footer>`,
       async f => { await start(f.device); $('guide').close() });
   }
 
   // The test link on a device's page.
   function ask(d) {
-    panel('Test ' + d.name, `<p>Stratum reads the device once, as a poll does, and shows which parts it could read. It changes nothing.</p>
-      <p>What the device sends is kept for 30 days. Addresses, names, serial numbers and passwords are replaced before it leaves the site.</p><footer>${action('Start test', true)}</footer>`,
+    panel('Test ' + d.name, `<p>Reads the device once and changes nothing.</p>
+      <p>Kept for 30 days. Addresses, names, serial numbers and passwords are replaced before it leaves the site.</p><footer>${action('Start test', true)}</footer>`,
       async () => { await start(d.id); $('guide').close(); $('detail').close() });
   }
   const supported = d => !d.parent && !d.platform.startsWith('meraki') && !['fortiswitch','fortiap','unifi-device'].includes(d.platform);
@@ -123,10 +123,10 @@ const deviceTests = (() => {
       outcome(t), esc(t.release || '—'), verdict(t), at(t.requested)]);
     const changes = new Set(data.changes);
     root.innerHTML = `<div id="device-tests">
-      <div class="op-row"><p>Most of Stratum is developed against simulated devices. A test reads one of your real devices and shows what worked.</p><button type="button" class="primary" data-new>Test a device</button></div>
+      <div class="op-row"><p>Reads one of your devices and shows what works.</p><button type="button" class="primary" data-new>Test a device</button></div>
       <p role="status">${esc(state.note)}</p>
       <h2>Tests</h2>${rows.length ? table(['Device','Result','Release','Compared by you','Started'], rows) : '<p>No device has been tested yet.</p>'}
-      <h2>Lab checklist</h2><p>A test only reads. Try these by hand, on a device that may go down for a moment, and record what happened.</p>
+      <h2>Lab checklist</h2><p>Try these by hand, on a device that may go down, and record the result.</p>
       ${shown.length ? shown.map(([p, v]) => {
         const mine = results.filter(r => r.platform === p), done = v.items.filter(i => mine.some(r => r.item === i)).length;
         return `<details class="op-box" data-lab="${esc(p)}"><summary><b>${esc(label(p))}</b> <small>${done} of ${v.items.length} tried</small></summary>${v.items.map(i => {
@@ -134,7 +134,7 @@ const deviceTests = (() => {
           return `<article class="check-result"><div><b>${esc(lab[i][0])}</b>${changes.has(i) ? ' <small class="lab-note">Changes or interrupts the device</small>' : ''}<p>${esc(lab[i][1])}</p>
             ${tried.slice(0, 5).map(r => `<small>${r.outcome === 'works' ? 'Worked' : 'Problem'} on ${esc(r.name)}${r.release ? ', ' + esc(r.release) : ''}, ${at(r.stamp)} by ${esc(r.actor)}${r.note ? ': ' + esc(r.note) : ''} <button type="button" class="link" data-forget="${esc(r.id)}">Remove</button></small>`).join('')}</div>
             ${last ? badge(last.outcome === 'works' ? 'online' : 'error', last.outcome === 'works' ? 'Works' : 'Problem') : badge('muted', 'Not tried')}
-            <button type="button" data-record="${esc(i)}" data-platform="${esc(p)}">Record</button></article>`}).join('')}</details>`}).join('') : '<p>The checklist appears when there is a device to try it on.</p>'}</div>`;
+            <button type="button" data-record="${esc(i)}" data-platform="${esc(p)}">Record</button></article>`}).join('')}</details>`}).join('') : '<p>The checklist needs a device to try it on.</p>'}</div>`;
     root.querySelector('[data-new]').onclick = () => choose(data);
     for (const b of root.querySelectorAll('[data-open]')) b.onclick = () => { state.test = b.dataset.open; state.note = ''; again() };
     for (const box of root.querySelectorAll('[data-lab]')) {
@@ -153,7 +153,7 @@ const deviceTests = (() => {
   function record(item, platform) {
     const site = $('site').value;
     const ready = devices.filter(d => d.platform === platform && (!site || d.site === site));
-    if (!ready.length) { panel(lab[item][0], '<p>There is no device of this kind to record a result for.</p>'); return }
+    if (!ready.length) { panel(lab[item][0], '<p>No device of this kind yet.</p>'); return }
     panel(lab[item][0], `<p>${esc(lab[item][1])}</p>
       <label>Device<select name="device">${ready.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${esc(d.site)}</option>`).join('')}</select></label>
       <label>What happened<select name="outcome"><option value="works">It worked</option><option value="problem">There was a problem</option></select></label>
@@ -197,13 +197,13 @@ const deviceTests = (() => {
       <p>${outcome(t)}</p><p role="status">${t.state === 'queued' ? 'Waiting for the site to pick up the test.' : t.state === 'running' ? 'Reading the device. This takes up to two minutes.' : t.state === 'failed' ? esc(t.reason) : ''}</p>
       ${report ? `${report.reason && report.status !== 'online' ? `<p>Reason: ${esc(report.reason)}</p>` : ''}
         ${Object.entries(report.checks).map(([k, c]) => line(k, c)).join('')}
-        ${report.checks.connect?.state === 'fail' ? '' : `<div class="op-box"><h3>Is it right?</h3><p>Stratum can see that it read something, not that it is true. ${device ? 'Open the device here and compare it with the device itself.' : ''}</p>
+        ${report.checks.connect?.state === 'fail' ? '' : `<div class="op-box"><h3>Is it right?</h3><p>Stratum read something. Whether it is right, only you can see. ${device ? 'Compare it here with the device itself.' : ''}</p>
           <p>${verdict(t)}${t.verdict ? ` <small>${at(t.judged)} by ${esc(t.judged_by)}</small>` : ''}${t.note ? `<br>${esc(t.note)}` : ''}</p>
           <div class="op-row"><button type="button" data-verdict="matches">It matches</button><button type="button" data-verdict="differs">Something differs</button></div></div>`}
-        <h3>What the device sent</h3>${kept?.length ? `<p>Kept for ${keep} days. Addresses, names and serial numbers were replaced with made-up ones and passwords were removed before this left the site. Look through it before you share it.</p>
+        <h3>What the device sent</h3>${kept?.length ? `<p>Kept for ${keep} days. Addresses, names, serial numbers and passwords were removed at the site. Look through it before you share it.</p>
           <p><button type="button" data-download>Download capture</button></p>
           ${table(['Request','Answer','Size','Time',''], kept.map((e, i) => [`<code>${esc(asked(e))}</code>`, answered(e) + (e.trimmed ? ' (shortened)' : ''), e.kind === 'snmp' ? plural(e.size, 'value') : e.size < 1024 ? e.size + ' B' : Math.round(e.size / 1024) + ' KB', e.ms + ' ms', e.note || !e.size ? '' : `<button type="button" data-reply="${i}">View</button>`]))}`
-          : `<p>${kept ? 'The device sent nothing that could be kept.' : `The replies were kept for ${keep} days and are gone. The result stays.`}</p>`}` : ''}</div>`;
+          : `<p>${kept ? 'The device sent nothing that could be kept.' : `Kept for ${keep} days and now gone. The result stays.`}</p>`}` : ''}</div>`;
     const status = root.querySelector('[role=status]');
     const guarded = work => async () => { try { await work() } catch (e) { status.textContent = e.message; status.scrollIntoView({block:'center'}) } };
     const on = (name, work) => { const b = root.querySelector(`[data-${name}]`); if (b) b.onclick = guarded(work) };

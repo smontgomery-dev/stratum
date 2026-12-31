@@ -56,7 +56,7 @@ const fabricView = (() => {
       + (found.length > shown.length ? `<p class="wclient-meta"><button type="button" class="link" data-all="${esc(f.id)}">Show all ${formatCount(found.length)}</button></p>` : '');
   }
   function tenants(f) {
-    if (!f.tenants.length) return '<p class="wclient-meta">No tenants. Networks without one do not reach each other through the fabric.</p>';
+    if (!f.tenants.length) return '<p class="wclient-meta">No tenants. Networks without one do not reach each other.</p>';
     return table(['Tenant', 'VNI', ...columns(f), ...(admin && !data.blocked ? [''] : [])], f.tenants.map(t => [`<b>${esc(t.name)}</b>`, String(t.vni), ...where(f, t), ...acts('tenants', t.name, t, f)]));
   }
   function switches(f) {
@@ -77,17 +77,17 @@ const fabricView = (() => {
     return `<div class="fabric" data-fabric="${esc(f.id)}">
       <section class="panel"><div class="panel-title"><h2>${esc(f.title)}</h2>${tools}</div>
         <div class="wclient-stats">${tile('Problems', f.problem_count, f.problem_count)}${tile('Switches', f.switches.length)}${tile('Networks', f.networks.length)}${tile('Tenants', f.tenants.length)}</div>
-        ${f.problems.length ? `<div class="fab-problems">${f.problems.slice(0, state.all['p' + f.id] ? 300 : 10).map(problem).join('')}</div>` : '<p class="wclient-meta">Every tunnel and EVPN neighbor is up, and the switches agree with each other.</p>'}
+        ${f.problems.length ? `<div class="fab-problems">${f.problems.slice(0, state.all['p' + f.id] ? 300 : 10).map(problem).join('')}</div>` : '<p class="wclient-meta">All tunnels and EVPN neighbors are up, and the switches agree.</p>'}
         ${f.problems.length > 10 && !state.all['p' + f.id] ? `<p class="wclient-meta"><button type="button" class="link" data-all="p${esc(f.id)}">Show ${f.problem_count > 300 ? 'the first 300' : `all ${f.problem_count}`}</button></p>` : ''}</section>
       <section class="panel"><div class="panel-title"><h2>Networks</h2>${f.networks.length > 8 ? `<input type="search" aria-label="Find a network" placeholder="Name, VNI, VLAN or address" value="${esc(state.query)}">` : ''}</div>
-        <p class="wclient-meta">The number under a switch is the VLAN the network has there.</p><div class="fab-networks">${networks(f)}</div></section>
+        <p class="wclient-meta">Under each switch: its VLAN for the network.</p><div class="fab-networks">${networks(f)}</div></section>
       <section class="panel"><div class="panel-title"><h2>Tenants</h2></div>${tenants(f)}</section>
       <section class="panel"><div class="panel-title"><h2>Switches</h2></div>${switches(f)}</section></div>`;
   }
 
   function none() {
-    const text = data.nexus ? `None of the ${plural(data.nexus, 'Nexus switch', 'Nexus switches')} here ${data.nexus === 1 ? 'is' : 'are'} part of a VXLAN fabric. Stratum looks once an hour. To build one, open Operations › Wizards: it has the settings for spine and leaf switches.`
-      : 'Stratum manages VXLAN and EVPN on Cisco Nexus switches. Add one under Network › Devices and it shows up here with its fabric.';
+    const text = data.nexus ? `None of the ${plural(data.nexus, 'Nexus switch', 'Nexus switches')} here ${data.nexus === 1 ? 'is' : 'are'} part of a VXLAN fabric. To build one, open Operations › Wizards.`
+      : 'For Cisco Nexus switches. Add one under Network › Devices.';
     return `<section class="panel">${empty('topology', 'No VXLAN fabric', text)}</section>`;
   }
 
@@ -172,7 +172,7 @@ const fabricView = (() => {
     const multicast = f.networks.some(n => n.flood && n.flood !== 'bgp');
     const names = f.tenants.map(t => t.name);
     const el = step(net ? 'Add a network' : 'Add a tenant', `
-      <p>${net ? 'A network is one VLAN that every switch you choose carries, wherever a device is plugged in. All of them answer at the same gateway address.' : 'A tenant is a separate routing table (VRF). Its networks reach each other through the fabric and stay apart from the networks of other tenants.'}</p>
+      <p>${net ? 'One VLAN on every switch you choose, with one gateway address.' : 'A separate routing table (VRF). Tenants cannot reach each other.'}</p>
       <div class="pc-grid">
       ${net ? `<label>Name<input name="name" maxlength="32" autocomplete="off" value="${v('name')}" placeholder="app-servers"></label>` : `<label>Name<input name="name" required maxlength="32" autocomplete="off" value="${v('name')}" placeholder="prod"></label>`}
       <label>VLAN<input name="vlan" required inputmode="numeric" pattern="[0-9]{1,4}" autocomplete="off" value="${v('vlan')}" placeholder="${net ? 40 : 900}"></label>
@@ -180,7 +180,7 @@ const fabricView = (() => {
       ${net ? `<label>Tenant<select name="vrf"><option value="">${names.length ? 'None, only connect the switches' : 'No tenant yet'}</option>${names.map(n => `<option${(was.vrf ?? (names.length === 1 ? n : '')) === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label>Gateway address<input name="gateway" autocomplete="off" value="${v('gateway')}" placeholder="10.0.40.1/24"></label>` : ''}
       </div>
-      <p class="pc-hint">${net ? 'The VNI is the number of the network in the whole fabric. Without a gateway address the switches only connect the VLAN, and something else routes it.' : 'The switches need a VLAN and a VNI of their own for the tenant. Choose numbers that nothing else uses.'}</p>
+      <p class="pc-hint">${net ? 'The VNI is its number in the whole fabric. Without a gateway address, something else routes it.' : 'Choose a VLAN and VNI that nothing else uses.'}</p>
       ${picker(f, on, chosen || on.map(s => s.id))}
       <details class="pc-more"${was.rt || was.flood ? ' open' : ''}><summary>More settings</summary><div class="pc-grid">
         <label>Largest packet (MTU)<input name="mtu" inputmode="numeric" pattern="[0-9]{4}" value="${esc(mtu)}"></label>
@@ -209,7 +209,7 @@ const fabricView = (() => {
     const vlan = vlans.sort((a, b) => vlans.filter(v => v === b).length - vlans.filter(v => v === a).length)[0] ?? '';
     const name = net ? x.name || 'VNI ' + x.vni : x.name;
     const fact = (label, value) => value ? `<tr><th>${label}</th><td>${esc(value)}</td></tr>` : '';
-    const el = step(`Add ${name} to more switches`, `<p>They get the same settings as the switches that have it.</p>
+    const el = step(`Add ${name} to more switches`, `<p>They get the same settings as the others.</p>
       <table class="pc-changes"><tbody>${fact('VNI', x.vni)}${net ? fact('Tenant', x.vrf) + fact('Gateway on every switch', x.gateway) : ''}</tbody></table>
       <label>VLAN on these switches<input name="vlan" required inputmode="numeric" pattern="[0-9]{1,4}" value="${esc(vlan)}"></label>
       ${picker(f, lacks, chosen || (lacks.length === 1 ? [lacks[0].id] : []))}${foot('Continue', 'Cancel')}`, async values => {
@@ -226,7 +226,7 @@ const fabricView = (() => {
     run++;
     const net = kind === 'networks', x = f[kind].find(r => String(net ? r.vni : r.name) === String(key));
     const has = leafs(f).filter(s => x.leafs[s.id]), name = net ? x.name || 'VNI ' + x.vni : x.name;
-    const el = step(`Remove ${name}`, `<p>Choose where it goes. Switches that you leave out keep it.</p>${picker(f, has, has.length === 1 ? [has[0].id] : [])}${foot('Continue', 'Cancel')}`,
+    const el = step(`Remove ${name}`, `<p>Choose where it goes. Other switches keep it.</p>${picker(f, has, has.length === 1 ? [has[0].id] : [])}${foot('Continue', 'Cancel')}`,
       async () => prepare({f, kind, key:String(net ? x.vni : x.name), gone:true, ids:picked(), title:`Remove ${word(kind)} ${name}`, back:() => remove(f, kind, key)}));
     const picked = picking(f, el);
     back(shut);
@@ -262,7 +262,7 @@ const fabricView = (() => {
 
   async function prepare(job, fresh = false) {
     const mine = ++run;
-    const draws = found => step(job.title, `<p>Reading what each switch has now. Nothing is changed yet.</p>${rows(job, found, s => s.error ? ['failed', s.error] : busy(s) || !s.device ? ['busy', 'Reading…'] : ['ok', 'Read'])}`);
+    const draws = found => step(job.title, `<p>Reading each switch. Nothing is changed yet.</p>${rows(job, found, s => s.error ? ['failed', s.error] : busy(s) || !s.device ? ['busy', 'Reading…'] : ['ok', 'Read'])}`);
     draws([]);
     try {
       const first = (await api('fabric/read', {devices:job.ids, fresh})).switches;
@@ -281,8 +281,8 @@ const fabricView = (() => {
 
   function tenantFirst(job, vrf, lack) {
     const who = esc(list(names(job, lack)));
-    step('The tenant comes first', `<div class="pc-note warn">${who} ${lack.length === 1 ? 'does' : 'do'} not have the tenant ${esc(vrf)} yet, so the gateway would have nowhere to go.</div>
-      <p>Add the tenant there now. After that you come back to this network.</p>${foot('Add the tenant')}`, () => extend(job.f, 'tenants', vrf, lack, () => prepare(job, true)));
+    step('The tenant comes first', `<div class="pc-note warn">${who} ${lack.length === 1 ? 'does' : 'do'} not have the tenant ${esc(vrf)} yet.</div>
+      <p>Add the tenant there now, then come back here.</p>${foot('Add the tenant')}`, () => extend(job.f, 'tenants', vrf, lack, () => prepare(job, true)));
     back(job.back);
   }
 
@@ -327,13 +327,13 @@ const fabricView = (() => {
     const mine = ++run, refused = sent.filter(s => s.error);
     if (sent.some(s => s.asked)) {
       approvalsView.refresh();
-      step('Sent for approval', `<div class="pc-note ok" role="status">A second administrator decides under Configuration › Approvals. Nothing is sent to a switch before that.</div>${refused.map(x => `<div class="pc-note failed"><b>${esc(names(job, [x.device])[0])}</b>${esc(x.error)}</div>`).join('')}${foot('', 'Close')}`);
+      step('Sent for approval', `<div class="pc-note ok" role="status">A second administrator decides under Configuration › Approvals. Nothing is sent before that.</div>${refused.map(x => `<div class="pc-note failed"><b>${esc(names(job, [x.device])[0])}</b>${esc(x.error)}</div>`).join('')}${foot('', 'Close')}`);
       return back(shut);
     }
     const errors = Object.fromEntries(refused.map(x => [x.device, x.error]));
     const how = s => errors[s.device] || s.error ? ['failed', errors[s.device] || s.error] : busy(s) || !s.job ? ['busy', 'Sending it, then reading it back…']
       : s.job.state === 'done' ? ['ok', s.job.message] : [s.job.code === 'undoing' ? 'busy' : 'failed', s.job.message];
-    const draws = found => step(job.title + '…', `<p>You can close this. The switches go on, and the page shows the result.</p>${rows(job, found, how)}`);
+    const draws = found => step(job.title + '…', `<p>You can close this. The page shows the result.</p>${rows(job, found, how)}`);
     try {
       const found = await follow(job, mine, sent.map(s => ({...s, job:s.job || {state:'queued'}})), draws);
       if (!found) return;
@@ -342,7 +342,7 @@ const fabricView = (() => {
       const failed = found.filter(s => how(s)[0] !== 'ok').map(s => s.device);
       const next = !failed.length && job.then;
       step(failed.length ? failed.length === job.ids.length ? 'This did not work' : `Done on ${job.ids.length - failed.length} of ${job.ids.length} switches` : 'Done',
-        `${rows(job, found, how)}${failed.length && failed.length < job.ids.length ? '<p class="pc-hint">The others keep the change. The page shows which switches have it.</p>' : ''}${foot(failed.length ? 'Try again there' : next && 'Go on with the network', 'Close')}`,
+        `${rows(job, found, how)}${failed.length && failed.length < job.ids.length ? '<p class="pc-hint">The others keep the change.</p>' : ''}${foot(failed.length ? 'Try again there' : next && 'Go on with the network', 'Close')}`,
         failed.length ? () => prepare({...job, ids:failed}, true) : next || undefined);
       back(shut);
     } catch (error) { if (live(mine)) stopped(job, error.message, () => prepare(job, true)) }

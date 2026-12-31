@@ -29,7 +29,7 @@ const portRace = (() => {
     const answers = await Promise.all(ports.map(p => read(path(p.device,p.port)).catch(() => null)));
     if (mine!==run || !box.isConnected) return;
     const good = answers.filter(a => a?.points?.length);
-    if (!good.length) { box.innerHTML = empty('activity','Nothing to replay','No port has recorded traffic over time in this period.'); return }
+    if (!good.length) { box.innerHTML = empty('activity','Nothing to replay','No port traffic recorded in this period.'); return }
     const {start,end,step} = good[0], tracks = ports.flatMap((p,i) => answers[i]?.points?.length ? [track(p,answers[i].points,start,end,step)] : []);
     const rows = Math.min(SHOWN,tracks.length);
 
@@ -39,7 +39,7 @@ const portRace = (() => {
       <div class="race-tools"><button type="button" class="primary" data-play></button>
         <input type="range" min="0" max="1000" step="1" aria-label="Time in the period">
         <label class="inline">Speed <select data-speed>${[[.5,'½×'],[1,'1×'],[2,'2×'],[4,'4×']].map(([n,v]) => `<option value="${n}" ${n===kept.speed ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
-      <p class="net-note">In and out together. The ${formatCount(tracks.length)} busiest ports of the period take part, and the ${rows} in front are shown. Close the replay to see all of them in the table.</p></div>`;
+      <p class="net-note">In and out together: the ${formatCount(tracks.length)} busiest ports, ${rows} shown.</p></div>`;
     const find = s => box.querySelector(s), play = find('[data-play]'), slider = find('input[type=range]'), when = find('.race-when');
     tracks.forEach((t,i) => { const li = box.querySelectorAll('.race-rows li')[i]; Object.assign(t,{li,bar:li.querySelector('i'),text:li.querySelector('.race-value'),y:null}) });
     let last = 0, said = 0, spoken = '';

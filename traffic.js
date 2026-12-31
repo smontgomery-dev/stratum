@@ -76,11 +76,11 @@ const trafficView = (() => {
       <h2>Sites</h2>${table(['Site', sorts[key], 'Share', 'Syslog', 'Traps', 'Firewall', 'Results', 'Stratum Relays', 'Mostly'],
         sites.map(s => `<tr><td><b>${esc(s.site)}</b></td><td>${value(s)}</td><td style="min-width:120px">${meter(s)}</td><td>${number(s.syslog)}</td><td>${number(s.traps)}</td>
           <td>${number(s.firewall)}</td><td>${number(s.results)}</td><td>${number(s.connectors)}</td><td>${esc(cause(s))}</td></tr>`),
-        'No Stratum Relay has checked in during this window. Sites polled by the server itself do not appear here.')}
+        'No Stratum Relay checked in during this window.')}
       <h2>Stratum Relays</h2>${table(['Stratum Relay', 'Site', sorts[key], 'Check-ins', 'Syslog', 'Traps', 'Firewall', 'Results', 'Last seen'],
         connectors.map(c => `<tr><td>${esc(c.name || c.id)}</td><td>${esc(c.site)}</td><td>${value(c)}</td><td>${number(c.exchanges)}</td><td>${number(c.syslog)}</td>
           <td>${number(c.traps)}</td><td>${number(c.firewall)}</td><td>${number(c.results)}</td><td>${c.last_seen ? esc(date(c.last_seen)) : '—'}</td></tr>`), 'Nothing yet.')}
-      <p><small>Data is the size of each check-in as the hub reads it, before TLS. A Stratum Relay that is idle still checks in every few seconds.</small></p>`;
+      <p><small>Size of each check-in before TLS. An idle Stratum Relay still checks in every few seconds.</small></p>`;
   }
 
   const views = `<div class="segmented" role="group" aria-label="View">${[['received','Received'],['projected','Projected']].map(([k,v]) => `<button type="button" data-view="${k}" aria-pressed="false">${v}</button>`).join('')}</div>`;
@@ -100,8 +100,7 @@ const trafficView = (() => {
     if (root.key === key && root.children.length) return;
     root.key = key;
     const windows = [['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days'],['2160','90 days'],['8760','1 year']].filter(([h]) => Number(h) <= Math.max(168,24*data.days));
-    root.innerHTML = `<div class="proj-views">${views}</div><p>Which sites and Stratum Relays send the hub the most: syslog lines, SNMP traps, firewall logs and device results, counted per 10 minutes for ${formatCount(data.days)} days.
-        Use it to find the site making the most noise.</p>
+    root.innerHTML = `<div class="proj-views">${views}</div><p>Who sends the most: syslog, traps, firewall logs and device results, kept ${formatCount(data.days)} days.</p>
       <div class="op-row" style="justify-content:flex-end;gap:12px;flex-wrap:wrap">
         <label>Rank by <select id="traffic-sort">${options(Object.entries(sorts), state.sort)}</select></label>
         <label>Window <select id="traffic-hours">${options(windows, state.hours)}</select></label></div>
@@ -136,7 +135,7 @@ const projectionView = (() => {
 
   // ------------------------------------------------------------ all sites
   function list(data) {
-    if (!data.sites.length) return empty('activity','No site has a Stratum Relay yet','Sites that this server polls itself put no traffic on a Stratum Relay.');
+    if (!data.sites.length) return empty('activity','No site has a Stratum Relay yet','Sites polled by this server use no Stratum Relay traffic.');
     return `<div class="table-scroll"><table class="hist-table proj-table"><thead><tr><th>Site</th><th>Last 30 days</th><th>Next 30 days</th><th>Later, a month</th><th>Trend</th><th>Busiest 10 minutes</th><th>Based on</th></tr></thead><tbody>${data.sites.map((s,i) =>
       `<tr><td><button type="button" class="link hist-open" data-open="${i}">${esc(s.site)}</button>${state.everyone ? `<small>${esc(s.organization)}</small>` : ''}</td>
         <td>${s.last30==null ? '—' : bytes(s.last30)}${s.last30 && s.last30_days < 30 ? `<small>${s.last30_days} day${s.last30_days===1 ? '' : 's'}</small>` : ''}</td>
@@ -151,10 +150,10 @@ const projectionView = (() => {
     return `<p class="cap-head"><b>About ${bytes(known.reduce((n,s) => n+s.next30.expected,0))} in the next 30 days</b><span>${formatCount(known.length)} site${known.length===1 ? '' : 's'}${missing ? `, ${formatCount(missing)} more without a figure yet` : ''}</span></p>`;
   }
   function planned(data) {
-    if (!data.per_device) return '<p class="net-note">An estimate needs one site with devices that was measured for a full day.</p>';
+    if (!data.per_device) return '<p class="net-note">An estimate needs one site measured for a full day.</p>';
     const t = plan(data.per_device,data.idle,count(state.devices)), n = data.per_device.sites;
     return `<p class="proj-answer"><b>About ${bytes(t.expected)} a month</b> <span>likely ${bytes(t.low)} to ${bytes(t.high)}</span></p>
-      <p class="net-note">Based on what a device causes at ${n===1 ? 'the one site' : `the ${formatCount(n)} sites`} measured so far, plus the Stratum Relay's own check-ins. Firewall logs, flow records and debug logging can add much more.</p>`;
+      <p class="net-note">Based on ${n===1 ? 'the one site' : `the ${formatCount(n)} sites`} measured so far. Firewall logs, flows and debug logging can add much more.</p>`;
   }
   const planner = data => `<section class="panel hist proj-plan"><div class="hist-head"><div class="hist-title"><h2>Plan a new site</h2></div><div class="hist-side"><label class="inline">Devices <input type="number" id="proj-devices" min="0" max="100000" value="${esc(state.devices)}"></label></div></div><div id="proj-planned">${planned(data)}</div></section>`;
 
@@ -200,15 +199,15 @@ const projectionView = (() => {
   }
   function detail(data) {
     const s = data.site;
-    const why = s.state==='measured' ? `The trend compares the same weekdays since ${date(s.since)}.${s.changed ? ' The traffic jumped on that day, so only the days since then count.' : ''}`
-      : s.state==='early' ? `A trend needs ${data.least} full days in a row of similar traffic, and this site has ${s.days}. Until then it is projected to stay as it is.${s.changed ? ` The traffic jumped on ${date(s.changed)}.` : ''}`
-      : s.state==='estimate' ? 'No full day was measured here yet. This is what the same number of devices causes at other sites.' : 'No full day was measured here yet, and there is no other site to compare it with.';
+    const why = s.state==='measured' ? `The trend compares the same weekdays since ${date(s.since)}.${s.changed ? ' Traffic jumped that day, so only later days count.' : ''}`
+      : s.state==='early' ? `A trend needs ${data.least} similar full days; this site has ${s.days}.${s.changed ? ` The traffic jumped on ${date(s.changed)}.` : ''}`
+      : s.state==='estimate' ? 'Not measured for a full day yet. Estimated from other sites.' : 'Not measured for a full day yet, and nothing to compare with.';
     const more = data.per_device && s.next30 ? `<h3>If devices are added</h3><label class="proj-add">Devices <input type="number" id="proj-added" min="0" max="100000" value="${esc(state.added)}"></label><div id="proj-more">${added(data)}</div>` : '';
     return historyView.facts([['Next 30 days',s.next30 ? bytes(s.next30.expected) : '—',s.next30 ? range(s.next30) : ''],
       s.later && [ahead(s.later_days),`${bytes(s.later.expected)}`,`a month, ${range(s.later) || 'steady'}`],
       ['Last 30 days',s.last30==null ? '—' : bytes(s.last30),s.last30!=null && s.last30_days < 30 ? `${s.last30_days} days measured` : ''],
       ['Trend',weekly(s)],['Busiest 10 minutes',speed(s.peak_bps),s.peak_bps==null ? '' : 'upload, last 30 days']])
-      +chart(data)+`<p class="net-note">${esc(why)} ${data.software ? `Software downloads came on top: ${bytes(data.software)} in the last 30 days. ` : ''}Figures include network headers, which are estimated. Remote consoles are not counted.</p>`
+      +chart(data)+`<p class="net-note">${esc(why)} ${data.software ? `Plus software downloads: ${bytes(data.software)} in 30 days. ` : ''}Includes estimated network headers, not remote consoles.</p>`
       +`<div class="cap-split proj-split">${[months(data),content(data)+more].filter(Boolean).map(part => `<div>${part}</div>`).join('')}</div>`;
   }
 
@@ -234,7 +233,7 @@ const projectionView = (() => {
     const intro = `<div class="proj-views">${views}</div>`;
     if (open) {
       root.innerHTML = `${intro}<section class="panel hist cap"><div class="hist-head"><div class="hist-title"><button type="button" data-back>${icon('left')}All sites</button><h2>${esc(open.site)}</h2><span class="net-quiet">${data ? esc(`${data.site.organization} · ${formatCount(data.site.devices)} device${data.site.devices===1 ? '' : 's'}`) : ''}</span></div></div>
-        ${data ? detail(data) : empty('activity','This site has no Stratum Relay','This server polls it directly, so there is no Stratum Relay traffic to project.')}</section>`;
+        ${data ? detail(data) : empty('activity','This site has no Stratum Relay','Polled directly by this server.')}</section>`;
       wire(root);
       root.querySelector('[data-back]').onclick = () => { state.open = null; again() };
       if (!data) return;
@@ -244,7 +243,7 @@ const projectionView = (() => {
       return;
     }
     const whose = currentUser.organizations.length > 1 ? `<div class="segmented" role="group" aria-label="Organizations"><button type="button" data-everyone="" aria-pressed="${!state.everyone}">This organization</button><button type="button" data-everyone="1" aria-pressed="${state.everyone}">All organizations</button></div>` : '';
-    root.innerHTML = `${intro}<p class="proj-views">How much traffic each site puts on the link between its Stratum Relay and this server, and how much it will be. A client's own internet use is not part of it.</p>
+    root.innerHTML = `${intro}<p class="proj-views">Traffic between each Stratum Relay and this server, now and expected.</p>
       <section class="panel hist cap">${headline(data)}${whose ? `<div class="hist-head">${whose}</div>` : ''}<div class="proj-list">${list(data)}</div></section>${planner(data)}`;
     wire(root);
     root.querySelectorAll('[data-everyone]').forEach(b => { b.onclick = () => { state.everyone = !!b.dataset.everyone; again() } });

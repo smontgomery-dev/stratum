@@ -476,7 +476,7 @@ $('passkey-login').onclick = async e => {
   try {
     await signin.login(keepSignedIn());
     const result = await api('inventory');
-    if (!result) throw Error('Session unavailable. Use HTTPS and allow cookies for this server.');
+    if (!result) throw Error('Session unavailable. Use HTTPS and allow cookies.');
     showConsole(result);
   } catch (err) { message('login-error',err.message) }
   finally { button.disabled = false }
@@ -497,7 +497,7 @@ function accessSignIn(access) {
       '<button type="button" class="primary" id="access-again">Sign in again</button>');
     $('access-again').onclick = accessSession;
   } else if (['pending','unlinked','bound','error'].includes(access.state)) {
-    const text = access.state === 'bound' ? `Signed in to Cloudflare Access as ${access.email}. Sign-in through this address is not switched on yet.`
+    const text = access.state === 'bound' ? `Signed in to Cloudflare Access as ${access.email}. Sign-in here is not switched on yet.`
       : (access.email ? `Signed in to Cloudflare Access as ${access.email}. ` : '') + (access.message || '');
     say(text, access.logout ? `<a class="sso-button" href="${escapeText(access.logout)}">Use another account</a>` : '');
   } else if (access.password === false) {
@@ -539,7 +539,7 @@ $('login').onsubmit = async e => {
     $('login').reset();
     showSecondFactor(false);
     const result = await api('inventory');
-    if (!result) throw Error('Session unavailable. Use HTTPS and allow cookies for this server.');
+    if (!result) throw Error('Session unavailable. Use HTTPS and allow cookies.');
     showConsole(result);
   } catch (err) {
     if (err.body?.mfa) {
@@ -647,7 +647,7 @@ function showRelease(seen) {
         try{
           await api('account/release-seen',{release:current.id,previous:previousId});
           seen=current.id;
-        }catch{message('warning','Could not save your release acknowledgement. You may see these notes again.')}
+        }catch{message('warning','Could not save this. You may see these notes again.')}
       },{once:true});
     }
   }
@@ -910,7 +910,7 @@ async function loadNetworks() {
     if(!report) missing.push(d.name);
     else wlanRows.push(...report.networks.map(r=>({...r,d,stamp:report.stamp})));
   }
-  $('ssid-note').textContent=missing.length?'Configuration unavailable for '+missing.join(', ')+'. Check the last poll, controller permissions and Stratum Relay version.':'Controller configuration includes idle and disabled networks. AP broadcasts may differ.';
+  $('ssid-note').textContent=missing.length?'Configuration unavailable for '+missing.join(', ')+'. Check the last poll, controller permissions and Stratum Relay version.':'Includes idle and disabled networks.';
   wlanLoading=false;
   drawTable();
 }
@@ -1038,7 +1038,7 @@ function drawTable() {
     $('clear').onclick = () => { $('state').value = $('search').value = '';drawTable();writeRoute() };
   } else if (page === 'wireless') {
     $('list').innerHTML = empty('wifi','No controllers in this view',admin && enrollmentEnabled
-      ? 'Add a Catalyst 9800, UniFi console or Aruba Mobility controller with Add device on the Devices page.' : 'Controllers will appear here after enrollment.',admin && enrollmentEnabled ? '<button id="to-devices">Go to Devices</button>' : '');
+      ? 'Add a Catalyst 9800, UniFi console or Aruba Mobility controller under Devices.' : 'Controllers will appear here after enrollment.',admin && enrollmentEnabled ? '<button id="to-devices">Go to Devices</button>' : '');
     if ($('to-devices')) $('to-devices').onclick = () => navigate('devices');
   } else if (page==='ssids') {
     $('list').innerHTML=empty('wifi','No configured SSIDs to show','Select a site with a reporting wireless controller.');
@@ -1056,18 +1056,18 @@ function welcome() {
   $('checklist').hidden = !admin;
   if (!admin) {
     $('start-title').textContent = 'No devices enrolled';
-    $('start-text').textContent = 'An administrator can enroll the first device. The console will refresh automatically.';
+    $('start-text').textContent = 'An administrator can add the first device.';
     return;
   }
   $('start-title').textContent = enrollmentEnabled ? 'Connect your first device' : 'Set up device access';
   $('start-text').textContent = enrollmentEnabled
-    ? 'Add a switch or a wireless controller: choose what it is, its platform and its site.'
-    : 'Enrollment is off until you specify which management networks Stratum can reach.';
+    ? 'Choose what it is, its platform and its site.'
+    : 'Add the management networks Stratum can reach first.';
   $('network-info').classList.toggle('blocked',!enrollmentEnabled);
   $('network-info').innerHTML = enrollmentEnabled
     ? 'Use an IPv4 address within the configured management networks.'
-    : platformAdmin ? 'Add the IPv4 networks your devices are managed on. The getting started guide takes you there.'
-      : 'Ask your administrator to assign management networks to your organization and site.';
+    : platformAdmin ? 'Add the networks your devices are managed on first.'
+      : 'Ask your administrator to assign management networks.';
 }
 function render() {
   setupGuide.refresh();
@@ -1347,8 +1347,8 @@ async function sync() {
     if (JSON.stringify(result.plugins || {})!==JSON.stringify(pluginSites)) setPlugins(result);
     clearConnectionWarning();
     // The worker serves from the onboard copy while the external database is down (dbfailover.py).
-    if (result.database_mode==='fallback') message('warning','The main database is unreachable. Stratum is running on its onboard copy: monitoring continues and changes are paused until the database is back.');
-    else if (result.database_mode==='staging') message('warning','Stratum is switching to the external database. Changes are paused for a moment.');
+    if (result.database_mode==='fallback') message('warning','The main database is unreachable. Monitoring continues; changes are paused until it is back.');
+    else if (result.database_mode==='staging') message('warning','Switching to the external database. Changes are paused for a moment.');
     setDevices(result.devices);
     window.reloadVpc?.(); window.refreshChanges?.(); window.refreshApprovals?.();
     render();
@@ -1398,7 +1398,7 @@ function portSecurity(p,report,d) {
     ${p.security_locked?'<p>The switch disabled this port after a port-security violation.</p>':''}
     ${message?`<p>${message}</p>`:`<div class="secure-entries">${rows}</div>`}
     ${manage?`<div class="secure-actions"><button type="button" data-secure-lock="lock">${icon('shield')}Lock port</button><button type="button" data-secure-lock="sticky">${icon('shield')}Sticky lock</button><button type="button" data-secure-lock="unlock">Turn off</button></div>
-    <p class="secure-hint">A lock limits how many devices this port accepts. A sticky lock also remembers the devices it sees.</p>`:''}
+    <p class="secure-hint">A lock limits how many devices this port accepts. Sticky also remembers them.</p>`:''}
   </section>`;
 }
 
@@ -1477,7 +1477,7 @@ function showPorts(list,history,saved,requested,model,wired) {
     group.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
     if (selectedIndex<0 || btn?.disabled) {
       delete group.dataset.selected;
-      info.textContent = 'Select a port to see discovered devices and link history.';
+      info.textContent = 'Select a port to see its devices and history.';
       steps();
       writeRoute();
       return;
@@ -1556,7 +1556,7 @@ function showPorts(list,history,saved,requested,model,wired) {
 
 // An SSH host key as OpenSSH prints it, from the hexadecimal digest the poller stores.
 const sshFingerprint = hex => 'SHA256:'+btoa(String.fromCharCode(...hex.match(/../g).map(b=>parseInt(b,16)))).replace(/=+$/,'');
-const sshCompare = address => `<p>To compare, run this on a computer on the same network. One of its lines should show the same fingerprint.</p>
+const sshCompare = address => `<p>To compare, run this on a computer on the same network:</p>
   <code class="fingerprint">ssh-keyscan ${escapeText(address)} | ssh-keygen -lf -</code>`;
 // A switch with a self-signed HTTPS certificate: compare its fingerprint, then pin it.
 // Cisco Business switches are read over SSH, so theirs is the host key.
@@ -1565,7 +1565,7 @@ function trustBox(d) {
   const ssh = d.platform==='cbs';
   const pin = ssh ? sshFingerprint(v.fingerprint) : v.fingerprint.match(/../g).join(':').toUpperCase();
   return `<div class="trust-certificate"><p>${escapeText(v.reason)}</p><p>SHA-256 fingerprint</p><code class="fingerprint">${escapeText(pin)}</code>
-    ${ssh ? sshCompare(d.address) : `<p>To compare, open https://${escapeText(d.address)}${port?':'+port:''} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>`}
+    ${ssh ? sshCompare(d.address) : `<p>To compare, open https://${escapeText(d.address)}${port?':'+port:''} in a browser and view the certificate's SHA-256 fingerprint.</p>`}
     ${admin ? `<button type="button" class="primary" data-trust="${escapeText(v.fingerprint)}">Trust this ${ssh?'key':'certificate'} and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
 }
 $('device-report').addEventListener('click', async event => {
@@ -1599,7 +1599,7 @@ const connectionTestable = d => can(d.platform,'check') && !d.parent && d.platfo
 async function testConnection(d) {
   const show = html => { $('guide-form').innerHTML = html };
   $('guide-title').textContent = 'Connection to '+d.name;
-  show('<p role="status">Testing with the stored sign-in. This takes up to 20 seconds.</p>');
+  show('<p role="status">Testing the stored sign-in, up to 20 seconds.</p>');
   $('guide').showModal();
   const run = testConnection.run = {};
   let html;
@@ -1623,7 +1623,7 @@ function polledFrom(v) {
   const from = v.polled_from;
   if (!['error','partial'].includes(v.status) || !from) return '';
   return '<p class="report-note">'+(from.connector ? 'This poll ran from the Stratum Relay <b>'+escapeText(from.connector)+'</b>'+
-    (from.address ? ' ('+escapeText(from.address)+')' : '') : 'This poll ran from Stratum Core, not from a Stratum Relay')+'.</p>';
+    (from.address ? ' ('+escapeText(from.address)+')' : '') : 'Polled by Stratum Core, not by a Stratum Relay')+'.</p>';
 }
 function switchReport(d,history) {
   const v = d.latest;
@@ -1637,7 +1637,7 @@ function switchReport(d,history) {
         <button id="face-next" aria-label="Next port" title="Next port">${icon('right')}</button></div>
     </div>
     ${switchFace.render(d)}
-    <div id="port-info" aria-live="polite">Select a port to see discovered devices and link history.</div></div>
+    <div id="port-info" aria-live="polite">Select a port to see its devices and history.</div></div>
     ` : v.status==='error' && v.fingerprint ? trustBox(d) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>'+polledFrom(v);
   const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
@@ -1667,10 +1667,10 @@ function controllerReport(d,history,networks) {
     aps.map(p=>[apLink(d,p),escapeText(p.address),apBadge(p)]))
     : '<p>'+(!v.stamp ? 'APs will appear after the controller reports.' : aps ? 'No AP join records reported.' : 'AP join records unavailable.')+'</p>';
 
-  const hostedNote = d.hosted ? `<p class="report-note hosted-note">${icon('wifi')}<span>Hosted controller at <b>${escapeText(d.hosted.where)}</b>, UniFi site <b>${escapeText(v.hostname||d.hosted.site)}</b>. Stratum Core reads it over HTTPS with ${v.unifi?.sign_in==='user'?'a user name':'an API key'}.</span>${admin ? `<button type="button" data-uh-resign="${escapeText(d.id)}">Update sign-in</button>` : ''}</p>` : '';
+  const hostedNote = d.hosted ? `<p class="report-note hosted-note">${icon('wifi')}<span>Hosted controller <b>${escapeText(d.hosted.where)}</b>, UniFi site <b>${escapeText(v.hostname||d.hosted.site)}</b>, read over HTTPS with ${v.unifi?.sign_in==='user'?'a user name':'an API key'}.</span>${admin ? `<button type="button" data-uh-resign="${escapeText(d.id)}">Update sign-in</button>` : ''}</p>` : '';
   if (v.unifi) return hostedNote + (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
-  if (d.merakiNetwork) return `<p class="report-note hosted-note">${icon('topology')}<span>Meraki network <b>${escapeText(v.meraki?.network||v.hostname||d.name)}</b>${v.meraki?.organization && v.meraki.organization!==v.meraki.network ? ' of <b>'+escapeText(v.meraki.organization)+'</b>' : ''}. Stratum Core reads it from the Meraki dashboard over HTTPS with an API key.</span>${admin ? `<button type="button" data-mk-access="${escapeText(d.id)}">Access</button>` : ''}</p>` +
+  if (d.merakiNetwork) return `<p class="report-note hosted-note">${icon('topology')}<span>Meraki network <b>${escapeText(v.meraki?.network||v.hostname||d.name)}</b>${v.meraki?.organization && v.meraki.organization!==v.meraki.network ? ' of <b>'+escapeText(v.meraki.organization)+'</b>' : ''}, read from the Meraki dashboard.</span>${admin ? `<button type="button" data-mk-access="${escapeText(d.id)}">Access</button>` : ''}</p>` +
     (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + (v.meraki ? merakiReport(v) + merakiWireless(v,config) : '') + '<h3>Recent polls</h3>'+log;
   if (d.platform==='meraki') return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') +
     (v.meraki ? merakiReport(v) : '') + '<h3>Recent polls</h3>'+log;
@@ -1726,7 +1726,7 @@ function unifiReport(v) {
     Number.isFinite(w.latency_ms) ? Math.round(w.latency_ms)+' ms' : '—',
     Number.isFinite(w.availability_pct) ? w.availability_pct+'%' : '—',
     Number.isFinite(w.down_mbps) ? Math.round(w.down_mbps)+' / '+Math.round(w.up_mbps)+' Mbps' : '—']);
-  const source = u.legacy===false ? 'WAN health, client ports, SSIDs and signal are unavailable: this console does not accept the API key for those reads.' : '';
+  const source = u.legacy===false ? 'WAN health, client ports, SSIDs and signal are unavailable: the API key cannot read them.' : '';
   return cards + (source ? `<p class="report-note">${source}</p>` : '') +
     (wans.length ? '<h3>WAN</h3>'+table(['Link','Status','ISP','Public IP','Latency','Availability','Speed test ↓ / ↑'],wans) : '') +
     '<h3>UniFi devices</h3>' + (rows.length ? table(['Device','Role','Model','Status','Firmware','Clients','CPU / memory','Uplink'],rows) : '<p>No UniFi devices reported.</p>') +
@@ -1799,9 +1799,9 @@ function fortiMember(d) {
 // Why a UniFi console gives no detail per port, and what helps. Empty when the sign-in is not the reason.
 function unifiDetail(from) {
   const u = from?.latest?.unifi;
-  if (u?.classic==='timeout') return 'The controller did not send them in time. Stratum asks again at the next poll.';
+  if (u?.classic==='timeout') return 'The controller was too slow. Stratum asks again at the next poll.';
   if (u?.classic==='full' || u?.sign_in==='user') return '';
-  return 'A sign-in to the controller with the user name and password of a local UniFi administrator can give them.';
+  return 'Signing in as a local UniFi administrator can give them.';
 }
 // A UniFi switch or gateway: what its controller says about the whole device, and what
 // it leaves out per port. How much it gives depends on how Stratum signs in to it.
@@ -1818,7 +1818,7 @@ function unifiSwitch(d) {
     none('rx_bps') && 'traffic',!(v.neighbors||[]).some(n=>n.port!=='Uplink') && 'discovered devices'].filter(Boolean);
   // One missing item can simply be how the network is set up. All of them is the sign-in.
   const why = unifiDetail(from);
-  const note = absent.length<4 ? '' : `<p class="report-note">UniFi gives only the link, speed and PoE of each port here. Missing per port: ${absent.join(', ')}.${why && ' '+why}${
+  const note = absent.length<4 ? '' : `<p class="report-note">UniFi reports only link, speed and PoE per port. Missing: ${absent.join(', ')}.${why && ' '+why}${
     from ? ` <button type="button" class="link" data-device="${escapeText(from.id)}">Open ${escapeText(from.name)}</button>` : ''}</p>`;
   return (facts.length ? '<h3>UniFi</h3><dl>'+facts.map(([k,val])=>`<div><dt>${k}</dt><dd>${val}</dd></div>`).join('')+'</dl>' : '')+note;
 }
@@ -1827,9 +1827,9 @@ function unifiClients(d,wired) {
   if (d.platform!=='unifi-device' || !wired?.current) return '';
   const rows = [...wired.rows].filter(([port])=>!port).flatMap(([,list])=>list);
   if (!rows.length) return '';
-  return `<h3>Clients on this switch</h3><p>UniFi reports that ${rows.length===1?'this client connects':`these ${formatCount(rows.length)} clients connect`} through this switch, but not on which port.</p>`+
+  return `<h3>Clients on this switch</h3><p>UniFi reports that ${rows.length===1?'this client connects':`these ${formatCount(rows.length)} clients connect`} here, but not on which port.</p>`+
     table(['Client','IP address','MAC address'],rows.slice(0,200).map(e=>[escapeText(e.name||'—'),escapeText(e.ip||'—'),escapeText(e.mac)]))+
-    (rows.length>200 ? '<p>Showing the first 200. Network › Clients lists all of them.</p>' : '');
+    (rows.length>200 ? '<p>Showing the first 200. See all under Network › Clients.</p>' : '');
 }
 function merakiMember(v) {
   const m = v.meraki_member;
@@ -2588,7 +2588,7 @@ async function drawOrganizations() {
       `<span class="row-actions"><button data-org="${escapeText(r.id)}">Open${icon('arrow')}</button>`+
         (platformAdmin ? moreButton('org-more',r.id,r.name) : '')+'</span>'
     ])) : empty('building','No organizations','Ask a platform administrator for access.');
-  $('directory').innerHTML = `<p>Every organization you can open, with the health of its sites and devices. Open one to work in it.</p>`+
+  $('directory').innerHTML = ``+
     summaryTiles([['Organizations',rows.length],['Sites',sum('sites')],['Devices',sum('devices')],['Online',sum('online'),'online'],
       ['Needs attention',sum('attention')+sum('offline'),'attention']])+
     `<div id="onboarding-drafts"></div><section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Organizations</h2><span>${formatCount(rows.length)}</span></div></div>${body}</section>`;
@@ -2618,7 +2618,7 @@ function siteMenu(button,row) {
     admin && !preview() && !busy && ['document','Site documentation (PDF)',()=>siteDocument.make(row.name)],
     organizationAdmin && ['edit','Edit site',()=>editSite(row)],
     organizationAdmin && !devices.some(d=>d.site===row.name) && !row.remote && ['remove','Remove site',()=>editor('Remove site',
-      'Remove '+row.name+' from '+org.name+'? Only sites without devices can be removed. People whose only access is to this site lose it.',
+      'Remove '+row.name+' from '+org.name+'? Only sites without devices can be removed. People with access only to this site lose it.',
       '',()=>api('sites/remove',{name:row.name}),'Remove site'),true]]);
 }
 function drawOrgOverview() {
@@ -2642,9 +2642,9 @@ function drawOrgOverview() {
       escapeText(s.location || '—'), tagChips(s.tags), deviceCell(h.local.length,h.issues), organizationAdmin ? link(connector) : connector,
       `<span class="row-actions"><button data-site="${escapeText(s.name)}" data-do="open">Open${icon('arrow')}</button>${moreButton('site-more',s.name,s.name)}</span>`];
   })) : empty('pin', locations.length ? 'No sites match' : 'No sites yet',
-    locations.length ? 'Try another name, location or tag.' : canEdit ? 'Add one for each building or location you look after.' : 'Ask your administrator to add a site.');
+    locations.length ? 'Try another name, location or tag.' : canEdit ? 'One for each building or location.' : 'Ask your administrator to add a site.');
   const focused = document.activeElement?.id === 'site-search';
-  $('directory').innerHTML = `<p>Every site in ${escapeText(org.name)}. Open a site to see its dashboard, devices and clients.</p>`+
+  $('directory').innerHTML = ``+
     summaryTiles([['Sites',locations.length],['Devices',devices.length],['Online',total('online'),'online'],
       ...(devices.every(inUse) ? [] : [['Marked offline',devices.filter(d=>!inUse(d)).length]]),
       ['Needs attention',total('issues'),'attention'],['Stratum Relays offline',locations.filter(s=>s.remote && !s.connected).length,'attention']])+
@@ -2672,7 +2672,7 @@ function drawSiteSettings() {
   $('create').innerHTML = icon('configure')+(canEdit ? 'Edit site' : 'Edit subnets');
   $('create').onclick = () => canEdit ? editSite(row) : editSubnets(row);
   if (!row) {
-    $('directory').innerHTML = '<div class="panel">'+empty('pin','No site chosen','Add a site first: open the site list at the top of the menu and choose Add site.')+'</div>';
+    $('directory').innerHTML = '<div class="panel">'+empty('pin','No site chosen','Add a site first, from the site list at the top of the menu.')+'</div>';
     return;
   }
   const h = siteState(row);
@@ -2684,8 +2684,7 @@ function drawSiteSettings() {
     ['Your access',escapeText(roleName())]];
   const links = [['dashboard','Network-wide'],['devices','Devices'],['site-clients','Clients'],['vlans','VLANs'],['diagram','Network diagram']];
   if (accessible('members')) links.push(['members','Administrators']);
-  $('directory').innerHTML = `<p>Settings for ${escapeText(row.name)}. Every site page shows this site; choose another in the site selector.</p>
-    <section class="panel site-settings"><div class="panel-title"><h2>${objectIcon('locations')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>
+  $('directory').innerHTML = `<section class="panel site-settings"><div class="panel-title"><h2>${objectIcon('locations')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>
       <dl class="facts">${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
         ${admin && location.protocol!=='file:' ? `<button data-document ${siteDocument.label(row.name) ? 'disabled' : ''} title="Diagram, devices, cables, VLANs, IP ranges and ports in one PDF">${icon('download')}${siteDocument.label(row.name) || 'Site documentation (PDF)'}</button>` : ''}
@@ -2758,8 +2757,8 @@ async function downloadConnectors() {
     $('download-linux-line').value = packages.linux || '';
     $('download-linux').querySelector('.install-row').hidden = !packages.linux;
     $('download-linux-help').textContent = packages.linux
-      ? 'Nothing to download. Paste this line into a terminal: it installs everything and asks for a setup code.'
-      : 'Nothing to download. Choose Add Stratum Relay and Linux: you get one line to paste into a terminal.';
+      ? 'Paste this line into a terminal. It asks for a setup code.'
+      : 'Choose Add Stratum Relay and Linux for a line to paste.';
     $('copy-download-linux').textContent = 'Copy';
     $('copy-download-linux').onclick = async () => {
       $('download-linux-line').select();
@@ -2806,13 +2805,13 @@ function manageConnectors(site) {
       $('install-command').value = os==='app' && host ? host.code : host?.[os] || install[os];
       $('copy-install').textContent = os==='app' ? 'Copy setup code' : 'Copy command';
       $('install-help').textContent = ({
-        app:'Install the Stratum Site Connector MSI on the site computer and paste this into its guided setup.',
-        windows:'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the Stratum Relay.',
-        service:'The whole install in one line, with this site’s setup code filled in, so it asks nothing. Paste it into a terminal on a 64-bit Linux with systemd (Ubuntu, Debian, Raspberry Pi OS, Fedora, RHEL), as root or a user with sudo. It runs the Stratum Relay as a system service with its own Python, and needs no Docker.',
-        linux:'The whole install in one line, with this site’s setup code filled in, so it asks nothing. Paste it into a terminal on Linux or a Raspberry Pi, as root or a user with sudo. It installs Docker if it is missing and runs the Stratum Relay in a container.'
+        app:'Install the Stratum Site Connector MSI on the site computer and paste this into it.',
+        windows:'Paste into PowerShell as an administrator. Installs Docker Desktop if needed.',
+        service:'Paste into a terminal as root or with sudo. For 64-bit Linux with systemd; no Docker needed.',
+        linux:'Paste into a terminal as root or with sudo. Installs Docker if it is missing.'
       })[os] + ' Works once, until ' + date(expires) + '.'
         + (hosts.length===1 && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hosts[0].host)
-          ? ' '+hosts[0].host+' is a private address, so this works only from networks that can reach the server directly. For sites elsewhere, see docs/connectors.md#reach-the-hub-from-other-sites.' : '');
+          ? ' '+hosts[0].host+' is a private address, so it works only from networks that reach this server directly.' : '');
       $('install-os').querySelectorAll('[data-os]').forEach(b=>b.setAttribute('aria-selected',b.dataset.os===os));
     };
     $('install-os').onclick = e => { const b = e.target.closest('[data-os]'); if (b) pick(b.dataset.os) };
@@ -2835,7 +2834,7 @@ function manageConnectors(site) {
     const carries = way === 'linux' && !simple;
     $('step-code').hidden = $('step-paste').hidden = carries;
     $('step-install').textContent = way === 'windows' ? 'Run the installer on the site computer'
-      : way === 'linux' ? 'Paste one of these lines into a terminal on the site computer' : 'Install on the site computer';
+      : way === 'linux' ? 'Paste one of these into a terminal on the site computer' : 'Install on the site computer';
     $('setup-code').value = install.app;
     $('setup-code-help').textContent = 'Works once, until ' + date(expires) + '. It is shown only now.';
     $('install-windows-row').hidden = !windows;
@@ -2846,10 +2845,10 @@ function manageConnectors(site) {
     $('install-linux-row').hidden = !linux || !$('install-linux').value;
     $('install-docker-row').hidden = !linux || !$('install-docker').value;
     $('install-run-help').textContent = [
-      linux && (simple || carries) ? '“Linux” runs it as a system service. “Docker” runs it in a container. Both install everything they need.' : '',
-      linux && !simple && !carries ? 'Linux: use a one-line command under Other ways to install, which carries the code.' : '',
-      carries ? 'The line has the setup code in it and works once, until ' + date(expires) + '. The Stratum Relay then connects out to ' + hub + ' on TCP 443 and shows as Connected here.' : ''].filter(Boolean).join(' ');
-    $('install-done-help').textContent = 'The Stratum Relay then connects out to ' + hub + ' on TCP 443 and shows as Connected in this list. Nothing else to set up.';
+      linux && (simple || carries) ? '“Linux” runs a system service, “Docker” a container.' : '',
+      linux && !simple && !carries ? 'Linux: use a command under Other ways to install.' : '',
+      carries ? 'Works once, until ' + date(expires) + '. The Stratum Relay then connects out to ' + hub + ' on TCP 443 and shows as Connected here.' : ''].filter(Boolean).join(' ');
+    $('install-done-help').textContent = 'The Stratum Relay then connects out to ' + hub + ' on TCP 443 and shows here as Connected.';
     $('install-more').open = false;
     const copies = (button, text) => {
       $(button).textContent = button === 'copy-msi-link' ? 'Copy link' : 'Copy';
@@ -2873,8 +2872,8 @@ function manageConnectors(site) {
     const f = box.facts, chip = (good, yes, no, tone='error') => `<span class="badge ${good ? 'online' : tone}">${escapeText(good ? yes : no)}</span>`;
     const kind = f.machine ? `<span class="badge">${f.machine==='virtual' ? 'Stratum VRelay · virtual machine' : 'Stratum Relay · mini PC'}</span>` : '';
     const noChip = f.encrypted===false ? `<p class="uninstall-note">${f.machine==='virtual'
-      ? 'This virtual machine has no virtual TPM, so its disk is not encrypted. Whoever can copy the virtual disk can read it. Protect it at the host, or add a virtual TPM and install again.'
-      : 'This relay has no security chip (TPM), so its disk is not encrypted and its key is a file on it. If the relay goes missing, revoke it here at once.'}</p>` : '';
+      ? 'No virtual TPM: the disk is not encrypted, so whoever copies it can read it. Protect it at the host, or add a virtual TPM and install again.'
+      : 'No security chip (TPM): the disk is not encrypted. If the relay goes missing, revoke it here at once.'}</p>` : '';
     const facts = [
       kind,
       chip(f.encrypted,'Disk encrypted','Disk not encrypted'),
@@ -2917,17 +2916,17 @@ function manageConnectors(site) {
       li.querySelector('small').textContent = text;
     };
     mark('site', network, network ? site.networks
-      : 'The IPv4 network of the switches this Stratum Relay will poll, such as 10.42.50.0/24.'
+      : 'The network of the switches it will poll, such as 10.42.50.0/24.'
         + (platformAdmin ? setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''
           : ' Entering it here is enough.'));
     mark('hub', hub, {
       ready: 'Stratum Relays dial this server on TCP 443.',
-      manual: 'Runs with your own certificates. Save the code in the site’s pairing-code file; the Windows app needs the built-in certificates.',
+      manual: 'Runs with your own certificates. Save the code in the site’s pairing-code file.',
       starting: 'Starting. This takes a few seconds after Stratum starts.',
-      down: 'It is set up but not running, so Stratum Relays cannot pair. Run the command below on the server; it restarts the hub and says what is wrong.',
-      off: 'Stratum Relays have no address to reach this server. Run the command below on the server; it asks for the address.',
+      down: 'It is set up but not running, so Stratum Relays cannot pair. Run this on the server:',
+      off: 'Stratum Relays have no address to reach this server. Run this on the server:',
       ...(platformAdmin ? {} : {down:'It is not running, so Stratum Relays cannot pair. Ask a platform administrator to start it.',
-        off:'This server has no address for Stratum Relays yet. Ask a platform administrator to set it up.'})
+        off:'No address for Stratum Relays yet. Ask a platform administrator to set it up.'})
     }[setup.hub] || '', setup.hub === 'down' ? 'error' : 'pending');
     const networkForm = $('site-network');
     networkForm.hidden = network;
@@ -2962,25 +2961,25 @@ function manageConnectors(site) {
       const unseen = !c.last_seen && !c.version;
       const rot = unseen ? null : c.rotation;
       const selfRenewing = rot && rot.state !== 'manual';
-      const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="${selfRenewing ? 'It gets a new certificate as soon as it connects.' : 'Pair a Stratum Relay with a renewed certificate, then revoke this one.'}">${escapeText(certWarn[1])}</span>` : '';
+      const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="${selfRenewing ? 'It renews as soon as it connects.' : 'Pair a replacement, then revoke this one.'}">${escapeText(certWarn[1])}</span>` : '';
       const rotation = rot ? `<span class="version">${escapeText({
           automatic:`Certificate rotates every ${rot.every_days} days`+(rot.issued ? ' · current since '+day(rot.issued) : '')+(rot.next ? ' · next '+day(rot.next) : ''),
           rotating:'Certificate rotation in progress',
           problem:'Certificate rotation failed: '+(rot.problem || 'unknown problem')+'. It keeps its current certificate and tries again.',
-          manual:'Certificate does not rotate: update or reinstall this Stratum Relay to turn rotation on.'}[rot.state])}</span>` : '';
+          manual:'Certificate does not rotate: update or reinstall this Stratum Relay.'}[rot.state])}</span>` : '';
       // Where the connector keeps its private key (connector_keys.py). Unknown until it reports.
       const key = c.key || {};
       const keyText = {
-        tpm:'Private key in the TPM of its host: it cannot be copied',
-        'cng-tpm':'Private key in the TPM of its Windows host: it cannot be copied',
-        cng:'Private key in Windows key storage with export blocked (no TPM on that host)',
+        tpm:'Key in its host’s TPM: cannot be copied',
+        'cng-tpm':'Key in its Windows host’s TPM: cannot be copied',
+        cng:'Key in Windows key storage, export blocked (no TPM)',
         file:key.moving ? 'Private key is moving into protected storage'
-          : 'Private key in a file on its host, because it has no security chip (TPM) the Stratum Relay can use. Whoever copies its disk or virtual machine has the key too'}[key.store];
+          : 'Key in a file on its host (no TPM). Whoever copies the disk has the key'}[key.store];
       const keyLine = keyText ? `<span class="version">${escapeText(keyText)}</span>` : '';
       const retired = key.retired_used ? `<p class="uninstall-note"><span class="badge error">Old certificate used</span> ${escapeText(
-        'A certificate this Stratum Relay had already replaced was presented on '+date(key.retired_used)+' and refused. That happens after its host is restored from an old backup. If that is not what happened, a copy of an old key may exist: choose Remove and pair the Stratum Relay again.')}</p>` : '';
+        'An old certificate of this Stratum Relay was presented on '+date(key.retired_used)+' and refused. This happens after restoring its host from a backup. If you did not, someone may have a copy: remove it and pair it again.')}</p>` : '';
       const copied = c.copied ? `<p class="uninstall-note"><span class="badge error">Key was copied</span> ${escapeText(
-        'Another computer asked to join with the first key of this relay on '+date(c.copied)+' and was refused. The two are copies of each other: a cloned virtual machine, a copied disk or an old backup. Only the first one to connect got in. If you do not know the other one, or this one is not the relay you sent, choose Swap, block the old one now, and install the relay again.')}</p>` : '';
+        'Another computer tried to join with this relay\'s first key on '+date(c.copied)+' and was refused. One is a copy of the other: a clone, a copied disk or an old backup. If you do not know the other one, choose Swap, block the old one now, and install the relay again.')}</p>` : '';
       const rotate = rot && c.state==='connected' && ['automatic','problem'].includes(rot.state)
         ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this Stratum Relay's key and certificate now">Rotate certificate</button>` : '';
       const ports = c.fingerprint && !c.uninstall
@@ -2993,15 +2992,15 @@ function manageConnectors(site) {
       const version = c.update && !unseen ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Linux service'}[c.runtime]||c.runtime) : ''}
         <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
       const update = ['available','queued','rolled_back'].includes(c.update) ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
-      const leaving = c.uninstall ? `<p class="uninstall-note"><span class="badge pending">Being removed</span> ${escapeText('It finishes its work and stops. It is gone from Stratum at the latest 10 minutes after you chose Remove.')}</p>` : '';
+      const leaving = c.uninstall ? `<p class="uninstall-note"><span class="badge pending">Being removed</span> ${escapeText('It finishes its work and stops, within 10 minutes.')}</p>` : '';
       // The second connection opens a few seconds after the first.
       const settled = c.connected_since && Date.now()/1000 - c.connected_since > 45;
       const noRelay = c.relay === false && settled && !c.uninstall ? `<p class="uninstall-note"><span class="badge partial">${c.update==='current' ? 'No device traffic' : 'Update needed'}</span> ${escapeText(
-        c.update==='current' ? 'The Stratum Relay is connected, but its second connection, which carries the device traffic, is not. It keeps trying. Until then Stratum does not read devices through it.'
-        : 'Device passwords stay on this server now, and this version of the Stratum Relay still expects to receive them. Stratum sends it none, so no devices are read through it until it is updated.')}</p>` : '';
+        c.update==='current' ? 'Connected, but the connection that carries device traffic is not. Stratum cannot read devices through it until that is back.'
+        : 'This version is too old to read devices: passwords now stay on the server. Update it.')}</p>` : '';
       const uninstall = c.fingerprint ? `<button data-uninstall="${escapeText(c.id)}" aria-label="Remove ${escapeText(c.name)}">${c.uninstall ? 'Remove now' : 'Remove'}</button>` : '';
       const heir = connectors.find(o=>o.replaces===c.id), before = c.replaces && connectors.find(o=>o.id===c.replaces);
-      const swapNote = heir ? `<p class="uninstall-note"><span class="badge partial">Being swapped</span> ${escapeText(heir.name+(heir.serial ? ' ('+heir.serial+')' : '')+' takes over when it connects. This one is blocked then.')}</p>`
+      const swapNote = heir ? `<p class="uninstall-note"><span class="badge partial">Being swapped</span> ${escapeText(heir.name+(heir.serial ? ' ('+heir.serial+')' : '')+' takes over when it connects. This one is then blocked.')}</p>`
         : before ? `<p class="uninstall-note"><span class="badge pending">Replacement</span> ${escapeText('Takes over from '+before.name+(before.serial ? ' ('+before.serial+')' : '')+' when it connects, with its name and settings.')}</p>` : '';
       const swap = c.fingerprint && c.last_seen && !c.uninstall && !heir ? `<button data-swap="${escapeText(c.id)}" aria-label="Swap ${escapeText(c.name)}" title="Let another relay take over its site and settings, and block this one">Swap</button>` : '';
       const forget = c.fingerprint ? '' : `<button data-forget="${escapeText(c.id)}" aria-label="Cancel ${escapeText(c.name)}" title="Cancel this pairing code">${c.replaces ? 'Cancel swap' : 'Cancel code'}</button>`;
@@ -3015,10 +3014,10 @@ function manageConnectors(site) {
     if (list.shown !== rows || !list.children.length) { list.innerHTML = rows; list.shown = rows; }
     const up = paired.filter(c=>c.state==='connected').length;
     const summary = {
-      redundant:['Redundant',`${up} of ${paired.length} Stratum Relays connected. Losing one host keeps the site monitored.`],
-      degraded:['Degraded',`${up} of ${paired.length} Stratum Relays connected. The site is monitored but has no backup right now.`],
-      single:['No backup',up ? 'One Stratum Relay covers this site. Pair a second on another machine for redundancy.' : ''],
-      down:['Down','No Stratum Relay is connected. Polling at this site is paused.'],
+      redundant:['Redundant',`${up} of ${paired.length} Stratum Relays connected. One can fail without losing the site.`],
+      degraded:['Degraded',`${up} of ${paired.length} Stratum Relays connected. No backup right now.`],
+      single:['No backup',up ? 'One Stratum Relay. Pair a second on another machine for redundancy.' : ''],
+      down:['Down','No Stratum Relay connected. Polling is paused.'],
     }[redundancy];
     $('connector-failover').hidden = !remote || !summary;
     if (summary) { $('redundancy-state').textContent = summary[0]; $('redundancy-detail').textContent = summary[1]; }
@@ -3039,10 +3038,10 @@ function manageConnectors(site) {
     const field = $('connector-name');
     if (backup && !field.value && document.activeElement !== field) field.value = nextName(connectors.map(c=>c.name));
     const ready = readiness(setup, remote);
-    $('connector-help').textContent = !ready ? 'Finish the steps below, then add the Stratum Relay here.' :
-      backup ? 'A backup goes on a separate computer at the site. Adding it does not interrupt polling.' :
+    $('connector-help').textContent = !ready ? 'Finish these steps first.' :
+      backup ? 'A backup goes on a separate computer. Polling continues.' :
       remote ? 'Only the Stratum Relays of this site poll it.' :
-      'Adding a Stratum Relay moves the monitoring of this site to it. Polling pauses until it connects.';
+      'Monitoring of this site moves to the Stratum Relay. Polling pauses until it connects.';
     // With your own certificates there is only a bare code, so nothing to choose.
     byHand = setup?.hub === 'manual';
     $('issue-code').textContent = byHand ? 'Create pairing code' : 'Create setup code';
@@ -3052,7 +3051,7 @@ function manageConnectors(site) {
     if (!$('claim-name').value && document.activeElement !== $('claim-name')) $('claim-name').value = connectors.length ? nextName(connectors.map(c=>c.name)) : 'relay-01';
     $('plain-snmp').hidden = !plainSnmp.length;
     $('plain-snmp').querySelector('small').textContent = plainSnmp.length ? plainSnmp.slice(0,5).join(', ')+(plainSnmp.length>5 ? ' and '+(plainSnmp.length-5)+' more' : '')
-      +': SNMP version 2c sends its community string readable, so it passes through the Stratum Relay and the site’s network that way. It is not stored there. Use SNMPv3 on these devices.' : '';
+      +': SNMP version 2c sends its community string readable across the site’s network. Use SNMPv3 on these devices.' : '';
   }
   function showWay() {
     for (const b of $('relay-kinds').querySelectorAll('[data-relay]')) b.setAttribute('aria-pressed',b.dataset.relay===way);
@@ -3060,8 +3059,8 @@ function manageConnectors(site) {
     $('relay-iso').hidden = byHand || way!=='iso';
     form.hidden = !byHand && way!=='linux' && way!=='windows';
     $('own-install-help').textContent = byHand ? '' : way==='windows'
-      ? 'For a 64-bit Windows PC or server that stays on. On Windows it cannot capture packets, detect intrusions, run decoys or block DNS names. The computer itself stays as you set it up.'
-      : 'For a 64-bit Linux that stays on. It does the same as the installer, but Stratum does not harden or encrypt a computer of your own.';
+      ? 'For a 64-bit Windows computer that stays on. No packet capture, intrusion detection, decoys or DNS blocking.'
+      : 'For a 64-bit Linux computer that stays on. Does everything the installer does; hardening and encryption are up to you.';
   }
   function choose(next) {
     way=next;
@@ -3093,7 +3092,7 @@ function manageConnectors(site) {
     pairing=result.id;
     code.value=result.code;
     $('pairing-help').textContent=result.install
-      ? 'For a manual install with your own certificates, save this code in the site’s pairing-code file instead. It is shown only once.'
+      ? 'For your own certificates, save this code in the site’s pairing-code file. Shown only once.'
       : 'Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
     if (result.install) showInstall(result.install,result.expires);
     $('connector-code').hidden=!!result.install;
@@ -3103,8 +3102,8 @@ function manageConnectors(site) {
     if (!modal.open) return;
     way='';
     const left=[
-      result.address && 'Give the replacement the address '+result.address+' in the site’s DHCP server, or point the devices’ syslog and traps to its new address.',
-      result.agents && 'Give '+(result.agents===1 ? 'the DHCP/DNS agent' : 'each of the '+result.agents+' DHCP/DNS agents')+' here a new setup code if it does not find the replacement by itself.'].filter(Boolean);
+      result.address && 'Give the replacement the address '+result.address+' in the site’s DHCP server, or point syslog and traps to its new address.',
+      result.agents && 'Give '+(result.agents===1 ? 'the DHCP/DNS agent' : 'each of the '+result.agents+' DHCP/DNS agents')+' here a new setup code if it does not find the replacement.'].filter(Boolean);
     $('swap-left').hidden=!left.length;
     $('swap-left').textContent='After the swap: '+left.join(' ');
     if (result.code) showCode(result);
@@ -3247,25 +3246,25 @@ function manageConnectors(site) {
   };
   $('failover-mode').onchange=e=>{
     const standby = e.target.value==='standby';
-    if (confirm(standby ? 'Only the preferred Stratum Relay will poll. Others take over within about 15 seconds if it disconnects. Continue?'
+    if (confirm(standby ? 'Only the preferred Stratum Relay will poll. Others take over within about 15 seconds. Continue?'
       : 'Every connected Stratum Relay will share the polling. Continue?')) change('connectors/failover',{site:site.name,mode:e.target.value});
     else refresh();
   };
   $('update-mode').onchange=e=>{
-    if (confirm(e.target.value==='test' ? 'This site takes every new version first. The other automatic sites follow when it has run well here. Continue?'
-      : e.target.value==='auto' ? 'Stratum Relays at this site will install the central version automatically, one at a time. Continue?'
-      : 'Stratum Relays will only update when you choose Update. Continue?')) change('connectors/updates',{site:site.name,mode:e.target.value});
+    if (confirm(e.target.value==='test' ? 'This site takes every new version first, the others follow. Continue?'
+      : e.target.value==='auto' ? 'Stratum Relays here will update automatically, one at a time. Continue?'
+      : 'Stratum Relays here will update only when you choose Update. Continue?')) change('connectors/updates',{site:site.name,mode:e.target.value});
     else refresh();
   };
   // Every look is in the audit log, so it is asked for and not simply there.
   async function showRecovery(id,name) {
-    if (!confirm('Show the disk recovery key of '+name+'?\n\nIt opens the disk of this relay without its security chip. You need it at the relay when its firmware or main board changed. The audit log records that you looked.')) return;
+    if (!confirm('Show the disk recovery key of '+name+'?\n\nIt opens this relay\'s disk without its security chip, for when its firmware or main board changed. Looking is recorded in the audit log.')) return;
     message('connector-error');
     try {
       const {key}=await api('connectors/'+id+'/box/recovery',{});
       if (!modal.open) return;
       $('recovery-key').value=key;
-      $('recovery-for').textContent='Type it at the relay when it asks for the passphrase of its disk ('+name+').';
+      $('recovery-for').textContent='Type it at the relay when it asks for its disk passphrase ('+name+').';
       $('box-recovery').hidden=false;
       $('recovery-key').select();
     } catch(err) { message('connector-error',err.message) }
@@ -3294,7 +3293,7 @@ function manageConnectors(site) {
     const forget=e.target.closest('[data-forget]');
     if (!forget) return;
     const entry = connectorState.find(c=>c.id===forget.dataset.forget);
-    if (confirm(entry?.replaces ? 'Cancel this swap? The Stratum Relay it was to replace goes on as before.' : entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?'))
+    if (confirm(entry?.replaces ? 'Cancel this swap? The old Stratum Relay stays in use.' : entry?.claim ? 'Cancel this claim code?' : 'Cancel this pairing code?'))
       change('connectors/'+forget.dataset.forget+'/forget',{});
   };
   restore.onclick=()=>{
@@ -3374,7 +3373,7 @@ function networkField(value,empty) {
     <div class="net-drop"><div class="net-drop-inner">
       <div class="net-row"><label>Network address<input data-net="address" placeholder="10.42.10.0" inputmode="decimal" maxlength="18" autocomplete="off" spellcheck="false"></label>
       <label>Size<select data-net="size">${networkSizes.map(([n,count])=>`<option value="${n}" ${n===24?'selected':''}>/${n} · ${count} ${count==='1'?'address':'addresses'}</option>`).join('')}</select></label></div>
-      <p class="net-preview" role="status">Type any address in the network. Stratum works out where it starts.</p>
+      <p class="net-preview" role="status">Any address in the network works.</p>
       <div class="net-actions"><button type="button" data-net="cancel">Cancel</button><button type="button" class="primary" data-net="add" disabled>Add network</button></div>
     </div></div>
   </div>`;
@@ -3404,11 +3403,11 @@ function networkPreview(box) {
   const slash = p.text.match(/\/\s*(\d{1,2})\s*$/);
   if (slash && networkSizes.some(([n])=>n===Number(slash[1]))) box.querySelector('[data-net=size]').value = slash[1];
   out.className = 'net-preview'+(p.ok ? ' good' : p.text.trim() ? ' bad' : '');
-  out.innerHTML = !p.text.trim() ? 'Type any address in the network. Stratum works out where it starts.' :
+  out.innerHTML = !p.text.trim() ? 'Any address in the network works.' :
     !p.net ? 'Enter an IPv4 address such as 10.42.10.0.' :
     p.clash ? `<b class="mono">${escapeText(p.net.cidr)}</b> overlaps <b class="mono">${escapeText(p.clash.cidr)}</b>, which is already in the list.` :
     `<b class="mono">${escapeText(p.net.cidr)}</b> · ${escapeText(p.net.len===32 ? 'one address' : p.net.first+' to '+p.net.last+' · '+formatCount(p.net.hosts)+' addresses')}`+
-      (p.net.moved ? `<br>${escapeText(p.net.typed)} is an address inside this network, so it is added as ${escapeText(p.net.cidr)}.` : '');
+      (p.net.moved ? `<br>${escapeText(p.net.typed)} is inside this network, so it is added as ${escapeText(p.net.cidr)}.` : '');
   box.querySelector('[data-net=add]').disabled = !p.ok;
   networkDraw(box);
 }
@@ -3460,22 +3459,22 @@ function dropdown(label,key,choices,selected) {
 // Getting started then leads through networks, connectors and devices.
 function addOrganization(name='') {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-  editor('Add organization','A separate space with its own sites, devices and people. Only the name is needed now.',
+  editor('Add organization','Its own sites, devices and people. Only the name is needed now.',
     field('Organization name','name',name,'required maxlength="80" autocomplete="off" autofocus')+
     `<fieldset class="form-part"><legend>First site <small>optional</small></legend><div class="form-pair">
       ${field('Site name','site_name','','maxlength="80" autocomplete="off" placeholder="Headquarters"')}
       ${field('Address or city','site_location','','maxlength="160" autocomplete="off" placeholder="Dallas, TX"')}</div></fieldset>
     <fieldset class="form-part"><legend>First administrator <small>optional</small></legend>
       <div class="form-pair">${administratorFields()}</div></fieldset>`+
-    moreOptions(networkField('','No networks yet. You can add them later in Getting started.')+
+    moreOptions(networkField('','No networks yet. You can add them later.')+
       field('Display name','display_name','','maxlength="120"')+
       field('Customer identifier','customer_id','','pattern="[a-z0-9][a-z0-9\\-]{1,39}" placeholder="acme" title="Lowercase letters, numbers and hyphens"')+
       field('Primary contact','contact','','maxlength="200"')+
       field('Time zone','timezone',zone,'placeholder="America/Chicago"')+
       field('Collector pool','collector','local','required maxlength="48" pattern="[a-zA-Z0-9_.\\-]{1,48}"')+
-      '<small>Leave “local” unless this organization has its own polling worker. It cannot be changed later.</small>')+
+      '<small>Leave “local” unless it has its own polling worker. Cannot be changed later.</small>')+
     (platformAdmin && !preview() && typeof onboardCustomer==='function'
-      ? '<p class="form-aside">Will its people sign in at their own address with their own Microsoft 365? <button type="button" class="link" id="guided-org">Use the guided setup</button></p>' : ''),
+      ? '<p class="form-aside">Will its people sign in with their own Microsoft 365? <button type="button" class="link" id="guided-org">Use the guided setup</button></p>' : ''),
     async data=>{
       const {site_name:site='',site_location:place='',...rest} = withAdministrator(data);
       if (!rest.customer_id) delete rest.customer_id;
@@ -3495,8 +3494,8 @@ function editOrg(row) {
   editor('Edit organization',row.name,
     field('Organization name','name',row.name,'required maxlength="80"')+
     networkField(row.networks,'No networks yet. Only platform administrators can enroll devices.')+
-    '<small>The networks this organization\'s devices live in. A network saved here is allowed on the server too.</small>'+
-    moreOptions(field('Collector pool','collector',row.collector || 'local','readonly')+'<small>Set when the organization was added. It cannot be changed.</small>'),
+    '<small>Networks its devices are in. Also allowed on the server.</small>'+
+    moreOptions(field('Collector pool','collector',row.collector || 'local','readonly')+'<small>Cannot be changed.</small>'),
     async data=>{
       await api('organizations/current',data);
       orgSummary = null;
@@ -3506,7 +3505,7 @@ function editOrg(row) {
 function administratorFields(required='') {
   return field('Username','admin_username','',required+' maxlength="100" autocomplete="off" pattern="[\\w.@\\-]+"')+
     field('Password for a new account','admin_password','','type="password" minlength="14" maxlength="512" autocomplete="new-password"')+
-    '<small>New accounts need at least 14 characters. Leave the password blank to add an existing account; it keeps its password and its other organizations.</small>';
+    '<small>New accounts need at least 14 characters. Leave blank to add an existing account.</small>';
 }
 function withAdministrator(data) {
   const {admin_username:username='', admin_password:password='', ...rest} = data;
@@ -3531,10 +3530,10 @@ function addOrgAdmin(row) {
 function deleteOrg(row) {
   if (!row) return;
   const holds = [[row.devices,'device','devices'],[row.connectors,'connector','connectors']].filter(h=>h[0]).map(([n,one,many])=>formatCount(n)+' '+(n===1?one:many));
-  const blocked = holds.length ? `<p class="error" role="alert">${escapeText(row.name)} still has ${holds.join(' and ')}. Delete or move them first. Nothing on the devices changes when you do.</p>` : '';
+  const blocked = holds.length ? `<p class="error" role="alert">${escapeText(row.name)} still has ${holds.join(' and ')}. Delete or move them first. The devices themselves do not change.</p>` : '';
   editor('Delete '+row.name, 'This cannot be undone.',
-    blocked+`<ul class="offboard-notes"><li>${formatCount(row.sites)} ${row.sites===1?'site':'sites'}, the access of ${formatCount(row.people)} ${row.people===1?'person':'people'}, alert rules, API tokens, firewall and syslog records and the audit log of this organization are deleted permanently.</li>
-      <li>People keep their sign-in and their access to other organizations.</li>${row.id===tenant?'<li>You are working in this organization. Afterwards Stratum opens another one.</li>':''}</ul>`+
+    blocked+`<ul class="offboard-notes"><li>${formatCount(row.sites)} ${row.sites===1?'site':'sites'}, the access of ${formatCount(row.people)} ${row.people===1?'person':'people'}, alert rules, API tokens, logs and the audit log are deleted permanently.</li>
+      <li>People keep their account and other organizations.</li>${row.id===tenant?'<li>You are working in this organization. Stratum then opens another one.</li>':''}</ul>`+
     `<input type="hidden" name="id" value="${escapeText(row.id)}"><input type="hidden" name="confirm" value="${escapeText(row.name)}">`,
     async data=>{
       await api('organizations/delete',data);
@@ -3556,14 +3555,14 @@ function deleteOrg(row) {
 function editSite(row=null,name='') {
   // A new site can start from an existing one's alert rules, like cloning a network.
   const copy = row || !locations.length ? '' : dropdown('Copy alert rules from','copy_alerts',[['','Start empty'],...locations.map(s=>[s.name,s.name])],'')+
-    '<small>The new site starts with the same alert rules and channels.</small>';
+    '<small>It starts with the same alert rules and channels.</small>';
   editor(row?'Edit site':'Add site',row ? activeOrganization().name : 'One building or location in '+activeOrganization().name+'. You can change all of this later.',
     field('Site name','name',row?.name ?? name,'required maxlength="80" autocomplete="off"'+(row?'':' autofocus'))+
     siteMap.locationFields(row)+
     networkField(row?.networks,'No networks yet. The site uses the organization\'s networks.')+
-    '<small>Site admins can enroll devices, and the Stratum Relay accepts syslog, only within these networks.'+siteNetworksNote()+'</small>'+
+    '<small>Devices and syslog are accepted only from these networks.'+siteNetworksNote()+'</small>'+
     moreOptions(field('Tags','tags',row?.tags,'maxlength="400" placeholder="For example: retail east-region" spellcheck="false"')+
-      '<small>Short words that group sites. People can be given access to every site with a tag.</small>'+copy,!!row),
+      '<small>Words that group sites. Access can be given by tag.</small>'+copy,!!row),
     async data=>{
       if (!data.copy_alerts) delete data.copy_alerts;
       await api('sites'+(row?'?original='+encodeURIComponent(row.name):''),siteMap.position(data));
@@ -3574,13 +3573,13 @@ function editSite(row=null,name='') {
 // What an administrator below the platform enters on a site is reached through its
 // Stratum Relay only: the server checks that again.
 function siteNetworksNote() {
-  return platformAdmin ? '' : ' A subnet your organization does not have yet works through the Stratum Relay of this site.';
+  return platformAdmin ? '' : ' A subnet new to your organization works through this site’s Stratum Relay.';
 }
 // An administrator of one site changes its subnets and nothing else.
 function editSubnets(row) {
   editor('Edit subnets',row.name,
-    networkField(row.networks,'No subnets yet. Add the ones this site\'s devices are managed on.')+
-      '<small>Devices are added, and the Stratum Relay accepts syslog, only within these networks.'+siteNetworksNote()+'</small>',
+    networkField(row.networks,'No subnets yet. Add the ones devices are managed on.')+
+      '<small>Devices and syslog are accepted only from these networks.'+siteNetworksNote()+'</small>',
     data=>api('sites?original='+encodeURIComponent(row.name),{name:row.name,networks:data.networks}),'Save');
 }
 // A new site shows nothing until something reads its devices, so ask that next.
@@ -3590,8 +3589,8 @@ function siteReady(entered) {
   const site = locations.find(s=>s.name===entered.name.trim()) || {...entered,name:entered.name.trim()};
   const choice = (id,mark,title,text,off='') => `<button type="button" class="next-choice" data-next="${id}" ${off?'disabled':''}>${mark==='connector' ? sensorLogo() : icon(mark)}<span><b>${title}</b><small>${off || text}</small></span>${icon('right')}</button>`;
   editor(site.name+' is added','How will Stratum reach the devices there?',
-    choice('connector','connector','Set up a Stratum Relay','For a site somewhere else. A small program on a computer there connects out to Stratum.')+
-    choice('device','plus','Add a device directly','For a site this server can already reach over your network.',
+    choice('connector','connector','Set up a Stratum Relay','For a site elsewhere. A small program there connects out to Stratum.')+
+    choice('device','plus','Add a device directly','For a site this server can already reach.',
       enrollmentEnabled ? '' : 'First add the organization’s management networks in Getting started.'),
     async()=>{},'Not now');
   $('manage').classList.add('one-button');
@@ -3610,10 +3609,10 @@ let peopleSite = '', peopleQuery = '';
 const accessLevels = {
   full:['Organization · Full','Manages every site, device and administrator in this organization.'],
   read:['Organization · Read-only','Sees every site in this organization and changes nothing.'],
-  none:['Site access','Only the sites listed, or the sites carrying a tag, each with its own privilege.']
+  none:['Site access','Only the sites or tags listed, each with its own privilege.']
 };
 const privilegeNames = {full:'Full',read:'Read-only',monitor:'Monitor-only'};
-const privilegeHelp = 'Full manages the site. Read-only sees everything there. Monitor-only sees device health but no client details.';
+const privilegeHelp = 'Full manages the site. Read-only sees everything. Monitor-only sees device health, no clients.';
 const siteTags = () => [...new Set(locations.flatMap(s=>String(s.tags||'').split(/\s+/)).filter(Boolean))].sort();
 function delegated() {
   // Mirrors the server rules.
@@ -3651,9 +3650,9 @@ function drawPeople() {
   $('create').innerHTML = icon('plus')+(rules.site ? 'Give access to this site' : 'Add administrator');
   $('create').onclick = () => rules.site || typeof addAdministrator!=='function' ? editMember() : addAdministrator();
   const intro = rules.site
-    ? `You manage read-only and monitor-only access to ${escapeText(rules.site)}. Organization administrators manage everything else.`
-    : `People with access to ${escapeText(org.name)}. Accounts in other organizations are never listed here.`+
-      (platformAdmin ? ' Platform administrators have access to every organization and are not listed.' : '');
+    ? `You manage read-only and monitor-only access to ${escapeText(rules.site)}.`
+    : `People with access to ${escapeText(org.name)}`+
+      (platformAdmin ? ' Platform administrators have access everywhere and are not listed.' : '');
   const levels = Object.entries(accessLevels).filter(([k])=>!rules.site || k==='none');
   const rich = typeof personSignIn==='function';
   const table_ = rows.length ? table(['Person','Organization access','Sites',...(rich ? ['Sign-in','Last sign-in'] : []),''],rows.map(m=>{
@@ -3671,7 +3670,7 @@ function drawPeople() {
         : `<small class="muted">${self ? 'Ask another administrator' : 'Managed by organization admins'}</small>`}</span>`
     ];
   })) : empty('user',members.length ? 'No one matches' : 'No one has access yet',
-    members.length ? 'Try another name or site.' : rules.site ? 'Give a colleague read-only access to this site.' : 'Add organization administrators, or people with access to some sites.');
+    members.length ? 'Try another name or site.' : rules.site ? 'Give a colleague read-only access to this site.' : 'Add administrators, or people for some sites.');
   const sites = rules.site ? '' : `<select id="people-site" aria-label="Show people with access to a site"><option value="">Any site</option>${
     locations.map(s=>`<option ${s.name===peopleSite?'selected':''}>${escapeText(s.name)}</option>`).join('')}</select>`;
   const html = `<p>${intro}</p>
@@ -3696,7 +3695,7 @@ function drawPeople() {
     const row = members.find(m=>m.username===button.dataset.person);
     if (button.dataset.do==='details') return openPerson(row.username);
     if (button.dataset.do==='edit') editMember(row);
-    else editor('Remove access','Remove '+row.username+' from '+org.name+'? They lose access at once. Their account and access to other organizations stay.',
+    else editor('Remove access','Remove '+row.username+' from '+org.name+'? They lose access at once. Their account and other organizations stay.',
       '',()=>api('members/revoke?username='+encodeURIComponent(row.username),{}),'Remove access');
   };
 }
@@ -3717,7 +3716,7 @@ function editMember(row) {
     activeOrganization().name+(rules.site?' · '+rules.site:''),
     field('Username','username',row?.username,row?'readonly':'required maxlength="100" autocomplete="off" pattern="[\\w.@\\-]+"')+
     (row?'':field('Password for a new account','password','','type="password" minlength="14" autocomplete="new-password"')+
-      '<small>New accounts need at least 14 characters. Leave blank to add an existing account from this organization.</small>')+
+      '<small>New accounts need at least 14 characters. Leave blank to add an existing account.</small>')+
     (rules.site ? '<input type="hidden" name="access" value="none">' :
       dropdown('Organization access','access',rules.access.map(k=>[k,{full:'Full',read:'Read-only',none:'None · access to some sites only'}[k]]),row?.access || 'none')+
       '<small>'+Object.values(accessLevels).map(([l,t])=>l+': '+t).join(' ')+'</small>')+
@@ -3730,7 +3729,7 @@ function editMember(row) {
         if (k.startsWith('site:')) body.sites.push({site:k.slice(5),privilege:v});
         if (k.startsWith('tag:')) body.tags.push({tag:k.slice(4),privilege:v});
       }
-      if (body.access==='none' && !body.sites.length && !body.tags.length) throw Error('Choose at least one site or tag, or give organization access.');
+      if (body.access==='none' && !body.sites.length && !body.tags.length) throw Error('Choose a site or tag, or give organization access.');
       if (data.password) body.password = data.password;
       return api('members',body);
     },row?'Save access':rules.site?'Give access':'Add administrator');
@@ -3741,7 +3740,7 @@ function editMember(row) {
   toggle();
 }
 function moveDevice(d) {
-  editor('Move device',d.name+' · The device and its poll history will be visible to the destination site.',
+  editor('Move device',d.name+' · Its poll history moves with it.',
     dropdown('Destination site','name',locations.filter(s=>s.name!==d.site).map(s=>[s.name,s.name])),
     data=>api('devices/'+d.id+'/site',data),'Move device');
 }
@@ -3755,19 +3754,19 @@ function editDevice(d) {
     field('SNMPv3 user','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
     (d.platform==='watchguard'?'':dropdown('Authentication protocol','auth',[['','Unchanged'],['sha256','SHA-256'],['sha','SHA-1'],['sha224','SHA-224'],['sha384','SHA-384'],['sha512','SHA-512']],''))+
     secret('Authentication password, or v2c community','password','Leave empty to keep the stored one.')+
-    secret(`Privacy password (${d.platform==='watchguard'?'DES':'AES'})`,'privacy','Leave empty if it is the same as the authentication password.')
-    : d.hosted ? '<p class="report-note">For a new API key or password, open the report and choose Update sign-in. It reaches every site of this controller.</p>'
-    : d.merakiNetwork ? '<p class="report-note">For a new API key, open the report and choose Access. A new key reaches every network that uses the old one.</p>'
+    secret(`Privacy password (${d.platform==='watchguard'?'DES':'AES'})`,'privacy','Leave empty if it is the same.')
+    : d.hosted ? '<p class="report-note">For a new key or password, open the report and choose Update sign-in. It applies to every site of this controller.</p>'
+    : d.merakiNetwork ? '<p class="report-note">For a new API key, open the report and choose Access. It applies to every network that uses the old one.</p>'
     : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
       secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
   // FortiGate: an optional REST API token for routing, FortiSwitches and FortiAPs.
   // Palo Alto: an optional API key for the users of GlobalProtect.
   const palo = d.platform==='panos', forti = d.platform==='fortigate' || palo, hasApi = forti && (!!d.latest?.api_read || d.latest?.status==='error');
   const rest = forti ?
-    (palo ? secret('PAN-OS API key (optional)','api_token','Shows who is connected to GlobalProtect. Use the key of an administrator whose role allows only Operational Requests in the XML API. Network, Client VPN lists the steps. Leave empty to keep the stored one.').replace('maxlength="500"','maxlength="2000"') : secret('FortiOS REST API token (optional)','api_token','Adds the FortiSwitches and FortiAPs this FortiGate manages, and its routing table and neighbors. On the FortiGate: System, Administrators, Create New, REST API Admin, with the Stratum Relay as a trusted host. Its profile needs Read on Network and WiFi & Switch, or Read/Write on both to configure switch ports and VLANs from Stratum. Read on VPN adds who is connected to its client VPN. Leave empty to keep the stored one.'))+
+    (palo ? secret('PAN-OS API key (optional)','api_token','Shows GlobalProtect users. The key\'s administrator needs only Operational Requests in the XML API. Empty keeps the stored one.').replace('maxlength="500"','maxlength="2000"') : secret('FortiOS REST API token (optional)','api_token','Adds managed FortiSwitches and FortiAPs, and the routing table. FortiGate: System, Administrators, REST API Admin, with the Stratum Relay as trusted host. Profile: Read on Network, WiFi & Switch and VPN, or Read/Write to configure switches. Empty keeps the stored one.'))+
     field(palo?'API HTTPS port':'REST API HTTPS port','api_port','','inputmode="numeric" maxlength="5" placeholder="443 or unchanged"')+
     (hasApi?'<label class="check"><input type="checkbox" name="api_token_clear" value="1"> Remove the stored '+(palo?'API key':'REST API token')+'</label>':'') : '';
-  editor('Edit '+d.name,'Change only what needs changing. Stratum polls the device again as soon as you save.',
+  editor('Edit '+d.name,'The device is polled again when you save.',
     field('Name','name',d.name,'required maxlength="64" pattern="[A-Za-z0-9_.\\-]{1,64}"')+
     (cloud?'':field('Management IPv4','address',d.address,'required maxlength="15" inputmode="decimal"'))+login+rest,
     data=>{
@@ -3782,10 +3781,10 @@ function editDevice(d) {
         // A Firebox has SHA-1 and DES.
         if (d.platform==='watchguard' && body.username) body.username+=';auth=sha;priv=des';
         else if (data.auth) {
-          if (!body.username) throw new Error('Enter the SNMPv3 user as well when you change the authentication protocol.');
+          if (!body.username) throw new Error('Enter the SNMPv3 user too when you change this protocol.');
           body.username+=';auth='+data.auth;
         }
-        if (data.privacy && !data.password) throw new Error('Enter the authentication password as well when you change the privacy password.');
+        if (data.privacy && !data.password) throw new Error('Enter the authentication password too when you change this one.');
         if (data.password) body.password=data.password+'\n'+(data.privacy||data.password);
       } else if (data.password) body.password=data.password;
       if (forti) {

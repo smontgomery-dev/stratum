@@ -43,26 +43,26 @@ const startWorkflow=(()=>{
   const {esc,field,action,panel}=opUI;
   const catalog={
     routing:['routing','Routing · BGP','Peer two switches or connect to an upstream firewall or router.'],
-    vlan:['topology','Site-wide VLAN','Extend a VLAN across switches and trunks. Optionally add one gateway.'],
-    wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 controllers or UniFi consoles.'],
+    vlan:['topology','Site-wide VLAN','Extend a VLAN across switches and trunks, optionally with a gateway.'],
+    wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 or UniFi.'],
     port_vlan:['ports','Port VLANs','',true],
     port_vxlan:['topology','VXLAN attachment','',true],
     description:['configure','Port description','',true], // Launched from a selected interface.
     port_security:['shield','Port security MAC','',true], // Launched from a selected interface.
     profile:['ports','Port profile','Roll out access or voice settings to edge ports.'],
-    setup:['switch','Switch setup for Stratum','Turn on the API, LLDP, syslog, NTP and optional SNMP so every dashboard view fills in. All vendors.'],
+    setup:['switch','Switch setup for Stratum','Turn on API, LLDP, syslog, NTP and SNMP on any vendor.'],
     // Replaced by Switch setup. Kept so earlier approvals keep their title.
     neighbors:['routing','Enable LLDP / CDP','Prepare neighbor discovery on supported Cisco releases.',true],
-    lacp:['switch','Port-channel / LACP','Check member links and plan both ends of a bundle.'],
+    lacp:['switch','Port-channel / LACP','Check member links and plan both ends.'],
     firmware:['sync','Firmware upgrade','Sequence reboots and health checks by wave.'],
     restart:['power','Restart device','Plan a restart and the checks that confirm recovery.'],
-    poe:['plug','PoE power-cycle','Power-cycle PoE ports to reboot access points, cameras or phones.'],
-    bootstrap:['pin','New site','Create a site, pair a Stratum Relay and review devices for adoption.'],
-    vxlan:['topology','VXLAN / EVPN','Stretch a VLAN over a routed fabric with a VNI, EVPN and an optional anycast gateway.'],
-    edge:['shield','Edge port protection','Mark access ports as edge ports and add BPDU guard against loops.'],
-    static:['routing','Static route','Add one route on several switches, in the global table or a VRF.'],
+    poe:['plug','PoE power-cycle','Restart access points, cameras or phones.'],
+    bootstrap:['pin','New site','Create a site, pair a Stratum Relay, find devices.'],
+    vxlan:['topology','VXLAN / EVPN','Stretch a VLAN over a routed fabric with EVPN.'],
+    edge:['shield','Edge port protection','Edge ports with BPDU guard against loops.'],
+    static:['routing','Static route','One route on several switches, global or in a VRF.'],
     management:['sync','NTP and syslog','Point switches at the same time and log servers.'],
-    acl:['shield','Access control list','Write one rule list and get the ACL for every vendor: Cisco, Arista, Juniper, Dell, Aruba, SONiC and UniFi.']
+    acl:['shield','Access control list','One rule list, translated for every vendor.']
   };
   // These wizards plan and explain. The operator applies the configuration by hand.
   const referenceKinds=['vxlan','edge','static','management','setup','acl'];
@@ -93,7 +93,7 @@ const startWorkflow=(()=>{
       if(!root.isConnected)return;
       for(const pre of root.querySelectorAll('.cmd-code pre'))
         pre.textContent=pre.textContent.replaceAll('<AUTH-SECRET>',cred.auth_password).replaceAll('<PRIV-SECRET>',cred.priv_password);
-      status.textContent=`SNMPv3 user ${cred.username} · SHA / AES-128 · created by Stratum and sent to the Stratum Relay at ${cred.connectors.join(', ')} on its next check-in.`;
+      status.textContent=`SNMPv3 user ${cred.username} · SHA / AES-128 · sent to the Stratum Relay at ${cred.connectors.join(', ')} on its next check-in.`;
     }catch(error){status.textContent='SNMP secrets unavailable: '+error.message}
   }
   // Plans whose exact lines the remote console can run: Cisco CLI, not the reference guides.
@@ -110,10 +110,10 @@ const startWorkflow=(()=>{
   function diff(plan){
     // Switches left out of a site-wide VLAN, by name.
     const left=(plan.intent?.exclude||[]).map(id=>devices.find(d=>d.id===id)?.name||id);
-    return `<div class="vpc-risk">${esc(plan.risk)}</div>`+(left.length?`<p class="guard-note">Left out of this plan: ${esc(left.join(', '))}. They keep their current VLANs and trunks.</p>`:'')+plan.devices.map(d=>{
+    return `<div class="vpc-risk">${esc(plan.risk)}</div>`+(left.length?`<p class="guard-note">Left out: ${esc(left.join(', '))}. They keep their VLANs and trunks.</p>`:'')+plan.devices.map(d=>{
       let commands='';
       const bgp=d.bgp;
-      if(d.reference)return `<article><b>${esc(d.name)} · ${esc(platforms[d.platform]||d.platform)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${d.reference.length?`<details open><summary>${applies(plan,d)?'Configuration to apply':'Configuration to apply by hand'}</summary><div class="cmd-code"><pre>${esc(d.reference.join('\n'))}</pre><button type="button" class="cmd-copy" data-copy-plan="${esc(d.id)}">${icon('copy')}Copy</button></div>${applies(plan,d)?`<div class="plan-apply"><button type="button" class="primary" data-apply-plan="${esc(d.id)}">${icon('console')}Apply to switch</button><span>Opens the console on ${esc(d.name)} and asks once before running these lines and saving.</span></div>`:''}</details>`:''}${(d.notes||[]).map(n=>`<p class="guard-note">${esc(n)}</p>`).join('')}<span>Rollback · ${esc(d.rollback)}</span></article>`;
+      if(d.reference)return `<article><b>${esc(d.name)} · ${esc(platforms[d.platform]||d.platform)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${d.reference.length?`<details open><summary>${applies(plan,d)?'Configuration to apply':'Configuration to apply by hand'}</summary><div class="cmd-code"><pre>${esc(d.reference.join('\n'))}</pre><button type="button" class="cmd-copy" data-copy-plan="${esc(d.id)}">${icon('copy')}Copy</button></div>${applies(plan,d)?`<div class="plan-apply"><button type="button" class="primary" data-apply-plan="${esc(d.id)}">${icon('console')}Apply to switch</button><span>Opens the console on ${esc(d.name)} and asks before running and saving these lines.</span></div>`:''}</details>`:''}${(d.notes||[]).map(n=>`<p class="guard-note">${esc(n)}</p>`).join('')}<span>Rollback · ${esc(d.rollback)}</span></article>`;
       if(d.lines?.length)commands=d.lines.join('\n');
       else if(plan.intent.kind==='neighbors'){
         const ports=plan.intent.members[d.id];
@@ -123,7 +123,7 @@ const startWorkflow=(()=>{
         }).join('\n');
       }
       return `<article><b>${esc(d.name)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${commands?'<details><summary>Switch configuration</summary><pre>'+esc(commands)+'</pre></details>':''}${(d.notes||[]).map(n=>`<p class="guard-note">${esc(n)}</p>`).join('')}
-        ${bgp?.external?`<div class="guard-peer"><b>${esc(bgp.label)} · configure separately</b><p>Local IP ${esc(bgp.neighbor)} · local AS ${bgp.remote_as}<br>Neighbor ${esc(bgp.source)} · remote AS ${bgp.asn}</p>Enable IPv4 unicast and verify inbound and outbound policy before applying the switch plan.</div>`:''}<span>Rollback · ${esc(d.rollback)}</span></article>`
+        ${bgp?.external?`<div class="guard-peer"><b>${esc(bgp.label)} · configure separately</b><p>Local IP ${esc(bgp.neighbor)} · local AS ${bgp.remote_as}<br>Neighbor ${esc(bgp.source)} · remote AS ${bgp.asn}</p>Enable IPv4 unicast and check policy in both directions first.</div>`:''}<span>Rollback · ${esc(d.rollback)}</span></article>`
     }).join('');
   }
   operationsPages.wizards=async(root,current)=>{
@@ -149,7 +149,7 @@ const startWorkflow=(()=>{
       const form=panel(title,`<div class="description-target">${icon('ports')}<div>
         <strong>${esc(d.name)} · ${esc(p.port)}</strong><small>${esc(d.site)} · ${esc(d.address)}</small></div></div>
         ${field('description','Description',null,x.fields.description??p.description??'')}
-        <p>Use up to 64 characters. ${preview()?'Demo edits last until you reload.':'Review the change in Stratum ChangeGuard. VLAN and security settings stay the same.'}</p>
+        <p>Use up to 64 characters. ${preview()?'Demo edits last until you reload.':'Review it in Stratum ChangeGuard. VLAN and security settings stay the same.'}</p>
         <footer><button type="button" data-cancel>Cancel</button>${action(preview()?'Update demo':'Review change',true)}</footer>`,async values=>{
         const description=values.description.trim();
         if(!/^[A-Za-z0-9_. :/()-]{1,64}$/.test(description))throw Error('Use letters, numbers, spaces or . _ : / ( ) -');
@@ -183,7 +183,7 @@ const startWorkflow=(()=>{
         `<p>Remove <code>${esc(e.mac)}</code> (${esc(e.type)}, VLAN ${esc(e.vlan)}) from this port's allowed addresses. A device that uses it can be blocked or shut the port down.</p>`:
         field('mac','MAC address',null,x.fields.mac||'')+
         (xe?`<label class="inline"><input type="checkbox" name="voice" value="yes" ${x.fields.voice==='yes'?'checked':''}> On the voice VLAN (an IP phone)</label>`:'')+
-        '<p>Use 00:11:22:33:44:55, 00-11-22-33-44-55 or 0011.2233.4455. The switch adds it as a static secure address on this port. Ports allow one address unless their maximum is raised.</p>';
+        '<p>Use 00:11:22:33:44:55, 00-11-22-33-44-55 or 0011.2233.4455. Ports allow one address unless their maximum is raised.</p>';
       const form=panel(title,target+body+
         `<footer><button type="button" data-cancel>Cancel</button>${action(remove?'Review removal':'Review change',true)}</footer>`,async values=>{
         if(preview())throw Error('Sign in to plan changes against a current poll.');
@@ -201,9 +201,9 @@ const startWorkflow=(()=>{
     }
     // Lock, sticky lock or turn off: one form whose fields follow the chosen kind.
     function editPortLock(d,p,xe){
-      const kinds=[['lock','Lock','Accept only a set number of devices. The port forgets them when it goes down.'],
-        ['sticky','Sticky lock','The same, and the port remembers the devices it sees, also after a restart.'],
-        ['unlock','Turn off','Remove port security from this port. Any device can connect.']];
+      const kinds=[['lock','Lock','Accept a set number of devices, forgotten when the port goes down.'],
+        ['sticky','Sticky lock','The same, and remember them after a restart.'],
+        ['unlock','Turn off','Remove port security. Any device can connect.']];
       const f=x.fields;
       const target=`<div class="description-target">${icon('shield')}<div>
         <strong>${esc(d.name)} · ${esc(p.port)}</strong><small>${esc(d.site)} · ${esc(d.address)} · ${p.vlan!=null?'VLAN '+esc(p.vlan):'VLAN unknown'}${p.secure_count!=null?' · '+esc(p.secure_count)+' secure now':''}</small></div></div>`;
@@ -212,7 +212,7 @@ const startWorkflow=(()=>{
         <div class="lock-options">
           <label>Devices allowed<input type="number" name="maximum" min="1" max="1024" step="1" value="${esc(f.maximum||'1')}" required></label>
           <label>When another device connects<select name="violation">${[['shutdown','Shut the port down'],['restrict','Block it and log it'],['protect','Block it silently']].map(([v,l])=>`<option value="${v}" ${(f.violation||'shutdown')===v?'selected':''}>${l}</option>`).join('')}</select></label>
-          ${xe?`<label class="inline"><input type="checkbox" name="access" value="yes" ${f.access==='no'?'':'checked'}> Set the port to access mode first (needed when it is still on automatic)</label>`:''}
+          ${xe?`<label class="inline"><input type="checkbox" name="access" value="yes" ${f.access==='no'?'':'checked'}> Set the port to access mode first</label>`:''}
           <p data-lock-help></p>
         </div>
         <footer><button type="button" data-cancel>Cancel</button>${action('Review change',true)}</footer>`,async values=>{
@@ -234,7 +234,7 @@ const startWorkflow=(()=>{
         const n=Number(form.elements.maximum.value)||1;
         form.querySelector('[data-lock-help]').textContent=off?'':
           (kind==='sticky'?`The first ${n===1?'device':n+' devices'} seen on this port ${n===1?'is':'are'} remembered. `:`Up to ${n===1?'one device':n+' devices'} at a time. `)+
-          ({shutdown:'Anything else shuts the port down until it is bounced.',restrict:'Anything else is blocked and logged. The port stays up.',protect:'Anything else is blocked without a log entry. The port stays up.'}[form.elements.violation.value]);
+          ({shutdown:'Others shut the port down until it is bounced.',restrict:'Others are blocked and logged. The port stays up.',protect:'Others are blocked without a log. The port stays up.'}[form.elements.violation.value]);
       };
       form.oninput=show;show();
       form.querySelector('[data-cancel]').onclick=()=>$('guide').close();
@@ -263,7 +263,7 @@ const startWorkflow=(()=>{
           kind==='acl'?can(d.platform,'acl_plan')&&!isController(d):!isController(d));
         const rows=devices.filter(d=>d.site===form.elements.site.value&&eligible(d)&&(!preset.platform||d.platform===preset.platform));
         // Site-wide VLAN: every switch starts included. Clear one to leave it out of the plan.
-        $('guide-devices').innerHTML=(all&&rows.length?`<p>Choose the switches that get this VLAN. All are included until you clear one. Select additional uplinks where trunk data is missing.</p>
+        $('guide-devices').innerHTML=(all&&rows.length?`<p>Clear the switches that should not get this VLAN. Select uplinks where trunk data is missing.</p>
           <div class="guide-pick"><button type="button" data-pick="all">Include all</button><button type="button" data-pick="none">Clear all</button><span id="guide-count"></span></div>`:'')+rows.map(d=>
           `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?(x.exclude.includes(d.id)?'':'checked'):Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
           ${['profile','lacp','neighbors','vlan','poe','edge','acl'].includes(kind)&&!(kind==='acl'&&d.parent)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='acl'?'Attach to · optional':kind==='poe'?'PoE ports':kind==='edge'?'Access ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
@@ -278,7 +278,7 @@ const startWorkflow=(()=>{
       if(kind==='routing'){
         const help=()=>{
           mode=form.elements.mode.value;
-          $('peer-help').textContent=mode==='Two switches'?'Choose both directly connected switches. Each will get a reciprocal BGP neighbor.':'Select the switch facing the upstream peer. The firewall remains under your control.';
+          $('peer-help').textContent=mode==='Two switches'?'Choose both directly connected switches. Each gets a BGP neighbor.':'Select the switch facing the peer. The firewall is not changed.';
         };
         form.elements.mode.onchange=()=>{x.members={};x.fields={};help();list()};help()
       }
@@ -293,7 +293,7 @@ const startWorkflow=(()=>{
       const names=devices.filter(d=>Object.hasOwn(x.members,d.id)).map(d=>esc(d.name));
       const pair=mode==='Two switches';
       const fields={
-        routing:`<p>Use the existing routed link addresses and exact names of preconfigured route maps. Equal AS numbers use iBGP.</p>
+        routing:`<p>Use the existing link addresses and exact route map names. Equal AS numbers use iBGP.</p>
           <article><b>${names[0]}</b>
           ${input('local','Local IPv4 / prefix · e.g. 192.0.2.1/30')}${input('asn','Local AS number')}
           <div class="guard-fields">${input('import','Import route map')}${input('export','Export route map')}</div></article>
@@ -309,29 +309,29 @@ const startWorkflow=(()=>{
         bootstrap:input('location','Address, or latitude and longitude')+input('networks','Site subnets · comma separated'),
         restart:input('reason','Reason'),
         poe:input('reason','Reason'),
-        vxlan:`<p>Select the leaf switches that act as VTEPs. Spines and route reflectors keep their own configuration. Switches take VTEP addresses in the order listed: ${names.join(', ')}.</p>`+
+        vxlan:`<p>Select the leaf switches. Spines keep their configuration. VTEP addresses follow the order listed: ${names.join(', ')}.</p>`+
           input('stage','Fabric',['Add segment','New fabric'])+
           `<div class="guard-fields">${input('vlan','VLAN ID · 1–4094')}${input('vni','VNI · e.g. 10100')}</div>`+
           input('name','VLAN name · optional',null,'',true)+
           `<div class="guard-fields">${input('asn','Overlay AS number')}${input('loopbacks','VTEP loopback range · e.g. 10.255.0.0/24')}</div>`+
-          input('peers','Overlay peers · route reflector loopbacks, comma separated · new fabric only',null,'',true)+
+          input('peers','Overlay peers · route reflector loopbacks · new fabric only',null,'',true)+
           '<p>Routing between segments · optional</p>'+
           `<div class="guard-fields">${input('vrf','Tenant VRF',null,'',true)}${input('l3vni','L3 VNI',null,'',true)}</div>`+
           `<div class="guard-fields">${input('l3vlan','L3 VNI VLAN',null,'',true)}${input('gateway','Anycast gateway IPv4 / prefix',null,'',true)}</div>`,
         edge:input('guard','Protection',['BPDU guard and edge port','Edge port only']),
         static:`<div class="guard-fields">${input('prefix','Destination · e.g. 10.40.0.0/16')}${input('nexthop','Next hop IPv4')}</div>`+input('vrf','VRF · optional',null,'',true)+input('label','Route name · optional',null,'',true),
-        setup:'<p>Syslog and SNMP go to this site\'s Stratum Relay on the local network, never to Stratum Core, so the hub needs no extra open ports. Stratum uses the address the Stratum Relay reports and creates the SNMPv3 user for you.</p>'+
+        setup:'<p>Syslog and SNMP go to this site\'s Stratum Relay, never to Stratum Core. Stratum creates the SNMPv3 user.</p>'+
           input('protocols','Neighbor discovery',['LLDP and CDP','LLDP only'])+
           input('snmp','SNMP',['SNMPv3 read-only','Skip SNMP'])+
           input('ntp','NTP servers · optional, comma separated',null,'',true)+
           input('vrf','Management VRF · optional',null,'',true),
         management:input('ntp','NTP servers · up to three, comma separated')+input('syslog','Syslog server · optional',null,'',true)+input('vrf','Management VRF · optional',null,'',true),
-        acl:`<p>Write the rules once. Stratum turns them into each switch's own syntax, and edits an existing list in place by sequence number when the newest backup has it.</p>`+
+        acl:`<p>Write the rules once. An existing list is edited by sequence number when the newest backup has it.</p>`+
           `<div class="guard-fields">${input('name','ACL name',null,'MGMT-IN')}${input('family','Family',['IPv4','IPv6','MAC'],'IPv4')}</div>`+
           `<label>Rules · one per line<textarea name="rules" rows="10" maxlength="12000" required spellcheck="false" class="acl-rules">${esc(x.fields.rules??'10 remark Management stations\n20 permit tcp 192.0.2.0/24 any eq 22\n30 deny ip any any log')}</textarea></label>`+
           (preset.note?`<p class="guard-note">${esc(preset.note)}</p>`:'')+
           `<details><summary>Rule syntax</summary><p><code>[seq] permit|deny &lt;protocol&gt; &lt;source&gt; [ports] &lt;destination&gt; [ports] [established] [count] [log]</code></p>
-          <p>Protocol: ip, tcp, udp, icmp or a number. Address: any, host 192.0.2.1 or 192.0.2.0/24. Ports: eq 22 443, neq 23, lt 1024, gt 1023 or range 8000 8080. MAC rules: permit host 00:11:22:33:44:55 any. Use remark for comments.</p></details>`+
+          <p>Address: any, host 192.0.2.1 or 192.0.2.0/24. Ports: eq 22 443, neq 23, lt 1024, gt 1023 or range 8000 8080. MAC rules: permit host 00:11:22:33:44:55 any.</p></details>`+
           input('direction','Direction on chosen ports',[['in','Inbound'],['out','Outbound']],'in')
       };
       panel(title,heading(2,'Configure · '+esc(x.site))+fields[kind]+controls('Validate'),async values=>{
@@ -355,8 +355,8 @@ const startWorkflow=(()=>{
         const nx=plan.devices.some(d=>d.platform==='nxos');
         const f=panel(title,heading(4,'Stratum ChangeGuard review')+affects(plan,diff(plan))+
           `<div class="guard-peer"><b>60-second automatic rollback</b>
-          ${plan.delivery?`<p>Via <b>${esc(plan.delivery.name)}</b> · Outbound TLS on TCP 443</p><p>This Stratum Relay applies and confirms the change. If it disconnects, let the timers expire. A standby can verify recovery.</p>`:''}
-          <p>Applying starts a timer on each device. Confirm before the cutoff or the switches revert. Keep recovery access available. A connection loss during confirmation can leave a partial change.</p>
+          ${plan.delivery?`<p>Via <b>${esc(plan.delivery.name)}</b> · Outbound TLS on TCP 443</p><p>This Stratum Relay applies and confirms the change. If it disconnects, let the timers expire.</p>`:''}
+          <p>Applying starts a timer on each device. Confirm in time or the switches revert. Keep recovery access: losing the connection while confirming can leave a partial change.</p>
           ${nx?'<p>Nexus requires independently approved full configuration files on bootflash.</p>':''}
           <label class="inline"><input type="checkbox" name="consent" required>I reviewed the plan and approve applying it to ${plan.devices.length} ${plan.devices.length===1?"switch":"switches"}.</label></div>
           <footer>${back}<button type="button" data-rehearse>Rehearse only</button>${action('Apply with Stratum ChangeGuard',true)}</footer>`,async()=>{
@@ -377,13 +377,13 @@ const startWorkflow=(()=>{
       const label=bootstrap?'Create site':'Approve rehearsal';
       const unifiRun=typeof plan.unifi_run==='string';
       const unifiNote=unifiRun?'<p class="guard-note">'+(plan.unifi_run?esc(plan.unifi_run):'After approval you can send this '+(kind==='poe'?'PoE power-cycle':'restart')+' through the UniFi console\'s API. Nothing else is sent.')+'</p>':'';
-      const shown=panel(title,heading(4,'Stratum ChangeGuard review')+affects(plan,diff(plan))+unifiNote+(unifiRun?'':manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.devices.some(d=>applies(plan,d))?'<p class="guard-note">Use <b>Apply to switch</b> above to run the lines through the remote console. Approving below only keeps a record of the plan.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      const shown=panel(title,heading(4,'Stratum ChangeGuard review')+affects(plan,diff(plan))+unifiNote+(unifiRun?'':manual?'<p class="guard-note">Stratum does not push this. Copy it into each switch in a maintenance window, then approve the rehearsal as a record.</p>':!bootstrap&&plan.devices.some(d=>applies(plan,d))?'<p class="guard-note"><b>Apply to switch</b> runs the lines through the console. Approving below only keeps a record.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
         const saved=await api('change-plans',{...x,approve:plan.digest});
         await sync();
         if(unifiRun&&!plan.unifi_run&&saved?.id)return unifiSend(saved.id);
-        if(!bootstrap)return panel(title,'<h3>Rehearsal saved</h3><p>Devices are unchanged. Review the plan and rollback instructions under Recent approvals.</p>');
-        const form=panel(title,'<h3>Site created</h3><p>Pair the Stratum Relay, then open discovery to scan and adopt approved devices.</p><button type="button" id="guide-pair">1 · Pair Stratum Relay</button>'+action('2 · Scan and adopt',true),async()=>{
+        if(!bootstrap)return panel(title,'<h3>Rehearsal saved</h3><p>Devices are unchanged. Find the plan under Recent approvals.</p>');
+        const form=panel(title,'<h3>Site created</h3><p>Pair the Stratum Relay, then scan for devices.</p><button type="button" id="guide-pair">1 · Pair Stratum Relay</button>'+action('2 · Scan and adopt',true),async()=>{
           await sync();
           const s=locations.find(s=>s.name===x.site);
           if(!s?.connected)throw Error('Connect the Stratum Relay first.');
@@ -429,15 +429,15 @@ const connectorWizard=(()=>{
   const title='Stratum Relay setup';
   // The same three ways, in the same order, as in a site's Stratum Relays window.
   const kinds={
-    iso:['Installer (ISO) · Recommended','For a mini PC or a virtual machine. Sets up the whole computer by itself, Ubuntu included.'],
-    linux:['Linux','Your own Ubuntu, Debian or Raspberry Pi. One line to paste, which installs everything.'],
-    app:['Windows','Your own PC or server. Runs as a service with a tray icon and guided setup.']};
+    iso:['Installer (ISO) · Recommended','For a mini PC or virtual machine. Sets up the whole computer, Ubuntu included.'],
+    linux:['Linux','Your own Ubuntu, Debian or Raspberry Pi. One line to paste.'],
+    app:['Windows','Your own PC or server. A service with guided setup.']};
   const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
   const controls=(text,back=true)=>'<footer>'+(back?'<button type="button" data-back>Back</button>':'')+action(text,true)+'</footer>';
   const hubProblem={
-    starting:'The Stratum Relay service on the server is still starting. Wait a few seconds and try again.',
-    down:'The Stratum Relay service on the server is set up but not running, so nothing can pair. On the server run: sudo ./stratumctl doctor',
-    off:'This server has no address for Stratum Relays to reach yet. On the server run: sudo ./stratumctl set-hub'};
+    starting:'The Stratum Relay service is still starting. Try again in a few seconds.',
+    down:'The Stratum Relay service is not running, so nothing can pair. On the server run: sudo ./stratumctl doctor',
+    off:'This server has no address for Stratum Relays yet. On the server run: sudo ./stratumctl set-hub'};
   let timer=0, x={};
   const stop=()=>{clearInterval(timer);timer=0};
   $('guide').addEventListener('close',stop);
@@ -449,21 +449,21 @@ const connectorWizard=(()=>{
     stop();
     const sites=locations.map(s=>s.name);
     const form=panel(title,heading(1,'Choose the site')+
-      `<p>A Stratum Relay is a small program on a computer at the site. It reaches the switches there and reports to Stratum over one outbound connection, so the site needs no inbound firewall rule.</p>
+      `<p>A Stratum Relay runs on a computer at the site and reports to Stratum over one outbound connection. No inbound firewall rule is needed.</p>
       <label>Site<select name="site" required>${options(sites,x.site||$('site').value||sites[0]||'')}</select></label>
       <label>Name for this Stratum Relay<input name="name" required maxlength="64" pattern="[\\w.\\-]{1,64}" value="${esc(x.name||'')}" placeholder="for example office-pc-01">
-        <small>Usually the name of the computer it runs on. Letters, digits, dots and dashes.</small></label>`+controls('Continue',false),
+        <small>Usually the computer's name. Letters, digits, dots and dashes.</small></label>`+controls('Continue',false),
       async data=>{
         x.site=data.site;x.name=data.name.trim();
         const row=locations.find(s=>s.name===x.site);
         const info=await status(x.site);
-        if(!preview()&&!row?.networks)throw Error('This site has no management network yet. Open All sites in the site selector, choose Stratum Relays for this site and enter the network of its switches (for example 10.42.50.0/24). Then run this wizard again.');
-        if(info.setup&&hubProblem[info.setup.hub])throw Error(platformAdmin||info.setup.hub==='starting'?hubProblem[info.setup.hub]:'The Stratum Relay service on the server is not ready. Ask a platform administrator to set it up.');
-        if((info.connectors||[]).some(c=>c.name===x.name))throw Error('This site already has a Stratum Relay with that name. Choose another name, or remove the old one under Relays › All relays.');
+        if(!preview()&&!row?.networks)throw Error('This site has no management network yet. Add the network of its switches (for example 10.42.50.0/24) under Stratum Relays for this site, then run this wizard again.');
+        if(info.setup&&hubProblem[info.setup.hub])throw Error(platformAdmin||info.setup.hub==='starting'?hubProblem[info.setup.hub]:'The Stratum Relay service is not ready. Ask a platform administrator to set it up.');
+        if((info.connectors||[]).some(c=>c.name===x.name))throw Error('That name is taken at this site. Choose another, or remove the old one under Relays › All relays.');
         x.remote=!!info.remote;x.manual=info.setup?.hub==='manual';x.existing=(info.connectors||[]).filter(c=>c.state==='connected').length;
         where();
       });
-    if(!sites.length)form.querySelector('[role=alert]').textContent='Create a site first: Wizards › New site, or Add site in the site selector.';
+    if(!sites.length)form.querySelector('[role=alert]').textContent='Create a site first: Wizards › New site.';
   }
 
   async function where(){
@@ -474,21 +474,21 @@ const connectorWizard=(()=>{
     const choice=([k,[name,text]])=>(k==='app'&&!packages.windows)||(k!=='linux'&&x.manual)?'':
       `<label class="inline wizard-choice"><input type="radio" name="os" value="${k}" ${x.os===k?'checked':''} required><span><b>${name}${k==='app'&&packages.windows_version?' · '+esc(packages.windows_version):''}</b><small>${text}</small></span></label>`;
     panel(title,heading(2,'Where will it run?')+
-      `<p>Pick a computer at <b>${esc(x.site)}</b> that stays on and can reach the switches. ${x.existing?'This site already has '+x.existing+' connected. A second one on another computer gives it a backup.':''}</p>
+      `<p>Pick a computer at <b>${esc(x.site)}</b> that stays on and reaches the switches. ${x.existing?'This site already has '+x.existing+' connected. A second one gives it a backup.':''}</p>
       ${Object.entries(kinds).map(choice).join('')}
-      ${x.manual?'<p class="guard-note">This server runs with your own Stratum Relay certificates, so the installers and one-line installs are not offered. The wizard gives you the pairing code for a manual install (docs/connectors.md).</p>':''}`+
+      ${x.manual?'<p class="guard-note">This server uses your own Stratum Relay certificates, so only a manual install is possible. The wizard gives you the pairing code (docs/connectors.md).</p>':''}`+
       controls('Continue'),data=>{x.os=data.os;x.os==='iso'?installer():install()}).querySelector('[data-back]').onclick=choose;
   }
 
-  const moves=()=>x.remote?'':`<p class="guard-note">From this step on, the switches at ${esc(x.site)} are polled by its Stratum Relay instead of by the server. Polling pauses until the Stratum Relay is connected.</p>`;
+  const moves=()=>x.remote?'':`<p class="guard-note">The switches at ${esc(x.site)} will be polled by its Stratum Relay instead of the server. Polling pauses until it connects.</p>`;
 
   // The installer makes its own key: its screen shows a claim code, and nothing is issued here.
   function installer(){
     stop();
     const form=panel(title,heading(3,'Download, start and claim')+
       `<ol class="wizard-steps"><li>Download the installer, about 3 GB.<div class="wizard-iso"><button type="button" data-iso="physical">${icon('download')}Mini PC</button> <button type="button" data-iso="virtual">${icon('download')}Virtual machine</button></div><small id="wizard-iso" role="status"></small></li>
-        <li><b>Mini PC:</b> write it to a USB stick with balenaEtcher and start from the stick. <b>Virtual machine:</b> attach it as the DVD drive (2 processors, 4 GB of memory, a 40 GB disk, UEFI). Press Enter at the first entry. <b>The disk is erased.</b></li>
-        <li>When its screen shows a claim code, enter it here.</li></ol>
+        <li><b>Mini PC:</b> write it to a USB stick with balenaEtcher and start from it. <b>Virtual machine:</b> attach it as DVD (2 processors, 4 GB memory, 40 GB disk, UEFI). Press Enter at the first entry. <b>The disk is erased.</b></li>
+        <li>Enter the claim code from its screen here.</li></ol>
       <label>Claim code<input name="claim" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP"></label>`+
       moves()+controls('Add Stratum Relay'),async data=>{
         x.issued=preview()?{id:'demo',claim:data.claim,expires:now()+7776000}:await api('connectors',{site:x.site,name:x.name,claim:data.claim.trim()});
@@ -508,10 +508,10 @@ const connectorWizard=(()=>{
     stop();
     const move=moves();
     const first=x.os==='app'?`<ol class="wizard-steps"><li>Download the installer and run it on the site computer.<br><a class="button" href="./connectors/download/Stratum-Site-Connector-x64.msi" download>${icon('download')}Download Windows installer</a></li>
-        <li>Create the setup code below and paste it into the installer's guided setup.</li></ol>`
+        <li>Create the setup code below and paste it into the installer.</li></ol>`
       :`<ol class="wizard-steps"><li>Open a terminal as root or a user with sudo on the site computer.</li><li>Create the command below, paste it there and press Enter.</li></ol>`;
     panel(title,heading(3,'Install and pair')+first+move+
-      `<p>The ${x.os==='app'?'setup code':'command'} works once and for one hour. Treat it like a password until it is used.</p>`+
+      `<p>The ${x.os==='app'?'setup code':'command'} works once, for one hour. Treat it like a password.</p>`+
       controls(x.os==='app'?'Create setup code':'Create command'),async()=>{
         const issued=preview()?{id:'demo',code:'DEMO-ONLY',expires:now()+3600,install:{app:'https://stratum.example DEMO-ONLY',linux:'curl … | sudo sh   (simulated)',windows:'curl.exe … ; powershell …   (simulated)'}}
           :await api('connectors',{site:x.site,name:x.name});
@@ -527,8 +527,8 @@ const connectorWizard=(()=>{
     const form=panel(title,heading(4,'Waiting for the Stratum Relay')+
       `<label>${what}<textarea id="wizard-code" readonly rows="${x.os==='app'||!issued.install?2:7}" spellcheck="false">${esc(text)}</textarea></label>
       <p><button type="button" id="wizard-copy">${icon('copy')}<span>Copy</span></button> <small>${claimed?'Valid':'Works once,'} until ${esc(date(issued.expires))}.</small></p>
-      ${issued.install||claimed?'':'<p class="guard-note">Save this code in the Stratum Relay\'s pairing-code file as described in docs/connectors.md.</p>'}
-      <div class="wizard-wait" id="wizard-wait" role="status"><span class="badge pending">Waiting</span> <span>${claimed?'It connects by itself once it is on and has internet access. You can close this window.':'Run it on the site computer. This page notices by itself when the Stratum Relay connects.'}</span></div>
+      ${issued.install||claimed?'':'<p class="guard-note">Save this code in the pairing-code file, see docs/connectors.md.</p>'}
+      <div class="wizard-wait" id="wizard-wait" role="status"><span class="badge pending">Waiting</span> <span>${claimed?'It connects by itself. You can close this window.':'Run it on the site computer. This page shows when it connects.'}</span></div>
       <footer><button type="button" data-back ${claimed?'hidden':''}>New code</button><button type="button" id="wizard-done" class="primary" hidden>Done</button></footer>`);
     form.querySelector('[data-back]').onclick=install;
     $('wizard-copy').onclick=async()=>{
@@ -548,23 +548,23 @@ const connectorWizard=(()=>{
       const c=(info.connectors||[]).find(c=>c.id===issued.id);
       if(c?.state==='connected'){
         stop();
-        box.innerHTML=`<span class="badge online">Connected</span> <span><b>${esc(c.name)}</b> is connected${c.version?' · version '+esc(c.version):''}${c.runtime?' · '+esc({docker:'Docker',windows:'Windows service',native:'Python'}[c.runtime]||c.runtime):''}. It starts polling the switches at ${esc(x.site)} now.</span>`;
+        box.innerHTML=`<span class="badge online">Connected</span> <span><b>${esc(c.name)}</b> is connected${c.version?' · version '+esc(c.version):''}${c.runtime?' · '+esc({docker:'Docker',windows:'Windows service',native:'Python'}[c.runtime]||c.runtime):''}. It now polls the switches at ${esc(x.site)}.</span>`;
         form.querySelector('[data-back]').hidden=true;
         $('wizard-done').hidden=false;
         $('wizard-done').textContent='Done · Show devices';
         x={};
       }else if(!c||c.state==='expired'||now()>issued.expires){
         stop();
-        box.innerHTML='<span class="badge error">Expired</span> <span>The code was not used in time or was cancelled. Choose New code and try again.</span>';
+        box.innerHTML='<span class="badge error">Expired</span> <span>The code expired or was cancelled. Choose New code.</span>';
       }else if(c.state==='offline'){
-        box.innerHTML='<span class="badge partial">Paired</span> <span>The Stratum Relay paired but is not connected right now. It reconnects by itself; check that the computer is on and can reach Stratum.</span>';
+        box.innerHTML='<span class="badge partial">Paired</span> <span>Paired, but not connected right now. Check that the computer is on and can reach Stratum.</span>';
       }
     };
     timer=setInterval(check,3000);
   }
 
   const card=document.createElement('button');
-  card.innerHTML=icon('plug')+'<b>'+title+'</b><span>Put a Stratum Relay at a site: pick the computer, install, pair and watch it connect.</span>';
+  card.innerHTML=icon('plug')+'<b>'+title+'</b><span>Install, pair and watch it connect.</span>';
   card.dataset.workflow='connector';
   card.onclick=()=>{x={os:'iso'};choose()};
   $('wizard-grid').append(card);
@@ -608,7 +608,7 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
       const start=Number(pager.dataset.start||0)<matches.length?Number(pager.dataset.start||0):0;
       out.innerHTML=matches.length?table(['Interface','Switch','Link','Secure MACs','VLAN','Last poll'],matches.slice(start,start+40).map(({d,p})=>[
         portLink(p,d),deviceLink(d),linkBadge(p,d.latest.model),formatCount(p.secure_count),esc(p.vlan),lastPoll(d)])):
-        '<p>No matching ports in the latest reports. Unavailable counts are shown as a dash.</p>';
+        '<p>No matching ports. A dash means the count is unavailable.</p>';
       pager.innerHTML=matches.length>40?'<button '+(!start?'disabled':'')+'>Previous</button><span>'+(start+1)+'–'+Math.min(matches.length,start+40)+' of '+matches.length+'</span><button '+(start+40>=matches.length?'disabled':'')+'>Next</button>':'';
       pager.onclick=e=>{if(e.target.tagName==='BUTTON'){pager.dataset.start=start+(e.target===pager.firstElementChild?-40:40);renderPorts()}};
     };
@@ -628,7 +628,7 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
       const rows=a.rules.map(r=>`<tr class="${r.action==='deny'?'acl-deny':r.action==='remark'?'acl-remark':''}"><td>${r.seq??''}</td><td><code>${esc(r.seq!=null?r.text.replace(/^\d+ /,''):r.text)}</code>${r.partial?' <span class="badge" title="Some of this entry could not be normalized. The stored form is shown below it.">check</span>':''}${r.partial&&r.raw?`<br><small>${esc(r.raw)}</small>`:''}</td></tr>`).join('');
       return `<details open><summary><strong>${esc(a.name)}</strong> · ${esc(familyNames[a.family]||a.family)}${a.kind?' · '+esc(a.kind):''} · ${a.rules.length} entries · ${bound}</summary>
         <table class="acl-table"><thead><tr><th>Seq</th><th>Rule</th></tr></thead><tbody>${rows||'<tr><td></td><td>No entries.</td></tr>'}</tbody></table>
-        ${a.partial?`<p class="guard-note">${a.partial} ${a.partial===1?'entry':'entries'} could not be fully normalized. The stored form is shown.</p>`:''}
+        ${a.partial?`<p class="guard-note">${a.partial} ${a.partial===1?'entry':'entries'} shown as stored, not fully normalized.</p>`:''}
         ${editable(a)?`<button type="button" data-edit-acl="${i}">Edit in wizard</button>`:''}</details>`}).join('')||
       '<p>'+(q?'No matching ACLs.':'No access lists in this backup.')+'</p>';
   };
@@ -659,9 +659,9 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
       read.disabled=!versions.value;
       // Without a backup there is nothing to choose: hide the empty picker and say where to get one.
       versions.hidden=read.hidden=read.disabled;
-      if(read.disabled)source.innerHTML='ACLs are read from saved configurations, and this switch has none yet. '+
+      if(read.disabled)source.innerHTML='No saved configuration of this switch yet. '+
         (admin?'<button type="button" class="link" data-page="backups">Open Config backups</button> to capture one.':'Ask an administrator to capture one in Config backups.');
-      else source.textContent='Saved configuration · Showing the newest version. Pick another to compare. Live policy may differ.';
+      else source.textContent='From the newest saved configuration. Live policy may differ.';
       versions.onchange=()=>read.click();
       read.onclick=async()=>{
         const vid=versions.value;
@@ -710,14 +710,14 @@ function observeChange(id){
   const messages={
     queued:'Waiting for the deployment worker.',preflight:'Checking device identity, policies and rollback support.',
     applying:'Arming native timers and applying the approved configuration.',
-    pending:'Check connectivity before confirming. Confirmation closes five seconds early for verification.',
+    pending:'Check connectivity before confirming. Confirming closes five seconds early.',
     confirming:'Confirmation requested. Verifying the running configuration and routing health.',
     committing:'Confirming on the switches. Keep recovery access available.',
-    confirmed:'Running configuration confirmed on all targets. Startup configuration was not saved.',
-    reverting:'Waiting for switch timers to expire. Stratum ChangeGuard will verify each baseline.',
+    confirmed:'Confirmed on all targets. Startup configuration was not saved.',
+    reverting:'Waiting for the switch timers, then Stratum ChangeGuard checks each baseline.',
     verifying:'Checking the original configuration on every switch.',
     rolled_back:'Original configuration verified on all switches.',
-    uncertain:'Recovery could not be verified. Check each switch before retrying verification.',
+    uncertain:'Recovery could not be verified. Check each switch first.',
     rejected:'The change was rejected before deployment.',cancelled:'Cancelled before deployment.'
   };
   function display(){
@@ -779,7 +779,7 @@ operationsPages.firmware=async(root,current)=>{
   rollouts.mount();
   const edit=$('target-version');
   if(edit)edit.onclick=()=>{
-    const f=panel('Organization targets','<p>Applies across all sites. Clear a version to remove the target.</p>'+field('platform','Platform',Object.entries(platforms))+field('version','Exact version',null,'',true)+action('Save target',true),async values=>{
+    const f=panel('Organization targets','<p>For all sites. Clear a version to remove its target.</p>'+field('platform','Platform',Object.entries(platforms))+field('version','Exact version',null,'',true)+action('Save target',true),async values=>{
       await api('firmware',values);$('guide').close();showOperation()
     });
     const update=()=>f.elements.version.value=targets[f.elements.platform.value]||'';
@@ -821,16 +821,16 @@ function mailSection(mail,site){
     <button data-mail-change="${esc(key)}">Change</button><button data-mail-remove-sender="${esc(key)}">${key?'Use organization mailbox':'Disconnect'}</button></div>`;
   const orgCard=`<article class="mail-card"><header><b>Organization</b>${status(org.sender)}</header>
     ${org.sender?sender(org.sender)+(mail.can_organization?actions('',org.sender):''):
-      mail.can_organization?'<p>Send alert email from your own mailbox. Sign in once and you are done.</p>'+signin(''):'<p>No mailbox yet. Organization administrators set it up.</p>'}
+      mail.can_organization?'<p>Send alert email from your own mailbox.</p>'+signin(''):'<p>No mailbox yet. Organization administrators set it up.</p>'}
     <div class="mail-to"><small>Alert email goes to</small>${chips('',org.recipients,mail.can_organization)}</div></article>`;
   const siteCards=list.map(s=>{
     const own=s.recipients!==null&&s.recipients!==undefined;
     return `<article class="mail-card"><header><b>${esc(s.site)}</b>${s.sender?status(s.sender):'<span class="badge muted">Organization mailbox</span>'}</header>
     ${s.sender?sender(s.sender)+actions(s.site,s.sender):`<p>Sends from ${esc(s.effective_sender||'the organization mailbox, once it is set up')}.</p><button class="link" data-mail-change="${esc(s.site)}">Use a different mailbox for this site</button>`}
-    <div class="mail-to"><small>${own?'Alert email for this site goes to':"Alert email for this site goes to the organization's recipients"}</small>${chips(s.site,own?s.recipients:s.effective_recipients,own)}
+    <div class="mail-to"><small>${own?'Alert email for this site goes to':"This site's alerts go to the organization's recipients"}</small>${chips(s.site,own?s.recipients:s.effective_recipients,own)}
     <button class="link" data-mail-own="${esc(s.site)}" data-own="${own?'0':'1'}">${own?"Use the organization's recipients":'Use different recipients for this site'}</button></div></article>`}).join('');
   return `<div class="op-row mail-head"><h2>Email delivery</h2>${mail.can_platform?'<button class="link" data-mail-apps>Sign-in apps</button>':''}</div>
-    <p>Alerts and automation email are sent from your organization's own mailbox. A site can use its own mailbox or recipients.</p>
+    <p>Alert email comes from your organization's mailbox. A site can use its own mailbox or recipients.</p>
     ${mail.notice?`<p class="alert">${esc(mail.notice)} <button class="link" data-mail-apps>Renew now</button></p>`:''}
     <div class="mail-grid">${orgCard}${siteCards}</div>`;
 }
@@ -870,7 +870,7 @@ function bindMail(root,mail){
   for(const b of root.querySelectorAll('[data-mail-sender]'))b.onclick=()=>mailSenderPanel(b.dataset.mailSender,find(b.dataset.mailSender).sender,mail.redirect_uri,refresh);
   for(const b of root.querySelectorAll('[data-mail-change]'))b.onclick=()=>{
     const key=b.dataset.mailChange;
-    const f=panel(key?`Mailbox for ${key}`:'Organization mailbox',`<p>Sign in to the mailbox Stratum should send from. The current one keeps working until you finish.</p>
+    const f=panel(key?`Mailbox for ${key}`:'Organization mailbox',`<p>Sign in to the new mailbox. The current one works until you finish.</p>
       <div class="mail-signin">${['google','microsoft'].map(p=>`<button type="button" class="mail-provider" data-mail-signin="${p}" data-site="${esc(key)}" ${!mail.signin[p]&&!mail.can_platform?'disabled':''}>${MAIL_LOGOS[p]}Sign in with ${p==='google'?'Google':'Microsoft'}</button>`).join('')}</div>
       <button type="button" class="link" data-more>More ways to connect, including SMTP with a password</button>`);
     for(const x of f.querySelectorAll('[data-mail-signin]'))x.onclick=()=>{$('guide').close();signIn(x)};
@@ -900,7 +900,7 @@ function bindMail(root,mail){
     panel('Send a test email','<p>Stratum sends a test email right now through '+(key?`the mailbox site ${esc(key)} uses`:'the organization mailbox')+'.</p><label>Send to (leave blank for the alert recipients)<input name="to" type="email" maxlength="254"></label>'+action('Send test',true),async(values,form)=>{
       const r=await api('mail/test',{site:key,to:values.to||''});
       if(!r.sent)throw Error(r.problem||'The test email was not sent');
-      form.querySelector('[role=alert]').textContent=`Sent to ${r.recipients} recipient${r.recipients===1?'':'s'}. Check the inbox, then close this window.`;
+      form.querySelector('[role=alert]').textContent=`Sent to ${r.recipients} recipient${r.recipients===1?'':'s'}.`;
       setTimeout(()=>showOperation(),50)
     })
   };
@@ -924,7 +924,7 @@ async function mailAppsPanel(focus,done,problem=''){
   // Microsoft: Stratum can register the app itself; the steps are the fallback.
   const auto=ms.from_environment?'':`<div class="mail-auto">
     ${ms.automatic?`<p>Registered by Stratum as <b>Stratum email</b>${ms.secret_expires?`. Its secret is valid until <b>${esc(day(ms.secret_expires))}</b>`:''}.${ms.consented===false?' Each directory approves it at its first sign-in.':''}</p>`:
-      '<p>Stratum can register the app for you: sign in once as a Microsoft 365 administrator and it creates the app, its permissions and secret.</p>'}
+      '<p>Sign in once as a Microsoft 365 administrator and Stratum registers the app for you.</p>'}
     <button type="button" class="mail-provider" data-ms-auto>${MAIL_LOGOS.microsoft}${ms.automatic?'Renew with Microsoft':'Set up automatically with Microsoft'}</button>
     ${problem?`<p class="alert">${esc(problem)}</p>`:''}</div>`;
   const block=(p,title,steps,extra='')=>{
@@ -936,10 +936,10 @@ async function mailAppsPanel(focus,done,problem=''){
     return `<fieldset class="mail-app" ${focus&&focus!==p?'hidden':''}><legend>${title}</legend>${manual?auto+`<details class="mail-manual" ${problem||(x.client_id&&!x.automatic)?'open':''}><summary>Set it up by hand</summary>${steps}${fields}</details>`:steps+fields}</fieldset>`
   };
   const uri=`<code>${esc(a.redirect_uri)}</code>`;
-  const f=panel('Sign-in apps',`<p>Set these up once for this Stratum. After that, every organization connects its mailbox with one click.</p>
-    ${block('google','Sign in with Google',`<ol class="mail-steps"><li>In Google Cloud, turn on the <b>Gmail API</b>.</li><li>OAuth consent screen: User type <b>External</b> (or Internal if only your own Workspace uses Stratum). Add the scope <code>…/auth/gmail.send</code> and publish the app. Google reviews apps that ask for Gmail scopes; until then each customer sees an "unverified app" notice, and an app left in Testing loses its sign-ins after 7 days.</li><li>Credentials › Create OAuth client ID › <b>Web application</b>, authorized redirect URI ${uri}.</li></ol>`)}
-    ${block('microsoft','Sign in with Microsoft',`<ol class="mail-steps"><li>Microsoft Entra › App registrations › New registration. Supported accounts: <b>Accounts in any organizational directory</b> (multitenant). Redirect URI: Web, ${uri}.</li><li>API permissions › Microsoft Graph › <b>Delegated</b>: Mail.Send, User.Read, offline_access.</li><li>Certificates &amp; secrets › New client secret. Copy its <b>value</b>.</li></ol>`,
-      `<label>Directory <small>(organizations for any work account, common to also allow outlook.com)</small><input name="microsoft_directory" maxlength="253" value="${esc(a.microsoft.directory||'')}" placeholder="organizations"></label>`)}
+  const f=panel('Sign-in apps',`<p>Set up once. Every organization then connects with one click.</p>
+    ${block('google','Sign in with Google',`<ol class="mail-steps"><li>In Google Cloud, turn on the <b>Gmail API</b>.</li><li>OAuth consent screen: user type <b>External</b> (or Internal for only your own Workspace), scope <code>…/auth/gmail.send</code>, then publish. Until Google has reviewed it, people see an "unverified app" notice; in Testing, sign-ins end after 7 days.</li><li>Credentials › Create OAuth client ID › <b>Web application</b>, authorized redirect URI ${uri}.</li></ol>`)}
+    ${block('microsoft','Sign in with Microsoft',`<ol class="mail-steps"><li>Microsoft Entra › App registrations › New registration, for <b>Accounts in any organizational directory</b>. Redirect URI: Web, ${uri}.</li><li>API permissions › Microsoft Graph › <b>Delegated</b>: Mail.Send, User.Read, offline_access.</li><li>Certificates &amp; secrets › New client secret. Copy its <b>value</b>.</li></ol>`,
+      `<label>Directory <small>(organizations for work accounts, common to also allow outlook.com)</small><input name="microsoft_directory" maxlength="253" value="${esc(a.microsoft.directory||'')}" placeholder="organizations"></label>`)}
     `+action('Save sign-in apps',true),async values=>{
       const keys=p=>a[p].from_environment?null:{client_id:values[p+'_client_id']||'',client_secret:values[p+'_client_secret']||'',directory:values[p+'_directory']||''};
       await api('mail/apps',{google:keys('google'),microsoft:keys('microsoft')});done()
@@ -963,8 +963,8 @@ async function mailMicrosoftSetup(done,next){
   const f=panel('Set up Sign in with Microsoft',`<ol class="mail-steps mail-setup">
       <li>${tab?'On the Microsoft page that just opened':`Open <a href="${esc(s.verification_uri)}" target="_blank" rel="noopener">${esc(s.verification_uri)}</a>`}, enter this code${copied?' (it is copied, just paste it)':''}:
         <div class="mail-code"><b>${esc(s.user_code)}</b><button type="button" class="link" data-copy>Copy</button></div></li>
-      <li>Sign in as a Microsoft 365 administrator and accept the permissions Microsoft shows for <b>Microsoft Graph Command Line Tools</b>.</li>
-      <li>That's it. Stratum creates the app registration <b>Stratum email</b> with its permissions and secret, and saves them.</li></ol>
+      <li>Sign in as a Microsoft 365 administrator and accept the permissions for <b>Microsoft Graph Command Line Tools</b>.</li>
+      <li>Stratum creates the app <b>Stratum email</b> and saves its secret.</li></ol>
     <p class="mail-wait" data-state>Waiting for you to sign in…</p><div data-done></div>`);
   f.dataset.setup=s.id;
   f.querySelector('[data-copy]').onclick=copy;
@@ -1000,20 +1000,20 @@ function mailSenderPanel(key,s,redirect,done){
   const opt=(v,l,cur)=>`<option value="${v}" ${v===cur?'selected':''}>${esc(l)}</option>`;
   const provider=s&&!s.shared?s.provider:'smtp';
   const steps={
-    'smtp:password':`<p>Any mail server that accepts a user name and password over STARTTLS (port 587) or TLS (port 465). Microsoft 365 and Google often turn this off for their mailboxes; use Sign in with Microsoft or Google there.</p>`,
-    'google:service':`<ol><li>In Google Cloud, turn on the <b>Gmail API</b> and create a <b>service account</b>. Under Keys, add a JSON key and paste the file below.</li>
-      <li>In the Google Admin console, open Security › Access and data control › API controls › <b>Domain-wide delegation</b>. Add the service account's client ID with the scope <code>https://www.googleapis.com/auth/gmail.send</code>.</li>
-      <li>Enter the Workspace mailbox to send from, for example alerts@yourdomain.com.</li></ol>`,
-    'google:oauth':`<ol><li>In Google Cloud, turn on the <b>Gmail API</b>. On the OAuth consent screen choose <b>Internal</b> for Workspace (an External app in Testing loses its sign-in after 7 days).</li>
-      <li>Under Credentials, create an <b>OAuth client ID</b> of type Web application with this authorized redirect URI:<br><code>${esc(redirect)}</code></li>
-      <li>Paste the client ID and secret, save, then choose <b>Sign in again</b> and sign in as the sending mailbox.</li></ol>`,
-    'microsoft:app':`<ol><li>In Microsoft Entra, open App registrations › <b>New registration</b> (single tenant). Copy the Directory (tenant) ID and Application (client) ID here.</li>
-      <li>API permissions › Add › Microsoft Graph › <b>Application</b> permissions › <b>Mail.Send</b>, then <b>Grant admin consent</b>.</li>
-      <li>Credential: keep <b>Certificate</b>. Save, choose <b>Download certificate</b> and upload it under Certificates &amp; secrets. Or paste a client secret's value.</li>
-      <li>Limit the app to the sending mailbox with Exchange Online <b>RBAC for Applications</b>, so it cannot send as anyone else.</li></ol>`,
-    'microsoft:oauth':`<ol><li>In Microsoft Entra, open App registrations › New registration. Add a <b>Web</b> redirect URI:<br><code>${esc(redirect)}</code></li>
+    'smtp:password':`<p>Any mail server with a user name and password over STARTTLS (587) or TLS (465). For Microsoft 365 and Google, use Sign in there instead.</p>`,
+    'google:service':`<ol><li>In Google Cloud, turn on the <b>Gmail API</b>, create a <b>service account</b>, add a JSON key and paste the file below.</li>
+      <li>Google Admin console › Security › Access and data control › API controls › <b>Domain-wide delegation</b>: add its client ID with the scope <code>https://www.googleapis.com/auth/gmail.send</code>.</li>
+      <li>Enter the mailbox to send from.</li></ol>`,
+    'google:oauth':`<ol><li>In Google Cloud, turn on the <b>Gmail API</b>. On the OAuth consent screen choose <b>Internal</b> (External in Testing ends sign-ins after 7 days).</li>
+      <li>Create an <b>OAuth client ID</b> of type Web application with this redirect URI:<br><code>${esc(redirect)}</code></li>
+      <li>Paste the client ID and secret, save, then <b>Sign in again</b> as the sending mailbox.</li></ol>`,
+    'microsoft:app':`<ol><li>Microsoft Entra › App registrations › <b>New registration</b> (single tenant). Copy the tenant ID and client ID here.</li>
+      <li>API permissions › Microsoft Graph › <b>Application</b> › <b>Mail.Send</b>, then <b>Grant admin consent</b>.</li>
+      <li>Keep <b>Certificate</b>, save, <b>Download certificate</b> and upload it under Certificates &amp; secrets. Or paste a client secret.</li>
+      <li>Limit the app to this mailbox with Exchange Online <b>RBAC for Applications</b>.</li></ol>`,
+    'microsoft:oauth':`<ol><li>Microsoft Entra › App registrations › New registration, with this <b>Web</b> redirect URI:<br><code>${esc(redirect)}</code></li>
       <li>API permissions › Microsoft Graph › <b>Delegated</b>: Mail.Send, User.Read and offline_access.</li>
-      <li>Certificates &amp; secrets › New client secret. Paste the client ID, the secret's value and your directory (tenant) ID, save, then choose <b>Sign in again</b> as the sending mailbox.</li></ol>`
+      <li>Certificates &amp; secrets › New client secret. Paste client ID, secret value and tenant ID, save, then <b>Sign in again</b> as the sending mailbox.</li></ol>`
   };
   const f=panel(key?`More ways to connect · ${key}`:'More ways to connect',`
     <label>Connect with<select name="provider">${opt('smtp','SMTP server (user name and password)',provider)}${opt('microsoft','Microsoft 365, your own app registration',provider)}${opt('google','Google Workspace, service account or your own app',provider)}</select></label>

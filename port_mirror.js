@@ -45,8 +45,8 @@ const portMirror = (() => {
   }
 
   // ---------------------------------------------------------------- the ports
-  const INTRO = `<p>The switch sends a copy of everything on the firewall's port to a second port. Plug a spare network card of the Stratum Relay into that second port. The firewall needs no setting for this, so it works with any firewall.</p>`;
-  const WIRE = `<p class="pc-hint">The copy is what is on the cable: encrypted traffic stays encrypted. Stratum still sees who talks to whom, site names and how connections start. Reading the content needs a firewall that decrypts it.</p>`;
+  const INTRO = `<p>The switch copies the firewall's port to a second port. Plug a spare network card of the Stratum Relay in there. Works with any firewall.</p>`;
+  const WIRE = `<p class="pc-hint">Encrypted traffic stays encrypted: Stratum sees who talks to whom and site names, not contents.</p>`;
   const about = p => [p.on.length ? p.on.join(', ')+(p.count > p.on.length ? ` and ${p.count-p.on.length} more` : '') : p.count ? p.count+(p.count === 1 ? ' device' : ' devices') : '',p.description,p.up ? rate(p.speed) || 'up' : 'nothing connected'].filter(Boolean).join(' · ');
   function ports(name,label,rows,value,none) {
     return `<label>${label}<select name="${name}" required><option value="">${none}</option>${rows.map(p => `<option value="${esc(p.name)}"${p.name === value ? ' selected' : ''}>${esc(p.name)} · ${esc(about(p))}</option>`).join('')}</select></label>`;
@@ -55,17 +55,17 @@ const portMirror = (() => {
     run++;
     if (!held.switches.length) return manual();
     const s = chosen(), lead = s.ports.find(p => p.name === s.source);
-    const why = !lead ? '<p class="pc-hint">Stratum could not tell which port leads to the firewall. Look at the cable, or at the port descriptions.</p>'
-      : `<p class="pc-hint">${lead.firewall === 'neighbor' ? `The device on ${esc(lead.name)} says that it is a firewall.` : `The gateway of this site's network is on ${esc(lead.name)}, which is normally the firewall.`}</p>`;
+    const why = !lead ? '<p class="pc-hint">The firewall\'s port is not known. Check the cable or the port descriptions.</p>'
+      : `<p class="pc-hint">${lead.firewall === 'neighbor' ? `${esc(lead.name)} says it is a firewall.` : `The site's gateway is on ${esc(lead.name)}, normally the firewall.`}</p>`;
     // Free ports first. The others stay in the list, and the review says what is wrong.
     const to = s.ports.filter(p => !p.channel && p.name !== pick.source).sort((a,b) => b.free-a.free || b.up-a.up);
     const f = show("Copy the firewall's port · "+held.site,`${INTRO}
       ${held.switches.length > 1 ? `<label>Switch<select name="switch">${held.switches.map(x => `<option value="${esc(x.id)}"${x.id === s.id ? ' selected' : ''}>${esc(x.name)} · ${esc(x.label)}${x.source ? ' · leads to the firewall' : ''}</option>`).join('')}</select></label>` : `<p>Switch: <b>${esc(s.name)}</b> · ${esc(s.label)}</p>`}
       ${ports('source','Port that leads to the firewall',s.ports,pick.source,'Choose a port')}${why}
       ${ports('target','Port for the copy, to the relay',to,pick.target,'Choose a port')}
-      <p class="pc-hint">${s.box ? `The relay reaches Stratum through ${esc(s.box)}. Leave that cable where it is and use a second network card for the copy.` : 'Use a second network card of the relay. The one it reaches Stratum with stays as it is.'}</p>
+      <p class="pc-hint">${s.box ? `The relay reaches Stratum through ${esc(s.box)}. Leave that cable and use a second network card.` : 'Use a second network card of the relay, not the one it reaches Stratum with.'}</p>
       ${s.able && s.mirrors.length ? `<div class="pc-note warn">This switch already copies ${s.mirrors.map(m => `${list(m.sources) || 'other traffic'} to ${list([m.target || 'another place'])}`).join(', and ')}. You choose next whether that stays.</div>` : ''}
-      ${s.able ? '' : `<div class="pc-note">Stratum cannot set up a copy on ${esc(s.label)}. It shows you the exact steps instead.</div>`}
+      ${s.able ? '' : `<div class="pc-note">${esc(s.label)} cannot be set up from here. You get the exact steps.</div>`}
       ${WIRE}<footer>${s.able ? '<button type="button" id="mirror-manual">Show me the steps instead</button>' : ''}${opUI.action(s.able ? 'Continue' : 'Show the steps',true)}</footer>`,
       () => s.able ? read() : manual());
     const el = f.elements;
@@ -81,11 +81,11 @@ const portMirror = (() => {
     const g = held.guides[kind], from = pick.source || "the firewall's port", to = pick.target || "the relay's port";
     const fill = text => text.replaceAll('{source}',pick.source || '<port to the firewall>').replaceAll('{target}',pick.target || '<port to the box>');
     const say = text => esc(text).replaceAll('{source}',`<b>${esc(from)}</b>`).replaceAll('{target}',`<b>${esc(to)}</b>`);
-    show('Steps for the switch',`${held.switches.length ? '' : `${INTRO}<p class="pc-hint">Stratum manages no switch at ${esc(held.site)}, so set this up on the switch itself.</p>`}
+    show('Steps for the switch',`${held.switches.length ? '' : `${INTRO}<p class="pc-hint">No managed switch at ${esc(held.site)}, so set this up on the switch itself.</p>`}
       <label>Switch<select name="kind">${Object.entries(held.guides).map(([k,x]) => `<option value="${k}"${k === kind ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>
       ${g.commands ? `<p>Run this on the switch. It copies ${list([from])} in both directions to ${list([to])}.</p><pre class="mirror-commands"><code>${esc(fill(g.commands))}</code></pre><p><button type="button" id="mirror-copy">Copy the commands</button></p>`
         : `<ol>${g.steps.map(x => `<li>${say(x)}</li>`).join('')}</ol>`}
-      <p class="pc-hint">Look first whether the switch already has a port mirror. Many models allow only one or two, and the same number or name replaces what is there. The port to the relay stops being a normal port. It should be at least as fast as the port to the firewall.</p>
+      <p class="pc-hint">Check first for an existing port mirror: many models allow one or two, and the same number replaces it. The port to the relay stops being a normal port and should be as fast as the firewall's.</p>
       ${WIRE}${foot('I have done this',held.switches.length ? 'Back' : 'Close')}`,() => arrive()).elements.kind.onchange = e => manual(e.target.value);
     if ($('mirror-copy')) $('mirror-copy').onclick = async e => { await navigator.clipboard.writeText(fill(g.commands)); e.target.textContent = 'Copied' };
     back(held.switches.length ? choose : shut);
@@ -107,7 +107,7 @@ const portMirror = (() => {
   }
   async function read(again = false) {
     const mine = ++run, s = chosen();
-    waiting('Reading '+s.name+'…','Looking for port mirrors that are already there. Nothing is changed yet.');
+    waiting('Reading '+s.name+'…','Looking for existing port mirrors. Nothing is changed yet.');
     try {
       let found = await api(base());
       if (!open_(mine)) return;
@@ -131,8 +131,8 @@ const portMirror = (() => {
   }
   function trust(o) {
     show(o.changed ? 'The identity of this switch has changed' : 'Confirm this is your switch',`
-      ${o.changed ? '<div class="pc-note warn">Its SSH key is not the one you trusted before. That is normal after a hardware swap or a reset. Otherwise, find out why before you continue.</div>' : ''}
-      <p>Stratum configures this switch over SSH and has to be sure that it talks to the right one. This is a one-time step. Compare the fingerprint with the switch if you can.</p>
+      ${o.changed ? '<div class="pc-note warn">Its SSH key changed. Normal after a hardware swap or reset; otherwise find out why first.</div>' : ''}
+      <p>Asked once. Compare the fingerprint with the switch if you can.</p>
       <p class="ss-print"><small>${esc(o.algorithm)}</small><code>${esc(o.fingerprint)}</code></p>${foot('Trust and continue')}`,
       async () => { await api(base()+'/trust',{fingerprint:o.fingerprint}); await read() });
     back(choose);
@@ -149,9 +149,9 @@ const portMirror = (() => {
       return back(choose);
     }
     if (!there.length) return review({values:values()});
-    show('This switch already has a port mirror',`<p>Something may be reading that copy, for example a phone recorder or another security product. Choose what happens with it.</p>
-      <ul class="mirror-list">${there.map((m,i) => `<li><span>${list(m.sources) || 'Other traffic'} to ${list([m.target || 'another place'])}<small>${m.locked ? 'Has settings Stratum does not show, so it stays as it is.' : 'Session '+esc(m.name)}</small></span>${m.locked ? '' : `<button type="button" data-replace="${i}">Replace it</button>`}</li>`).join('')}</ul>
-      <p class="pc-hint">Keeping it is the safe choice. If the switch has no room for a second one, it says so and nothing changes.</p>${foot('Keep it and add mine')}`,
+    show('This switch already has a port mirror',`<p>Something may be reading that copy, such as a phone recorder.</p>
+      <ul class="mirror-list">${there.map((m,i) => `<li><span>${list(m.sources) || 'Other traffic'} to ${list([m.target || 'another place'])}<small>${m.locked ? 'Has settings Stratum does not show, so it stays.' : 'Session '+esc(m.name)}</small></span>${m.locked ? '' : `<button type="button" data-replace="${i}">Replace it</button>`}</li>`).join('')}</ul>
+      <p class="pc-hint">Keeping it is safe. If there is no room for a second one, nothing changes.</p>${foot('Keep it and add mine')}`,
       () => review({values:values()}));
     for (const b of document.querySelectorAll('[data-replace]')) b.onclick = () => review({key:there[+b.dataset.replace].name,values:values()});
     back(choose);
@@ -228,20 +228,20 @@ const portMirror = (() => {
     finish();
     const command = site?.copy.command;
     const next = !site ? last || 'Stratum could not check whether the copy arrives.'
-      : !site.enabled ? 'Intrusion detection is off at this site, so nothing reads the copy yet. Turn it on, then come back here.'
-      : !site.copy.used ? 'This site is set not to use a copy. Choose “Use a copy again” on the page.'
-      : command ? 'One step is left: the relay needs the engine that reads the copy. Run this on the relay once:'
+      : !site.enabled ? 'Intrusion detection is off here, so nothing reads the copy. Turn it on, then come back.'
+      : !site.copy.used ? 'This site does not use a copy. Choose “Use a copy again” on the page.'
+      : command ? 'One step left. Run this on the relay once:'
       : site.copy.state === 'failed' ? site.copy.text
-      : site.copy.notes[0] || 'No copy has arrived at the relay yet. Check that the cable goes from the port on the switch to a spare network card of the relay, and that the card shows a light.';
+      : site.copy.notes[0] || 'No copy has arrived yet. Check the cable to the relay\'s spare network card and its light.';
     show('No copy at the relay yet',`${done}<div class="pc-note warn" role="status">${esc(next)}</div>
       ${command ? `<div class="cap-command"><code>${esc(command)}</code><button type="button" id="mirror-command">Copy</button></div>` : ''}
-      <p class="pc-hint">You can close this. The page shows “Receiving now” under Copy of the traffic as soon as it arrives.</p>${foot('Check again','Close')}`,() => arrive(said));
+      <p class="pc-hint">You can close this. “Receiving now” shows under Copy of the traffic when it arrives.</p>${foot('Check again','Close')}`,() => arrive(said));
     if (command) $('mirror-command').onclick = async e => { await navigator.clipboard.writeText(command); e.target.textContent = 'Copied' };
     back(shut);
   }
 
   // Stratum Intake on the Features tab of a connector. Its own switches are on their pages.
-  connectorFeatures.add({key:'intake', page:'decrypted', name:'Stratum Intake', line:'Reads a copy of the site\'s traffic that a switch or firewall sends, to see what logs cannot show.',
+  connectorFeatures.add({key:'intake', page:'decrypted', name:'Stratum Intake', line:'Reads a copy of the site\'s traffic for what logs cannot show.',
     state:site => pluginsView.feature('intake',site,[["Copy the firewall's port",() => open(site,() => showOperation())]])});
   return {open};
 })();

@@ -48,7 +48,7 @@ const offboardView = (() => {
     function first() {
       open('Offboard '+d.name, steps(0) + `
         <p>${esc(d.name)} · ${esc(d.address)} · ${esc(platforms[d.platform]||d.platform)} · ${esc(d.site)}${plan.device.serial ? ' · Serial '+esc(plan.device.serial) : ''}</p>
-        <p>If the switch stays in service elsewhere, paste these lines on it to remove what Switch setup added: the SNMPv3 user and the syslog and trap hosts that point at this site's Stratum Relay${plan.collectors.length ? ' ('+esc(plan.collectors.join(', '))+')' : ''}. Skip this step if the switch is already unplugged or will be wiped.</p>
+        <p>If the switch stays in use, paste these lines on it to remove the SNMPv3 user and the syslog and trap hosts${plan.collectors.length ? ' ('+esc(plan.collectors.join(', '))+')' : ''}. Skip this if it is unplugged or will be wiped.</p>
         <form id="offboard-config" class="offboard-form">
           <label>Management VRF <input name="vrf" maxlength="32" value="${esc(state.vrf)}" placeholder="Same as in Switch setup, or blank"></label>
           <label class="inline"><input type="checkbox" name="api" ${state.api?'checked':''}> Also turn off the management API Stratum used</label>
@@ -71,18 +71,18 @@ const offboardView = (() => {
         <form id="offboard-choices" class="offboard-form">
           <fieldset><legend>History</legend>
             <label class="inline"><input type="radio" name="history" value="archive" ${state.history==='archive'?'checked':''}>
-              Keep an encrypted archive: backups (up to 50), issues and recent syslog. Find it under Operations › Offboarded switches and delete it any time.</label>
+              Keep an encrypted archive: backups (up to 50), issues and recent syslog, under Operations › Offboarded switches.</label>
             <label class="inline"><input type="radio" name="history" value="delete" ${state.history==='delete'?'checked':''}>
-              Delete everything now. Only the audit log keeps a line that it was offboarded.</label>
+              Delete everything now. Only the audit log keeps a line.</label>
           </fieldset>
           ${plan.snmp.site_user ? `<fieldset><legend>Site SNMPv3 user</legend>
             <label class="inline"><input type="radio" name="snmp" value="keep" ${state.snmp==='keep'?'checked':''}>
-              Keep it. The Stratum Relay drops traps and syslog from this address once the switch is gone, and lists the address under unknown senders if it keeps sending.</label>
+              Keep it. Anything the switch still sends is dropped and shows under unknown senders.</label>
             <label class="inline"><input type="radio" name="snmp" value="rotate" ${state.snmp==='rotate'?'checked':''}>
-              Rotate it so this switch's copy stops authenticating.${others ? ' '+count(others,'other switch','other switches')+' at this site must get the new secrets from Switch setup again.' : ''}</label>
+              Rotate it so this switch's copy stops authenticating.${others ? ' '+count(others,'other switch','other switches')+' at this site must get the new secrets from Switch setup.' : ''}</label>
           </fieldset>` : ''}
         </form>
-        <p>Either way Stratum deletes the switch's stored credentials, stops polling it, closes its issues, clears its alert state and stops matching its syslog. The diagram drops it at the next refresh; neighbors keep showing it as an unmanaged device until their next poll.</p>
+        <p>Either way, the stored credentials are deleted, and polling, issues and alerts stop. Neighbors may show it as unmanaged until their next poll.</p>
         <div class="actions"><button type="button" id="offboard-back">Back</button><button type="button" class="primary" id="offboard-next">Next</button></div>`);
       const form = $('offboard-choices');
       form.onchange = () => { state.history = form.history.value; if (form.snmp) state.snmp = form.snmp.value };
@@ -108,8 +108,8 @@ const offboardView = (() => {
         try {
           const result = await api('devices/'+d.id+'/offboard',{history:state.history,snmp:state.snmp,confirm:e.target.confirm.value});
           $('detail').close();
-          open(d.name+' offboarded', `<p>${esc(d.name)} is no longer in Stratum.${result.archive ? ' Its history is under Operations › Offboarded switches.' : ''}${result.snmp_rotated ? ' The site SNMPv3 user was rotated; run Switch setup again on the other switches at '+esc(d.site)+'.' : ''}</p>
-            ${plan.config.length ? '<p>If the switch is still running, paste the removal lines from the first step.</p>'+code(plan.config) : ''}
+          open(d.name+' offboarded', `<p>${esc(d.name)} is no longer in Stratum.${result.archive ? ' Its history is under Operations › Offboarded switches.' : ''}${result.snmp_rotated ? ' The site\'s SNMPv3 user changed; run Switch setup again on the other switches at '+esc(d.site)+'.' : ''}</p>
+            ${plan.config.length ? '<p>If the switch still runs, paste the removal lines from the first step.</p>'+code(plan.config) : ''}
             <div class="actions"><button type="button" class="primary" data-close-offboard>Done</button></div>`);
           sync();
         } catch (err) { fail(err.message); $('offboard-go').disabled = false }
@@ -124,8 +124,8 @@ const offboardView = (() => {
     const sameSite = devices.filter(x => x.id!==d.id && x.site===d.site && !x.parent);
     const choices = Object.entries(platforms).filter(([k])=>!['unifi-device','meraki','meraki-ms','meraki-mx','fortiswitch','fortiap'].includes(k) && (k==='unifi')===(d.platform==='unifi'));
     open('Replace '+d.name, `
-      <p>Swap ${esc(d.name)} for new hardware, for example after an RMA. The name, site, config backups and issue history stay. Next, Stratum puts the VLANs and port settings back from the last backup and checks that every link returns.</p>
-      <p>Give the new switch a management address and a login first, so Stratum can reach it.</p>
+      <p>Swap ${esc(d.name)} for new hardware. Name, site, backups and history stay. Next, Stratum restores the VLANs and port settings and checks every link.</p>
+      <p>Give the new switch a management address and a login first.</p>
       <form id="replace-form" class="offboard-form" autocomplete="off">
         <fieldset><legend>New switch</legend>
           <label class="inline"><input type="radio" name="source" value="new" checked> Enter its address and credentials</label>
@@ -140,10 +140,10 @@ const offboardView = (() => {
         </div>
         <div id="replace-existing" hidden>
           <label>Switch <select name="device">${sameSite.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} · ${esc(x.address)}</option>`).join('')}</select></label>
-          <small>Its entry is merged into ${esc(d.name)}: Stratum keeps its address, platform and credentials and drops its short history.</small>
+          <small>Merged into ${esc(d.name)}: its address, platform and credentials stay, its short history goes.</small>
         </div>
         <fieldset><legend>Port names</legend>
-          <small>Only if the new model names ports differently. Ports with the same number are matched without this.</small>
+          <small>Only if the new model names ports differently.</small>
           <div class="offboard-pair"><input name="old" maxlength="40" placeholder="Old prefix, e.g. GigabitEthernet1/0/"><input name="new" maxlength="40" placeholder="New prefix, e.g. GigabitEthernet2/0/"></div>
         </fieldset>
         <label>Type <b>${esc(d.name)}</b> to confirm <input name="confirm" required maxlength="64"></label>
@@ -178,7 +178,7 @@ const offboardView = (() => {
         // Platforms Stratum cannot write to get the descriptions to paste.
         if (r.restore.length && !['iosxe','ios','nxos','eos','aoscx','cbs'].includes(r.platform)) {
           open(d.name+' replaced', `<p>${esc(d.name)} now points at ${esc(r.address)} (${esc(platforms[r.platform]||r.platform)}).</p>
-            <h3>Port descriptions</h3><p>Paste on the new switch to carry over the descriptions the old unit last reported.</p>${code(r.restore)}
+            <h3>Port descriptions</h3><p>Paste on the new switch to carry over the port descriptions.</p>${code(r.restore)}
             <div class="actions"><button type="button" class="primary" id="replace-next">Next: check the links</button></div>`);
           $('replace-next').onclick = () => replacementView.open(d);
         } else replacementView.open(d);
@@ -194,14 +194,14 @@ const offboardView = (() => {
     const list = await api('archives'+(site ? '?site='+encodeURIComponent(site) : ''));
     if (!current()) return;
     const reasons = {offboarded:'Offboarded', replaced:'Hardware replaced'};
-    root.innerHTML = `<div class="ops"><p>Switches removed from Stratum with their history kept, and the identity of replaced hardware. Archives are encrypted and only administrators can read them.</p>
+    root.innerHTML = `<div class="ops"><p>Encrypted archives of removed and replaced switches. Administrators only.</p>
       ${list.length ? `<div class="table-scroll"><table><thead><tr><th>When</th><th>Switch</th><th>Site</th><th>Event</th><th>Hardware</th><th>Kept</th><th></th></tr></thead><tbody>
       ${list.map(a=>`<tr><td>${esc(date(a.stamp))}<br><small>${esc(a.actor)}</small></td><td>${esc(a.name)}<br><small>${esc(a.address)} · ${esc(platforms[a.platform]||a.platform)}</small></td>
         <td>${esc(a.site)}</td><td>${esc(reasons[a.reason])}${a.summary.replaced_by ? '<br><small>Now '+esc(a.summary.replaced_by)+'</small>' : ''}</td>
         <td>${esc([a.summary.model,a.summary.serial && 'Serial '+a.summary.serial,a.summary.release].filter(Boolean).join(' · ')||'—')}</td>
         <td>${a.reason==='offboarded' ? esc(`${a.summary.versions} backups · ${a.summary.issues} issues · ${a.summary.messages} messages`) : '—'}</td>
         <td><button data-archive="${esc(a.id)}">Open</button></td></tr>`).join('')}</tbody></table></div>`
-      : '<p>Nothing archived yet. Offboard or replace a switch from its device page.</p>'}</div>`;
+      : '<p>Nothing archived yet.</p>'}</div>`;
     root.onclick = e => { const b = e.target.closest('[data-archive]'); if (b) show(b.dataset.archive, root, current) };
   }
 
@@ -227,7 +227,7 @@ const offboardView = (() => {
       catch (err) { fail(err.message) }
     });
     $('archive-delete').onclick = async () => {
-      if (!confirm('Delete this archive permanently? Its config backups, issues and syslog cannot be recovered.')) return;
+      if (!confirm('Delete this archive permanently? Its backups, issues and syslog cannot be recovered.')) return;
       try { await api('archives/'+id+'/delete',{}); dialog().close(); if (current()) page(root, current) }
       catch (err) { fail(err.message) }
     };
@@ -240,8 +240,8 @@ const offboardView = (() => {
   function remove(d) {
     const kind = isController(d) ? 'controller' : 'switch';
     open('Delete '+d.name, `<p>${esc(d.name)} · ${esc(d.address)} · ${esc(platforms[d.platform]||d.platform)} · ${esc(d.site)}</p>
-      <ul class="offboard-notes"><li>The ${kind}, its poll history and its stored credentials are deleted permanently.</li>
-        <li>Nothing is changed on the device. Use Offboard instead to keep an archive or to get removal lines to paste on it.</li></ul>
+      <ul class="offboard-notes"><li>The ${kind}, its history and stored credentials are deleted permanently.</li>
+        <li>The device itself does not change. Offboard instead keeps an archive.</li></ul>
       <div class="actions"><button type="button" data-close-offboard>Cancel</button><button type="button" class="danger primary" id="delete-go" disabled></button></div>`);
     const go = $('delete-go');
     let left = 10;
@@ -273,11 +273,11 @@ const offboardView = (() => {
     const away = !inUse(d), members = devices.filter(x=>x.parent===d.id).length;
     const with_ = members ? ` ${count(members,'device','devices')} read through it ${members===1?'goes':'go'} with it.` : '';
     open((away ? 'Back in use: ' : 'Mark offline: ')+d.name, away ? `
-      <p>Stratum polls ${esc(d.name)} again and raises issues and alerts for it as before.</p>
+      <p>${esc(d.name)} is polled again, with issues and alerts.</p>
       <form id="offline-form" class="offboard-form"><div class="actions"><button type="button" data-close-offboard>Cancel</button><button class="primary" id="offline-go">Back in use</button></div></form>` : `
-      <p>Stratum ignores ${esc(d.name)} until you put it back in use: no polls, no issues, no alerts, and it is left out of health counts.${with_}</p>
-      <ul class="offboard-notes"><li>It stays in the device list with its history, backups and sign-in. Its open issues are closed.</li>
-        <li>Nothing is changed on the device. For planned work with an end time, use a maintenance window under Alerts instead.</li></ul>
+      <p>${esc(d.name)} is ignored until you put it back in use: no polls, issues or alerts.${with_}</p>
+      <ul class="offboard-notes"><li>Its history, backups and sign-in stay. Open issues are closed.</li>
+        <li>The device itself does not change. For planned work, use a maintenance window under Alerts.</li></ul>
       <form id="offline-form" class="offboard-form"><label>Reason (optional) <input name="note" maxlength="200" autocomplete="off" placeholder="For example: in storage until spring"></label>
         <div class="actions"><button type="button" data-close-offboard>Cancel</button><button class="primary" id="offline-go">Mark offline</button></div></form>`);
     $('offline-form').onsubmit = async e => {
@@ -295,7 +295,7 @@ const offboardView = (() => {
   function marked(d, parent) {
     const why = d.offline_note ? ` Reason: ${esc(d.offline_note.replace(/\.$/,''))}.` : '';
     const through = parent && !inUse(parent) ? ` It comes back together with ${esc(parent.name)}.` : '';
-    return `<p class="report-note">Marked offline by ${esc(d.offline_by||'an administrator')} on ${esc(date(d.offline_at))}. Stratum does not poll it and raises no issues or alerts for it.${why}${through}${d.latest.stamp ? ' Readings below are the last ones before that.' : ''}</p>`;
+    return `<p class="report-note">Marked offline by ${esc(d.offline_by||'an administrator')} on ${esc(date(d.offline_at))}. No polls, issues or alerts.${why}${through}${d.latest.stamp ? ' Readings below are the last ones before that.' : ''}</p>`;
   }
 
   return {offboard, replace, remove, offline, marked, page, open};

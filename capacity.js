@@ -45,7 +45,7 @@ const capacityView = (() => {
   }
   function list(data) {
     if (!data.forecasts.length) return empty('activity','Nothing to forecast yet',
-      'Stratum measures uplinks that report traffic, switches that report PoE power, and the DHCP ranges of a UniFi gateway or a DHCP/DNS agent. The first figures show within an hour of the first poll.');
+      'For uplinks, PoE power and DHCP ranges. First figures within an hour.');
     const found = rows(data);
     if (!found.length) return empty('search','Nothing matches','Try another word or kind.');
     return `<div class="table-scroll"><table class="hist-table cap-table"><thead><tr><th>What</th><th>Site</th><th>In use on a busy day</th><th>Trend</th><th>Runs out</th></tr></thead><tbody>${found.map(f => {
@@ -56,7 +56,7 @@ const capacityView = (() => {
     }).join('')}</tbody></table></div>`;
   }
   // UniFi consoles that keep the detailed read to themselves (docs/unifi.md).
-  const note = data => data.limited?.length ? `<p class="net-note">UniFi refused the detailed read for ${esc(data.limited.join(', '))} with the sign-in Stratum has. PoE power and DHCP ranges are missing there, and so are uplinks whose speed is not certain.</p>` : '';
+  const note = data => data.limited?.length ? `<p class="net-note">UniFi refused the detailed read for ${esc(data.limited.join(', '))}, so PoE, DHCP and some uplinks are missing.</p>` : '';
   function headline(data) {
     const soon = data.forecasts.filter(f => { const d = left(f); return d!=null && d <= 30 }).length;
     const later = data.forecasts.filter(f => { const d = left(f); return d!=null && d > 30 && d <= 90 }).length;
@@ -97,14 +97,14 @@ const capacityView = (() => {
       <div class="net-cursor" hidden></div><div class="net-tip" role="status" hidden></div></div>
       <div class="vm-legend cap-legend"><span><i></i>Busiest hour of each day</span>${told ? '<span><i class="ahead"></i>If it goes on like this</span>' : ''}${band ? '<span><i class="range"></i>Likely range</span>' : ''}</div>`;
   }
-  const measures = {uplink:'the average of the busiest hour, in the busier direction. At 80% short bursts already fill the line',
-    poe:'the most power the switch reported in a day. A switch can refuse a new device before the last watt is used, so 90% counts as full',
+  const measures = {uplink:'average of the busiest hour. At 80%, short bursts already fill the line',
+    poe:'the most power in a day. Counts as full at 90%',
     dhcp:'the most addresses in use at once in a day'};
   function detail(f,points) {
     const [text,more] = verdict(f), d = left(f);
     const range = f.early && f.full_at ? f.late ? `${date(f.early)} to ${date(f.late)}` : `${date(f.early)} or later` : '';
-    const start = f.changed ? ` It jumped on ${date(f.changed)}, so only the days since then count.` : '';
-    const why = f.state==='learning' ? `A forecast needs three weeks of days.${f.days ? '' : ' The first day is not over yet, so this is the busiest hour so far.'}${start}` : `The trend compares the same weekdays over ${f.days} days.${start}`;
+    const start = f.changed ? ` It jumped on ${date(f.changed)}, so only later days count.` : '';
+    const why = f.state==='learning' ? `A forecast needs three weeks of days.${f.days ? '' : ' The first day is not over: the busiest hour so far.'}${start}` : `The trend compares the same weekdays over ${f.days} days.${start}`;
     return historyView.facts([['Runs out',text,more],range && ['Likely between',`<span class="cap-range">${range}</span>`],
       ['In use on a busy day',`${share(f)}%`,used(f)],['Trend',weekly(f)]])
       +(points.length > 1 ? chart(f,points) : '')
@@ -122,7 +122,7 @@ const capacityView = (() => {
   // ------------------------------------------------------------ the page
   const same = (a,b) => a && b && a.source===b.source && a.kind===b.kind && a.subject===b.subject;
   async function page(root,current) {
-    if (preview()) { root.innerHTML = '<h2>Capacity</h2><p>Forecasts need Stratum Core, which measures every day.</p>'; return }
+    if (preview()) { root.innerHTML = '<p>Forecasts need Stratum Core, which measures every day.</p>'; return }
     if (root.capTenant!==tenant) { Object.assign(state,{open:null,query:''}); root.capTenant = tenant }
     if (!root.children.length) root.innerHTML = `<section class="panel">${empty('activity','Reading forecasts','')}</section>`;
     const data = await api('capacity');

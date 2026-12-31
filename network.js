@@ -64,7 +64,7 @@ async function routingPage() {
   if ($('peer-panel').open && $('peer-panel').dataset.device!==device?.id) $('peer-panel').close();
   $('route-data').hidden=$('route-metrics').hidden=!device || !s.snapshot;
   if (!device) $('route-trust').hidden=true;
-  if (!device) return message('route-message','No switches or firewalls in this site. Select a different site or add one in Devices.');
+  if (!device) return message('route-message','No switches or firewalls here. Choose another site or add one.');
   if (!s.snapshot) message('route-message','Loading routing tables…');
   let result,issue;
   try {
@@ -80,20 +80,20 @@ async function routingPage() {
   $('route-data').hidden=$('route-metrics').hidden=false;
   routeTrust(device,result?.ssh);
   message('route-message',issue || (result?.stamp && !result?.ssh ?
-    (routingDemo?'Simulated routes':'Last routing poll')+' · '+date(result.stamp)+' · '+device.address+(!isFirewall(device)?'':device.latest?.api_read?.state==='ok'?' · read over the FortiOS REST API':' · read over SNMP; a table the firewall does not publish shows as Unavailable'+(device.platform==='fortigate'?'. Add a read-only REST API token under Devices, Edit for OSPF and BGP':'')) :
-    !result?.supported?'No collection profile for this platform or release. Review the release in Devices.':
+    (routingDemo?'Simulated routes':'Last routing poll')+' · '+date(result.stamp)+' · '+device.address+(!isFirewall(device)?'':device.latest?.api_read?.state==='ok'?' · read over the FortiOS REST API':' · read over SNMP; missing tables show as Unavailable'+(device.platform==='fortigate'?'. For OSPF and BGP, add a read-only REST API token under Devices, Edit':'')) :
+    !result?.supported?'This platform or release is not supported.':
     result.enabled===false?'Routing reads are turned off on this server (STRATUM_ROUTING=0).':
-    result.ssh?(result.ssh.changed?'The switch\'s SSH key changed since it was trusted. Compare it below before Stratum logs in again.':
-      'Routing is read over SSH. Confirm the switch\'s SSH key once, below.'):
-    'No routing snapshot yet. It appears after the next poll.'));
+    result.ssh?(result.ssh.changed?'The switch\'s SSH key changed. Compare it below before Stratum signs in again.':
+      'Confirm the switch\'s SSH key once, below.'):
+    'No routing yet. It appears after the next poll.'));
   drawRouting();
 }
 function routeTrust(device,ssh) {
   $('route-trust').hidden=!ssh;
   if (!ssh) return;
   $('route-trust').dataset.device=device.id;
-  $('route-trust-reason').textContent=ssh.changed?'This switch now presents a different SSH key from the one trusted earlier.':
-    'Stratum reads routing tables over SSH and logs in only to a switch whose SSH key you have confirmed.';
+  $('route-trust-reason').textContent=ssh.changed?'This SSH key differs from the one trusted earlier.':
+    'Routing is read over SSH, only from switches whose key you confirmed.';
   $('route-trust-kind').textContent=ssh.algorithm+' key fingerprint';
   $('route-trust-fingerprint').textContent=ssh.fingerprint;
   $('route-trust-button').dataset.fingerprint=ssh.fingerprint;
@@ -132,14 +132,14 @@ $('route-refresh').onclick=async()=>{
 };
 const routeProblem = peer => /^(active|idle|connect|opensent|openconfirm|admin|shutdown|down|failed|init|exstart|attempt)$/i.test(peer.state);
 const routeAdvice = {
-  BGP:'Check peer reachability, AS numbers, source address, TCP 179 and address families. Review import and export policy before resetting a peer.',
-  OSPF:'Compare area, network type, timers, authentication and MTU. A 2-Way state between non-designated routers can be normal.',
+  BGP:'Check reachability, AS numbers, source address, TCP 179 and address families. Review policy before resetting a peer.',
+  OSPF:'Compare area, network type, timers, authentication and MTU. 2-Way between non-designated routers can be normal.',
   OSPFv3:'Check link-local reachability, router IDs, area, instance, timers and MTU.',
   'IS-IS':'Check the NET, circuit level, area, authentication and MTU on both ends.',
   EIGRP:'Check the AS, K values, passive interfaces, authentication and advertised networks.',
-  RIP:'Verify versions, network statements, passive interfaces and hop count. A metric of 16 is unreachable.',
+  RIP:'Check versions, network statements, passive interfaces and hop count. Metric 16 is unreachable.',
   PIM:'Check the rendezvous point, multicast enablement and reverse-path route to the source.',
-  Static:'Verify next-hop resolution and compare administrative distance with competing routes.'
+  Static:'Check the next hop and compare administrative distances.'
 };
 function routeChanges(current,previous) {
   const changes=[];
@@ -224,11 +224,11 @@ function drawRouting() {
         tables[p]?drill(p,'neighbors',seen.length):'—',bad?drill(p,'diagnostics',bad):'—',
         (admin||routingDemo)&&routingProtocols.includes(p)&&!(activeRouter()&&isFirewall(activeRouter()))?`<button class="rt-link" data-plan="${e(p)}">Configure ${icon('right')}</button>`:drill(p,'diagnostics','Inspect')]);
     }
-    note='Counts cover reported paths and peers only in this VRF. A dash means unavailable or not applicable.';
+    note='This VRF only. A dash means unavailable.';
   } else if (view==='neighbors') {
     headers=['Neighbor','Protocol','State','Interface','Remote AS','Prefixes'];
     rows=s.peers.map((v,i)=>[`<button class="rt-link" data-peer="${i}">${mono(v.peer)}${icon('right')}</button>`,e(v.protocol),pill(v.state,routeProblem(v)?'rt-warn':v.state==='Present'?'':'rt-good'),e(v.interface),e(v.asn),e(v.prefixes)]);
-    if (rows.length) note='Select a peer to compare its previous state and check the route to it.';
+    if (rows.length) note='Select a peer to see its previous state and route.';
     if (!routingProtocols.some(k=>shows(k)&&tables[k])) empty='Neighbor data unavailable for this selection.';
   } else if (view==='changes') {
     headers=['Change','Prefix or peer','Protocol','Next hop or state','Interface','Metric / prefixes'];
@@ -242,14 +242,14 @@ function drawRouting() {
       const dest=ipNumber(s.ip);
       const relevant=issues.filter(n=>shows(n.protocol));
       const down=relevant.slice(0,12).map(n=>`<div class="rt-tip"><strong>${e(n.protocol)} · ${e(n.peer)} · ${e(n.state)}</strong>${e(routeAdvice[n.protocol])}</div>`).join('');
-      const advice=filter && routeAdvice[filter]?routeAdvice[filter]:'Choose a protocol for troubleshooting steps. Lookups use the longest reported match across protocols in this VRF.';
+      const advice=filter && routeAdvice[filter]?routeAdvice[filter]:'Choose a protocol for troubleshooting steps.';
       note=down || e(advice);
       list=dest?routeMatches(dest,paths):[];
       if (!s.ip) empty='Enter a destination IP to check forwarding paths.';
-      else if (!dest) empty='Enter a valid IPv4 or IPv6 address without a prefix length.';
+      else if (!dest) empty='Enter an IPv4 or IPv6 address without a prefix length.';
       else if (!tables['IPv'+(dest.bits===32?4:6)]) empty='No table available for this address family.';
-      else if (list.length) note+=`<p>Best reported match for ${e(s.ip)} across all protocols · ${list.length} path(s)</p>`;
-      else empty='No matching prefix in the reported table. Check the VRF, default route and route policy.';
+      else if (list.length) note+=`<p>Best match for ${e(s.ip)} · ${list.length} path(s)</p>`;
+      else empty='No matching prefix. Check the VRF, default route and route policy.';
     } else if (!routeFamilies.some(k=>(!family||family===k)&&tables[k])) empty='Route data unavailable for this selection.';
     rows=list.map(v=>[mono(v.prefix),e(v.protocol),mono(v.next_hop || (v.protocol==='Connected'?'On link':null)),e(v.interface),e(v.distance),e(v.metric)]);
   }

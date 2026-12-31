@@ -56,29 +56,29 @@ document.addEventListener('click', async e=>{
   if (act==='close') return openPerson('');
   if (!m) return;
   if (act==='edit' || act==='sites') return editMember(m);
-  if (act==='revoke') return editor('Remove access',`Remove ${m.username} from ${activeOrganization().name}? They lose access at once. Their account and access to other organizations stay.`,
+  if (act==='revoke') return editor('Remove access',`Remove ${m.username} from ${activeOrganization().name}? They lose access at once. Their account and other organizations stay.`,
     '',()=>api('members/revoke?username='+encodeURIComponent(m.username),{}),'Remove access');
-  if (act==='copy') return editor('Copy permissions',`Give another account the same access as ${m.username} in ${activeOrganization().name}. Their access here is replaced.`,
+  if (act==='copy') return editor('Copy permissions',`Give another account the same access as ${m.username} in ${activeOrganization().name}. The other account's access here is replaced.`,
     field('Account to receive these permissions','target','','required pattern="[\\w.@\\-]+" autocomplete="off"'),
     data=>api('administrators/copy',{source:m.username,target:data.target}),'Copy permissions');
-  if (act==='profile') return editor('Name and email','The email is a contact detail. It never links a sign-in or grants access.',
+  if (act==='profile') return editor('Name and email','A contact detail only. It never grants access.',
     field('Display name','display_name',m.display_name || '','maxlength="120"')+field('Email','email',m.email || '','type="email"'),
     data=>api('administrators/profile',{username:m.username,...data}),'Save');
   if (act==='invite') {
     const addresses = await api('administrators/addresses').catch(()=>[]);
     if (!addresses.length) openPerson('');
-    if (!addresses.length) return message('warning','No Cloudflare Access address for this organization yet. A Global administrator adds one in Settings › Authentication.');
-    return editor('Invite to a sign-in address',`${m.username} opens the address and signs in with Microsoft 365. An administrator then approves the identity on this page or in Settings.`,
+    if (!addresses.length) return message('warning','No Cloudflare Access address yet. A Global administrator adds one in Settings › Authentication.');
+    return editor('Invite to a sign-in address',`${m.username} signs in there with Microsoft 365. Then approve them here or in Settings.`,
       dropdown('Address','app',addresses.map(a=>[a.id,a.hostname+(a.internal ? ' (internal)' : '')+(a.status==='operational' ? '' : ' · '+a.status)]),addresses[0].id)+
       field('Microsoft 365 email','email',m.email || '','type="email" required'),
       data=>api('settings/authentication/access/invite',{app:data.app,username:m.username,email:data.email}),'Invite');
   }
   if (act==='sessions') return personCall('administrators/sessions/end',{username:m.username},`${m.username} is signed out everywhere.`);
   if (act==='disable') return editor(m.disabled ? 'Enable account' : 'Disable account',
-    m.disabled ? `${m.username} can sign in again.` : `${m.username} is signed out everywhere and cannot sign in until enabled. Access grants are kept.`,
+    m.disabled ? `${m.username} can sign in again.` : `${m.username} is signed out everywhere and cannot sign in until enabled. Access is kept.`,
     '',()=>api('administrators/disable',{username:m.username,disabled:!m.disabled}), m.disabled ? 'Enable' : 'Disable');
   if (act==='global') return editor(m.global ? 'Remove Global administrator' : 'Make Global administrator',
-    m.global ? `${m.username} keeps only the access granted in each organization.` : `${m.username} gets full access to every organization and the platform. Global administrators sign in only through the internal address.`,
+    m.global ? `${m.username} keeps only the access granted in each organization.` : `${m.username} gets full access to every organization and the platform, only through the internal address.`,
     '',()=>api('administrators/global',{username:m.username,enabled:!m.global}), m.global ? 'Remove' : 'Make Global administrator');
 });
 
@@ -86,7 +86,7 @@ document.addEventListener('click', async e=>{
 
 const wizardSteps = ['Person','Role','Sites','Sign-in','Review'];
 const wizardRoles = () => [
-  ...(platformAdmin ? [['global','Global administrator','Every organization and the platform. Signs in only through the internal address.']] : []),
+  ...(platformAdmin ? [['global','Global administrator','Every organization and the platform, only through the internal address.']] : []),
   ['full','Organization administrator','Manages every site, device and administrator in '+activeOrganization().name+'.'],
   ['read','Organization read-only','Sees every site in '+activeOrganization().name+' and changes nothing.'],
   ['none','Site access','Chosen sites, each Full (site administrator), Read-only or Monitor-only.'],
@@ -110,11 +110,11 @@ function wizardDraw() {
   const {step, data:d, addresses} = wizardState;
   const radio = (name, value, label, text='') => `<label class="inline wizard-choice"><input type="radio" name="${name}" value="${escapeText(value)}" ${d[name]===value ? 'checked' : ''}> <span><b>${label}</b>${text ? `<small>${escapeText(text)}</small>` : ''}</span></label>`;
   let body = '';
-  if (step===0) body = radio('account','new','New account') + radio('account','existing','Existing account','Someone who already has a Stratum account, in this or another organization.')
+  if (step===0) body = radio('account','new','New account') + radio('account','existing','Existing account','Someone who already has a Stratum account.')
     + field('Username','username',d.username,'required maxlength="100" pattern="[\\w.@\\-]+" autocomplete="off"')
     + field('Display name','display_name',d.display_name,'maxlength="120"')
     + field('Microsoft 365 email','email',d.email,'type="email"')
-    + '<small>The email is where the invitation goes and what they sign in with. It never grants access by itself.</small>';
+    + '<small>The invitation goes here, and they sign in with it.</small>';
   if (step===1) body = wizardRoles().map(([v,l,t])=>radio('role',v,l,t)).join('');
   if (step===2) body = d.role!=='none' ? `<p class="muted">${d.role==='global' ? 'Global administrators reach every site.' : 'Organization access covers every site.'} Nothing to choose here.</p>`
     : `<fieldset class="grants-editor"><legend>Sites</legend><small>${privilegeHelp}</small>${locations.map(s=>`<div class="grant-row"><span>${objectIcon('locations')}${escapeText(s.name)}</span>
@@ -124,7 +124,7 @@ function wizardDraw() {
     const usable = addresses.filter(a=>d.role==='global' ? a.internal : !a.internal);
     if (!usable.length && d.sign_in==='access') d.sign_in = d.account==='existing' ? 'existing' : 'password';
     if (usable.length && d.sign_in==='access' && !usable.some(a=>a.id===d.app)) d.app = usable[0].id;
-    body = (usable.length ? radio('sign_in','access','Cloudflare Access (Microsoft 365)','They sign in at the address below; you approve their identity after their first sign-in.')
+    body = (usable.length ? radio('sign_in','access','Cloudflare Access (Microsoft 365)','They sign in at this address; you then approve them.')
         + dropdown('Address','app',usable.map(a=>[a.id,a.hostname+(a.status==='operational' ? '' : ' · '+a.status)]),usable.some(a=>a.id===d.app) ? d.app : usable[0].id)
       : `<p class="muted">No Cloudflare Access address for ${d.role==='global' ? 'internal management' : 'this organization'} yet. A Global administrator adds one in Settings › Authentication.</p>`)
       + (d.account==='existing' ? radio('sign_in','existing','Keep their current sign-in')
@@ -151,7 +151,7 @@ async function wizardNext() {
   try {
     if (wizardState.step===0 && !d.username) throw Error('Enter a username.');
     if (wizardState.step===2 && d.role==='none' && !Object.keys(d.sites).length) throw Error('Choose at least one site.');
-    if (wizardState.step===3 && d.sign_in==='access' && !d.email) throw Error('Go back and enter their Microsoft 365 email: the invitation needs it.');
+    if (wizardState.step===3 && d.sign_in==='access' && !d.email) throw Error('Go back and enter their Microsoft 365 email.');
     if (wizardState.step < 4) { wizardState.step++; return wizardDraw() }
     $('apply').disabled = true;
     const body = {username:d.username, display_name:d.display_name, email:d.email, sign_in:d.account==='existing' && d.sign_in!=='access' ? 'existing' : d.sign_in,

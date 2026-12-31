@@ -141,9 +141,11 @@ def seen(about, outside):
 
 
 OFF = "Take it off the network now: unplug the cable or turn off its Wi-Fi. Leave it switched on."  # fmt: skip
-SCAN = "Run a full scan with your antivirus program. If it finds malware, the safest way is to reinstall the computer."  # fmt: skip
-PASSWORDS = "From another computer, change the passwords of the person who uses it, email first."  # fmt: skip
-HELP = "If you see this on more than one computer, or you are not sure, get help from a security specialist."  # fmt: skip
+SCAN = "Run a full antivirus scan. If it finds malware, reinstalling the computer is safest."  # fmt: skip
+PASSWORDS = ("From another computer, change the passwords of the person who uses it, email "
+            "first.")  # fmt: skip
+HELP = ("If more than one computer shows this, or you are not sure, get help from a security "
+       "specialist.")  # fmt: skip
 
 # headline: {who} is the client, {where} the sites it was seen with, {may} "probably" or
 # "may" by how serious the match is.
@@ -152,11 +154,12 @@ TOPICS = {
         "head": "{who} {may} malware",
         "means": "It talked to {where} in a way that known malware does.",
         "steps": [OFF, SCAN, PASSWORDS, HELP],
-        "fine": "Some harmless programs look like this. If the scan finds nothing and this does not come back, it was a false alarm.",
+        "fine": "If the scan finds nothing and this does not come back, it was a false alarm.",
     },
     "ransom": {
         "head": "{who} {may} ransomware",
-        "means": "It talked to {where} in a way that known ransomware does. Ransomware locks files, also on shared folders, and asks for money.",
+        "means": "It talked to {where} in a way that known ransomware does. Ransomware locks "
+        "files, also on shared folders.",
         "steps": [
             "Take it off the network right now: unplug the cable or turn off its Wi-Fi. Do not restart it.",
             "Look at your shared folders. If files have strange names or do not open, disconnect the file server too.",
@@ -167,7 +170,8 @@ TOPICS = {
     },
     "miner": {
         "head": "{who} {may} a program that mines cryptocurrency",
-        "means": "It talked to {where} the way such programs do. They use the computer's power to earn money for somebody else, and often come with other malware.",
+        "means": "It talked to {where} the way miners do. They use the computer's power to "
+        "earn money for somebody else, and often come with other malware.",
         "steps": [
             "Ask the person who uses it whether they installed it.",
             SCAN,
@@ -188,7 +192,8 @@ TOPICS = {
     },
     "phishing": {
         "head": "{who} opened a website that looks fake",
-        "means": "The page at {where} looks like ones that are made to steal passwords or to trick people into calling or installing something.",
+        "means": "The page at {where} looks like ones that steal passwords or trick people "
+        "into calling or installing something.",
         "steps": [
             "Ask the person whether they typed a password, called a number or installed something there.",
             "If they typed a password, change it now and turn on two-step sign-in.",
@@ -199,7 +204,8 @@ TOPICS = {
     },
     "download": {
         "head": "{who} received something harmful from a website",
-        "means": "What {where} sent looks like code that attacks a browser or loads malware. It may not have worked.",
+        "means": "What {where} sent looks like code that attacks a browser or loads malware. "
+        "It may not have worked.",
         "steps": [
             "Ask the person what they opened, and whether they ran a file or pasted a command.",
             "If they did, take the computer off the network.",
@@ -213,7 +219,10 @@ TOPICS = {
         "means": "The traffic between {who} and {where} looks like somebody controls a server that was broken into.",
         "steps": [
             "Find out whose server {where} is.",
-            "If it is yours, take it off the network and get help from a security specialist. Do not delete anything, it shows what happened.",
+            (
+                "If it is yours, take it off the network and get help from a security specialist. "
+                "Do not delete anything: it is evidence."
+            ),
             "If it is not yours, take {who} off the network and scan it.",
             "Change the passwords that were used on that server.",
         ],
@@ -223,16 +232,23 @@ TOPICS = {
         "head": "{who} asked for the address of a known bad site",
         "means": "It looked up {where}. Malware and fake websites do this right before a connection.",
         "steps": [
-            "If {who} is your DNS server, it asked for another computer. Look in its log who wanted {where} at that time, and go on with that computer.",
+            (
+                "If {who} is your DNS server, it asked for another computer. Its log shows which "
+                "one: go on with that computer."
+            ),
             "Ask the person who uses it what they opened. A link in an email is enough to cause this.",
             SCAN,
-            "If the scan finds something or this comes back, take the computer off the network and change the passwords of the person who uses it.",
+            (
+                "If the scan finds something or this comes back, take the computer off the "
+                "network and change its user's passwords."
+            ),
         ],
-        "fine": "Security programs and email filters look up such names too, to check them. If that is what it is, mark it as normal.",
+        "fine": "Security programs and email filters look up such names too. If that is what "
+        "it is, mark it as normal.",
     },
     "listed": {
         "head": "{who} connected to an address with a bad reputation",
-        "means": "{where} is on a public list of addresses that are used for attacks, spam or malware.",
+        "means": "{where} is on a public list of addresses used for attacks, spam or malware.",
         "steps": [
             "Ask what the person or the program wanted there.",
             "If nobody can explain it, run a full scan with your antivirus program.",
@@ -242,7 +258,8 @@ TOPICS = {
     },
     "attack": {
         "head": "{who} sent an attack to {where}",
-        "means": "It sent a request that tries to use a weakness in a website or a device. Whether it worked is not known.",
+        "means": "It sent a request that tries to use a weakness in a website or device. "
+        "Whether it worked is not known.",
         "steps": [
             "Ask whether somebody runs a security test or a scanner on that computer.",
             "If nobody does, treat it as infected: take it off the network and scan it.",
@@ -252,7 +269,8 @@ TOPICS = {
     },
     "outside": {
         "head": "Somebody on the internet tries to break in at {where}",
-        "means": "The computer {who} sent a request that tries to use a weakness. Everything that can be reached from the internet gets these. Whether it worked is not known.",
+        "means": "The computer {who} tried to use a weakness. Everything open to the internet "
+        "gets these. Whether it worked is not known.",
         "steps": [
             "Install the updates for {where}.",
             "If it does not have to be reachable from the internet, close it in the firewall.",
@@ -262,7 +280,8 @@ TOPICS = {
     },
     "unwanted": {
         "head": "{who} has an unwanted program",
-        "means": "A program that shows advertising or collects data talked to {where}. It is annoying rather than dangerous.",
+        "means": "A program that shows advertising or collects data talked to {where}. "
+        "Annoying rather than dangerous.",
         "steps": [
             "Look at the installed programs and browser extensions, and remove what nobody needs.",
             SCAN,
@@ -271,7 +290,8 @@ TOPICS = {
     },
     "remote": {
         "head": "{who} uses a program for remote control",
-        "means": "It talked to {where}. With such a program somebody can control the computer from far away. IT departments use them, and so do criminals.",
+        "means": "It talked to {where}. Such a program lets somebody control the computer "
+        "remotely. IT departments use them, and so do criminals.",
         "steps": [
             "Ask whether your IT or a supplier uses this program.",
             "If nobody knows it, take the computer off the network, remove the program and scan the computer.",

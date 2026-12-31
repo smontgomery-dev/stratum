@@ -42,10 +42,10 @@ const incidentsView = (() => {
     if (root.incidentKey===key) return;
     root.incidentKey = key;
     const views = [['unresolved','Not resolved'],['resolved','Resolved'],['','All']];
-    const none = data.checked===null ? empty('history','Nothing has been read yet','Stratum starts within a minute, with what happened in the last 24 hours.')
-      : state.status==='unresolved' ? empty('shield','No incident is waiting','Outages, detections and other alarms that belong together appear here as one incident.')
+    const none = data.checked===null ? empty('history','Nothing has been read yet','Starts within a minute, with the last 24 hours.')
+      : state.status==='unresolved' ? empty('shield','No incident is waiting','Related outages, detections and alarms appear here as one incident.')
       : empty('history','No incidents in this period','Choose a longer period.');
-    root.innerHTML = `<div class="incidents"><p>Alarms that belong together, as one incident with its events in order. An outage closes by itself 30 minutes after everything recovered. Anything about security waits for somebody.</p>
+    root.innerHTML = `<div class="incidents"><p>Outages close 30 minutes after everything recovered. Security incidents wait for you.</p>
       <div class="inc-filter"><div class="segmented" role="group" aria-label="Show">${views.map(([k,name]) => `<button type="button" data-view="${k}" aria-pressed="${state.status===k}">${name}</button>`).join('')}</div>
         ${state.status==='unresolved' ? '' : `<select data-hours aria-label="Period">${opUI.options(periods.map(([k,v]) => [String(k),v]),String(state.hours))}</select>`}
         <button type="button" class="link" data-alerts>Send one alert per incident</button></div>
@@ -93,7 +93,7 @@ const incidentsView = (() => {
     if (!b) return '';
     const more = b.count-b.changes.length;
     return `<section class="panel inc-side"><h2>Changed in the hour before</h2><ul>${b.changes.map(x => `<li><b>${esc(x.title)}</b><small>${esc([date(x.at),x.device_name,x.port,x.actor && 'by '+x.actor].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>
-      <small>${more > 0 ? `And ${formatCount(more)} more. ` : ''}That does not prove that a change was the cause.</small></section>`;
+      <small>${more > 0 ? `And ${formatCount(more)} more. ` : ''}That does not prove a change was the cause.</small></section>`;
   }
   const who = (title,rows) => rows.length ? `<section class="panel inc-side"><h2>${title}</h2><ul>${rows.slice(0,30).map(r => `<li>${r}</li>`).join('')}</ul>${rows.length > 30 ? `<small>And ${formatCount(rows.length-30)} more</small>` : ''}</section>` : '';
 
@@ -112,11 +112,11 @@ const incidentsView = (() => {
     root.innerHTML = `<div class="incidents"><button type="button" class="link inc-back" data-back>All incidents</button>
       <div class="inc-head"><div><span class="inc-badges">${badge(i.severity)}${status(i.status)}</span><h2>${esc(i.title)}</h2><small>${facts}</small></div>
         <div class="inc-actions">${i.status==='open' ? '<button type="button" data-status="acknowledged">Acknowledge</button>' : ''}${done ? '<button type="button" data-status="open">Reopen</button>' : '<button type="button" class="primary" data-status="resolved">Resolve</button>'}</div></div>
-      ${i.scans.length ? `<div class="notice">Stratum scanned ${i.scans.some(s => s.kind==='public') ? 'this site’s public address' : 'the networks of this site'} meanwhile, from ${esc(date(i.scans[0].started))}. A scan can set off detections and blocked connections.</div>` : ''}
+      ${i.scans.length ? `<div class="notice">Stratum scanned ${i.scans.some(s => s.kind==='public') ? 'this site’s public address' : 'the networks of this site'} meanwhile, from ${esc(date(i.scans[0].started))}. A scan can cause detections.</div>` : ''}
       <div class="inc-columns"><section class="panel tl-panel"><h2>What happened</h2>
-        ${loose ? `<p class="inc-note-line">${loose===1 ? 'One event is' : formatCount(loose)+' events are'} here only because of the time. Choose <b>Not related</b> to give it an incident of its own, with what is linked to it.</p>` : ''}
+        ${loose ? `<p class="inc-note-line">${loose===1 ? 'One event is' : formatCount(loose)+' events are'} here only because of the time. <b>Not related</b> gives it its own incident.</p>` : ''}
         ${events(i)}${i.cut ? '<p class="wclient-meta">Only the first 500 events are shown.</p>' : ''}
-        <p class="view-note">${icon('shield')}<span>The order shows what came first, not what caused what.</span></p></section>
+        <p class="view-note">${icon('shield')}<span>In order of time, not cause.</span></p></section>
       <div class="inc-aside"><section class="panel inc-side inc-note"><h2>Notes</h2><form><textarea name="text" rows="3" maxlength="4000" aria-label="Note" placeholder="What you found or did"></textarea><button type="submit">Add note</button><div role="alert"></div></form>
           <ul>${i.log.toReversed().map(l => `<li><b>${esc(l.actor || 'Stratum')}</b> <small>${esc(did[l.action] || l.action)} · ${esc(date(l.at))}</small>${l.body ? `<p>${esc(l.body)}</p>` : ''}</li>`).join('')}</ul></section>
         ${who('Devices',i.devices.map(d => `${where({device:d.id,device_name:d.name,port:''})}<small>${plural(d.events,'event')}${d.live ? ', still going on' : ''}</small>`))}
@@ -142,7 +142,7 @@ const incidentsView = (() => {
     form.onsubmit = e => { e.preventDefault(); if (form.elements.text.value.trim()) send(e.submitter,'notes',{text:form.elements.text.value}) };
   }
   function resolve(i,again) {
-    opUI.panel('Resolve incident',`<p>${i.ended===null ? 'Something in it still goes on. ' : ''}The same problem later than 10 minutes from now becomes a new incident.</p>
+    opUI.panel('Resolve incident',`<p>${i.ended===null ? 'Something in it still goes on. ' : ''}The same problem after 10 minutes becomes a new incident.</p>
       <label>What was it? <textarea name="note" rows="3" maxlength="4000" placeholder="Optional"></textarea></label><footer>${opUI.action('Resolve',true)}</footer>`,
       async data => { await api(`incidents/${encodeURIComponent(i.id)}/status`,{status:'resolved',note:data.note}); $('guide').close(); again() });
   }

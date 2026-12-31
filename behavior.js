@@ -13,10 +13,10 @@ const behaviorView = (() => {
 
   function state(s, data) {
     if (!s.enabled) return ['stale','Off',''];
-    if (!s.devices) return ['stale','No traffic yet','Send firewall logs (Security › Firewall logs) or flow records (Network › Flow analysis) of this site to Stratum.'];
-    const more = s.measured ? '' : ' These firewall logs do not say in which direction data went, so unusual uploads are not found. Flow records do.';
-    if (s.ready > data.generated) return ['partial','Learning',`Stratum learns what is normal here until ${day(s.ready)}. Nothing is flagged before.${more}`];
-    return ['online','Watching',`${formatCount(s.known)} of ${formatCount(s.devices)} devices are known well enough to compare.${more}`];
+    if (!s.devices) return ['stale','No traffic yet','Needs firewall logs (Security › Firewall logs) or flow records (Network › Flow analysis).'];
+    const more = s.measured ? '' : ' These logs have no direction, so unusual uploads are not found. Flow records have it.';
+    if (s.ready > data.generated) return ['partial','Learning',`Learning what is normal until ${day(s.ready)}.${more}`];
+    return ['online','Watching',`${formatCount(s.known)} of ${formatCount(s.devices)} devices known well enough to compare.${more}`];
   }
 
   function card(data) {
@@ -29,10 +29,9 @@ const behaviorView = (() => {
     });
     const n = data.levels.normal;
     return `<article class="suspect-behavior"><h2>${icon('pulse')}Unusual behavior</h2>
-      <p>Stratum learns for ${data.learn_days} days what each device usually does, then flags what it never did before: a much larger upload, many more addresses contacted, or a new service on a device that always does the same.</p>
+      <p>Learns for ${data.learn_days} days, then flags much larger uploads, many more contacts, or new services.</p>
       ${table(['Site','State','','Sensitivity'],rows)}
-      <p><small>Normal sensitivity needs at least ${size(n.upload.floor)} sent in an hour and ${n.upload.times} times the most before, ${n.spread.floor} addresses inside the network and ${n.spread.times} times the most before, or ${n.contacts.floor} on the internet and ${n.contacts.times} times.
-        Only traffic that passes the firewall or a switch that sends flow records is seen. ${admin ? 'To be told about it, turn on Unusual behavior of a device under Alerts.' : ''}</small></p></article>`;
+      <p><small>Normal sensitivity: at least ${size(n.upload.floor)} sent in an hour and ${n.upload.times} times the most before, ${n.spread.floor} inside addresses and ${n.spread.times} times, or ${n.contacts.floor} internet addresses and ${n.contacts.times} times. ${admin ? 'For alerts, turn on Unusual behavior of a device under Alerts.' : ''}</small></p></article>`;
   }
 
   function bind(root, again) {

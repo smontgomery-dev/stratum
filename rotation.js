@@ -34,11 +34,11 @@ const rotationView = (() => {
   function note(r) {
     if (r.state === 'waiting') return 'Nothing has been sent yet. Another administrator has to approve it.';
     if (r.state !== 'running') return '';
-    if (r.halted && count(r, 'unsure')) return 'Stratum is finding out which password works on one switch. No other switch is started until then.';
-    if (r.halted && r.can_continue) return `Paused because of the problem below. ${switches(count(r, 'queued'))} not started. Look at it first, then go on or stop here.`;
-    if (r.can_finish) return 'Some switches still have the old SNMP secrets. Stratum accepts both until you try them again or finish without them.';
+    if (r.halted && count(r, 'unsure')) return 'Trying one switch first. The others wait.';
+    if (r.halted && r.can_continue) return `Paused because of the problem below. ${switches(count(r, 'queued'))} not started. Go on or stop here.`;
+    if (r.can_finish) return 'Some switches still have the old SNMP secrets. Both work until you try again or finish without them.';
     if (r.halted) return 'Look at the problem below, then close this rotation.';
-    if (!count(r, 'done', 'skipped', 'failed', 'locked')) return 'The first switch goes alone. The others follow when it works.';
+    if (!count(r, 'done', 'skipped', 'failed', 'locked')) return 'The first switch goes alone, the others follow.';
     return '';
   }
   function buttons(r) {
@@ -68,8 +68,8 @@ const rotationView = (() => {
 
   // ------------------------------------------------------------ starting one
 
-  const how = snmp => `<ol class="rotation-how"><li>The first switch goes alone.</li><li>${snmp ? 'Stratum asks each switch for an answer with the new secrets.' : 'Stratum signs in to each switch with the new password.'}</li>
-    <li>If that fails, the old ${snmp ? 'secrets are' : 'password is'} put back and the rotation pauses.</li><li>The configuration is saved to startup, including other unsaved changes on the switch.</li></ol>`;
+  const how = snmp => `<ol class="rotation-how"><li>The first switch goes alone.</li><li>${snmp ? 'Each switch is tested with the new secrets.' : 'Each switch is tested with the new password.'}</li>
+    <li>If that fails, the old ${snmp ? 'secrets are' : 'password is'} put back and the rotation pauses.</li><li>The configuration is saved to startup, with any other unsaved changes.</li></ol>`;
   const send = async (path, body) => {
     const data = await api(path, body);
     $('guide').close();
@@ -80,13 +80,13 @@ const rotationView = (() => {
   };
   function logins(data, rows) {
     const accounts = [...new Set(rows.map(s => s.account))];
-    const form = panel('Change login password', `<p>Changes the password of <b>${esc(accounts.slice(0, 4).join(', '))}</b>${accounts.length > 4 ? ' and others' : ''} on ${switches(rows.length)}: ${esc(rows.slice(0, 8).map(s => s.name).join(', '))}${rows.length > 8 ? ` and ${rows.length-8} more` : ''}. Other accounts and the enable password stay as they are.</p>
+    const form = panel('Change login password', `<p>Changes the password of <b>${esc(accounts.slice(0, 4).join(', '))}</b>${accounts.length > 4 ? ' and others' : ''} on ${switches(rows.length)}: ${esc(rows.slice(0, 8).map(s => s.name).join(', '))}${rows.length > 8 ? ` and ${rows.length-8} more` : ''}. Other accounts and the enable password stay.</p>
       <fieldset class="asset-pick"><legend>New password</legend>
         <label class="inline"><input type="radio" name="mode" value="random" checked> <span>A different random password for each switch</span></label>
         <label class="inline"><input type="radio" name="mode" value="typed"> <span>One password that I type</span></label>
         <div data-typed hidden><label>New password<input type="password" name="password" maxlength="64" autocomplete="new-password"></label>
           <label>Type it again<input type="password" name="repeat" maxlength="64" autocomplete="new-password"></label><p>${esc(data.rule)}</p></div></fieldset>
-      <p>Random passwords can be looked up here afterwards. Each look is written to the audit log.</p>
+      <p>You can look up random passwords here afterwards. That is audited.</p>
       ${field('reason', 'Reason · optional', null, '', true)}${how(false)}
       <footer>${action(data.approval ? 'Send for approval' : 'Change password', true)}</footer>`, async v => {
       const typed = v.mode === 'typed';
@@ -100,10 +100,10 @@ const rotationView = (() => {
   }
   function snmp(data, user) {
     const all = data.switches.filter(s => s.site === user.site), fits = all.filter(s => !s.snmp_blocked), not = all.filter(s => s.snmp_blocked);
-    panel(`Change SNMP user at ${user.site}`, `<p>Stratum makes new secrets for <b>${esc(user.username)}</b>. Until every switch has them, it accepts the old and the new ones.</p>
-      <fieldset class="asset-pick"><legend>Switches</legend>${fits.length ? `<div data-list>${fits.map(s => `<label class="inline"><input type="checkbox" name="device" value="${esc(s.id)}" checked> <span>${esc(s.name)}</span></label>`).join('')}</div>` : '<p>No switch at this site can be changed from here.</p>'}</fieldset>
+    panel(`Change SNMP user at ${user.site}`, `<p>New secrets for <b>${esc(user.username)}</b>. The old ones work until every switch has changed.</p>
+      <fieldset class="asset-pick"><legend>Switches</legend>${fits.length ? `<div data-list>${fits.map(s => `<label class="inline"><input type="checkbox" name="device" value="${esc(s.id)}" checked> <span>${esc(s.name)}</span></label>`).join('')}</div>` : '<p>No switch here can be changed.</p>'}</fieldset>
       ${not.length ? `<details><summary>${switches(not.length)} left out</summary><ul class="rotation-left">${not.map(s => `<li><b>${esc(s.name)}</b> ${esc(s.snmp_blocked)}</li>`).join('')}</ul></details>` : ''}
-      ${user.by_hand.length ? `<p class="approval-warning">These are read with the same user and have to be changed by hand, on the device and with Edit in Stratum: ${esc(user.by_hand.join(', '))}.</p>` : ''}
+      ${user.by_hand.length ? `<p class="approval-warning">Change these by hand, on the device and under Edit: ${esc(user.by_hand.join(', '))}.</p>` : ''}
       ${field('reason', 'Reason · optional', null, '', true)}${how(true)}
       <footer>${fits.length ? action(data.approval ? 'Send for approval' : 'Change SNMP user', true) : ''}</footer>`, async (v, form) => {
       const devices = [...form.querySelectorAll('[name=device]:checked')].map(box => box.value);
@@ -129,7 +129,7 @@ const rotationView = (() => {
     for (const id of [...chosen]) if (!usable.some(s => s.id === id)) chosen.delete(id);
     const shown = () => rows.filter(s => !words || [s.name, s.site, s.account, platforms[s.platform]].join(' ').toLowerCase().includes(words));
     box.innerHTML = `<div class="panel-title"><h2>Login password</h2><button type="button" class="primary" data-change></button></div>
-      <p class="wclient-meta">The account Stratum signs in with. Choose the switches to change.</p>
+      <p class="wclient-meta">The account Stratum signs in with. Choose the switches.</p>
       ${rows.length ? `<div class="rotation-find"><input type="search" aria-label="Find a switch" placeholder="Find by name, site, account or platform" value="${esc(words)}"><button type="button" data-all>Choose all shown</button><button type="button" data-none>Clear</button></div><div data-rows></div>`
         : empty('switch', 'No switches here', 'Add a switch first, or choose another site.')}`;
     const button = box.querySelector('[data-change]');
@@ -150,17 +150,17 @@ const rotationView = (() => {
     box.querySelector('[data-none]').onclick = () => { chosen.clear(); draw(); tally() };
   }
   function users(box, data, rows) {
-    box.innerHTML = `<div class="panel-title"><h2>SNMP user</h2></div><p class="wclient-meta">Each site has one SNMPv3 user, for traps and SNMP reads. Stratum makes the new secrets itself.</p>
+    box.innerHTML = `<div class="panel-title"><h2>SNMP user</h2></div><p class="wclient-meta">One SNMPv3 user per site. Stratum makes the new secrets.</p>
       ${rows.length ? table(['Site','User','Last changed',''], rows.map((u, i) => [esc(u.site), `<span class="mono">${esc(u.username)}</span>`, u.updated ? esc(date(u.updated)) : '—',
-        `<button type="button" data-snmp="${i}" ${data.enabled ? '' : 'disabled'}>Change…</button>`])) : empty('activity', 'No SNMP user yet', 'Switch setup makes one for a site when you turn on SNMP there.')}`;
+        `<button type="button" data-snmp="${i}" ${data.enabled ? '' : 'disabled'}>Change…</button>`])) : empty('activity', 'No SNMP user yet', 'Switch setup makes one when you turn on SNMP.')}`;
     box.querySelectorAll('[data-snmp]').forEach(b => b.onclick = () => snmp(data, rows[Number(b.dataset.snmp)]));
   }
   function state(box, data) {
     box.hidden = data.enabled;
-    box.innerHTML = data.enabled ? '' : `<div class="panel-title"><h2>Password changes are off</h2></div><p class="wclient-meta">Stratum does not change passwords on switches until this is turned on. Try it on one spare switch first.</p>
-      <footer>${data.can_enable ? '<button type="button" class="primary" data-on>Turn on</button>' : '<span>A platform administrator can turn it on in Settings › Device writes.</span>'}</footer>`;
+    box.innerHTML = data.enabled ? '' : `<div class="panel-title"><h2>Password changes are off</h2></div><p class="wclient-meta">Off until you turn this on. Try one spare switch first.</p>
+      <footer>${data.can_enable ? '<button type="button" class="primary" data-on>Turn on</button>' : '<span>A platform administrator can turn it on under Settings › Device writes.</span>'}</footer>`;
     const on = box.querySelector('[data-on]');
-    if (on) on.onclick = () => panel('Turn on password changes', `<p>Administrators of every organization on this server can then change switch passwords from here. You can turn it off again in Settings › Device writes.</p><footer>${action('Turn on', true)}</footer>`,
+    if (on) on.onclick = () => panel('Turn on password changes', `<p>Administrators of every organization can then change switch passwords. Turn it off again under Settings › Device writes.</p><footer>${action('Turn on', true)}</footer>`,
       async () => { await api('settings/device-writes', {enabled:true, name:'logins'}); $('guide').close(); await again() });
   }
   function runs(box, rows) {

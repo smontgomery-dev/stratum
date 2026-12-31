@@ -11,49 +11,49 @@ const setupGuide = (() => {
   // `run` opens a form over the guide. `page` leaves for another page, with the strip on top.
   const steps = {
     networks:{title:'Choose your management networks', brief:'The IP ranges Stratum may connect to.',
-      text:'List the ranges your switches, firewalls and controllers are managed on, such as 10.20.0.0/16. Stratum only connects to addresses inside them.',
+      text:'The networks your devices are managed on, such as 10.20.0.0/16. Stratum connects only to these.',
       facts:() => data.networks ? [['Networks', data.networks]] : [],
       // Below the platform, subnets are entered on each site, or in its relay's window.
       actions:() => platformAdmin ? [{label:data.networks ? 'Change networks' : 'Add networks', run:() => editOrg(activeOrganization())}]
         : [locations.length ? {label:'Add a site’s subnets', sites:true, run:() => editSite(locations.find(s => s.name === site) || locations[0])}
           : {label:'Add a site with its subnets', run:() => editSite()}]},
     sites:{title:'Add your sites', brief:'One for each building or location.',
-      text:'Every device belongs to a site, and most pages show one site at a time. Add the address and the site appears on the map.',
+      text:'Every device belongs to a site. An address puts it on the map.',
       facts:() => locations.length ? [['Sites', names(locations.map(s => s.name))]] : [],
       actions:() => [{label:locations.length ? 'Add another site' : 'Add a site', run:() => editSite()},
         ...(locations.length ? [{label:'See all sites', page:'locations'}] : [])]},
     connector:{title:'Set up Stratum Relays', brief:'Connects a site’s devices to Stratum.',
-      text:'A Stratum Relay is a small program on a Windows or Linux computer at the site. It polls the devices there and sends the results here over an outbound connection. Install one at each site this server cannot reach directly. If it reaches all your devices itself, mark this step as not needed.',
+      text:'A program on a computer at the site that polls its devices. Needed for each site this server cannot reach; otherwise mark this as not needed.',
       // A connector needs its site's network, which its window asks for.
       needs:() => locations.length ? '' : 'sites',
       facts:() => locations.filter(s => s.remote).map(s => [s.name, s.connected ? `${s.connected} connected` : 'Waiting for its Stratum Relay']),
       actions:() => [{label:'Set up a Stratum Relay', sites:true, run:() => manageConnectors(locations.find(s => s.name === site) || locations[0])},
         ...(locations.some(s => s.remote) ? [{label:'See Stratum Relays', page:'connectors'}] : [])]},
     devices:{title:'Add your first device', brief:'A switch, firewall, wireless controller, VMware host or UPS.',
-      text:'Have its management address and a read-only account ready. The form says what to turn on for each platform and tests the connection before saving. This step is done when the first device answers a poll.',
+      text:'Have its management address and a read-only account ready.',
       needs:() => enrollmentEnabled ? '' : 'networks',
       facts:() => devices.slice(0, 4).map(d => [d.name, {online:'Online', partial:'Online, some data missing', pending:'Waiting for its first poll', stale:'Poll overdue',
         error:'Not answering' + (d.latest.reason ? ': ' + d.latest.reason : '')}[status(d)]]),
       actions:() => [{label:devices.length ? 'Add another device' : 'Add a device', run:() => enroll()},
         ...(devices.length ? [{label:'See devices', page:'devices'}] : [])]},
     alerts:{title:'Turn on alerts', brief:'Hear about it when something goes down.',
-      text:'Connect the mailbox alerts are sent from, add who receives them, then turn on a rule such as Device down for 5 minutes for each site.',
+      text:'Connect a mailbox, add recipients, then turn on a rule such as Device down for 5 minutes.',
       needs:() => locations.length ? '' : 'sites',
       checks:() => [['Mailbox connected', data.alerts.mailbox], ['Someone receives alert email', data.alerts.recipients], ['A rule is on', data.alerts.rule]],
       actions:() => [{label:'Set up alerts', page:'alerts'}]},
     backups:{title:'Back up configurations', brief:'Keep a history of every change.',
-      text:'Choose how often each site is backed up. New devices follow the schedule of their site. Stratum stores a new version when a configuration changed, encrypted and with passwords removed.',
+      text:'Choose how often each site is backed up. Encrypted, passwords removed.',
       needs:() => devices.length ? '' : 'devices',
       actions:() => [{label:'Set up backups', page:'backups'}]},
     logs:{title:'Receive device logs', brief:'Syslog and SNMP traps in one place.',
-      text:'Point your devices’ syslog at Stratum, or at the Stratum Relay where there is one. The page shows the address and port to use. This step is done when the first message arrives.',
+      text:'Point your devices’ syslog at Stratum or the Stratum Relay.',
       needs:() => locations.length ? '' : 'sites',
       actions:() => [{label:'Open syslog and traps', page:'syslog'}]},
     people:{title:'Add your team', brief:'Give colleagues their own sign-in.',
-      text:'Give each person full or read-only access to the organization, or to chosen sites only. A second administrator also helps if you are locked out.',
+      text:'Give people full or read-only access, for the organization or some sites. A second administrator helps if you are locked out.',
       actions:() => [{label:'Add administrators', page:'members'}]},
     account:{title:'Protect your account', brief:'Two-step sign-in for you.',
-      text:'Add an authenticator app, so a stolen password is not enough to sign in as you. Keep the recovery codes somewhere safe.',
+      text:'A stolen password is then not enough. Keep the recovery codes safe.',
       actions:() => [{label:'Set up two-step sign-in', page:'account'}]},
   };
   const names = list => list.slice(0, 5).join(', ') + (list.length > 5 ? ` and ${list.length - 5} more` : '');
@@ -134,7 +134,7 @@ const setupGuide = (() => {
     const org = activeOrganization()?.name || 'Stratum';
     const html = `<div class="guide">
       <section class="guide-head"><div><h2>${todo.length ? 'Set up ' + esc(org) : esc(org) + ' is set up'}</h2>
-        <p>${todo.length ? 'Work through the steps in order, or open any of them. You can leave and come back; your progress is kept.' : 'Every step is done or marked as not needed. These pages are a good place to go next.'}</p></div>
+        <p>${todo.length ? 'In any order. Your progress is kept.' : 'All done. Good places to go next:'}</p></div>
         <button type="button" data-guide-hide="${data.hidden ? '0' : '1'}">${data.hidden ? 'Show in the menu' : 'Hide from the menu'}</button>
         <div class="guide-progress"><progress max="${data.steps.length}" value="${finished}" aria-label="Setup progress"></progress><span>${finished} of ${data.steps.length} steps</span></div>
         ${todo.length ? '' : `<div class="guide-actions">${[['monitoring', 'Monitoring'], ['diagram', 'Network diagram'], ['site-clients', 'Clients'], ['health', 'Health']].map(([p, t], i) => `<button type="button" class="${i ? '' : 'primary'}" data-page="${p}">${t}</button>`).join('')}</div>`}

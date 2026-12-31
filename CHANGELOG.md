@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.31.3 · 2026-12-31 · `5a9a7148a219`
+
+### Features and improvements
+
+- The console says things in fewer words. Introductions, hints, empty pages, dialogs and messages are about half as long, and some that only repeated the page are gone.
+- Findings under Suspicious clients, Exposure scan and Intrusion detection are shorter: what it can be, and what to do.
+
 ## 2026.12.31.2 · 2026-12-31 · `2126d04d8c70`
 
 ### Features and improvements

@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     // Start it again: the software or the whole computer, once.
     await page.click('[data-restart]');
-    await page.locator('#manage[open]', {hasText:'It is the only Stratum Relay connected at Harbor Dental'}).waitFor();
+    await page.locator('#manage[open]', {hasText:'The only Stratum Relay connected at Harbor Dental'}).waitFor();
     await page.selectOption('#manage [name=what]', 'computer');
     await page.locator('[data-computer]:not([hidden])').waitFor();
     await shot('restart');
@@ -214,12 +214,12 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.locator('.fleet-list [data-box=box]').click();
     await page.click('[data-remove]');
     await page.locator('#manage[open]', {hasText:'It finishes its work, deletes its key and stops'}).waitFor();
-    await page.locator('.removal-list', {hasText:'It is the last Stratum Relay at Harbor Dental. 3 devices there are not read any more.'}).waitFor();
+    await page.locator('.removal-list', {hasText:'The last Stratum Relay at Harbor Dental. 3 devices there are not read any more.'}).waitFor();
     await page.setViewportSize({width:390, height:844});
     await shot('remove-phone');
     await page.setViewportSize({width:1376, height:850});
     await page.click('#apply');
-    await page.locator('.sensor-page > .alert', {hasText:'It is being removed'}).waitFor();
+    await page.locator('.sensor-page > .alert', {hasText:'Being removed'}).waitFor();
     assert.equal(await page.locator('[data-remove]').count(), 0);
     assert.deepEqual(errors, []);
     console.log('Stratum Relay page: passed');

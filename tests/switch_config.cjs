@@ -102,7 +102,7 @@ const assert = require('node:assert/strict');
     // Several ports together, Meraki style: tick them, edit once, review, apply.
     await page.evaluate(id => switchSetup.open(devices.find(d => d.id === id)), ids.os10);
     await page.waitForSelector('#ss-bar');
-    assert.match(await page.innerText('#ss-bar'), /Tick ports to change several at once/);
+    assert.match(await page.innerText('#ss-bar'), /Tick several to change them at once/);
     await page.click('#ss-pane tbody tr:nth-child(5) .ss-pick');
     await page.click('#ss-pane tbody tr:nth-child(6) .ss-pick');
     assert.match(await page.innerText('#ss-bar'), /2 ports selected/);

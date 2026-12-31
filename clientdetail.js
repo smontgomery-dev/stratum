@@ -86,7 +86,7 @@ const clientDetail = (() => {
     if (m?.name) return `${esc(m.name)}<small>${esc(levels[m.level] || '')}${makerHow[m.source] ? ' · '+esc(makerHow[m.source]) : ''}</small>`;
     if (m?.adapter) return `${esc(m.adapter.short)} adapter<small>Nothing says who made the device around it</small>`;
     if (v?.short) return `${esc(v.short)}${v.name && v.name!==v.short ? `<small>${esc(v.name)}</small>` : ''}`;
-    if (v?.private || data?.randomized) return `<span class="drill-quiet">None: private address</span><small>The device made this address up for this network, so it does not name a manufacturer.</small>`;
+    if (v?.private || data?.randomized) return `<span class="drill-quiet">None: private address</span><small>The device made this address up, so it names no manufacturer.</small>`;
     if (v?.unknown) return `<span class="drill-quiet">Not in the IEEE registry</span>`;
     return row.vendor ? esc(row.vendor) : null;
   }
@@ -121,7 +121,7 @@ const clientDetail = (() => {
         <button type="submit" class="primary">Save</button>
         ${row.nickname ? '<button type="button" data-drill-unname>Clear</button>' : ''}
         <span class="drill-nickname-status" role="status"></span>
-      </form>`,'Your own name for this client at this site. It shows in the client list and its search, and never changes what the network reports.');
+      </form>`,'Your own name for this client. The network does not change.');
   }
   async function saveNickname(name) {
     const row = current, form = body.querySelector('[data-drill-nickname]');
@@ -241,20 +241,20 @@ const clientDetail = (() => {
       const m = data.maker;
       if (m?.evidence?.length) parts.push(section('How the vendor was worked out',
         `<ul class="drill-evidence">${m.evidence.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`,
-        m.name ? `${m.name}, ${m.confidence}% sure. Stratum weighs the MAC address with what the device says about itself. Clues that agree raise the figure, and clues that disagree lower it.`
-          : 'Stratum weighs the MAC address with what the device says about itself: its DHCP requests, its host name, and what it tells the switch. None of them names a maker yet.'));
+        m.name ? `${m.name}, ${m.confidence}% sure, from its MAC address and what it says about itself.`
+          : 'From its MAC address, DHCP requests, host name and switch. None names a maker yet.'));
       const related = data.related || [];
       if (related.length) parts.push(section('Related devices',table(['Device','MAC address','Why','Last seen'],related.map((r,i)=>[
         `<button class="ap-link" data-drill-related="${i}"><span>${esc(r.name || r.ip || 'No name reported')}</span>${icon('right')}</button>${r.vendor ? `<small>${esc(r.vendor)}</small>` : r.private ? '<small>Private address</small>' : ''}`,
         `<span class="mono">${esc(r.mac)}</span>`,esc(r.why),ago(r.last)])),
-        'Devices Stratum can tie to this one. A phone or laptop with private addresses shows up as a new MAC address on each network, so the same host name is the best link between them.'));
+        'Probably the same device. Private addresses change per network; the host name links them.'));
       if (id?.evidence?.length) parts.push(section('Why Stratum thinks this is '+(id.os || 'this device'),
         `<ul class="drill-evidence">${id.evidence.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`,
-        'A fingerprint is a best guess from what the client sends. It can be wrong, for example when a device copies another’s DHCP behavior.'));
+        'A best guess from what the client sends. It can be wrong.'));
       const sources = data.sources || [];
       if (sources.length) parts.push(section('Where this profile comes from',`<ul class="drill-sources">${sources.map(s=>`<li class="${esc(s.state)}">
         <b>${esc(s.label)}</b><span>${s.state==='on' ? 'Reporting this client' : esc(s.hint)}</span></li>`).join('')}</ul>`,
-        'Each source adds a part of the profile. The ones that are off say what to turn on.'));
+        'Where this profile comes from.'));
       return parts;
     },
     network(row,data) {
@@ -262,13 +262,13 @@ const clientDetail = (() => {
       const held = data.addresses || [];
       parts.push(section('IP addresses',held.length ? table(['IP address','Reported by','First seen','Last seen'],held.map(a=>[
         `<span class="mono">${esc(a.ip)}</span>${a.current ? ' '+badge_('online','Now') : ''}`,esc(a.sources.join(', ')),a.first ? moment(a.first) : '—',a.current ? 'Now' : moment(a.last)])) :
-        empty_('No IP address is known for this client.'),'Every address this device had, and which part of Stratum reported it.'));
+        empty_('No IP address is known for this client.'),'Every address it had, and where that was seen.'));
       const places = data.places || [];
       parts.push(section('Where it has been',places.length ? table(['Place','Network','IP address','From','Until'],places.map((p,i)=>[
         (p.kind==='wired' && p.device ? `<button class="ap-link" data-drill-place="${i}"><span>${esc(placeText(p))}</span></button>` : esc(placeText(p)))+`<small>${esc({wired:'Wired',wireless:'Wireless',virtual:'Virtual'}[p.kind] || p.kind)}</small>`,
         esc([p.vlan!=null ? 'VLAN '+p.vlan : null,p.detail].filter(Boolean).join(' · ') || '—'),`<span class="mono">${esc(p.ip || '—')}</span>`,moment(p.since),p.current ? badge_('online','Now') : moment(p.last_seen)]))+
-        (data.places_more ? '<p class="drill-note">Only the newest places are listed. Network › Search has the full history.</p>' : '') :
-        empty_('No managed switch, controller or virtual host has reported this client yet. Places are recorded from the next poll on.')));
+        (data.places_more ? '<p class="drill-note">Newest places only. Full history: Network › Search.</p>' : '') :
+        empty_('Not seen by a managed switch, controller or virtual host yet.')));
       const names = data.names || [];
       if (names.length) parts.push(section('Names it goes by',table(['Name','From'],names.map(n=>[esc(n.name),esc(n.source)]))));
       const leases = data.firewall_leases || [];
@@ -282,9 +282,9 @@ const clientDetail = (() => {
       parts.push(section('Users of this device',users.length ? table(['User','Status','Sessions','Last place','Last seen','Failed sign-ins'],users.map(u=>[
         `<button class="ap-link" data-drill-user="${esc(u.user)}" title="Open this user in Authentication"><span>${esc(u.user)}</span>${icon('right')}</button>${u.method ? `<small>${esc(u.method)}</small>` : ''}`,
         u.active ? badge_('online','Signed in') : '<small>Not signed in</small>',formatCount(u.sessions),esc(u.where || '—'),u.active ? 'Now' : ago(u.last),u.failed ? formatCount(u.failed) : '—'])) :
-        empty_(off ? 'Authentication is off for this site. Turn it on under Authentication › RADIUS servers and certificates to see which user signs in on which device.' :
-          'No user has signed in on this device. A device that signs in with its MAC address, or not at all, has no user.'),
-        'Who signed in to the network on this device, from 802.1X and RADIUS accounting.'));
+        empty_(off ? 'Authentication is off here. Turn it on under Authentication › RADIUS servers and certificates.' :
+          'No user has signed in on this device.'),
+        'From 802.1X and RADIUS accounting.'));
       if (auth.known) {
         parts.push(section('Sign-ins, last 7 days',`<div class="drill-metrics">
           <div><span>Signed in now</span><strong>${formatCount(auth.active)}</strong></div>
@@ -303,7 +303,7 @@ const clientDetail = (() => {
       if (vpn.length) parts.push(section('Client VPN',table(['User','Firewall','VPN address','From','Connected'],vpn.map(v=>[
         esc(v.username || '—')+(v.computer ? `<small>${esc(v.computer)}</small>` : ''),esc(v.firewall || '—'),`<span class="mono">${esc(v.ip || '—')}</span>`,
         `<span class="mono">${esc(v.public_ip || '—')}</span>`,v.ended ? moment(v.started) : badge_('online','Connected')])),
-        'VPN sessions of this device’s users, addresses or computer name.'));
+        'VPN sessions of its users, addresses or name.'));
       return parts;
     },
     traffic(row,data) {
@@ -321,7 +321,7 @@ const clientDetail = (() => {
           esc((d.port || '—')+(d.proto ? '/'+d.proto : '')),
           `<span class="badge ${d.action==='block'?'error':'online'}">${d.action==='block'?'Blocked':'Allowed'}</span>`,
           formatCount(Number(d.hits)),esc(bytes(Number(d.bytes)))])) : ''}` :
-        empty_(ip ? 'No firewall traffic logged for '+esc(ip)+' in the last 24 hours. Traffic appears when the site’s firewall sends its logs (Monitor › Firewall).' : 'No IP address known, so firewall traffic cannot be matched.');
+        empty_(ip ? 'No firewall traffic logged for '+esc(ip)+' in the last 24 hours. Needs the firewall\'s logs (Monitor › Firewall).' : 'No IP address known, so no firewall traffic.');
       parts.push(section('Through the firewall, last 24 hours',traffic));
       const flows = data.flows || {};
       if (flows.applications?.length || flows.peers?.length) {
@@ -334,7 +334,7 @@ const clientDetail = (() => {
           `<span>${esc(p.name || p.address)}</span>${p.name ? `<small class="mono">${esc(p.address)}</small>` : ''}`,esc(bytes(p.sent)),esc(bytes(p.received))]))));
       } else parts.push(section('Applications, last 24 hours',empty_(flows.collecting
         ? (ip ? 'No flows of '+esc(ip)+' in the last 24 hours.' : 'No IP address known, so flows cannot be matched.')
-        : 'Flow analysis is off for this site. Turn it on under Monitor › Flow analysis to see applications and conversations per client.')));
+        : 'Flow analysis is off here. Turn it on under Monitor › Flow analysis.')));
       // From a DNS server with an agent (dns_lookups.py). The firewall's own log follows below.
       const asked = data.dns_lookups || {names:[],threats:[]};
       if (asked.names.length || asked.threats.length) parts.push(section('DNS lookups, last 24 hours',`${asked.threats.length ? `<ul class="drill-flags">${asked.threats.map(t=>`<li class="sev-${esc(t.severity)}"><b class="mono">${esc(t.name)}</b>
@@ -356,7 +356,7 @@ const clientDetail = (() => {
       parts.push(section('Address and DHCP findings',found.length ? `<ul class="drill-flags">${found.map(f=>`<li class="sev-${esc(f.severity)}"><b>${esc(f.title)}</b>
         <small>${esc([f.detail,f.at ? 'last seen '+new Date(f.at*1000).toLocaleString() : null].filter(Boolean).join(' · '))}</small>
         <button class="ap-link" data-page="${esc(f.page)}" data-drill-nav>Open ${esc(pages[f.page] || 'the page')}</button></li>`).join('')}</ul>` :
-        empty_('No address conflict, ARP spoofing or rogue DHCP finding names this client.')));
+        empty_('No address conflict, ARP spoofing or rogue DHCP found.')));
       return parts;
     },
     history(row,data) {
@@ -365,8 +365,8 @@ const clientDetail = (() => {
       return [section('What happened, newest first',events.length ? `<ol class="drill-timeline">${events.map(e=>`<li class="${tone[e.kind] || ''}">
         <time title="${esc(date(e.at))}">${esc(new Date(e.at*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</time>
         <div><b>${esc(e.title)}</b>${e.detail ? `<small>${esc(e.detail)}</small>` : ''}</div></li>`).join('')}</ol>` :
-        empty_('Nothing recorded yet. Places, sign-ins and findings appear here as they happen.'),
-        'Where this device connected, who signed in on it and what was flagged, in one line of time.')];
+        empty_('Nothing recorded yet.'),
+        'Places, sign-ins and findings, in order.')];
     }
   };
   function counts(data) {
@@ -578,22 +578,22 @@ const clientDetail = (() => {
   async function drawServers() {
     const choices = chosen ? [chosen] : sites();
     const msi = await installer();
-    const joined = joinedName ? `<div class="dhcp-issued" role="status"><b>${esc(joinedName)} is paired</b><p>The setup code is used. Its figures appear in the list below after its first report.</p></div>` : '';
+    const joined = joinedName ? `<div class="dhcp-issued" role="status"><b>${esc(joinedName)} is paired</b><p>The setup code is used. It shows below after its first report.</p></div>` : '';
     const tokenBox = issued ? (issued.setup ? `<div class="dhcp-issued" role="status"><b>Set up ${esc(issued.name)} on the DHCP or DNS server</b>
         <ol class="dhcp-steps">
           <li><b>${issued.copied ? 'The setup code is copied.' : 'Copy the setup code.'}</b> <button type="button" data-dhcp-copy>${issued.copied ? 'Copy again' : 'Copy setup code'}</button>
             <small>It works once, for 24 hours.</small></li>
           <li><b>Run the installer on the server.</b> <a class="button primary" href="./connectors/download/${msi}" download>${icon('download')}Download ${msi===AGENT_MSI ? 'DHCP/DNS Agent' : 'installer'}</a>
-            <small>${msi===AGENT_MSI ? 'Setup opens on the agent' : 'On a DHCP or DNS server, setup opens on the agent'} and fills in the code from the clipboard (on the server or through Remote Desktop). Otherwise paste it. A Stratum Relay already on this computer keeps running.</small></li>
-          <li><b>Done.</b> <small>This list shows ${esc(issued.name)} as Reporting within a few minutes.</small></li>
+            <small>${msi===AGENT_MSI ? 'Setup opens on the agent' : 'On a DHCP or DNS server, setup opens on the agent'} and takes the code from the clipboard. Otherwise paste it. A Stratum Relay on this computer keeps running.</small></li>
+          <li><b>Done.</b> <small>${esc(issued.name)} shows here as Reporting within a few minutes.</small></li>
         </ol>
         <details><summary>Show the setup code</summary><input readonly class="mono" value="${esc(issued.setup)}" data-select aria-label="Setup code"></details>
-        <small>The agent sends to ${esc(issued.connectors.map(c=>c.name+' ('+c.address+')').join(', '))} on TCP ${esc(servers?.port || 6516)}. Nothing goes from the server to Stratum directly.</small></div>` :
+        <small>The agent sends only to ${esc(issued.connectors.map(c=>c.name+' ('+c.address+')').join(', '))} on TCP ${esc(servers?.port || 6516)}.</small></div>` :
       `<div class="dhcp-issued" role="alert"><b>No Stratum Relay to pair through</b>
-        <p>${esc(issued.name)} was added, but this site has no connected Stratum Relay with a known LAN address. Install and pair a Stratum Relay first, then choose New setup code.</p></div>`) : '';
+        <p>${esc(issued.name)} was added. Connect a Stratum Relay at this site first, then choose New setup code.</p></div>`) : '';
     area.innerHTML = `${tokenBox || joined}
       ${issued ? '' : `<form id="dhcp-add" class="dhcp-add">
-        <p>Put a DHCP/DNS agent on each Windows DHCP or DNS server. It sends leases, client vendor classes, DNS names and what clients look up to this site's Stratum Relay, so Clients shows every client's IP address, host name and likely device type, and IP addresses shows how full each DHCP scope is. It only reads, and updates with the Stratum Relay. The server can be the same computer as the Stratum Relay.</p>
+        <p>Install it on each Windows DHCP or DNS server, for client names, addresses and DHCP scope use. It only reads, and can share a computer with the Stratum Relay.</p>
         <div class="dhcp-add-row">
           <label>Server name<input name="name" required maxlength="64" placeholder="dc01" autofocus></label>
           ${choices.length>1 ? `<label>Site<select name="site">${choices.map(s=>`<option>${esc(s)}</option>`).join('')}</select></label>` : `<input type="hidden" name="site" value="${esc(choices[0] || '')}">`}

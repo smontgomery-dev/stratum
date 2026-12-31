@@ -177,9 +177,9 @@ function topoEvidence(l,m) {
   const other = m.reporter===l.a ? l.b : l.a;
   const text = {both:'Reported by both ends.',vendor:`Reported by the controller that manages ${m.reporter?.name}.`,
     manual:'Added by hand. No neighbor report confirms it.',
-    one:`Reported by ${m.reporter?.name} only. ${other.name} has no current neighbor table to confirm it.`,
-    dispute:`Reported by ${m.reporter?.name} only. ${other.name} does not list it: LLDP may be off on that port, or the report is old.`}[m.evidence];
-  return text+(m.shared ? ' The same port also hears another managed device, so an unmanaged switch may sit between them.' : '');
+    one:`Reported by ${m.reporter?.name} only. ${other.name} has no current neighbor table.`,
+    dispute:`Reported by ${m.reporter?.name} only. LLDP may be off on ${other.name}, or the report is old.`}[m.evidence];
+  return text+(m.shared ? ' This port also hears another device: maybe an unmanaged switch in between.' : '');
 }
 const topoDoubt = l => l.members.some(m=>['one','dispute'].includes(m.evidence) || m.shared);
 
@@ -348,7 +348,7 @@ function topoVirtualCard(at) {
     ${v.nics.length ? v.nics.map(n=>{
       const peer = g.from.neighbors.find(o=>o.port===n.name);
       return `<div class="tcard-cable"><span>${escapeText(n.name)} · ${n.up ? n.mbps ? topoRate(n.mbps*1e6) : 'Up' : 'No link'}</span>${peer?.remote_name ? `<small>${escapeText([peer.remote_name,peer.remote_port && shortPort(peer.remote_port)].filter(Boolean).join(' · '))}</small>` : ''}</div>`;
-    }).join('') : `<p class="tcard-sub">${vswitchTunnel(v) ? 'No uplink of its own. Traffic leaves in a tunnel from the host address.' : 'No uplink. Traffic stays on this host.'}</p>`}
+    }).join('') : `<p class="tcard-sub">${vswitchTunnel(v) ? 'No uplink of its own. Traffic leaves in a tunnel.' : 'No uplink. Traffic stays on this host.'}</p>`}
     <p class="tcard-sub">${formatCount(running)} of ${formatCount(v.rows.length)} virtual machines running</p>
     <div class="tcard-list tcard-clients">${v.rows.slice(0,most).map(r=>topoMachine(g,v,r,'tvm-item',
       `<span class="tcl-text"><b>${escapeText(r.vm.name)}</b><small>${escapeText([...r.vlans,r.vm.ip].filter(Boolean).join(' · '))}</small></span>${topoMachineRate(r)}`)).join('')}</div>
@@ -865,7 +865,7 @@ function topoLinkCard(l) {
 }
 function topoCheckCard() {
   const rows = topo.links.filter(topoDoubt);
-  return cardHead('Links to check')+(rows.length ? `<p class="tcard-sub">Neighbor reports do not fully confirm these. Turn on LLDP at both ends, or correct the diagram by hand.</p>
+  return cardHead('Links to check')+(rows.length ? `<p class="tcard-sub">Not confirmed. Turn on LLDP at both ends, or correct the diagram.</p>
     <div class="tcard-list">${rows.map(l=>`<button data-pick="${escapeText(l.key)}"><b>${topoLinkName(l)}</b><small>${escapeText(topoEvidence(l,l.members.find(m=>m.shared || ['one','dispute'].includes(m.evidence))))}</small></button>`).join('')}</div>` :
     '<p class="tcard-sub">Both ends agree on every link.</p>');
 }
@@ -895,10 +895,10 @@ function topoEditCard() {
   }).join(' <i>↔</i> ');
   const row = (c,i,kind) => `<li><span>${name(c)}<small>${kind==='added' ? 'Added by hand' : 'Hidden'}</small></span><button class="link" data-undo-${kind}="${i}">${kind==='added' ? 'Remove' : 'Show again'}</button></li>`;
   const fixes = [...draft.added.map((c,i)=>row(c,i,'added')),...draft.hidden.map((c,i)=>row(c,i,'hidden'))];
-  return cardHead('Edit diagram')+`<ul class="tcard-help"><li>Drag a device to move it.</li><li>Click a link to set its ports or hide it.</li><li>Drag the round end of a link to another device, or pull a new link from a device’s <b>+</b>.</li></ul>
+  return cardHead('Edit diagram')+`<ul class="tcard-help"><li>Drag a device to move it.</li><li>Click a link to set its ports or hide it.</li><li>Drag a link's round end to another device, or pull a new one from a device’s <b>+</b>.</li></ul>
     <div class="tcard-actions"><button data-topo="add">${icon('plus')}Add link</button><button data-topo="arrange"${Object.keys(draft.nodes).length ? '' : ' disabled'}>Auto-arrange</button></div>
     ${fixes.length ? `<h3>Your corrections</h3><ul class="tcard-fixes">${fixes.join('')}</ul>` : ''}
-    <p class="tcard-sub">This changes only the drawing, for everyone at this site. Nothing is sent to a device.</p>`;
+    <p class="tcard-sub">Changes only the drawing, for everyone at this site.</p>`;
 }
 function topoCard() {
   const card = $('topo-card');
@@ -929,7 +929,7 @@ function diagramPage() {
           <span><strong>${r.local.filter(isController).length}</strong> controllers</span></span>
         <span class="site-pick-open">Open diagram${icon('arrow')}</span></button>`;
     }).join('');
-    draw('diagram-view',`<p class="view-note">Choose a site to see its devices, links and traffic.</p>`+
+    draw('diagram-view',`<p class="view-note">Choose a site first.</p>`+
       (cards ? `<div class="directory-grid">${cards}</div>` : `<div class="panel">${empty('pin','No sites yet','Add a site to organize devices by location.')}</div>`));
     return;
   }
@@ -953,18 +953,18 @@ function diagramPage() {
     .map(([n,one,many])=>`<span><strong>${formatCount(n)}</strong> ${n===1 ? one : many}</span>`).join('');
   const path = collection(chosen), showPath = topoView.path ?? !links.length, edits = topoEdit, moving = links.some(l=>l.ab>0 || l.ba>0);
   const layer = (key,on,glyph,text,title) => `<button data-topo="${key}" aria-pressed="${on}" title="${title}">${icon(glyph)}${text}</button>`;
-  const source = !links.length ? 'No matched neighbor links. Turn on LLDP on your switches, or add links by hand.' :
+  const source = !links.length ? 'No links found. Turn on LLDP, or add links by hand.' :
     preview() ? 'Links and rates are simulated.' : 'Links come from LLDP and CDP reports'+(saved.layout?.added.length || saved.layout?.hidden.length ? ', corrected by hand.' : '.');
   const legend = [links.some(l=>l.state==='up') && ['up','Up'],links.some(l=>l.state==='degraded') && ['degraded','Degraded'],links.some(l=>l.state==='down') && ['down','Down'],
     links.some(l=>!l.confirmed) && ['oneway','One end only'],links.some(l=>l.manual) && ['manual','Added by hand'],
     moving && topoView.traffic && ['flow','Traffic, faster when busier'],topo?.groups.some(g=>!g.wired) && ['air','AP association'],showPath && ['poll','Collection path'],topoView.found && foundCount && ['found','Not managed']]
     .filter(Boolean).map(([kind,text])=>`<span class="tleg ${kind}">${text}</span>`).join('');
-  const virtualNote = !topo || !topoView.virtual || !virtualView.available() ? '' : virtualView.failed() ? ' The virtual hosts could not be read. Retrying on refresh.' : !topo.virtual ? ' Reading the virtual hosts…' : '';
+  const virtualNote = !topo || !topoView.virtual || !virtualView.available() ? '' : virtualView.failed() ? ' The virtual hosts could not be read. Refresh tries again.' : !topo.virtual ? ' Reading the virtual hosts…' : '';
   const people = topo?.clients, clientNote = !topoView.clients || !topo ? '' : !people ? 'Reading clients…' : [
     people.failed && 'Some client reports could not be read.',
     people.switches && !people.readWired && 'Wired clients need an administrator account.',
     people.readWired && people.missing && `${formatCount(people.missing)} of ${formatCount(people.switches)} switches sent no client list.`,
-    people.away && `${formatCount(people.away)} ${people.away===1 ? 'client is' : 'clients are'} not drawn: no switch port or access point reports ${people.away===1 ? 'it' : 'them'} directly.`,
+    people.away && `${formatCount(people.away)} ${people.away===1 ? 'client is' : 'clients are'} not drawn: nothing reports ${people.away===1 ? 'it' : 'them'} directly.`,
     !people.count && !people.failed && 'No clients to show yet.',
     people.count && !people.rated && 'These devices do not report client traffic.'].filter(Boolean).join(' ');
   const card = $('topo-card'), focus = document.activeElement?.closest?.('.topo-tiles [data-node]')?.dataset.node;
@@ -974,12 +974,12 @@ function diagramPage() {
       ${topo ? `<div class="topo-bar${edits ? ' editing' : ''}">
         <div class="topo-layers" role="toolbar" aria-label="Diagram layers">
           ${layer('traffic',topoView.traffic,'activity','Traffic','Show traffic moving on each link')}
-          ${links.length ? layer('ports',topoView.ports,'switch','Port labels','Show port names on every link. Hover a device to see its own.') : ''}
+          ${links.length ? layer('ports',topoView.ports,'switch','Port labels','Show port names on every link') : ''}
           ${layer('clients',topoView.clients,'user',`Clients${topo.clients?.count ? ` <small>${formatCount(topo.clients.count)}</small>` : ''}`,'Show clients with their port and bandwidth')}
-          ${virtualView.available() ? layer('virtual',topoView.virtual,'desktop','Virtual','Show the virtual switches and virtual machines of virtualization hosts') : ''}
+          ${virtualView.available() ? layer('virtual',topoView.virtual,'desktop','Virtual','Show virtual switches and machines') : ''}
           ${apCount ? layer('aps',topoView.aps,'wifi','APs','Show access points') : ''}
           ${layer('path',showPath,'shield','Collection','Show how Stratum reaches this site')}
-          ${foundCount ? layer('found',topoView.found,'search',`Discovered <small>${foundCount}</small>`,'Show switches your devices advertise but Stratum does not manage') : ''}
+          ${foundCount ? layer('found',topoView.found,'search',`Discovered <small>${foundCount}</small>`,'Show switches Stratum does not manage') : ''}
           <button id="map-clients" aria-pressed="false" title="Find a wired client by name, address or port">${icon('search')}Find client</button>
           ${checks && !edits ? `<button class="topo-check" data-topo="check" aria-pressed="${!!topoView.card?.check}" title="Links that neighbor reports do not fully confirm">${icon('warning')}Check <small>${checks}</small></button>` : ''}
         </div>

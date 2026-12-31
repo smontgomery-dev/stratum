@@ -21,8 +21,8 @@ const wifiHealth = (() => {
     const main = d.findings.filter(f=>f.severity!=='info'), notes = d.findings.filter(f=>f.severity==='info');
     const missing = d.checks.filter(c=>c.state==='unknown'), read = d.checks.filter(c=>c.state!=='unknown');
     const line = main.length ? `${plural(main.length,'thing')} to look at, most likely cause first.`
-      : d.verdict==='good' ? 'Nothing Stratum can see is wrong with this client’s Wi-Fi right now.'
-      : 'The controller did not report enough about this client to judge its Wi-Fi.';
+      : d.verdict==='good' ? 'No Wi-Fi problem found for this client right now.'
+      : 'The controller reported too little to judge this client.';
     const rate = d.rate_mbps ? ` Link speed ${formatCount(d.rate_mbps)} Mbps${d.streams ? ` with ${plural(d.streams,'stream')}` : ''}.` : '';
     return `<div class="wh-card"><div class="wh-head"><h3>Wi-Fi health</h3>${badge(verdicts[d.verdict] || verdicts.unknown)}</div>
       <p class="wh-line">${esc(line+rate)}</p>
@@ -53,16 +53,16 @@ const wifiHealth = (() => {
     const lines = [];
     const old = data.controllers.filter(c=>!c.current), blind = data.controllers.filter(c=>c.current && !c.reads_clients);
     const names = list => esc(list.map(c=>c.name).join(', '));
-    if (old.length) lines.push(`<b>${names(old)}</b>: the last report is too old, so ${old.length===1 ? 'its' : 'their'} clients are not listed.`);
-    if (blind.length) lines.push(`<b>${names(blind)}</b>: Aruba controllers give Stratum their access points and SSIDs, but no single clients.`);
-    if (data.controllers.some(c=>c.platform==='unifi')) lines.push('<b>UniFi</b> does not report how long a move between access points takes. Signal and channel use need a console that accepts the API key for its older reads.');
-    if (data.controllers.some(c=>c.platform==='fortiap')) lines.push('<b>FortiGate</b> does not report how long a move between access points takes.');
+    if (old.length) lines.push(`<b>${names(old)}</b>: the last report is too old, so ${old.length===1 ? 'its' : 'their'} clients are missing.`);
+    if (blind.length) lines.push(`<b>${names(blind)}</b>: Aruba controllers do not report single clients.`);
+    if (data.controllers.some(c=>c.platform==='unifi')) lines.push('<b>UniFi</b> does not report roaming time. Signal and channel use need a console that accepts the API key.');
+    if (data.controllers.some(c=>c.platform==='fortiap')) lines.push('<b>FortiGate</b> does not report roaming time.');
     return lines.length ? `<section class="panel"><div class="panel-title"><h2>What is missing</h2></div><ul class="wh-missing">${lines.map(l=>`<li>${l}</li>`).join('')}</ul></section>` : '';
   }
   function draw(root, data) {
     const every = !$('site').value, t = data.totals;
     if (!data.controllers.length) {
-      root.innerHTML = `<section class="panel">${empty('wifi','No wireless controller yet','Add your wireless controller on Devices. Wi-Fi health then explains why a client’s wireless is bad.')}</section>`;
+      root.innerHTML = `<section class="panel">${empty('wifi','No wireless controller yet','Add your wireless controller under Devices.')}</section>`;
       return;
     }
     if (state.code && !data.causes.some(c=>c.code===state.code)) state.code = '';
@@ -72,8 +72,8 @@ const wifiHealth = (() => {
       <p>${esc(c.fix)}</p><small>${c.aps.length<5 ? 'On' : 'Most on'} ${c.aps.map(a=>`${esc(a.name || 'an unnamed access point')}${every && a.site ? `, ${esc(a.site)}` : ''} (${formatCount(a.n)})`).join(' · ')}</small></li>`;
     root.innerHTML = `<div class="wifi-health">
       <section class="panel"><div class="wclient-stats">${tile('','Wireless clients',data.total)}${tile('poor','Poor',t.poor)}${tile('fair','Fair',t.fair)}${tile('good','Good',t.good)}${t.unknown ? tile('unknown','Not enough data',t.unknown) : ''}</div>
-        <p class="wclient-meta">From the last report of each controller, and where each client was in the last hour.</p></section>
-      ${data.causes.length ? `<section class="panel"><div class="panel-title"><h2>Main causes</h2></div><p class="wclient-meta">Choose one to see its clients. A cause that many clients share on one access point is best fixed there.</p><ul class="wh-causes">${data.causes.map(cause).join('')}</ul></section>` : ''}
+        </section>
+      ${data.causes.length ? `<section class="panel"><div class="panel-title"><h2>Main causes</h2></div><p class="wclient-meta">Choose one to see its clients. When many share a cause, fix the access point.</p><ul class="wh-causes">${data.causes.map(cause).join('')}</ul></section>` : ''}
       <section class="panel"><div class="panel-title"><h2>Clients</h2><input type="search" aria-label="Find a wireless client" placeholder="Name, address, access point or SSID" value="${esc(state.query)}"></div>
         <div class="wh-clients"></div></section>${coverage(data)}</div>`;
     const rows = () => {

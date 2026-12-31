@@ -51,14 +51,14 @@ const replacementView = (() => {
   function unmatched(v) {
     const rows = v.ports.filter(p => p.state === 'missing');
     if (!rows.length) return '';
-    return `<details open data-keep="map"><summary>${plural(rows.length,'port')} without a match</summary><p>The new switch has no port with the same name. ${v.free.length ? 'Choose where each one moves to, or leave it out.' : 'It has no free port either, so they are left out.'}</p>
+    return `<details open data-keep="map"><summary>${plural(rows.length,'port')} without a match</summary><p>No port with the same name. ${v.free.length ? 'Choose where each one goes, or leave it out.' : 'No free port either, so they are left out.'}</p>
       ${v.free.length ? `<div class="replace-map">${rows.map(p => `<label><span>${esc(p.old)}</span><select data-map="${esc(p.old)}"><option value="">Leave out</option>${v.free.map(n => `<option ${picks[p.old] === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`).join('')}</div>` : `<p>${esc(rows.map(p => p.old).join(', '))}</p>`}</details>`;
   }
   function heldPorts(v) {
     const rows = v.ports.filter(p => p.state === 'held');
     if (!rows.length) return '';
     return `<label class="check replace-held"><input type="checkbox" id="replace-links" ${links ? 'checked' : ''}><span>Also set ${esc(rows.slice(0,6).map(p => p.new).join(', '))}${rows.length > 6 ? ` and ${rows.length-6} more` : ''}
-      <small>Stratum may be reaching the new switch through ${rows.length === 1 ? 'this port' : 'these ports'}. ${rows.length === 1 ? 'It is' : 'They are'} set last, but a wrong setting can cut the switch off until someone is at it.</small></span></label>`;
+      <small>Stratum may be reaching the switch through ${rows.length === 1 ? 'this port' : 'these ports'}. ${rows.length === 1 ? 'It is' : 'They are'} set last; a wrong setting can cut it off until someone is there.</small></span></label>`;
   }
   function linkCheck(v) {
     if (!v.new.answered || !v.had_links) return '';
@@ -78,13 +78,13 @@ const replacementView = (() => {
   function intro(v) {
     const t = v.tally;
     if (v.state === 'running') return `<p role="status"><b>${v.vlans.state === 'todo' ? 'Creating VLANs' : `Setting ports: ${t.done+t.failed} of ${t.ports-t.left}`}</b></p>
-      <progress max="${Math.max(1,t.ports-t.left)}" value="${t.done+t.failed}"></progress><p>You can close this window. Stratum carries on, and Replace on the switch's page opens it again.</p>`;
-    if (v.state === 'asked') return '<p><b>Waiting for approval.</b> A second administrator has to approve this under Configuration › Approvals. It starts by itself then.</p>';
+      <progress max="${Math.max(1,t.ports-t.left)}" value="${t.done+t.failed}"></progress><p>You can close this window. Replace on the switch's page opens it again.</p>`;
+    if (v.state === 'asked') return '<p><b>Waiting for approval</b> by a second administrator, under Configuration › Approvals. Then it starts by itself.</p>';
     if (v.state === 'paused') return `<p class="approval-warning"><b>Paused.</b> ${esc(v.note)}</p><p>${t.done} of ${plural(t.ports,'port')} done.</p>`;
     if (v.state === 'loaded') return `<p><b>${t.done === t.ports ? `All ${plural(t.ports,'port')} are set as they were.` : `${t.done} of ${plural(t.ports,'port')} are set as they were.`}</b> ${esc(v.note)}</p>`;
-    if (!v.sends) return `<p>${v.ports.length ? 'Stratum cannot set ports on this platform. It checks the links below.' : v.backup ? 'Stratum cannot put ports back from this backup. It checks the links below.' : 'There is no backup of the old switch, so its ports cannot be put back. Stratum checks the links below.'}</p>`;
-    if (!v.new.answered) return `<p>When the new switch answers, Stratum can put back ${plural(v.vlans.total,'VLAN')} and ${plural(t.ports,'port')} from the backup.</p>`;
-    return `<p>Stratum can put back <b>${plural(v.vlans.total,'VLAN')} and ${plural(t.ports-t.left,'port')}</b> from the backup: description, on or off, access or trunk, VLANs, PoE and the other port settings. Each port is read first and checked afterwards.</p>`;
+    if (!v.sends) return `<p>${v.ports.length ? 'Ports cannot be set on this platform. Only the links are checked.' : v.backup ? 'Ports cannot be put back from this backup. Only the links are checked.' : 'No backup of the old switch, so its ports cannot be put back. Only the links are checked.'}</p>`;
+    if (!v.new.answered) return `<p>Once the new switch answers, ${plural(v.vlans.total,'VLAN')} and ${plural(t.ports,'port')} can be put back from the backup.</p>`;
+    return `<p>Puts back <b>${plural(v.vlans.total,'VLAN')} and ${plural(t.ports-t.left,'port')}</b> from the backup, with all port settings. Each port is read first and checked afterwards.</p>`;
   }
 
   function draw(d, v) {
@@ -104,10 +104,10 @@ const replacementView = (() => {
     body().innerHTML = `<div id="replacement">${units(v)}${intro(v)}
       ${v.blocked && idle ? `<p class="approval-warning">${esc(v.blocked)}</p>` : ''}
       ${v.vlans.note ? `<p class="approval-warning">${esc(v.vlans.note)}</p>` : ''}
-      ${v.partial && v.state !== 'running' ? '<p class="approval-warning">This backup is from before Stratum stored which ports are edge ports (PortFast). Check that setting yourself.</p>' : ''}
+      ${v.partial && v.state !== 'running' ? '<p class="approval-warning">This backup does not say which ports are edge ports (PortFast). Check that yourself.</p>' : ''}
       ${v.names.length && v.state === 'loaded' ? `<details data-keep="names"><summary>${plural(v.names.length,'VLAN name')} to set by hand</summary>${list(v.names)}</details>` : ''}
       ${v.sends && idle && v.new.answered ? unmatched(v)+heldPorts(v) : ''}${v.state !== 'ready' ? portNotes(v) : ''}
-      ${v.lines.length ? `<details data-keep="lines"><summary>Configuration lines</summary><p>What this amounts to on a new switch. Only settings that differ are sent.</p>${code(v.lines)}</details>` : ''}
+      ${v.lines.length ? `<details data-keep="lines"><summary>Configuration lines</summary><p>On a new switch. Only differences are sent.</p>${code(v.lines)}</details>` : ''}
       ${v.state !== 'ready' && v.ports.length ? `<details data-keep="ports"><summary>Each port</summary><ul class="replace-ports">${v.ports.map(p => `<li><span>${esc(p.new || p.old)}${p.new && p.new !== p.old ? ` <small>was ${esc(p.old)}</small>` : ''}</span>${badge(states[p.state])}</li>`).join('')}</ul></details>` : ''}
       ${linkCheck(v)}${v.state !== 'running' && v.new.answered ? rest(v) : ''}
       ${go && v.approval ? '<label>Reason for the approver · optional <input type="text" id="replace-reason" maxlength="300"></label>' : ''}
@@ -149,8 +149,8 @@ const replacementView = (() => {
         try {
           const r = await api(base(d.id)+'/rest');
           if (!box.isConnected) return;
-          target.innerHTML = !r.ready ? '<p>Stratum compares the new switch with the old backup once it has a backup of the new one. That comes with one of the next polls.</p>'
-            : `<p>Addresses, routing, port-channels, users and passwords are never sent. ${r.supported ? r.lines.length ? 'These lines make up the difference to the old backup.' : 'Nothing else differs from the old backup.' : ''}</p>
+          target.innerHTML = !r.ready ? '<p>Compared with the old backup after one of the next polls.</p>'
+            : `<p>Addresses, routing, port-channels, users and passwords are never sent. ${r.supported ? r.lines.length ? 'These lines are the difference to the old backup.' : 'Nothing else differs from the old backup.' : ''}</p>
               ${r.lines.length ? code(r.lines) : ''}${r.manual.length ? '<h4>By hand</h4>'+list(r.manual) : ''}${r.lines.length || !r.supported ? list(r.notes) : ''}`;
           if (r.ready) box.dataset.loaded = v.state;
           const b = document.createElement('button');

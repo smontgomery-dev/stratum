@@ -9,9 +9,9 @@
 let accessInfo = null, accessNote = '', accessForm = null;
 const accessEsc = v => escapeText(v ?? '');
 const accessModes = {
-  off:['Off','Stratum sign-in is unchanged. Addresses can be set up, tested and people bound.'],
-  access:['Access addresses','Operational addresses sign people in through Cloudflare Access; the password form closes there. The server\'s own address keeps passwords while you move.'],
-  enforced:['Enforced','Every dashboard request on every address needs Cloudflare Access. No password sign-in. Recovery: docker compose exec api python db.py --access-mode off'],
+  off:['Off','Sign-in is unchanged. Addresses can be set up and tested.'],
+  access:['Access addresses','Operational addresses use Cloudflare Access only. The server\'s own address keeps passwords.'],
+  enforced:['Enforced','Every address needs Cloudflare Access. No password sign-in. Recovery: docker compose exec api python db.py --access-mode off'],
 };
 
 function readAccess(force=false) {
@@ -39,9 +39,9 @@ function accessAppForm() {
     ${field('team_domain','Cloudflare team domain','Such as stratumnetops.cloudflareaccess.com','required')}
     ${field('audience','Application Audience (AUD) tag','Cloudflare Zero Trust › Access › Applications › this application › Overview')}
     ${field('entra_tenant','Microsoft 365 tenant ID','Entra admin center › Overview › Tenant ID. Required for a customer address.')}
-    ${field('idp','Cloudflare identity provider ID (for your records)','Settings › Authentication › the SAML provider. Cloudflare enforces which provider each application allows.')}
+    ${field('idp','Cloudflare identity provider ID (for your records)','Settings › Authentication › the SAML provider.')}
     <div class="actions"><button type="submit" class="primary">Save address</button><button type="button" data-access-cancel>Cancel</button>
-      <small>Changing the team, AUD or tenant sets the address back to draft and ends its sessions.</small></div></form>`;
+      <small>Changing the team, AUD or tenant sets it back to draft and ends its sessions.</small></div></form>`;
 }
 function accessPeople(app) {
   const links = app.links.map(l=>`<li><b>${accessEsc(l.username)}</b> ← ${accessEsc(l.email)}${l.entra ? ' · Entra object bound' : ''}${l.disabled ? ' · disabled' : ''}
@@ -68,11 +68,11 @@ function accessPanel() {
       ${accessPeople(a)}</article>`).join('');
   return `<section class="panel" id="access-panel"><div class="panel-title"><h2>Cloudflare Access</h2><small class="topology-meta">Microsoft 365 → Cloudflare Access → Stratum</small>
       ${info.limited ? '' : '<button type="button" class="primary" data-access-add>Add address</button>'}</div>
-    <p class="view-note">Cloudflare Access signs people in with their organization's Microsoft 365. Stratum checks the signed token on every request and decides what they may do. Email alone never links an account: invite, let them sign in at the address, then approve.</p>
+    <p class="view-note">People sign in with their own Microsoft 365 through Cloudflare Access. Invite them, let them sign in, then approve them. Email alone never links an account.</p>
     ${(info.warnings || []).map(w=>`<p class="alert">${accessEsc(w)}</p>`).join('')}
     ${accessNote ? `<p class="auth-note" role="status">${accessEsc(accessNote)}</p>` : ''}
     ${modes ? `<form class="settings-form access-modes" id="access-mode">${modes}
-      <p><small>Enforced needs an operational internal address (${ready.internal ? 'yes' : 'no'}), a bound Global administrator (${ready.admins || 0}) and this session to come through it (${ready.via_internal ? 'yes' : 'no'}).</small></p></form>` : ''}
+      <p><small>Enforced needs an operational internal address (${ready.internal ? 'yes' : 'no'}), a bound Global administrator (${ready.admins || 0}) and this session through it (${ready.via_internal ? 'yes' : 'no'}).</small></p></form>` : ''}
     ${accessForm ? accessAppForm() : ''}
     <div class="access-apps">${apps || '<p class="view-note">No addresses yet. Add the internal management address first.</p>'}</div></section>`;
 }
@@ -130,6 +130,6 @@ $('settings-view').addEventListener('submit', e=>{
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
     accessCall('settings/authentication/access/invite', {app:e.target.dataset.accessInvite, ...f},
-      `${f.username} is invited. They open the address and sign in with Microsoft 365, then you approve them here.`);
+      `${f.username} is invited. Approve them here after their first sign-in.`);
   }
 });

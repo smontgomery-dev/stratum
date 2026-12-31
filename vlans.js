@@ -216,12 +216,12 @@ const siteVlans = (() => {
     return `<section class="vlan-detail" aria-label="${esc(vlanLabel(r.id))} clients">
       <div class="panel-title"><h2>${esc(vlanLabel(r.id))} · ${formatCount(r.clients.length)} ${r.clients.length===1?'client':'clients'}</h2>
         <button data-vclose aria-label="Close">${icon('close')}</button></div>
-      ${r.id===UNKNOWN ? '<p class="wclient-meta">These clients have no VLAN in any switch MAC table, and their IP address is outside every gateway subnet Stratum has read.</p>' : '<section data-notes aria-label="Notes on this VLAN" hidden></section>'}
+      ${r.id===UNKNOWN ? '<p class="wclient-meta">No VLAN is known for these clients, and no gateway subnet matches.</p>' : '<section data-notes aria-label="Notes on this VLAN" hidden></section>'}
       ${sorted.length ? table(['Client','IP address','MAC address','Type','Connected to'],sorted.map(c=>[
         esc(c.name || 'No name reported'),`<span class="mono">${esc(c.ip || null)}</span>`,`<span class="mono">${esc(c.mac || null)}</span>`,
         c.kind==='wired' ? `<span class="client-kind wired">${icon('ports')}Wired</span>` : `<span class="client-kind wireless">${icon('wifi')}Wireless</span>`,
         `<span class="client-where"><span>${esc(c.where)}</span>${from(c) ? `<small>${esc(from(c))}</small>` : ''}</span>`]))
-        : empty('ports','No clients on this VLAN','The VLAN has a gateway on a switch, but no client was reported on it.')}
+        : empty('ports','No clients on this VLAN','The VLAN has a gateway, but no clients.')}
       <div class="discovery-foot" ${all.length>size?'':'hidden'}><small>${state.start+1}–${Math.min(state.start+size,all.length)} of ${formatCount(all.length)}</small>
         <button data-vpage="-1" ${state.start?'':'disabled'}>Previous</button><button data-vpage="1" ${state.start+size<all.length?'':'disabled'}>Next</button></div>
     </section>`;
@@ -229,7 +229,7 @@ const siteVlans = (() => {
   function draw() {
     const root = view();
     if (!$('site').value && !scoped().length) {
-      root.innerHTML = `<div class="panel">${empty('ports','No devices in this view','VLANs appear after switches or wireless controllers are enrolled and polled.')}</div>`;
+      root.innerHTML = `<div class="panel">${empty('ports','No devices in this view','VLANs appear after the first poll of a switch or controller.')}</div>`;
       return;
     }
     const all = data?.rows || [];
@@ -263,7 +263,7 @@ const siteVlans = (() => {
       `<span class="vlan-subnets">${subnets(r)}</span>`,formatCount(r.clients.length),formatCount(r.wired),formatCount(r.wireless),
       esc([...r.ssids].sort(collator.compare).join(', ') || null),esc([...r.switches].sort(collator.compare).join(', ') || null)
     ])) : empty('search',all.length ? 'No matching VLANs' : 'No VLANs reported',
-      all.length ? 'Try a different search.' : 'VLANs appear once a switch reports its MAC table or routing table, or a controller reports its stations.');
+      all.length ? 'Try a different search.' : 'VLANs appear once a switch or controller reports them.');
     const area = root.querySelector('.vlan-list');
     const fresh = area.dataset.html!==body;
     if (fresh) { area.dataset.html = body; area.innerHTML = body }

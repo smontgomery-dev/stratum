@@ -40,7 +40,7 @@ const portConfig = (() => {
   // Ports with settings of their own: not VLAN interfaces, loopbacks and the like.
   const physical = p => !/^(vlan|vl|loopback|lo|tunnel|tu|nve|null|mgmt|bdi|vxlan|bluetooth|appgigabit)[-\s]?\d/i.test(p.port);
   const pending = job => ['queued','sending'].includes(job?.state);
-  const WITHOUT = 'Without automatic undo, somebody has to put the settings back at the switch if this cuts Stratum off.';
+  const WITHOUT = 'Without automatic undo, somebody has to fix it at the switch if this cuts Stratum off.';
   const speedName = v => v==='auto' ? 'Automatic' : +v>=1000 ? (+v/1000)+' Gb/s' : v+' Mb/s';
   const url = () => 'devices/'+ctx.d.id+'/port-config';
 
@@ -82,7 +82,7 @@ const portConfig = (() => {
       // Stratum lost the switch, which is putting the old settings back by itself.
       const undoing = view.job.code === 'undoing';
       if (undoing && !told) { told = true; lost(view.job.message) }
-      if (Date.now()-started > (undoing ? UNDOING : WAIT)) throw Error('The switch has not answered yet. It is polled every couple of minutes; try again shortly.');
+      if (Date.now()-started > (undoing ? UNDOING : WAIT)) throw Error('The switch has not answered yet. Try again shortly.');
       // Port jobs run at once, so the answer is usually there within a second or two.
       await new Promise(done => { timer = setTimeout(done, undoing ? 5000 : Date.now()-started < 10000 ? 500 : 1500) });
       if (mine !== run || !alive()) return null;
@@ -215,7 +215,7 @@ const portConfig = (() => {
       ${unifi && !preview() && ['auto','custom'].includes(config.poe) && ctx.p.poe ? '<div id="pc-power"><button type="button" class="pc-link" id="pc-cycle">Restart the power of this port (PoE)</button></div>' : ''}
       <datalist id="pc-vlans">${view.vlans.map(id => `<option value="${id}">`).join('')}</datalist>
       <div id="pc-summary" class="pc-summary" aria-live="polite"></div>
-      ${ctx.noUndo ? '<label class="pc-check"><input type="checkbox" name="without_undo"><span>Apply without automatic undo. This switch could not hold one for the last change.</span></label>' : ''}
+      ${ctx.noUndo ? '<label class="pc-check"><input type="checkbox" name="without_undo"><span>Apply without automatic undo. This switch could not hold one last time.</span></label>' : ''}
       <div id="pc-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>Review</button></div>
     </form>`);
@@ -241,7 +241,7 @@ const portConfig = (() => {
         if (!off('native_vlan') && !(listed && config.native_vlan == null && !f.native_vlan.value.trim())) s.native_vlan = vlan('native_vlan', 'Native VLAN');
         if (!off('allowed_vlans')) {
           const list = f.allowed_vlans.value.replace(/\s+/g, '').toLowerCase() || 'all';
-          if (!['all','none'].includes(list) && !/^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(list)) throw Error('Allowed VLANs is a list such as 10,20,30-40. Leave it empty for all.');
+          if (!['all','none'].includes(list) && !/^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(list)) throw Error('Enter VLANs like 10,20,30-40, or leave empty for all.');
           s.allowed_vlans = list;
         }
       }
@@ -253,7 +253,7 @@ const portConfig = (() => {
       for (const name of ['bpdu_guard','speed','duplex','poe']) if (!off(name) && f[name].value !== 'custom') s[name] = f[name].value;
       if (!off('storm')) {
         const text = f.storm.value.trim().replace(/%$/, '');
-        if (text && !(+text > 0 && +text < 100)) throw Error('Storm control is a percentage between 0.01 and 99.99. Leave it empty for off.');
+        if (text && !(+text > 0 && +text < 100)) throw Error('Enter 0.01 to 99.99 percent, or leave empty for off.');
         if (text) s.storm = String(+text);
         else if (config.storm !== 'custom') s.storm = 'off';
       }
@@ -277,7 +277,7 @@ const portConfig = (() => {
         unknown = [s.access_vlan, s.native_vlan, s.voice_vlan].filter(n => Number.isInteger(n) && n !== 1 && view.vlans.length && !view.vlans.includes(n));
       } catch { changes = null }
       $('pc-vlan-hint').hidden = !unknown.length;
-      $('pc-vlan-hint').textContent = unknown.length ? `VLAN ${unknown.join(', ')} is not in use on this switch yet. Make sure it exists.` : '';
+      $('pc-vlan-hint').textContent = unknown.length ? `VLAN ${unknown.join(', ')} is not on this switch yet. Make sure it exists.` : '';
       $('pc-summary').innerHTML = changes?.length ? `<ul>${changes.join('')}</ul>` : '';
       $('pc-apply').disabled = busy || (changes !== null && !changes.length);
     }
@@ -439,7 +439,7 @@ const portConfig = (() => {
         <label>VLAN ID<input name="id" inputmode="numeric" maxlength="4" autocomplete="off" value="${escapeText(values.id ?? '')}" placeholder="1 to 4094"></label>
         <label>Name<input name="name" maxlength="15" autocomplete="off" spellcheck="false" value="${escapeText(values.name ?? '')}" placeholder="guest"></label>
         <label>Description<input name="description" maxlength="63" autocomplete="off" value="${escapeText(values.description ?? '')}" placeholder="Optional"></label></div>
-      <p class="pc-hint">Created on the FortiGate for all switches on this FortiLink. It has no IP address, DHCP or firewall policy until you add them on the FortiGate.</p>`}
+      <p class="pc-hint">Created on the FortiGate for this FortiLink, without IP address, DHCP or policy.</p>`}
       <div id="pc-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" data-pc-close>Close</button>${view.blocked ? '' : `<button class="primary" id="pc-apply">${view.approval ? 'Send for approval' : 'Create VLAN'}</button>`}</div>
     </form>`);
@@ -449,7 +449,7 @@ const portConfig = (() => {
       if (view.blocked) return;
       const fail = text => { $('pc-error').textContent = text; $('pc-error').hidden = false };
       const wanted = {id:+f.elements.id.value.trim(), name:f.elements.name.value.trim(), description:f.elements.description.value.trim()};
-      if (!Number.isInteger(wanted.id) || wanted.id < 1 || wanted.id > 4094) return fail('The VLAN ID must be a number from 1 to 4094.');
+      if (!Number.isInteger(wanted.id) || wanted.id < 1 || wanted.id > 4094) return fail('The VLAN ID must be 1 to 4094.');
       if (!wanted.name) return fail('Enter a name.');
       const mine = ++run;
       $('pc-apply').disabled = true;
@@ -493,7 +493,7 @@ const portConfig = (() => {
     } catch (err) { if (mine === run) problem('Could not load the VRFs', err.message) }
   }
   function vrfTable(view) {
-    if (!view.vrfs) return view.sends ? '<p>The VRFs of this switch have not been read yet.</p>' : '';
+    if (!view.vrfs) return view.sends ? '<p>VRFs have not been read yet.</p>' : '';
     if (!view.vrfs.length) return '<p>This switch has no VRFs besides the default one.</p>';
     const families = view.fields.includes('ipv4'), rd = view.fields.includes('rd');
     const ports = list => !list ? '—' : !list.length ? 'None'
@@ -515,7 +515,7 @@ const portConfig = (() => {
         ${has('ipv4') ? `<label class="pc-check"><input type="checkbox" name="ipv4"${values.ipv4 === false ? '' : ' checked'}><span>IPv4 routing</span></label>
         <label class="pc-check"><input type="checkbox" name="ipv6"${values.ipv6 ? ' checked' : ''}><span>IPv6 routing</span></label>` : ''}
         ${view.can_save ? `<label class="pc-check"><input type="checkbox" name="save"${values.save === false ? '' : ' checked'}><span>Save to startup, so the VRF survives a restart</span></label>` : ''}</div>
-      <p class="pc-hint">${view.sends ? 'A new VRF has no interfaces, so adding it interrupts nothing.' : `Stratum does not send VRFs to ${escapeText(view.platform)} yet. It writes the commands for you to paste.`}</p>`}
+      <p class="pc-hint">${view.sends ? 'A new VRF interrupts nothing.' : `VRFs cannot be added on ${escapeText(view.platform)} from here yet. You get the commands to paste.`}</p>`}
       <div id="pc-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" data-pc-close>Close</button>${view.can_enable ? '<button type="button" id="pc-enable">Turn on port changes</button>' : ''}${view.blocked ? '' : '<button class="primary" id="pc-apply">Review</button>'}</div>
     </form>`);
@@ -547,7 +547,7 @@ const portConfig = (() => {
       <h3>Add VRF ${escapeText(wanted.name)}</h3>
       ${commands(d, plan.lines)}
       <p class="pc-hint">${!view.sends ? 'Paste these on the switch. Stratum sends nothing.'
-        : `Stratum checks that the name is free, adds the VRF and reads it back.${plan.save ? ' Then it saves the configuration to startup.' : ''}`}</p>
+        : `Checks the name, adds the VRF and reads it back.${plan.save ? ' Then it saves the configuration to startup.' : ''}`}</p>
       ${view.sends && view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       <div id="pc-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" id="pc-back">Back</button>${view.sends ? `<button class="primary" id="pc-apply">${view.approval ? 'Send for approval' : 'Add VRF'}</button>` : ''}</div>
@@ -591,7 +591,7 @@ const portConfig = (() => {
     const config = Object.fromEntries(Object.keys(FIELDS).map(f => [f, features.includes(f) ? base[f] : null]));
     const vlans = [...new Set(d.latest.ports.flatMap(x => [x.vlan, x.native_vlan, ...(x.tagged || [])]).map(Number).filter(n => n > 0 && n < 4095))].sort((a,b)=>a-b);
     const editable = mode === 'routed' ? features.filter(f => !['mode','access_vlan','voice_vlan','native_vlan','allowed_vlans','edge','bpdu_guard'].includes(f)) : features;
-    return {supported:features.length > 0, detail:'Stratum does not change ports on this platform yet. Use the command guide or the Remote console.',
+    return {supported:features.length > 0, detail:'Ports on this platform cannot be changed here yet. Use the command guide or console.',
       blocked:'', features, editable, speeds:SPEEDS, vlans, can_save:false,
       job:{id:'demo', code:'read', state:'done', config:{...config, channel:null}}};
   }
@@ -619,16 +619,16 @@ const portConfig = (() => {
     const risky = fields.some(f => ['mode','access_vlan','native_vlan','allowed_vlans'].includes(f)) || (fields.includes('enabled') && !after.enabled);
     const uplink = before.mode === 'trunk' && risky;
     const warnings = [];
-    if (uplink) warnings.push('This is a trunk. The change can cut off everything behind it, including Stratum\'s own path to this switch.');
+    if (uplink) warnings.push('This is a trunk. The change can cut off everything behind it, including Stratum\'s own path.');
     if (fields.includes('enabled') && !after.enabled) warnings.push('Shutting the port down disconnects whatever is plugged in.');
     if (fields.some(f => ['mode','access_vlan','native_vlan'].includes(f))) warnings.push('Connected devices lose the network for a few seconds.');
     return {changes:fields.map(f => ({field:f, label:FIELDS[f], before:show(f, before[f]), after:show(f, after[f])})),
       lines:d.platform === 'unifi-device' ? [] : ['interface '+port, ...order.filter(f => fields.includes(f)).map(f => line[f]()).filter(Boolean).map(x => ' '+x)],
       warnings, needs_confirm:uplink, save:false, after,
       undo_note:!uplink ? '' : ['iosxe','ios','nxos','eos','aoscx'].includes(d.platform)
-        ? 'If this cuts Stratum off, the switch puts the previous settings back by itself within about 4 minutes.'
-        : d.platform === 'unifi-device' ? 'If the switch stops reporting to its controller, Stratum puts the previous settings back in the controller.'
-        : 'This switch cannot undo a change by itself. If this cuts Stratum off, you need another way to reach it.'};
+        ? 'If this cuts Stratum off, the switch undoes it within about 4 minutes.'
+        : d.platform === 'unifi-device' ? 'If the switch stops reporting, Stratum undoes this in the controller.'
+        : 'This switch cannot undo a change by itself. If this cuts Stratum off, you need another way in.'};
   }
 
   // ---------------------------------------------------------------- several ports at once
@@ -705,7 +705,7 @@ const portConfig = (() => {
     if (text === 'none') return all;
     for (const part of (text === 'all' ? '1-4094' : text).split(',')) {
       const [a, b = a] = part.split('-').map(Number);
-      if (a < 1 || b > 4094 || a > b) throw Error('VLANs are numbers from 1 to 4094, such as 10,20,30-40.');
+      if (a < 1 || b > 4094 || a > b) throw Error('Enter VLANs from 1 to 4094, like 10,20,30-40.');
       for (let v = a; v <= b; v++) all.add(v);
     }
     return all;
@@ -759,7 +759,7 @@ const portConfig = (() => {
     const keep = [['','Leave as is']];
     const select = (name, choices) => `<select name="${name}">${[...keep, ...choices].map(([k,label]) => `<option value="${k}">${label}</option>`).join('')}</select>`;
     draw(`<form id="pc-form" novalidate>${steps(1)}
-      <p class="pc-hint pc-lead">Only what you set here changes. Everything else stays as it is on each port.</p>
+      <p class="pc-hint pc-lead">Only what you set here changes on each port.</p>
       <label>Description<input name="description" maxlength="64" autocomplete="off" placeholder="Leave as is"></label>
       <div class="pc-row"><span class="pc-label">Port</span>${seg('enabled', [...keep, ['true','On'], ['false','Off']])}</div>
       <div class="pc-row"><span class="pc-label">Type</span>${seg('mode', [...keep, ['access','Access'], ['trunk','Trunk']])}</div>
@@ -800,7 +800,7 @@ const portConfig = (() => {
       if (mode === 'trunk') {
         s.native_vlan = vlan('native_vlan', 'Native VLAN');
         const allowed = f.allowed_vlans.value.replace(/\s+/g, '').toLowerCase();
-        if (allowed && !['all','none'].includes(allowed) && !VLAN_LIST.test(allowed)) throw Error('Allowed VLANs is a list such as 10,20,30-40, or all.');
+        if (allowed && !['all','none'].includes(allowed) && !VLAN_LIST.test(allowed)) throw Error('Enter VLANs like 10,20,30-40, or all.');
         if (allowed) s.allowed_vlans = allowed;
       }
       s.voice_vlan = f.voice_vlan.value.trim().toLowerCase() === 'off' ? 'off' : vlan('voice_vlan', 'Voice VLAN');
@@ -808,7 +808,7 @@ const portConfig = (() => {
       if (f.edge.value) s.edge = f.edge.value === 'true';
       for (const k of ['bpdu_guard','speed','duplex']) if (f[k].value) s[k] = f[k].value;
       const storm = f.storm.value.trim().toLowerCase().replace(/%$/, '');
-      if (storm && storm !== 'off' && !(+storm > 0 && +storm < 100)) throw Error('Storm control is a percentage between 0.01 and 99.99, or off.');
+      if (storm && storm !== 'off' && !(+storm > 0 && +storm < 100)) throw Error('Enter 0.01 to 99.99 percent, or off.');
       if (storm) s.storm = storm === 'off' ? 'off' : String(+storm);
       for (const k of Object.keys(s)) if (s[k] === undefined) delete s[k];
       return s;
@@ -818,7 +818,7 @@ const portConfig = (() => {
       if (value('mode') === 'access') return ['', ''];
       const lists = ['add_vlans','remove_vlans'].map(name => f[name].value.replace(/\s+/g, ''));
       for (const text of lists) {
-        if (text && !VLAN_LIST.test(text)) throw Error('VLANs to add or remove are a list such as 10,20,30-40.');
+        if (text && !VLAN_LIST.test(text)) throw Error('Enter VLANs like 10,20,30-40.');
         if (text) vlanSet(text);
       }
       return lists;
@@ -953,7 +953,7 @@ const portConfig = (() => {
       approvalsView.refresh();
       drawBar();
       if (!live()) return;
-      note.textContent = (asked ? (asked === 1 ? '1 port waits' : asked+' ports wait')+' for a second administrator under Configuration › Approvals. Nothing was sent to the switches yet.' : 'Nothing was sent.')
+      note.textContent = (asked ? (asked === 1 ? '1 port waits' : asked+' ports wait')+' for approval under Configuration › Approvals. Nothing was sent to the switches yet.' : 'Nothing was sent.')
         +(failed && asked ? ' '+failed+' could not be sent for approval.' : '');
       return;
     }
@@ -989,8 +989,8 @@ const portConfig = (() => {
     });
     if (!live()) return;
     if (asked) approvalsView.refresh();
-    note.textContent = asked ? (asked === 1 ? '1 change waits' : asked+' changes wait')+' for a second administrator. Nothing was sent to the switches yet.'+(failed ? ' '+failed+' could not be sent for approval.' : '')
-      : (done === 1 ? '1 port changed' : done+' ports changed')+(failed ? ', '+failed+' not changed. Those keep their previous settings unless the line says otherwise.' : '.')
+    note.textContent = asked ? (asked === 1 ? '1 change waits' : asked+' changes wait')+' for approval. Nothing was sent to the switches yet.'+(failed ? ' '+failed+' could not be sent for approval.' : '')
+      : (done === 1 ? '1 port changed' : done+' ports changed')+(failed ? ', '+failed+' not changed and keep their settings, unless the line says otherwise.' : '.')
       +(unsaved.length ? ' Not saved to startup on '+unsaved.join(', ')+': use Save to startup on the switch page.' : '')
       +(preview() ? ' The demo was updated; nothing was sent.' : '');
     if (refused.length) {

@@ -104,7 +104,7 @@ operationsPages.audit = (() => {
   function draw(root) {
     const o = known.data;
     const pick = (name, all, list) => `<select name="${name}" aria-label="${all}">${options([['',all], ...list], filter[name])}</select>`;
-    root.innerHTML = `<p>Who signed in, who changed what, and from where. Open an entry to see the values before and after. Entries cannot be edited or removed here.</p>
+    root.innerHTML = `<p>Open an entry for the values before and after. Entries cannot be changed or removed.</p>
       <form id="audit-filter" class="op-row" role="search">
         <input type="search" name="q" maxlength="120" value="${esc(filter.q)}" placeholder="Search people, actions, devices, addresses" aria-label="Search the audit log">
         ${pick('actor','Everyone',o.actors.map(a => [a,a]))}

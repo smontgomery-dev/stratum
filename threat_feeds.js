@@ -30,7 +30,7 @@ const threatIntelView = (() => {
     if (state.asking) return '<p class="wclient-meta">Looking…</p>';
     if (!a) return '';
     if (a.error) return `<p class="wclient-meta" role="alert">${esc(a.error)}</p>`;
-    if (!a.listed) return `<div class="ti-answer"><b>${icon('check')}${mono(a.query)} is not on any list.</b><p>${a.note ? esc(a.note) : `Checked as ${esc(a.kind === 'address' ? 'an address' : 'a ' + a.kind)} against ${formatCount(a.indicators)} entries. Not listed does not prove it is safe: new threats take time to reach the lists.`}</p></div>`;
+    if (!a.listed) return `<div class="ti-answer"><b>${icon('check')}${mono(a.query)} is not on any list.</b><p>${a.note ? esc(a.note) : `Checked as ${esc(a.kind === 'address' ? 'an address' : 'a ' + a.kind)} against ${formatCount(a.indicators)} entries. Not listed does not mean safe.`}</p></div>`;
     const top = a.lists[0];
     return `<div class="ti-answer bad"><b>${icon('warning')}${mono(a.query)} is on ${plural(a.lists.length, 'list')}.</b>
       <p>Strongest: ${esc(top.category)} (${levels[top.severity].toLowerCase()}).${a.note ? ' ' + esc(a.note) : ''}</p>
@@ -53,11 +53,11 @@ const threatIntelView = (() => {
       `${kinds[m.kind] || esc(m.kind)} ${mono(m.indicator)}${m.port ? ` <small class="muted">${esc(m.port)}</small>` : ''}${m.via && m.via !== 'firewall' ? `<small class="port-sub">from ${via[m.via] || esc(m.via)}</small>` : ''}`,
       `<span class="badge ${tones[m.severity]}">${esc(m.category)}</span>`, lists(m.lists),
       `${formatCount(m.hits)}${m.blocked ? `<small class="port-sub">${m.blocked >= m.hits ? 'all blocked' : formatCount(m.blocked) + ' blocked'}</small>` : ''}`, when(m.last)]))}</div>`
-      : `<p class="wclient-meta">${all.length ? 'Only matches on low-weight lists (scanners, Tor exits, brute force sources). They are context, not findings.' : 'Nothing on this network touched a listed address or domain in the last 7 days.'}</p>`;
+      : `<p class="wclient-meta">${all.length ? 'Only on low-weight lists (scanners, Tor exits, brute force). Context, not a finding.' : 'Nothing here touched a listed address or domain in 7 days.'}</p>`;
     const c = seen.compared;
-    const from = !c ? '' : `<p class="wclient-meta">Compared: addresses in firewall logs (${c.traffic ? 'newest ' + ago(c.traffic) + ' ago' : 'none arrived'}), names in firewall logs (${c.dns ? 'newest ' + ago(c.dns) + ' ago' : 'none arrived'}), and names from a DHCP/DNS agent (${c.agent ? 'newest ' + ago(c.agent) + ' ago' : 'none arrived'}).${c.dns || c.agent ? '' : ' Without names, a lookup of a bad domain cannot be found.'}</p>`;
+    const from = !c ? '' : `<p class="wclient-meta">Compared: firewall addresses (${c.traffic ? 'newest ' + ago(c.traffic) + ' ago' : 'none arrived'}), firewall names (${c.dns ? 'newest ' + ago(c.dns) + ' ago' : 'none arrived'}) and DHCP/DNS agent names (${c.agent ? 'newest ' + ago(c.agent) + ' ago' : 'none arrived'}).${c.dns || c.agent ? '' : ' Without names, bad domains cannot be found.'}</p>`;
     return `<section class="panel"><div class="panel-title"><h2>Seen on your network</h2><span class="muted">last 7 days</span></div>
-      <p class="wclient-meta">Firewall logs, flow records, DNS lookups, VPN sign-ins and each site's own Internet address are compared with the lists. Strong matches also appear under Suspicious clients, where you can act on them.</p>
+      <p class="wclient-meta">Firewall logs, flows, DNS lookups, VPN sign-ins and your internet addresses are compared. Strong matches also show under Suspicious clients.</p>
       ${from}${body}
       ${rows.length > shown.length ? `<p class="wclient-meta"><button type="button" class="link" data-more>Show more</button> ${formatCount(shown.length)} of ${formatCount(rows.length)} are shown.</p>` : ''}
       ${weak ? `<p class="wclient-meta"><label class="inline"><input type="checkbox" data-weak ${state.weak ? 'checked' : ''}> Also show ${plural(weak, 'match', 'matches')} on low-weight lists</label></p>` : ''}</section>`;
@@ -72,7 +72,7 @@ const threatIntelView = (() => {
       const [tone, label] = states[f.state] || ['muted', f.state];
       const on = !['consent', 'disabled'].includes(f.state);
       return [`<a href="${safe(f.info)}" target="_blank" rel="noopener noreferrer">${esc(f.name)}</a>`,
-        `<span class="badge ${tones[f.severity]}" title="${f.guard ? 'Not a threat list. A site on it is never flagged as a whole.' : f.severity === 'low' ? 'Adds context to other findings. Never a finding alone.' : 'Raises a finding under Suspicious clients.'}">${esc(f.category)}</span>`,
+        `<span class="badge ${tones[f.severity]}" title="${f.guard ? 'Not a threat list. A site on it is never flagged.' : f.severity === 'low' ? 'Adds context to other findings. Never a finding alone.' : 'Raises a finding under Suspicious clients.'}">${esc(f.category)}</span>`,
         holds(f, d.kind_words), `<span class="badge ${tone}">${label}</span>${f.error ? `<small class="port-sub">${esc(f.error)}</small>` : ''}`,
         f.fetched ? `${when(f.fetched)}<small class="port-sub">every ${f.hours} hours</small>` : '—', esc(f.licence),
         ...(sw ? [f.state === 'off' ? '' : `<label class="inline"><input type="checkbox" data-feed="${esc(f.id)}" data-terms="${esc(f.terms)}" data-name="${esc(f.name)}" data-licence="${esc(f.licence)}" ${on ? 'checked' : ''}> Use</label>`] : [])];
@@ -94,17 +94,17 @@ const threatIntelView = (() => {
   }
   function settings(d) {
     if (!platformAdmin || !d.enabled) return '';
-    const vt = d.vt_key ? (d.vt ? `On: the most-reached public destinations are checked each refresh, ${formatCount(d.vt_checked)} answers kept. ${d.vt_minimum} or more engines must call one malicious.` : 'Key saved, lookups off.') : 'Not set up.';
+    const vt = d.vt_key ? (d.vt ? `On: ${formatCount(d.vt_checked)} answers kept. ${d.vt_minimum} or more engines must call a destination malicious.` : 'Key saved, lookups off.') : 'Not set up.';
     return `<details class="ip-group" data-group="settings" ${state.open.settings ? 'open' : ''}><summary>Keys and allowlist</summary>
       <div class="ti-settings">
-      ${keyForm(d, 'abuse')}<p class="wclient-meta">Adds URLhaus, ThreatFox and MalwareBazaar. abuse.ch allows free use for non-profit purposes within fair limits. A business may need a paid plan from Spamhaus.</p>
-      ${keyForm(d, 'abuseipdb')}<p class="wclient-meta">Adds the 10,000 addresses most reported for abuse. The free plan allows 5 downloads a day, and Stratum makes one.</p>
-      ${keyForm(d, 'otx')}<p class="wclient-meta">Adds the indicators in the AlienVault OTX pulses your account follows. Anyone can publish a pulse, so these only add context to other findings.</p>
+      ${keyForm(d, 'abuse')}<p class="wclient-meta">Adds URLhaus, ThreatFox and MalwareBazaar. Free for non-profit use; a business may need a paid plan.</p>
+      ${keyForm(d, 'abuseipdb')}<p class="wclient-meta">Adds the 10,000 addresses most reported for abuse. The free plan is enough.</p>
+      ${keyForm(d, 'otx')}<p class="wclient-meta">Adds the AlienVault OTX pulses you follow. Context only: anyone can publish one.</p>
       <form class="op-row" data-key="vt_key"><label>VirusTotal API key <input name="key" type="password" autocomplete="off" maxlength="100" ${d.vt_key_env ? 'disabled' : ''}
         placeholder="${d.vt_key_env ? 'Set on the server (STRATUM_VIRUSTOTAL_KEY)' : d.vt_key ? 'Saved. Enter a new key to replace it.' : 'Optional'}"></label>
         ${d.vt_key_env ? '' : `<button class="primary">Save key</button>${d.vt_key ? '<button type="button" data-remove-key="vt_key">Remove key</button>' : ''}`}
         ${d.vt_key ? `<label class="inline"><input type="checkbox" data-vt ${d.vt ? 'checked' : ''}> Look up top destinations</label>` : ''}</form>
-      <p class="wclient-meta">VirusTotal: ${esc(vt)}${d.vt_error ? ' ' + esc(d.vt_error) : ''} Unlike the lists, this sends the public addresses and domains your clients reach most to VirusTotal (never a client or a site). VirusTotal's free key is not allowed in commercial products.</p>
+      <p class="wclient-meta">VirusTotal: ${esc(vt)}${d.vt_error ? ' ' + esc(d.vt_error) : ''} This sends the public addresses and domains your clients reach most to VirusTotal, never a client or site. The free key is not for commercial products.</p>
       <form class="ti-allow" data-allow><label>Never match these domains (one per line, subdomains included)<textarea name="domains" rows="4" spellcheck="false" placeholder="partner.example.com">${esc(d.allow.domains.join('\n'))}</textarea></label>
         <label>Never match these addresses or networks<textarea name="ips" rows="4" spellcheck="false" placeholder="203.0.113.0/24">${esc(d.allow.ips.join('\n'))}</textarea></label>
         <div><button class="primary">Save allowlist</button></div></form>
@@ -118,10 +118,10 @@ const threatIntelView = (() => {
     return `<section class="panel"><div class="panel-title"><h2>Sources</h2>${sw ? `<button type="button" data-refresh ${d.running || d.pending ? 'disabled' : ''}>${d.running ? 'Refreshing…' : d.pending ? 'Refresh queued' : 'Refresh now'}</button>` : ''}</div>
       ${state.note ? `<p class="wclient-meta" role="alert">${esc(state.note)}</p>` : ''}
       ${d.failed ? `<p class="wclient-meta" role="alert">${esc(d.failed)}</p>` : ''}
-      ${failing ? `<p class="wclient-meta">${icon('warning')} ${plural(failing, 'list')} could not be read at the last try. Stratum tries again every hour and keeps the last good copy for 30 days.</p>` : ''}
-      ${group(d, 'free', 'Free for anyone', 'Used unless you switch one off. Stratum downloads each list by itself and never sends anything about your network.', free, sw, true)}
-      ${group(d, 'keyed', 'Free with an account key', 'These start once their key is saved under Keys and allowlist.', keyed, sw, true)}
-      ${group(d, 'limited', 'Not for commercial use', 'Their publishers allow private or non-profit use only, or want to be asked first. They stay off until a platform administrator decides the terms fit this installation.', limited, sw, false)}
+      ${failing ? `<p class="wclient-meta">${icon('warning')} ${plural(failing, 'list')} could not be read. Stratum tries again every hour and keeps the last copy for 30 days.</p>` : ''}
+      ${group(d, 'free', 'Free for anyone', 'Used unless you switch one off. Nothing about your network is sent.', free, sw, true)}
+      ${group(d, 'keyed', 'Free with an account key', 'They start once their key is saved under Keys and allowlist.', keyed, sw, true)}
+      ${group(d, 'limited', 'Not for commercial use', 'Private or non-profit use only, or on request. Off until a platform administrator decides.', limited, sw, false)}
       ${settings(d)}
       <p class="fwr-foot">${esc(d.credit)}</p></section>`;
   }
@@ -138,7 +138,7 @@ const threatIntelView = (() => {
     const used = dir.counts.in_use || 0;
     const order = Object.keys(dir.states).filter(k => dir.sources.some(e => e.state === k) || dir.misp.some(e => e.state === k));
     return `<section class="panel"><details class="ip-group ti-dir" data-group="directory" ${state.open.directory ? 'open' : ''}><summary>Every known source <b>${formatCount(dir.sources.length)} sources, ${formatCount(used)} read as lists</b></summary>
-      <p class="wclient-meta">The full catalog of threat intelligence sources, checked against each publisher on ${esc(dir.reviewed)}. Stratum reads the ones whose terms allow it. Each of the others shows why not: it costs money, needs an account, sends your data to another company, or has nothing Stratum could compare.</p>
+      <p class="wclient-meta">Every source, checked on ${esc(dir.reviewed)}. Those Stratum does not read say why.</p>
       <form class="fwr-find ti-dirfind" role="search"><label>State <select name="state">${opUI.options([['', 'All'], ...order.map(k => [k, dir.states[k]])], state.dirState)}</select></label><input type="search" name="q" maxlength="80" aria-label="Search sources" placeholder="Name, kind or reason" value="${esc(state.dirQ)}"><button type="submit">${icon('search')}Search</button></form>
       ${main.length ? `<div class="ip-table">${table(['Source', 'Kind', 'State', 'Why'], main.map(row))}</div>` : '<p class="wclient-meta">No source matches.</p>'}
       ${misp.length ? `<h3 class="ti-sub">MISP default feeds <small>${formatCount(misp.length)} of ${formatCount(dir.misp.length)}</small></h3><div class="ip-table">${table(['Feed', 'Format', 'State', 'Why'], misp.map(row))}</div>
@@ -149,9 +149,9 @@ const threatIntelView = (() => {
     state.fakes = fakes;
     const using = d.feeds.filter(f => ['ready', 'stale'].includes(f.state)).length, k = d.kinds || {};
     const tile = (label, value, bad) => `<div class="metric ${bad ? 'weak' : ''}"><span>${label}</span><strong>${formatCount(value)}</strong></div>`;
-    root.innerHTML = `<div class="ipam lan-threats ti">${!d.enabled ? `<section class="panel">${empty('shield', 'Threat intelligence is turned off on this server', 'STRATUM_THREAT_INTEL=0 or STRATUM_THREAT_FEEDS=0 is set, so Stratum downloads no lists and matches nothing.')}</section>` : `
+    root.innerHTML = `<div class="ipam lan-threats ti">${!d.enabled ? `<section class="panel">${empty('shield', 'Threat intelligence is turned off on this server', 'STRATUM_THREAT_INTEL=0 or STRATUM_THREAT_FEEDS=0 is set, so no lists are used.')}</section>` : `
       <section class="panel"><div class="wclient-stats">${tile('Lists in use', using)}${tile('Addresses and networks', (k.ip || 0) + (k.cidr || 0))}${tile('Domains', k.domain || 0)}${tile('Web addresses', k.url || 0)}${tile('Files and TLS fingerprints', (k.sha256 || 0) + (k.sha1 || 0) + (k.md5 || 0) + (k.cert || 0) + (k.ja3 || 0))}${seen && seen.enabled ? tile('Strong matches, 7 days', seen.strong, seen.strong) : ''}</div>
-        <p class="wclient-meta">${d.finished ? `Last checked for updates ${ago(d.finished)} ago.` : 'The first download starts within a minute.'} Each list is read again on its own schedule, at most every ${d.hours} hours.</p></section>
+        <p class="wclient-meta">${d.finished ? `Last checked for updates ${ago(d.finished)} ago.` : 'The first download starts within a minute.'} Each list is read at most every ${d.hours} hours.</p></section>
       ${finder()}${seenPanel(seen)}${firewallFeeds.html(feeds)}${lookalikeDomains.html(fakes)}`}${sources(d)}${directory(state.dir)}</div>`;
     firewallFeeds.bind(root, feeds);
     lookalikeDomains.bind(root, fakes);
@@ -179,7 +179,7 @@ const threatIntelView = (() => {
     });
     root.querySelectorAll('[data-feed]').forEach(box => box.onchange = () => {
       if (box.checked && box.dataset.terms !== 'free'
-        && !confirm(`${box.dataset.name} is not free for commercial use.\n\nIts terms: ${box.dataset.licence}.\n\nTurn it on only if this installation is private or non-profit, or the publisher agreed. Your decision is written to the audit log.`)) { box.checked = false; return }
+        && !confirm(`${box.dataset.name} is not free for commercial use.\n\nIts terms: ${box.dataset.licence}.\n\nTurn it on only for private or non-profit use, or if the publisher agreed. This is written to the audit log.`)) { box.checked = false; return }
       save({use:{[box.dataset.feed]:box.checked}});
     });
     root.querySelectorAll('form[data-key]').forEach(f => f.onsubmit = e => { e.preventDefault(); const key = f.elements.key.value.trim(); if (key) save({[f.dataset.key]:key}) });

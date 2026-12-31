@@ -74,18 +74,18 @@ const wirelessInsight = (() => {
   const grown = (history, key) => sum(steps(history,key));
 
   function waiting(d) {
-    if (!d.controllers.length) return `<section class="op-box"><h2>No wireless controller yet</h2><p>Add your wireless controller on Devices. Stratum then reads its access points, radios, channel scans, nearby networks and sign-in counters on every poll.</p><p><button class="primary" data-go="devices">Go to Devices</button></p></section>`;
+    if (!d.controllers.length) return `<section class="op-box"><h2>No wireless controller yet</h2><p>Add your wireless controller under Devices.</p><p><button class="primary" data-go="devices">Go to Devices</button></p></section>`;
     const silent = d.controllers.find(c=>c.platform==='unifi' && c.classic && c.classic!=='full');
     if (silent) return `<section class="op-box"><h2>${silent.classic==='refused'?'UniFi did not share its radio data':'UniFi did not answer in time'}</h2><p>${silent.classic==='refused'
-      ? `${esc(silent.name)} answers with devices and clients, but refuses this API key for radios and neighboring networks. Update UniFi OS and UniFi Network on the console. A hosted controller can also be added with a local user name and password instead of a key.`
-      : `${esc(silent.name)} was too slow to send its radios and neighboring networks. Stratum asks again with every poll.`}</p></section>`;
+      ? `${esc(silent.name)} refuses this API key for radios and neighboring networks. Update UniFi OS and UniFi Network, or add the controller with a local user.`
+      : `${esc(silent.name)} was too slow to send its radios. Stratum asks again with every poll.`}</p></section>`;
     const other = d.controllers.every(c=>!['c9800','unifi','fortiap'].includes(c.platform));
     return `<section class="op-box"><h2>${other?'Not available for this controller yet':'Waiting for the first RF report'}</h2><p>${other
-      ? 'RF health is read from Cisco Catalyst 9800, UniFi and FortiGate controllers. Aruba and Meraki show on Controllers, Access points and SSIDs.'
-      : 'The controller is enrolled. Its first RF report arrives with the next poll, usually within two to four minutes.'}</p></section>`;
+      ? 'RF health needs a Cisco Catalyst 9800, UniFi or FortiGate controller.'
+      : 'The first RF report arrives within two to four minutes.'}</p></section>`;
   }
   const stale = d => { const old = d.controllers.filter(c=>c.report && !c.current);
-    return old.length ? `<p class="wl-note"><span class="badge partial">Not current</span> ${esc(old.map(c=>c.name).join(', '))} last reported ${esc(span(Math.min(...old.map(c=>c.stamp))))} ago. The numbers below are from that report.</p>` : '' };
+    return old.length ? `<p class="wl-note"><span class="badge partial">Not current</span> ${esc(old.map(c=>c.name).join(', '))} last reported ${esc(span(Math.min(...old.map(c=>c.stamp))))} ago. Numbers are from then.</p>` : '' };
 
   function ssidName(w) {
     const list = state.ssids[w.controller]?.networks || [];
@@ -152,7 +152,7 @@ const wirelessInsight = (() => {
       `<div class="wl-ch ${x.ours.length?'ours':''}" title="Channel ${x.channel}: ${x.networks} networks heard, ${x.busy??'—'}% busy, noise ${x.noise??'—'} dBm, strongest ${x.strongest??'—'} dBm${x.ours.length?'. Used by '+esc(x.ours.join(', ')):''}">
         <span class="wl-ch-n">${x.networks||''}</span><i class="${busyTone(x.busy)||'muted'}" style="height:${Math.round(4+x.networks*70/top)}px"></i>
         <b>${x.channel}</b><span class="wl-ch-ap">${x.ours.length?esc(x.ours.length>1?x.ours.length+' APs':x.ours[0]):''}</span></div>`).join('')}</div>
-      <p class="wl-legend"><small>Bar height: other networks heard on the channel. Colour: how busy the air is (<span class="online">under 40%</span>, <span class="partial">40 to 69%</span>, <span class="error">70% or more</span>${measured?'':', grey where the controller gives no reading'}). Channels your access points use are outlined.
+      <p class="wl-legend"><small>Bar: other networks heard. Colour: how busy the air is (<span class="online">under 40%</span>, <span class="partial">40 to 69%</span>, <span class="error">70% or more</span>${measured?'':', grey where the controller gives no reading'}). Channels your access points use are outlined.
       ${quiet.length?` Quietest now: ${quiet.map(x=>'channel '+x.channel).join(', ')}.`:''}</small></p>`;
   }
 
@@ -171,16 +171,16 @@ const wirelessInsight = (() => {
         retry==null?'—':`<span class="${retry>=30?'partial':''}">${retry}%</span>`, `${formatCount(r.changes)}${r.changed?`<br><small>${esc(span(r.changed))} ago</small>`:''}`,
         (r.flags||[]).map(f=>`<span class="badge partial">${esc(flags[f]||f)}</span>`).join(' ')||'<small>None</small>'];
     });
-    return `<div class="op-row wl-tools">${segmented('band',present.map(b=>[b,b]),state.band)}<small>Scans come from each access point listening on other channels between serving clients.</small></div>
+    return `<div class="op-row wl-tools">${segmented('band',present.map(b=>[b,b]),state.band)}<small>From access points listening between serving clients.</small></div>
       <section class="op-box"><h2>Channel map, ${esc(state.band)}</h2>${channelMap(m,state.band)}</section>
       <h2>Radios</h2>${grid(['Radio','State','Channel','Power','Channel busy','Interference','Noise floor','Clients','Retries','Channel changes','Warnings'],rows,'No radio reported.')}
-      <p><small>Channel busy is the share of airtime in use from any source. Interference is the share used by things that are not Wi-Fi or belong to other networks. Retries above about 30% mean clients struggle to hear the access point.</small></p>`;
+      <p><small>Busy: airtime in use. Interference: the part that is not yours. Retries above 30% mean clients barely hear the access point.</small></p>`;
   }
 
   function air(m) {
     if (!m.heard.length) return `<section class="op-box"><h2>No list of nearby networks</h2><p>${m.unifi.length
-      ? 'UniFi sent its radios but not its list of neighboring access points in the last poll. Stratum asks again with every poll.'
-      : 'This controller does not report the networks around its access points.'}</p></section>`;
+      ? 'UniFi did not send neighboring access points. Stratum asks again with every poll.'
+      : 'This controller does not report networks nearby.'}</p></section>`;
     // Only a Catalyst 9800 knows these. "0" for a controller that cannot tell would be wrong.
     const all = m.heard.every(c=>c.platform==='unifi'), some = !all && m.heard.some(c=>c.platform==='unifi');
     const reach = some ? ' UniFi does not report this.' : '';
@@ -209,11 +209,11 @@ const wirelessInsight = (() => {
       <input id="wl-air-q" type="search" placeholder="Find an SSID, MAC or access point" aria-label="Find a nearby network" value="${esc(state.airQ)}" style="max-width:300px">
       <small>${formatCount(list.length)} shown${(rc.total||0)>m.rogues.length?` · strongest ${m.rogues.length} of ${formatCount(rc.total)} kept`:''}</small></div>
     ${grid(['Network','Radio MAC','Security','Channel','Signal','Heard best by','Clients','First heard','Last heard','Class'].filter((_,i)=>known[i]),rows,'No nearby network matches.')}
-    <p><small>The controller hears these while scanning. Most are neighbours and are harmless except for the airtime they use. ${all?'UniFi does not report whether one is plugged into your own switches.':'Classification and containment are set on the controller.'}</small></p>`;
+    <p><small>Mostly harmless neighbours that use airtime. ${all?'UniFi does not say whether one is on your own switches.':'Classification and containment are set on the controller.'}</small></p>`;
   }
 
   function eventList(list) {
-    if (!list.length) return '<p>Nothing has changed since Stratum started watching. Events appear when an access point joins, leaves or restarts, a radio changes channel or goes down, sign-in failures rise, or a new strong network appears.</p>';
+    if (!list.length) return '<p>Nothing has changed yet. Access points, channels, sign-in failures and strong new networks show here.</p>';
     return `<ul class="wl-events">${list.map(e=>`<li><time title="${esc(date(e.t))}">${esc(span(e.t))} ago</time><span class="badge ${tones[e.level]||'muted'}">${esc(({ap:'Access point',rf:'Radio',auth:'Sign-in',rogue:'Nearby'})[e.kind]||e.kind)}</span><span>${esc(e.text)}</span></li>`).join('')}</ul>`;
   }
 
@@ -224,9 +224,9 @@ const wirelessInsight = (() => {
     const list = m.events.filter(e=>!state.kind || e.kind===state.kind);
     const log = state.log===null ? '<p><small>Reading the controller log…</small></p>' : state.log.length
       ? grid(['Received','Controller','Severity','Message'],state.log.map(x=>[esc(date(x.stamp)),esc(x.device_name||x.source||''),esc(['Emergency','Alert','Critical','Error','Warning','Notice','Info','Debug'][x.severity]??''),`<code>${esc(x.message)}</code>`]),'')
-      : '<p>No log lines from the controller in the last day. To see them here, point the controller’s syslog at the Stratum Relay: on the 9800, Administration → Management → Logging → add the Stratum Relay’s address, or <code>logging host &lt;Stratum Relay address&gt;</code>. On UniFi, use the remote syslog server setting. The full log is under Operations → Syslog and traps.</p>';
+      : '<p>No controller log lines in the last day. Point its syslog at the Stratum Relay: on the 9800, Administration → Management → Logging, or <code>logging host &lt;Stratum Relay address&gt;</code>; on UniFi, the remote syslog server setting.</p>';
     const signs = c.auth_ok!=null || c.auth_failed!=null || reasons.length>0;
-    return `${signs?'':`<section class="op-box"><h2>Sign-ins are not counted here</h2><p>${m.unifi.length===m.live.length?'UniFi':'This controller'} does not report sign-in counters to Stratum. Changes of access points, radios and nearby networks are listed below.</p></section>`}${!signs?'':`<div class="op-grid wl-tiles">
+    return `${signs?'':`<section class="op-box"><h2>Sign-ins are not counted here</h2><p>${m.unifi.length===m.live.length?'UniFi':'This controller'} does not report sign-in counters.</p></section>`}${!signs?'':`<div class="op-grid wl-tiles">
       ${tile('Sign-ins that worked', formatCount(c.auth_ok??null), tried?Math.round(100*(c.auth_ok||0)/tried)+'% of attempts':'Since the controller started', 'online')}
       ${tile('Sign-ins that failed', formatCount(c.auth_failed??null), m.history.length>1?`${formatCount(grown(m.history,'auth_failed'))} in the last ${span(m.history[0].t)}`:'Since the controller started', c.auth_failed?'partial':'')}
       ${tile('Roams', formatCount(c.roams??null), `${formatCount(c.roam_failed??null)} failed · ${formatCount(c.fast_roams??null)} fast (802.11r)`, c.roam_failed?'partial':'')}
@@ -235,7 +235,7 @@ const wirelessInsight = (() => {
     </div>
     <section class="op-box"><h2>Why clients failed to connect</h2>
       ${reasons.length ? `<ul class="wl-reasons">${reasons.map(([k,n])=>`<li><span><b>${esc(names[k]||k)}</b><small>${esc(k)}</small></span><span class="wl-meter partial wide"><i style="width:${Math.max(2,Math.round(100*n/top))}%"></i></span><b>${formatCount(n)}</b></li>`).join('')}</ul>
-        <p><small>Counted by the controller since it last started. A wrong password shows as a key exchange timeout; an 802.1X timeout usually means the RADIUS server did not answer or the client rejected its certificate.</small></p>`
+        <p><small>Since the controller last started. A wrong password shows as a key exchange timeout; an 802.1X timeout usually points to the RADIUS server or a rejected certificate.</small></p>`
         : '<p>The controller has not counted any failed connection.</p>'}</section>`}
     <div class="op-row wl-tools"><h2>Events</h2>${segmented('kind',kinds,state.kind)}<small>Kept for seven days</small></div>
     ${eventList(list.slice(0,200))}

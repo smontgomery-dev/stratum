@@ -7,10 +7,10 @@ const switchSetup = (() => {
     lags:['Link aggregation','port-channel'], stp:['Spanning tree'], acls:['Access lists','access list'], vrfs:['VRFs'],
   };
   const EMPTY = {
-    vlans:'This switch has no VLANs.', interfaces:'No IP interfaces yet. Add one to give a VLAN a gateway address.',
-    routes:'No static routes yet. Add one for the default route, the way to everything else.',
-    lags:'No port-channels yet. Add one to use several cables to the same device as one link.',
-    acls:'No access lists yet. Add one to choose what traffic may pass.',
+    vlans:'This switch has no VLANs.', interfaces:'No IP interfaces yet. Add one as a VLAN\'s gateway.',
+    routes:'No static routes yet. Add a default route first.',
+    lags:'No port-channels yet. They join several cables into one link.',
+    acls:'No access lists yet. They decide what traffic may pass.',
   };
   const FRESH = 120; // Seconds a read is shown again without asking the switch.
   const WAIT = 180000, UNDOING = 25*60000; // As in portconfig.js.
@@ -51,7 +51,7 @@ const switchSetup = (() => {
   }
   function absent() {
     pane().innerHTML = `<div class="ss-head"><h3>${TOPICS[topic][0]}</h3></div>
-      <div class="pc-note"><b>Not from Stratum on ${esc(os())} yet</b><p>The steps for ${esc(TOPICS[topic][0].toLowerCase())} are the same on every switch, but Stratum does not have the ${esc(os())} commands for them yet. Until it does, use the command line of this switch.</p></div>
+      <div class="pc-note"><b>Not from Stratum on ${esc(os())} yet</b><p>${esc(TOPICS[topic][0].toLowerCase())} cannot be changed on ${esc(os())} from here yet. Use this switch's command line.</p></div>
       <div class="actions"><button type="button" id="ss-shell">Open the command line</button></div>`;
     $('ss-shell').onclick = () => { leave(); openConsole(d) };
   }
@@ -97,7 +97,7 @@ const switchSetup = (() => {
   async function load(again = false) {
     const mine = ++run;
     $('switch-setup-body').innerHTML = '';
-    waiting('Reading '+d.name+'…', 'Getting its configuration. A large switch takes up to a minute.');
+    waiting('Reading '+d.name+'…', 'Getting its configuration, up to a minute.');
     try {
       let found = await api(base());
       if (mine !== run) return;
@@ -131,8 +131,8 @@ const switchSetup = (() => {
   function trust() {
     const o = view.offer;
     $('switch-setup-body').innerHTML = `<h3>${o.changed ? 'The identity of this switch has changed' : 'Confirm this is your switch'}</h3>
-      ${o.changed ? '<div class="pc-note warn">Its SSH key is not the one you trusted before. That is normal after a hardware swap or a reset. Otherwise, find out why before you continue.</div>' : ''}
-      <p class="pc-hint">Stratum configures this switch over SSH and has to be sure that it talks to the right one. This is a one-time step. Compare the fingerprint with the switch if you can.</p>
+      ${o.changed ? '<div class="pc-note warn">Its SSH key changed. Normal after a hardware swap or reset; otherwise find out why first.</div>' : ''}
+      <p class="pc-hint">Asked once. Compare the fingerprint with the switch if you can.</p>
       <p class="ss-print"><small>${esc(o.algorithm)}</small><code>${esc(o.fingerprint)}</code></p>
       <div id="ss-error" class="alert" role="alert" hidden></div>
       <div class="actions"><button type="button" id="ss-close">Close</button><button type="button" class="primary" id="ss-act">Trust and continue</button></div>`;
@@ -143,7 +143,7 @@ const switchSetup = (() => {
       try {
         const sent = await api(base()+'/trust', {fingerprint:o.fingerprint});
         if (mine !== run) return;
-        waiting('Reading '+d.name+'…', 'Getting its configuration. A large switch takes up to a minute.');
+        waiting('Reading '+d.name+'…', 'Getting its configuration, up to a minute.');
         const found = await follow(sent, mine);
         if (found) show(found);
       } catch (err) { if (mine === run) stopped('Could not read the switch', err.message, 'Try again', () => load(true)) }
@@ -200,7 +200,7 @@ const switchSetup = (() => {
     const type = p => ({Trunk:'Trunk', Routed:'Routed', Unknown:'—'})[portMode(p)] || 'Access';
     const tick = p => can ? `<input type="checkbox" class="ss-pick" data-pick="${esc(p.port)}" aria-label="Select ${esc(p.port)}"${chosen.has(p.port) ? ' checked' : ''}>` : '';
     pane().innerHTML = `${note(said)}<div class="ss-head"><h3>Ports</h3><span class="ss-asof">As the switch reported ${lastPoll(dev)}</span></div>
-      ${stale ? '<div class="pc-note warn">Stratum cannot reach this switch now. This is what it last reported.</div>' : ''}
+      ${stale ? '<div class="pc-note warn">The switch cannot be reached. This is its last report.</div>' : ''}
       ${face.includes('chassis') ? `<div class="ss-face">${face}</div>` : ''}
       <div class="ss-filter"><div class="segmented" role="group" aria-label="Show ports by state">${GROUPS.map(([g, label]) => `<button type="button" data-group="${g}" aria-pressed="${g === shown}">${label}<small>${count(g)}</small></button>`).join('')}</div>
         <input type="search" id="ss-find" value="${esc(find)}" placeholder="Port, device or address" aria-label="Find a port or what is connected"></div>
@@ -217,7 +217,7 @@ const switchSetup = (() => {
       if (!$('ss-bar')) return;
       const n = chosen.size;
       $('ss-bar').innerHTML = n ? `<b>${n === 1 ? '1 port selected' : n+' ports selected'}</b><button type="button" class="primary" id="ss-edit">${n === 1 ? 'Edit' : 'Edit '+n+' ports'}</button><button type="button" id="ss-clear">Clear</button>`
-        : `<span>Click a port to open it. Tick ports to change several at once.</span><button type="button" id="ss-all">Select all ${rows.length}</button>`;
+        : `<span>Click a port to open it. Tick several to change them at once.</span><button type="button" id="ss-all">Select all ${rows.length}</button>`;
       if (!n && $('ss-all')) $('ss-all').onclick = () => { for (const p of rows) chosen.add(p.port); mark() };
       if (n) { $('ss-edit').onclick = () => n === 1 ? port([...chosen][0]) : several(); $('ss-clear').onclick = () => { chosen.clear(); mark() } }
     }
@@ -266,10 +266,10 @@ const switchSetup = (() => {
       <div class="ss-port"><h3>${esc(p.port)}</h3>${badge(p, dev.latest.model)}<span>${esc(facts.join(' · '))}</span>${again ? `<button type="button" id="ss-bounce">${again}</button>` : ''}</div>
       <div id="ss-doing"></div>
       <section class="ss-conn"><h4>Connected to</h4>${a.list.length ? a.list.slice(0, 6).map(x => `<div>${icon(x.kind)}<b>${esc(x.name)}</b><small>${esc(x.detail)}</small></div>`).join('')
-        +(a.list.length > 6 || a.more ? `<p class="pc-hint">${a.more || a.list.length} devices were seen on this port. All of them are under Clients.</p>` : '')
-        : `<p class="ss-none">${s.group !== 'up' ? 'Nothing: the port has no link.' : a.known ? 'The port is up, but no device has been seen on it yet.' : 'This switch did not report what is on its ports.'}</p>`}</section>
+        +(a.list.length > 6 || a.more ? `<p class="pc-hint">${a.more || a.list.length} devices seen here. See all under Clients.</p>` : '')
+        : `<p class="ss-none">${s.group !== 'up' ? 'Nothing: the port has no link.' : a.known ? 'The port is up, but no device was seen yet.' : 'This switch did not report what is on its ports.'}</p>`}</section>
       <h4 class="ss-sub">Settings</h4>
-      ${can ? '<div class="pc-host" id="ss-host"></div>' : `<p class="ss-none">Stratum does not change port settings on ${esc(platforms[dev.platform] || dev.platform)} yet. Use the command line for this port.</p>`}
+      ${can ? '<div class="pc-host" id="ss-host"></div>' : `<p class="ss-none">Ports on ${esc(platforms[dev.platform] || dev.platform)} cannot be changed here yet. Use the command line.</p>`}
       ${secured ? '<h4 class="ss-sub">Port security</h4><div id="ss-secure">'+portSecurity(p, wired, dev).replace('id="secure-add"', 'data-secure-add')+'</div>' : ''}`;
     // The same panel and steps as on the switch page (workflow "port_security").
     const lockStep = (extra) => startWorkflow('port_security', {device:dev, port:p, site:dev.site, ...extra});
@@ -293,7 +293,7 @@ const switchSetup = (() => {
       const {plan} = await api(url, {port:p.port});
       if (mine !== run) return;
       box.innerHTML = `<div class="pc-note warn"><b>${lifts ? 'Turn '+esc(p.port)+' back on?' : 'Restart '+esc(p.port)+'?'}</b>
-        ${impact.tabs(`<p>Stratum shuts the port and turns it on again. ${plan.warnings.map(esc).join(' ')}${lifts ? ' If what caused the block is still there, the switch blocks the port again.' : ''}</p>`, [{device:d.id, port:p.port}], 'bounce')}
+        ${impact.tabs(`<p>The port goes off and on again. ${plan.warnings.map(esc).join(' ')}${lifts ? ' If the cause is still there, the switch blocks it again.' : ''}</p>`, [{device:d.id, port:p.port}], 'bounce')}
         ${plan.approval ? '<label>Reason for the approver<input id="ss-reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
         <div class="actions"><button type="button" id="ss-no">Cancel</button><button type="button" class="primary" id="ss-yes">${plan.approval ? 'Send for approval' : label}</button></div></div>`;
       $('ss-no').onclick = () => { portConfig.release(); port(p.port) };
@@ -306,7 +306,7 @@ const switchSetup = (() => {
           const started = Date.now();
           let job = sent.job;
           while (pending(job)) {
-            if (Date.now()-started > (job.code === 'undoing' ? UNDOING : WAIT)) throw Error('The switch has not answered yet. Look at the port again shortly.');
+            if (Date.now()-started > (job.code === 'undoing' ? UNDOING : WAIT)) throw Error('No answer yet. Look at the port again shortly.');
             await new Promise(done => setTimeout(done, 1500));
             if (mine !== run || !$('switch-setup').open) return;
             job = (await api('devices/'+d.id+'/port-config?port='+encodeURIComponent(p.port))).job;
@@ -403,7 +403,7 @@ const switchSetup = (() => {
       form('vlans', x ? 'VLAN '+x.id : 'Add a VLAN', `<div class="pc-grid">
         ${x ? '' : input('id', 'VLAN number', '', '20', 'inputmode="numeric"')}
         ${takes('vlans', 'name') ? input('name', 'Name', x?.name, 'GUESTS', 'maxlength="32"') : none('Name')}</div>
-        ${x ? '' : '<p class="pc-hint">A new VLAN interrupts nothing. Put ports in it with Ports, and give it a gateway address under IP interfaces.</p>'}`,
+        ${x ? '' : '<p class="pc-hint">A new VLAN interrupts nothing. Add ports under Ports and a gateway under IP interfaces.</p>'}`,
         el => ({id:x ? x.id : number(el.id.value), name:el.name?.value || ''}), x);
     },
     interfaces(x) {
@@ -414,7 +414,7 @@ const switchSetup = (() => {
       const vrfs = [['', 'Default'], ...s.vrfs.map(v => [v, v])], fixed = x && x.name === view.managed;
       const more = x && (x.vrf || x.relays.length || x.acl_in || x.acl_out);
       form('interfaces', x ? x.name : 'Add an IP interface', `
-        ${fixed ? '<div class="pc-note">Stratum reaches this switch at this address, so its address, VRF and state stay as they are.</div>' : ''}
+        ${fixed ? '<div class="pc-note">Stratum reaches the switch here, so its address, VRF and state stay.</div>' : ''}
         ${x ? '' : `<div class="pc-grid">${select('kind', 'For', [['vlan','A VLAN'], ['port','One port, as a routed link'], ['loopback','A loopback']].filter(k => view.kinds.includes(k[0])), 'vlan')}
           <span data-kind="vlan">${select('vlan', 'VLAN', vlans, vlans.find(v => v[0] !== 1)?.[0])}</span>
           <span data-kind="port" hidden>${select('port', 'Port', ports, '')}</span>
@@ -427,8 +427,8 @@ const switchSetup = (() => {
         ${!takes('interfaces', 'vrf') ? none('VRF') : fixed ? '' : select('vrf', 'VRF', vrfs, x?.vrf || '')}
         ${view.topics.includes('acls') ? select('acl_in', 'Access list, traffic in', lists(x?.acl_in), x?.acl_in || '')+select('acl_out', 'Access list, traffic out', lists(x?.acl_out), x?.acl_out || '') : none('Access list, traffic in')+none('Access list, traffic out')}
         ${x && !fixed && takes('interfaces', 'enabled') ? select('enabled', 'State', [['1','On'], ['','Shut down']], x.enabled ? '1' : '') : ''}</div>
-        ${takes('interfaces', 'relays') ? '<p class="pc-hint">Set DHCP servers when they are in another network than the devices on this interface.</p>' : ''}</details>
-        ${x?.other.length ? `<p class="pc-hint">Other settings of this interface stay as they are: ${esc(few(x.other, 6))}.</p>` : ''}`,
+        ${takes('interfaces', 'relays') ? '<p class="pc-hint">Only when the DHCP server is in another network.</p>' : ''}</details>
+        ${x?.other.length ? `<p class="pc-hint">Other settings stay as they are: ${esc(few(x.other, 6))}.</p>` : ''}`,
         el => {
           const kind = x ? x.kind : el.kind.value;
           return {kind, number:x || kind === 'port' ? null : number(el[kind].value), port:kind === 'port' ? x?.name || el.port.value : '',
@@ -443,12 +443,12 @@ const switchSetup = (() => {
       form('routes', x ? 'Route to '+place(x.prefix) : 'Add a static route', `<div class="pc-grid">
         ${input('prefix', 'Traffic to', x ? x.prefix : s.routes.some(r => r.prefix === '0.0.0.0/0' && !r.vrf) ? '' : '0.0.0.0/0', '10.20.0.0/16')}
         ${input('next_hop', 'Goes to (next hop)', x?.next_hop, '10.0.10.254')}</div>
-        <p class="pc-hint">0.0.0.0/0 is the default route: all traffic without a better match.</p>
+        <p class="pc-hint">0.0.0.0/0 is the default route, for everything else.</p>
         <details class="pc-more" open><summary>More settings</summary><div class="pc-grid">
         ${takes('routes', 'distance') ? input('distance', 'Distance', x?.distance, 'Default', 'inputmode="numeric"') : none('Distance')}
         ${takes('routes', 'name') ? input('name', 'Name', x?.name, 'Optional', 'maxlength="50"') : none('Name')}
         ${takes('routes', 'vrf') ? select('vrf', 'VRF', [['', 'Default'], ...s.vrfs.map(v => [v, v])], x?.vrf || '') : none('VRF')}</div>
-        <p class="pc-hint">A route with a higher distance is a backup: it is used when the others are gone.</p></details>`,
+        <p class="pc-hint">A higher distance makes it a backup route.</p></details>`,
         el => ({prefix:el.prefix.value, next_hop:el.next_hop.value, distance:number(el.distance?.value || ''), name:el.name?.value || '', vrf:el.vrf?.value || ''}), x);
     },
     lags(x) {
@@ -485,7 +485,7 @@ const switchSetup = (() => {
         ${x ? '' : input('name', 'Name', '', 'GUESTS-IN', 'maxlength="63"')}
         <div class="scroll"><table class="ss-rules"><thead><tr><th>Action</th><th>Traffic</th><th>From</th><th>To</th><th>Port</th><th></th></tr></thead><tbody>${start.map(row).join('')}</tbody></table></div>
         <button type="button" id="ss-rule">Add a rule</button>
-        <p class="pc-hint">The first rule that fits decides, from the top. What no rule fits is blocked. From and To take any, an address such as 10.0.10.5, or a network such as 10.0.20.0/24.</p>`,
+        <p class="pc-hint">The first matching rule decides; the rest is blocked. Use any, an address such as 10.0.10.5, or a network such as 10.0.20.0/24.</p>`,
         (el, f) => ({name:x ? x.name : el.name.value, rules:[...f.querySelectorAll('tbody tr')].map(tr => {
           const v = n => tr.querySelector(`[name=${n}]`).value.trim();
           return {action:v('action'), protocol:v('protocol').replace('+', ''), established:v('protocol') === 'tcp+', source:v('source') || 'any', destination:v('destination') || 'any', port:v('port'), log:!!tr.lastElementChild.dataset.log};
@@ -513,7 +513,7 @@ const switchSetup = (() => {
     const priorities = value => PRIORITY.some(p => p[0] === value) ? PRIORITY : [[value, String(value)], ...PRIORITY];
     if (!view.stp_modes.includes(s.mode)) return pane().innerHTML = `${note(said)}<h3>Spanning tree</h3><p class="ss-empty">This switch uses mode ${esc(s.mode)}, which Stratum leaves alone.</p>`;
     const row = r => `<div class="ss-stp">${input('vlans', 'VLANs', r.vlans, '10,20,30-40')}${select('each', 'This switch is', priorities(r.priority), r.priority)}<button type="button" class="icon" data-drop aria-label="Remove">${icon('close')}</button></div>`;
-    form('stp', 'Spanning tree', `<p class="pc-hint">Spanning tree stops loops between switches. The switch in the middle of the network should be the root, and all switches should use the same mode.</p>
+    form('stp', 'Spanning tree', `<p class="pc-hint">Stops loops between switches. Make the central switch the root, and use one mode everywhere.</p>
       <div class="pc-grid">${select('mode', 'Mode', view.stp_modes.map(m => [m, ({'rapid-pvst':'Rapid PVST+ (per VLAN)', pvst:'PVST+ (per VLAN, slower)', mst:'MST (all VLANs together)', mstp:'MST (all VLANs together)', rstp:'RSTP (all VLANs together)'})[m]]), s.mode)}
       <span data-whole>${select('priority', 'This switch is', priorities(s.priority), s.priority)}</span></div>
       <div data-each><div id="ss-each">${s.vlans.map(row).join('')}</div><button type="button" id="ss-rule">Choose the role for VLANs</button>
@@ -545,7 +545,7 @@ const switchSetup = (() => {
     pane().innerHTML = `<form id="ss-form" novalidate>${portConfig.steps(2)}<h3 class="ci-keep">${esc(plan.title)}</h3>${impact.tabs(`
       <table class="pc-changes"><tbody>${plan.changes.map(c => `<tr><th>${esc(c.label)}</th><td>${add ? esc(c.after) : gone ? esc(c.before) : `<s>${esc(c.before || 'None')}</s> ${esc(c.after)}`}</td></tr>`).join('')}</tbody></table>
       ${plan.warnings.map(w => `<div class="pc-note warn">${esc(w)}</div>`).join('')}
-      ${without ? '<div class="pc-note warn">Without automatic undo: if this cuts Stratum off, somebody has to put the settings back at the switch.</div>' : plan.undo_note ? `<p class="pc-hint">${esc(plan.undo_note)}</p>` : ''}`, [{device:d.id}], 'change', {topic:change.topic, before:plan.before, after:plan.after})}
+      ${without ? '<div class="pc-note warn">Without automatic undo: if this cuts Stratum off, somebody has to fix it at the switch.</div>' : plan.undo_note ? `<p class="pc-hint">${esc(plan.undo_note)}</p>` : ''}`, [{device:d.id}], 'change', {topic:change.topic, before:plan.before, after:plan.after})}
       ${portConfig.commands(d, plan.lines)}
       ${view.can_save ? '<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so it survives a restart</span></label>' : ''}
       ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}

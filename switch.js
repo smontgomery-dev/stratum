@@ -122,7 +122,7 @@ function configureSwitch(d,selectedPort,kind='Interface') {
           const create=form.elements.trunk.value==='New trunk';
           form.elements.native.required=create;
           form.elements.native.placeholder=create?'1–4094':'Keep current';
-          $('config-help').textContent=create?'New trunk · Only these VLANs will be allowed. Set the same native VLAN on both ends.':'Existing trunk · Leave native blank to keep it. Tagged VLANs are added to the current list. Match the native VLAN at both ends.';
+          $('config-help').textContent=create?'New trunk · Only these VLANs are allowed. Use the same native VLAN on both ends.':'Existing trunk · Tagged VLANs are added. Leave native blank to keep it.';
         };
         form.elements.trunk.onchange=update;
         update();
@@ -130,20 +130,20 @@ function configureSwitch(d,selectedPort,kind='Interface') {
       }
     }
     const hints={
-      'Routed port':'Converting a switchport removes Layer 2 service. Verify out-of-band access first.',
-      'Access VLAN':'The port will become an access port. Verify the VLAN exists and this is not an uplink.',
-      'VXLAN':'Attach to an existing Nexus EVPN leaf. The VLAN mapping applies across the switch. The L2 VNI must already be a member of nve1. Use Fabric wizard for a new fabric.',
-      'SVI':'Verify the VLAN exists and the subnet does not overlap an existing interface.',
-      'BGP':'IPv4 unicast session. Confirm the existing router ID, authentication requirements and route policies before peering.',
-      'PIM':'Sparse mode on a routed interface. Confirm unicast reachability, multicast policy and RP mapping first.',
-      'Static':'Use a directly reachable, same-family next hop in the default VRF.',
-      'RIP':'Use on a trusted segment only. Verify route filters and passive interfaces.',
-      'Neighbor discovery':'Lets this switch advertise its name, port, platform and management address to directly connected devices and read theirs, so Stratum can map links and find unmanaged switches. Leave it off on ports facing the internet, customers or other untrusted networks. Add CDP only where Cisco phones or older Cisco devices need it.'
+      'Routed port':'Converting a switchport removes Layer 2 service. Check out-of-band access first.',
+      'Access VLAN':'The port becomes an access port. Check that this is not an uplink.',
+      'VXLAN':'Attach to an existing Nexus EVPN leaf. The L2 VNI must already be a member of nve1. For a new fabric, use Fabric wizard.',
+      'SVI':'Check that the VLAN exists and the subnet does not overlap.',
+      'BGP':'IPv4 unicast. Check router ID, authentication and route policies first.',
+      'PIM':'Sparse mode on a routed interface. Check unicast reachability and RP mapping first.',
+      'Static':'Use a directly reachable next hop in the default VRF.',
+      'RIP':'Trusted segments only. Check route filters and passive interfaces.',
+      'Neighbor discovery':'Lets connected devices see each other, so Stratum can map links. Leave it off towards the internet and customers. CDP is only for Cisco phones and older Cisco devices.'
     };
-    $('config-help').textContent=!supported?'Guided commands are unavailable for this release. You can configure the switch directly through an authorized SSH session.':
-      viaPort&&!ports.length?'No usable interfaces were reported. Request a fresh poll or use the remote console.':
-      hints[k] || (routingProtocols.includes(k)?'Default VRF only. Verify Layer 3 addressing, license, process identifiers and routing policy before applying.':'Review current settings and check that your management path will remain available.');
-    if(k==='Interface'&&supported)$('config-help').textContent='Choose Access for one untagged VLAN or Trunk to carry multiple VLANs.';
+    $('config-help').textContent=!supported?'No guided commands for this release. Use an SSH session.':
+      viaPort&&!ports.length?'No usable interfaces reported. Poll again or use the console.':
+      hints[k] || (routingProtocols.includes(k)?'Default VRF only. Check addressing, license and routing policy first.':'Check that your management path stays available.');
+    if(k==='Interface'&&supported)$('config-help').textContent='Access is one untagged VLAN, Trunk several.';
   }
   function edit() {
     form.hidden=false;
@@ -182,7 +182,7 @@ function configureSwitch(d,selectedPort,kind='Interface') {
         const p=d.latest.ports.find(p=>p.port===port);
         if(p.security_locked)throw Error('Resolve the port security lock before changing VLANs.');
         if(fields.mode!=='trunk' && (portMode(p)==='Trunk'||p.uplink))throw Error('Use the existing trunk option for this uplink.');
-        if(fields.mode==='trunk' && portMode(p)!=='Trunk' && /^\d+$/.test(p.vlan))throw Error('This port reports an access VLAN. Choose New trunk to convert it.');
+        if(fields.mode==='trunk' && portMode(p)!=='Trunk' && /^\d+$/.test(p.vlan))throw Error('This is an access port. Choose New trunk to convert it.');
         if(!preview()){
           const intent={kind:workflow,site:d.site,members:{[d.id]:[port]},fields};
           const reviewed=await api('change-plans',intent);
@@ -199,11 +199,11 @@ function configureSwitch(d,selectedPort,kind='Interface') {
         };
       }
       plan=buildPlan(nx,task,port,params);
-      $('config-risk').textContent='Manual SSH changes take effect immediately. Stratum ChangeGuard cannot roll them back. Confirm your recovery path and check each command against the running configuration.';
+      $('config-risk').textContent='Manual SSH changes take effect at once and Stratum ChangeGuard cannot roll them back. Check your recovery path and each command.';
       $('config-lines').textContent=plan.join('\n');
-      $('config-note').textContent='Nothing has been sent. A configure grant is required to enter these commands on the switch.';
+      $('config-note').textContent='Nothing has been sent. Entering these commands needs a configure grant.';
       if(attachment){
-        $('config-risk').textContent='Simulation only · Check the VLAN and peer settings. No switch commands are sent.';
+        $('config-risk').textContent='Simulation only. No commands are sent.';
         $('config-note').textContent='Demo changes last until the page reloads.';
       }
       $('config-open').hidden=attachment;
@@ -250,7 +250,7 @@ function buildPlan(nx,k,port,p) {
     const dotted=n=>[24n,16n,8n,0n].map(s=>Number((n>>s)&255n)).join('.');
     return {addr,ip,mask:dotted(~mask),wildcard:dotted(mask),v6:addr.bits===128};
   }
-  const tag=()=>requireValue(/^[A-Za-z][\w-]{0,18}$/.test(p.tag),'Use a process tag of up to 19 letters, digits, dashes or underscores.');
+  const tag=()=>requireValue(/^[A-Za-z][\w-]{0,18}$/.test(p.tag),'Up to 19 letters, digits, dashes or underscores.');
   if (p.vlan!==undefined) number(p.vlan,'VLAN ID',4094);
   const iface='interface '+port;
   if (k==='Interface') {
@@ -262,7 +262,7 @@ function buildPlan(nx,k,port,p) {
     }
     if (p.state!=='Keep current') put(p.state==='Enable'?' no shutdown':' shutdown');
   } else if (k==='VLAN') {
-    requireValue(/^[A-Za-z0-9_-]{1,32}$/.test(p.name),'Use a VLAN name of up to 32 letters, digits, dashes or underscores.');
+    requireValue(/^[A-Za-z0-9_-]{1,32}$/.test(p.name),'Up to 32 letters, digits, dashes or underscores.');
     put('vlan '+p.vlan,' name '+p.name);
   } else if (['Access VLAN','Trunk','VXLAN'].includes(k)) {
     const f=portPolicy(k,p);
@@ -572,7 +572,7 @@ async function openConsole(d,plan=[],apply=false) {
     };
     const callOffWhenReached=async()=>{
       state('Checking the connection',true);
-      note('All lines ran. Checking that the switch still answers before the undo is called off…');
+      note('All lines ran. Checking that the switch still answers…');
       // Spanning tree and routing take a moment to act on a change.
       await new Promise(r=>setTimeout(r,8000));
       await say('');
@@ -591,7 +591,7 @@ async function openConsole(d,plan=[],apply=false) {
       if (guard) {
         phase='arm';
         state('Setting automatic undo',true);
-        note('Setting automatic undo on '+d.name+'. If the change cuts Stratum off, the switch puts its present configuration back by itself.');
+        note('Setting automatic undo on '+d.name+'. If the change cuts Stratum off, the switch undoes it by itself.');
         fires=Date.now()+seconds*1000;
         undoUntil=fires+60000;
         await guard.arm(run,seconds,mark);
@@ -612,21 +612,21 @@ async function openConsole(d,plan=[],apply=false) {
       }
       if (phase==='armed') { phase='check'; await callOffWhenReached(); phase='' }
       state('Connected · Configure',true);
-      note('Applied '+total+' lines on '+d.name+'. Polling the switch so the change shows in Stratum…');
+      note('Applied '+total+' lines on '+d.name+'. Polling the switch…');
       try { await api('devices/'+d.id+'/refresh',{}); await sync(); note('Applied '+total+' lines on '+d.name+' and polled the switch.') }
       catch { note('Applied '+total+' lines on '+d.name+'. Choose Poll now to see the change.') }
     } catch(error) {
       const done=at ? ' The '+at+' '+(at===1?'line':'lines')+' before it ran.' : '';
       const saved=plan.slice(at).some(saves) ? ' The configuration was not saved to startup.' : '';
-      if (error.message==='user') note('This login opens in user mode (the prompt ends with >), so configuration is not allowed. Type enable, then choose Apply all lines again. Nothing was changed.');
+      if (error.message==='user') note('This login opens in user mode (the prompt ends with >). Type enable, then choose Apply all lines again. Nothing was changed.');
       else if (phase==='arm') {
         // Nothing of the plan was sent. Take back what was set for the undo.
         if (ready) { try { await say('end'); await guard.disarm(run,mark); undoUntil=0 } catch { /* said below */ } }
         without=ready;
-        note((ready ? d.name+' could not hold an automatic undo, so no line of the plan was sent. You can apply it without automatic undo. If that cuts Stratum off, somebody has to put the settings back at the switch.'
-          : 'The connection was lost before any line of the plan was sent.')+(undoUntil ? undoNote() : ''));
+        note((ready ? d.name+' could not hold an automatic undo, so nothing was sent. Without it, a change that cuts Stratum off must be undone at the switch.'
+          : 'The connection was lost before anything was sent.')+(undoUntil ? undoNote() : ''));
       }
-      else if (error.message==='late') note('The change took longer than the automatic undo allows, so the switch may have put its earlier configuration back.'+saved+' Check the switch before applying again.');
+      else if (error.message==='late') note('The change took too long, so the switch may have undone it.'+saved+' Check the switch before applying again.');
       else if (phase && error.message!=='refused' || phase==='check') note(({lost:'The connection was lost',refused:'The automatic undo could not be called off'}[error.message] || 'The switch stopped answering')
         +(at<total && !saves(line) ? ' at line '+(at+1)+' of '+total : ' after the change')+'.'+saved+undoNote());
       else if (error.message==='lost') note('The connection was lost while applying line '+(at+1)+' of '+total+'.'+done+saved+' Check the switch before applying again.');
@@ -671,8 +671,8 @@ async function openConsole(d,plan=[],apply=false) {
       $('terminal-step').hidden=false;
       $('terminal-step').textContent='Type next line';
       $('terminal-step').disabled=!ready || access!=='configure';
-      if (access==='observe') note('This session is for observation. A configure grant is required for the plan.');
-      else if (apply) note('Read the reviewed configuration above, then choose Apply all lines. Nothing runs until you confirm.');
+      if (access==='observe') note('Applying the plan needs a configure grant.');
+      else if (apply) note('Check the configuration above, then choose Apply all lines. Nothing runs until you confirm.');
     }
     runLabel();
     panel.scrollIntoView({block:'nearest'});
@@ -687,7 +687,7 @@ async function openConsole(d,plan=[],apply=false) {
     commandHelper.terminal($('terminal-helper'),d.platform,{
       type:(line,changes)=>{
         if (!ready) return note('Connect before typing a command.');
-        if (changes && access!=='configure') return note('This session is for observation. A configure grant is required for configuration commands.');
+        if (changes && access!=='configure') return note('Configuration commands need a configure grant.');
         term.paste(line);
         term.focus();
       }
@@ -730,7 +730,7 @@ async function openConsole(d,plan=[],apply=false) {
     term.options.disableStdin=false;
     $('terminal-step').disabled=false;
     button.hidden=true;
-    note('Simulation only. Type help for commands. No SSH connection or device changes.');
+    note('Simulation only. Type help for commands.');
     state('Demo console',true);
     window.demoTerminal(term,d);
     reveal([]);
@@ -755,14 +755,14 @@ async function openConsole(d,plan=[],apply=false) {
       // Configure follows Settings › Device writes; Observe needs its own read-only login.
       const configure=info.configure_allowed!==false, monitoring=info.monitoring_login&&configure;
       box.innerHTML=`<p>SSH key (${e(key.algorithm)})</p><code class="fingerprint">${e(key.fingerprint)}</code>
-        <p>Compare it with what your SSH client showed when you first connected (PuTTY: right-click the title bar, Event Log, "Host key fingerprint").</p>
+        <p>Compare it with your SSH client (PuTTY: right-click the title bar, Event Log, "Host key fingerprint").</p>
         <form id="console-form" class="console-form">
           ${monitoring?'<label class="inline"><input type="radio" name="login" value="monitoring" checked> Use the monitoring login</label><label class="inline"><input type="radio" name="login" value="other"> Use another login</label>':''}
           <div id="console-login" ${monitoring?'hidden':''}><label>SSH username <input name="username" autocomplete="off" maxlength="100"></label>
           <label>SSH password <input name="password" type="password" autocomplete="new-password" maxlength="512"></label></div>
           <label>Access <select name="access">${configure?'<option value="configure">Configure</option>':''}<option value="observe">Observe</option></select></label>
           <label>Available for <select name="days">${consoleDays(info)}</select></label>
-          ${configure?'<p class="muted">Observe needs its own read-only SSH login on the switch (for example privilege 1).</p>':'<p class="muted">Configure-mode console is off under Settings › Device writes. Enter a read-only SSH login (for example privilege 1) for Observe.</p>'}
+          ${configure?'<p class="muted">Observe needs its own read-only SSH login (for example privilege 1).</p>':'<p class="muted">The configure-mode console is off (Settings › Device writes). Observe needs a read-only SSH login (for example privilege 1).</p>'}
           <div class="actions">${info.configured?'<button type="button" id="console-remove">Turn off console</button>':''}<button class="primary">Trust this key and turn on console</button></div>
         </form>`;
       const form=$('console-form');
@@ -820,7 +820,7 @@ async function openConsole(d,plan=[],apply=false) {
   if (!access && result.expired && !result.setup) {
     state('Access expired');
     note('Console access for this switch expired'+(result.expires?' on '+new Date(result.expires*1000).toLocaleDateString():'')+'.');
-    renew(result,'Renew to keep the pinned SSH key and login, or change them.');
+    renew(result,'Renew to keep or change the SSH key and login.');
     term.writeln('No session opened.');
     reveal([]);
     return;
@@ -832,17 +832,17 @@ async function openConsole(d,plan=[],apply=false) {
     state('Configure mode is off');
     const box=$('terminal-setup');
     box.hidden=false;
-    const why=plan.length?'Applying this plan needs the console in configure mode.':'The console needs configure mode to open with the monitoring login.';
+    const why=plan.length?'Applying this plan needs the console in configure mode.':'The monitoring login needs configure mode here.';
     if (platformAdmin) {
       note(why+' It is off under Settings › Device writes.');
-      box.innerHTML='<p>Turning it on lets administrators open a configure-mode console on their switches. Stratum cannot limit what is typed there.</p><button type="button" class="primary" id="console-enable">Turn on configure mode</button> ';
+      box.innerHTML='<p>Administrators can then open a configure-mode console. Stratum cannot limit what is typed there.</p><button type="button" class="primary" id="console-enable">Turn on configure mode</button> ';
       $('console-enable').onclick=async()=>{
         $('console-enable').disabled=true;
         try { await api('settings/device-writes',{enabled:true,name:'console'}); dispose(); openConsole(d,plan) }
         catch(error) { note(error.message); if ($('console-enable')) $('console-enable').disabled=false }
       };
     } else {
-      note(why+' '+(result.configure_help||'A Global administrator can turn it on under Settings › Device writes › Configure-mode console.'));
+      note(why+' '+(result.configure_help||'A Global administrator can turn it on under Settings › Device writes.'));
       box.replaceChildren();
     }
     if (!plan.length) byHand(result,'Use a read-only login instead');
@@ -888,10 +888,10 @@ async function openConsole(d,plan=[],apply=false) {
     const ends=result.expires?' · Access until '+escapeText(new Date(result.expires*1000).toLocaleDateString()):'';
     $('terminal-setup').innerHTML='<button type="button" class="link" id="console-change">Change SSH login or key</button> <button type="button" class="link" id="console-extend">Renew</button><small>'+ends+'</small>';
     $('console-change').onclick=()=>setup(result);
-    $('console-extend').onclick=()=>renew(result,'Renewing ends an open session. Choose how long the console stays available.');
+    $('console-extend').onclick=()=>renew(result,'Renewing ends an open session. Choose how long the console stays open.');
   }
   const configure=access==='configure';
-  const warning=configure?'Manual configuration · No automatic rollback. Verify the prompt before each command.':'Observation account · Permissions are enforced by the switch.';
+  const warning=configure?'No automatic rollback. Check the prompt before each command.':'Observation account · Permissions are enforced by the switch.';
   note(warning+' Sessions close after 15 minutes without input.');
   button.disabled=false;
   state(configure?'Configure access':'Observe access');
@@ -940,7 +940,7 @@ async function openConsole(d,plan=[],apply=false) {
           button.disabled=false;
           state('Reconnecting…');
           if (was) term.writeln('\r\n\x1b[33mConnection interrupted. Your session is kept. Reconnecting…\x1b[0m');
-          note('The connection to Stratum was interrupted. Your switch session is kept open and will continue where it was.');
+          note('Connection interrupted. The switch session continues where it was.');
           clearTimeout(again);
           again=setTimeout(()=>{if (!finished && !socket) button.onclick(null)},[400,1000,2000,3000][tries++] || 5000);
           return;
@@ -952,7 +952,7 @@ async function openConsole(d,plan=[],apply=false) {
         }
         if (!was) {
           state('Connection unavailable');
-          note(failure||'Check your grant, the pinned host key and gateway connectivity.');
+          note(failure||'Check your grant, the host key and connectivity.');
           return;
         }
         const why={idle:'Closed after '+minutes(limits.idle)+' without input.',limit:'Closed at the '+minutes(limits.limit)+' session limit.',closed:'The switch closed the session.',
@@ -1010,10 +1010,10 @@ async function openConsole(d,plan=[],apply=false) {
           runLabel();
           if (msg.resumed) note(warning+' Reconnected to the same session.');
           else note(warning+' Sessions close after '+minutes(limits.idle)+' without input or '+minutes(limits.limit)+' in total.');
-          if (apply && configure && !lost && !msg.resumed) note('Read the reviewed configuration above, then choose Apply all lines. Nothing runs until you confirm.');
+          if (apply && configure && !lost && !msg.resumed) note('Check the configuration above, then choose Apply all lines. Nothing runs until you confirm.');
           state(configure?'Connected · Configure':'Connected · Observe',true);
           if (Date.now()<undoUntil) note('Reconnected.'+undoNote());
-          if (msg.legacy) note('This switch offers only older SSH algorithms (SHA-1), so the session uses them. Its pinned SSH key is still checked. Newer switch software removes the need.');
+          if (msg.legacy) note('This switch offers only older SSH algorithms (SHA-1). Its key is still checked. Newer switch software fixes this.');
           send({resize:[term.cols,term.rows]});
           term.focus();
         } else if (ready && typeof msg.data==='string') {

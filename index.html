@@ -175,12 +175,12 @@
       </form>
       <div id="local" hidden>
         <h1>Network console</h1>
-        <p>Sign in through your local Stratum Core or explore the console with simulated devices.</p>
+        <p>Sign in, or explore with simulated devices.</p>
         <a href="http://127.0.0.1:8000/">Open local console <i data-icon="arrow"></i></a>
         <button id="demo"><i data-icon="dashboard"></i>Explore demo</button>
         <details>
           <summary>Starting Stratum with Docker</summary>
-          <p>Run these commands in the project directory. Create the operator account only on first setup.</p>
+          <p>Run these in the project directory. Create the operator account only once.</p>
           <code>docker compose up -d<br>docker compose exec api python db.py operator admin</code>
         </details>
       </div>
@@ -370,7 +370,7 @@
             </div>
           </div>
           <div class="rt-stamp"><span id="route-message" role="status"></span><button id="route-refresh" hidden><i data-icon="sync"></i>Poll now</button></div>
-          <div id="route-trust" class="panel trust-certificate" hidden><p id="route-trust-reason"></p><p id="route-trust-kind"></p><code class="fingerprint" id="route-trust-fingerprint"></code><p>To compare, connect to the switch with an SSH client on the same network. It shows the same SHA256 fingerprint before asking for a password.</p><button type="button" class="primary" id="route-trust-button">Trust this SSH key and poll again</button><p id="route-trust-admin">An administrator can trust it.</p></div>
+          <div id="route-trust" class="panel trust-certificate" hidden><p id="route-trust-reason"></p><p id="route-trust-kind"></p><code class="fingerprint" id="route-trust-fingerprint"></code><p>To compare, connect with an SSH client on the same network. It shows the same SHA256 fingerprint before the password.</p><button type="button" class="primary" id="route-trust-button">Trust this SSH key and poll again</button><p id="route-trust-admin">An administrator can trust it.</p></div>
           <div id="route-metrics" class="panel"></div>
           <div id="route-data" class="panel">
             <div id="route-tabs" role="group" aria-label="Routing views">
@@ -400,7 +400,7 @@
         <section id="outages-view" hidden></section>
         <section id="tasks-view" hidden></section>
         <section id="wizards-view" class="ops" hidden>
-          <div id="guard-active"></div><h2>Guided setup</h2><p>Review changes against the last poll. Device plans run as rehearsals by default.</p>
+          <div id="guard-active"></div><h2>Guided setup</h2><p>Device plans run as rehearsals by default.</p>
           <div class="op-grid" id="wizard-grid">
             <button id="vpc-open" hidden><i class="wizard-art" style="background-position:0% 0%" aria-hidden="true"></i><b>vPC setup</b><span>Pair two Nexus switches with a 60-second rollback timer.</span><small id="vpc-active" hidden></small></button>
           </div><div id="plan-history"></div>
@@ -421,10 +421,10 @@
               <p id="network-info"></p>
             </article>
             <article><i data-icon="switch"></i><h2>Device API</h2>
-              <p>Verify HTTPS access on port 443, or SSH on port 22 with a pinned host key for classic IOS.</p>
+              <p>HTTPS on port 443, or SSH on port 22 for classic IOS.</p>
             </article>
             <article><i data-icon="shield"></i><h2>Read-only account</h2>
-              <p>Use a dedicated account with read access to device identity and monitoring data.</p>
+              <p>Use a dedicated read-only account.</p>
             </article>
           </div>
         </section>
@@ -511,9 +511,9 @@
         <div id="enroll-kinds" role="group" aria-label="Device type">
           <button type="button" data-kind="switch"><i data-icon="switch"></i><span><b>Switch</b><small>Ports, VLANs, clients and routing</small></span></button>
           <button type="button" data-kind="controller"><i data-icon="wifi"></i><span><b>Wireless controller</b><small>Access points, SSIDs and wireless clients</small></span></button>
-          <button type="button" data-kind="firewall"><i data-icon="shield"></i><span><b>Firewall</b><small>Health, sessions, interfaces, VPN tunnels and routing, plus its logs</small></span></button>
-          <button type="button" data-kind="host"><i data-icon="topology"></i><span><b>Virtualization host</b><small>Virtual switches, virtual machines and the traffic of every vNIC</small></span></button>
-          <button type="button" data-kind="ups"><i data-icon="power"></i><span><b>UPS</b><small>Battery, runtime, load and input power through its network card</small></span></button>
+          <button type="button" data-kind="firewall"><i data-icon="shield"></i><span><b>Firewall</b><small>Health, interfaces, VPN tunnels, routing and logs</small></span></button>
+          <button type="button" data-kind="host"><i data-icon="topology"></i><span><b>Virtualization host</b><small>Virtual switches, machines and their traffic</small></span></button>
+          <button type="button" data-kind="ups"><i data-icon="power"></i><span><b>UPS</b><small>Battery, runtime, load and input power</small></span></button>
         </div>
         <h3>Vendor</h3>
         <div id="enroll-vendors" role="group" aria-label="Vendor">
@@ -576,15 +576,15 @@
             <label>SNMP version<select id="snmp-version"><option value="3">SNMPv3 (encrypted, recommended)</option><option value="2c">SNMPv2c (community, plain text)</option></select></label>
             <label id="snmp-auth-row">Authentication protocol<select id="snmp-auth"><option value="sha256">SHA-256</option><option value="sha">SHA-1</option><option value="sha224">SHA-224</option><option value="sha384">SHA-384</option><option value="sha512">SHA-512</option></select></label>
           </div>
-          <label id="snmp-priv-row">Privacy password (AES)<input type="password" id="snmp-priv" maxlength="200" autocomplete="new-password"><small>The second password of the SNMPv3 user. Leave empty if it is the same as the authentication password.</small></label>
+          <label id="snmp-priv-row">Privacy password (AES)<input type="password" id="snmp-priv" maxlength="200" autocomplete="new-password"><small>The second SNMPv3 password. Leave empty if it is the same.</small></label>
         </div>
         <div id="enroll-unifi" class="pair" hidden>
           <label>Console HTTPS port<input id="unifi-port" type="number" min="1" max="65535" value="443" inputmode="numeric"><small>443 for UniFi consoles. 11443 for UniFi OS Server.</small></label>
-          <label>Console certificate<input id="unifi-pin" readonly placeholder="Confirmed by Test connection" spellcheck="false"><small>SHA-256 fingerprint. Stratum sends the API key only to this certificate.</small></label>
+          <label>Console certificate<input id="unifi-pin" readonly placeholder="Confirmed by Test connection" spellcheck="false"><small>SHA-256 fingerprint. The API key goes only to this certificate.</small></label>
         </div>
         <div id="enroll-forti" hidden>
           <div class="pair">
-            <label>REST API key<input type="password" id="forti-token" maxlength="200" autocomplete="new-password"><small>For firewall rules, FortiSwitches, FortiAPs, client VPN users and blocking clients.</small></label>
+            <label>REST API key<input type="password" id="forti-token" maxlength="200" autocomplete="new-password"><small>For firewall rules, FortiSwitches, FortiAPs, VPN users and blocking clients.</small></label>
             <label>HTTPS port<input id="forti-port" type="number" min="1" max="65535" value="443" inputmode="numeric"><small>The port of the FortiGate's web page.</small></label>
           </div>
           <label class="enroll-more"><input type="checkbox" id="forti-none">Add it without an API key</label>
@@ -646,20 +646,20 @@
     </div>
     <p id="downloads-status" role="status"></p>
     <section id="connector-downloads" hidden>
-      <article><i data-icon="archive"></i><div><b>Installer (ISO)</b><small>A whole computer that sets itself up, Ubuntu included. About 3 GB.</small>
+      <article><i data-icon="archive"></i><div><b>Installer (ISO)</b><small>A whole computer, Ubuntu included. About 3 GB.</small>
         <div class="install-row"><button type="button" data-box-image="physical"><i data-icon="download"></i>Mini PC</button><button type="button" data-box-image="virtual"><i data-icon="download"></i>Virtual machine</button></div>
         <small id="download-iso-help" role="status" hidden></small></div></article>
       <article id="download-linux"><i data-icon="console"></i><div><b>Linux</b><small id="download-linux-help"></small>
         <div class="install-row"><textarea readonly spellcheck="false" id="download-linux-line" rows="2" aria-label="Linux install command"></textarea><button type="button" id="copy-download-linux">Copy</button></div></div></article>
-      <article id="download-windows"><i data-icon="desktop"></i><div><b>Windows</b><small>Runs as a service, with guided setup and a tray icon. <span id="msi-version"></span></small>
+      <article id="download-windows"><i data-icon="desktop"></i><div><b>Windows</b><small>A service with guided setup and a tray icon. <span id="msi-version"></span></small>
         <div class="install-row"><a href="./connectors/download/Stratum-Site-Connector-x64.msi" download id="download-msi" class="button"><i data-icon="download"></i>Installer (MSI)</a></div></div></article>
-      <small>To add one, choose Add Stratum Relay: it shows the same three with every step. Nothing here holds a password or a code.</small>
+      <small>To add one with every step, choose Add Stratum Relay.</small>
       <details>
         <summary>Other files and checksums</summary>
         <ul>
-          <li id="agent-file" hidden><a href="./connectors/download/Stratum-DHCP-DNS-Agent-x64.msi" download id="download-agent-msi">DHCP/DNS agent for Windows (MSI)</a><small>For a Windows DHCP or DNS server. Its setup code is under Site settings › DHCP/DNS agents.</small></li>
+          <li id="agent-file" hidden><a href="./connectors/download/Stratum-DHCP-DNS-Agent-x64.msi" download id="download-agent-msi">DHCP/DNS agent for Windows (MSI)</a><small>For Windows DHCP or DNS servers. Setup code: Site settings › DHCP/DNS agents.</small></li>
           <li><a href="./connectors/download/stratum-site-connector.zip" download id="download-zip">Docker build files (ZIP)</a><small>For a manual install with your own certificates.</small></li>
-          <li><a href="./connectors/box-kit" download id="box-kit">Relay kit</a><small>For a second USB stick, next to one with Ubuntu Server.</small></li>
+          <li><a href="./connectors/box-kit" download id="box-kit">Relay kit</a><small>For a second USB stick, next to Ubuntu Server.</small></li>
         </ul>
         <div id="windows-hash">SHA-256 of the Windows installer<code></code></div>
         <div id="agent-hash" hidden>SHA-256 of the DHCP/DNS agent<code></code></div>
@@ -692,15 +692,15 @@
       <div><strong id="redundancy-state"></strong><span id="redundancy-detail"></span></div>
       <label for="failover-mode">When two or more Stratum Relays are paired</label>
       <select id="failover-mode">
-        <option value="shared">Shared · every connected Stratum Relay polls, no device twice</option>
-        <option value="standby">Active / standby · the preferred Stratum Relay polls, others wait</option>
+        <option value="shared">Shared · all connected Stratum Relays poll</option>
+        <option value="standby">Active / standby · the preferred one polls</option>
       </select>
     </section>
     <section id="connector-updates" hidden>
       <div><strong>Stratum Relay version</strong><span id="release-detail"></span></div>
       <label for="update-mode">Keep Stratum Relays on the central version</label>
       <select id="update-mode">
-        <option value="auto">Automatically · one Stratum Relay at a time, standby first</option>
+        <option value="auto">Automatically · one at a time, standby first</option>
         <option value="test">Test group · before all other sites</option>
         <option value="manual">When I choose Update</option>
       </select>
@@ -715,10 +715,10 @@
     </section>
     <p id="plain-snmp" class="uninstall-note" hidden><span class="badge partial">Readable SNMP</span> <small></small></p>
     <section id="connector-trust" hidden>
-      <div><strong>Device sign-ins</strong><span>Passwords stay on this server. It signs in to the devices of this site itself, and the Stratum Relay only passes the encrypted traffic on.</span></div>
+      <div><strong>Device sign-ins</strong><span>Passwords stay on this server. The Stratum Relay only passes encrypted traffic on.</span></div>
       <details id="device-trust"><summary>Trusted certificates and SSH host keys</summary>
         <form id="device-trust-form">
-          <p>You confirm the certificate or host key of most devices one by one, when you add them. Use these lists to trust many at once.</p>
+          <p>You confirm most devices one by one when you add them. Use these lists to trust many at once.</p>
           <label for="trust-ca">Private certificate authorities (PEM)</label>
           <textarea id="trust-ca" rows="5" spellcheck="false" autocomplete="off" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
           <label for="trust-hosts">SSH host keys, one per line as in known_hosts</label>
@@ -744,19 +744,19 @@
             <small id="box-image-help" role="status" hidden></small></li>
           <li data-for="physical"><strong>Start the mini PC from a USB stick</strong>
             <small>4 GB stick or larger, written with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. <strong>Erases the largest disk.</strong></small>
-            <small>Plug in a network cable and press Enter at the first entry. It then installs by itself in 20 to 40 minutes. The screen can stand still for some minutes: leave it on.</small></li>
+            <small>Plug in a network cable and press Enter at the first entry. It takes 20 to 40 minutes; the screen can stand still for some of them.</small></li>
           <li data-for="virtual" hidden><strong>Start a new virtual machine from it</strong>
             <small>2 processors, 4 GB memory, 40 GB disk, UEFI. <strong>Erases its disk.</strong></small>
-            <small>Press Enter at the first entry. It then installs by itself. The screen can stand still for some minutes.</small></li>
+            <small>Press Enter at the first entry. The screen can stand still for some minutes.</small></li>
           <li><strong>Enter the claim code from its screen</strong>
             <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay"><button class="primary">Add relay</button></form>
             <small>Valid for 90 days.</small>
             <form id="stock-box" hidden><small>Or take one from your stock, without a code:</small><select id="stock-serial" aria-label="Relay in stock"></select><input id="stock-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay from stock"><button>Add from stock</button></form></li>
         </ol>
         <details><summary>Security chip, disk encryption and checks</summary>
-          <small>The installer first checks that UEFI is on and that it reaches the internet and this server. If something is missing, it says what and changes nothing.</small>
-          <small>With a security chip (TPM 2.0, or a virtual TPM) the disk is encrypted and opens only in that computer, and Secure Boot must be on. A mini PC without one has its own entry in the start menu. Its disk is not encrypted, and Stratum shows that.</small>
-          <small>Ubuntu is hardened, nobody can sign in to it, and no password is kept on it. It gets its updates from this server.</small></details>
+          <small>It first checks UEFI, internet and this server. If something is missing, it says so and changes nothing.</small>
+          <small>With a TPM 2.0 the disk is encrypted, and Secure Boot must be on. A mini PC without one has its own entry in the start menu; its disk is not encrypted.</small>
+          <small>Nobody can sign in to it and it holds no password. Updates come from this server.</small></details>
       </div>
       <form id="pair-connector" hidden>
         <small id="own-install-help"></small>
@@ -805,7 +805,7 @@
       <small id="pairing-help"></small>
     </section>
     <section class="dhcp-agent-entry" aria-labelledby="dhcp-agent-entry-title">
-      <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>Windows DHCP and DNS servers at this site send client IP addresses, names and device types through this Stratum Relay.</small></div>
+      <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>DHCP and DNS servers here send client addresses, names and device types.</small></div>
       <button type="button" id="add-dhcp-agent" class="primary"><i data-icon="plus"></i>Add DHCP/DNS agent</button>
     </section>
     <div id="connector-error" class="alert" role="alert" hidden></div>
@@ -846,7 +846,7 @@
       <div class="dialog-head"><i data-icon="search"></i><h2 id="scan-title">Scan for switches</h2>
         <button type="button" class="icon" data-close aria-label="Close scan"><i data-icon="close"></i></button>
       </div>
-      <p>The Stratum Relay checks these ranges and tries the account on switches it already trusts. Use a dedicated read-only monitoring account.</p>
+      <p>Tries the account on switches the Stratum Relay already trusts. Use a read-only account.</p>
       <label for="scan-site">Stratum Relay site</label><select id="scan-site" required></select>
       <label for="scan-networks">Ranges to scan</label>
       <input id="scan-networks" required maxlength="400" spellcheck="false" placeholder="192.0.2.0/24" title="Up to 1024 addresses inside the site's management networks">
@@ -1067,7 +1067,7 @@
     <form id="vpc-form">
       <section id="vpc-pair">
         <h3>Select two Nexus switches</h3>
-        <p>Use peers at the same site with matching NX-OS versions. The management addresses provide the keepalive path.</p>
+        <p>Same site, matching NX-OS versions. Management addresses carry the keepalive.</p>
         <div class="vpc-grid">
           <label>Preferred primary<select id="vpc-a" required></select></label>
           <label>Secondary<select id="vpc-b" required></select></label>
@@ -1077,7 +1077,7 @@
       </section>
       <section id="vpc-links" hidden>
         <h3>Choose two dedicated links per peer</h3>
-        <p>Verify the cables connect these switches directly. The links form an LACP trunk. Keep management traffic on a separate path.</p>
+        <p>Check that these cables connect the switches directly. They become an LACP trunk; keep management traffic off them.</p>
         <div id="vpc-interfaces" class="vpc-grid"></div>
       </section>
       <div id="vpc-map"></div>
@@ -1120,7 +1120,7 @@
       <button type="button" id="theme-system" data-theme-choice="system" title="Switch between light and dark automatically"></button>
     </div>
     <h3 id="scene-label">Sign-in background</h3>
-    <p>The background beside the sign-in form. Saved in this browser.</p>
+    <p>Saved in this browser.</p>
     <div id="scene-list" role="group" aria-labelledby="scene-label"></div>
   </dialog>
 </body>

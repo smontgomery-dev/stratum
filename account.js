@@ -7,7 +7,7 @@ const pictureSize = 256;
 function pictureSection(info) {
   return `<section class="account-section" id="picture-section"><h3>${icon('user')}Profile picture</h3>
     <div class="picture-row">${avatarHtml(info.name,info.picture)}
-      <div><p>Shown next to your name here and to administrators of your organizations.</p>
+      <div><p>Shown here and to administrators.</p>
       <div class="actions"><button type="button" class="primary" id="picture-choose">${info.picture ? 'Change picture' : 'Upload picture'}</button>${
         info.picture ? '<button type="button" id="picture-remove">Remove</button>' : ''}</div></div></div>
     <input type="file" id="picture-file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Profile picture file" hidden></section>`;
@@ -22,7 +22,7 @@ function bindPicture(info) {
     message('account-error');
     try {
       if (file.size > 25e6) throw Error('Choose a picture smaller than 25 MB.');
-      const bitmap = await createImageBitmap(file).catch(()=>{ throw Error('This file could not be opened as a picture. Use a PNG or JPEG.') });
+      const bitmap = await createImageBitmap(file).catch(()=>{ throw Error('Not a picture. Use a PNG or JPEG.') });
       cropPicture(info,bitmap);
     } catch (err) { message('account-error',err.message) }
   };
@@ -121,7 +121,7 @@ $('account-open').onclick = $('account-settings').onclick = () => navigate('acco
 
 async function accountPage(root, current) {
   if (preview()) {
-    root.innerHTML = '<article><h2>No account in the demo</h2><p>Sign in to Stratum Core to set your picture, name and password.</p></article>';
+    root.innerHTML = '<article><h2>No account in the demo</h2><p>Sign in to Stratum Core first.</p></article>';
     return;
   }
   // The console refreshes every few seconds. Keep what is being typed or cropped.
@@ -185,12 +185,11 @@ function renderAccount(info) {
   if (info.sso) {
     // Passwords, two-step sign-in and access come from the identity provider.
     security = `<section class="account-section"><h3>${icon('shield')}Single sign-on</h3>
-      <p>You signed in with ${escapeText(info.sso_label || 'single sign-on')}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
+      <p>You signed in with ${escapeText(info.sso_label || 'single sign-on')}, which manages your password, two-step sign-in and access.</p></section>`;
   } else {
     security = `<section class="account-section"><h3>${icon('shield')}Two-step sign-in</h3>`;
     if (info.mfa) {
-      security += `<p><span class="badge online">On</span> A code from your authenticator app is needed at every sign-in.
-        ${info.recovery_left} of 10 recovery codes left.</p>`;
+      security += `<p><span class="badge online">On</span> Needed at every sign-in. ${info.recovery_left} of 10 recovery codes left.</p>`;
       if (!info.mfa_required) {
         const off = accountForm('mfa-off', password() + field('Code from the app, or a recovery code','code','','required maxlength="32" autocomplete="one-time-code"'),
           'Turn off', async data => { await api('account/mfa/disable', data); renderAccount(await api('account')) });
@@ -199,8 +198,7 @@ function renderAccount(info) {
         security += '<small>This server requires two-step sign-in for your account.</small>';
       }
     } else {
-      security += `<p>${info.setup ? '<b>This server requires two-step sign-in.</b> ' : ''}Use an authenticator app such as
-        Microsoft Authenticator, Google Authenticator, 1Password or Bitwarden.</p>`;
+      security += `<p>${info.setup ? '<b>This server requires two-step sign-in.</b> ' : ''}Use an app such as Microsoft or Google Authenticator, 1Password or Bitwarden.</p>`;
       const start = accountForm('mfa-start', info.setup ? '' : password(), 'Set up', async data => {
         showEnrolment(await api('account/mfa/start', data));
       });
@@ -222,7 +220,7 @@ function renderAccount(info) {
         if (data.new !== data.again) throw Error('The new passwords do not match.');
         await api('account/password', {current:data.current, new:data.new});
         $(change.id).reset();
-        accountNote('Password changed. Other sessions were signed out, and phones get no more alerts until you turn them on again in the phone app.');
+        accountNote('Password changed. Other sessions were signed out. Turn alerts on again in the phone app.');
         phoneSection($('phone-section'));
       });
     security += `<section class="account-section"><h3>${icon('lock')}Password</h3>${change.html}</section>`;
@@ -231,12 +229,12 @@ function renderAccount(info) {
   const others = Math.max(0,info.sessions-1);
   const canAdd = signin.supported && info.passkeys_offered;
   const passkeys = canAdd || info.passkeys.length ? `<section class="account-section" id="passkeys"><h3>${icon('lock')}Passkeys</h3>
-    <p>Sign in with ${escapeText(signin.name)} instead of a password and code. A passkey works only at the address where you add it.</p>
+    <p>Sign in with ${escapeText(signin.name)} instead of a password and code. Works only at this address.</p>
     ${info.passkeys.map(k=>`<div class="device-row"><div><b>${escapeText(k.label)}</b><small>${escapeText(k.rp)} · added ${date(k.created)}${k.used ? ' · last used '+date(k.used) : ''}</small></div><button type="button" data-passkey="${escapeText(k.id)}">Remove</button></div>`).join('')}
     ${canAdd ? `<div class="actions"><button type="button" class="primary" id="passkey-add">Add a passkey</button></div>` : ''}</section>` : '';
   const sessions = accountForm('sessions-end', '', 'Log out other sessions', async () => {
     const done = await api('account/sessions/revoke', {});
-    accountNote(`Logged out ${done.ended} other session${done.ended === 1 ? '' : 's'}.${done.phones ? ' Phones get no more alerts until you turn them on again in the phone app.' : ''}`);
+    accountNote(`Logged out ${done.ended} other session${done.ended === 1 ? '' : 's'}.${done.phones ? ' Phones get no alerts until you turn them on again there.' : ''}`);
     phoneSection($('phone-section'));
     $('session-count').textContent = 'Only this browser is signed in.';
     for (const b of accountBody.querySelectorAll('[data-session]')) b.closest('.device-row').remove();
@@ -249,8 +247,8 @@ function renderAccount(info) {
         <div class="actions"><button type="button" id="account-theme" aria-haspopup="dialog">Change theme</button></div></section>
       <section class="account-section" id="phone-section" hidden></section></div>
     <div>${passkeys}${security}<section class="account-section"><h3>${icon('logout')}Sessions</h3>
-      <p><span id="session-count">${others ? `You are also signed in on ${others} other browser${others===1 ? '' : 's'} or device${others===1 ? '' : 's'}.` : 'Only this browser is signed in.'}</span>
-        Sessions end after ${info.idle_minutes} minutes without activity, and after 8 hours.${info.keep_days ? ` A device you chose to stay signed in on lasts ${info.keep_days === 1 ? 'a day' : info.keep_days+' days'}, and asks for a passkey or password before a change after a break.` : ''}</p>
+      <p><span id="session-count">${others ? `Also signed in on ${others} other browser${others===1 ? '' : 's'} or device${others===1 ? '' : 's'}.` : 'Only this browser is signed in.'}</span>
+        Sessions end after ${info.idle_minutes} idle minutes, and after 8 hours.${info.keep_days ? ` Devices you stay signed in on last ${info.keep_days === 1 ? 'a day' : info.keep_days+' days'}; changes after a break need a passkey or password.` : ''}</p>
       ${info.devices.map(d=>`<div class="device-row"><div><b>${escapeText(d.label)}</b><small>${d.current ? 'This browser' : 'Last used '+date(d.seen)}${d.kept ? ' · stays signed in until '+date(d.ends) : ''}</small></div>${d.current ? '' : `<button type="button" data-session="${escapeText(d.id)}">Sign out</button>`}</div>`).join('')}${sessions.html}</section></div>`;
   phoneSection($('phone-section'));
   $('account-theme').onclick = () => document.querySelector('header .appearance-button').click();
@@ -262,8 +260,8 @@ function renderAccount(info) {
     try { const done = await work(); renderAccount(await api('account')); accountNote(typeof note==='function' ? note(done) : note) }
     catch (err) { message('account-error',err.message); b.disabled = false }
   } };
-  if ($('passkey-add')) act($('passkey-add'),()=>signin.add(),'Passkey added. Use it the next time you sign in.');
-  for (const b of accountBody.querySelectorAll('[data-passkey]')) act(b,()=>api('account/passkeys/remove',{id:b.dataset.passkey}),'Passkey removed. You can also delete it on the device that holds it.');
+  if ($('passkey-add')) act($('passkey-add'),()=>signin.add(),'Passkey added. Use it next time.');
+  for (const b of accountBody.querySelectorAll('[data-passkey]')) act(b,()=>api('account/passkeys/remove',{id:b.dataset.passkey}),'Passkey removed. You can delete it on its device too.');
   for (const b of accountBody.querySelectorAll('[data-session]')) act(b,()=>api('account/sessions/end',{id:b.dataset.session}),
     done=>'That device is signed out.'+(done.phones ? ' It gets no more alerts.' : ''));
 }
@@ -272,9 +270,9 @@ async function phoneSection(root) {
   try {
     const [link,{phones}] = await Promise.all([api('mobile/link'),api('mobile/phones')]);
     root.innerHTML = `<h3>${icon('bell')}Phone app</h3>
-      <p>Alerts on your phone, and quick actions such as acknowledging an alert or bouncing a port.</p>
+      <p>Alerts on your phone, and actions such as bouncing a port.</p>
       ${link.url ? `${link.qr ? `<div class="totp-qr">${link.qr}</div>` : ''}<p>Scan this with your phone, or open <a href="./app" style="display:inline">${escapeText(link.url)}</a> on it. Then choose Settings and turn on alerts.</p>`
-        : `<p>Open <a href="./app" style="display:inline">Stratum at /app</a> on your phone. Alerts need an https:// address, which an operator sets with STRATUM_PUBLIC_URL.</p>`}
+        : `<p>Open <a href="./app" style="display:inline">Stratum at /app</a> on your phone. Alerts need an https:// address (STRATUM_PUBLIC_URL).</p>`}
       ${phones.map(p=>`<div class="op-row"><div><b>${escapeText(p.label)}</b> <small>${escapeText(p.organization || 'Every organization')} · ${p.problem ? escapeText(p.problem) : p.delivered ? 'last alert '+date(p.delivered) : 'since '+date(p.created)}</small></div>
         <button type="button" data-phone="${escapeText(p.id)}">Remove</button></div>`).join('')}`;
     root.hidden = false;
@@ -303,7 +301,7 @@ function showEnrolment(setup) {
 }
 function showRecovery(codes) {
   accountBody.innerHTML = `<section class="account-section"><h3>${icon('check')}Two-step sign-in is on</h3>
-    <p>Save these recovery codes somewhere safe. Each one signs you in once if you lose your phone. They are not shown again.</p>
+    <p>Save these recovery codes. Each signs you in once without your phone. They are not shown again.</p>
     <pre class="mono recovery-codes">${codes.map(escapeText).join('\n')}</pre>
     <div class="actions"><button id="recovery-copy">${icon('copy')}Copy</button><button class="primary" id="recovery-done">I saved them</button></div></section>`;
   $('recovery-copy').onclick = () => navigator.clipboard?.writeText(codes.join('\n'));

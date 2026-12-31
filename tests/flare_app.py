@@ -105,7 +105,7 @@ def test_flare(client, monkeypatch):
         card.locator("[data-add]").click()
         # Nothing is chosen beforehand, and there is no "every site".
         choose = g.locator("#guide")
-        expect(choose).to_contain_text("Each site is on its own")
+        expect(choose).to_contain_text("New sites do not get it by themselves")
         expect(choose.locator("[name=where]")).to_have_count(0)
         assert choose.locator(".plugin-sites input:checked").count() == 0
         shot(choose, "flare-choose")
@@ -166,7 +166,7 @@ def test_flare(client, monkeypatch):
         branch = sites.locator("tr", has=g.locator("text=Branch"))
         expect(branch).to_contain_text("Not set up")
         branch.locator("[data-steps]").click()
-        expect(guide).to_contain_text("at a secret address made for this site only")
+        expect(guide).to_contain_text("at a secret address")
         shot(guide, "flare-direct")
         guide.locator("footer [type=submit], footer button.primary").first.click()
         expect(guide).to_contain_text("Copy the address now")
@@ -209,13 +209,13 @@ def test_flare(client, monkeypatch):
         g.evaluate("showOperation()")
         g.wait_for_timeout(500)
         branch.locator("[data-steps]").click()
-        expect(guide).to_contain_text("You see every change before it is made")
+        expect(guide).to_contain_text("You see every change first")
         guide.locator("[type=submit]").click()
         expect(guide).to_contain_text("Nothing has been changed yet")
         assert not gate.sent
         shot(guide, "flare-fortigate-review")
         guide.locator("[type=submit]").click()
-        expect(guide).to_contain_text("Done. The FortiGate reads the list")
+        expect(guide).to_contain_text("Done. The FortiGate blocks from about 5 minutes on")  # fmt: skip
         shot(guide, "flare-fortigate-done")
         g.evaluate("document.getElementById('guide').close()")
         gate.refused = {("DELETE", "cmdb/firewall/policy")}
@@ -228,7 +228,7 @@ def test_flare(client, monkeypatch):
         expect(guide).to_contain_text("set fwgrp read-write")
         shot(guide, "flare-fortigate-refused")
         guide.locator("[data-hand]").click()
-        expect(guide).to_contain_text("at a secret address made for this site only")
+        expect(guide).to_contain_text("at a secret address")
         g.evaluate("document.getElementById('guide').close()")
 
         # A Palo Alto, which also has to commit.
@@ -251,9 +251,9 @@ def test_flare(client, monkeypatch):
         assert not palo.sent
         shot(guide, "flare-paloalto-review")
         guide.locator("[type=submit]").click()
-        expect(guide).to_contain_text("it is committing them")
+        expect(guide).to_contain_text("is committing the changes")
         shot(guide, "flare-paloalto-commit")
-        expect(guide).to_contain_text("Done. The Palo Alto firewall reads the list", timeout=20000)  # fmt: skip
+        expect(guide).to_contain_text("Done. The Palo Alto firewall blocks from about 5 minutes on", timeout=20000)  # fmt: skip
         assert len(palo.names()[1]) == 4
         g.evaluate("document.getElementById('guide').close()")
         palo.outcome = "FAIL"

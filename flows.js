@@ -24,21 +24,21 @@ const flowsView = (() => {
   // vendor's own documentation; docs/flow-analysis.md lists the sources.
   const steps = {
     iosxe:['Cisco Catalyst (IOS XE)','netflow',(ip,n) => `flow record STRATUM\n match ipv4 protocol\n match ipv4 source address\n match ipv4 destination address\n match transport source-port\n match transport destination-port\n match interface input\n collect interface output\n collect counter bytes long\n collect counter packets long\n!\nflow exporter STRATUM\n destination ${ip}\n source <management-interface>\n transport udp ${n}\n template data timeout 60\n option interface-table\n!\nflow monitor STRATUM\n exporter STRATUM\n cache timeout active 60\n record STRATUM\n!\ninterface <interface>\n ip flow monitor STRATUM input`,
-      'Add the last two lines to every interface you want to see. Flow monitoring needs a license level that includes Flexible NetFlow.'],
+      'Add the last two lines to every interface you want to see. Needs a license with Flexible NetFlow.'],
     nxos:['Cisco Nexus (NX-OS)','netflow',(ip,n) => `feature netflow\nflow timeout 60\nflow record STRATUM\n  match ipv4 source address\n  match ipv4 destination address\n  match ip protocol\n  match transport source-port\n  match transport destination-port\n  collect counter bytes\n  collect counter packets\nflow exporter STRATUM\n  destination ${ip}\n  transport udp ${n}\n  source <management-interface>\n  version 9\n    template data timeout 60\n    option interface-table timeout 60\nflow monitor STRATUM\n  record STRATUM\n  exporter STRATUM\ninterface <interface>\n  ip flow monitor STRATUM input`,
-      'Add the last two lines to every interface you want to see. If the Stratum Relay is reached through another VRF, add use-vrf and its name after the destination address. Some models first need TCAM space for NetFlow, which can require a restart: check the NetFlow guide of your model.'],
+      'Add the last two lines to every interface you want to see. If the Stratum Relay is in another VRF, add use-vrf and its name after the destination. Some models need TCAM space for NetFlow and a restart.'],
     eos:['Arista EOS','sflow',(ip,_,s) => `sflow sample 16384\nsflow destination ${ip} ${s}\nsflow source-interface <management-interface>\nsflow run`,
       'sFlow then covers every interface.'],
     aoscx:['HPE Aruba CX','sflow',ip => `sflow\nsflow agent-ip <switch-address>\nsflow collector ${ip}\nsflow sampling 5000`,
-      'sFlow then covers every interface. These switches send to UDP 6343 unless told otherwise, so keep the sFlow port at 6343 here.'],
+      'Covers every interface. Keep the sFlow port at 6343 here, the switches\' default.'],
     junos:['Juniper EX and QFX','sflow',(ip,_,s) => `set protocols sflow collector ${ip} udp-port ${s}\nset protocols sflow sample-rate ingress 1000\nset protocols sflow sample-rate egress 1000\nset protocols sflow interfaces <interface>`,
-      'Repeat the last line for every interface you want to see, then commit.'],
+      'Repeat the last line for every interface, then commit.'],
     fortigate:['FortiGate','netflow',(ip,n) => `config system netflow\n    set active-flow-timeout 60\n    config collectors\n        edit 1\n            set collector-ip ${ip}\n            set collector-port ${n}\n            set source-ip <firewall-address>\n        next\n    end\nend\nconfig system interface\n    edit <interface>\n        set netflow-sampler both\n    next\nend`,
-      'Repeat the interface part for each interface. These lines fit FortiOS 7.2.8, 7.4.2 and later. Older releases take collector-ip and collector-port directly under config system netflow, and count the timeout in minutes (use 1). FortiGate also names the applications it identified.'],
+      'Repeat the interface part for each interface. For FortiOS 7.2.8, 7.4.2 and later. Older releases take collector-ip and collector-port directly under config system netflow, with the timeout in minutes (1).'],
     mikrotik:['MikroTik RouterOS','netflow',(ip,n) => `/ip/traffic-flow/set enabled=yes active-flow-timeout=1m\n/ip/traffic-flow/target/add dst-address=${ip} port=${n} version=9`,
       'Traffic Flow then covers every interface.'],
     other:['Another device','netflow',(ip,n,s) => `NetFlow v5, NetFlow v9 or IPFIX:  ${ip}  UDP ${n}\nsFlow version 5:                 ${ip}  UDP ${s}`,
-      'Export flows of 60 seconds at most (the active timeout), so that long transfers show up while they run. Send from the management address that Stratum polls, so the device gets its name.']
+      'Set the active timeout to 60 seconds at most, and send from the management address Stratum polls.']
   };
 
   function connector(site) {
@@ -53,7 +53,7 @@ const flowsView = (() => {
     const [,,write,note] = steps[vendor];
     return `<div class="op-row flow-guide"><label>Device <select data-vendor>${opUI.options(Object.entries(steps).map(([k,v]) => [k,v[0]]),vendor)}</select></label></div>
       <pre><code>${esc(write(to.address,to.netflow,to.sflow))}</code></pre><p>${esc(note)}</p>
-      <p><small>Replace the parts in angle brackets. Stratum does not send these commands: review them and run them on the device yourself.</small></p>`;
+      <p><small>Replace the parts in angle brackets, review the commands and run them on the device yourself.</small></p>`;
   }
 
   // ------------------------------------------------------------ connector and senders
@@ -64,21 +64,21 @@ const flowsView = (() => {
   function siteBlock(site,data) {
     const edit = admin ? `<button type="button" data-settings="${esc(site.site)}">${site.enabled ? 'Settings' : 'Turn on flow analysis'}</button>` : '';
     if (!site.enabled) return `<article class="flow-site"><div class="op-row"><b>${esc(site.site)}</b><span class="badge stale">Off</span>${edit}</div>
-      <p>${site.connectors.length ? `See who uses each link and for what. The site's Stratum Relay then listens for flow records on UDP ${site.netflow_port} (NetFlow, IPFIX) and UDP ${site.sflow_port} (sFlow).`
-        : 'Flow analysis needs a Stratum Relay, and this site has none yet.'}${admin ? '' : ' An administrator can turn it on.'}</p></article>`;
+      <p>${site.connectors.length ? `See who uses each link and for what. The Stratum Relay listens on UDP ${site.netflow_port} (NetFlow, IPFIX) and UDP ${site.sflow_port} (sFlow).`
+        : 'Flow analysis needs a Stratum Relay. This site has none.'}${admin ? '' : ' An administrator can turn it on.'}</p></article>`;
     const senders = data.exporters.filter(x => x.site===site.site);
     const lines = site.connectors.map(k => {
       const [tone,word] = badges[k.state] || badges.pending;
       const dropped = Object.entries(k.refused).filter(([,n]) => n).map(([why,n]) => `${formatCount(n)} ${esc(why)}`).join(', ');
       return `<p><span class="badge ${tone}">${word}</span> <b>${esc(k.name)}</b>${k.address ? ` <small>${esc(k.address)}</small>` : ''} ${esc(k.text)}
-        ${k.waiting.length ? `<br><small>Waiting for the record layout (template) of ${esc(k.waiting.join(', '))}. Devices repeat it every few minutes.</small>` : ''}
+        ${k.waiting.length ? `<br><small>Waiting for the record layout (template) of ${esc(k.waiting.join(', '))}, a few minutes at most.</small>` : ''}
         ${dropped ? `<br><small>Packets not used: ${dropped}.</small>` : ''}</p>`;
     }).join('') || '<p>This site has no Stratum Relay to receive flow records.</p>';
     const rows = senders.map(x => [`<b>${esc(x.name)}</b>${x.name===x.address ? '' : `<small>${esc(x.address)}</small>`}`,esc(x.kind)+(x.sampling > 1 ? `<small>1 in ${formatCount(x.sampling)} sampled</small>` : ''),
       bytes(x.bytes),`${esc(ago(x.last_seen))}${x.stale ? ' <span class="badge stale">Silent</span>' : ''}`,formatCount(x.lost),
       admin ? `<button type="button" data-forget="${esc(x.id)}">Remove</button>` : '']);
     return `<article class="flow-site"><div class="op-row"><b>${esc(site.site)}</b>${edit}</div>${lines}
-      ${rows.length ? table(['Device','Format','Last 24 hours','Last record','Lost records',''],rows) : '<p>No device has sent flow records yet. They appear within a minute or two after the first one arrives.</p>'}
+      ${rows.length ? table(['Device','Format','Last 24 hours','Last record','Lost records',''],rows) : '<p>No flow records yet. They appear within a minute or two.</p>'}
       <details data-keep="guide-${esc(site.site)}" ${rows.length ? '' : 'open'}><summary>Point a device here</summary>${guide(site)}</details></article>`;
   }
 
@@ -88,7 +88,7 @@ const flowsView = (() => {
       `<label class="inline"><input type="checkbox" name="enabled" checked> Receive flow records at this site</label>
        <label>NetFlow and IPFIX port (UDP)<input name="netflow_port" type="number" min="1" max="65535" required value="${site.netflow_port}"></label>
        <label>sFlow port (UDP)<input name="sflow_port" type="number" min="1" max="65535" required value="${site.sflow_port}"></label>
-       <p>The Stratum Relay accepts flow records only from addresses inside the site's management networks. A Stratum Relay in Docker always uses the ports its host publishes. Turning this off keeps what was stored.</p>
+       <p>Accepted only from the site's management networks. Turning this off keeps what was stored.</p>
        <footer>${action('Save',true)}</footer>`,
       async values => {
         await api('flows/settings',{site:site.site,enabled:values.enabled==='on',netflow_port:Number(values.netflow_port),sflow_port:Number(values.sflow_port)});
@@ -132,10 +132,10 @@ const flowsView = (() => {
       sub:r => (r.app ? 'Named by the device' : r.port ? `${esc(r.protocol)} ${r.port}` : esc(r.protocol))+` · ${formatCount(r.flows)} ${r.flows===1 ? 'record' : 'records'}`});
     const talks = d.clients_hidden ? '' : `<h3>Conversations</h3>${table(['Client','Server','Application','Client sent','Client received','Share'],d.conversations.map(c => [
       named(d,c.client),named(d,c.server),`${esc(c.name)}<small>${esc(c.protocol)}${c.port ? ' '+c.port : ''}</small>`,bytes(c.sent),bytes(c.received),percent(c.sent+c.received,all)]))}
-      ${d.total.smaller ? `<p class="net-note">Smaller conversations are summed: ${bytes(d.total.smaller)} (${percent(d.total.smaller,all)}) is in the totals and applications but has no names here.</p>` : ''}`;
+      ${d.total.smaller ? `<p class="net-note">Smaller conversations are summed: ${bytes(d.total.smaller)} (${percent(d.total.smaller,all)}), without names.</p>` : ''}`;
     const links = one || !d.interfaces.length ? '' : `<h3>Interfaces</h3>${table(['Interface','Received','Sent','Total'],d.interfaces.map(i => [
       `<button type="button" class="link hist-open" data-interface="${i.index}">${esc(i.name)}</button>${i.alias ? `<small>${esc(i.alias)}</small>` : ''}`,bytes(i.rx),bytes(i.tx),bytes(i.bytes)]))}
-      <p class="net-note">As the interface sees it: received came in from the cable, sent went out to it.${d.interfaces.some(i => !i.known) ? ' Interfaces without a name are shown by the number the device gives them.' : ''}</p>`;
+      <p class="net-note">As the interface sees it: received came in, sent went out.${d.interfaces.some(i => !i.known) ? ' Interfaces without a name show the device\'s number.' : ''}</p>`;
     return `${facts}${chart}<div class="top-grid flow-top"><div><h3>Top talkers</h3>${talkers}</div><div><h3>Top applications</h3>${apps}</div></div>
       <div class="flow-tables">${links}${talks}</div>`;
   }
@@ -160,7 +160,7 @@ const flowsView = (() => {
   }
 
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Flow analysis','Flow analysis needs Stratum Core and a Stratum Relay that receives NetFlow or sFlow.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Flow analysis','Needs Stratum Core and a Stratum Relay that receives NetFlow or sFlow.'); return }
     const {list,data} = await load();
     if (!current()) return;
     const key = JSON.stringify([list,data,state]);
@@ -176,7 +176,7 @@ const flowsView = (() => {
         <div class="segmented" role="group" aria-label="Period">${periods.filter(([h]) => h <= Math.max(48,24*list.days)).map(([h,t]) => `<button type="button" data-hours="${h}" aria-pressed="${h===state.hours}">${t}</button>`).join('')}</div></div>
       ${state.host || state.app ? `<div class="op-row flow-filters"><span>Showing only</span>${state.host ? `<button type="button" data-clear="host">${esc(data.names[state.host] || state.host)} ${icon('close')}</button>` : ''}${state.app ? `<button type="button" data-clear="app">${esc(state.appName)} ${icon('close')}</button>` : ''}</div>` : ''}` : '';
     const sites = list.sites.filter(s => s.enabled || s.connectors.length || list.sites.length===1);
-    root.innerHTML = `${data ? `<section class="panel hist flows">${head}${body(data)}</section>` : '<p>See who uses each link, for which applications and with whom. Switches, routers and firewalls send NetFlow or sFlow to the Stratum Relay at their site.</p>'}
+    root.innerHTML = `${data ? `<section class="panel hist flows">${head}${body(data)}</section>` : '<p>See who uses each link and for what. Switches, routers and firewalls send NetFlow or sFlow to the Stratum Relay.</p>'}
       <h2>Devices that send flows</h2>${sites.map(s => siteBlock(s,list)).join('') || '<p>Add a site with a Stratum Relay first.</p>'}`;
     if (before) for (const e of root.querySelectorAll('details[data-keep]')) {
       if (open.has(e.dataset.keep)) e.open = true;
@@ -200,7 +200,7 @@ const flowsView = (() => {
     on('[data-settings]','onclick',e => settings(list.sites.find(s => s.site===e.dataset.settings)));
     on('[data-forget]','onclick',e => {
       const x = list.exporters.find(v => v.id===e.dataset.forget);
-      opUI.panel('Remove '+x.name,`<p>This deletes the stored flows of ${esc(x.name)} (${esc(x.address)}). It comes back if the device still sends flow records.</p><footer>${opUI.action('Remove',true)}</footer>`,
+      opUI.panel('Remove '+x.name,`<p>Deletes the stored flows of ${esc(x.name)} (${esc(x.address)}). It comes back if the device still sends.</p><footer>${opUI.action('Remove',true)}</footer>`,
         async () => { await api(`flows/exporters/${encodeURIComponent(x.id)}/remove`,{}); $('guide').close(); again(true) });
     });
     if (face) root.querySelector('[data-face]').title = face.name;

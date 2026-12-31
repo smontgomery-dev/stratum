@@ -18,7 +18,7 @@ const virtualView = (() => {
     proxmox:{name:'Proxmox VE',release:'',tools:'Guest agent',up:'Turned on',lost:'Turned off',
       kinds:{bridge:'Linux bridge',ovs:'Open vSwitch bridge',sdn:'Software-defined network'},
       rate:'Proxmox VE: the time between the last two polls.',
-      quiet:'Proxmox VE does not report the traffic, speed or cable state of physical adapters.'},
+      quiet:'Proxmox VE does not report traffic, speed or cable state of physical adapters.'},
     hyperv:{name:'Microsoft Hyper-V',release:'',tools:'Integration services',lost:'Link down',
       kinds:{external:'External switch',internal:'Internal switch (host and machines)',private:'Private switch (machines only)'},
       rate:'Hyper-V: the time between the last two polls.'},
@@ -207,7 +207,7 @@ const virtualView = (() => {
 
   // ------------------------------------------------------------ the page
   async function show(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Virtual hosts','Virtual switches and machines are read from your virtualization hosts.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Virtual hosts','Read from your virtualization hosts.'); return }
     const site = $('site').value;
     const data = await api('virtual'+(site ? '?site='+encodeURIComponent(site) : ''));
     if (!current()) return;
@@ -236,12 +236,12 @@ const virtualView = (() => {
       const tabs = [['switches','Virtual switches'],['machines','Virtual machines']].map(([k,v]) => `<button data-tab="${k}" aria-pressed="${state.tab === k}">${v}</button>`).join('');
       const silent = x => x.report ? '' : `<p class="report-note">${esc(x.reason || 'Waiting for the first poll.')}</p>${x.status === 'error' ? `<button data-host="${esc(x.id)}">Open host</button>` : ''}`;
       root.innerHTML = !data.hosts.length
-        ? `<section class="op-box"><p>No virtualization host is monitored at ${site ? 'this site' : 'any site'} yet. Add each host by its own address with a read-only account. Stratum then shows its virtual switches, port groups, virtual machines and the traffic of every vNIC. Supported: ${esc(Object.values(words).map(w => w.name).join(', '))}.</p>${add}</section>`
+        ? `<section class="op-box"><p>No virtualization host at ${site ? 'this site' : 'any site'} yet. Add each host by its own address with a read-only account. Supported: ${esc(Object.values(words).map(w => w.name).join(', '))}.</p>${add}</section>`
         : `<div class="vm-tiles">${tile('Hosts',formatCount(data.hosts.length))}${tile('Virtual machines running',`${formatCount(running.length)} <small>of ${formatCount(vms.length)}</small>`)}
             ${tile('Sent by virtual machines',rate(sum(running.flatMap(v => v.nics),'tx_bps')))}${tile('Received',rate(sum(running.flatMap(v => v.nics),'rx_bps')))}${tile('Uplinks down',formatCount(down),down ? 'error' : '')}</div>
           <div class="op-row vm-tabs"><div class="segmented" role="group" aria-label="View">${tabs}</div>${add}</div>
           ${state.tab === 'machines' ? machineTable(data.hosts) : data.hosts.map(x => `<section class="vh">${hostHead(x)}${silent(x)}${x.report ? x.report.switches.map(s => switchCard(x,s)).join('') || '<p>This host has no virtual switch.</p>' : ''}</section>`).join('')}
-          <p class="net-quiet vm-foot">Traffic is each adapter's average. ${esc([...new Set(data.hosts.map(x => say(x).rate))].filter(Boolean).join(' '))} Stratum only reads from these hosts.</p>`;
+          <p class="net-quiet vm-foot">Average per adapter. ${esc([...new Set(data.hosts.map(x => say(x).rate))].filter(Boolean).join(' '))}</p>`;
     }
     const again = () => { root.key = null; return showOperation() };
     const on = (selector,act) => { for (const el of root.querySelectorAll(selector)) el.onclick = () => act(el) };
@@ -254,7 +254,7 @@ const virtualView = (() => {
       state.open = {host:b.dataset.open,vm:b.dataset.vm};
       again().then(() => root.scrollIntoView({block:'start'}));
     });
-    on('#esxi-add',() => enroll(false,{platform:'esxi',site,note:'Choose the vendor of the host. A read-only account is enough: Stratum does not need root or an administrator.'}));
+    on('#esxi-add',() => enroll(false,{platform:'esxi',site,note:'Choose the vendor. A read-only account is enough.'}));
     if (state.open) for (const box of root.querySelectorAll('.vm-chart')) hover(box,past.data.adapters[box.closest('[data-adapter]').dataset.adapter]);
     const search = root.querySelector('#vm-search'), sort = root.querySelector('#vm-sort');
     if (sort) sort.onchange = () => { state.sort = sort.value; again() };

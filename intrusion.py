@@ -968,11 +968,14 @@ def _logs(on):
     if at < now() - FLOWING:
         return "quiet", "No log line has arrived for a while. Check that the firewall still sends them."  # fmt: skip
     if not named or named < now() - DAY:
-        return "partial", "Logs arrive, but none names a website, so only addresses are compared. Turn on DNS and web filter logs on the firewall."  # fmt: skip
+        return "partial", ("No log names a website, so only addresses are compared. Turn on "
+                          "DNS and web filter logs on the firewall.")  # fmt: skip
     return "running", "The sites and addresses in the logs are compared with the rules."
 
 
-OPTIONAL = "Optional. With a copy of the traffic, attacks and malware inside connections are found too. Open a terminal on the Stratum Relay's computer, paste the line below, and press Enter. Then mirror a port of the firewall or switch to that computer."  # fmt: skip
+OPTIONAL = ("Optional: a copy of the traffic also finds attacks and malware inside "
+           "connections. Paste the line below in a terminal on the Stratum Relay's computer, "
+           "then mirror a port of the firewall or switch to it.")  # fmt: skip
 
 
 def _copy(on, reader, status):
@@ -1000,7 +1003,9 @@ def _copy(on, reader, status):
     if engine is None:
         if now() - max(on["changed"], reader["changed"]) < 180:
             return "starting", "Sending the rules to the Stratum Relay."
-        return "command", "The Stratum Relay cannot run rules yet. This needs the Stratum Relay in Docker, with the current install. Open a terminal on the Stratum Relay's computer, paste the line below, and press Enter."  # fmt: skip
+        return "command", ("The Stratum Relay cannot run rules yet. It has to run in Docker "
+                          "with the current install: paste the line below in a terminal on "
+                          "its computer.")  # fmt: skip
     if engine["code"] == "absent":
         if alone and not on["worked"] and not reader["heard"]:
             return "setup", OPTIONAL
@@ -1044,7 +1049,8 @@ def _state(on, rules, logs, copy, expected):
         return copy
     if logs[0] == "quiet" or copy[0] == "quiet" and on["worked"]:
         return "quiet", logs[1] if logs[0] == "quiet" else copy[1]
-    return "setup", "Ready, but nothing arrives from a firewall here yet. Let the firewall send its logs to this site's Stratum Relay. Nothing else has to be set up."  # fmt: skip
+    return "setup", ("Ready, but no firewall here sends its logs yet. Let it send them to this "
+                    "site's Stratum Relay.")  # fmt: skip
 
 
 def _notes(status, rules):

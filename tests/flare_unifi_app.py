@@ -113,7 +113,7 @@ def test_unifi_and_watchguard(client, unifi, monkeypatch):
         g.evaluate("navigate('flare')")
         row.locator("[data-steps]").click()
         guide.locator("[type=submit]").click()
-        expect(guide).to_contain_text("several UniFi sites")
+        expect(guide).to_contain_text("Which UniFi site is")
         assert guide.locator("[name=place] option").all_inner_texts() == ["Default", "Lab"]  # fmt: skip
         shot(guide, "unifi-pick")
         guide.locator("[name=place]").select_option(label="Default")

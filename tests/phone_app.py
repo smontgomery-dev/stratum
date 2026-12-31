@@ -362,7 +362,7 @@ def test_password_change_stops_the_phone(client, service, phone):  # noqa: F811
         g.evaluate("document.getElementById('account-open').click()")
     expect(g.locator("#phone-section")).to_contain_text("Android phone, Chrome")
     g.get_by_role("button", name="Log out other sessions").click()
-    expect(g.locator("body")).to_contain_text("Phones get no more alerts")
+    expect(g.locator("body")).to_contain_text("Phones get no alerts")
     expect(g.locator("#phone-section")).not_to_contain_text("Android phone")
     assert phone.errors == [], phone.errors
 

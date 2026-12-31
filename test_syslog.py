@@ -815,4 +815,4 @@ def test_console_shows_ports_and_conflicts():
     assert old["failed"] == ["tls: OSError"] and old["notes"] == []
     assert new["ports"] == ["Syslog UDP 5514", "Syslog TLS 6514"]
     assert "Set syslog to UDP port 5514 on the devices." in new["notes"]
-    assert any("162 is held by nmsmanager.exe" in note for note in new["notes"])
+    assert any("162 is used by nmsmanager.exe" in note for note in new["notes"])

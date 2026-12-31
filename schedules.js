@@ -134,8 +134,7 @@ const scheduled = (() => {
   function zoneBlock(info) {
     const zone = info?.timezone;
     if (zone) {
-      return `<div class="task-zone">${icon('pin')}<span><strong>Site time:</strong> ${esc(info.site)} uses ${esc(zone)}
-        (${esc(info.now?.abbr || '')}, ${esc(info.now?.offset || '')}). It is now ${esc(siteTime(now(), zone))}.</span>
+      return `<div class="task-zone">${icon('pin')}<span><strong>Site time:</strong> ${esc(info.site)} uses ${esc(zone)} (${esc(info.now?.abbr || '')}, ${esc(info.now?.offset || '')}). It is now ${esc(siteTime(now(), zone))}.</span>
         ${admin ? '<button class="link" data-task="zone-edit">Change</button>' : ''}</div>`;
     }
     return zoneEditor(info, true);
@@ -145,7 +144,7 @@ const scheduled = (() => {
     const zones = state.zones?.length ? state.zones : [guess].filter(Boolean);
     return `<div class="task-zone edit ${missing ? 'missing' : ''}">${icon('pin')}<div>
       <strong>${missing ? 'Set the time zone of '+esc(info?.site || 'this site') : 'Time zone of '+esc(info?.site || 'this site')}</strong>
-      <p>${missing ? 'Scheduled tasks run at the site’s local time, so Stratum needs to know it. Daylight saving is handled for you.' : 'Every scheduled task at this site uses it.'}</p>
+      <p>${missing ? 'Tasks run at the site’s local time. Daylight saving is handled.' : 'Every scheduled task at this site uses it.'}</p>
       <div class="zone-pick"><div class="field filter">${icon('search')}<input id="task-zone-find" type="search" maxlength="60" spellcheck="false" autocomplete="off"
         aria-label="Search time zones" placeholder="Search a city, region or offset, such as Chicago or GMT-6" ${admin ? '' : 'disabled'}></div>
       <select id="task-zone" size="7" aria-label="Time zone" ${admin ? '' : 'disabled'}>${zoneOptions(zones, guess)}</select>
@@ -192,7 +191,7 @@ const scheduled = (() => {
     const c = info?.clock || {state:'none'};
     if (c.state === 'checking' || c.state === 'none') {
       return `<div class="task-clock checking" role="status"><span class="spinner" aria-hidden="true"></span>
-        <div><strong>Checking the device clock…</strong><p>Stratum reads it on the next poll and compares it with its own clock.</p></div></div>`;
+        <div><strong>Checking the device clock…</strong><p>Read and compared on the next poll.</p></div></div>`;
     }
     const ok = c.state === 'ok';
     const facts = ok || c.offset != null ? `<p>${c.offset != null ? 'Clock '+esc(offsetText(c.offset))+' from Stratum' : ''}${c.offset != null ? ' · ' : ''}${esc(ntpText[c.ntp] || '')}
@@ -202,10 +201,10 @@ const scheduled = (() => {
       ${ok ? '' : `<p>${esc(c.message || '')}</p>`}${facts}</div>
       ${admin ? '<button data-task="clock">Check again</button>' : ''}</div>
       ${!ok && c.ntp !== 'synced' && clockFixable(state.device) ? `<div class="task-zone task-fix">${icon('gear')}<div><strong>Fix the clock with NTP</strong>
-        <p>Opens the remote console with the NTP commands ready. Each line is typed when you choose <b>Type next line</b>; nothing is sent on its own.</p>
+        <p>Opens the console with the NTP commands ready. Each is typed when you choose <b>Type next line</b>.</p>
         <div class="task-row"><input id="task-ntp" value="216.239.35.0" maxlength="253" spellcheck="false" autocomplete="off" aria-label="NTP server">
         <button class="primary" data-task="clock-fix">Open console with commands</button></div>
-        <p>216.239.35.0 is Google Public NTP (time.google.com). Use your own server or firewall address if the switch has no route to the internet.</p></div></div>` : ''}`;
+        <p>216.239.35.0 is Google Public NTP. Use your own server if the switch cannot reach the internet.</p></div></div>` : ''}`;
   }
 
   function tabs() {
@@ -272,7 +271,7 @@ const scheduled = (() => {
   }
   function pickerRender() {
     const p = state.picker;
-    $('task-body').innerHTML = `<p class="task-lead">Choose what to schedule, then the device. Times are set in the device’s site time zone on the next step.</p>
+    $('task-body').innerHTML = `<p class="task-lead">Choose what to schedule, then the device.</p>
       <div class="settings-tabs task-tabs" role="tablist" aria-label="Task">
         <button role="tab" data-pick-kind="restart" aria-selected="${p.kind==='restart'}">${icon('power')}Restart</button>
         <button role="tab" data-pick-kind="software" aria-selected="${p.kind==='software'}">${icon('chip')}Software update</button></div>
@@ -301,8 +300,7 @@ const scheduled = (() => {
     if (!p.data) { box.innerHTML = p.error ? `<p class="alert">${esc(p.error)}</p>` : `<div class="empty">${icon('sync')}<b>Loading devices</b></div>`; return }
     const kind = p.kind, data = p.data;
     const off = kind === 'restart' ? !data.restarts_on : !data.updates_on;
-    const banner = off ? `<p class="task-off">${icon('lock')}<span>${kind === 'restart' ? 'Scheduled restarts are' : 'Scheduled software updates are'} off, so nothing can be scheduled yet.
-      A platform administrator turns them on in ${typeof accessible === 'function' && accessible('settings')
+    const banner = off ? `<p class="task-off">${icon('lock')}<span>${kind === 'restart' ? 'Scheduled restarts are' : 'Scheduled software updates are'} off. A platform administrator turns them on in ${typeof accessible === 'function' && accessible('settings')
         ? '<button class="link" data-task="writes">Settings › Device writes</button>' : 'Settings › Device writes'}.</span></p>` : '';
     const words = p.q.toLowerCase().split(/\s+/).filter(Boolean);
     const label = d => platforms[d.platform] || d.platform;
@@ -312,7 +310,7 @@ const scheduled = (() => {
       .sort((a,b) => (b.hint[0]-a.hint[0]) || collator.compare(a.d.site, b.d.site) || collator.compare(a.d.name, b.d.name));
     if (!pool.length) {
       box.innerHTML = banner + empty(kind === 'software' ? 'chip' : 'switch', kind === 'software' ? 'No Catalyst 9000 switches here' : 'No devices here',
-        kind === 'software' ? 'Scheduled software updates are for Cisco Catalyst 9000 switches running IOS XE.' : 'Add devices from Devices first.');
+        kind === 'software' ? 'Only for Cisco Catalyst 9000 with IOS XE.' : 'Add devices from Devices first.');
       return;
     }
     const sites = new Set(shown.map(x=>x.d.site));
@@ -328,7 +326,7 @@ const scheduled = (() => {
     });
     const unsupported = shown.filter(x=>!x.hint[0]).length;
     box.innerHTML = banner + (shown.length ? `<ul class="task-pick-items">${rows.join('')}</ul>` : `<p class="report-note-muted">No device matches “${esc(p.q)}”.</p>`)
-      + (kind === 'software' && pool.length < data.devices.length ? `<p class="report-note-muted">Only Cisco Catalyst 9000 switches (IOS XE) are listed: software updates are for them only.</p>`
+      + (kind === 'software' && pool.length < data.devices.length ? `<p class="report-note-muted">Only Cisco Catalyst 9000 (IOS XE) can be updated.</p>`
         : unsupported ? `<p class="report-note-muted">Greyed-out devices cannot be restarted from Stratum.</p>` : '');
   }
   function pickDevice(id) {
@@ -347,13 +345,11 @@ const scheduled = (() => {
   // ------------------------------------------------------------ restart tab
   function restartView() {
     const r = state.restart, d = state.device;
-    if (r.support === 'manual') return affects(`<p>Stratum cannot restart ${esc(platforms[d.platform] || d.platform)} through its API.
-      Run <code>${esc(r.detail)}</code> in the Remote console at the time you want.</p>`, 'Schedule');
+    if (r.support === 'manual') return affects(`<p>${esc(platforms[d.platform] || d.platform)} cannot be restarted through its API. Run <code>${esc(r.detail)}</code> in the Remote console instead.</p>`, 'Schedule');
     if (r.support === 'unifi') return `<p>${esc(r.detail)}</p>`;
     if (r.support !== 'api') return '<p>Stratum cannot restart this device.</p>';
     const pending = r.pending;
-    const head = `<p class="task-lead">Stratum restarts ${esc(d.name)} at the time you choose, in the site’s time zone. Right before it
-      restarts, it checks the device clock again and does nothing if the clock is off.</p>`;
+    const head = `<p class="task-lead">Restarts ${esc(d.name)} at the site’s local time. Skipped if the device clock is off.</p>`;
     const blocked = r.blocked ? `<p class="alert">${esc(r.blocked)}</p>` : '';
     const card = pending ? restartCard(pending, r) : '';
     const form = !pending && admin && !r.blocked && r.timezone ? restartForm(r) : '';
@@ -380,7 +376,7 @@ const scheduled = (() => {
         const idx = order.indexOf(k), done = at > idx || (k==='sending' && at >= 2), now_ = k===p.state || (k==='down' && p.state==='sent');
         return `<li class="${done ? 'done' : now_ ? 'now' : ''}"><span></span><div>${esc(t)}${sub ? '<small>'+esc(sub)+'</small>' : ''}</div></li>`;
       }).join('')}</ol>
-      ${p.late ? '<p class="alert">Not back after 45 minutes. Check the device’s power and uplink, or its console.</p>' : ''}
+      ${p.late ? '<p class="alert">Not back after 45 minutes. Check its power, uplink or console.</p>' : ''}
       ${p.outcome ? `<p class="task-outcome">${esc(p.outcome)}</p>` : ''}
       ${p.state==='scheduled' && admin ? `<div class="actions"><button class="danger" data-task="restart-cancel" data-id="${esc(p.id)}">Cancel restart</button></div>` : ''}</section>`;
   }
@@ -407,11 +403,8 @@ const scheduled = (() => {
     // While the switch reloads it does not answer, so the live model, release and clock would read as faults.
     const reloading = RELOADING.includes(pending?.state);
     const release = s.release || pending?.from_version;
-    const lead = reloading ? `<p class="task-lead">${esc(d.name)} is being updated to ${esc(pending.image.version)}. It does not answer while it
-      reloads; Stratum commits the new release once the switch is back, or the switch rolls back to ${esc(pending.from_version || 'its previous release')} on its own.</p>`
-      : `<p class="task-lead">Updates ${esc(d.name)} (${esc(s.model || 'Catalyst')}, ${esc(release || 'release unknown')}) to a release you upload.
-      Stratum copies and checks the image on the switch <b>now</b>, so the maintenance window only activates it. If the switch does not come
-      back where Stratum can confirm it, it rolls back to ${esc(s.release || 'its current release')} on its own.</p>`;
+    const lead = reloading ? `<p class="task-lead">Updating ${esc(d.name)} to ${esc(pending.image.version)}. It does not answer while it reloads, and rolls back to ${esc(pending.from_version || 'its previous release')} if Stratum cannot confirm it.</p>`
+      : `<p class="task-lead">Updates ${esc(d.name)} (${esc(s.model || 'Catalyst')}, ${esc(release || 'release unknown')}). The image is copied <b>now</b>; the maintenance window only activates it. If Stratum cannot confirm the switch, it rolls back to ${esc(s.release || 'its current release')}.</p>`;
     const card = pending ? updateCard(pending, s) : '';
     const form = !pending && admin && s.timezone ? updateForm(s, r) : '';
     const past = s.history?.length ? `<details class="task-history"><summary>Earlier updates (${s.history.length})</summary>
@@ -459,7 +452,7 @@ const scheduled = (() => {
       <div class="task-row"><label>Date<input type="date" id="update-date" value="${esc(d.date)}"></label>
       <label>Time (${esc(s.now?.abbr || 'site time')})<input type="time" id="update-time" value="${esc(d.time)}" step="60"></label></div>
       <label>Roll back automatically if not confirmed within<select id="update-abort">${ABORT_CHOICES.map(m=>`<option value="${m}" ${m===60?'selected':''}>${m} minutes</option>`).join('')}</select></label>
-      <small>The switch's own install timer. Stratum commits as soon as the switch answers on the new release; if it can't, the switch returns to ${esc(s.release || 'its current release')} by itself.</small>
+      <small>The switch's own timer. Without confirmation in time, it returns to ${esc(s.release || 'its current release')}.</small>
       <p class="task-preview" id="update-preview" aria-live="polite"></p>
       <div class="actions"><button type="submit" class="primary" id="update-submit" ${ready ? '' : 'disabled'}>${icon('chip')}Schedule update</button></div></form>`;
   }
@@ -474,8 +467,7 @@ const scheduled = (() => {
         ${u.hashing ? '' : '<button type="button" class="link" data-task="upload-stop">Stop</button>'}</div>`;
     }
     return `<details class="task-upload-open"${state.software?.images?.length ? '' : ' open'}><summary>${icon('upload')}Upload a Cisco image</summary>
-      <p>Use the original file name from Cisco, for example <code>cat9k_lite_iosxe.17.12.04.SPA.bin</code> for a Catalyst 9200 or
-      <code>cat9k_iosxe.17.12.04.SPA.bin</code> for a 9300. Images are kept for the whole organization.</p>
+      <p>Keep Cisco's file name, like <code>cat9k_lite_iosxe.17.12.04.SPA.bin</code> (Catalyst 9200) or <code>cat9k_iosxe.17.12.04.SPA.bin</code> (9300). Shared by the whole organization.</p>
       <label>Image file<input type="file" id="update-file" accept=".bin"></label>
       <label>Cisco’s published MD5 or SHA-512 (recommended)<input id="update-published" maxlength="140" spellcheck="false" placeholder="From the Cisco download page"></label>
       <div class="actions"><button type="button" data-task="upload">Upload</button></div></details>`;
@@ -490,12 +482,12 @@ const scheduled = (() => {
       const dv = $(kind+'-date')?.value, tv = $(kind+'-time')?.value;
       if (!dv || !tv || !info?.timezone) { out.textContent = ''; continue }
       const stamp = wallToUtc(dv, tv, info.timezone);
-      if (stamp == null) { out.textContent = 'That time does not happen at the site (clocks change). Choose another.'; out.className = 'task-preview bad'; continue }
+      if (stamp == null) { out.textContent = 'That time does not exist at the site (clocks change). Choose another.'; out.className = 'task-preview bad'; continue }
       const utc = new Date(stamp*1000).toISOString().slice(11,16);
       const soon = kind === 'restart' ? 300 : 900;
       out.className = 'task-preview' + (stamp < now()+soon ? ' bad' : '');
       out.textContent = stamp < now()+soon
-        ? (kind === 'restart' ? 'Choose a time at least 5 minutes from now.' : 'Choose a time at least 15 minutes from now; a few hours gives the copy time to finish.')
+        ? (kind === 'restart' ? 'Choose a time at least 5 minutes from now.' : 'At least 15 minutes from now. A few hours gives the copy time.')
         : (kind === 'restart' ? 'Restarts ' : 'Activates ') + siteTime(stamp, info.timezone) + ' · ' + utc + ' UTC · ' + until(stamp);
     }
   }
@@ -536,7 +528,7 @@ const scheduled = (() => {
     if (what === 'clock') return checkClock();
     if (what === 'clock-fix') {
       const server = $('task-ntp').value.trim();
-      if (!NTP_SERVER.test(server)) { state.error = 'Enter the NTP server as an IP address or a host name.'; return render() }
+      if (!NTP_SERVER.test(server)) { state.error = 'Enter an IP address or host name.'; return render() }
       $('task-dialog').close();
       return openConsole(d, ['configure terminal', 'ntp server '+server, 'end', 'show ntp associations', 'show clock detail']);
     }
@@ -544,7 +536,7 @@ const scheduled = (() => {
     if (what === 'zone-save') return act(async () => {
       const zone = $('task-zone').value.trim();
       await zones();
-      if (!state.zones.includes(zone)) throw Error('Choose a time zone from the list, such as America/Chicago.');
+      if (!state.zones.includes(zone)) throw Error('Choose from the list, such as America/Chicago.');
       const site = (state.restart || state.software).site;
       await api('sites/'+encodeURIComponent(site)+'/timezone', {timezone:zone});
       const s = locations.find(x=>x.name===site); if (s) s.timezone = zone;
@@ -589,7 +581,7 @@ const scheduled = (() => {
         state.software = await api('devices/'+state.device.id+'/software', {image, date:$('update-date').value,
           time:$('update-time').value, abort_minutes:Number($('update-abort').value)});
         if (state.software.asked) window.refreshApprovals?.();
-        state.notice = state.software.asked ? state.software.asked.message : 'Update scheduled. Stratum is copying the image to the switch now.';
+        state.notice = state.software.asked ? state.software.asked.message : 'Update scheduled. The image is being copied now.';
       });
     }
   });
@@ -618,7 +610,7 @@ const scheduled = (() => {
             body:blob, signal:AbortSignal.timeout(300000)});
         } catch { r = null }
         if (!r || !r.ok) {
-          if (++tries > 5) throw Error((await r?.json().catch(()=>null))?.detail || 'The upload kept failing. Check the connection and try again.');
+          if (++tries > 5) throw Error((await r?.json().catch(()=>null))?.detail || 'The upload failed. Check the connection and try again.');
           await new Promise(ok=>setTimeout(ok, 2000*tries));
           continue;
         }
@@ -707,7 +699,7 @@ const scheduled = (() => {
   function draw_() {
     const view = $('tasks-view');
     if (!view) return;
-    if (preview()) { view.innerHTML = `<section class="panel">${empty('history','Scheduled tasks need Stratum Core','Restarts and software updates run through the server and its Stratum Relays.')}</section>`; return }
+    if (preview()) { view.innerHTML = `<section class="panel">${empty('history','Scheduled tasks need Stratum Core','Restarts and updates run through the server and its Stratum Relays.')}</section>`; return }
     if (!$('tasks-upcoming')) {
       view.innerHTML = `<div class="tasks-head"><p id="tasks-intro"></p>
           ${admin ? `<button class="primary" data-task-new>${icon('plus')}Schedule a task</button>` : ''}</div>
@@ -716,8 +708,7 @@ const scheduled = (() => {
         <section class="panel" id="tasks-finished"></section>
         ${admin ? '<section class="panel" id="software-library"></section>' : ''}`;
     }
-    $('tasks-intro').innerHTML = `Restarts and software updates at ${siteName() ? esc(siteName()) : 'every site'}, in each site’s own time zone.
-      ${admin ? 'Schedule one here with <b>Schedule a task</b>, or from a device page. Upgrade a whole site from <button class="link" data-page="firmware">Firmware</button>.' : 'Administrators schedule them.'}`;
+    $('tasks-intro').innerHTML = `At ${siteName() ? esc(siteName()) : 'every site'}, in each site’s time zone. ${admin ? 'Use <b>Schedule a task</b> or a device page. For a whole site, see <button class="link" data-page="firmware">Firmware</button>.' : 'Administrators schedule them.'}`;
     $('tasks-error').hidden = !pageState.error;
     $('tasks-error').textContent = pageState.error;
     if (!pageState.restarts) {
@@ -744,13 +735,13 @@ const scheduled = (() => {
       `${esc(r.what)}<small class="muted block">by ${esc(r.by)}</small>`, `<small>${esc(r.detail)}</small>`];
     $('tasks-upcoming').innerHTML = `<div class="panel-title"><h2>Upcoming</h2><span class="count">${upcoming.length}</span></div>
       ${upcoming.length ? table(['Device','Task','When (site time)','State','What',''], upcoming.map(upcomingLine))
-        : empty('history','Nothing scheduled', admin ? 'Plan a restart or a software update for any device at '+(siteName() || 'your sites')+'.' : 'No restart or software update is planned.',
+        : empty('history','Nothing scheduled', admin ? 'Plan a restart or update at '+(siteName() || 'your sites')+'.' : 'No restart or software update is planned.',
           admin ? `<button data-task-new>${icon('plus')}Schedule a task</button>` : '')}`;
     $('tasks-finished').hidden = false;
     $('tasks-finished').innerHTML = `<div class="panel-title"><h2>Finished</h2><span class="count">${finished.length}</span></div>
       ${finished.length ? table(['Device','Task','When (site time)','State','What','Outcome'], finished.slice(0, FINISHED_SHOWN).map(finishedLine))
-        + (finished.length > FINISHED_SHOWN ? `<p class="report-note-muted tasks-more">The ${FINISHED_SHOWN} most recent are shown. A device’s Schedule dialog lists its own history.</p>` : '')
-        : empty('check','No finished tasks yet','Restarts and updates move here once they finish, fail or are cancelled.')}`;
+        + (finished.length > FINISHED_SHOWN ? `<p class="report-note-muted tasks-more">The ${FINISHED_SHOWN} most recent. A device’s Schedule dialog shows its own history.</p>` : '')
+        : empty('check','No finished tasks yet','Finished, failed and cancelled tasks show here.')}`;
     // Redraw the image library only when it changed, so a file chosen for upload stays chosen.
     const library = JSON.stringify(pageState.images);
     if (pageState.library !== library) { pageState.library = library; libraryDraw() }
@@ -760,7 +751,7 @@ const scheduled = (() => {
     if (!el || !pageState.images) return;
     const u = state.uploading;
     el.innerHTML = `<div class="panel-title"><h2>Software images</h2><span class="count">${pageState.images.length}</span></div>
-      <p class="report-note-muted">Cisco Catalyst 9000 install images (cat9k_iosxe, cat9k_lite_iosxe). Kept on Stratum Core and sent to a switch, or to a Stratum Relay, only for a scheduled update.</p>
+      <p class="report-note-muted">Cisco Catalyst 9000 install images (cat9k_iosxe, cat9k_lite_iosxe). Sent to a switch only for a scheduled update.</p>
       ${pageState.images.length ? table(['Image','Release','For','Size','Checksums','Uploaded',''], pageState.images.map(i=>[
         `<code>${esc(i.filename)}</code>${i.present ? '' : ' <span class="badge error">File missing</span>'}`, esc(i.version), esc(i.models), esc(sizeText(i.size)),
         `<small class="mono" title="SHA-512 ${esc(i.sha512)}">MD5 ${esc(i.md5)}</small>${i.published ? ' <span class="badge online">Matches Cisco</span>' : ''}`,

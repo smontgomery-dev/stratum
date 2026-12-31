@@ -116,7 +116,7 @@ const approvalsView = (() => {
     }
     const shown = rows.filter(r => r.state === 'pending'), yes = what === 'approve';
     panel(yes ? 'Approve change' : 'Reject change',
-      `<h3>${bulkTitle(shown)}</h3><p>${yes ? 'The ports are changed as soon as you approve, one after another on each switch.' : 'Nothing is sent to the switches.'}</p>${yes ? `<div class="approval-review">${weighed(bulkContent(shown, true), shown)}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(yes ? 'Approve '+plural(shown.length, 'port') : 'Reject', true)}</footer>`,
+      `<h3>${bulkTitle(shown)}</h3><p>${yes ? 'Ports change as soon as you approve, one after another.' : 'Nothing is sent to the switches.'}</p>${yes ? `<div class="approval-review">${weighed(bulkContent(shown, true), shown)}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(yes ? 'Approve '+plural(shown.length, 'port') : 'Reject', true)}</footer>`,
       async values => { await send(values.note); $('guide').close() });
   }
   function failed(button, err) {
@@ -134,9 +134,9 @@ const approvalsView = (() => {
     const sends = ['port','vlan','vrf','switch','firewall','wireless','client','replace'].includes(r.kind);
     const text = what === 'reject' ? 'Nothing is sent to the device.'
       : r.kind === 'console' ? `${r.actor} can open a configure-mode console on ${r.device_name || 'this switch'}. ${r.title}, starting now.`
-      : r.kind === 'policy' ? 'Administrators can push changes on their own again. Changes already waiting still need approval.'
-      : sends ? 'The change is sent to the device as soon as you approve it.'
-      : ['rollout','firmware'].includes(r.kind) ? 'It is scheduled as soon as you approve it, and the image is copied to the switches right away. The switches reload at the start time.'
+      : r.kind === 'policy' ? 'Administrators can make changes on their own again. Waiting changes still need approval.'
+      : sends ? 'Sent to the device as soon as you approve.'
+      : ['rollout','firmware'].includes(r.kind) ? 'Scheduled as soon as you approve, with the image copied right away. The switches reload at the start time.'
       : `${r.actor} can start this change for the next 24 hours.`;
     const form = panel(what === 'approve' ? 'Approve change' : 'Reject change',
       `<h3>${heading(r)}</h3><p>${esc(text)}</p>${what === 'approve' ? `<div class="approval-review">${weighed(content(r), [r])}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(what === 'approve' ? 'Approve' : 'Reject', true)}</footer>`,
@@ -165,8 +165,8 @@ const approvalsView = (() => {
   function policy(on) {
     panel(on ? 'Require approvals' : 'Turn off approvals',
       (on ? `<p>Every administrator, including you, needs another administrator to approve:</p>
-        <ul><li>Port changes and new VLANs</li><li>Putting a client in quarantine, and releasing it before its timer</li><li>Changes applied by Stratum ChangeGuard, including vPC</li><li>Opening a console in configure mode</li></ul>
-        <p>This covers every site in the organization. Turning it off again needs a second administrator too.</p>`
+        <ul><li>Port changes and new VLANs</li><li>Quarantining a client, and releasing it early</li><li>Changes applied by Stratum ChangeGuard, including vPC</li><li>Opening a console in configure mode</li></ul>
+        <p>For every site in the organization. Turning it off needs a second administrator too.</p>`
         : `<p>Another administrator has to approve this.</p>${field('reason', 'Reason · optional', null, '', true)}`)
       + `<footer>${action(on ? 'Require approvals' : 'Send for approval', true)}</footer>`,
       async values => {
@@ -179,7 +179,7 @@ const approvalsView = (() => {
 
   async function page(root, current) {
     clearTimeout(timer);
-    if (preview()) { root.innerHTML = demoOnly('Approvals','Change approvals need Stratum Core, which holds each change for a second administrator.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Approvals','Needs Stratum Core.'); return }
     const data = await api('approvals');
     if (!data || !current()) return;
     const p = data.policy, site = $('site').value;
@@ -196,9 +196,9 @@ const approvalsView = (() => {
     root.key = key;
     const opened = new Set([...root.querySelectorAll('details[open]')].map(d => d.dataset.lines || d.dataset.past));
     root.innerHTML = `<div id="approvals"><article class="approval-policy"><div class="op-row"><h2>Change approvals</h2><span class="badge ${p.required ? 'online' : 'muted'}">${p.required ? 'Required' : 'Off'}</span></div>
-      <p>${p.required ? 'Port and configuration changes wait here until a second administrator approves them. Nobody can approve their own.' : 'Administrators push port and configuration changes on their own. Turn this on to have a second administrator approve them first.'}</p>
-      ${p.required && !p.others ? '<p class="approval-warning">There is no other administrator with Full organization access, so nobody can approve your changes. Add one under Administrators.</p>' : ''}
-      ${!p.required && !p.others && p.can_change ? '<p class="approval-warning">Add a second administrator with Full organization access before you turn this on.</p>' : ''}
+      <p>${p.required ? 'Port and configuration changes wait here for a second administrator. Nobody can approve their own.' : 'Changes need no approval. Turn this on to have a second administrator approve them first.'}</p>
+      ${p.required && !p.others ? '<p class="approval-warning">Nobody can approve your changes: there is no other administrator with Full organization access. Add one under Administrators.</p>' : ''}
+      ${!p.required && !p.others && p.can_change ? '<p class="approval-warning">First add a second administrator with Full organization access.</p>' : ''}
       <footer>${p.can_change ? `<button type="button" id="approval-policy" class="${p.required ? '' : 'primary'}" ${!p.required && !p.others ? 'disabled' : ''}>${p.required ? 'Turn off' : 'Require approvals'}</button>` : ''}
       ${p.can_change && !p.others ? '<button type="button" id="approval-people">Administrators</button>' : ''}
       ${p.updated ? `<small>Last changed by ${esc(p.actor)} on ${esc(date(p.updated))}</small>` : ''}</footer></article>
@@ -232,7 +232,7 @@ const approvalsView = (() => {
     form.id = 'console-approval';
     form.className = 'console-form';
     form.innerHTML = info.waiting ? '<p>Your request is waiting for a second administrator. </p><div class="actions"><button type="button" data-open-approvals>Open Approvals</button><button type="button" class="primary" data-check>Check again</button></div>'
-      : `<p>A second administrator has to approve configure mode on this switch.${plan.length ? ' The reviewed lines go with the request.' : ''}</p>
+      : `<p>Configure mode here needs a second administrator.${plan.length ? ' The reviewed lines go with the request.' : ''}</p>
         <label>Reason<input name="reason" maxlength="300" required autocomplete="off"></label>
         <label>Open for<select name="hours">${info.hours.map(h => `<option value="${h}">${h} hour${h === 1 ? '' : 's'}</option>`).join('')}</select></label>
         <div class="actions"><button class="primary">Ask for approval</button></div><p role="alert"></p>`;

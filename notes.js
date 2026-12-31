@@ -201,10 +201,10 @@ const notesView = (() => {
       <small>${esc(n.kind === 'site' ? '' : n.site)}</small></div><p>${esc(n.text)}</p><small>${byline(n)}</small></li>`;
   function list(root, data) {
     const filtered = state.q.trim() || state.site || state.kind;
-    root.querySelector('#notes-found').textContent = !data.all ? '' : data.total > data.notes.length ? `The last ${formatCount(data.notes.length)} of ${formatCount(data.total)} notes. Search to narrow the list.` : `${formatCount(data.total)} ${data.total === 1 ? 'note' : 'notes'}`;
+    root.querySelector('#notes-found').textContent = !data.all ? '' : data.total > data.notes.length ? `The last ${formatCount(data.notes.length)} of ${formatCount(data.total)} notes. Search for others.` : `${formatCount(data.total)} ${data.total === 1 ? 'note' : 'notes'}`;
     const area = root.querySelector('#notes-list');
     area.innerHTML = data.notes.length ? `<ul>${data.notes.map(row).join('')}</ul>` : data.all && filtered ? empty('search', 'No note matches', 'Try another word or filter.')
-      : empty('list', 'No notes yet', mayWrite() ? 'Open a device, port, access point, VLAN, client or Site settings and choose Add note.' : 'Notes that administrators write show here.');
+      : empty('list', 'No notes yet', mayWrite() ? 'Choose Add note on a device, port, access point, VLAN, client or site.' : 'Notes that administrators write show here.');
     links(area, data.notes);
   }
   const links = (area, notes) => { for (const b of area.querySelectorAll('[data-note-go]')) b.onclick = () => go(notes[b.dataset.noteGo]) };

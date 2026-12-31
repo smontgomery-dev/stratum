@@ -27,7 +27,7 @@ const outagesView = (() => {
       : s.old ? `<small class="area-old">No new data since ${when(s.asof)}</small>`
       : `<small class="${s.stale ? 'area-old' : ''}">${s.stale ? 'Out of date, read' : 'Read'} ${ago(s.fetched)}</small>`;
   }
-  const unread = name => !data.enabled ? 'Outside reports are turned off on this server.' : !data.sources[name].fetched ? 'There is no report to show yet, so this says nothing about the area.' : data.sources[name].old ? 'The source has stopped publishing, so an outage in this area cannot be shown right now.' : data.sources[name].stale ? 'Nothing in the last report, but it is out of date.' : '';
+  const unread = name => !data.enabled ? 'Outside reports are turned off on this server.' : !data.sources[name].fetched ? 'No report yet, so nothing is known about the area.' : data.sources[name].old ? 'The source stopped publishing, so outages here cannot be shown.' : data.sources[name].stale ? 'Nothing in the last report, but it is old.' : '';
 
   function seen(s) {
     return s.seen.map(e => {
@@ -53,10 +53,10 @@ const outagesView = (() => {
     const src = data.sources.power, list = s.utilities || [];
     if (!data.enabled) return unread('power');
     const look = list.some(u => u.page) ? ' Check the utility\'s own outage map below.' : '';
-    if (!src.fetched || src.old) return `ODIN, the national outage feed that US utilities report to, ${src.old ? 'has published nothing new' : 'has not answered yet'}, so an outage here would not show. Stratum keeps asking and fills this in once it is back.${look}`;
+    if (!src.fetched || src.old) return `ODIN, the US utilities' outage feed, ${src.old ? 'has published nothing new' : 'has not answered yet'}, so an outage here would not show.${look}`;
     if (src.stale) return unread('power');
-    if (list.length && list.every(u => ['none','silent','unplaced'].includes(u.state))) return `No outage is reported within 40 km, but no utility of ${esc(s.place.county)} has a usable report right now, so one could be missing.${look}`;
-    return `No outage reported in ${esc(s.place.county)} or within 40 km. Not every utility takes part, so an outage can be missing here.`;
+    if (list.length && list.every(u => ['none','silent','unplaced'].includes(u.state))) return `No outage reported within 40 km, but no utility of ${esc(s.place.county)} has a usable report.${look}`;
+    return `No outage reported in ${esc(s.place.county)} or within 40 km. Not every utility reports.`;
   }
   function details(s) {
     const us = s.place?.country==='US';
@@ -70,9 +70,9 @@ const outagesView = (() => {
       `${a.part && s.place.county ? `Parts of ${esc(s.place.county)} · ` : ''}${a.ongoing ? '' : `From ${when(a.start)} · `}${a.end ? `Until ${when(a.end)}` : 'No end given'}${a.advice ? `<details><summary>Advice</summary>${esc(a.advice)}</details>` : ''}`));
     const abroad = 'Reports cover the United States only.';
     const own = seen(s);
-    return group('Seen by Stratum','activity',own,'No outage at this site or at nearby sites in the last 24 hours.')
+    return group('Seen by Stratum','activity',own,'No outage here or nearby in the last 24 hours.')
       +group('Power','power',power,us ? noPower(s) : abroad,us ? fresh('power') : '',us ? utilities(s) : '')
-      +group('Internet','sync',internet,unread('internet') || (s.provider ? 'No large outage of this site\'s provider or region in the last 24 hours. Small local faults do not show up here.' : 'No large outage in this region in the last 24 hours. The provider of this site is not known yet.'),fresh('internet'))
+      +group('Internet','sync',internet,unread('internet') || (s.provider ? 'No large outage in the last 24 hours. Small local faults do not show.' : 'No large outage in this region in the last 24 hours. The provider is not known yet.'),fresh('internet'))
       +group('Severe weather','warning',weather,us ? unread('weather') || 'No active alert that could affect power or lines.' : abroad,us ? fresh('weather') : '');
   }
   function others(list) {
@@ -102,7 +102,7 @@ const outagesView = (() => {
         ${badge(now_ ? 'partial' : at && quiet ? 'online' : 'pending',now_ ? `${plural(now_,'report')} right now` : at ? quiet ? 'Nothing reported right now' : 'Nothing reported, some sources missing' : 'Not on the map')}
         ${at ? '' : '<button type="button" class="primary" data-page="dashboard">Place it on the map</button>'}</section>
         ${at ? `<div class="area-grid">${details(s)}</div>` : ''}` : '')+others(data.sites.filter(x => x!==s))
-      +`<p class="view-note">${icon('shield')}<span>Reports from <a href="https://odin.ornl.gov/" target="_blank" rel="noopener noreferrer">ODIN</a> (US power, utilities by county from the <a href="https://www.eia.gov/electricity/data/eia861/" target="_blank" rel="noopener noreferrer">EIA</a>), <a href="https://ioda.inetintel.cc.gatech.edu/" target="_blank" rel="noopener noreferrer">IODA, Georgia Tech</a> (internet) and the <a href="https://www.weather.gov/" target="_blank" rel="noopener noreferrer">National Weather Service</a>. They are matched to your sites on this server; site positions are not sent to them.</span></p>`;
+      +`<p class="view-note">${icon('shield')}<span>Reports from <a href="https://odin.ornl.gov/" target="_blank" rel="noopener noreferrer">ODIN</a> (US power, utilities by county from the <a href="https://www.eia.gov/electricity/data/eia861/" target="_blank" rel="noopener noreferrer">EIA</a>), <a href="https://ioda.inetintel.cc.gatech.edu/" target="_blank" rel="noopener noreferrer">IODA, Georgia Tech</a> (internet) and the <a href="https://www.weather.gov/" target="_blank" rel="noopener noreferrer">National Weather Service</a>. Your site positions are not sent to them.</span></p>`;
     root.querySelectorAll('.area-group details').forEach((d,i) => { d.open = !!open[i] });
     root.querySelectorAll('[data-page]').forEach(b => { b.onclick = () => navigate(b.dataset.page) });
     root.querySelectorAll('[data-site]').forEach(b => { b.onclick = () => { $('site').value = b.dataset.site; $('site').onchange() } });

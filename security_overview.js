@@ -144,7 +144,7 @@ const securityOverview = (() => {
       const watched = d.watched.access_ports;
       const watching = watched ? `${plural(watched, 'access port')} on ${plural(d.watched.switches, 'switch', 'switches')} watched` : 'No access port is read yet';
       if (n) return {state:'look', head:[c.high ? `${formatCount(c.high)} high` : '', c.medium ? `${formatCount(c.medium)} medium` : ''].filter(Boolean).join(', '), text:`${watching}.${c.low ? ` ${plural(c.low, 'low finding')} too.` : ''}`};
-      if (!watched) return {state:'blind', head:'No access port is read yet', text:'Add a switch, or wait for its first poll. Clients on threat lists also need firewall logs.'};
+      if (!watched) return {state:'blind', head:'No access port is read yet', text:'Add a switch, or wait for its first poll.'};
       return {state:'clear', head:'Nothing suspicious', text:`${watching}.${c.low ? ` ${plural(c.low, 'low finding')} worth knowing.` : ''}${d.expected ? ` ${plural(d.expected, 'finding')} marked as expected.` : ''}`};
     },
     'lan-threats'(r) {
@@ -152,7 +152,7 @@ const securityOverview = (() => {
       const dhcp = c.logs || c.requests || c.firewalls || c.flows, arp = c.arp;
       const gap = !arp && !dhcp ? 'Nothing can be detected yet' : !arp ? 'ARP spoofing cannot be detected yet' : !dhcp ? 'A rogue DHCP server cannot be detected yet' : '';
       if (n) return {state:'look', head:[d.counts.servers ? plural(d.counts.servers, 'unknown DHCP server') : '', d.counts.arp ? plural(d.counts.arp, 'ARP spoofing finding') : '', d.counts.switches ? plural(d.counts.switches, 'unknown switch', 'unknown switches') : ''].filter(Boolean).join(', '), text:gap ? gap + '.' : 'Open the page to see where each one is.'};
-      if (!arp && !dhcp) return {state:'blind', head:gap, text:'No switch reports client addresses or sends syslog, and no DHCP requests or traffic records arrive.'};
+      if (!arp && !dhcp) return {state:'blind', head:gap, text:'No client addresses, syslog, DHCP requests or traffic records arrive.'};
       return {state:'clear', head:'No unknown DHCP server, no ARP spoofing', text:gap ? gap + '. The page says what is missing.' : `${plural(d.protected_total, 'protected address', 'protected addresses')}, ${plural(d.servers.filter(s => s.active).length, 'DHCP server')} seen.`, partial:!!gap};
     },
     intrusion(r) {
@@ -165,7 +165,7 @@ const securityOverview = (() => {
       const first = (stuck[0] || on.find(s => !works.includes(s)) || {}).text || '';
       if (n) return {state:'look', head:[c.high ? `${formatCount(c.high)} serious` : '', c.medium ? `${formatCount(c.medium)} medium` : ''].filter(Boolean).join(', ') + ' in 24 hours', text:works.length === on.length ? 'Traffic is being compared with the rules.' : first};
       if (stuck.length) return {state:'look', head:'Not working', text:first};
-      if (!works.length) return {state:'blind', head:on.length ? 'Nothing arrives yet' : 'Off', text:on.length ? first : 'Turn it on for a site, and send firewall logs to the Stratum Relay there.'};
+      if (!works.length) return {state:'blind', head:on.length ? 'Nothing arrives yet' : 'Off', text:on.length ? first : 'Turn it on for a site and send it firewall logs.'};
       return {state:'clear', head:'Nothing found in 24 hours', text:`Traffic is being compared with the rules${sites.length > 1 ? ` at ${works.length} of ${plural(sites.length, 'site')}` : ''}.${c.low ? ` ${plural(c.low, 'low finding')}.` : ''}`, partial:works.length < on.length};
     },
     quarantine(r) {
@@ -180,26 +180,26 @@ const securityOverview = (() => {
       const scanned = d.devices.filter(x => x.state === 'scanned').length, all = d.devices.length;
       const checked = `${formatCount(scanned)} of ${plural(all, 'device')} checked`;
       if (kev || now1) return {state:'look', head:[kev ? `${formatCount(kev)} known exploited` : '', now1 ? `${formatCount(now1)} to patch now` : ''].filter(Boolean).join(', '), text:`${checked}. ${plural(d.findings.length, 'vulnerability', 'vulnerabilities')} in all.`};
-      if (!d.state.finished || !scanned) return {state:'blind', head:all ? 'Not checked yet' : 'No device to check', text:!d.enabled ? 'Vulnerability lookups are turned off on this server.' : d.state.errors?.length ? 'The last download failed. Open the page for the reason.' : all ? 'The first download of vulnerability data has not finished.' : 'Add a switch or firewall first.'};
+      if (!d.state.finished || !scanned) return {state:'blind', head:all ? 'Not checked yet' : 'No device to check', text:!d.enabled ? 'Vulnerability lookups are turned off on this server.' : d.state.errors?.length ? 'The last download failed. See the page.' : all ? 'The first download of vulnerability data has not finished.' : 'Add a switch or firewall first.'};
       return {state:'clear', head:d.findings.length ? `${plural(d.findings.length, 'vulnerability', 'vulnerabilities')}, none urgent` : 'No known vulnerability', text:`${checked}, ${span(now() - d.state.finished)} ago.`, partial:scanned < all};
     },
     security() {
       const mine = ports(scoped()).filter(({d}) => ['online', 'partial'].includes(status(d)));
       const shut = locked().length, secured = mine.filter(({p}) => p.secure_count).length;
       if (shut) return {state:'look', head:`${plural(shut, 'port')} locked`, text:'The switch shut them after an unknown device connected.'};
-      if (!secured) return {state:'tool', head:'No port is locked', text:'No switch here reports secure addresses, so port security is probably not in use.'};
+      if (!secured) return {state:'tool', head:'No port is locked', text:'No switch reports secure addresses. Port security is probably not used.'};
       return {state:'clear', head:'No port is locked', text:`${plural(secured, 'port')} with secure addresses.`};
     },
     'firewall-rules'(r) {
       const d = r.rules.data, c = d.counts;
-      if (!d.firewalls.length) return {state:'blind', head:'No FortiGate here', text:'Rules are read from a FortiGate with a REST API token.'};
+      if (!d.firewalls.length) return {state:'blind', head:'No FortiGate here', text:'Needs a FortiGate with a REST API token.'};
       if (c.urgent) return {state:'look', head:`${plural(c.urgent, 'rule')} to look at first`, text:`${formatCount(c.open)} too open, ${formatCount(c.hidden)} hidden behind others, ${formatCount(c.unused)} unused.`};
       return {state:'clear', head:'No urgent rule', text:`${plural(c.all, 'rule')} read. ${formatCount(c.unused)} unused, ${formatCount(c.hidden)} hidden behind others.`};
     },
     firewall(r) {
       const list = r.firewalls.data.firewalls;
       const live = list.filter(f => f.last_seen && now() - f.last_seen < FRESH), silent = list.filter(f => !live.includes(f));
-      if (!list.length) return {state:'blind', head:'No firewall sends logs', text:'Clients on threat lists, DNS lookups and intrusion detection all need them. Add a firewall and point its syslog at the Stratum Relay.'};
+      if (!list.length) return {state:'blind', head:'No firewall sends logs', text:'Needed for threat lists, DNS lookups and intrusion detection. Point a firewall\'s syslog at the Stratum Relay.'};
       if (silent.length) return {state:live.length ? 'look' : 'blind', head:live.length ? `${formatCount(silent.length)} of ${plural(list.length, 'firewall')} silent` : list.length === 1 ? 'The firewall sends no logs now' : 'No firewall sends logs now',
         text:silent.slice(0, 3).map(f => `${f.name}: ${f.last_seen ? 'last message ' + span(now() - f.last_seen) + ' ago' : 'no message yet'}`).join('. ') + '.'};
       return {state:'clear', head:`${plural(live.length, 'firewall')} ${live.length === 1 ? 'sends' : 'send'} logs`, text:'Their traffic is checked against the threat lists.'};
@@ -207,7 +207,7 @@ const securityOverview = (() => {
     decrypted(r) {
       const sites = r.decrypted.data.sites, on = sites.filter(s => s.enabled);
       const works = on.filter(s => s.state === 'running'), bad = on.filter(s => !works.includes(s));
-      if (!on.length) return {state:'tool', head:'Off', text:'Optional. A firewall that decrypts HTTPS can send a readable copy for deeper checks.'};
+      if (!on.length) return {state:'tool', head:'Off', text:'Optional. For firewalls that decrypt HTTPS.'};
       if (bad.length) return {state:'look', head:'Not arriving', text:bad[0].text || 'Open the page for the reason.'};
       return {state:'clear', head:'Decrypted traffic arrives', text:`At ${plural(works.length, 'site')}.`};
     },
@@ -219,7 +219,7 @@ const securityOverview = (() => {
         if (fakes && !d.sources_ready) return {state:'look', head:names, text:'No threat list is downloaded yet.'};
         if (!d.enabled) return {state:'blind', head:'Turned off', text:'Threat lists are turned off on this server.'};
         if (!d.sources_ready) return {state:'blind', head:'No list downloaded yet', text:d.sources_failing ? `${plural(d.sources_failing, 'source')} could not be downloaded.` : 'The first download has not finished.'};
-        const text = `${formatCount(d.indicators)} known bad addresses and names from ${formatCount(d.sources_ready)} of ${plural(d.sources_total, 'source')}${d.finished ? `, ${span(now() - d.finished)} ago` : ''}.`;
+        const text = `${formatCount(d.indicators)} known bad entries from ${formatCount(d.sources_ready)} of ${plural(d.sources_total, 'source')}${d.finished ? `, ${span(now() - d.finished)} ago` : ''}.`;
         // The server counts every site this person sees. The list says which.
         const here = $('site').value && d.alerts ? d.alerts.filter(inSite).length : d.matches_24h;
         if (here || fakes) return {state:'look', head:[here ? `${plural(here, 'match', 'matches')} in 24 hours` : '', fakes ? names : ''].filter(Boolean).join(', '), text};
@@ -233,31 +233,31 @@ const securityOverview = (() => {
     incidents(r) {
       const d = r.incidents.data, n = (d.high || 0) + (d.medium || 0);
       if (d.open || n) return {state:'look', head:d.open ? `${plural(d.open, 'incident')} nobody has looked at` : `${plural(n, 'incident')} not resolved`, text:d.high ? `${plural(d.high, 'serious incident')} not resolved.` : 'Open the page to see what happened, in order.'};
-      return {state:'clear', head:'No open incident', text:'Related alarms at a site are shown together as one incident.'};
+      return {state:'clear', head:'No open incident', text:'Related alarms, shown as one incident.'};
     },
     decoys(r) {
       const d = r.decoys.data, n = d.high || d.hits || 0;
       if (n) return {state:'look', head:`${plural(d.hits || n, 'source')} touched a decoy in 24 hours`, text:d.high ? `${plural(d.high, 'of them is', 'of them are')} serious.` : 'Open the page to see who it was.'};
-      if (!d.listening) return {state:'blind', head:d.sites ? 'No decoy listens now' : 'Off', text:d.sites ? 'Decoys are turned on, but the Stratum Relay does not offer them now.' : 'Turn decoys on for a site to see who probes the network from inside.'};
+      if (!d.listening) return {state:'blind', head:d.sites ? 'No decoy listens now' : 'Off', text:d.sites ? 'Decoys are on, but not running now.' : 'Shows who probes the network from inside.'};
       return {state:'clear', head:'Nobody touched a decoy in 24 hours', text:`Decoys listen at ${plural(d.listening, 'site')}.`};
     },
     exposure(r) {
       const d = r.scans.data, n = (d.open_public || 0) + (d.high || 0);
-      if (!d.scanned) return {state:'blind', head:'Nothing scanned yet', text:'Open the page to scan this site from the internet side and from its Stratum Relay.'};
+      if (!d.scanned) return {state:'blind', head:'Nothing scanned yet', text:'Scan this site from outside and inside.'};
       if (n) return {state:'look', head:[d.open_public ? plural(d.open_public, 'service') + ' open to the internet' : '', d.high ? plural(d.high, 'serious weakness', 'serious weaknesses') : ''].filter(Boolean).join(', '), text:'Open the page to see where each one is.'};
-      return {state:'clear', head:'Nothing serious found', text:d.medium || d.low ? `${plural((d.medium || 0) + (d.low || 0), 'smaller finding')}.` : 'The last scan found nothing open that should not be.'};
+      return {state:'clear', head:'Nothing serious found', text:d.medium || d.low ? `${plural((d.medium || 0) + (d.low || 0), 'smaller finding')}.` : 'The last scan found nothing.'};
     },
     segmentation(r) {
       const d = r.segments.data, n = d.alerts.length;
-      if (!d.checked) return {state:'blind', head:d.networks ? 'Nothing to compare yet' : 'No networks known', text:'Open the page and say which networks are for guests, cameras, phones and servers.'};
+      if (!d.checked) return {state:'blind', head:d.networks ? 'Nothing to compare yet' : 'No networks known', text:'Say which networks are for guests, cameras, phones and servers.'};
       const left = d.unknown ? ` ${plural(d.unknown, 'pair')} of networks could not be checked.` : '';
       if (n) return {state:'look', head:`${plural(n, 'connection')} between networks should not be open`, text:`${plural(d.checked, 'pair')} of networks compared.${left}`};
-      if (d.unknown === d.checked) return {state:'blind', head:'Rules not read', text:'Open the page to see what Stratum needs to check these networks.'};
+      if (d.unknown === d.checked) return {state:'blind', head:'Rules not read', text:'See what is missing to check these networks.'};
       return {state:'clear', partial:!!d.unknown, head:'Guests, cameras and phones are kept from servers', text:`${plural(d.checked, 'pair')} of networks compared.${left}`};
     },
     dnslookups(r) {
       const d = r.dns.data;
-      if (!d.reporting) return {state:'blind', head:d.servers ? 'No DNS server reports lookups' : 'No DNS server with an agent', text:'The DHCP/DNS agent on a DNS server reports which client looked up which name.'};
+      if (!d.reporting) return {state:'blind', head:d.servers ? 'No DNS server reports lookups' : 'No DNS server with an agent', text:'The DHCP/DNS agent reports who looked up which name.'};
       if (d.malicious) return {state:'look', head:`${plural(d.malicious_clients, 'client')} looked up known bad names`, text:`${plural(d.malicious, 'lookup')} of ${formatCount(d.lookups)} in 24 hours.`};
       return {state:'clear', head:'No known bad name looked up', text:`${plural(d.lookups, 'lookup')} by ${plural(d.clients, 'client')} in 24 hours, from ${plural(d.reporting, 'DNS server')}.`};
     },
@@ -312,7 +312,7 @@ const securityOverview = (() => {
       if (failed) item = {state:'look', head:'Could not be read', text:failed.error};
       else {
         try { item = judges[page](r); if (found[page] && item.state === 'look') alerts = sort(page, found[page](r), dismissed) }
-        catch { item = {state:'look', head:'Could not be read', text:'This page answered in a way the overview does not understand. Open it to see its state.'} }
+        catch { item = {state:'look', head:'Could not be read', text:'Could not be summarized. Open the page.'} }
       }
       out.push({page, name, link, ...settle(item, alerts)});
     }
@@ -455,7 +455,7 @@ const securityOverview = (() => {
   function dismissAll(alerts) {
     const pages = [...new Set(alerts.map(a => lines.find(l => l[0] === a.page)[1]))];
     opUI.panel(`Dismiss ${plural(alerts.length, 'alert')}`, `<p>${esc(pages.join(', '))}${$('site').value ? ` at ${esc($('site').value)}` : ', at every site'}.</p>
-      <p>The marks go away for everybody. The findings stay on their pages, nothing is fixed, and Stratum keeps watching. A new alert, or one that gets worse, shows again.</p><footer>${opUI.action('Dismiss all', true)}</footer>`,
+      <p>Clears the marks for everybody. The findings stay, and new or worse ones show again.</p><footer>${opUI.action('Dismiss all', true)}</footer>`,
       async () => { $('guide').close(); await change(alerts, true) });
   }
 
@@ -480,7 +480,7 @@ const securityOverview = (() => {
       const fits = [...root.querySelectorAll('article,li,tr')].filter(el => a.find.every(word => el.textContent.includes(word)));
       hit = fits.sort((x, y) => x.textContent.length - y.textContent.length)[0];
     }
-    if (!hit) { view.note = 'This finding is no longer on the page. The list above updates within a minute.'; stale(); return strip() }
+    if (!hit) { view.note = 'This finding is gone. The list updates within a minute.'; stale(); return strip() }
     for (let el = hit; el && el !== root; el = el.parentElement) if (el.matches('details')) el.open = true;
     hit.scrollIntoView({block:'center'});
     hit.classList.add('alert-found');
@@ -510,10 +510,10 @@ const securityOverview = (() => {
     const tile = ([state, label, bad]) => `<div class="metric ${bad && of(state).length ? bad : ''}"><span>${label}</span><strong>${formatCount(of(state).length)}</strong></div>`;
     const blind = of('blind'), look = of('look');
     const lead = look.length ? `${plural(look.length, 'page')} ${look.length === 1 ? 'needs' : 'need'} a look.`
-      : blind.length ? 'Nothing was found, but not everything can see yet.' : 'Nothing was found, and every page receives what it needs.';
+      : blind.length ? 'Nothing was found, but not everything can see yet.' : 'Nothing found, and every page has its data.';
     const alerts = items.filter(x => securityPages.includes(x.page)).flatMap(x => x.open);
     const section = ([state, label]) => of(state).length ? `<section class="panel"><div class="panel-title"><h2>${label}</h2>${state === 'look' && admin && alerts.length > 1 ? '<button type="button" data-clear-all>Dismiss all alerts</button>' : ''}</div>
-      ${state === 'blind' ? '<p class="wclient-meta">An empty page here does not mean the network is clean. Each of these waits for something to be set up or to arrive.</p>' : ''}
+      ${state === 'blind' ? '<p class="wclient-meta">These wait for setup or data, so an empty page does not mean all is clean.</p>' : ''}
       <ul class="sec-lines">${of(state).map(row).join('')}</ul></section>` : '';
     const tools = of('tool');
     root.innerHTML = `<div class="ipam sec-overview">
@@ -528,7 +528,7 @@ const securityOverview = (() => {
   }
 
   async function show(root, current) {
-    if (preview()) return void (root.innerHTML = demoOnly('The Security overview', 'It puts the Security pages of a real server together.'));
+    if (preview()) return void (root.innerHTML = demoOnly('The Security overview', ''));
     if (!root.querySelector('.sec-overview')) root.innerHTML = '<section class="panel"><p class="wclient-meta" role="status">Asking every Security page…</p></section>';
     if (state.key !== scopeKey()) state = fresh(scopeKey());
     if (!await ask(everything()) || !current()) return;

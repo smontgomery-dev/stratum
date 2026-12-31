@@ -1404,7 +1404,8 @@ def plan(user, name, source, target, keep=None):
         notes.append(f"Left as it is, because it allows only what a network like this needs: {', '.join(above[:5])}.")  # fmt: skip
     if not site.watched:
         notes.append(
-            "This site sends no flow records, so Stratum cannot see what uses this connection today. Ask who needs it before you add the rules."
+            "This site sends no flow records, so Stratum cannot see what uses this "
+            "connection. Ask who needs it first."
         )
     return {
         "device": {"id": device["id"], "name": device["name"], "kind": kind},
@@ -1474,11 +1475,16 @@ def _fortigate(at, answer, a, b, kept):
         lines += [f"    move {n} before {first}" for n in range(number, number + len(policies))]  # fmt: skip
     lines.append("end")
     notes = [
-        "The new rules go above the rule that lets this traffic through now. Their numbers were free when Stratum last read the rules. Check that they still are: a number in use would change that rule.",
+        (
+            "The new rules go above the rule that lets this traffic through. Check that their "
+            "numbers are still free: a number in use would change that rule."
+        ),
         "Connections that are open already go on until they end.",
     ]
     if first is None:
-        notes.append("The traffic passes inside a zone, without a rule. A rule inside the zone does not stop it: turn off “Allow intra-zone traffic” for the zone first, and allow what is needed with rules.")  # fmt: skip
+        notes.append("The traffic passes inside a zone, where a rule does not stop it. Turn "
+                     "off “Allow intra-zone traffic” for the zone first, and allow what is "
+                     "needed with rules.")  # fmt: skip
     if len({r["vdom"] for r in book.data["rules"]}) > 1:
         lines = ["config vdom", f"edit {_quoted(vdom)}", *lines, "end"]
     return lines, notes
@@ -1511,7 +1517,11 @@ def _switch(site, d, answer, a, b, kept):
         rules.append(acl.Rule("permit", r["protocol"], [ours], [r["server"] + "/32"], destination_ports=ports))  # fmt: skip
     rules.append(acl.Rule("deny", "ip", [ours], [theirs]))
     notes = [
-        "The first entry lets answers through, so servers can still open connections to these devices. It works for TCP only: something that servers fetch over UDP stops, such as SNMP or some video streams.",
+        (
+            "The first entry lets answers through, so servers can still open TCP connections to "
+            "these devices. What servers fetch over UDP stops, such as SNMP or some video "
+            "streams."
+        ),
         "Try it outside working hours, and save the configuration only when everything works.",
     ]
     if held is None:

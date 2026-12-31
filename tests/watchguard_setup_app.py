@@ -89,7 +89,7 @@ def test_set_up_by_stratum_and_managed_later(net):
         say.snmp = True
         g.locator("#af-body button", has_text="Try again").click()
         expect(page).to_contain_text("edge-box is added", timeout=30000)
-        expect(page).to_contain_text("Waiting for the first message")
+        expect(page).to_contain_text("The first message comes within a few minutes")
         assert box.logs == {1: "192.0.2.77", 2: "192.0.2.5", 3: None}
         shot("6-added")
 
@@ -121,7 +121,7 @@ def test_set_up_by_stratum_and_managed_later(net):
         phone("9-changed-phone")
         say.lost = True
         g.click("#wg-body button[type=submit]")
-        expect(page).to_contain_text("did not see how the last change ended")
+        expect(page).to_contain_text("It is unknown how the last change ended")
         shot("10-find-out")
         say.lost = False
         g.locator("#wg-body button", has_text="Find out").click()

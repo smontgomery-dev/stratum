@@ -65,7 +65,7 @@ const automationsView = (() => {
   async function render(root, current) {
     root.classList.add('ops', 'automations');
     if (location.protocol === 'file:') {
-      root.innerHTML = `<section class="panel">${empty('sync','Automations need Stratum Core','Workflows run in the server’s worker against live monitoring data.')}</section>`;
+      root.innerHTML = `<section class="panel">${empty('sync','Automations need Stratum Core','Workflows need Stratum Core.')}</section>`;
       return;
     }
     const key = tenant + '|' + siteChoice;
@@ -189,7 +189,7 @@ const automationsView = (() => {
     };
     const tableHtml = rows.length ? table(['Automation','Status','Organization','Site scope','Trigger','Actions','Last execution','Next execution','Success','Owner',''], rows.map(line))
       : state.list.length ? `<p class="auto-empty">No automation matches these filters.</p>`
-      : `<div class="auto-empty">${empty('sync','No automations yet', canCreate() ? 'Start from a template or build your own. New automations start disabled.' : 'Administrators create automations.',
+      : `<div class="auto-empty">${empty('sync','No automations yet', canCreate() ? 'Start from a template or build your own. New ones start disabled.' : 'Administrators create automations.',
           canCreate() ? `<button data-auto-tab="templates">Template library</button>` : '')}</div>`;
     return `<section class="panel auto-table"><div class="panel-title"><h2>${mine ? 'My automations' : 'Automations'}</h2><span class="count">${rows.length}</span>
       <label class="inline auto-archived"><input type="checkbox" data-archived ${state.showArchived ? 'checked' : ''}> Show archived</label></div>${filters}${tableHtml}</section>`;
@@ -199,7 +199,7 @@ const automationsView = (() => {
   function templatesTab() {
     const t = state.catalog.templates;
     return `<section class="panel"><div class="panel-title"><h2>Template library</h2><span class="count">${t.length}</span></div>
-      <p class="auto-lead">Every template is created disabled. Choose sites and a destination, review the summary, then enable it.</p>
+      <p class="auto-lead">Created disabled. Choose sites and a destination, then enable it.</p>
       <div class="auto-templates">${t.map(x => `<details class="auto-template">
         <summary><span class="auto-num">${esc(x.number)}</span><b>${esc(x.name)}</b><span class="muted">${esc(x.category)}</span>${badge(riskTone[x.risk], 'Risk: ' + x.risk)}</summary>
         <p>${esc(x.description)}</p>
@@ -284,7 +284,7 @@ const automationsView = (() => {
 
   function approvalsTab() {
     return `<section class="panel"><div class="panel-title"><h2>Pending approvals</h2><span class="count">0</span></div>
-      <p class="auto-empty">Nothing waits for approval. Automations do not ask for approval yet. If your organization requires a second administrator for changes, an automation does not block clients either.</p></section>`;
+      <p class="auto-empty">Nothing waits for approval. If your organization requires a second administrator, automations do not block clients.</p></section>`;
   }
 
   // ------------------------------------------------------------ settings
@@ -298,7 +298,7 @@ const automationsView = (() => {
       s.can_manage ? `<button class="link" data-dest-test="${esc(d.id)}">Send test</button> <button class="link danger" data-dest-remove="${esc(d.id)}" data-name="${esc(d.name)}">Remove</button>` : ''])) : `<p class="auto-empty">No destinations yet.</p>`;
     const p = s.platform;
     return `<section class="panel"><div class="panel-title"><h2>Notification destinations</h2><span class="count">${dests.length}</span></div>
-        <p class="auto-lead">Destinations belong to this organization only. Addresses and webhook URLs are stored encrypted and never shown again.</p>
+        <p class="auto-lead">For this organization only. Stored encrypted and not shown again.</p>
         ${destTable}
         ${s.can_manage ? `<form class="auto-form auto-dest" data-dest-form>
           <label>Name<input name="name" required maxlength="80" placeholder="Network operations"></label>
@@ -306,14 +306,14 @@ const automationsView = (() => {
           <label data-kind-field="url">Address<input name="url" type="url" maxlength="2000" placeholder="https://…" spellcheck="false"></label>
           <label data-kind-field="email" hidden>Recipients<input name="recipients" maxlength="1000" placeholder="noc@example.com, oncall@example.com"></label>
           <button class="primary" type="submit">Add destination</button>
-          <p class="auto-hint">Teams: create a <b>Post to a channel when a webhook request is received</b> workflow in Teams and paste its address. Email is sent from the organization’s Google Workspace or Microsoft 365 mailbox (Alerts › Email delivery). Webhooks are signed with HMAC-SHA256 (<code>X-Stratum-Signature</code>); the signing secret is shown once.</p>
+          <p class="auto-hint">Teams: create a <b>Post to a channel when a webhook request is received</b> workflow and paste its address. Email uses the organization’s mailbox (Alerts › Email delivery). Webhooks are signed with HMAC-SHA256 (<code>X-Stratum-Signature</code>).</p>
         </form>` : ''}
       </section>
       ${state.deliveries?.length ? `<section class="panel"><div class="panel-title"><h2>Recent deliveries</h2></div>
         ${table(['Queued','Destination','Subject','Outcome','Attempts','Problem'], state.deliveries.slice(0, 25).map(d => [ago(d.stamp), esc(d.destination || '—'), esc(d.subject),
           badge(d.outcome === 'sent' ? 'online' : d.outcome === 'failed' ? 'error' : 'stale', d.outcome), d.attempts, esc(d.problem || '')]))}</section>` : ''}
       <section class="panel"><div class="panel-title"><h2>Organization</h2></div>
-        <div class="auto-row"><div><b>Stop this organization’s automations</b><p class="auto-hint">Stops every run and trigger until resumed. Running steps stop before their next step.</p></div>
+        <div class="auto-row"><div><b>Stop this organization’s automations</b><p class="auto-hint">Stops every run and trigger until resumed.</p></div>
         ${s.can_manage ? `<button class="${s.organization.suspended ? 'primary' : 'danger'}" data-org-stop="${s.organization.suspended ? 'resume' : 'stop'}">${s.organization.suspended ? 'Resume automations' : 'Stop automations'}</button>`
           : badge(s.organization.suspended ? 'error' : 'online', s.organization.suspended ? 'Stopped' : 'Running')}</div>
       </section>
@@ -328,7 +328,7 @@ const automationsView = (() => {
             <label>Event runs per automation per hour<input type="number" name="automation_hour" min="1" max="10000" value="${p.automation_hour}"></label>
           </div>
           <label>Approved webhook hosts <small class="muted">· one per line; empty allows any public HTTPS host</small><textarea name="webhook_hosts" rows="2">${esc(p.webhook_hosts.join('\n'))}</textarea></label>
-          <h3>Fallback email server (SMTP)</h3><p class="auto-hint">Used only by organizations without a Google Workspace or Microsoft 365 mailbox under Alerts › Email delivery.</p>
+          <h3>Fallback email server (SMTP)</h3><p class="auto-hint">Only for organizations without their own mailbox under Alerts › Email delivery.</p>
           <div class="auto-grid3">
             <label>SMTP host<input name="host" value="${esc(p.smtp.host)}" placeholder="smtp.office365.com"></label>
             <label>Port<input type="number" name="port" value="${p.smtp.port}" min="1" max="65535"></label>
@@ -450,7 +450,7 @@ const automationsView = (() => {
             </li>
             <li class="auto-block if"><div class="auto-block-head"><span class="auto-tag">IF</span><b>Conditions</b>
               <select data-match aria-label="Match">${option('all','All of these',d.conditions.match==='all')}${option('any','Any of these',d.conditions.match==='any')}</select></div>
-              ${d.conditions.rules.length ? `<ul class="auto-rules">${d.conditions.rules.map(rule).join('')}</ul>` : '<p class="auto-hint">No conditions: every trigger event runs THEN. Missing or stale data never satisfies a condition.</p>'}
+              ${d.conditions.rules.length ? `<ul class="auto-rules">${d.conditions.rules.map(rule).join('')}</ul>` : '<p class="auto-hint">No conditions: every trigger runs THEN. Missing or stale data never matches.</p>'}
               <button type="button" class="link" data-rule-add>${icon('plus')}Add condition</button>
             </li>
             ${sections.map(([k, tag, hint]) => `<li class="auto-block ${k}"><div class="auto-block-head"><span class="auto-tag">${tag}</span><b>${esc(hint)}</b></div>
@@ -462,7 +462,7 @@ const automationsView = (() => {
         </div>
         <aside class="auto-summary"><h3>Summary</h3><p id="auto-summary-text" aria-live="polite">${esc(draft.summary || '…')}</p>
           <p class="alert" id="auto-builder-error" role="alert" ${draft.error ? '' : 'hidden'}>${esc(draft.error)}</p>
-          <p class="auto-hint">Everything runs by itself once enabled. Block the client at the firewall is the only action that changes anything on a device.</p>
+          <p class="auto-hint">Runs by itself once enabled. Only Block the client at the firewall changes a device.</p>
           <div class="auto-summary-actions">
             <button type="button" data-builder-save>${draft.id ? 'Save changes' : 'Save disabled'}</button>
             <button type="button" class="primary" data-builder-enable>Save and enable…</button>
@@ -577,13 +577,13 @@ const automationsView = (() => {
     const err = $('auto-builder-error');
     try {
       const summary = (await api('automations/summary', payload())).summary;
-      if (enable && !confirm(`Enable this automation?\n\n${summary}\n\nIt starts acting on new events and schedules at once.`)) return;
+      if (enable && !confirm(`Enable this automation?\n\n${summary}\n\nIt starts at once.`)) return;
       const r = draft.id ? await api('automations/' + draft.id, payload()) : await api('automations', payload());
       const id = draft.id || r.id;
       if (enable) await api(`automations/${id}/status`, {status:'enabled', confirm:true});
       $('auto-builder').close();
       state.tab = 'mine';
-      state.notice = enable ? 'Saved and enabled.' : draft.id ? (r.status === 'disabled' && !enable ? 'Saved. The scope or trigger changed, so it was disabled for review.' : 'Saved.') : 'Saved as disabled. Enable it when ready.';
+      state.notice = enable ? 'Saved and enabled.' : draft.id ? (r.status === 'disabled' && !enable ? 'Saved, and disabled for review because the scope or trigger changed.' : 'Saved.') : 'Saved as disabled. Enable it when ready.';
       await refresh();
     } catch (e) { err.hidden = false; err.textContent = e.message }
   }
@@ -612,14 +612,14 @@ const automationsView = (() => {
       }
       if (kind === 'disable') { await api(`automations/${id}/status`, {status:'disabled'}); state.notice = `${a.name} is disabled; queued and waiting runs were cancelled.` }
       if (kind === 'archive') {
-        if (!confirm(`Archive “${a.name}”? It stops and moves out of the list. Its history is kept.`)) return;
+        if (!confirm(`Archive “${a.name}”? It stops. Its history is kept.`)) return;
         await api(`automations/${id}/status`, {status:'archived'}); state.notice = `${a.name} is archived.`;
       }
       if (kind === 'duplicate') { await api(`automations/${id}/duplicate`, {name:''}); state.notice = `A disabled copy of ${a.name} was created.` }
       if (kind === 'run') { const r = await api(`automations/${id}/run`, {}); return openRun(r.id, `${a.name} was queued to run now.`) }
       if (kind === 'simulate') {
         const r = await api(`automations/${id}/simulate`, {});
-        state.tab = 'history'; state.run = r; state.notice = 'Simulation with current monitoring data. Nothing was sent and no device was contacted.';
+        state.tab = 'history'; state.run = r; state.notice = 'Simulation. Nothing was sent.';
         return draw();
       }
     } catch (e) { state.error = e.message }

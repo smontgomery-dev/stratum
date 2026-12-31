@@ -21,8 +21,8 @@ const authVendors = {
   other:{name:'Other provider', detail:'Ping, JumpCloud, Keycloak, AD FS…', label:'Single sign-on', protocols:['saml','oidc'], id:'sso'},
 };
 const authProtocols = {
-  saml:{name:'SAML 2.0', entra:'Enterprise application (SAML)', text:'The standard for enterprise single sign-on. The identity provider signs each sign-in; Stratum checks it with the provider\'s certificate.'},
-  oidc:{name:'OpenID Connect', entra:'App registration (OpenID Connect)', text:'OAuth 2.0 based. Stratum exchanges a one-time code for a signed ID token using a client ID and secret.'},
+  saml:{name:'SAML 2.0', entra:'Enterprise application (SAML)', text:'The enterprise standard. The identity provider signs each sign-in.'},
+  oidc:{name:'OpenID Connect', entra:'App registration (OpenID Connect)', text:'A one-time code is exchanged for a signed ID token.'},
 };
 const authGroupHints = {entra:'Group Object ID or app role value', duo:'Duo group name', okta:'Okta group name', google:'Google group name', other:'Group name or ID'};
 const vendorMark = v => v==='entra' ? msMark : icon(v==='duo' ? 'shield' : 'lock');
@@ -35,66 +35,66 @@ const authGuides = {
       'Choose <b>Create your own application</b>, name it <b>Stratum</b>, pick <b>Integrate any other application you don\'t find in the gallery (Non-gallery)</b> and select <b>Create</b>.',
       'In the new app open <b>Single sign-on</b>, choose <b>SAML</b>, then <b>Edit</b> on <b>Basic SAML Configuration</b>. Enter these three values and <b>Save</b>:',
       {copy:'entity_id', label:'Identifier (Entity ID)'}, {copy:'acs', label:'Reply URL (Assertion Consumer Service URL)'}, {copy:'login', label:'Sign on URL'},
-      'Leave Relay State and Logout URL empty. Answer <b>No, I\'ll test later</b> if Microsoft offers a test.'],
+      'Leave Relay State and Logout URL empty. Skip the test for now.'],
     groups:['On the same page, select <b>Edit</b> on <b>Attributes &amp; Claims</b>, then <b>Add a group claim</b>.',
-      'Choose <b>Groups assigned to the application</b>, set <b>Source attribute</b> to <b>Group ID</b> and <b>Save</b>. This keeps the list short for people in many groups.',
-      'The <b>Unique User Identifier (Name ID)</b> stays <b>user.userprincipalname</b>. It becomes the Stratum username (for example jordan@contoso.com).',
-      'Open <b>Users and groups → Add user/group</b> and assign every group that should use Stratum. Under <b>Properties</b>, keep <b>Assignment required</b> on <b>Yes</b> so nobody else can start a sign-in.'],
-    connect:'Back on <b>Single sign-on</b>, find <b>SAML Certificates</b> and copy the <b>App Federation Metadata Url</b>. Stratum reads the sign-in address and certificate from it, and reads it again by itself when Microsoft rolls the certificate.',
-    access:'In Entra, open <b>Groups</b>, select a group and copy its <b>Object ID</b>. Paste it here and choose what that group gets.'},
+      'Choose <b>Groups assigned to the application</b>, set <b>Source attribute</b> to <b>Group ID</b> and <b>Save</b>.',
+      'Keep <b>Unique User Identifier (Name ID)</b> on <b>user.userprincipalname</b>. It becomes the Stratum username.',
+      'Open <b>Users and groups → Add user/group</b> and assign the groups that should use Stratum. Under <b>Properties</b>, keep <b>Assignment required</b> on <b>Yes</b>.'],
+    connect:'Back on <b>Single sign-on</b>, under <b>SAML Certificates</b>, copy the <b>App Federation Metadata Url</b>.',
+    access:'In Entra, open <b>Groups</b>, copy a group\'s <b>Object ID</b>, paste it here and choose its access.'},
   'entra.oidc':{
     app:['Open the <a href="https://entra.microsoft.com" target="_blank" rel="noopener">Microsoft Entra admin center</a> and go to <b>Entra ID → App registrations → New registration</b>.',
       'Name it <b>Stratum</b> and choose <b>Accounts in this organizational directory only</b>.',
       'Under <b>Redirect URI</b>, choose platform <b>Web</b> and enter this address, then select <b>Register</b>:',
       {copy:'redirect', label:'Redirect URI (Web)'},
-      'Nothing to copy from <b>Certificates &amp; secrets</b> yet: in step 4 Stratum creates a certificate for you to upload there (recommended), or you can use a client secret instead.'],
+      'Skip <b>Certificates &amp; secrets</b> for now: step 4 makes a certificate for it.'],
     groups:['Open <b>Token configuration → Add groups claim</b>, tick <b>Security groups</b> and under <b>ID</b> choose <b>Group ID</b>. Save.',
-      'People in more than 200 groups are read from Microsoft Graph with the default <b>User.Read</b> permission, so nothing else is needed under API permissions.',
-      'To limit who can sign in, open the app in <b>Enterprise apps → Properties</b>, set <b>Assignment required</b> to <b>Yes</b> and assign groups under <b>Users and groups</b>.'],
-    connect:'From the app registration\'s <b>Overview</b>, copy the <b>Directory (tenant) ID</b> and <b>Application (client) ID</b>, then create the certificate below and upload it in <b>Certificates &amp; secrets</b> (or paste a client secret Value).',
-    access:'In Entra, open <b>Groups</b>, select a group and copy its <b>Object ID</b>. App role values work too.'},
+      'No other API permissions are needed than the default <b>User.Read</b>.',
+      'To limit who can sign in: <b>Enterprise apps → Properties</b>, <b>Assignment required</b> to <b>Yes</b>, then assign groups under <b>Users and groups</b>.'],
+    connect:'From the app\'s <b>Overview</b>, copy the <b>Directory (tenant) ID</b> and <b>Application (client) ID</b>. Then create the certificate below and upload it in <b>Certificates &amp; secrets</b> (or paste a client secret Value).',
+    access:'In Entra, open <b>Groups</b> and copy a group\'s <b>Object ID</b>. App role values work too.'},
   'duo.saml':{
-    app:['In the Duo Admin Panel go to <b>Applications → Protect an Application</b> and choose <b>Generic SAML Service Provider</b> (Duo Single Sign-On).',
+    app:['In the Duo Admin Panel: <b>Applications → Protect an Application</b>, <b>Generic SAML Service Provider</b>.',
       'Under <b>Service Provider</b> enter:', {copy:'entity_id', label:'Entity ID'}, {copy:'acs', label:'Assertion Consumer Service (ACS) URL'}, {copy:'login', label:'Service Provider Login URL'},
-      'Set NameID format to <b>email address</b>. Keep <b>Sign response</b> and <b>Sign assertion</b> on with SHA-256, and leave assertion encryption off.'],
-    groups:['Under <b>Map attributes</b> or <b>Role attributes</b>, send an attribute named <b>groups</b> with the Duo groups you want to map.', 'Save the application.'],
-    connect:'Copy the <b>Metadata URL</b> (or download the XML) from the Duo application\'s <b>Metadata</b> section.',
+      'NameID format: <b>email address</b>. Keep <b>Sign response</b> and <b>Sign assertion</b> on with SHA-256, encryption off.'],
+    groups:['Under <b>Map attributes</b> or <b>Role attributes</b>, send the Duo groups as <b>groups</b>.', 'Save the application.'],
+    connect:'Copy the <b>Metadata URL</b> (or download the XML) from <b>Metadata</b>.',
     access:'Enter Duo group names exactly as Duo sends them.'},
   'okta.saml':{
-    app:['In the Okta Admin Console go to <b>Applications → Create App Integration</b> and choose <b>SAML 2.0</b>. Name it Stratum.',
+    app:['In the Okta Admin Console: <b>Applications → Create App Integration</b>, <b>SAML 2.0</b>. Name it Stratum.',
       'Under <b>Configure SAML</b> enter:', {copy:'acs', label:'Single sign-on URL'}, {copy:'entity_id', label:'Audience URI (SP Entity ID)'},
       'Set <b>Name ID format</b> to <b>EmailAddress</b> and <b>Application username</b> to <b>Email</b>.'],
-    groups:['Under <b>Group Attribute Statements</b> add name <b>groups</b>, filter <b>Matches regex</b> <code>.*</code>.', 'Finish, then assign the app to the groups that should use Stratum under <b>Assignments</b>.'],
+    groups:['Under <b>Group Attribute Statements</b> add name <b>groups</b>, filter <b>Matches regex</b> <code>.*</code>.', 'Finish, then assign the groups that should use Stratum under <b>Assignments</b>.'],
     connect:'On the app\'s <b>Sign On</b> tab, copy the <b>Metadata URL</b>.',
     access:'Enter Okta group names exactly as Okta sends them.'},
   'okta.oidc':{
-    app:['In the Okta Admin Console go to <b>Applications → Create App Integration</b>, choose <b>OIDC - OpenID Connect</b> and <b>Web Application</b>.',
-      'Add this <b>Sign-in redirect URI</b>, clear the sample one, and assign the groups that should use Stratum:', {copy:'redirect', label:'Sign-in redirect URI'}],
-    groups:['On the app\'s <b>Sign On</b> tab, edit <b>OpenID Connect ID Token</b>: Groups claim type <b>Filter</b>, name <b>groups</b>, <b>Matches regex</b> <code>.*</code>.'],
-    connect:'Copy the <b>Client ID</b> and <b>Client secret</b> from the app\'s General tab. The issuer is your Okta address, for example https://example.okta.com.',
+    app:['In the Okta Admin Console: <b>Applications → Create App Integration</b>, <b>OIDC - OpenID Connect</b>, <b>Web Application</b>.',
+      'Add this <b>Sign-in redirect URI</b>, clear the sample, and assign your groups:', {copy:'redirect', label:'Sign-in redirect URI'}],
+    groups:['On <b>Sign On</b>, edit <b>OpenID Connect ID Token</b>: Groups claim type <b>Filter</b>, name <b>groups</b>, <b>Matches regex</b> <code>.*</code>.'],
+    connect:'Copy the <b>Client ID</b> and <b>Client secret</b> from General. The issuer is your Okta address, like https://example.okta.com.',
     access:'Enter Okta group names exactly as Okta sends them.'},
   'google.saml':{
-    app:['In the Google Admin console go to <b>Apps → Web and mobile apps → Add app → Add custom SAML app</b>. Name it Stratum.',
-      'On <b>Google Identity Provider details</b>, download the <b>IdP metadata</b> file and keep it for step 3. Continue.',
+    app:['In the Google Admin console: <b>Apps → Web and mobile apps → Add app → Add custom SAML app</b>. Name it Stratum.',
+      'Download the <b>IdP metadata</b> file for step 3. Continue.',
       'Under <b>Service provider details</b> enter:', {copy:'acs', label:'ACS URL'}, {copy:'entity_id', label:'Entity ID'},
       'Set <b>Name ID format</b> to <b>EMAIL</b> and <b>Name ID</b> to <b>Basic Information › Primary email</b>.'],
-    groups:['Under <b>Attribute mapping → Group membership</b>, pick the Google groups to send and name the app attribute <b>groups</b>. Finish.',
-      'Open the app\'s <b>User access</b> and turn it <b>ON</b> for the people or groups that should use Stratum.'],
-    connect:'Paste the contents of the metadata file you downloaded in step 1.',
-    access:'Enter Google group names as they appear in the Admin console.'},
+    groups:['Under <b>Attribute mapping → Group membership</b>, pick the groups to send and name the attribute <b>groups</b>. Finish.',
+      'Turn the app\'s <b>User access</b> <b>ON</b> for those groups.'],
+    connect:'Paste the metadata file from step 1.',
+    access:'Enter Google group names as in the Admin console.'},
   'other.saml':{
-    app:['In your identity provider, create a SAML 2.0 application for Stratum, or upload <a data-sp-metadata target="_blank" rel="noopener">Stratum\'s SAML metadata</a>. Enter:',
+    app:['Create a SAML 2.0 application for Stratum, or upload <a data-sp-metadata target="_blank" rel="noopener">Stratum\'s SAML metadata</a>. Enter:',
       {copy:'entity_id', label:'Entity ID (Audience)'}, {copy:'acs', label:'Assertion Consumer Service (ACS) URL, HTTP-POST'}, {copy:'login', label:'Sign-in (initiate login) URL'},
-      'Sign the response or the assertion with SHA-256 or stronger. Leave encryption off. Send the username (usually email) as the NameID.'],
-    groups:['Add an attribute that lists the person\'s groups, named <b>groups</b> unless you change it below.'],
-    connect:'Paste the identity provider\'s metadata URL, or its metadata XML, or enter the values by hand.',
-    access:'Enter group values exactly as the identity provider sends them.'},
+      'Sign with SHA-256 or stronger, encryption off. Send the username as the NameID.'],
+    groups:['Add an attribute with the person\'s groups, named <b>groups</b>.'],
+    connect:'Paste the metadata URL or XML, or enter the values by hand.',
+    access:'Enter group values exactly as the provider sends them.'},
   'other.oidc':{
-    app:['In your identity provider, create an OpenID Connect <b>web</b> application (confidential client, authorization code flow) with this redirect URI:', {copy:'redirect', label:'Redirect URI'},
+    app:['Create an OpenID Connect <b>web</b> application (confidential client, authorization code flow) with this redirect URI:', {copy:'redirect', label:'Redirect URI'},
       'Choose RS256 for ID token signing.'],
-    groups:['Add a claim to the ID token that lists the person\'s groups, named <b>groups</b> unless you change it below.'],
-    connect:'Enter the issuer URL (Stratum adds /.well-known/openid-configuration), client ID and secret.',
-    access:'Enter group values exactly as the identity provider sends them.'},
+    groups:['Add a claim with the person\'s groups to the ID token, named <b>groups</b>.'],
+    connect:'Enter the issuer URL, client ID and secret.',
+    access:'Enter group values exactly as the provider sends them.'},
 };
 const authGuide = d => authGuides[`${d.vendor}.${d.protocol}`] || authGuides[`other.${d.protocol}`];
 const authSteps = () => ['Choose','Create the app','Send groups','Connect','Access','Turn on'];
@@ -147,26 +147,26 @@ function authenticationTab() {
       <td>${authBadge(i)}${i.status.ready ? '' : `<small class="auth-missing">${authEsc(i.status.missing)}</small>`}</td>
       <td class="num">${formatCount(i.status.accounts)}</td>
       <td><div class="auth-actions"><button type="button" data-auth-test="${authEsc(i.id)}">Check</button><button type="button" data-auth-edit="${authEsc(i.id)}">Edit</button></div>${authTestLine(i.id)}</td></tr>`).join('');
-  return `<p class="view-note">${icon('lock')}<span>Let people sign in with Microsoft 365, Duo, Okta, Google Workspace or any SAML 2.0 or OpenID Connect provider. Their groups decide their access, using the same Full, Read-only and Monitor-only privileges as Administrators. Local Stratum accounts keep working as the break-glass sign-in.</span></p>
+  return `<p class="view-note">${icon('lock')}<span>Sign in with Microsoft 365, Duo, Okta, Google or any SAML 2.0 or OpenID Connect provider. Groups decide access.</span></p>
   ${warnings}${authNote ? `<p class="auth-note" role="status">${icon('check')}${authEsc(authNote)}</p>` : ''}
   <div class="settings-stack" id="auth-overview">
     ${typeof accessPanel==='function' ? accessPanel() : ''}
     <section class="panel"><div class="panel-title"><h2>Sign-in methods</h2><small class="topology-meta">${formatCount(info.connections.length)} configured</small>
       ${info.connections.length ? `<button type="button" class="primary" data-auth-add>${icon('plus')}Add sign-in method</button>` : ''}</div>
       ${info.connections.length ? `<div class="auth-scroll"><table class="auth-methods"><thead><tr><th>Method</th><th>Protocol</th><th>Status</th><th class="num">Accounts</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
-        : `<div class="auth-start">${msMark}<div><h3>Set up single sign-on</h3><p>A guided setup walks you through Microsoft 365, Duo, Okta, Google Workspace or another provider, with every value to copy and paste. It takes about ten minutes.</p>
+        : `<div class="auth-start">${msMark}<div><h3>Set up single sign-on</h3><p>Guided, with every value to copy and paste. About ten minutes.</p>
           <button type="button" class="primary" data-auth-add>${icon('plus')}Add sign-in method</button></div></div>`}
     </section>
     <section class="panel"><div class="panel-title"><h2>Stay signed in</h2></div>
       <form class="settings-form" id="auth-stay">
         <label>A device may stay signed in for <select name="stay">${(authStay?.choices || []).map(d=>`<option value="${d}" ${d===authStay.days ? 'selected' : ''}>${d===0 ? 'Not allowed' : d===1 ? '1 day' : d+' days'}</option>`).join('')}</select></label>
-        <p>People choose this on the sign-in page. Such a device can look at Stratum the whole time. After ${authStay?.idle_minutes} minutes without use it asks for a passkey or password before it changes anything, and after ${authStay?.unused} days without use it is signed out. A shorter time applies at once to devices that are signed in now. Accounts from single sign-on return to their provider at least this often, also when they use a passkey.</p>
+        <p>Offered on the sign-in page. After ${authStay?.idle_minutes} minutes idle, changes need a passkey or password; after ${authStay?.unused} days unused, the device is signed out. A shorter time applies at once.</p>
       </form></section>
     <section class="panel"><div class="panel-title"><h2>Break-glass sign-in</h2><small class="topology-meta">${formatCount(info.local_admins)} platform administrators with a local password</small></div>
       <form class="settings-form" id="auth-local">
-        <label class="inline"><input type="radio" name="local" value="everyone" ${info.local==='everyone' ? 'checked' : ''}> Every local account may still sign in with its password</label>
-        <label class="inline"><input type="radio" name="local" value="admins" ${info.local==='admins' ? 'checked' : ''}> Only platform administrators may sign in with a password while single sign-on is on</label>
-        <p>The password form always stays on the sign-in page. If an identity provider is unavailable and no one can sign in, run <code>docker compose exec api python db.py --sso-off</code> in the install folder to turn single sign-on off.</p>
+        <label class="inline"><input type="radio" name="local" value="everyone" ${info.local==='everyone' ? 'checked' : ''}> Every local account can use its password</label>
+        <label class="inline"><input type="radio" name="local" value="admins" ${info.local==='admins' ? 'checked' : ''}> Only platform administrators can use a password while single sign-on is on</label>
+        <p>If no one can sign in, turn single sign-on off on the server: <code>docker compose exec api python db.py --sso-off</code></p>
       </form></section>
   </div>`;
 }
@@ -214,15 +214,15 @@ function authWizard() {
       <div class="auth-choices two" role="radiogroup" aria-label="Protocol">${['saml','oidc'].map(p=>{
         const allowed = vendor.protocols.includes(p), rec = p===vendor.protocols[0];
         return `<label class="auth-choice ${d.protocol===p ? 'chosen' : ''} ${allowed ? '' : 'disabled'}"><input type="radio" name="protocol" value="${p}" ${d.protocol===p ? 'checked' : ''} ${allowed ? '' : 'disabled'}><span><b>${d.vendor==='entra' ? authProtocols[p].entra : authProtocols[p].name}${rec && vendor.protocols.length>1 ? ' <em class="badge online">Recommended</em>' : ''}</b><small>${allowed ? authProtocols[p].text : `${vendor.name} is set up with SAML 2.0 here.`}</small></span></label>`}).join('')}</div>
-      <p class="muted">LDAP and RADIUS directories are not offered: Microsoft 365, Duo, Okta and Google all support SAML, which also brings their MFA and Conditional Access.</p>`;
+      `;
   } else if (v.step===1) {
     body = `${authInstructions(guide.app, urls)}
-      ${d.protocol==='saml' ? `<p class="muted">Prefer a file? <a href="${authEsc(urls.metadata)}" target="_blank" rel="noopener" download="stratum-${authEsc(d.id)}-metadata.xml">${icon('download')}Download Stratum's SAML metadata</a>${d.vendor==='entra' ? ' and use <b>Upload metadata file</b> on the SAML page instead of typing the values.' : '.'}</p>` : ''}`;
+      ${d.protocol==='saml' ? `<p class="muted">Prefer a file? <a href="${authEsc(urls.metadata)}" target="_blank" rel="noopener" download="stratum-${authEsc(d.id)}-metadata.xml">${icon('download')}Download Stratum's SAML metadata</a>${d.vendor==='entra' ? ' and use <b>Upload metadata file</b> on the SAML page.' : '.'}</p>` : ''}`;
   } else if (v.step===2) {
     body = `${authInstructions(guide.groups, urls)}
       <details class="auth-advanced"><summary>Advanced: claim names</summary><div class="settings-form">
       ${d.protocol==='saml'
-        ? authField('groups_attribute','Groups attribute',d.groups_attribute,'maxlength="600"','Attribute names that carry groups or roles, separated by commas.')
+        ? authField('groups_attribute','Groups attribute',d.groups_attribute,'maxlength="600"','Attributes that carry groups or roles, separated by commas.')
           + authField('username_attribute','Username attribute',d.username_attribute,'maxlength="256" placeholder="Blank uses the NameID"','Leave blank to use the NameID.')
         : (d.vendor==='entra'
           ? `<label>Username from<select name="username_claim">${[['preferred_username','User principal name (preferred_username)'],['email','Email'],['upn','upn claim']].map(([x,t])=>`<option value="${x}" ${d.username_claim===x ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`
@@ -231,7 +231,7 @@ function authWizard() {
   } else if (v.step===3) {
     body = `<p>${guide.connect}</p>` + (d.protocol==='saml' ? authConnectSaml(d, saved) : authConnectOidc(d, saved));
   } else if (v.step===4) {
-    body = `<p>${guide.access} Each sign-in replaces the person's access with what their groups give here. The highest privilege wins, and people with no matching group cannot sign in.</p>${authMappings(d)}`;
+    body = `<p>${guide.access} The highest privilege wins. People with no matching group cannot sign in.</p>${authMappings(d)}`;
   } else {
     const ready = saved?.status.ready;
     body = `<dl class="auth-summary">
@@ -243,9 +243,9 @@ function authWizard() {
         <label class="inline"><input type="checkbox" name="enabled" ${d.enabled ? 'checked' : ''}><span>Show <b>Sign in with ${authEsc(d.label)}</b> on the sign-in page</span></label>
       </div>
       <div class="actions"><button type="button" data-auth-test="${authEsc(d.id)}">Check settings</button>${authTestLine(d.id)}</div>
-      <p><b>Test before you sign out.</b> After you finish, open this address in a private window and sign in as someone in a mapped group. Keep this window signed in until it works.</p>
+      <p><b>Test before you sign out.</b> Open this address in a private window and sign in as someone in a mapped group.</p>
       <dl class="settings-facts auth-facts">${authCopy('Sign-in link', urls.login || '')}</dl>
-      ${v.mode==='edit' ? `<details class="auth-advanced auth-remove"><summary>Remove this sign-in method</summary><p>People who signed in with ${authEsc(d.label)} lose their sessions and cannot sign in until it is set up again. The ${authEsc(vendor.name)} application is not changed.</p><button type="button" class="danger" data-auth-remove>Remove ${authEsc(d.label)}</button></details>` : ''}`;
+      ${v.mode==='edit' ? `<details class="auth-advanced auth-remove"><summary>Remove this sign-in method</summary><p>People who signed in with ${authEsc(d.label)} are signed out until it is set up again. The ${authEsc(vendor.name)} application is not changed.</p><button type="button" class="danger" data-auth-remove>Remove ${authEsc(d.label)}</button></details>` : ''}`;
     next = 'Save and finish';
   }
   const steps = authSteps(d);
@@ -273,7 +273,7 @@ function authConnectSaml(d, saved) {
       : mode==='xml' ? `<label class="wide">Metadata XML<textarea name="metadata_xml" rows="6" placeholder="Paste the whole file, starting with &lt;?xml or &lt;EntityDescriptor">${authEsc(d.metadata_xml)}</textarea></label>`
       : authField('idp_entity_id',d.vendor==='entra' ? 'Microsoft Entra Identifier' : 'Identity provider Entity ID (Issuer)',d.idp_entity_id,'maxlength="512"','',true)
         + authField('sso_url',d.vendor==='entra' ? 'Login URL' : 'Single sign-on URL',d.sso_url,'maxlength="1024"','',true)
-        + `<label class="wide">${d.vendor==='entra' ? 'Certificate (Base64)' : 'Signing certificate'}<textarea name="certificate" rows="4" placeholder="${cert ? 'Saved. Paste a new one to replace it.' : 'Open the downloaded .cer file in Notepad and paste everything'}">${authEsc(d.certificate)}</textarea></label>`}
+        + `<label class="wide">${d.vendor==='entra' ? 'Certificate (Base64)' : 'Signing certificate'}<textarea name="certificate" rows="4" placeholder="${cert ? 'Saved. Paste a new one to replace it.' : 'Paste the whole .cer file, opened in Notepad'}">${authEsc(d.certificate)}</textarea></label>`}
     </div>${found}`;
 }
 function authCertificate(label, c) {
@@ -282,7 +282,7 @@ function authCertificate(label, c) {
 }
 function authCertificatePanel(d, saved) {
   const cur = saved?.client_certificate, next = saved?.next_certificate;
-  return `<div class="wide auth-cert"><p>Stratum keeps the private key. Upload the certificate in the app registration under <b>Certificates &amp; secrets → Certificates → Upload certificate</b>. Nothing secret is copied or pasted.</p>
+  return `<div class="wide auth-cert"><p>Upload it in the app registration: <b>Certificates &amp; secrets → Certificates → Upload certificate</b>. Stratum keeps the private key.</p>
     <dl>${cur ? authCertificate('Certificate in use', cur) : ''}${next ? authCertificate('Next certificate', next) : ''}</dl>
     ${!cur ? '<button type="button" data-auth-cert-new>Create certificate</button>'
       : next ? '<button type="button" data-auth-cert-activate>I uploaded the next certificate: switch to it</button>'
@@ -292,7 +292,7 @@ function authConnectOidc(d, saved) {
   if (d.vendor==='entra') {
     const choice = (v,t,x) => `<label class="auth-choice ${d.credential===v ? 'chosen' : ''}"><input type="radio" name="credential" value="${v}" ${d.credential===v ? 'checked' : ''}><span><b>${t}</b><small>${x}</small></span></label>`;
     const how = `<div class="wide"><p>How Stratum proves itself to Microsoft</p><div class="auth-choices" role="radiogroup" aria-label="Credential">
-      ${choice('certificate','Certificate <em class="badge online">Recommended</em>','Stratum creates the key and keeps it. You upload only the certificate.')}
+      ${choice('certificate','Certificate <em class="badge online">Recommended</em>','Stratum keeps the key. You upload only the certificate.')}
       ${choice('secret','Client secret','A shared secret you copy from Microsoft and paste here.')}</div></div>`;
     const secretField = `<label>Client secret value<input type="password" name="client_secret" maxlength="2048" autocomplete="new-password" value="${authEsc(d.client_secret)}" placeholder="${saved?.has_secret ? 'Saved. Leave blank to keep it' : 'The secret Value, not its ID'}"></label>`;
     return `<div class="settings-form">${authField('tenant_id','Directory (tenant) ID',d.tenant_id,'maxlength="255" placeholder="00000000-0000-0000-0000-000000000000"')
@@ -324,7 +324,7 @@ function authMappings(d) {
       <td><button type="button" class="icon" data-map-remove="${i}" aria-label="Remove mapping">${icon('close')}</button></td></tr>`;
   }).join('');
   const lists = orgs.map(o=>`<datalist id="auth-tags-${authEsc(o.id)}">${o.tags.map(t=>`<option value="${authEsc(t)}">`).join('')}</datalist>`).join('');
-  return `<div class="auth-mappings">${d.mappings.length ? `<div class="auth-scroll"><table><thead><tr><th>Group</th><th>Gives</th><th>Organization</th><th>Site or tag</th><th>Privilege</th><th></th></tr></thead><tbody>${body}</tbody></table></div>` : '<p class="muted">No groups mapped yet. Start with the group of network administrators.</p>'}
+  return `<div class="auth-mappings">${d.mappings.length ? `<div class="auth-scroll"><table><thead><tr><th>Group</th><th>Gives</th><th>Organization</th><th>Site or tag</th><th>Privilege</th><th></th></tr></thead><tbody>${body}</tbody></table></div>` : '<p class="muted">No groups mapped yet. Start with your administrators.</p>'}
     ${lists}<button type="button" data-map-add>${icon('plus')}Add group</button></div>`;
 }
 
@@ -361,7 +361,7 @@ async function authNext(form) {
         : !d.client_secret && !authSaved()?.has_secret && 'Paste the client secret value.');
     if (missing) { authNote = missing; return settingsPage() }
   }
-  if (v.step===4 && !d.mappings.some(m=>m.group.trim())) { authNote = 'Map at least one group, or nobody will be able to sign in.'; return settingsPage() }
+  if (v.step===4 && !d.mappings.some(m=>m.group.trim())) { authNote = 'Map at least one group, or nobody can sign in.'; return settingsPage() }
   // Save at every step, kept off until the last one, so addresses and progress are real.
   const keepOn = v.step===last ? d.enabled : (authSaved()?.enabled ?? false);
   v.busy = true; settingsPage();
@@ -371,7 +371,7 @@ async function authNext(form) {
     const saved = authSaved();
     if (saved) Object.assign(d, {idp_entity_id:saved.idp_entity_id, sso_url:saved.sso_url, groups_attribute:saved.groups_attribute, issuer:saved.issuer, tenant_id:saved.tenant_id, client_id:saved.client_id});
     if (v.step===3 && d.protocol==='saml') v.source = '';
-    if (v.step===last) { authView = null; authTests = {}; authNote = d.enabled ? `Saved. Test Sign in with ${d.label} in a private window before you sign out.` : 'Saved. The button stays off until you turn it on.' }
+    if (v.step===last) { authView = null; authTests = {}; authNote = d.enabled ? `Saved. Test Sign in with ${d.label} in a private window first.` : 'Saved. The button is off until you turn it on.' }
     else if (v.step===3 && d.protocol==='saml' && !v.confirmed) { v.confirmed = true; authNote = '' } // show what was read before moving on
     else { v.step++; v.confirmed = false }
   } catch (err) { authNote = err.message }
@@ -439,7 +439,7 @@ $('settings-view').addEventListener('click', async e=>{
       const saved = authSaved();
       if (!activate) await authSave({...d, enabled:saved?.enabled ?? false, credential:saved?.client_certificate ? d.credential : (saved?.credential || 'secret')});
       authInfo = await api('settings/authentication/' + encodeURIComponent(d.id) + '/certificate', {activate});
-      authNote = activate ? 'Switched. You can delete the old certificate in Microsoft Entra.' : 'Certificate created. Download it and upload it to the app registration.';
+      authNote = activate ? 'Switched. Delete the old certificate in Microsoft Entra.' : 'Certificate created. Download it and upload it in Microsoft Entra.';
     } catch (err) { authNote = err.message }
     return settingsPage();
   }

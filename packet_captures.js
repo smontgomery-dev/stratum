@@ -29,17 +29,17 @@ const packetCaptures = (() => {
     const list = [], off = data.connectors.filter(c => c.connected && !c.ready);
     const named = items => items.map(i => `<b>${esc(i.name)}</b>`).join(', ');
     const locked = off.filter(c => c.reason === 'permission');
-    if (locked.length) list.push(`<p>${named(locked)} may not read network traffic yet. Run this once on its host:</p><div class="cap-command"><code>${esc(command)}</code><button type="button" data-copy>Copy</button></div>`);
+    if (locked.length) list.push(`<p>${named(locked)} may not read traffic yet. Run this once on its host:</p><div class="cap-command"><code>${esc(command)}</code><button type="button" data-copy>Copy</button></div>`);
     const windows = off.filter(c => c.reason === 'windows');
-    if (windows.length) list.push(`<p>${named(windows)} runs on Windows, where the Stratum Relay cannot capture on the computer's network card.</p>`);
+    if (windows.length) list.push(`<p>${named(windows)} runs on Windows, which cannot capture.</p>`);
     const waiting = off.filter(c => !c.reason);
-    if (waiting.length) list.push(`<p>${named(waiting)} has not reported its network cards yet. That follows once the Stratum Relay has updated itself to this version.</p>`);
+    if (waiting.length) list.push(`<p>${named(waiting)} has not reported its network cards yet.</p>`);
     const away = data.connectors.filter(c => !c.connected);
     if (away.length) list.push(`<p>${named(away)} is not connected.</p>`);
-    if (data.switches.length && !data.switches_on) list.push(`<p>Captures on switch ports are off. ${accessible('settings') ? 'Turn them on in <button type="button" class="link" data-settings>Settings › Device writes</button>.' : 'A platform administrator can turn them on in Settings › Device writes.'}</p>`);
+    if (data.switches.length && !data.switches_on) list.push(`<p>Captures on switch ports are off. ${accessible('settings') ? 'Turn them on in <button type="button" class="link" data-settings>Settings › Device writes</button>.' : 'A platform administrator can turn them on under Settings › Device writes.'}</p>`);
     const unknown = data.switches_on ? data.switches.filter(s => !s.trusted) : [];
-    if (unknown.length) list.push(`<p>To capture on ${unknown.length > 3 ? plural(unknown.length, 'more switch').replace('switchs', 'switches') : named(unknown)}, open Routing on the device page and trust the SSH key first.</p>`);
-    if (!data.switches.length && !data.connectors.length) list.push('<p>This site has no Stratum Relay and no Catalyst switch with IOS XE, so there is nothing to capture on yet.</p>');
+    if (unknown.length) list.push(`<p>To capture on ${unknown.length > 3 ? plural(unknown.length, 'more switch').replace('switchs', 'switches') : named(unknown)}, trust the SSH key under Routing on the device page.</p>`);
+    if (!data.switches.length && !data.connectors.length) list.push('<p>Nothing to capture on: no Stratum Relay and no Catalyst with IOS XE here.</p>');
     return list.join('');
   }
 
@@ -65,7 +65,7 @@ const packetCaptures = (() => {
         <label>IP or MAC address<input name="host" id="cap-host" maxlength="64" placeholder="Any" autocomplete="off" value="${esc(f.host)}"></label>
         <label>TCP or UDP port<input name="port" id="cap-port" type="number" min="1" max="65535" placeholder="Any" value="${esc(f.port)}" ${['icmp','arp'].includes(f.protocol) ? 'disabled' : ''}></label></div>
         <div class="cap-start"><button type="submit" class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Capturing…' : 'Start capture'}</button>
-        <p>${onSwitch ? 'The switch captures on this port in both directions. Its configuration does not change.' : 'This sees the traffic of the Stratum Relay’s own host. To see a switch port of any brand, mirror that port to this network card.'}
+        <p>${onSwitch ? 'Both directions on this port. The configuration does not change.' : 'Sees the Stratum Relay’s own traffic. For any other port, mirror it to this card.'}
         ${f.length === '128' ? '' : 'Captured packets can hold passwords and private content.'}</p></div></form>` : ''}
       ${state.error ? `<p class="speed-error" role="alert">${esc(state.error)}</p>` : ''}
       ${notes ? `<div class="cap-hints">${notes}</div>` : ''}</section>`;
@@ -86,7 +86,7 @@ const packetCaptures = (() => {
       running(c) ? '' : `<span class="cap-actions">${c.summary?.packets ? `<button type="button" data-open="${esc(c.id)}" aria-label="View the packets of ${esc(c.interface)}">View</button><button type="button" data-file="${esc(c.id)}">Download</button>` : ''}<button type="button" data-remove="${esc(c.id)}">Remove</button></span>`]);
     return `<section class="op-box cap-list"><h2>Captures</h2><p role="status">${esc(state.note)}</p>
       ${rows.length ? table(['Started','Captured on','Filter','Result',''], rows) : '<p>No captures at this site yet.</p>'}
-      <p class="speed-note">Captures are stored encrypted, only administrators can open them, and they are deleted after ${data.keep_days} days. Starting, viewing and downloading are in the audit log.</p></section>`;
+      <p class="speed-note">Encrypted, administrators only, deleted after ${data.keep_days} days. Every use is audited.</p></section>`;
   }
 
   function drawOne(c) {
@@ -95,10 +95,10 @@ const packetCaptures = (() => {
       ['Packets', formatCount(s.packets)], ['On the wire', bytes(s.bytes)], ['Time covered', s.span_ms < 1000 ? s.span_ms + ' ms' : (s.span_ms / 1000).toFixed(1) + ' s'],
       ['Filter', esc(filter(c.settings))], ['Kept', esc(lengths[c.settings.length])], ['Started', `${esc(date(c.requested))} by ${esc(c.actor)}`]];
     const notes = [stops[s.stopped] && stops[s.stopped] + '. There may have been more traffic.',
-      s.dropped && `The host was too busy to keep up and missed ${plural(s.dropped, 'packet')}.`,
+      s.dropped && `The host was too busy and missed ${plural(s.dropped, 'packet')}.`,
       s.seen != null && `The switch captured ${plural(s.seen, 'packet')}. ${plural(s.packets, 'packet')} matched the filter.`,
-      s.untimed && 'The switch gave no usable times, so every packet has the start time.',
-      s.left && 'The capture point STRATUM may still be on the switch. Remove it there with: no monitor capture STRATUM'].filter(Boolean);
+      s.untimed && 'No usable times: every packet has the start time.',
+      s.left && 'The capture point STRATUM may still be on the switch. Remove it with: no monitor capture STRATUM'].filter(Boolean);
     const rows = c.packets.map((p, i) => [String(i + 1), (p.ms / 1000).toFixed(6), esc(p.src), esc(p.dst), esc(p.protocol), String(p.size), p.vlan == null ? '' : String(p.vlan), esc(p.info)]);
     return `<div class="op-row"><button type="button" data-back>All captures</button><button type="button" class="primary" data-file="${esc(c.id)}">Download pcap</button><button type="button" data-remove="${esc(c.id)}">Remove</button></div>
       <p role="status">${esc(state.note)}</p>
@@ -161,7 +161,7 @@ const packetCaptures = (() => {
     clearTimeout(state.timer);
     if (preview()) { root.innerHTML = '<section class="op-box"><p>Sign in to Stratum Core to capture packets.</p></section>'; return }
     const site = $('site').value;
-    if (!site) { root.innerHTML = '<section class="op-box"><p>Create a site first. A capture runs on one site\'s Stratum Relay or switch.</p></section>'; return }
+    if (!site) { root.innerHTML = '<section class="op-box"><p>Create a site first.</p></section>'; return }
     if (state.site !== tenant + '|' + site) Object.assign(state, {site:tenant + '|' + site, form:fresh(), open:'', detail:null, note:'', error:''});
     const data = await api('packet-captures?site=' + encodeURIComponent(site));
     if (!current()) return;

@@ -58,11 +58,11 @@ const backupsView = (() => {
       d.changed ? `<span title="${esc(date(d.changed))}">${ago(d.changed)} ago</span> ${amount(d)}` : '—',
       formatCount(d.versions)]);
     root.innerHTML = `<div id="backup-overview">
-      <p>Stratum reads each configuration with the device's normal poll and stores a version when something changed, encrypted and without passwords and keys.</p>
+      <p>A version is stored when something changed, encrypted and without passwords.</p>
       <div class="backup-tiles">${tile('Backed up on schedule', all.filter(d => d.state === 'ok').length, 'online')}${tile('Need attention', count('problem'), count('problem') ? 'error' : '')}
         ${tile('No schedule', count('none'), count('none') ? 'partial' : '')}${tile('Changed in 7 days', count('changed'))}</div>
       ${sites.length ? `<details class="backup-sites" ${count('none') ? 'open' : ''}><summary>Schedule by site</summary>
-        <p>Every device at the site follows it, including ones you add later. A schedule set on a single device stays.</p>
+        <p>For every device at the site, also later ones. A device's own schedule stays.</p>
         ${sites.map(s => siteRow(s, data)).join('')}</details>` : ''}
       ${others.length ? `<p>Other sites that need attention: ${others.map(([name, n]) => `<button type="button" class="link" data-other="${esc(name)}">${esc(name)}</button> (${n})`).join(', ')}</p>` : ''}
       ${all.length ? `<div class="op-row backup-tools"><div class="segmented" role="group" aria-label="Show">${[['all','All'],['problem','Need attention'],['none','No schedule'],['changed','Changed']].map(([k, t]) =>
@@ -72,7 +72,7 @@ const backupsView = (() => {
           <button type="button" data-bulk="schedule">Set schedule</button><button type="button" data-bulk="capture">Back up now</button></div>
         <p role="status" class="backup-status">${esc(state.note)}</p>
         ${rows.length ? table(['Select','Device','Status','Schedule','Last backup','Last change','Versions'],rows) : '<p>No device matches.</p>'}`
-        : '<p>No device here can be backed up yet. Add a switch, wireless controller or FortiGate.</p>'}
+        : '<p>Nothing here can be backed up yet. Add a switch, wireless controller or FortiGate.</p>'}
       ${reasons.length ? `<details><summary>${plural(without.length,'device')} without backups of their own</summary>${reasons.map(([why, list]) =>
         `<p><b>${esc(why)}</b><br>${list.slice(0,40).map(d => esc(d.name)).join(', ')}${list.length > 40 ? ` and ${list.length - 40} more` : ''}</p>`).join('')}</details>` : ''}</div>`;
 
@@ -91,7 +91,7 @@ const backupsView = (() => {
       const n = Number(f.elements.hours.value), name = f.dataset.site;
       const words = n ? every(n).toLowerCase() : 'schedule off';
       if (e.submitter?.value !== 'all') return send('backups/policy', {site:name, hours:n}, `${name}: ${words}.`);
-      if (confirm(`Set the backup schedule of all ${locations.length} sites to “${every(n)}”? Schedules set on single devices stay.`))
+      if (confirm(`Set the schedule of all ${locations.length} sites to “${every(n)}”? Devices with their own schedule keep it.`))
         send('backups/policy', {site:'', hours:n}, `All sites: ${words}.`);
     };
     for (const b of root.querySelectorAll('[data-other]')) b.onclick = () => { state.note = ''; $('site').value = b.dataset.other; navigate('backups') };
@@ -142,7 +142,7 @@ const backupsView = (() => {
   function read(name, v, config) {
     const lines = config.split('\n');
     const form = panel('Configuration · ' + date(v.stamp), `<div class="op-row"><input type="search" placeholder="Find lines" aria-label="Find lines"><button type="button" data-copy>Copy</button><button type="button" data-save>Download</button><small data-count></small></div>
-      <p><small>Lines marked [redacted] held a password, key or name and are not stored.</small></p><pre class="backup-text"></pre>`);
+      <p><small>Lines marked [redacted] held a password, key or name.</small></p><pre class="backup-text"></pre>`);
     const find = form.querySelector('input'), box = form.querySelector('pre'), count = form.querySelector('[data-count]');
     const draw = () => {
       const q = find.value.trim().toLowerCase();
@@ -157,7 +157,7 @@ const backupsView = (() => {
 
   function plan(name, v, r) {
     const text = r.lines.join('\n');
-    const form = panel('Back to ' + date(v.stamp), `<p>${r.supported ? `Lines that take ${esc(name)} from its backup of ${esc(date(r.current))} to this version.` : ''}</p>
+    const form = panel('Back to ' + date(v.stamp), `<p>${r.supported ? `From ${esc(name)}'s backup of ${esc(date(r.current))} to this version.` : ''}</p>
       ${r.supported ? r.lines.length ? `<div class="op-row"><button type="button" data-copy>Copy</button><button type="button" data-save>Download</button></div><pre class="backup-text">${esc(text)}</pre>` : '<p>No lines to paste.</p>' : ''}
       ${r.manual.length ? `<h3>Do by hand</h3><ul>${r.manual.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
       ${r.supported ? '<h3>Before you paste</h3>' : ''}<ul>${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`);
@@ -217,7 +217,7 @@ const backupsView = (() => {
     on('note', v => {
       panel('Note · ' + date(v.stamp), `<label>Note<input name="note" maxlength="200" value="${esc(v.note || '')}" placeholder="Before the core upgrade"></label>
         <label class="inline"><input type="checkbox" name="kept" ${v.kept ? 'checked' : ''}> Always keep this version</label>
-        <p><small>Other versions go after the time in Settings › History. The newest 10 always stay.</small></p>${action('Save', true)}`, async f => {
+        <p><small>Kept as long as Settings › History says. The newest 10 always stay.</small></p>${action('Save', true)}`, async f => {
         await api(`${base}/backups/${v.id}/note`, {note:f.note, kept:!!f.kept});
         $('guide').close(); await again();
       });

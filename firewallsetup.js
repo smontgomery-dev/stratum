@@ -136,7 +136,7 @@ const firewallSetup = (() => {
       <div class="ss-filter"><input type="search" id="ss-find" value="${esc(find)}" placeholder="Name, address, interface or service" aria-label="Find in this list"></div>
       ${topic === 'rules' && items.length ? '<p class="pc-hint ss-order">The first rule that fits decides, from the top.</p>' : ''}
       ${shown.length ? table([...heads, ''], shown.map(x => [...cells(x), act(x)])) : `<p class="ss-empty">${q ? 'Nothing fits.' : 'Nothing here yet.'}</p>`}
-      ${items.length > shown.length ? `<p class="pc-hint">The first ${MOST} of ${items.length} are shown. Search to find the others.</p>` : ''}`;
+      ${items.length > shown.length ? `<p class="pc-hint">The first ${MOST} of ${items.length}. Search for the others.</p>` : ''}`;
     $('ss-again').onclick = () => load(true);
     $('ss-find').oninput = e => { const at = e.target.selectionStart; find = e.target.value; list(); $('ss-find').focus(); $('ss-find').setSelectionRange(at, at) };
     if ($('ss-allow')) $('ss-allow').onclick = () => go('access');
@@ -207,7 +207,7 @@ const firewallSetup = (() => {
       form('addresses', x ? 'Address '+x.name : 'Add an address', `<div class="pc-grid">${vdom(x)}
         ${input('name', 'Name', x?.name, 'Printers', `maxlength="79"${x ? ' readonly' : ''}`)}
         ${input('value', 'Address', x?.value, '10.0.20.0/24')}</div>
-        <p class="pc-hint">An address such as 10.0.10.5, a network such as 10.0.20.0/24, a range such as 10.0.10.5-10.0.10.9, or a name such as www.example.com.</p>
+        <p class="pc-hint">Like 10.0.10.5, 10.0.20.0/24, 10.0.10.5-10.0.10.9 or www.example.com.</p>
         ${input('comment', 'Comment', x?.comment, 'Optional', 'maxlength="255"')}`,
         el => ({place:placeOf(el, x), name:el.name.value, value:el.value.value, comment:el.comment.value}), x);
     },
@@ -232,12 +232,12 @@ const firewallSetup = (() => {
       const picker = ([k, label]) => `<div class="fs-pick" data-pick="${k}"><label>${label}<input list="fs-${k}" autocomplete="off" spellcheck="false" placeholder="Type or choose to add"></label><datalist id="fs-${k}"></datalist><div class="fs-chips"></div></div>`;
       const limited = x?.limited;
       form('rules', x ? 'Rule '+ruleName(x) : 'Add a rule', `
-        ${limited ? '<div class="pc-note">This rule has settings Stratum does not show, such as users, internet services or IPv6. Its name, state, position and comment can be changed here, the rest on the firewall.</div>' : ''}
+        ${limited ? '<div class="pc-note">This rule has settings Stratum does not show. Change its name, state, position and comment here, the rest on the firewall.</div>' : ''}
         <div class="pc-grid">${vdom(x)}${input('name', 'Name', x?.name, 'Printers to server', 'maxlength="35"')}
         ${select('above', 'Position', order(), start.above)}</div>
         ${limited ? '' : `<div class="pc-grid">${select('action', 'Action', [['accept','Allow'], ['deny','Block']], start.action)}${select('schedule', 'When', schedules(), start.schedule)}</div>
         <div class="fs-picks">${LISTS.map(picker).join('')}</div>
-        <div class="pc-grid">${select('log', 'Log', [['utm','Security events'], ['all','All sessions'], ['disable','Off']], start.log)}<span data-allow>${check('nat', 'Use the address of the outgoing interface (NAT). Usually on towards the internet.', start.nat)}</span></div>`}
+        <div class="pc-grid">${select('log', 'Log', [['utm','Security events'], ['all','All sessions'], ['disable','Off']], start.log)}<span data-allow>${check('nat', 'Outgoing interface address (NAT). Usually on towards the internet.', start.nat)}</span></div>`}
         ${input('comment', 'Comment', x?.comment, 'Optional', 'maxlength="255"')}
         ${check('enabled', 'Rule is on', start.enabled)}`,
         el => ({place, name:el.name.value, enabled:el.enabled.checked, comment:el.comment.value, above:+el.above.value,
@@ -306,15 +306,15 @@ const firewallSetup = (() => {
   function accessForm(said) {
     const a = access, off = a.can_change ? '' : ' disabled';
     pane().innerHTML = `${note(said)}<form id="ss-form" novalidate><h3>Access</h3>
-      <p class="pc-hint">Stratum only reads this firewall until you allow more here. ${a.can_change ? '' : 'Only administrators of the whole organization can change this.'}</p>
+      <p class="pc-hint">Read-only until you allow more here. ${a.can_change ? '' : 'Only administrators of the whole organization can change this.'}</p>
       ${a.can_config ? `<fieldset class="pc-group"${off}><legend>Changes</legend>${check('config', '<b>Let administrators change rules, addresses and services</b>', a.config)}
-        <p>Every change is reviewed first, read back afterwards, and written to the audit log. The profile of the API token on the firewall needs Read/Write on Firewall. Leave it on Read and nothing can be changed, whatever is set here.</p></fieldset>`
-        : `<fieldset class="pc-group"><legend>Changes</legend><p>Stratum cannot change the settings of ${esc(platforms[d.platform] || 'this firewall')} yet. Its own web page can do everything.</p></fieldset>`}
+        <p>Every change is reviewed, read back and audited. The API token's profile needs Read/Write on Firewall; with Read, nothing can be changed.</p></fieldset>`
+        : `<fieldset class="pc-group"><legend>Changes</legend><p>${esc(platforms[d.platform] || 'this firewall')} cannot be configured here yet. Use its own web page.</p></fieldset>`}
       ${a.can_quarantine ? `<fieldset class="pc-group"${off}><legend>Quarantine</legend>${check('quarantine', '<b>Hold clients in quarantine at this firewall</b>', a.quarantine)}
-        <p>Administrators can then choose <b>Block it at the firewall</b> when they quarantine a client. The firewall bans the client's IP address until it is released. The profile of the API token needs Read/Write on User &amp; Authentication, and Read on Network.</p>
-        ${a.quarantine_ready ? '' : '<div class="pc-note warn">Settings › Device writes › Block clients on controllers and firewalls is off, so nothing is sent yet.</div>'}</fieldset>` : ''}
+        <p>Lets administrators <b>Block it at the firewall</b>: the client's IP address is banned until released. The token needs Read/Write on User &amp; Authentication, and Read on Network.</p>
+        ${a.quarantine_ready ? '' : '<div class="pc-note warn">Off under Settings › Device writes, so nothing is sent yet.</div>'}</fieldset>` : ''}
       <fieldset class="pc-group"${off}><legend>Its web page</legend>${check('web', '<b>Open the firewall\'s own web page through Stratum</b>', a.web)}
-        <p>Whoever you choose still signs in on the firewall. A page closes after 30 minutes, or after 10 without use.</p>
+        <p>They still sign in on the firewall. A page closes after 30 minutes, or 10 without use.</p>
         ${a.web_problem ? `<div class="pc-note warn">${esc(a.web_problem)}</div>` : ''}
         <div class="ss-ports" id="fs-people">${a.people.map(p => `<label class="pc-check"><input type="checkbox" name="people" value="${esc(p)}"${a.web_users.includes(p) ? ' checked' : ''}><span>${esc(p)}</span></label>`).join('')}</div></fieldset>
       ${a.actor ? `<p class="pc-hint">Last changed by ${esc(a.actor)}, ${ago(a.stamp)} ago.</p>` : ''}
@@ -344,16 +344,16 @@ const firewallSetup = (() => {
   // ---------------------------------------------------------------- its own web page
   function webPane(said) {
     const a = access;
-    const why = a.web_problem || (!a.web ? 'Opening the web page of this firewall is off.' : !a.web_open ? 'You are not one of the people who may open this page.' : '');
+    const why = a.web_problem || (!a.web ? 'Opening the web page of this firewall is off.' : !a.web_open ? 'You may not open this page.' : '');
     pane().innerHTML = `${note(said)}<h3>Its web page</h3>${why ? `<p class="ss-empty">${esc(why)}${a.can_change && !a.web_problem ? ' <button type="button" class="pc-link" id="ss-allow">Open Access</button>' : ''}</p>` : `
-      <p class="pc-hint">Opens the firewall's own page in a new tab, through Stratum${d.site ? ' and the connection to '+esc(d.site) : ''}. Sign in there with your account on the firewall. Stratum does not keep it.</p>
+      <p class="pc-hint">Opens the firewall's own page in a new tab${d.site ? ' and the connection to '+esc(d.site) : ''}. Sign in with your firewall account; Stratum does not keep it.</p>
       <div class="pc-grid">${input('port', 'HTTPS port', a.web_port, '443', 'id="fs-port" inputmode="numeric" maxlength="5"')}</div>
       <div class="actions"><button type="button" class="primary" id="ss-act">Open web page</button></div>
-      <p class="pc-hint">The command line inside the page does not work here.</p>`}`;
+      <p class="pc-hint">The command line inside it does not work here.</p>`}`;
     if ($('ss-allow')) $('ss-allow').onclick = () => go('access');
     if (why) return;
     $('fs-port').oninput = () => { a.web_port = +$('fs-port').value.trim() || 0 };
-    $('ss-act').onclick = () => a.web_port > 0 && a.web_port < 65536 ? enter() : webPane({text:'The port is a number from 1 to 65535. Most firewalls use 443.'});
+    $('ss-act').onclick = () => a.web_port > 0 && a.web_port < 65536 ? enter() : webPane({text:'A number from 1 to 65535, usually 443.'});
   }
   async function enter(trust) {
     const mine = ++run;
@@ -366,14 +366,14 @@ const firewallSetup = (() => {
       if (found.url && tab) tab.location = found.url; else tab?.close();
       if (mine !== run) return;
       if (found.fingerprint) return confirmPage(found);
-      if (!tab) return webPane({text:'The browser blocked the new tab. Allow pop-ups for Stratum and try again.'});
+      if (!tab) return webPane({text:'Allow pop-ups for Stratum and try again.'});
       webPane({ok:true, text:`Opened in a new tab for ${found.minutes} minutes.`});
     } catch (err) { tab?.close(); if (mine === run) webPane({text:err.message}) }
   }
   function confirmPage(o) {
     pane().innerHTML = `<h3>${o.changed ? 'The certificate of this firewall has changed' : 'Confirm this is your firewall'}</h3>
-      ${o.changed ? '<div class="pc-note warn">It is not the one that was confirmed before. That is normal after a new certificate or a replacement. Otherwise, find out why before you continue.</div>' : ''}
-      <p class="pc-hint">You will type your firewall password into this page, so make sure it is the right one. Compare the fingerprint with the certificate on the firewall. This is asked once.</p>
+      ${o.changed ? '<div class="pc-note warn">The certificate changed. Normal after a new certificate or replacement; otherwise find out why first.</div>' : ''}
+      <p class="pc-hint">You will type your firewall password here, so compare the fingerprint with the firewall's certificate. Asked once.</p>
       <p class="ss-print"><small>SHA-256</small><code>${esc(o.fingerprint)}</code></p>
       <div class="actions"><button type="button" id="ss-back">Back</button><button type="button" class="primary" id="ss-act">Trust and open</button></div>`;
     $('ss-back').onclick = () => webPane();

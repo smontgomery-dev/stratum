@@ -16,39 +16,39 @@ const addFirewall = (() => {
   // sign: 'user' an administrator, 'either' also an API key, 'pair' the two halves of a key.
   const MAKES = {
     fortigate:{vendor:'fortinet', name:'Fortinet FortiGate', sign:'either', port:443, sample:'admin',
-      tip:'Use a super administrator without two-factor sign-in. Its trusted hosts must allow the Stratum Relay.',
-      kept:'Stratum makes an API administrator of its own on the FortiGate.',
-      after:'To see allowed traffic too, set <b>Log Allowed Traffic</b> to <b>All Sessions</b> in the policies you care about. Stratum does not change your policies.'},
+      tip:'A super administrator without two-factor sign-in, with the Stratum Relay in its trusted hosts.',
+      kept:'Stratum makes its own API administrator on the FortiGate.',
+      after:'To see allowed traffic too, set <b>Log Allowed Traffic</b> to <b>All Sessions</b> in your policies.'},
     panos:{vendor:'paloalto', name:'Palo Alto Networks', sign:'either', port:443, sample:'admin',
-      tip:'Use a superuser. The setup ends with a commit, which can take some minutes.',
-      after:'Rules that log at session end now show up under Firewall logs.'},
+      tip:'A superuser. Ends with a commit, which can take some minutes.',
+      after:'Rules that log at session end show under Firewall logs.'},
     asa:{vendor:'cisco', name:'Cisco ASA', sign:'user', port:22, ssh:true, sample:'admin', enable:true,
-      tip:'Use the address of the interface that faces the site. SSH must be allowed there (ssh, aaa authentication ssh console LOCAL).'},
+      tip:'The interface that faces the site, with SSH allowed (ssh, aaa authentication ssh console LOCAL).'},
     meraki:{vendor:'meraki', name:'Cisco Meraki', open:'meraki'},
     watchguard:{vendor:'watchguard', name:'WatchGuard Firebox', sign:'user', port:4118, ssh:true, sample:'admin',
-      tip:'Use a Device Administrator and the address of a trusted or optional interface. The Firebox must be locally managed. If it shows a logon disclaimer, Stratum accepts it for you.',
-      kept:'Stratum made its own service account on the Firebox and manages its password for you. It changed no other account.',
-      after:'To see allowed traffic too, turn on <b>Send a log message</b> under Logging in the policies you care about. Stratum does not change your policies.'},
+      tip:'A Device Administrator, on a trusted or optional interface. Must be locally managed. A logon disclaimer is accepted for you.',
+      kept:'Stratum made its own account on the Firebox and manages its password. No other account changed.',
+      after:'To see allowed traffic too, turn on <b>Send a log message</b> under Logging in your policies.'},
     sophos:{vendor:'sophos', name:'Sophos Firewall', sign:'user', port:4444, sample:'admin',
-      tip:'First turn on the API on the firewall: <b>Backup &amp; firmware › API</b>, and add {relay} as an allowed address.',
-      after:'To see traffic, turn on <b>Log firewall traffic</b> in the rules you care about. Stratum does not change your rules.'},
+      tip:'First turn on the API: <b>Backup &amp; firmware › API</b>, with {relay} as an allowed address.',
+      after:'To see traffic, turn on <b>Log firewall traffic</b> in your rules.'},
     srx:{vendor:'juniper', name:'Juniper SRX', sign:'user', port:22, ssh:true, sample:'admin',
-      tip:'Use a super-user account and the address of the interface that faces the site. Junos takes the setup back by itself unless SNMP answers.',
-      after:'To see traffic, turn on <b>log session-close</b> in the policies you care about. Stratum does not change your policies.'},
+      tip:'A super-user, on the interface that faces the site. Junos undoes the setup by itself unless SNMP answers.',
+      after:'To see traffic, turn on <b>log session-close</b> in your policies.'},
     checkpoint:{vendor:'checkpoint', name:'Check Point', sign:'user', port:22, ssh:true, sample:'admin',
-      tip:'Use a Gaia administrator of the gateway itself. Rules and connection logs stay with your management server.'},
+      tip:'A Gaia administrator of the gateway itself. Rules and connection logs stay with your management server.'},
     mikrotik:{vendor:'mikrotik', name:'MikroTik', sign:'user', port:22, ssh:true, sample:'admin',
       tip:'Use an account of the group full.',
-      after:'To see traffic, tick <b>Log</b> in the firewall rules you care about. Stratum only adds the one rule for SNMP.'},
+      after:'To see traffic, tick <b>Log</b> in your firewall rules.'},
     opnsense:{vendor:'opnsense', name:'OPNsense', sign:'pair', port:443,
-      tip:'On OPNsense: <b>System › Access › Users</b>, open an administrator and add an <b>API key</b>. The file it downloads has the key and the secret.',
-      after:'To see traffic, tick <b>Log</b> in the rules you care about. Stratum does not change your rules.'},
+      tip:'<b>System › Access › Users</b>: open an administrator and add an <b>API key</b>. The downloaded file has key and secret.',
+      after:'To see traffic, tick <b>Log</b> in your rules.'},
     unifi:{vendor:'ubiquiti', name:'UniFi gateway', open:'unifi'},
-    ftd:{vendor:'cisco', name:'Cisco Firepower (FTD)', open:'hand', why:'Firepower takes SNMP and syslog only from its management center.'},
-    sonicwall:{vendor:'sonicwall', name:'SonicWall', open:'hand', why:'Stratum has no documented way yet to set SNMP on a SonicWall from outside.'},
-    pfsense:{vendor:'netgate', name:'Netgate pfSense', open:'hand', why:'pfSense has no API of its own that Stratum could use.'},
-    barracuda:{vendor:'barracuda', name:'Barracuda', open:'hand', why:'Stratum has no documented way yet to set SNMP on a Barracuda from outside.'},
-    firewall:{vendor:'other', name:'Another make', open:'hand', why:'Stratum does not know how this make is set up.'}
+    ftd:{vendor:'cisco', name:'Cisco Firepower (FTD)', open:'hand', why:'Firepower is set up from its management center.'},
+    sonicwall:{vendor:'sonicwall', name:'SonicWall', open:'hand', why:'A SonicWall cannot be set up from outside yet.'},
+    pfsense:{vendor:'netgate', name:'Netgate pfSense', open:'hand', why:'pfSense has no API that Stratum could use.'},
+    barracuda:{vendor:'barracuda', name:'Barracuda', open:'hand', why:'A Barracuda cannot be set up from outside yet.'},
+    firewall:{vendor:'other', name:'Another make', open:'hand', why:'This make cannot be set up automatically.'}
   };
   const PARTS = {plugin:'SNMP plugin', account:'Service account for Stratum', user:'SNMP user', agent:'SNMP agent', access:'SNMP access', policy:'SNMP access', syslog:'Logs', traffic:'Traffic logs', quarantine:'Blocking clients', commit:'Save', snmp:'SNMP answer'};
   const MARKS = {ready:['check','Ready','ok'], change:['edit','Will change','change'], choose:['warning','Your choice','warn'], done:['check','Done','ok'], fail:['warning','Problem','fail'], skip:['dots','Not changed','skip']};
@@ -94,7 +94,7 @@ const addFirewall = (() => {
   }
   const chosen = () => `<div class="af-chosen">${tile(make().vendor)}<b>${e(make().name)}</b><button type="button" class="link" data-af="make"${off()}>Change</button></div>`;
   function handStep() {
-    return `${chosen()}<p class="fg-lead">${e(make().why)} You make a read-only SNMP user on it, and Stratum shows the steps and tests the connection.</p>
+    return `${chosen()}<p class="fg-lead">${e(make().why)} You make a read-only SNMP user; Stratum shows the steps and tests it.</p>
       <div class="actions"><button type="button" data-af="close">Cancel</button><button type="submit" class="primary">Continue${icon('right')}</button></div>`;
   }
   function secrets() {
@@ -104,8 +104,8 @@ const addFirewall = (() => {
     const tabs = m.sign!=='either' ? '' : `<div class="uh-switch" role="group" aria-label="Sign in with">${[['user','Admin sign-in'],['key','API key']].map(([way,text])=>
       `<button type="button" data-method="${way}" aria-pressed="${state.method===way}"${off()}>${text}</button>`).join('')}</div>`;
     if (!byKey()) return `${tabs}<div class="pair">${field('username','Administrator','text',` required placeholder="${e(m.sample)}"`)}${field('password','Password','password',' required')}</div>`;
-    const how = state.make!=='fortigate' ? '<small>Stratum keeps this key, encrypted, to read clients and VPN sessions. The account behind it must be allowed to change the configuration.</small>' :
-      `<details class="fg-less"><summary>How to make one</summary><p>Open the command line of the FortiGate, <b>&gt;_</b> at the top right, and paste this. The last line prints the key.</p>
+    const how = state.make!=='fortigate' ? '<small>Kept encrypted, to read clients and VPN sessions. Its account must be allowed to change the configuration.</small>' :
+      `<details class="fg-less"><summary>How to make one</summary><p>Paste this in the FortiGate's command line, <b>&gt;_</b> at the top right. The last line prints the key.</p>
         <pre tabindex="0"><code>${e(state.vdoms ? i.commands_vdoms : i.commands)}</code></pre>
         <div class="fg-row"><button type="button" data-af="copy">${icon('copy')}Copy</button>
           <label class="pc-check"><input type="checkbox" name="vdoms"${state.vdoms?' checked':''}><span>This FortiGate uses VDOMs</span></label></div></details>`;
@@ -115,14 +115,14 @@ const addFirewall = (() => {
     const m = make(), i = state.info, list = sites(), ready = i && !i.blocked && !i.waiting;
     const from = i?.addresses.join(' and ') || 'the address of Stratum';
     const note = !i ? '' : i.blocked ? `<div class="alert" role="alert">${e(i.blocked)} <button type="button" class="link" data-af="hand">Set it up by hand</button> instead.</div>` :
-      i.waiting ? `<div class="alert" role="alert">The Stratum Relay of this site cannot receive logs yet. ${e(i.waiting)}</div>` :
-      !i.relays ? `<p class="uh-note">${icon('warning')}<span>This site has no Stratum Relay, so it cannot receive the firewall's logs. SNMP works without one.</span></p>` : '';
+      i.waiting ? `<div class="alert" role="alert">The Stratum Relay cannot receive logs yet. ${e(i.waiting)}</div>` :
+      !i.relays ? `<p class="uh-note">${icon('warning')}<span>No Stratum Relay here, so no firewall logs. SNMP works without one.</span></p>` : '';
     const source = ready && !i.addresses.length && !byKey() && !['panos','opnsense'].includes(state.make);
     const web = 'https://'+state.address+(port()===443 ? '' : ':'+port());
     const cert = !state.fingerprint ? '' : `<div class="uh-cert" role="group" aria-label="${m.ssh ? 'SSH key' : 'Certificate'} of the firewall">
         <b>${icon('lock')}Is this your firewall?</b>
-        <p>${m.ssh ? `Your sign-in has not been sent yet. To compare, run <code class="af-run">ssh ${port()===22 ? '' : `-p ${e(port())} `}${e(state.username)}@${e(state.address)}</code> on a computer beside the firewall. It shows the same fingerprint of its SSH key:` :
-          `Your sign-in has not been sent yet. Open ${e(web)} in your browser, view its certificate and compare the SHA-256 fingerprint:`}</p>
+        <p>${m.ssh ? `Nothing has been sent yet. To compare, run <code class="af-run">ssh ${port()===22 ? '' : `-p ${e(port())} `}${e(state.username)}@${e(state.address)}</code> beside the firewall. It shows the same fingerprint:` :
+          `Nothing has been sent yet. Open ${e(web)} in your browser and compare its certificate's SHA-256 fingerprint:`}</p>
         <code>${e(pinText(state.fingerprint))}</code>
         <button type="button" class="primary" data-af="trust"${off()}>It matches, continue</button></div>`;
     return `${chosen()}
@@ -133,7 +133,7 @@ const addFirewall = (() => {
         <details class="fg-less af-more"${state.port || state.enable ? ' open' : ''}><summary>${m.enable ? 'Another port or enable password' : 'Another port'}</summary><div class="pair">
           <label>${m.ssh ? 'SSH port' : 'HTTPS port'}<input name="port" type="number" min="1" max="65535" placeholder="${m.port}" value="${e(state.port)}"></label>
           ${m.enable ? `<label>Enable password, if it is another one<input name="enable" type="password" maxlength="128" autocomplete="new-password" value="${e(state.enable)}"></label>` : ''}</div></details>
-        ${byKey() ? '' : `<p class="uh-hint">${icon('shield')}<span>Used once for the setup and never stored. ${e(m.kept || 'Afterwards Stratum only reads, with an SNMP user it makes.')}</span></p>`}
+        ${byKey() ? '' : `<p class="uh-hint">${icon('shield')}<span>Used once for the setup and never stored. ${e(m.kept || 'Afterwards Stratum only reads, over SNMP.')}</span></p>`}
         ${byKey() && state.make==='fortigate' ? '' : `<p class="uh-hint">${icon('guide')}<span>${m.tip.replace('{relay}',e(from))}</span></p>`}` : ''}
       ${cert}${alert()}${progress()}
       <div class="actions"><button type="button" data-af="close"${off()}>Cancel</button><button type="button" data-af="hand"${off()}>Set up by hand</button>
@@ -149,12 +149,12 @@ const addFirewall = (() => {
         <option value="0"${state.slot===0?' selected':''}>None, send no logs to Stratum</option></select></label>` : '';
     return `<h3>${e([...new Set([make().name, f.hostname, f.model, f.release])].filter(Boolean).join(' · '))}</h3>
       <label class="af-name">Name in Stratum<input name="name" maxlength="64" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="edge-fw-01" value="${e(state.name)}"${off()}></label>
-      <p class="fg-lead">${state.setting ? 'Stratum is doing this on the firewall now:' : 'Nothing has been changed yet. With one click Stratum does this on the firewall:'}</p>
+      <p class="fg-lead">${state.setting ? 'Stratum is doing this on the firewall now:' : 'Nothing has been changed yet. Stratum will do this on the firewall:'}</p>
       ${lines(f.setup.filter(x=>x.part!=='quarantine'))}${slot}
       ${hold ? `<label class="pc-check fg-hold"><input type="checkbox" name="quarantine"${able && state.quarantine?' checked':''}${able?off():' disabled'}><span><b>Allow blocking clients at this firewall</b>
-        <small>${able ? 'Administrators, and automations you set up for it, can then ban a client\'s IP address here. Nothing is blocked now.' :
-          e(q.allowed ? hold.detail : 'Only administrators of the whole organization can turn this on.')}</small></span></label>` : ''}
-      <p class="uh-hint">${icon('shield')}<span>${state.make==='panos' ? 'If a step or the commit fails, Stratum takes its changes back and does not add the firewall.' : 'If a step fails, or SNMP does not answer, Stratum takes its changes back and does not add the firewall.'}</span></p>
+        <small>${able ? 'Administrators, and automations you set up, can then ban a client\'s IP address. Nothing is blocked now.' :
+          e(q.allowed ? hold.detail : 'Only organization administrators can turn this on.')}</small></span></label>` : ''}
+      <p class="uh-hint">${icon('shield')}<span>${state.make==='panos' ? 'If anything fails, Stratum takes its changes back and does not add the firewall.' : 'If anything fails, Stratum takes its changes back and does not add the firewall.'}</span></p>
       ${alert()}${progress()}
       <div class="actions"><button type="button" data-af="close"${state.waiting ? '' : off()}>Cancel</button><button type="button" data-af="back"${off()}>Back</button>
         ${state.stuck ? `<button type="button" data-af="anyway"${off()}>Add it anyway</button>` : ''}
@@ -167,16 +167,16 @@ const addFirewall = (() => {
     const later = ' You can turn it on under Configure › Access.';
     const blocking = !hold ? '' : hold.state==='fail' && state.quarantine ? row('fail','warning','Blocking clients',hold.detail+later) :
       !state.quarantine ? row('skip','dots','Blocking clients','Not allowed at this firewall.'+later) :
-      q.on ? row('ok','check','Blocking clients','Allowed. Open a client and choose Quarantine to use it.') :
-      row('warn','warning','Blocking clients','Allowed at this firewall, but "Block clients on controllers and firewalls" is off for the whole Stratum Core, so nothing can be blocked yet.',
-        q.can_turn_on ? `<button type="button" data-af="writes"${off()}>Turn it on for the whole server</button>` : '<p>A platform administrator can turn it on in Settings › Device writes.</p>');
+      q.on ? row('ok','check','Blocking clients','Allowed. Use Quarantine on a client.') :
+      row('warn','warning','Blocking clients','Allowed here, but "Block clients on controllers and firewalls" is off for the whole Stratum Core, so nothing can be blocked yet.',
+        q.can_turn_on ? `<button type="button" data-af="writes"${off()}>Turn it on for the whole server</button>` : '<p>A platform administrator can turn it on (Settings › Device writes).</p>');
     return `<h3>${e(state.name)} is added</h3><ul class="test-steps" aria-live="polite">
       ${snmp.state==='done' ? row('ok','check','SNMP',snmp.detail) : row('fail','warning','SNMP',snmp.detail)}
-      ${logs.state==='skip' ? row('skip','dots','Logs',logs.detail) : state.heard ? row('ok','check','Logs','Logs are arriving.') : logs.state==='fail' ? row('fail','warning','Logs',logs.detail) : row('wait','sync','Logs','Set up. Waiting for the first message, usually within a few minutes.')}
+      ${logs.state==='skip' ? row('skip','dots','Logs',logs.detail) : state.heard ? row('ok','check','Logs','Logs are arriving.') : logs.state==='fail' ? row('fail','warning','Logs',logs.detail) : row('wait','sync','Logs','Set up. The first message comes within a few minutes.')}
       ${saved?.state==='fail' ? row('fail','warning','Save',saved.detail) : ''}
       ${byKey() ? '' : row('ok','check','Your sign-in','It was not stored.'+(make().kept ? ' '+make().kept : ''))}${blocking}</ul>
       ${make().after ? `<p class="uh-hint">${icon('guide')}<span>${make().after}</span></p>` : ''}
-      ${byKey() && state.make==='fortigate' ? `<details class="fg-less"><summary>Give the key fewer rights now</summary><p>Setting up needed Read/Write on System, Network and Log &amp; Report. Stratum does not need it any more. Paste this on the FortiGate:</p>
+      ${byKey() && state.make==='fortigate' ? `<details class="fg-less"><summary>Give the key fewer rights now</summary><p>The setup's Read/Write on System, Network and Log &amp; Report is no longer needed. Paste this on the FortiGate:</p>
         <pre tabindex="0"><code>${e(less())}</code></pre></details>` : ''}
       ${alert()}${progress()}
       <div class="actions"><button type="button" data-af="another">Add another firewall</button><button type="button" class="primary" data-af="finish">Open the firewall</button></div>`;
@@ -296,8 +296,8 @@ end`;
     let missed = 0;
     state.waiting = true;
     while (state && found?.pending) {
-      if (Date.now()>end) { state.error = 'The firewall is still working. When it is done, go back and check it again.'; found = null; break }
-      const said = {panos:'The firewall is committing. This can take some minutes.', opnsense:'OPNsense is installing its SNMP plugin. This can take some minutes.'}[state.make] || 'Testing SNMP and keeping the changes…';
+      if (Date.now()>end) { state.error = 'The firewall is still working. Check it again when it is done.'; found = null; break }
+      const said = {panos:'The firewall is committing. This can take some minutes.', opnsense:'OPNsense is installing its SNMP plugin. This takes some minutes.'}[state.make] || 'Testing SNMP and keeping the changes…';
       const next = await send('firewall-setup/finish',{...ask(), ticket},said+' Keep this window open.',95);
       if (!state) return null;
       // One request that got lost does not end it.
@@ -310,13 +310,13 @@ end`;
   }
   async function start(partial=false) {
     const s = state, hold = s.found.setup.find(x=>x.part==='quarantine');
-    if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(s.name)) s.error = 'Use 1–64 letters, digits, dots, underscores or dashes for the name.';
-    else if (devices.some(d=>d.name===s.name)) s.error = 'This name is already in the organization. Choose a unique name.';
+    if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(s.name)) s.error = 'Use 1–64 letters, digits, dots, underscores or dashes.';
+    else if (devices.some(d=>d.name===s.name)) s.error = 'This name is already used in the organization.';
     if (s.error) return draw();
     s.quarantine = !!hold && s.info.quarantine.allowed && hold.state==='ready' && s.quarantine;
     s.setting = true;
     let found = await send(own(),{...ask(), name:s.name, approve:s.found.approve, partial, ...(own()==='watchguard-setup' ? {} : {quarantine:s.quarantine})},
-      'Setting up the firewall and testing SNMP. This can take a minute…',98);
+      'Setting up and testing. This can take a minute…',98);
     if (found?.pending) found = await wait(found);
     if (!state) return;
     state.setting = false;
@@ -351,7 +351,7 @@ end`;
   function close(then) { dialog().close(); then?.() }
   function hand() {
     const {make:platform,site,name,address} = state;
-    close(()=>enroll(false,{platform,hand:true,site,name,address,note:'Set up by hand: make an SNMP user on the firewall and send its syslog to Stratum.'}));
+    close(()=>enroll(false,{platform,hand:true,site,name,address,note:'Make an SNMP user on the firewall and send its syslog to Stratum.'}));
   }
   async function act(name) {
     if (state.busy && !(name==='close' && state.waiting)) return;

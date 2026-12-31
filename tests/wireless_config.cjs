@@ -216,7 +216,7 @@ with tempfile.TemporaryDirectory() as tmp:
     await page.locator('#wireless-config').waitFor();
     await shot('device');
     await page.click('#wireless-config');
-    await said('A network is on the air where a policy tag has it.');
+    await said('On the air where a policy tag has it.');
     await page.keyboard.press('Escape');
     // The panel of an access point opens on that one.
     await page.evaluate(id => { const b = document.createElement('button'); b.dataset.ap = devices[0].latest.access_points[0].id; b.dataset.controller = id; document.querySelector('#detail').append(b); b.click() }, uid);

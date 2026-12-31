@@ -94,9 +94,9 @@ const refreshAccessPoint = (() => {
     const context = [p.address,d.name,d.site,date(d.latest.stamp)].filter(Boolean).join(' · ');
     $('ap-meta').innerHTML = apBadge(p)+'<span>'+escapeText(context)+'</span>';
     if (!inUse(d)) return unavailable('The controller is marked offline and not read.');
-    if (noReport(d)) return unavailable('The controller report is stale. Waiting for a new poll.');
+    if (noReport(d)) return unavailable('The report is stale. Waiting for a new poll.');
     if (!p.joined) return unavailable(p.joined===false
-      ? 'This access point is not joined. Client and radio data are unavailable.'
+      ? 'Not joined, so no client or radio data.'
       : 'AP join status unavailable.');
     if (report && report.stamp===d.latest.stamp) return;
     if (!report) unavailable('Loading access point…');
@@ -273,7 +273,7 @@ const refreshClient = (() => {
     if (!d) return panel.close();
     const request = ++generation;
     if (!inUse(d)) return clear('The controller is marked offline and not read.');
-    if (noReport(d)) return clear('The controller report is stale. Waiting for a new poll.');
+    if (noReport(d)) return clear('The report is stale. Waiting for a new poll.');
     if (report && report.stamp===d.latest.stamp) return;
     try {
       const data = await api('devices/'+encodeURIComponent(d.id)+'/clients/'+encodeURIComponent(target.station));

@@ -51,17 +51,17 @@ const siteVpn = (() => {
   const sshPin = pin => 'SHA256:'+btoa(String.fromCharCode(...pin.match(/../g).map(x=>parseInt(x,16)))).replace(/=+$/,'');
   // ``f``: the firewall (platform, sign, enable). ``need``: {why, rights, fingerprint}.
   const signForm = (name,f,need) => need.fingerprint ? `<div class="uh-cert" role="group" aria-label="${SSH[f?.platform] ? 'SSH key' : 'Certificate'} of ${e(name)}"><b>${icon('lock')}Is this ${e(name)}?</b>
-      <p>${SSH[f?.platform] ? 'Your sign-in has not been sent yet. To compare, sign in to the firewall over SSH from a computer beside it. It shows the same fingerprint of its SSH key:' :
-        'Your sign-in has not been sent yet. Open the web page of the firewall in your browser, view its certificate and compare the SHA-256 fingerprint:'}</p>
+      <p>${SSH[f?.platform] ? 'Nothing has been sent yet. To compare, sign in to the firewall over SSH from a computer beside it:' :
+        'Nothing has been sent yet. Compare the SHA-256 fingerprint with the certificate in your browser:'}</p>
       <code>${e(SSH[f?.platform] ? sshPin(need.fingerprint) : need.fingerprint.match(/../g).join(':').toUpperCase())}</code>
       <button type="button" class="primary" data-sv="trust"${off()}>It matches, continue</button></div>` :
     `<div class="uh-cert" role="group" aria-label="Sign in to ${e(name)}"><b>${icon('lock')}Sign in to ${e(name)}</b>
-      <p>${/may not|needs Read/.test(need.why) ? `Stratum's key for this firewall is not allowed to build a tunnel. Sign in once as an administrator, and Stratum goes on.` :
-        /^Sign in as/.test(need.why) ? 'Stratum only reads this firewall, so it has no sign-in that may change it. Sign in as an administrator, and Stratum goes on.' : e(need.why)}</p>
+      <p>${/may not|needs Read/.test(need.why) ? `This firewall's key may not build a tunnel. Sign in once as an administrator.` :
+        /^Sign in as/.test(need.why) ? 'Stratum only reads this firewall. Sign in once as an administrator.' : e(need.why)}</p>
       <div class="pair"><label${f?.platform==='meraki-mx' ? ' hidden' : ''}>${f?.platform==='opnsense' ? 'API key' : 'Administrator'}<input name="sign-user" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value="${f?.platform==='opnsense' ? '' : f?.platform==='meraki-mx' ? 'key' : 'admin'}"></label>
         <label>${f?.platform==='opnsense' ? 'API secret' : f?.platform==='meraki-mx' ? 'Meraki API key' : 'Password'}<input name="sign-password" type="password" maxlength="256" autocomplete="new-password"></label></div>
       ${f?.platform==='asa' ? `<label>Enable password<input name="sign-enable" type="password" maxlength="128" autocomplete="new-password" placeholder="Empty when it is the same"></label>` : ''}
-      <p>Used for this only and never stored. ${f?.platform==='meraki-mx' ? 'Make the key in the Meraki dashboard under My profile › API access, as an organization administrator with full access.' : f?.platform==='opnsense' ? 'Make the key under System › Access › Users, for a user who may change IPsec and firewall rules.' : SSH[f?.platform] ? `Stratum signs in over SSH, port ${SSH[f.platform]}.` : f?.platform==='sophos' ? 'Stratum uses the API of the firewall on port 4444. Turn it on under Backup & firmware › API, and allow the address of Stratum there.' : 'It must be an administrator without two-factor sign-in.'}</p>
+      <p>Used for this only and never stored. ${f?.platform==='meraki-mx' ? 'Meraki dashboard › My profile › API access, as a full organization administrator.' : f?.platform==='opnsense' ? 'System › Access › Users, for a user who may change IPsec and firewall rules.' : SSH[f?.platform] ? `Stratum signs in over SSH, port ${SSH[f.platform]}.` : f?.platform==='sophos' ? 'Turn on the API under Backup & firmware › API, port 4444, and allow the address of Stratum there.' : 'It must be an administrator without two-factor sign-in.'}</p>
       <button type="button" class="primary" data-sv="sign"${off()}>Sign in and continue</button>
       ${need.rights ? `<details class="fg-less"><summary>Or give Stratum's key the rights</summary><p>${e(need.why)}</p><pre tabindex="0"><code>${e(need.rights)}</code></pre></details>` : ''}</div>`;
 
@@ -73,10 +73,10 @@ const siteVpn = (() => {
       ${n ? `<option value="${HAND}"${s.device===HAND?' selected':''}>Another firewall, not in Stratum</option>` : ''}</select></label>`;
     const o = state.other, hand = b.device && byHand(b);
     const stop = state.info?.why ? `<div class="alert" role="alert">${e(state.info.why)}</div>` : '';
-    const none = state.info && !list.some(f=>!f.why) ? `<p class="uh-note">${icon('warning')}<span>Stratum builds tunnels on FortiGate, Palo Alto, WatchGuard, Sophos, Cisco ASA, Juniper SRX, OPNsense, MikroTik and Meraki MX firewalls. There is none here yet.</span></p>` : '';
-    return `<p class="fg-lead">Choose the two firewalls. Stratum builds an IPsec tunnel between them, with the routes and rules it needs.</p>
+    const none = state.info && !list.some(f=>!f.why) ? `<p class="uh-note">${icon('warning')}<span>None of your firewalls can be used yet. Works with FortiGate, Palo Alto, WatchGuard, Sophos, Cisco ASA, Juniper SRX, OPNsense, MikroTik and Meraki MX.</span></p>` : '';
+    return `<p class="fg-lead">Choose two firewalls. Stratum builds the IPsec tunnel, routes and rules.</p>
       ${stop}${none}<div class="pair">${pick(a,0)}${pick(b,1)}</div>
-      ${hand ? `<p class="fg-lead sv-hand">Stratum builds its own side and shows you what to enter on this one.</p>
+      ${hand ? `<p class="fg-lead sv-hand">Stratum shows you what to enter on this one.</p>
         <div class="pair"><label>Name<input name="other-name" maxlength="60" value="${e(o.name)}" placeholder="Partner office"></label>
         <label>Its internet address<input name="other-public" maxlength="15" inputmode="decimal" autocomplete="off" value="${e(o.public)}" placeholder="203.0.113.10"></label></div>
         <label>Networks behind it<input name="other-networks" maxlength="300" autocomplete="off" value="${e(o.networks)}" placeholder="172.16.10.0/24, 172.16.20.0/24"></label>` : ''}
@@ -96,9 +96,9 @@ const siteVpn = (() => {
         <div class="pair">${s.found.typed ? `<label>External interface, as the firewall names it<input name="link${n}" maxlength="41" autocomplete="off" value="${e(s.link)}"></label>` :
           `<label>Internet interface<select name="link${n}">${s.found.links.map(l=>`<option value="${e(l.name)}"${l.name===s.link?' selected':''}>${e(l.name)} · ${e(l.address)}</option>`).join('')}</select></label>`}
         <label>Its internet address<input name="public${n}" maxlength="15" inputmode="decimal" autocomplete="off" value="${e(s.public)}"></label></div>
-        ${s.found.links.find(l=>l.name===s.link)?.open===false ? `<p class="uh-note">${icon('warning')}<span>The address on this interface is a private one. If a router in front of it has the internet address, enter that one here.</span></p>` : ''}
+        ${s.found.links.find(l=>l.name===s.link)?.open===false ? `<p class="uh-note">${icon('warning')}<span>This is a private address. If a router in front has the internet address, enter that.</span></p>` : ''}
         <b class="sv-label">Networks that use the tunnel</b>
-        <div class="sv-nets">${s.found.typed ? '<small>Stratum cannot read the networks of this make. Enter them below.</small>' : ''}${s.found.networks.map(x=>`<label class="pc-check"><input type="checkbox" name="net${n}" value="${e(x.network)}"${s.networks.includes(x.network)?' checked':''}><span>${e(x.network)} <small>${e(x.at)}</small></span></label>`).join('') || (s.found.typed ? '' : '<small>Stratum found none. Enter them below.</small>')}</div>
+        <div class="sv-nets">${s.found.typed ? '<small>Enter the networks of this make below.</small>' : ''}${s.found.networks.map(x=>`<label class="pc-check"><input type="checkbox" name="net${n}" value="${e(x.network)}"${s.networks.includes(x.network)?' checked':''}><span>${e(x.network)} <small>${e(x.at)}</small></span></label>`).join('') || (s.found.typed ? '' : '<small>Stratum found none. Enter them below.</small>')}</div>
         <label>More networks<input name="more${n}" maxlength="300" autocomplete="off" value="${e(s.more)}" placeholder="10.20.0.0/16"></label></fieldset>`;
     };
     return `${state.sides.map((s,n)=>byHand(s) ? '' : one(s,n)).join('')}
@@ -114,7 +114,7 @@ const siteVpn = (() => {
     return `<fieldset class="sv-end sv-adv" id="sv-advanced"><legend><b>Advanced</b></legend>
       <p class="sv-small">Leave it as it is, and Stratum chooses.</p>
       <b class="sv-label">Which network reaches which</b>
-      ${A.length && B.length ? `<p class="sv-small">Untick a pair to keep those two networks apart. Every network needs at least one on the other side.</p>
+      ${A.length && B.length ? `<p class="sv-small">Untick a pair to keep it apart. Every network needs at least one.</p>
       <div class="sv-pairs" role="group" aria-label="Which network reaches which">${A.map(x=>`<div><span><b>${e(x)}</b><small>${e(names[0])}</small></span><div class="sv-nets">${B.map(y=>`<label class="pc-check"><input type="checkbox" name="pair" value="${e(x+'|'+y)}"${a.off.includes(x+'|'+y)?'':' checked'}><span>${e(y)} <small>${e(names[1])}</small></span></label>`).join('')}</div></div>`).join('')}</div>` :
         '<p class="sv-small">Choose the networks of both sites above first.</p>'}
       <div class="pair"><label>Renew the IKE keys every${pick('adv-ike',a.ike,HOURS,hours)}</label><label>Renew the IPsec keys every${pick('adv-child',a.child,HOURS,hours)}</label></div>
@@ -122,14 +122,14 @@ const siteVpn = (() => {
         <label>Your own pre-shared key<input name="adv-key" type="password" maxlength="64" autocomplete="new-password" value="${e(a.key)}" placeholder="Stratum makes one"></label></div>
       <div class="pair"><label>Encryption${pick('adv-cipher',a.cipher,[256,128],x=>`AES-${x}`)}</label><label>Integrity${pick('adv-hash',a.hash,[256,384,512],x=>`SHA-${x}`)}</label></div>
       <label>Allowed ports<input name="adv-ports" maxlength="200" autocomplete="off" spellcheck="false" value="${e(a.ports)}" placeholder="All traffic" aria-describedby="sv-ports-hint"></label>
-      <p class="sv-small" id="sv-ports-hint">To let only some ports through, list them like tcp/443, udp/5060-5061. Nothing else passes then, not even ping. Stratum can hold ports on FortiGate, Palo Alto, Sophos and Juniper SRX firewalls, and one of them at either end is enough.</p>
-      <p class="sv-small">Always IKEv2. AES-256 with SHA-256 works on every make. Stratum says so when one of the firewalls does not take another choice. A key of your own has 20 to 64 letters and digits.</p></fieldset>`;
+      <p class="sv-small" id="sv-ports-hint">To allow only some ports, list them like tcp/443, udp/5060-5061. Nothing else passes, not even ping. Needs a FortiGate, Palo Alto, Sophos or Juniper SRX at one end.</p>
+      <p class="sv-small">Always IKEv2. AES-256 with SHA-256 works everywhere. Your own key needs 20 to 64 letters and digits.</p></fieldset>`;
   }
 
   // ------------------------------------------------------------- step 2
   const lines = list => `<ul class="test-steps">${list.map(x=>`<li data-state="${MARKS[x.state]}">${icon(x.state==='done'?'check':'edit')}<div><b>${e(PARTS[x.part])}</b><p>${e(x.detail)}</p></div></li>`).join('')}</ul>`;
   function review() {
-    return `<p class="fg-lead">Nothing has been changed yet. With one click Stratum does this:</p>
+    return `<p class="fg-lead">Nothing has been changed yet. Stratum will do this:</p>
       ${state.plan.sides.map(s=>`<section class="sv-end"><h3>${logo(s.platform)}${e(s.name)}</h3>${s.error ? `<div class="alert" role="alert">${e(s.error)}</div>` : lines(s.lines)}</section>`).join('')}
       ${state.plan.advanced?.length ? `<section class="sv-end"><h3>${icon('configure')}Advanced</h3><ul class="sv-chosen">${state.plan.advanced.map(x=>`<li>${e(x)}</li>`).join('')}</ul></section>` : ''}
       ${state.plan.warnings.map(w=>`<p class="uh-note">${icon('warning')}<span>${e(w)}</span></p>`).join('')}
@@ -146,7 +146,7 @@ const siteVpn = (() => {
     return `<ul class="test-steps" aria-live="polite">${v.sides.map((s,n)=>{
       const live = state.live?.[n];
       const [kind,image,text] = v.state==='active' ? (!live ? ['ok','check','Built.'] : live.state==='up' ? ['ok','check','Built, and the tunnel is up.'] :
-          live.state==='unknown' ? ['warn','warning',live.sign ? 'Built. Stratum needs a sign-in to ask this firewall whether the tunnel is up.' : 'Built. '+live.error] : ['wait','sync','Built. The tunnel is not up yet.']) :
+          live.state==='unknown' ? ['warn','warning',live.sign ? 'Built. Stratum needs a sign-in to see whether the tunnel is up.' : 'Built. '+live.error] : ['wait','sync','Built. The tunnel is not up yet.']) :
         s.stage==='done' ? [build?'ok':'wait',build?'check':'sync',build?'Built.':'Waiting to be taken back.'] :
         s.stage==='commit' || s.stage==='leaving' ? ['wait','sync','The firewall is committing. This can take some minutes.'] :
         s.stage==='busy' ? ['wait','sync','Stratum is working on it.'] :
@@ -164,13 +164,13 @@ const siteVpn = (() => {
       ['Allowed ports',v.ports ? v.ports.join(', ') : 'All traffic']];
     return `<section class="sv-end"><h3>Enter this on ${e(o.name)}</h3><dl class="sv-values">${rows.map(([k,x])=>`<dt>${k}</dt><dd>${e(x)}</dd>`).join('')}
       ${state.key ? `<dt>Pre-shared key</dt><dd><code>${e(state.key)}</code> <button type="button" data-sv="copy">${icon('copy')}Copy</button></dd>` : ''}</dl>
-      <p class="uh-note">${icon('warning')}<span>${state.key ? 'Copy the key now. Stratum shows it once and does not keep it.' : 'The key was shown once, when the tunnel was built. Without it, remove the tunnel and build it again.'}</span></p></section>`;
+      <p class="uh-note">${icon('warning')}<span>${state.key ? 'Copy the key now. It is not shown again.' : 'The key was shown only once. Without it, remove the tunnel and build it again.'}</span></p></section>`;
   }
   function build() {
     const v = state.vpn;
-    if (state.confirm) return `<h3>${e(v.name)}</h3><p class="fg-lead">Stratum deletes this tunnel with its routes and rules on ${v.sides.map(s=>e(s.name)).join(' and ')}. The sites cannot reach each other through it any more.${v.other ? ` Take it off ${e(v.other.name)} yourself.` : ''}</p>
+    if (state.confirm) return `<h3>${e(v.name)}</h3><p class="fg-lead">Deletes the tunnel, its routes and rules on ${v.sides.map(s=>e(s.name)).join(' and ')}. The sites can no longer reach each other through it.${v.other ? ` Take it off ${e(v.other.name)} yourself.` : ''}</p>
       ${alert()}${progress()}<div class="actions"><button type="button" data-sv="close">Cancel</button><button type="button" class="danger" data-sv="remove"${off()}>Remove the tunnel</button></div>`;
-    if (state.changing) return `<h3>Change ${e(v.name)}</h3><p class="fg-lead">Stratum removes this tunnel and then builds it again with what you choose: the networks, which of them reach each other, and the settings under Advanced. The sites cannot reach each other through it in between, and a firewall may ask for its sign-in again.${v.other ? ` You enter the new values on ${e(v.other.name)} yourself.` : ''}</p>
+    if (state.changing) return `<h3>Change ${e(v.name)}</h3><p class="fg-lead">The tunnel is removed and built again with your choices. The sites are cut off in between, and a firewall may ask for its sign-in.${v.other ? ` You enter the new values on ${e(v.other.name)} yourself.` : ''}</p>
       ${alert()}${progress()}<div class="actions"><button type="button" data-sv="close">Cancel</button><button type="button" class="danger" data-sv="rebuild"${off()}>Remove it and choose again</button></div>`;
     if (v.state==='removed') return `<h3>${state.removing && !v.error ? 'The tunnel is removed' : 'The tunnel was not built'}</h3>
       ${v.error ? `<div class="alert" role="alert">${e(v.error)}</div><p class="fg-lead">Nothing of it is left on the firewalls.</p>` : `<p class="fg-lead">Nothing of ${e(v.name)} is left on the firewalls.</p>`}
@@ -179,7 +179,7 @@ const siteVpn = (() => {
     const up = state.live?.every(x=>x.state==='up');
     return `<h3>${done ? (up ? 'The sites are connected' : 'The tunnel is built') : undo ? 'Taking the tunnel back' : 'Building the tunnel'} · ${e(v.name)}</h3>
       ${v.error ? `<div class="alert" role="alert">${e(v.error)}</div>` : ''}${ends()}
-      ${done && !up && !state.busy && !v.other ? `<p class="uh-hint">${icon('guide')}<span>It can take a minute to come up. If it stays down, check that the internet provider or a router in front lets UDP 500 and 4500 through.</span></p>` : ''}
+      ${done && !up && !state.busy && !v.other ? `<p class="uh-hint">${icon('guide')}<span>It can take a minute to come up. If not, check that UDP 500 and 4500 get through.</span></p>` : ''}
       ${done ? values() : ''}
       ${state.need ? signForm(v.sides[state.need.n].name,v.sides[state.need.n],state.need) : ''}${alert()}${progress()}
       <div class="actions">${done ? `${v.sides.every(x=>x.device) ? `<button type="button" data-sv="change"${off()}>Change it</button>` : ''}<button type="button" data-sv="test"${off()}>Test again</button><button type="button" class="primary" data-sv="close">Done</button>` :
@@ -278,9 +278,9 @@ const siteVpn = (() => {
     }
     const odd = ports(state.adv.ports).find(x=>!port(x)), many = ports(state.adv.ports).length>12, PORTS = ['fortigate','panos','sophos','srx'];
     const none = ports(state.adv.ports).length && !managed().some(s=>PORTS.includes(firewall(s.device)?.platform));
-    if (odd || many || none) { Object.assign(state,{step:0, view:'edit', error:odd ? `"${odd}" is not a port. Write ports like tcp/443 or udp/5060-5061, with numbers from 1 to 65535.` : many ? 'Stratum takes up to 12 ports or ranges for a tunnel. Join neighbours into a range.' : 'Stratum can hold single ports on FortiGate, Palo Alto, Sophos and Juniper SRX firewalls. Neither of these two is one, so leave the ports empty here and narrow them on the firewalls yourself.'}); state.adv.open = true; return draw() }
+    if (odd || many || none) { Object.assign(state,{step:0, view:'edit', error:odd ? `"${odd}" is not a port. Write tcp/443 or udp/5060-5061.` : many ? 'Up to 12 ports or ranges. Join neighbours into a range.' : 'Neither firewall can limit ports for Stratum. Leave this empty and narrow them on the firewalls yourself.'}); state.adv.open = true; return draw() }
     const [A,B] = both(), lone = [...A.filter(x=>B.every(y=>state.adv.off.includes(x+'|'+y))), ...B.filter(y=>A.every(x=>state.adv.off.includes(x+'|'+y)))][0];
-    if (lone) { Object.assign(state,{step:0, view:'edit', error:`${lone} reaches no network of the other site. Tick one for it under Advanced, or leave it out of the tunnel.`}); state.adv.open = true; return draw() }
+    if (lone) { Object.assign(state,{step:0, view:'edit', error:`${lone} reaches no network of the other site. Tick one under Advanced, or leave it out.`}); state.adv.open = true; return draw() }
     const plan = await send('/plan',wanted(),'Checking what it takes on both sides…');
     if (!state) return;
     if (plan) { Object.assign(state,{plan, step:1}); return draw(true) }
@@ -289,7 +289,7 @@ const siteVpn = (() => {
   }
   function proceed() {
     const o = state.other;
-    if (state.sides.some(byHand) && (!ip(o.public) || !nets(o.networks).length)) { state.error = 'Enter the internet address of the other firewall and the networks behind it.'; return draw() }
+    if (state.sides.some(byHand) && (!ip(o.public) || !nets(o.networks).length)) { state.error = 'Enter the other firewall\'s internet address and networks.'; return draw() }
     return readBoth();
   }
   async function start() {

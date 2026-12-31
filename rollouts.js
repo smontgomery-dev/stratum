@@ -55,7 +55,7 @@ const rollouts = (() => {
     const list = state.list || [];
     const open = list.filter(r => OPEN.includes(r.state)), past = list.filter(r => !OPEN.includes(r.state));
     const html = `<div class="op-row"><h2>Site rollouts</h2>${admin ? `<button class="primary" data-rollout-new>${icon('plus')}New rollout</button>` : ''}</div>
-      <p>Upgrade the Catalyst 9000 switches of a site in waves. A switch that loses its links goes back to its old release, and the rollout stops.</p>
+      <p>Upgrade a site's Catalyst 9000 switches in waves. A switch that loses its links goes back, and the rollout stops.</p>
       ${state.error ? `<p class="alert" role="alert">${esc(state.error)}</p>` : ''}
       ${open.map(card).join('')}
       ${state.list && !open.length ? '<p class="muted">No rollout is planned or running.</p>' : ''}
@@ -87,7 +87,7 @@ const rollouts = (() => {
       <div class="task-row"><label>Date<input type="date" data-rollout-date></label><label>Time (${esc(r.abbr || 'site time')})<input type="time" value="02:00" data-rollout-time></label>
       <button data-rollout-act="later">Resume then</button></div></details>` : '';
     const needs = r.rollback.possible && r.rollback.missing.length && !live
-      ? `<small class="muted">To roll back, first upload the image of ${esc(r.rollback.missing.join(', '))} in Scheduled tasks.</small>` : '';
+      ? `<small class="muted">To roll back, first upload ${esc(r.rollback.missing.join(', '))} in Scheduled tasks.</small>` : '';
     const facts = [r.site, scheduled.localLabel(r), plural(c.total,'switch','switches'), plural(r.waves,'wave'), 'by '+r.actor];
     return `<section class="task-card rollout ${r.state}" data-rollout="${esc(r.id)}"><div class="task-card-head">${icon('chip')}<div>
         <strong>${r.kind === 'rollback' ? 'Rollback' : 'Upgrade'} to ${esc(r.version)}</strong><small>${esc(facts.join(' · '))}</small></div>${chip(r.state)}</div>
@@ -115,10 +115,10 @@ const rollouts = (() => {
     const r = state.list.find(x => x.id === box.dataset.rollout);
     let what = act?.dataset.rolloutAct || one.dataset.rolloutJob, body = {};
     const ask = {
-      cancel:`Cancel the rollout to ${r.version}?\n\nSwitches already updated keep the new release. The others are not changed.`,
-      rollback:`Return ${plural(r.counts.done,'switch','switches')} to the release they ran before?\n\nThe image is copied first, then the switches reload in the same waves without waiting for a maintenance window. Expect an outage on each switch.${r.state === 'paused' ? ' The switches still waiting for this upgrade are left out.' : ''}`,
-      resume:`Resume the rollout now?\n\nThe next wave reloads its switches as soon as it is ready.`,
-      skip:`Leave ${one?.dataset.name} out of this rollout? It is not changed.`,
+      cancel:`Cancel the rollout to ${r.version}?\n\nUpdated switches keep the new release.`,
+      rollback:`Return ${plural(r.counts.done,'switch','switches')} to their old release?\n\nThe image is copied first, then the switches reload in the same waves, without waiting for a maintenance window. Expect an outage on each.${r.state === 'paused' ? ' Switches still waiting are left out.' : ''}`,
+      resume:`Resume the rollout now?\n\nThe next wave reloads as soon as it is ready.`,
+      skip:`Leave ${one?.dataset.name} out of this rollout?`,
     }[what];
     if (ask && !confirm(ask)) return;
     if (one) body = {job:one.dataset.id};
@@ -226,10 +226,10 @@ const rollouts = (() => {
     const choice = `<label>Site<select id="rollout-site"><option value="" ${d.site ? '' : 'selected'} disabled>Choose a site</option>${
       [...new Set([d.site, ...d.sites])].filter(Boolean).sort(collator.compare).map(s => `<option ${s === d.site ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>`;
     const error = d.error ? `<p class="alert" role="alert">${esc(d.error)}</p>` : '';
-    if (!d.site) return `<div class="task-form">${d.sites.length ? choice : empty('chip','No Catalyst 9000 switches here','Rollouts are for Cisco Catalyst 9000 switches running IOS XE.')}</div>`;
+    if (!d.site) return `<div class="task-form">${d.sites.length ? choice : empty('chip','No Catalyst 9000 switches here','Only for Cisco Catalyst 9000 with IOS XE.')}</div>`;
     if (!r) return `<div class="task-form">${choice}</div>${error || `<div class="empty">${icon('sync')}<b>Checking the switches</b></div>`}`;
-    if (!r.devices.length) return `<div class="task-form">${choice}</div>${empty('chip','No Catalyst 9000 switches here','Rollouts are for Cisco Catalyst 9000 switches running IOS XE.')}`;
-    const off = r.enabled ? '' : `<p class="task-off">${icon('lock')}<span>Scheduled software updates are off. A platform administrator turns them on in Settings › Device writes.</span></p>`;
+    if (!r.devices.length) return `<div class="task-form">${choice}</div>${empty('chip','No Catalyst 9000 switches here','Only for Cisco Catalyst 9000 with IOS XE.')}`;
+    const off = r.enabled ? '' : `<p class="task-off">${icon('lock')}<span>Scheduled software updates are off (Settings › Device writes).</span></p>`;
     const zone = r.timezone ? '' : `<div class="task-zone missing">${icon('pin')}<div><strong>Set the time zone of ${esc(d.site)}</strong><p>The maintenance window is in the site’s local time.</p>
       <div class="task-row"><select id="rollout-zone" aria-label="Time zone">${(d.zones || []).map(z => `<option ${z === d.zone ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select><button data-draft="zone">Save time zone</button></div></div></div>`;
     if (!r.timezone && !d.zones) zones(d);
@@ -248,7 +248,7 @@ const rollouts = (() => {
       const on = d.chosen.has(x.id), ok = on && !x.problems.length;
       const beside = ok ? x.near.filter(id => waveOf[id] === waveOf[x.id]).map(id => r.devices.find(y => y.id === id).name) : [];
       const notes = [...x.problems.map(p => ['error',p]), ...(on ? x.warnings.filter(w => !d.backup || !w.startsWith('No configuration backup')).map(w => ['partial',w]) : []),
-        ...(beside.length ? [['partial',`Cabled to ${beside.join(', ')} in the same wave. One can cut the other off while it reloads.`]] : [])];
+        ...(beside.length ? [['partial',`Cabled to ${beside.join(', ')} in the same wave. One can cut the other off.`]] : [])];
       const status = !notes.length ? on ? `<span class="badge online">${x.clock === 'checking' ? 'Checking clock' : 'Ready'}</span>` : ''
         : `<ul class="rollout-notes">${notes.map(([tone,text]) => `<li class="${tone}">${esc(text)}</li>`).join('')}</ul>`;
       return [`<label class="rollout-switch"><input type="checkbox" id="pick-${esc(x.id)}" data-pick="${esc(x.id)}" ${on ? 'checked' : ''}><span><b>${esc(x.name)}</b><small>${esc([x.model, x.release].filter(Boolean).join(' · ') || 'Not polled yet')}</small></span></label>`,
@@ -258,19 +258,19 @@ const rollouts = (() => {
     const waves = grouped(d), total = waves.flat().length;
     const large = waves.find(w => w.length > r.wave_max);
     const ready = r.enabled && r.timezone && image && total && !large && d.date && d.time && !d.busy;
-    const summary = large ? `A wave holds up to ${r.wave_max} switches. Move some to another wave.` : !image ? 'Choose a release.' : !total ? 'No switch is ready. Check the notes above.'
-      : `${plural(total,'switch goes','switches go')} to ${image.version} in ${plural(waves.length,'wave')}. The images are copied now, and nothing reloads before the start. The first wave is ${waves[0].map(x => x.name).slice(0,3).join(', ')}${waves[0].length > 3 ? ' and '+(waves[0].length-3)+' more' : ''}.`;
+    const summary = large ? `Up to ${r.wave_max} switches per wave. Move some to another.` : !image ? 'Choose a release.' : !total ? 'No switch is ready. Check the notes above.'
+      : `${plural(total,'switch goes','switches go')} to ${image.version} in ${plural(waves.length,'wave')}. Images are copied now; nothing reloads before the start. The first wave is ${waves[0].map(x => x.name).slice(0,3).join(', ')}${waves[0].length > 3 ? ' and '+(waves[0].length-3)+' more' : ''}.`;
     const affects = image ? waves.map((w,i) => ({targets:w.map(x => ({device:x.id})), effect:'restart',
       title:waves.length > 1 ? (i ? 'Wave '+(i+1) : 'Pilot')+' · '+w.map(x => x.name).slice(0,3).join(', ')+(w.length > 3 ? ` and ${w.length-3} more` : '') : ''})) : [];
     return impact.tabs(`${off}${zone}<div class="task-form"><div class="task-row">${choice}${release}</div>${about}
       <h3>Switches</h3><div class="rollout-pick">${table(['Switch','Wave','Checks'], rows)}</div>
-      <p class="report-note-muted">Switches at the edge go first and the ones that carry others last. Each switch is checked again right before its wave.</p>
+      <p class="report-note-muted">Edge switches go first. Each is checked again before its wave.</p>
       <h3>Maintenance window</h3>
       <div class="task-row"><label>Date<input type="date" id="rollout-date" value="${esc(d.date)}"></label>
         <label>Start (${esc(r.now?.abbr || 'site time')})<input type="time" id="rollout-time" value="${esc(d.time)}"></label>
         ${pick('rollout-window','No new wave after',d.window,[60,120,180,240,360,480,720])}</div>
       <div class="task-row">${pick('rollout-soak','Watch each wave for',d.soak,[0,5,15,30,60,120])}${pick('rollout-abort','Switch rolls back by itself after',d.abort,[60,90,120,180,240])}</div>
-      <label class="check"><input type="checkbox" id="rollout-backup" ${d.backup ? 'checked' : ''}><span>Back up each configuration first<small>Kept in Config backups. Your backup schedule does not change.</small></span></label>
+      <label class="check"><input type="checkbox" id="rollout-backup" ${d.backup ? 'checked' : ''}><span>Back up each configuration first<small>Kept in Config backups.</small></span></label>
       <p class="task-preview ${large ? 'bad' : ''}" aria-live="polite">${esc(summary)}</p>${error}
       <div class="actions"><button data-draft="close">Close</button><button class="primary" data-draft="create" ${ready ? '' : 'disabled'}>${icon('chip')}Schedule rollout</button></div></div>`, affects, '', null, 'Rollout');
   }

@@ -58,31 +58,31 @@ function siteHealth(site) {
   const issues = [];
   const silent = used.length && count('stale') + count('error') === used.length;
   if (known && site.remote && !site.connected) {
-    issues.push({tone:'error',site,text:'No Stratum Relay is connected. Polling at this site is paused.'});
+    issues.push({tone:'error',site,text:'No Stratum Relay connected. Polling is paused.'});
   } else if (silent) {
-    issues.push({tone:'error',site,text:'No device at this site has reported recently. Check the '+
+    issues.push({tone:'error',site,text:'No device here has reported recently. Check the '+
       (known && site.remote ? 'Stratum Relays' : 'polling worker')+' and management network.'});
   }
   const outdated = {rolled_back:'its update was rolled back',incompatible:'it needs a reinstall to update',
     blocked:'it cannot write its update folder',unknown:'it predates automatic updates and needs one reinstall',
-    installer:'the new installer has to be run on its computer once'};
+    installer:'run the new installer on its computer once'};
   for (const c of siteConnectors(site) || []) {
     if (outdated[c.update])
-      issues.push({tone:'stale',site,text:`Stratum Relay ${c.name} is not on the central version: ${outdated[c.update]}.`});
+      issues.push({tone:'stale',site,text:`Stratum Relay ${c.name} needs an update: ${outdated[c.update]}.`});
     if (c.certificate === 'expired')
-      issues.push({tone:'error',site,text:`Stratum Relay ${c.name}’s client certificate expired ${day(c.certificate_expires)}. It cannot reconnect until you pair it again with a new setup code.`});
+      issues.push({tone:'error',site,text:`Stratum Relay ${c.name}’s certificate expired ${day(c.certificate_expires)}. Pair it again with a new setup code.`});
     else if (c.certificate === 'expiring') {
       const days = Math.max(0,Math.ceil((c.certificate_expires*1000 - Date.now())/86400000));
       issues.push({tone:'stale',site,text:c.rotation && c.rotation.state!=='manual'
-        ? `Stratum Relay ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). It renews itself once it connects; check that the Stratum Relay host is running.`
-        : `Stratum Relay ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). Update or reinstall it so it rotates its certificate on its own.`});
+        ? `Stratum Relay ${c.name}’s certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). It renews when it connects; check its host.`
+        : `Stratum Relay ${c.name}’s certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). Update or reinstall it.`});
     }
     if (c.key?.retired_used)
-      issues.push({tone:'error',site,text:`A certificate Stratum Relay ${c.name} had already replaced was presented on ${day(c.key.retired_used)} and refused. If its host was not restored from a backup, forget the Stratum Relay and pair it again.`});
+      issues.push({tone:'error',site,text:`An old certificate of Stratum Relay ${c.name} was used on ${day(c.key.retired_used)} and refused. If its host was not restored from a backup, remove it and pair it again.`});
     if (c.copied)
-      issues.push({tone:'error',site,text:`Another computer asked to join with a copy of the key of Stratum Relay ${c.name} on ${day(c.copied)} and was refused. Open the site’s Stratum Relays to see what to do.`});
+      issues.push({tone:'error',site,text:`A copy of Stratum Relay ${c.name}’s key was used on ${day(c.copied)} and refused. See the site’s Stratum Relays.`});
     if (c.rotation?.state === 'problem')
-      issues.push({tone:'stale',site,text:`Stratum Relay ${c.name} could not rotate its certificate: ${c.rotation.problem || 'unknown problem'}. It keeps working with its current certificate.`});
+      issues.push({tone:'stale',site,text:`Stratum Relay ${c.name} could not renew its certificate: ${c.rotation.problem || 'unknown problem'}. The current one still works.`});
     if (c.state === 'offline' && site.connected)
       issues.push({tone:'stale',site,text:`Stratum Relay ${c.name} is offline. Last seen ${c.last_seen ? ago(c.last_seen)+' ago' : 'never'}.`});
   }
@@ -148,15 +148,15 @@ function healthPage() {
   const hub = sites.map(s=>connectorDetail.get(s.name)?.data?.hub).find(h=>h?.certificate);
   const hubIssues = [];
   if (hub?.certificate === 'expired')
-    hubIssues.push({tone:'error',text:`The Stratum Relay hub’s server certificate expired ${day(hub.certificate_expires)}. Stratum renews it on its own; if this stays, run ./stratumctl status on the server.`});
+    hubIssues.push({tone:'error',text:`The server certificate for Stratum Relays expired ${day(hub.certificate_expires)}. If this stays, run ./stratumctl status on the server.`});
   else if (hub?.certificate === 'expiring') {
     const days = Math.max(0,Math.ceil((hub.certificate_expires*1000 - Date.now())/86400000));
-    hubIssues.push({tone:'stale',text:`The Stratum Relay hub’s server certificate expires in ${days} day${days===1?'':'s'} (${day(hub.certificate_expires)}). Stratum renews its built-in certificate on its own; a certificate you installed yourself must be replaced before then.`});
+    hubIssues.push({tone:'stale',text:`The server certificate for Stratum Relays expires in ${days} day${days===1?'':'s'} (${day(hub.certificate_expires)}). Renewed automatically, unless you installed your own.`});
   }
   const server = platformAdmin ? posture.findings.map(f=>({tone:f.tone==='info' ? 'info' : 'stale',text:f.text,server:true})) : [];
   const issues = [...hubIssues,...reports.flatMap(r=>r.issues),...server].sort((a,b)=>rank(a)-rank(b));
   if (failing) issues.unshift({tone:'stale',text:isOffline() ? 'This browser is offline. Health reflects the last update.' :
-    'The console cannot refresh from Stratum Core. Health reflects data from '+new Date(lastSync).toLocaleTimeString()+'.'});
+    'Cannot refresh from Stratum Core. Showing data from '+new Date(lastSync).toLocaleTimeString()+'.'});
   const overall = reports.some(r=>r.tone==='error') ? 'error' :
     reports.some(r=>r.tone==='partial') || failing ? 'partial' : reports.some(r=>r.tone==='online') ? 'online' : 'pending';
   const summary = {online:'All monitored sites are reporting.',partial:'Monitoring continues with problems that need review.',
@@ -191,7 +191,7 @@ function healthPage() {
   });
   let connectors;
   if (!known) connectors = empty('shield','Stratum Relay status is restricted','Administrators can see how each site is polled.');
-  else if (!remote.length) connectors = empty('check','No remote sites','Every site in this view is polled by the organization’s worker.');
+  else if (!remote.length) connectors = empty('check','No remote sites','Every site here is polled by the server.');
   else if (!connectorAccess()) connectors = table(['Site','Connected'],remote.map(s=>[escapeText(s.name),
     `<span class="badge ${s.connected?'online':'error'}">${s.connected ? s.connected+' connected' : 'None connected'}</span>`]));
   else {
@@ -265,7 +265,7 @@ function versionPanel(remote) {
     `Central offers Stratum Relay version <span class="mono">${escapeText(release.label)}</span>.`;
   out.html = `<div class="panel versions" role="region" aria-label="Stratum Relay versions"><div class="panel-title"><h2>Stratum Relay versions</h2>
       <span class="badge ${behind ? 'partial' : 'online'}">${behind ? formatCount(behind)+' behind' : 'All on central version'}</span></div>
-      <p class="view-note">${icon('shield')}<span>${head} Stratum Relays update themselves one at a time per site. <b>Patch now</b> asks a Stratum Relay to install it at its next check-in, even when the site is set to manual. <b>Retry update</b> tries a release that rolled back once more. Stratum Relays marked <b>Needs reinstall</b> or <b>Version unknown</b> need a new image or installer.</span></p>
+      <p class="view-note">${icon('shield')}<span>${head} Updates run one at a time per site.</span></p>
       <div id="patch-error" class="alert" role="alert" hidden></div>
       ${rows.length ? table(['Site','Stratum Relay','Version','Runs on','Update',''],rows) : empty('check','No paired Stratum Relays','Pair a Stratum Relay to see its version.')}
     </div>`;
@@ -312,10 +312,10 @@ for (const id of ['health-view','diagram-view']) {
     }
     const patch = e.target.closest('[data-patch]');
     if (patch) return patchConnectors(`connectors/${encodeURIComponent(patch.dataset.patch)}/update`,{},patch.dataset.site,
-      'Install the central Stratum Relay version on this Stratum Relay at its next check-in?');
+      'Update this Stratum Relay at its next check-in?');
     const all = e.target.closest('[data-patch-site]')?.dataset.patchSite;
     if (all) return patchConnectors('connectors/patch',{site:all},all,
-      `Patch every Stratum Relay at ${all} that is behind? They update one at a time, so the site stays monitored.`);
+      `Update every outdated Stratum Relay at ${all}? They go one at a time, so the site stays monitored.`);
     const name = e.target.closest('[data-connectors]')?.dataset.connectors;
     const target = locations.find(s=>s.name===name);
     if (target) manageConnectors(target);

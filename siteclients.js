@@ -41,7 +41,7 @@ const siteClients = (() => {
   // Connection status: an Ethernet cable for wired clients, Wi-Fi arcs for wireless ones.
   // The arcs fill with the reported signal; without a reading all three are lit.
   function badge(r) {
-    if (r.kind==='dhcp') return `<span class="conn dhcp" title="${esc('Reported only by the DHCP server. It may sit behind an unmanaged switch, a phone or another network.')}">
+    if (r.kind==='dhcp') return `<span class="conn dhcp" title="${esc('Known only from the DHCP server. Maybe behind an unmanaged switch or phone.')}">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"/></svg><span>DHCP</span></span>`;
     if (r.kind==='virtual') return `<span class="conn virtual" title="${esc('Virtual machine on '+r.hostName)}">
@@ -112,7 +112,7 @@ const siteClients = (() => {
       const v = (r.mac && known.vendors?.[r.mac]) || {};
       r.vendor = v.name || (v.adapter ? v.adapter+' adapter' : null);
       r.vendorNote = v.name ? vendorHow[v.source]+(v.level==='possible' ? '. A weak clue: it may be wrong' : '')+(v.private ? '. Its MAC address is private (randomized)' : '')
-        : v.adapter ? 'Who made the network adapter. Nothing says who made the device around it' : '';
+        : v.adapter ? 'Maker of the network adapter, not of the device' : '';
       r.vendorUnsure = !!v.name && v.level==='possible';
       r.privateMac = !!v.private;
       const u = (r.mac && users.get(aliasKey(site,r.mac))) || (r.ip && byIp.get(site+'|'+r.ip)) || null;
@@ -283,24 +283,24 @@ const siteClients = (() => {
       const current = data.controllers.filter(c=>c.current).length;
       out.push(!data.wireless ? 'Could not read controller reports.' :
         `${current} of ${list.length} ${list.length===1?'controller':'controllers'} reporting`+
-        (current<list.length ? '. Wireless clients appear after the controller’s next successful poll.' : '.'));
+        (current<list.length ? '. Wireless clients appear after the next poll.' : '.'));
     }
     if (data.hostCount) {
       const current = (data.hosts || []).filter(h=>h.current && h.report?.vms).length;
       out.push(!data.hosts ? 'Could not read the virtual hosts. Retrying on refresh.' :
-        `${current} of ${data.hostCount} virtual ${data.hostCount===1?'host':'hosts'} reporting. Virtual machines are listed while they run.`);
+        `${current} of ${data.hostCount} virtual ${data.hostCount===1?'host':'hosts'} reporting.`);
     }
     if (data.total>data.shown) out.push(`Wireless list shows the first ${formatCount(data.shown)} of ${formatCount(data.total)}.`);
     if (!admin && !preview() && data.wireless) out.push('MAC addresses are shortened for viewers.');
     const servers = data.dhcp?.servers || 0;
-    if (servers) out.push(`IP addresses, names and device types also come from ${servers} DHCP/DNS ${servers===1?'agent':'agents'}.`);
-    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Wired IP addresses come from the switch ARP tables, '+(servers ? 'the DHCP server' : 'a DHCP/DNS agent once installed (Relays › All relays)')+' and the firewall DHCP log (Security → Firewall logs). A switch that does not route knows only its gateway.');
+    if (servers) out.push(`IP addresses and names also from ${servers} DHCP/DNS ${servers===1?'agent':'agents'}.`);
+    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Missing wired IP addresses: '+(servers ? '' : 'install a DHCP/DNS agent (Relays › All relays) or ')+'send the firewall DHCP log to Stratum.');
     return out.join(' ');
   }
   function draw() {
     const root = view();
     if (!scoped().length) {
-      root.innerHTML = `<div class="panel">${empty('ports','No devices in this view','Clients appear after switches or wireless controllers are enrolled and polled.')}</div>`;
+      root.innerHTML = `<div class="panel">${empty('ports','No devices in this view','Clients appear after the first poll of a switch or controller.')}</div>`;
       return;
     }
     const all = data?.rows || [];
@@ -367,7 +367,7 @@ const siteClients = (() => {
       badge(r),name(r),...(withUsers?[user(r)]:[]),`<span class="mono" ${r.ipFrom ? 'title="From the DHCP server"' : ''}>${esc(r.ip || null)}</span>`,mac(r),
       `<span class="client-where">${where(r)}</span>`,...(showSite?[esc(r.site)]:[]),`<time title="${date(r.stamp)}">${date(r.stamp)}</time>`
     ])) : empty('search',all.length ? 'No matching clients' : 'No clients reported',
-      all.length ? 'Try a different search or filter.' : 'Clients appear once a switch reports its MAC table or a controller reports its stations. The note above says which devices have not reported yet.');
+      all.length ? 'Try a different search or filter.' : 'Clients appear once a switch or controller reports them.');
     const area = root.querySelector('.wclient-list');
     if (area.dataset.html!==body) { area.dataset.html = body; area.innerHTML = body }
   }

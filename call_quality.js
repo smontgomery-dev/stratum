@@ -80,12 +80,12 @@ const callsView = (() => {
       ${s.command ? `<div class="cap-command"><code>${esc(s.command)}</code><button type="button" data-copy>Copy</button></div>` : ''}</article>`;
   }
   const how = d => `<details class="call-how"><summary>How this works, and what it cannot see</summary>
-    <p>The site's Stratum Relay reads a copy of the firewall's traffic. Every voice and video packet carries a number and a time, so missing and late ones show. It reads these headers only: nobody can listen to a call here.</p>
-    <p>A packet from a client that is missing at the firewall was lost inside the site. A packet to a client that is missing there was lost before it reached the site. Wi-Fi health, cable errors, the internet line and other calls at that time then name the part.</p>
-    <p>Not measured: calls between two phones that never pass the firewall, calls that had to fall back to TCP, and the delay. Calls are kept for ${formatCount(d.days)} days.</p></details>`;
+    <p>From a copy of the firewall's traffic. Only packet headers are read: nobody can listen to a call.</p>
+    <p>Loss before the firewall is inside the site; loss after it is the internet. Wi-Fi, cable errors and other calls then name the part.</p>
+    <p>Not measured: calls that never pass the firewall, calls over TCP, and delay. Kept for ${formatCount(d.days)} days.</p></details>`;
   function intro(d) {
-    return `<div class="call-intro"><p>See which voice and video calls were bad, and whether the Wi-Fi, a switch or the internet caused it. This works for Microsoft Teams, Zoom, Google Meet, Webex and phones.</p>
-      <p>It is off until you turn it on, because it stores who was on a call and when. Tell the people at the site first.</p></div>${d.sites.map(site).join('') || '<p>Stratum Intake is not on here. Add it for this site under Relays › Plugins.</p>'}${how(d)}`;
+    return `<div class="call-intro"><p>See which calls were bad and why: Wi-Fi, switch or internet. For Teams, Zoom, Google Meet, Webex and phones.</p>
+      <p>Off until you turn it on: it stores who called and when. Tell the people at the site first.</p></div>${d.sites.map(site).join('') || '<p>Needs Stratum Intake. Add it under Relays › Plugins.</p>'}${how(d)}`;
   }
 
   // ------------------------------------------------------------ the list
@@ -119,8 +119,8 @@ const callsView = (() => {
       ${all || state.client ? `<section class="panel hist call-panel"><div class="hist-tools"><div class="segmented" role="group" aria-label="Calls to show">${SHOW.map(([k,text]) => `<button type="button" data-show="${k}" aria-pressed="${k===state.show}">${text}</button>`).join('')}</div>
         <div class="flow-filters call-filters">${filters(d)}</div></div>
         ${d.calls.length ? `<div class="table-scroll"><table class="hist-table call-table"><thead><tr><th>Start</th><th>Client</th><th>Call</th><th>Quality</th><th>Cause</th></tr></thead><tbody>${d.calls.map(row).join('')}</tbody></table></div>` : '<p class="net-note">No calls match.</p>'}
-        ${d.more ? `<p class="net-note">These are the newest ${formatCount(d.calls.length)}. Choose a filter to see others.</p>` : ''}</section>` : ''}
-      ${told ? '<p class="net-quiet">Get told when three or more people have poor calls for the same reason: turn on <button type="button" class="link" data-alerts>Several people with bad voice or video calls</button> on Alerts.</p>' : ''}
+        ${d.more ? `<p class="net-note">The newest ${formatCount(d.calls.length)}. Choose a filter for others.</p>` : ''}</section>` : ''}
+      ${told ? '<p class="net-quiet">For an alert when three or more people have poor calls for the same reason, turn on <button type="button" class="link" data-alerts>Several people with bad voice or video calls</button> on Alerts.</p>' : ''}
       <details class="call-settings" ${setup ? 'open' : ''}><summary>Sites</summary>${d.sites.filter(s => !waiting.includes(s)).map(site).join('') || '<p>All sites are listed at the top.</p>'}</details>${how(d)}`;
   }
 
@@ -136,7 +136,7 @@ const callsView = (() => {
     const end = Math.max(...d.minutes.map(m => m.at))+60;
     return {by,start,end,step:60,all:Array.from({length:Math.round((end-start)/60)},(_,i) => start+i*60)};
   }
-  const words = m => !m ? 'No packets' : m.missed ? 'The Stratum Relay was too busy to measure this minute' : m.state==null ? 'Too few packets to judge'
+  const words = m => !m ? 'No packets' : m.missed ? 'The Stratum Relay was too busy this minute' : m.state==null ? 'Too few packets to judge'
     : `${['Good','Fair','Poor'][m.state]}: ${m.loss}% missing, ${ms(m.jitter)} uneven, ${m.cuts ? `cut out ${m.cuts===1 ? 'once' : m.cuts+' times'}, up to ${long(m.gap)}` : 'no cuts'}`;
   function strips(m) {
     const tone = x => x?.state==null ? 'none' : ['','slow','down'][x.state];
@@ -150,7 +150,7 @@ const callsView = (() => {
   function cause(x) {
     const next = NEXT[x.part];
     return `<div class="call-cause"><h3>${esc(x.title)}</h3>
-      <p>${esc(x.what)}. ${x.way ? `This happened on the way ${x.way==='out' ? 'from the client to' : 'from the other end to'} the firewall, in ${x.minutes===1 ? 'one minute' : formatCount(x.minutes)+' minutes'}.` : ''}</p>
+      <p>${esc(x.what)}. ${x.way ? `On the way ${x.way==='out' ? 'from the client to' : 'from the other end to'} the firewall, in ${x.minutes===1 ? 'one minute' : formatCount(x.minutes)+' minutes'}.` : ''}</p>
       ${x.said.length ? `<ul>${x.said.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
       <p class="call-fix"><b>What to do:</b> ${esc(x.fix)}${next && mayOpen(next[0]) ? ` <button type="button" class="link" data-go="${next[0]}">${next[1]}</button>` : ''}</p></div>`;
   }
@@ -166,7 +166,7 @@ const callsView = (() => {
     return `<section class="panel hist syn-detail call-detail"><div class="hist-head"><div class="hist-title"><button type="button" data-back>${icon('left')}All calls</button>${d.app ? appIcons.app(APPS[d.app]) : appIcons.app('voip')}
         <div><b>${esc(d.name || d.client)}</b><small>${esc([kind(d)+' with '+other(d),d.site,place].filter(Boolean).join(' · '))}</small></div>${badge(d.verdict)}</div>
         <button type="button" data-who>Open client</button></div>${facts}
-      <div class="syn-body">${d.causes.length ? d.causes.map(cause).join('') : `<p>${d.verdict==='good' ? 'Nothing was wrong with this call.' : d.judged ? 'There was too little to measure to judge this call.' : 'This call is being judged. Look again in half a minute.'}</p>`}
+      <div class="syn-body">${d.causes.length ? d.causes.map(cause).join('') : `<p>${d.verdict==='good' ? 'Nothing was wrong with this call.' : d.judged ? 'Too little to judge this call.' : 'Being judged. Look again in half a minute.'}</p>`}
         <h3>Minute by minute</h3>${strips(m)}
         ${worst('loss') ? `<h3>Missing packets</h3><div data-chart="loss">${historyView.chart(points(m,'loss'),m,{title:'Missing packets',format:n => n+'%',lines:LINES,height:110})}</div>` : ''}
         ${worst('jitter') >= 5 ? `<h3>Unevenness (jitter)</h3><div data-chart="jitter">${historyView.chart(points(m,'jitter'),m,{title:'Jitter',format:ms,lines:LINES,height:110})}</div>` : ''}${table}</div></section>`;
@@ -182,7 +182,7 @@ const callsView = (() => {
     return held = {key,at:Date.now(),list,one};
   }
   async function page(root,current) {
-    if (preview()) { root.innerHTML = demoOnly('Call quality','Call quality needs Stratum Core and a Stratum Relay that receives a copy of the firewall’s traffic.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Call quality','Needs Stratum Core and a Stratum Relay with a copy of the firewall’s traffic.'); return }
     const scope = JSON.stringify([tenant,$('site').value]);
     if (state.scope!==scope) Object.assign(state,{scope,open:null,part:'',client:''});
     let answer;

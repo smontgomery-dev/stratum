@@ -33,7 +33,7 @@ function readUpdates(force=false) {
   }).catch(err=>{
     // Retry soon rather than waiting for the next refresh cycle.
     updateRead = Date.now() - refreshEvery + 10000;
-    updateError = active ? 'Stratum is restarting for the update. This page reconnects automatically.' : err.message;
+    updateError = active ? 'Restarting for the update. This page reconnects by itself.' : err.message;
   }).finally(()=>{ if (page==='settings') settingsPage() });
 }
 const shortCommit = sha => sha ? `<code class="mono">${escapeText(sha.slice(0,12))}</code>` : '—';
@@ -65,13 +65,13 @@ function updateCard(u, can, busy) {
     const now = steps.find(s=>s.state==='running') || steps[steps.length-1];
     tone = 'partial'; glyph = 'sync';
     title = run?.state==='rolling back' ? 'Something failed. Going back to the version you ran' : back ? 'Rolling back' : 'Updating Stratum';
-    text = now ? `Step ${steps.indexOf(now)+1}: ${now.name}. Monitoring pauses briefly while services restart. This page reconnects by itself.` : 'Starting…';
+    text = now ? `Step ${steps.indexOf(now)+1}: ${now.name}. Monitoring pauses briefly. This page reconnects by itself.` : 'Starting…';
     body = steps.length ? stepList(steps) : '';
   } else if (!u.enabled && !preview()) {
     tone = 'stale'; glyph = 'warning'; title = 'Updates are run by an operator';
-    text = 'Update from the server: the upgrade backs up, builds, health-checks and rolls back on failure. No service keeps control of Docker.';
+    text = 'Update from the server. It backs up, checks and rolls back on failure.';
     body = commandBox(u.folder,upgradeCommand(u.folder))+
-      `<p class="muted">On a trusted network you can turn on the Update now button instead. Its updater keeps running with control of Docker, which is root on the server.</p>`+commandBox(u.folder);
+      `<p class="muted">On a trusted network you can turn on the Update now button. Its updater keeps control of Docker, which is root on the server.</p>`+commandBox(u.folder);
   } else if (u.checking) {
     tone = 'partial'; glyph = 'sync'; title = 'Checking for updates…';
   } else if (u.reason && u.reason!=='up to date') {
@@ -80,7 +80,7 @@ function updateCard(u, can, busy) {
   } else if (u.available) {
     const list = u.commits || [];
     tone = 'online'; glyph = 'arrow'; title = 'An update is available';
-    text = `${list.length ? `${formatCount(list.length)} change${list.length===1 ? '' : 's'}.` : 'A newer version is ready.'} Updating takes a few minutes. Stratum backs up your data first and goes back to this version by itself if anything fails.`;
+    text = `${list.length ? `${formatCount(list.length)} change${list.length===1 ? '' : 's'}.` : 'A newer version is ready.'} Takes a few minutes. Your data is backed up first, and a failed update undoes itself.`;
     body = list.length ? `<details class="update-changes" open><summary>What's new</summary><ul>${list.slice(0,12).map(c=>
       `<li><span>${escapeText(c.subject)}</span><small>${c.stamp ? escapeText(whenAgo(c.stamp)) : ''}</small></li>`).join('')}
       ${list.length > 12 ? `<li><small>and ${formatCount(list.length-12)} more</small></li>` : ''}</ul></details>` : '';
@@ -106,11 +106,11 @@ function updateCard(u, can, busy) {
 function runOutcome(run) {
   const back = run.action==='rollback';
   const lead = {
-    failed: 'Stopped before anything changed. Stratum kept running the current version.',
-    'rolled back': back ? 'The earlier version failed its checks, so Stratum went back to the version you ran.'
-      : 'The new version failed its checks, so Stratum restored the backup and the version you ran.',
-    'rollback failed': 'Stratum could not bring the previous version back by itself. On the server run: sudo ./stratumctl status in the install folder',
-    interrupted: 'The updater restarted during this run. Check the services and backups.'}[run.state] || '';
+    failed: 'Stopped before anything changed.',
+    'rolled back': back ? 'The earlier version failed its checks, so Stratum went back.'
+      : 'The new version failed its checks, so Stratum restored the backup and the old version.',
+    'rollback failed': 'Stratum could not go back by itself. On the server run: sudo ./stratumctl status in the install folder',
+    interrupted: 'The updater restarted during this run. Check services and backups.'}[run.state] || '';
   return [lead, run.error && run.error!==lead ? 'Reason: '+run.error : ''].filter(Boolean).join(' ');
 }
 // The outcome of the last update or rollback, with its steps folded away.
@@ -131,12 +131,12 @@ function updatesTab(u, can, busy) {
   const shown = allVersions ? versions : versions.slice(0,8);
   const older = `<details class="panel update-older" id="rollback-panel" ${rollbackOpen ? 'open' : ''}><summary>${icon('history')}<span>Roll back to an earlier version</span>
         <small>${formatCount(versions.length)} available</small></summary>
-      <p class="update-note">A backup of the current database is taken first. Versions from before a database change restore the backup taken at that point, and changes made since are lost. To go forward again, use <b>Update now</b>.</p>
+      <p class="update-note">The database is backed up first. A version from before a database change restores its old backup, and later changes are lost.</p>
       ${versions.length ? table(['Version','Date','Database',''],shown.map(v=>[`${escapeText(v.subject)} ${shortCommit(v.commit)}`,
         v.stamp ? date(v.stamp) : '—',
         `<span class="badge ${!v.allowed ? 'error' : v.undo?.length ? 'stale' : 'online'}">${!v.allowed ? 'Not possible' : v.undo?.length ? 'Restores a backup' : 'Kept as is'}</span><small class="observation-why">${escapeText(v.note || '')}</small>`,
         `<button class="link" data-rollback="${escapeText(v.commit)}" ${can && !busy && v.allowed ? '' : 'disabled'}>Roll back</button>`]))
-        : empty('history','No earlier versions','Earlier versions appear here once the updater has read the checkout.')}
+        : empty('history','No earlier versions','Earlier versions appear here once the updater has run.')}
       ${versions.length > shown.length ? `<button class="link" id="rollback-more">Show all ${formatCount(versions.length)}</button>` : ''}</details>`;
   const p = u.preferences || {check_hours:6,keep:5};
   const options = (list,value) => list.map(([v,text])=>`<option value="${v}" ${Number(value)===v ? 'selected' : ''}>${text}</option>`).join('');
@@ -153,8 +153,8 @@ function backupsTab(u) {
   return `<section class="panel"><div class="panel-title"><h2>Backups</h2><span class="count">${formatCount(list.length)}</span></div>
     ${list.length ? table(['Backup','Taken','Version','Size'],list.map(b=>[`<span class="mono">${escapeText(b.name)}</span>`,
       b.stamp ? date(b.stamp) : '—',shortCommit(b.commit),megabytes(b.size)]))
-      : empty('shield','No backups yet','A backup of the database and key is taken before every update.')}</section>
-    <p class="view-note">${icon('shield')}<span>Backups stay in the state volume under /state/backups, readable only by the updater. The newest ${escapeText(String(u.preferences?.keep || 5))} are kept. To restore one by hand, follow docs/updates.md.</span></p>`;
+      : empty('shield','No backups yet','A backup is taken before every update.')}</section>
+    <p class="view-note">${icon('shield')}<span>Kept in /state/backups, the newest ${escapeText(String(u.preferences?.keep || 5))}. To restore one by hand, see docs/updates.md.</span></p>`;
 }
 
 // Database: the external PostgreSQL behind the FortiGate virtual server, and the onboard fallback (dbfailover.py).
@@ -186,8 +186,8 @@ function databaseTab(u) {
   const s = x.status || {}, p = s.primary || {}, job = x.job || {}, mirror = s.mirror || {};
   const [tone,label] = dbModes[x.mode] || ['pending',escapeText(x.mode)];
   const banner = x.mode==='fallback'
-    ? `<p class="view-note error">${icon('warning')}<span>The main database has not answered since ${s.failing_since ? date(s.failing_since) : 'a moment ago'}. Stratum is running on its onboard copy: monitoring continues and history is kept here, and changes are paused. When the database answers for ${escapeText(String(x.recover_after))} seconds, Stratum switches back and sends it everything collected meanwhile.</span></p>`
-    : x.mode==='staging' ? `<p class="view-note">${icon('sync')}<span>Stratum is finishing the move. Polling and changes are paused for a moment.</span></p>` : '';
+    ? `<p class="view-note error">${icon('warning')}<span>The main database has not answered since ${s.failing_since ? date(s.failing_since) : 'a moment ago'}. Monitoring continues on the onboard copy; changes are paused. Stratum switches back after ${escapeText(String(x.recover_after))} good seconds and copies everything over.</span></p>`
+    : x.mode==='staging' ? `<p class="view-note">${icon('sync')}<span>Finishing the move. Polling and changes are paused for a moment.</span></p>` : '';
   const replication = p.standbys==null ? '—'
     : p.standbys===0 ? 'Single server <span>no standby</span>'
     : `${escapeText(String(p.standbys))} standby${p.standbys>1 ? 's' : ''} <span>${p.synchronous ? 'synchronous' : 'asynchronous'}${p.replay_lag!=null ? ', '+escapeText(String(p.replay_lag))+' s behind' : ''}</span>`;
@@ -205,7 +205,7 @@ function databaseTab(u) {
     ${x.fallback && x.external && x.mode==='primary' ? '<div class="actions"><button type="button" id="db-mirror">Refresh onboard copy</button></div>' : ''}</section>`;
   const running = ['queued','running'].includes(job.state);
   const progress = job.state ? `<section class="panel"><div class="panel-title"><h2>${running ? 'Preparing the external database' : job.state==='succeeded' ? 'Moved to the external database' : 'The move stopped'}</h2><span class="badge ${running ? 'partial' : job.state==='succeeded' ? 'online' : 'error'}">${escapeText(job.state)}</span></div>
-    ${stepList(job.steps || [])}${job.error ? `<p class="settings-form">${escapeText(job.error)} Nothing changed on this installation; it keeps using the database it had.</p>` : ''}</section>` : '';
+    ${stepList(job.steps || [])}${job.error ? `<p class="settings-form">${escapeText(job.error)} Nothing changed; the old database stays in use.</p>` : ''}</section>` : '';
   const sslmodes = [['verify-full','Verify certificate and host name'],['verify-ca','Verify certificate'],['require','Encrypt without verifying'],
     ...(x.plaintext_allowed ? [['disable','No encryption (lab only)']] : [])];
   const form = running ? '' : `<form id="db-connect" class="settings-stack"><section class="panel"><div class="panel-title"><h2>${x.chosen ? 'Move to another external database' : 'Connect the external database'}</h2></div><div class="settings-form">
@@ -216,8 +216,8 @@ function databaseTab(u) {
       <label>Password<input type="password" name="password" maxlength="512" autocomplete="new-password"></label>
       <label>TLS<select name="sslmode">${sslmodes.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>
       <label>CA certificate (PEM)<textarea name="ca_pem" rows="3" placeholder="Leave blank to use the system trust store"></textarea></label>
-      <p>Use an empty database and a user that owns it. For one server, enter its name or IP address and make sure TLS is on. For a Patroni cluster behind a FortiGate, enter the virtual server's address and run install-database.sh on the leader to create the user and print these settings.</p>
-      <p>Prepare and switch builds the schema on the new database, copies every table and its history while monitoring keeps running, pauses for a few seconds to copy the last changes and check the row counts, then switches. ${x.cluster ? 'Every node of the cluster follows within seconds.' : ''} The onboard database stays as the fallback.</p></div></section>
+      <p>Use an empty database, a user that owns it, and TLS. For Patroni behind a FortiGate, enter the virtual server's address and run install-database.sh on the leader for these settings.</p>
+      <p>Copies everything while monitoring runs, pauses for a few seconds to check, then switches. ${x.cluster ? 'Every node of the cluster follows within seconds.' : ''} The onboard database stays as fallback.</p></div></section>
     <div class="actions"><button type="button" id="db-test">Test</button><button class="primary" ${dbTest?.ok ? '' : 'disabled'}>Prepare and switch</button><small role="status">${escapeText(dbNote)}</small></div>
     <div id="db-results">${dbTest ? dbChecks(dbTest.checks) : ''}</div></form>`;
   return `<div id="db-status">${banner}${status}${progress}</div>${form}`;
@@ -252,14 +252,14 @@ function readWrites(force=false) {
     .finally(()=>{ if (page==='settings' && settingsTab==='writes') settingsPage() });
 }
 const writeOptions = [
-  ['ports','Port changes','Administrators can configure a switch port from the device page: access or trunk, VLANs, description, shut down and more. Stratum reads the port first, shows the exact change for review, reads it back afterwards and restores the old settings if the switch did not take them. On unless you turn it off. Cisco IOS, IOS XE and NX-OS, Arista EOS and HPE Aruba CX. Changes to the Wi-Fi of a Catalyst 9800 need this too, and are allowed for each controller on its own.'],
-  ['quarantine','Block clients on controllers and firewalls','Administrators can quarantine a client by its MAC address on a Catalyst 9800, a UniFi console or a FortiGate, or by its IP address at a FortiGate that allows it under Configure › Access. Stratum adds one entry, reads it back, and removes only its own entry on release. UniFi has no published call for this, so Stratum uses the one behind the console\'s own Block button. Moving a client to a quarantine VLAN or shutting its port follows Port changes instead.'],
-  ['logins','Password changes on switches','Administrators can change the password Stratum signs in with, and a site\'s SNMP user, on many switches at once under Configuration › Switch passwords. Stratum checks that the new one works before the old one goes, and saves the switch\'s configuration. IOS XE, IOS, NX-OS, Arista EOS and Aruba CX (login password only).'],
-  ['save_startup','Save to startup','Administrators can save a switch\'s running configuration to its startup configuration from the device page. Works for switches the server polls and switches at Stratum Relay sites.'],
-  ['restart','Scheduled restarts','Administrators can schedule a restart in the site\'s time zone from the device page (Schedule). Stratum checks the device clock and NTP first and does nothing if the clock is off. Cisco, Arista, Juniper and HPE Aruba CX.'],
-  ['firmware','Scheduled software updates','Administrators can upload Cisco Catalyst 9000 images and schedule an update. The image is copied to the switch ahead of time; at the scheduled time the switch activates it and rolls back on its own if Stratum cannot confirm it.'],
-  ['capture','Packet capture on switches','Administrators can capture packets on a port of a Catalyst switch with IOS XE from Troubleshooting, for up to a minute. The switch\'s configuration does not change, but the capture uses its processor, and captured packets can hold private data. Captures on a Stratum Relay\'s own network card do not need this.'],
-  ['console','Configure-mode console','Administrators of an organization can open an SSH console in configure mode from the device page, using the monitoring login or one they enter. Stratum cannot limit what is typed, so this is a device write. While it is off, the console opens only in Observe mode with a read-only login.'],
+  ['ports','Port changes','Configure switch ports from the device page. Every change is reviewed, read back and undone if the switch did not take it. Cisco IOS, IOS XE and NX-OS, Arista EOS and Aruba CX. Also needed for Catalyst 9800 Wi-Fi changes. On by default.'],
+  ['quarantine','Block clients on controllers and firewalls','Block a client on a Catalyst 9800, UniFi console or FortiGate. Stratum removes only its own entry on release. Quarantine by VLAN or port follows Port changes instead.'],
+  ['logins','Password changes on switches','Change Stratum\'s password and SNMP user on many switches at once. The new one is tested before the old one goes, and the configuration is saved. Cisco, Arista EOS and Aruba CX (login password only).'],
+  ['save_startup','Save to startup','Save the running configuration to startup from the device page.'],
+  ['restart','Scheduled restarts','Schedule a restart in the site\'s time zone. Skipped if the device clock is off. Cisco, Arista, Juniper and Aruba CX.'],
+  ['firmware','Scheduled software updates','Upload Catalyst 9000 images and schedule updates. A switch rolls back by itself if Stratum cannot confirm it.'],
+  ['capture','Packet capture on switches','Capture packets on a Catalyst IOS XE port, up to a minute. Uses the switch\'s processor, and captures can hold private data. A Stratum Relay\'s own network card does not need this.'],
+  ['console','Configure-mode console','Open an SSH console in configure mode. Stratum cannot limit what is typed. When off, the console is read-only.'],
 ];
 function writesTab() {
   if (preview()) return `<section class="panel">${empty('lock','Device writes need Stratum Core','')}</section>`;
@@ -269,10 +269,10 @@ function writesTab() {
   const latest = Object.values(w.writes || {save_startup:w}).filter(x=>x.updated).sort((a,b)=>b.updated-a.updated)[0];
   const changed = latest?.actor ? `<p class="report-note-muted">Last changed by ${escapeText(latest.actor)} on ${date(latest.updated)}.</p>` : '';
   const anyOn = Object.values(w.writes || {save_startup:w}).some(x=>x.enabled);
-  const forced = w.forced ? '<p class="report-note-muted">Device writes are on for this whole installation (Stratum ChangeGuard), so this stays on.</p>' : '';
+  const forced = w.forced ? '<p class="report-note-muted">On for this whole installation (Stratum ChangeGuard).</p>' : '';
   return `<section class="panel writes-panel"><div class="panel-title"><h2>Device writes</h2>
       <span class="badge ${anyOn ? 'online' : 'stale'}">${anyOn ? 'On' : 'Off'}</span></div>
-    <div class="writes-body"><p>Choose which changes administrators can make to devices from Stratum. Port changes and the configure-mode console are on by default; the others are off until you turn them on.</p>
+    <div class="writes-body"><p>What administrators can change on devices. Port changes and the configure-mode console are on by default.</p>
     ${writeOptions.map(([name,title,text])=>{
       const item = (w.writes || {})[name] || (name==='save_startup' ? w : {enabled:name==='ports'});
       return `<label class="writes-option"><input type="checkbox" data-write="${name}" ${item.enabled ? 'checked' : ''} ${w.forced || !platformAdmin ? 'disabled' : ''}>
@@ -315,7 +315,7 @@ function apiTab() {
   const orgs = a.organizations;
   const tone = {active:'online',expired:'stale',revoked:'error'};
   const shown = apiShown ? `<section class="panel api-secret" role="status"><div class="panel-title"><h2>${apiShown.kind==='token' ? 'Copy the new token now' : 'Copy the signing secret now'}</h2></div>
-      <div class="writes-body"><p>${apiShown.kind==='token' ? `This is the only time Stratum shows it. Send it as <code>Authorization: Bearer &lt;token&gt;</code>.` : 'This is the only time Stratum shows it. Check each delivery with it (see the X-Stratum-Signature header in the API guide).'}</p>
+      <div class="writes-body"><p>${apiShown.kind==='token' ? `Shown only once. Send it as <code>Authorization: Bearer &lt;token&gt;</code>.` : 'Shown only once. Use it to check each delivery (X-Stratum-Signature, see the API guide).'}</p>
       <div class="update-command"><code class="mono">${escapeText(apiShown.value)}</code><button type="button" data-api-copy="${escapeText(apiShown.value)}">${icon('copy')}<span>Copy</span></button></div>
       <p><button type="button" id="api-shown-done">I've saved it</button></p></div></section>` : '';
   const tokens = a.tokens.length ? table(['Name','Reads','Created','Expires','Last used','State',''],a.tokens.map(t=>[
@@ -331,14 +331,14 @@ function apiTab() {
     : `<div class="writes-body"><p>No webhooks yet.</p></div>`;
   return `<div id="api-access" class="settings-stack">${shown}
     <section class="panel"><div class="panel-title"><h2>Read-only API tokens</h2><span class="count">${formatCount(a.tokens.filter(t=>t.state==='active').length)}</span></div>
-      <div class="writes-body"><p>Other applications, such as Colony, read devices, status and counts from <code>/api/v1</code> with a token. A token reads one organization or one site and cannot change anything. Stratum keeps only a hash, so copy it when it is shown. <a href="./api/v1/openapi.json" target="_blank" rel="noopener">API schema</a></p></div>
+      <div class="writes-body"><p>Lets other applications read <code>/api/v1</code>. A token reads one organization or site and changes nothing. <a href="./api/v1/openapi.json" target="_blank" rel="noopener">API schema</a></p></div>
       ${tokens}
       <form id="api-token-form" class="settings-form api-new"><label>Name<input name="name" maxlength="80" required placeholder="Colony"></label>
       <label>Expires<select name="days">${a.expiry_days.map(d=>`<option value="${d}" ${d===90?'selected':''}>${expiryName(d)}</option>`).join('')}</select></label>
       ${apiScopeFields('api-token',orgs)}
       <div class="actions"><button type="submit" class="primary">Create token</button></div></form></section>
     <section class="panel"><div class="panel-title"><h2>Status webhooks</h2><span class="count">${formatCount(a.webhooks.length)}</span></div>
-      <div class="writes-body"><p>When a device goes from online to poll error, back to online, or becomes stale, Stratum posts a small signed JSON body to the address. Failed deliveries are retried for about half an hour.</p></div>
+      <div class="writes-body"><p>Stratum posts signed JSON when a device goes offline, comes back or becomes stale. Failed deliveries are retried for half an hour.</p></div>
       ${hooks}
       <form id="api-hook-form" class="settings-form api-new"><label>Name<input name="name" maxlength="80" required placeholder="Colony alerts"></label>
       <label>Address<input name="url" maxlength="500" required placeholder="https://colony.example.net/webhooks/stratum"></label>
@@ -425,7 +425,7 @@ function clusterTab() {
   const history = `<section class="panel"><div class="panel-title"><h2>Role changes</h2><span class="count">${formatCount((c.events || []).length)}</span></div>
     ${(c.events || []).length ? table(['When','Node','Change','Detail'],c.events.map(e=>[date(e.stamp),`<span class="mono">${escapeText(e.node)}</span>`,escapeText(e.kind),escapeText(e.detail || '')]))
       : empty('history','No role changes','Failovers and demotions are listed here.')}</section>`;
-  return `<p class="view-note">${icon('shield')}<span>Failover, replication problems and degraded service are also written to the System log as cluster events (IDs 1900–1905) and forwarded with your log destinations.</span></p>
+  return `<p class="view-note">${icon('shield')}<span>Cluster events (IDs 1900–1905) are also in the System log and your log destinations.</span></p>
     ${clusterNote ? `<p class="alert">${escapeText(clusterNote)}</p>` : ''}${summary}${roles}<div class="update-grid">${database}${polling}</div>${c.ha?.enabled ? history : ''}`;
 }
 
@@ -447,7 +447,7 @@ function loggingTab() {
   const services = Object.entries(status);
   const live = services.length ? table(['Service','Journal','PostgreSQL','Held for retry','Checked'],services.map(([name,st])=>[escapeText(name),state(st.journal),state(st.postgres),formatCount(st.held||0),date(st.at)])) : '';
   const results = `<div id="log-results">${logResults ? logResultList(logResults) : ''}</div>`;
-  return `<p class="view-note">${icon('list')}<span>Every service writes its events to the container output and keeps warnings, errors and key events on the System log page. Choose where else to keep the full journal. Each event has a numeric event ID; see docs/logging.md for the catalog.</span></p>
+  return `<p class="view-note">${icon('list')}<span>Warnings, errors and key events are on the System log page. Choose where else to keep everything. Event IDs: docs/logging.md.</span></p>
   <form id="log-settings" class="settings-stack">
     <section class="panel"><div class="panel-title"><h2>What to keep</h2></div><div class="settings-form">
       <label>Lowest level<select name="level">${opt([['debug','Debug (very detailed)'],['info','Information'],['warning','Warnings and errors'],['error','Errors only']],s.level)}</select></label></div></section>
@@ -456,7 +456,7 @@ function loggingTab() {
       <label>Folder<input name="journal.directory" maxlength="400" value="${escapeText(j.directory || '')}" placeholder="${escapeText(folder)}"></label>
       <label>Rotate at (MB)<input type="number" name="journal.max_mb" min="1" max="1024" value="${j.max_mb}"></label>
       <label>Files to keep<input type="number" name="journal.keep" min="1" max="100" value="${j.keep}"></label>
-      <p>JSON lines in stratum-api.jsonl, stratum-worker.jsonl and stratum-hub.jsonl. The folder must be inside ${escapeText(roots.join(' or '))}; mount another folder and add it to STRATUM_LOG_ROOTS to use it.</p></div></section>
+      <p>JSON lines, one file per service. The folder must be inside ${escapeText(roots.join(' or '))}; add others to STRATUM_LOG_ROOTS.</p></div></section>
     <section class="panel"><div class="panel-title"><h2>External PostgreSQL</h2>${state(p.enabled ? (status.api?.postgres ?? 'ok') : null)}</div><div class="settings-form">
       <label class="inline"><input type="checkbox" name="postgres.enabled" ${p.enabled ? 'checked' : ''}> Write every event to a PostgreSQL table</label>
       <label>Host<input name="postgres.host" maxlength="253" value="${escapeText(p.host)}" placeholder="logs.example.net"></label>
@@ -468,7 +468,7 @@ function loggingTab() {
       <label>TLS<select name="postgres.sslmode">${opt([['verify-full','Verify certificate and host name'],['verify-ca','Verify certificate'],['require','Encrypt without verifying']],p.sslmode)}</select></label>
       <label>CA certificate (PEM)<textarea name="postgres.ca_pem" rows="3" placeholder="${p.has_ca ? 'Saved. Paste a new one to replace it' : 'Leave blank to use the system trust store'}"></textarea></label>
       ${p.has_ca ? '<label class="inline"><input type="checkbox" name="postgres.clear_ca"> Remove the saved CA certificate</label>' : ''}
-      <p>TLS is always required; unencrypted connections are refused. The password and certificate are stored encrypted. Stratum creates the table if it is missing; the user needs CREATE on the schema the first time, then INSERT.</p></div></section>
+      <p>TLS is required. Stratum creates the table; the user needs CREATE once, then INSERT.</p></div></section>
     ${forward ? `<section class="panel"><div class="panel-title"><h2>SIEM forwarding</h2><span class="badge online">${escapeText(forward)}</span></div><p class="settings-form">Set with STRATUM_LOG_FORWARD in the install folder's .env.</p></section>` : ''}
     <div class="actions"><button type="button" id="log-test">Test</button><button class="primary">Save</button><small role="status">${escapeText(logNote)}</small></div>${results}
   </form>${live ? `<section class="panel"><div class="panel-title"><h2>Services</h2></div>${live}</section>` : ''}`;
@@ -492,7 +492,7 @@ function haSetup() {
   return `<form id="ha-setup" class="panel" autocomplete="off">
     <div class="panel-title"><h2>Stratum Continuity</h2><span class="badge">New installation</span></div>
     <div class="ha-intro"><span>${icon('shield')}</span><div><strong>High availability: two application hosts, one independent vote</strong>
-    <p>A and B each run Stratum, PostgreSQL and a load balancer. A small VM can provide the deciding vote across routed networks.</p></div></div>
+    <p>A and B run Stratum, PostgreSQL and a load balancer. C, a small VM, has the deciding vote.</p></div></div>
     <div id="ha-inputs">
     <fieldset><legend>1 &nbsp; Linux Docker hosts</legend><label class="ha-mode">Deployment<select name="mode"><option value="routed">Routed networks · Two hosts + small witness VM</option><option value="vip">Shared subnet · Three full hosts + floating IP</option></select></label><div class="ha-fields">
       ${field('a','Host A · App + database','10.80.0.11')}
@@ -503,12 +503,12 @@ function haSetup() {
       ${field('host','Stratum Relay DNS name','hub.example.net','maxlength="253"')}
       ${field('networks','Management networks · comma-separated CIDRs','10.40.0.0/16, 10.60.0.0/16','maxlength="1400"')}
     </div>
-    <p id="ha-routed">A and B need stable addresses reachable from your sites. Publish both load balancers under one DNS name. C only needs private connectivity to A and B. While a database is offline, the other can accept writes without a second copy.</p>
+    <p id="ha-routed">A and B need stable addresses your sites can reach, under one DNS name. C only needs to reach A and B. While one database is offline, there is no second copy.</p>
     <div id="ha-lan" hidden><div class="ha-fields">
       ${field('vip','Floating IP / prefix','10.80.0.20/24','disabled')}
       ${field('vrid','VRRP group','51','type="number" min="1" max="255" value="51" disabled')}
     </div>
-    <p>Use three independent hosts on one private subnet. Reserve a free address and a unique VRRP group. Allow IP protocol 112 between A and B.</p>
+    <p>Three hosts on one private subnet. Reserve a free address and a VRRP group, and allow IP protocol 112 between A and B.</p>
     <label class="inline"><input type="checkbox" name="confirmed" disabled required> My network allows a floating IP to move between A and B.</label></div></fieldset>
     <div class="actions"><button class="primary" ${preview()?'disabled':''}>Review setup</button><small role="status">${preview()?'Sign in as a platform administrator to validate a plan.':'Checks addresses only. No deployment changes.'}</small></div>
     </div><div id="ha-review" hidden></div></form>`;
@@ -520,7 +520,7 @@ function haReview(p) {
   const edges=p.nodes.split(',').slice(0,2).map(escapeText).join(' and ');
   const copy=(value)=>`<div class="ha-command"><code>${escapeText(value)}</code><button type="button" data-ha-copy>Copy</button></div>`;
   return `<div class="actions"><button type="button" id="ha-edit">Edit addresses</button><span class="badge online">Address checks passed</span></div>
-    <p>Copy the same verified stratum.run file to each fresh Linux host. These steps create a new cluster. They do not migrate your existing inventory, users or Stratum Relay keys.</p>
+    <p>Copy the same verified stratum.run to each fresh Linux host. This makes a new cluster; existing inventory, users and Stratum Relay keys are not moved.</p>
     <h3>1 &nbsp; Generate once on A</h3>${copy(command)}
     <h3>2 &nbsp; Transfer the matching files privately</h3>
     <p>On A, keep <code>/opt/stratum/ha-secrets/a</code> in place. Transfer only the matching folder (including the hidden <code>.env</code> and <code>cluster-ca.pem</code>) to <code>/secure/b</code> on B and <code>/secure/c</code> on C. Keep an encrypted offline copy of all three folders.</p>
@@ -531,8 +531,8 @@ function haReview(p) {
     <p>Once healthy, create an administrator on A.</p>
     ${copy('cd /opt/stratum && sudo ./stratumctl admin')}
     <h3>4 &nbsp; Verify before switching traffic</h3>
-    ${!p.vip ? `<p>Check <b>Settings → Cluster</b> for one active app, one standby and one streaming replica. Publish <b>${escapeText(p.host)}</b> with both A records pointing to ${edges} for site TLS on 443. Exclude C. For the console, put TLS in front of both private upstreams on port 8080. Use health-checked DNS or an existing redundant frontend to remove unreachable endpoints. See <code>docs/ha.md</code>.</p>` :
-    `<p>Check <b>Settings → Cluster</b> for one active app, one standby and two streaming replicas. Put TLS in front of the private console at <code>${escapeText(p.vip.split('/')[0])}:8080</code>. Point <b>${escapeText(p.host)}</b> to the floating IP for Stratum Relays on TCP 443. See <code>docs/ha.md</code> for firewall and failover checks.</p>`}
+    ${!p.vip ? `<p>Check <b>Settings → Cluster</b> for one active app, one standby and one streaming replica. Publish <b>${escapeText(p.host)}</b> with A records for ${edges}, not C, for site TLS on 443. Put TLS in front of both consoles on port 8080. See <code>docs/ha.md</code>.</p>` :
+    `<p>Check <b>Settings → Cluster</b> for one active app, one standby and two streaming replicas. Put TLS in front of <code>${escapeText(p.vip.split('/')[0])}:8080</code>. Point <b>${escapeText(p.host)}</b> to the floating IP for Stratum Relays on TCP 443. See <code>docs/ha.md</code>.</p>`}
     <div class="actions"><button type="button" id="ha-download">Download instructions</button>
     <button type="button" data-settings-tab="cluster" class="primary">View cluster</button></div>`;
 }
@@ -646,7 +646,7 @@ function settingsPage() {
   }
   const busy = updateBusy || u.pending || ['running','rolling back'].includes(u.run?.state);
   const can = u.enabled && !simulated && platformAdmin;
-  const note = simulated && settingsTab==='updates' ? `<p class="view-note">${icon('shield')}<span>Simulated update status. Updates need Stratum Core and the updater service.</span></p>` : '';
+  const note = simulated && settingsTab==='updates' ? `<p class="view-note">${icon('shield')}<span>Simulated. Updates need Stratum Core.</span></p>` : '';
   const body = settingsTab==='backups' ? backupsTab(u) : settingsTab==='database' ? databaseTab(u) : updatesTab(u,can,busy);
   // Keep an open select or the rollback list steady while the page refreshes.
   if (settingsTab==='updates' && document.activeElement?.closest?.('#update-preferences')) return;
@@ -731,8 +731,8 @@ $('settings-view').addEventListener('click',async e=>{
     const name = `${v.commit.slice(0,12)} (“${v.subject}”)`;
     const restore = Boolean(v.undo?.length);
     const question = restore
-      ? `Roll back to ${name}?\n\nThis version came before database changes ${v.undo.join(', ')}. To go back, Stratum restores the backup ${v.backup}${v.backup_stamp ? ' from '+date(v.backup_stamp) : ''}.\n\nEverything changed after that backup is lost: devices, sites, people, settings, audit entries and history added or changed since then.\n\nA backup of the current database is taken first and kept under Backups. Monitoring pauses for a few minutes and Stratum Relays switch to the same version.`
-      : `Roll back to ${name}?\n\nMonitoring pauses while Stratum backs up the database, switches to that version, rebuilds and checks it. Your data stays as it is. Stratum Relays switch to the same version. If a check fails, the current version comes back.`;
+      ? `Roll back to ${name}?\n\nThis version came before database changes ${v.undo.join(', ')}, so the backup ${v.backup}${v.backup_stamp ? ' from '+date(v.backup_stamp) : ''} is restored.\n\nEverything changed after that backup is lost: devices, sites, people, settings, audit entries and history.\n\nThe current database is backed up first. Monitoring pauses for a few minutes.`
+      : `Roll back to ${name}?\n\nMonitoring pauses while Stratum backs up, switches and checks. Your data stays. If a check fails, the current version comes back.`;
     if (!confirm(question)) return;
     if (restore && !confirm(`Restore the backup and lose the changes made since ${v.backup_stamp ? date(v.backup_stamp) : 'it was taken'}? This is the last confirmation.`)) return;
     updateBusy = true;
@@ -752,7 +752,7 @@ $('settings-view').addEventListener('click',async e=>{
   if (!button || !updateInfo) return;
   const apply = button.id === 'update-apply';
   const target = updateInfo.available;
-  if (apply && !confirm(`Update Stratum now?\n\nThe new version is built first while monitoring keeps running. Then Stratum stops for a minute or two, backs up the database, starts the new version and checks it. If any check fails, the backup and the current version come back by themselves.`)) return;
+  if (apply && !confirm(`Update Stratum now?\n\nMonitoring stops for a minute or two. The database is backed up first, and if a check fails, the backup and the current version come back.`)) return;
   updateBusy = true;
   settingsPage();
   try {
@@ -794,8 +794,8 @@ $('settings-view').addEventListener('submit',async e=>{
     e.preventDefault();
     const form = e.target, status = form.querySelector('[role=status]'), button = form.querySelector('.primary');
     if (!dbTest?.ok || dbBusy) return;
-    const what = dbTest.same ? 'This database already holds this installation\'s data. Stratum will bring it up to date and switch to it.' : 'Stratum will build its tables on the new database, copy everything, and switch to it.';
-    if (!confirm(`${what}\n\nMonitoring keeps running. Changes pause for a few seconds at the end. The onboard database stays as the fallback.\n\nPrepare and switch now?`)) return;
+    const what = dbTest.same ? 'This database already holds this installation\'s data. Stratum updates it and switches to it.' : 'Stratum copies everything to the new database and switches to it.';
+    if (!confirm(`${what}\n\nChanges pause for a few seconds at the end. The onboard database stays as fallback.\n\nPrepare and switch now?`)) return;
     dbBusy = true; button.disabled = true; status.textContent = 'Starting…';
     try { dbInfo = await api('settings/database/connect',databaseForm(form)); dbTest = null; dbNote = '' }
     catch(err) { dbNote = err.message; status.textContent = err.message; button.disabled = false; dbBusy = false; return }

@@ -46,7 +46,7 @@ const signin = (() => {
     let publicKey;
     try { publicKey = await call('account/passkeys/options', {}) } catch (err) {
       if (!err.body?.confirm) throw err;
-      await confirm('Confirm that it is you before you add a passkey.');
+      await confirm('Confirm that it is you first.');
       publicKey = await call('account/passkeys/options', {});
     }
     publicKey.challenge = bytes(publicKey.challenge);
@@ -61,7 +61,7 @@ const signin = (() => {
   // One question at a time, however many requests wait for the answer.
   let asking = null;
   const confirm = why => asking ||= question(why).finally(() => { asking = null });
-  async function question(why = 'You have been away for a while. Confirm that it is you before you change something.') {
+  async function question(why = 'You have been away. Confirm that it is you before you change something.') {
     const ways = await call('account/confirm');
     const box = document.createElement('dialog');
     box.className = 'confirm-person';
@@ -77,7 +77,7 @@ const signin = (() => {
     box.showModal();
     return new Promise((done, stop) => {
       const end = finish => { box.close(); box.remove(); finish() };
-      const cancel = () => end(() => stop(Error('Nothing was changed, because it was not confirmed that it is you.')));
+      const cancel = () => end(() => stop(Error('Nothing was changed: you did not confirm that it is you.')));
       const attempt = async work => {
         const buttons = box.querySelectorAll('button');
         for (const b of buttons) b.disabled = true;

@@ -35,13 +35,13 @@ const ipamView = (() => {
   // What happened and what to do about it, in one or two sentences.
   function why(c) {
     const d = c.detail || {}, by = d.used_by ? ` It calls itself ${d.used_by}.` : '';
-    if (c.kind === 'declined') return `${d.server} wanted to lease this address, but something already answers on it.${by} Find that device and give it a reservation or an address outside the range.`;
+    if (c.kind === 'declined') return `${d.server} wanted to lease this address, but something already answers on it.${by} Give that device a reservation or an address outside the range.`;
     if (c.kind === 'duplicate') return d.how === 'alternating'
-      ? 'This address keeps moving between two MAC addresses. Two devices probably have it configured. A failover pair can look the same.'
-      : 'Two devices use this address at the same time. Change one of them.';
-    if (c.kind === 'mismatch') return `The DHCP server leased this address to ${d.leased_to || 'one client'}, but another device uses it.${by} It probably has the address typed in.`;
+      ? 'This address keeps moving between two MAC addresses. Probably two devices use it; a failover pair can look the same.'
+      : 'Two devices use this address. Change one of them.';
+    if (c.kind === 'mismatch') return `Leased to ${d.leased_to || 'one client'}, but another device uses it.${by} It is probably typed in there.`;
     if (c.kind === 'reported') return `${d.device} logged a duplicate address${d.times > 1 ? ` ${formatCount(d.times)} times` : ''} in the last 24 hours.`;
-    return `${d.device ? `${d.device} has` : 'A device has'} this address without a lease, inside the range ${d.server} hands out.${d.device ? '' : by} Exclude or reserve it before the server gives it to someone else.`;
+    return `${d.device ? `${d.device} has` : 'A device has'} this address without a lease, inside the range of ${d.server}.${d.device ? '' : by} Exclude or reserve it.`;
   }
   function conflictRow(c, site) {
     return `<article class="ip-conflict ${c.kind === 'static' ? 'soft' : ''}"><div>${icon('warning')}<span><b class="mono">${esc(c.ip)}</b> <strong>${esc(c.title)}</strong>${site ? ` <small>${esc(c.site)}</small>` : ''}
@@ -65,9 +65,9 @@ const ipamView = (() => {
   function agentNote(servers, site) {
     const paired = servers.filter(s => s.state !== 'waiting'), quiet = paired.filter(s => s.state === 'quiet'), old = paired.filter(s => s.old && s.current);
     if (!paired.length) return servers.length
-      ? `<p class="wclient-meta">${icon('warning')} The DHCP/DNS agent ${esc(listed(servers.map(s => s.name)))} is not set up yet, so leases, scope use and DNS names are missing.${agentButton(site, 'Finish setup')}</p>`
-      : `<p class="wclient-meta">${icon('warning')} No DHCP/DNS agent reports ${site ? `at ${esc(site)}` : 'yet'}, so leases, reservations, scope use and DNS names are missing.${agentButton(site, 'Add a DHCP/DNS agent')}</p>`;
-    return `<p class="wclient-meta">${quiet.length ? `${icon('warning')} ${esc(listed(quiet.map(s => s.name)))} ${quiet.length === 1 ? 'has' : 'have'} stopped reporting, so its figures may be old. ` : ''}Leases, reservations, scope use and DNS names come from the DHCP/DNS ${paired.length === 1 ? 'agent' : 'agents'} ${esc(listed(paired.map(s => s.name)))}.${old.length ? ` ${esc(listed(old.map(s => s.name)))} must update before scope use shows. It does so by itself through the Stratum Relay.` : ''}${agentButton(site, 'Manage agents')}</p>`;
+      ? `<p class="wclient-meta">${icon('warning')} The DHCP/DNS agent ${esc(listed(servers.map(s => s.name)))} is not set up yet, so leases and names are missing.${agentButton(site, 'Finish setup')}</p>`
+      : `<p class="wclient-meta">${icon('warning')} No DHCP/DNS agent reports ${site ? `at ${esc(site)}` : 'yet'}, so leases and names are missing.${agentButton(site, 'Add a DHCP/DNS agent')}</p>`;
+    return `<p class="wclient-meta">${quiet.length ? `${icon('warning')} ${esc(listed(quiet.map(s => s.name)))} ${quiet.length === 1 ? 'has' : 'have'} stopped reporting. Figures may be old. ` : ''}Leases and names come from the DHCP/DNS ${paired.length === 1 ? 'agent' : 'agents'} ${esc(listed(paired.map(s => s.name)))}.${old.length ? ` ${esc(listed(old.map(s => s.name)))} updates itself first; scope use shows after that.` : ''}${agentButton(site, 'Manage agents')}</p>`;
   }
   function agentPanel(data, every) {
     const without = [...new Set(data.subnets.map(s => s.site))].filter(site => !data.servers.some(s => s.site === site));
@@ -77,7 +77,7 @@ const ipamView = (() => {
       s.old ? 'After its update' : formatCount(s.scopes), formatCount(s.leases), formatCount(s.names), seen(s.last_seen)]);
     return `<section class="panel"><div class="panel-title"><h2>DHCP and DNS servers</h2>${admin ? `<button type="button" data-agents="${esc($('site').value)}">DHCP/DNS agents</button>` : ''}</div>
       <div class="ip-table">${table(['Agent', ...(every ? ['Site'] : []), 'State', 'Scopes', 'Leases', 'DNS names', 'Last report'], cells)}</div>
-      ${every && without.length ? `<p class="wclient-meta">No agent at ${esc(listed(without.slice(0, 8)))}${without.length > 8 ? ` and ${formatCount(without.length - 8)} more sites` : ''}, so leases and DNS names are missing there.</p>` : ''}</section>`;
+      ${every && without.length ? `<p class="wclient-meta">No agent at ${esc(listed(without.slice(0, 8)))}${without.length > 8 ? ` and ${formatCount(without.length - 8)} more sites` : ''}: no leases or DNS names there.</p>` : ''}</section>`;
   }
   function drawAll(root, data) {
     const every = !$('site').value, q = state.q.trim().toLowerCase();
@@ -101,9 +101,9 @@ const ipamView = (() => {
       ${agentNote(data.servers, $('site').value)}
       ${data.subnets.length ? `<div class="wclient-tools"><div class="field filter">${icon('search')}<input id="ip-search" type="search" maxlength="120" autocomplete="off" value="${esc(state.q)}" aria-label="Search subnets" placeholder="Subnet, name, VLAN or an IP address"></div>
         <div class="segmented" role="group" aria-label="Show">${[['all', 'All'], ['dhcp', 'With DHCP'], ['full', 'Almost full'], ['conflict', 'With conflicts']].map(([k, t]) => `<button type="button" data-show="${k}" aria-pressed="${state.show === k}">${t}</button>`).join('')}</div></div>
-        <p class="wclient-meta" role="status">${esc(state.note || (list.length > 500 ? `The first 500 of ${formatCount(list.length)}. Search to narrow the list.` : `${plural(list.length, 'subnet')}. Addresses count as in use when they are leased, reserved, noted or were seen in the last 24 hours.`))}</p>
+        <p class="wclient-meta" role="status">${esc(state.note || (list.length > 500 ? `The first 500 of ${formatCount(list.length)}. Search to narrow it.` : `${plural(list.length, 'subnet')}. In use: leased, reserved, noted or seen in 24 hours.`))}</p>
         ${cells.length ? `<div class="ip-table">${table(heads, cells)}</div>` : empty('search', 'No subnet matches', 'Try another search or filter.')}`
-        : empty('routing', 'No subnets yet', 'Stratum finds them in the routing tables of your switches and firewalls and in the scopes of a DHCP server within a few minutes. You can also add one yourself.')}</section>${agentPanel(data, every)}</div>`;
+        : empty('routing', 'No subnets yet', 'Found in routing tables and DHCP scopes within a few minutes. You can also add one.')}</section>${agentPanel(data, every)}</div>`;
     on(root, '[data-subnet]', b => openSubnet(b.dataset.subnet));
     on(root, '[data-show]', b => { state.show = b.dataset.show; drawAll(root, data) });
     on(root, '[data-add]', () => editSubnet());
@@ -142,7 +142,7 @@ const ipamView = (() => {
   function chart(s, data) {
     if (!data) return '<p class="net-note">Reading how full it was…</p>';
     const p = data.points;
-    if (p.length < 2) return '<p class="net-note">The chart starts once there are two hours of figures.</p>';
+    if (p.length < 2) return '<p class="net-note">The chart starts after two hours.</p>';
     const top = Math.max(...p.map(x => Math.max(x.size, x.used)), 1), x = at => ((at - data.start) / (data.end - data.start) * W).toFixed(1), y = v => (100 - v / top * 97).toFixed(2);
     const line = key => p.map((v, i) => `${i && v.at - p[i - 1].at <= data.step * 3 ? 'L' : 'M'}${x(v.at)} ${y(v[key])}`).join('');
     const words = at => new Date(at * 1000).toLocaleDateString([], {month:'short', day:'numeric'});
@@ -253,7 +253,7 @@ const ipamView = (() => {
     const typed = s?.typed || {}, sites = locations.map(l => l.name), found = (key, name) => s && !typed[key] && s[key] ? `${name} (found: ${s[key]})` : name;
     const form = panel(s ? `Edit ${s.prefix}` : 'Add subnet', (s ? '' : field('site', 'Site', sites, $('site').value || sites[0]) + field('prefix', 'Subnet, for example 10.1.2.0/24'))
       + field('name', found('name', 'Name'), null, typed.name || '', true) + field('vlan', found('vlan', 'VLAN'), null, typed.vlan || '', true) + field('gateway', found('gateway', 'Gateway'), null, typed.gateway || '', true)
-      + field('note', 'Note', null, typed.note || '', true) + '<p>This only changes the list in Stratum, not your network.</p>' + action(s ? 'Save' : 'Add subnet', true), async v => {
+      + field('note', 'Note', null, typed.note || '', true) + '<p>Your network does not change.</p>' + action(s ? 'Save' : 'Add subnet', true), async v => {
       if (v.vlan && !/^\d{1,4}$/.test(v.vlan.trim())) throw new Error('The VLAN is a number from 1 to 4094.');
       const saved = await api('ipam/subnets', {id:s?.id || '', site:s?.site || v.site, prefix:s?.prefix || v.prefix, name:v.name, vlan:v.vlan ? Number(v.vlan) : null, gateway:v.gateway, note:v.note});
       $('guide').close();
@@ -263,7 +263,7 @@ const ipamView = (() => {
     return form;
   }
   async function removeSubnet(s) {
-    if (!confirm(`Remove ${s.prefix} from the list? ${s.source === 'found' ? 'It stays away even though Stratum still finds it, until you add it again.' : ''} Your network and the notes on its addresses do not change.`)) return;
+    if (!confirm(`Remove ${s.prefix} from the list? ${s.source === 'found' ? 'It stays away until you add it again.' : ''} Your network and notes do not change.`)) return;
     try { await api(`ipam/subnets/${encodeURIComponent(s.id)}/remove`, {}); state.open = ''; state.note = `${s.prefix} removed.` }
     catch (error) { state.note = error.message }
     again();
@@ -271,7 +271,7 @@ const ipamView = (() => {
   function address(data, a) {
     const lines = a ? [['State', label[a.kind]], ['Name', a.name], ['DNS name', a.dns && a.dns + (a.dns_from ? ` (from ${a.dns_from})` : '')], ['DHCP server', a.dhcp], ['MAC address', a.mac], ['Last seen', a.seen && date(a.seen)], ['Lease ends', a.expires && date(a.expires)], ['Last used by', !a.mac && [a.last_name, a.last_mac].filter(Boolean).join(' · ')]].filter(([, v]) => v) : [];
     const change = admin ? (a ? '' : field('ip', 'IP address')) + field('name', 'What is it for?', null, a?.label || '', true) + field('note', 'Note', null, a?.note || '', true)
-      + '<p>Only a note in Stratum. It counts as in use and is not offered as free. Clear both fields to remove it.</p>' + action('Save', true) : '';
+      + '<p>Counts as in use. Clear both fields to remove it.</p>' + action('Save', true) : '';
     const form = panel(a?.ip || 'Note an address', `<dl class="net-facts slim">${lines.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${(a?.conflicts || []).map(k => data.conflicts.find(c => c.ip === a.ip && c.kind === k)).filter(Boolean).map(c => `<p><b>${esc(c.title)}</b><br>${esc(why(c))}</p>`).join('')}
       ${a?.mac || a?.states.includes('leased') ? '<button type="button" data-client>Everything about this client</button>' : ''}${a?.device ? '<button type="button" data-device>Open device</button>' : ''}${change}`, admin ? async v => {
       const ip = a?.ip || v.ip.trim();
@@ -308,7 +308,7 @@ const ipamView = (() => {
   }
   function openSubnet(id) { Object.assign(state, {open:id, find:'', only:'used', start:0, note:''}); charts = {}; again(); scrollTo({top:0}) }
   async function show(root, current) {
-    if (preview()) { root.innerHTML = demoOnly('IP addresses','It needs Stratum Core, which compares routing tables, DHCP scopes and client reports.'); return }
+    if (preview()) { root.innerHTML = demoOnly('IP addresses','It needs Stratum Core.'); return }
     const scope = tenant + '|' + $('site').value;
     if (root.ipamScope !== scope) { Object.assign(state, {open:'', q:'', find:'', start:0, note:''}); root.ipamScope = scope; root.ipamKey = null; charts = {} }
     const wanted = state.open;

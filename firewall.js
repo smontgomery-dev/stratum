@@ -43,18 +43,18 @@ const firewallView = (() => {
     const hints = {
       pfsense: `Status &gt; System Logs &gt; Settings &gt; Remote Logging Options: tick <b>Send log messages to remote syslog server</b>, enter <code>${ip}:${port}</code> and choose <b>Firewall Events</b>, <b>DHCP service events</b> and <b>General System Events</b> (DNS Resolver). Turn on logging for the rules you want to see.`,
       opnsense: `System &gt; Settings &gt; Logging &gt; Remote: add a destination, transport UDP(4), host <code>${ip}</code>, port ${port}, applications <b>filter (filterlog)</b>, <b>dhcpd</b> and <b>unbound</b>.`,
-      unifi: `In UniFi Network, search the settings for <b>Activity Logging</b> (<b>Remote Syslog Server</b> on older releases), choose <b>SIEM Server</b>, enter <code>${ip}</code> port ${port}, and send the <b>Security</b> events. Then turn on logging in the firewall policies you want to see. To notice port scans, Stratum needs the connections that are blocked from the zone External to the zone Gateway: if UniFi's own block policy there cannot log, add one of your own below the ones that allow, with logging on.`,
-      fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port ${port}\nend</code></pre>Set <b>Log Allowed Traffic</b> to <b>All Sessions</b> on the policies you want to see. Security events come from the security profiles on those policies (IPS, antivirus, web filter, application control, DNS filter). In the DNS filter profile, turn on <b>Log all DNS queries and responses</b>: without it Stratum sees only a few of the names your clients look up. VPN, sign-ins and configuration changes are sent as they are.`,
+      unifi: `In UniFi Network, search the settings for <b>Activity Logging</b> (<b>Remote Syslog Server</b> on older releases), choose <b>SIEM Server</b>, enter <code>${ip}</code> port ${port}, and send the <b>Security</b> events. Turn on logging in the policies you want to see. To notice port scans, log what is blocked from zone External to zone Gateway.`,
+      fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port ${port}\nend</code></pre>Set <b>Log Allowed Traffic</b> to <b>All Sessions</b> on the policies you want to see, and turn on <b>Log all DNS queries and responses</b> in the DNS filter profile.`,
       paloalto: `Device &gt; Server Profiles &gt; Syslog: add <code>${ip}</code>, UDP ${port}, BSD format. Then Objects &gt; Log Forwarding: send Traffic, Threat and GlobalProtect logs to that profile and attach it to your security rules.`,
       asa: `<pre><code>logging enable\nlogging timestamp\nlogging trap informational\nlogging host &lt;interface&gt; ${ip}${port === 514 ? '' : ` udp/${port}`}</code></pre>On Firepower Threat Defense, add the same host with UDP ${port} under Devices &gt; Platform Settings &gt; Syslog in the management center.`,
-      watchguard: `Fireware Web UI: System &gt; Logging &gt; Syslog Server: tick <b>Send log messages to these syslog servers</b>, add <code>${ip}</code> port ${port}, format <b>Syslog</b>, with the Traffic, Alarm and Event types. Turn on <b>Send a log message</b> (Logging) in the policies you want to see. To notice port scans, Stratum needs what the Firebox denies: keep logging on for unhandled packets in Firewall &gt; Default Packet Handling, and turn it on for blocked sites in Firewall &gt; Blocked Sites &gt; Settings.`,
+      watchguard: `Fireware Web UI: System &gt; Logging &gt; Syslog Server: tick <b>Send log messages to these syslog servers</b>, add <code>${ip}</code> port ${port}, format <b>Syslog</b>, with Traffic, Alarm and Event. Turn on <b>Send a log message</b> in the policies you want to see. To notice port scans, log unhandled packets (Firewall &gt; Default Packet Handling) and blocked sites (Firewall &gt; Blocked Sites &gt; Settings).`,
       sonicwall: `Device &gt; Log &gt; Syslog: add a syslog server <code>${ip}</code>, port ${port}, and choose the default syslog format.`,
       sophos: `System services &gt; Log settings: add a syslog server <code>${ip}</code>, UDP ${port}, then tick Firewall, DHCP, DNS and IPS logs for it.`,
       meraki: `Network-wide &gt; General &gt; Reporting: add a syslog server <code>${ip}</code> port ${port} with roles <b>Appliance event log</b>, <b>Appliance flows</b> and <b>Security events</b>. Turn on <b>Syslog</b> logging for the rules you want to see under Security &amp; SD-WAN &gt; Configure &gt; Firewall.`,
       mikrotik: `<pre><code>/system logging action add name=stratum target=remote remote=${ip} remote-port=${port}\n/system logging add topics=firewall action=stratum\n/system logging add topics=dhcp action=stratum\n/system logging add topics=dns action=stratum</code></pre>Add <code>log=yes</code> to the filter rules you want to see.`,
       linux: `rsyslog: add <code>*.* @${ip}:${port}</code> to a file in <code>/etc/rsyslog.d/</code> and restart rsyslog. Add a <code>LOG</code> (iptables) or <code>log</code> (nftables) action to the rules you want to see; dnsmasq and ISC dhcpd logs are read too.`,
     };
-    return hints[vendor] || `Point the firewall's remote syslog at <code>${ip}</code> on UDP ${port} (or TLS 6514 with the certificate from Syslog and traps). Stratum reads common firewall, DHCP and DNS formats.`;
+    return hints[vendor] || `Point the firewall's remote syslog at <code>${ip}</code> on UDP ${port} (or TLS 6514 with the certificate from Syslog and traps).`;
   }
 
   // The syslog step: the connector's port and the firewall commands that use it.
@@ -104,7 +104,7 @@ const firewallView = (() => {
        <label>Address the firewall sends syslog from<input name="address" maxlength="15" required placeholder="192.168.1.1" inputmode="decimal"></label>` +
       field('vendor', 'Make', vendors.map(v => [v, vendorNames[v] || v]), 'auto') +
       `<div data-logs></div>
-       <p>The address must be inside the site's management networks. Its messages count against a larger allowance at the Stratum Relay, and only traffic, DNS, DHCP and security lines are kept. The Stratum Relay picks the change up within a minute, with no restart.</p>` +
+       <p>The address must be inside the site's management networks. Works within a minute.</p>` +
       `<footer>${action('Add', true)}</footer>`,
       async values => {
         // The port first: when it is refused, nothing is added and the form stays as typed.
@@ -117,7 +117,7 @@ const firewallView = (() => {
     const {site, vendor} = form.elements;
     const cloud = document.createElement('p');
     cloud.hidden = true;
-    cloud.innerHTML = '<b>A Meraki MX starts with an API key.</b> The setup then guides you through syslog and SNMP. <button type="button" class="primary">Set up Cisco Meraki</button>';
+    cloud.innerHTML = '<b>A Meraki MX starts with an API key.</b> <button type="button" class="primary">Set up Cisco Meraki</button>';
     cloud.lastElementChild.onclick = () => { logs.stop(); $('guide').close(); merakiNetworks.open(site.value) };
     if (!currentUser.scope) vendor.closest('label').after(cloud);
     const logs = logSetup(form.querySelector('[data-logs]'), site.value, vendor.value);
@@ -142,7 +142,7 @@ const firewallView = (() => {
         <p><small>${f.device && !f.last_seen ? `Security events ${number(f.events)}. Connections and sign-ins need its syslog.${admin && !currentUser.scope ? ' Choose Syslog and SNMP to set it up.' : ''}` : `${number(f.messages)} messages · traffic ${number(f.traffic)} · DNS ${number(f.dns)} · DHCP ${number(f.dhcp)} · events ${number(f.events)}`}</small>${reports(f)}</p>
         ${!f.last_seen && !f.device ? `<details><summary>How to point it here</summary><p>${setupHint(f.vendor, receiver(f.site))}</p></details>` : ''}</article>`;
     }).join('');
-    return rows || `<p>No firewall added yet. ${admin ? 'Add one, then point its remote syslog at the Stratum Relay of its site.' : 'An administrator can add one.'}</p>`;
+    return rows || `<p>No firewall added yet. ${admin ? 'Add one, then point its syslog at the site\'s Stratum Relay.' : 'An administrator can add one.'}</p>`;
   }
 
   // What a FortiGate's security profiles sent (firewall_logs._note_profiles): {name: [lines, last seen]}.
@@ -155,8 +155,8 @@ const firewallView = (() => {
   }
   const words = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list.at(-1);
   const profileSteps = `<details data-keep="profile-steps"><summary>What to turn on in the FortiGate</summary><ol>
-      <li><b>Policy &amp; Objects › Firewall Policy</b>: open the policy that lets your clients out to the internet.</li>
-      <li>Under <b>Security Profiles</b>, turn on AntiVirus, Web Filter, DNS Filter, Application Control and IPS.</li>
+      <li><b>Policy &amp; Objects › Firewall Policy</b>: open your clients' internet policy.</li>
+      <li>Turn on AntiVirus, Web Filter, DNS Filter, Application Control and IPS under <b>Security Profiles</b>.</li>
       <li>Set <b>Log Allowed Traffic</b> to <b>All Sessions</b>.</li></ol></details>`;
   // Why no security event is listed, one line per firewall in view.
   function whyQuiet(list) {
@@ -165,16 +165,16 @@ const firewallView = (() => {
     let steps = false;
     const lines = seen.map(f => {
       const name = `<b>${esc(f.name)}</b>`;
-      if (recent(f.cloud_read)) return `${name} is working: the Meraki dashboard lists no security event in this window. They need the Advanced Security license, with intrusion prevention and malware protection turned on.`;
+      if (recent(f.cloud_read)) return `${name}: no security events in this window. They need the Advanced Security license, with intrusion prevention and malware protection on.`;
       if (!f.last_seen) return `${name} has not sent any log yet.`;
-      if (f.last_seen < since) return `${name} has sent nothing in this window. Its last message came ${esc(date(f.last_seen))}.`;
+      if (f.last_seen < since) return `${name} sent nothing in this window. Last message ${esc(date(f.last_seen))}.`;
       const forti = f.vendor === 'fortigate' || profiles(f).length;
-      if (!forti) return `${name} reported no threat. Its security events come from intrusion prevention, antivirus, web filter and application control, when they are on and logged.`;
-      if (!f.profiles) return `${name} sends logs. Stratum has not read a new one since it was updated, so it cannot say yet which security profiles report.`;
+      if (!forti) return `${name} reported no threat.`;
+      if (!f.profiles) return `${name} sends logs. Which security profiles report is not known yet.`;
       const active = profiles(f).filter(([, [, last]]) => last >= since).map(([k]) => profileName[k] || k);
-      if (active.length) return `${name} is working: its ${esc(words(active))} sent logs in this window, and none of them blocked anything or found a threat.`;
+      if (active.length) return `${name} is working: its ${esc(words(active))} found nothing.`;
       steps = true;
-      return `${name} sends logs, but none from a security profile in this window. Either no profile is on in its policies, or nothing they log has happened.`;
+      return `${name} sends logs, but none from a security profile. Check that profiles are on in its policies.`;
     });
     return `<div class="net-note">${lines.map(l => `<p>${l}</p>`).join('')}${steps ? profileSteps : ''}</div>`;
   }
@@ -237,7 +237,7 @@ const firewallView = (() => {
         ${tile('Blocked connections', number(blocked.hits), 'Stopped by a firewall rule', 'traffic', 'data-with="block"')}
         ${tile('Allowed connections', number(allowed.hits), `${number(allowed.sources)} active clients`, 'traffic', 'data-with="allow"')}
         ${tile('Data', bytes(allowed.bytes), 'As the firewall logged it', 'traffic')}</div>
-      <section class="panel fwlog-panel"><div class="panel-title"><h2>Connections</h2></div>${chart || quiet('No traffic lines in this window. Turn on logging for allowed traffic to see it here.')}
+      <section class="panel fwlog-panel"><div class="panel-title"><h2>Connections</h2></div>${chart || quiet('No traffic in this window. Turn on logging for allowed traffic.')}
         <div class="top-grid">
           ${top('Top clients', s.clients, r => r.hits, r => link(r.address, names[r.address] || r.address), r => `${count(Number(r.destinations), 'destination')}${size(r)}`, 'Nothing yet.')}
           ${top('Top destinations', s.destinations, r => r.hits, r => link(r.address, places[r.address] || names[r.address] || r.address), r => `${count(Number(r.clients), 'client')}${size(r)}`, 'Nothing yet.')}
@@ -259,17 +259,17 @@ const firewallView = (() => {
     return panelOf('Traffic log', total(d, 'entry', 'entries'), `${search(view, 'IP address, host name, port, application or rule')}
       ${pills([['','All'],['allow','Allowed'],['block','Blocked']], view.action, 'action', 'Which connections')}
       ${d.rows.length ? byDay(d.rows, r => r.bucket, rows => `<div class="table-scroll"><table class="hist-table auth-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`)
-        : quiet(view.q || view.action ? 'No connection in this window fits.' : 'No traffic lines in this window. Turn on logging for allowed traffic on the firewall to see it here.')}
-      ${more(d)}<p class="net-note">Connections between the same two addresses on the same port are added up per ten minutes. Rule and application are the last ones the firewall named.</p>`);
+        : quiet(view.q || view.action ? 'No connection in this window fits.' : 'No traffic in this window. Turn on logging for allowed traffic on the firewall.')}
+      ${more(d)}<p class="net-note">Added up per ten minutes. Rule and application are the last ones named.</p>`);
   }
 
   const about = {
     security:{title:'Security events', hint:'Threat, website, IP address, host name or rule', kinds:'Which kind',
-      empty:'No security events in this window. They come from the firewall\'s security profiles.', note:'Websites, applications and lookups that the firewall let through are listed only when it calls them dangerous. The others are under Traffic log and DNS.'},
+      empty:'No security events in this window.', note:'Allowed websites and lookups are listed only when the firewall calls them dangerous.'},
     vpn:{title:'VPN', hint:'User, IP address, tunnel or message', kinds:'Which VPN',
-      empty:'No VPN messages in this window.', note:'Who is connected now is on Network › Client VPN, and the state of each tunnel on Network › VPN tunnels.'},
+      empty:'No VPN messages in this window.', note:'Connected now: Network › Client VPN. Tunnels: Network › VPN tunnels.'},
     admin:{title:'Admin and system', hint:'User, IP address, setting or message', kinds:'Which kind',
-      empty:'No sign-ins, configuration changes or system messages in this window.', note:'For a configuration change the log names what was changed. New values are left out because they can hold passwords.'},
+      empty:'No sign-ins, changes or system messages in this window.', note:'New values are left out because they can hold passwords.'},
   };
   function eventLine(r, d, group) {
     const [tone, word] = outcome[r.action] || [];
@@ -303,8 +303,8 @@ const firewallView = (() => {
     const names = s.clients_named || {};
     return `<h2>Most looked-up names</h2>${table(['Name','Lookups','Clients',''],
         s.domains.map(d => `<tr><td><code>${esc(d.name)}</code></td><td>${number(d.hits)}</td><td>${number(d.clients)}</td><td>${d.blocked ? '<span class="badge partial">Blocked</span>' : ''}</td></tr>`),
-        'No DNS lines in this window. Send the firewall\'s DNS resolver logs (Unbound, dnsmasq) to see names here. On a FortiGate, use a DNS filter profile that logs all queries.')}
-      ${quiet('A FortiGate logs every lookup only when its DNS filter profile has “Log all DNS queries and responses” on. Clients that ask a DNS server inside your network do not pass the firewall: add a DHCP/DNS agent on that server.')}
+        'No DNS in this window. Send the DNS resolver logs; on a FortiGate, let the DNS filter profile log all queries.')}
+      ${quiet('A FortiGate needs “Log all DNS queries and responses” on. For a DNS server inside your network, add a DHCP/DNS agent on it.')}
       <h2>Blocked names</h2>${table(['Name','Lookups','Clients'],
         s.blocked_domains.map(d => `<tr><td><code>${esc(d.name)}</code></td><td>${number(d.hits)}</td><td>${number(d.clients)}</td></tr>`), 'Nothing blocked in this window.')}
       <h2>Busiest DNS clients</h2>${table(['Client','Lookups','Names'],
@@ -312,10 +312,10 @@ const firewallView = (() => {
   }
 
   function dhcpTab(s) {
-    return `<p>Leases seen in DHCP log lines. They also name clients on the other tabs.</p>${table(['Host name','IP address','MAC address','Site','First seen','Last seen','State'],
+    return `${table(['Host name','IP address','MAC address','Site','First seen','Last seen','State'],
       s.leases.map(l => `<tr><td>${esc(l.hostname || '—')}</td><td>${esc(l.ip || '—')}</td><td><code>${esc(l.mac)}</code></td><td>${esc(l.site)}</td>
         <td>${esc(date(l.first_seen))}</td><td>${esc(date(l.last_seen))}</td><td>${esc(l.state || '')}</td></tr>`),
-      'No DHCP lines yet. Send the firewall\'s DHCP server logs to see leases here.')}`;
+      'No leases yet. Send the firewall\'s DHCP server logs.')}`;
   }
 
   const tabs = {overview:'Overview', traffic:'Traffic log', security:'Security events', vpn:'VPN', admin:'Admin and system', dns:'DNS', dhcp:'DHCP'};
@@ -330,7 +330,7 @@ const firewallView = (() => {
   const redraw = () => { forced = true; held = null; return showOperation() };
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = demoOnly('Firewall logs','Firewall logs need Stratum Core, and a Stratum Relay that receives the firewall\'s syslog or a Meraki API key.'); return }
+    if (preview()) { root.innerHTML = demoOnly('Firewall logs','Needs Stratum Core, and a Stratum Relay or a Meraki API key.'); return }
     const active = document.activeElement, typing = root.contains(active) && active.matches('input,select');
     const mine = root.querySelector('.fwlog');
     // The page refreshes itself: leave it alone while someone types or reads older rows.
@@ -366,7 +366,7 @@ const firewallView = (() => {
     // First run: one explanation and one button, not empty tabs.
     if (!list.firewalls.length) {
       root.innerHTML = `<section class="panel fwlog-none">${empty('shield', 'No firewall yet',
-        `Add a firewall and point its syslog at the Stratum Relay of its site. Stratum then shows its traffic, security events, VPN, sign-ins and changes, DNS lookups and DHCP leases, kept for ${list.days} days.`,
+        `Add a firewall and point its syslog at the site's Stratum Relay. Logs are kept for ${list.days} days.`,
         admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : '')}</section>`;
       const first = root.querySelector('#firewall-add');
       if (first) first.onclick = () => add();
@@ -439,8 +439,8 @@ const firewallView = (() => {
     };
     const named = d.applications.some(a => a.source === 'app');
     const apps = d.applications.length ? list(d.applications, a => esc(a.name), a => `${number(a.hits)} sessions`, a => appIcons.app(a.name)) +
-        (named ? '' : '<p><small>Named by service and port. For real application names, turn on Application Control on the firewall policy.</small></p>')
-      : '<p><small>The firewall logs do not name applications yet. On a FortiGate, add an Application Control profile to the policy and log all sessions.</small></p>';
+        (named ? '' : '<p><small>Named by port. Turn on Application Control on the firewall for real names.</small></p>')
+      : '<p><small>No application names yet. On a FortiGate, add an Application Control profile and log all sessions.</small></p>';
     box.hidden = false;
     box.innerHTML = `<div class="panel-title"><h2>Internet traffic</h2><small>From firewall logs, last 24 hours${sized ? '' : ', by connections'}</small>
         <button id="top-more">Firewall logs</button></div>
@@ -494,7 +494,7 @@ const firewallView = (() => {
       const f = logs.find(x => x.id === b.dataset.pollFirewall);
       enroll(false, {platform:pollAs[f.vendor] || 'firewall', site:f.site, address:f.address,
         name:f.name.replace(/[^\w.-]+/g,'-').replace(/^-+|-+$/g,''),
-        note:f.name+' already sends logs. Add its SNMP details so Stratum can also show its health and interfaces.'});
+        note:f.name+' already sends logs. Add SNMP to see its health and interfaces.'});
     };
   }
   // The health block in a firewall's device panel.
@@ -519,7 +519,7 @@ const firewallView = (() => {
   // An MX: security events come from its dashboard, connections only from its syslog.
   function merakiLogs(d, log) {
     const read = d.latest?.meraki_member?.security_read;
-    const events = read === 'unavailable' ? 'The Meraki dashboard gives no security events for this MX. They need the Advanced Security license.' :
+    const events = read === 'unavailable' ? 'This MX needs the Advanced Security license for security events.' :
       read === 'ok' ? 'Security events are read from the Meraki dashboard.' : '';
     const sending = recent(log?.last_seen) ? ' Syslog arrives.' : log?.last_seen ? ' Last syslog line '+date(log.last_seen)+'.' : ' No syslog yet.';
     const twin = mxSnmp(d), up = twin && ['online','partial'].includes(status(twin));
@@ -538,7 +538,7 @@ const firewallView = (() => {
     const found = f ? [f.switches ? count(f.switches, f.switches_online, 'FortiSwitch') : '', f.aps ? count(f.aps, f.aps_online, 'FortiAP') : ''].filter(Boolean) : [];
     if (found.length) return `<h3>FortiSwitches and FortiAPs</h3><p>${esc(found.join(' and '))}</p><div class="device-links">${children.map(x => deviceLink(x)).join('')}</div>`;
     const why = {ok:'This FortiGate manages no FortiSwitches or FortiAPs.',
-      denied:'The REST API token cannot read them. Give its profile Read on WiFi & Switch, or Read/Write to configure switch ports.',
+      denied:'The REST API token cannot read them. Give its profile Read on WiFi & Switch, or Read/Write to configure ports.',
       unavailable:'The FortiGate gave no answer for them.', unreachable:'The FortiGate\'s HTTPS API did not answer in time.'}[state];
     return why ? `<p class="report-note"><b>FortiSwitches and FortiAPs:</b> ${esc(why)}</p>` : '';
   }
@@ -558,35 +558,35 @@ const firewallView = (() => {
     const pin = a.fingerprint.match(/../g).join(':').toUpperCase();
     return `<div class="trust-certificate"><p>${a.state === 'changed' ? `The ${name}'s HTTPS certificate changed since it was trusted.` : `The ${name}'s HTTPS certificate is not trusted yet, so the API key was not sent.`} ${untold}</p>
         <p>SHA-256 fingerprint</p><code class="fingerprint">${esc(pin)}</code>
-        <p>To compare, open https://${esc(d.address)} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>
+        <p>To compare, open https://${esc(d.address)} in a browser and view the certificate's SHA-256 fingerprint.</p>
         ${typeof admin !== 'undefined' && admin ? `<button type="button" class="primary" data-api-trust="${esc(a.fingerprint)}" data-api-device="${esc(d.id)}">Trust this certificate and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
   }
   // The API is only read after SNMP answers, so a failed poll says nothing about a stored key.
   function apiUnread(d, key) {
-    return typeof admin !== 'undefined' && admin ? `<p class="report-note">The ${key} is used only after SNMP answers, so this poll did not try it. One saved under Edit is kept.</p>` : '';
+    return typeof admin !== 'undefined' && admin ? `<p class="report-note">The ${key} is used only after SNMP answers. One saved under Edit is kept.</p>` : '';
   }
   // Palo Alto: how reading the GlobalProtect users with the optional API key went.
   function panosApi(d) {
     const a = d.latest?.api_read;
     if (!a && d.latest?.status === 'error') return apiUnread(d, 'PAN-OS API key');
-    if (!a) return typeof admin !== 'undefined' && admin ? '<p class="report-note">Add a PAN-OS API key under Edit to see who is connected to GlobalProtect. SNMP only gives the number of users.</p>' : '';
-    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'firewall', 'The names of GlobalProtect users are not read until you trust it.');
+    if (!a) return typeof admin !== 'undefined' && admin ? '<p class="report-note">Add a PAN-OS API key under Edit to see who is connected to GlobalProtect.</p>' : '';
+    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'firewall', 'GlobalProtect users are not read until you trust it.');
     const why = {ok:'GlobalProtect users are read with the PAN-OS API key.',
-      denied:'The firewall refused the API key. Check the key and that its admin role allows Operational Requests in the XML API.',
-      unreachable:'The Stratum Relay could not reach the HTTPS management interface. Check its permitted addresses and the API port.',
-      unavailable:'The firewall answered without a list of GlobalProtect users. Check that its admin role allows Operational Requests in the XML API.',
+      denied:'The firewall refused the API key. Its admin role must allow Operational Requests in the XML API.',
+      unreachable:'The Stratum Relay could not reach the management interface. Check permitted addresses and the API port.',
+      unavailable:'No list of GlobalProtect users. The admin role must allow Operational Requests in the XML API.',
       untrusted:'The firewall\'s HTTPS certificate could not be read.',changed:'The firewall\'s HTTPS certificate could not be read.'}[a.state];
     return why ? `<p class="report-note"><b>API:</b> ${esc(why)}</p>` : '';
   }
   function routingApi(d) {
     const a = d.latest?.api_read;
-    if (!a && d.latest?.status === 'error') return typeof admin !== 'undefined' && admin ? '<p class="report-note">With a REST API token under Edit, Stratum reads this FortiGate, its FortiSwitches and its FortiAPs even while SNMP does not answer. One already saved is kept, and is used once the Stratum Relay has updated itself.</p>' : '';
-    if (!a) return typeof admin !== 'undefined' && admin ? `<p class="report-note">Add a REST API token under Edit to bring in the FortiSwitches and FortiAPs this FortiGate manages, and its full routing table and neighbors. Without it, routing is read over SNMP, which on FortiOS leaves out OSPF and often BGP neighbors.</p>` : '';
+    if (!a && d.latest?.status === 'error') return typeof admin !== 'undefined' && admin ? '<p class="report-note">With a REST API token under Edit, Stratum reads this FortiGate and its switches and APs even while SNMP does not answer. One already saved is kept.</p>' : '';
+    if (!a) return typeof admin !== 'undefined' && admin ? `<p class="report-note">Add a REST API token under Edit for managed FortiSwitches and FortiAPs, and full routing. SNMP leaves out OSPF and often BGP.</p>` : '';
     if (a.state === 'ok') return `<p class="report-note">Routing is read over the FortiOS REST API.</p>`;
-    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'FortiGate', d.latest.status === 'error' ? 'SNMP does not answer either, so nothing is read until you trust it.' : 'Routing is read over SNMP until you trust it.');
-    const why = {denied:'The FortiGate refused the REST API token (check the token, its trusted hosts and that its profile can read Network, Router).',
-      unreachable:'The FortiGate\'s HTTPS API could not be reached from the Stratum Relay (check HTTPS administrative access on that interface and the API port).',
-      unavailable:'The FortiGate answered, but returned no routing monitors for this token.',
+    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) return trustApi(d, a, 'FortiGate', d.latest.status === 'error' ? 'Nothing is read until you trust it: SNMP does not answer either.' : 'Routing is read over SNMP until you trust it.');
+    const why = {denied:'The FortiGate refused the REST API token. Check the token, its trusted hosts and Read on Network, Router.',
+      unreachable:'The FortiGate\'s HTTPS API could not be reached. Check HTTPS access on that interface and the API port.',
+      unavailable:'The FortiGate returned no routing for this token.',
       untrusted:'The FortiGate\'s HTTPS certificate could not be read.',changed:'The FortiGate\'s HTTPS certificate could not be read.'}[a.state];
     const instead = d.latest.status === 'error' || restOnly(d) ? '' : ' Routing falls back to SNMP.';
     return why ? `<p class="report-note"><b>REST API:</b> ${why}${instead}</p>` : '';

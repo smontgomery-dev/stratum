@@ -164,7 +164,7 @@ def test_a_commit_that_takes_its_time(one):
         choose(g, "panos")
         g.select_option("#af-body [name=site]", SITE)
         g.click("[data-method=key]")
-        expect(page).to_contain_text("Stratum keeps this key")
+        expect(page).to_contain_text("Kept encrypted, to read clients")
         g.fill("#af-body [name=address]", GATE)
         g.fill("#af-body [name=token]", PanOs.key)
         g.click("#af-body button[type=submit]")
@@ -198,7 +198,7 @@ def test_an_admin_sign_in_at_a_fortigate_and_a_refused_one(one):
         shot("8-fortigate-review")
         g.click("#af-body button[type=submit]")
         expect(page).to_contain_text("edge-fw is added", timeout=30000)
-        expect(page).to_contain_text("makes an API administrator of its own")
+        expect(page).to_contain_text("makes its own API administrator")
         shot("9-fortigate-added")
 
 
@@ -208,7 +208,7 @@ def test_every_make_has_its_form(one):
         shot, page = shooter(g), g.locator("#af-body")
         choose(g, "sophos")
         g.select_option("#af-body [name=site]", SITE)
-        expect(page).to_contain_text("add 192.0.2.5 as an allowed address")
+        expect(page).to_contain_text("with 192.0.2.5 as an allowed address")
         shot("10-sophos")
         for make, said in (("opnsense", "API secret"), ("srx", "Junos"), ("mikrotik", "group full"), ("checkpoint", "Gaia")):  # fmt: skip
             g.click("[data-af=make]")
@@ -218,7 +218,7 @@ def test_every_make_has_its_form(one):
         # What cannot be set up from outside goes to the steps by hand, and back.
         g.click("[data-af=make]")
         g.click("#af-makes [data-make=sonicwall]")
-        expect(page).to_contain_text("no documented way")
+        expect(page).to_contain_text("cannot be set up from outside yet")
         shot("11-by-hand")
         g.click("#af-body button[type=submit]")
         expect(g.locator("#enroll-connection")).to_be_visible()
@@ -275,10 +275,10 @@ def test_a_fortigate_with_an_api_key(net):
         say.snmp = True
         g.click("#af-body button[type=submit]")
         expect(box).to_contain_text("edge-fw is added")
-        expect(box).to_contain_text("Waiting for the first message")
+        expect(box).to_contain_text("The first message comes within a few minutes")
         expect(box).to_contain_text("nothing can be blocked yet")
         g.click("[data-af=writes]")
-        expect(box).to_contain_text("Open a client and choose Quarantine")
+        expect(box).to_contain_text("Use Quarantine on a client")
         shot("18-added")
         assert gate.links["lan/1"]["allowaccess"] == "ping https snmp"
 
@@ -310,7 +310,7 @@ def test_by_hand_asks_for_the_key(net):
         g.fill("#enroll [name=username]", "stratum")
         g.fill("#enroll [name=password]", "authentication-pw")
         g.click("#save")
-        expect(g.locator("#enroll")).to_contain_text("Paste the REST API key")
+        expect(g.locator("#enroll")).to_contain_text("Paste the API key")
         shot("20-by-hand")
         assert fits(g)
         g.fill("#forti-token", TOKEN)

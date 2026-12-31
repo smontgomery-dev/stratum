@@ -1111,4 +1111,4 @@ def test_the_panel_shows_snmp_and_rest_as_two_problems():
     read, waiting = json.loads(done.stdout)
     assert "SNMP: silent" in read and "FROM" in read and "over SNMP" not in read
     assert "Trust this certificate and poll again" in waiting
-    assert "nothing is read until you trust it" in waiting
+    assert "Nothing is read until you trust it" in waiting

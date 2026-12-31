@@ -6,17 +6,17 @@
   const KINDS = {
     teams:{name:'Microsoft Teams', button:'Add Teams', label:'Workflow webhook address', hint:'https://…powerplatform.com/…',
       steps:`<ol><li>In Teams, open the channel's <b>⋯</b> menu and choose <b>Workflows</b>.</li>
-        <li>Pick the template that posts to a channel when a webhook request is received, and finish it.</li>
+        <li>Pick the template that posts to a channel when a webhook request is received.</li>
         <li>Copy the address it shows and paste it here.</li></ol>`},
     slack:{name:'Slack', button:'Add Slack', label:'Incoming webhook address', hint:'https://hooks.slack.com/services/…',
-      steps:`<ol><li>At <b>api.slack.com/apps</b>, create an app in your workspace and turn on <b>Incoming Webhooks</b>.</li>
+      steps:`<ol><li>At <b>api.slack.com/apps</b>, create an app and turn on <b>Incoming Webhooks</b>.</li>
         <li>Choose <b>Add New Webhook</b> and pick the Slack channel.</li><li>Copy the webhook address and paste it here.</li></ol>`},
     pagerduty:{name:'PagerDuty', button:'Add PagerDuty',
-      steps:`<ol><li>In PagerDuty, open the service that should be paged and go to <b>Integrations</b>.</li>
+      steps:`<ol><li>In PagerDuty, open the service and go to <b>Integrations</b>.</li>
         <li>Add <b>Events API V2</b> and copy its <b>Integration Key</b>.</li></ol>
-        <p>An outage opens an incident and the recovery resolves it. Configuration changes appear as change events and page no one.</p>`},
+        <p>Outages open an incident, recovery resolves it. Configuration changes page no one.</p>`},
     webhook:{name:'Webhook', button:'Add webhook', label:'Address', hint:'https://example.com/stratum-alerts',
-      steps:'<p>Stratum posts each alert as signed JSON. You get the signing secret once, after you save.</p>'}
+      steps:'<p>Each alert is posted as signed JSON. The secret is shown once, after you save.</p>'}
   };
   const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
   const WEEKS = [['1','First'],['2','Second'],['3','Third'],['4','Fourth'],['-1','Last']];
@@ -43,17 +43,17 @@
       ${active.map(w => `<div class="mute-now" role="status"><b>${esc(w.name)}</b><span>Alerts for ${esc(covers(w))} are muted until ${date(w.end)}</span></div>`).join('')}
       ${mail ? mailSection(mail, site) : ''}
       <div class="op-row mail-head"><h2>Alert channels</h2></div>
-      <p>Send alerts to a chat channel, an on-call service or your own system, as well as email.</p>
+      <p>Send alerts to chat, on-call or your own system, as well as email.</p>
       ${channels.length ? `<div class="mail-grid">${channels.map(channelCard).join('')}</div>` : ''}
       <div class="channel-add">${Object.entries(KINDS).map(([k, v]) => `<button type="button" data-channel-add="${k}">${v.button}</button>`).join('')}</div>
-      <p>Phones: pick <b>Phones (Stratum app)</b> in a rule. Each person opens <b>/app</b> on their phone and turns alerts on; the QR code is under <button type="button" class="link" data-phone-app>Your account</button>.</p>
-      <h2>Notification rules</h2><p>Choose a rule to pick where its alerts go for each site.</p>
+      <p>Phones: pick <b>Phones (Stratum app)</b> in a rule. People turn alerts on at <b>/app</b>; the QR code is under <button type="button" class="link" data-phone-app>Your account</button>.</p>
+      <h2>Notification rules</h2><p>Choose a rule to set where its alerts go.</p>
       <div class="op-grid">${Object.entries(RULES).filter(([kind]) => kind !== 'calls' || accessible('calls') || data.rules.some(r => r.kind === 'calls' && r.channels.length)).map(([kind, name]) => {
         const on = data.rules.filter(r => r.kind === kind && r.channels.length && (!site || r.site === site));
         return `<button data-rule="${kind}">${icon('pulse')}<b>${name}</b><span>${site ? esc(on[0]?.channels.map(named).join(' · ') || 'Off') : on.length ? plural(on.length, 'site') + ' on' : 'Off'}</span></button>`
       }).join('')}</div>
       <div class="op-row mail-head"><h2>Maintenance windows</h2><button type="button" data-window-add>Add window</button></div>
-      <p>Mute alerts while you work. Anything still down when a window is over raises its alert then, after one more check (about ${Math.round(data.settle / 60)} minutes).</p>
+      <p>Mute alerts while you work. Anything still down afterwards raises its alert after about ${Math.round(data.settle / 60)} minutes.</p>
       ${windows.map(windowRow).join('') || '<p>None planned.</p>'}
       <h2>Delivery history</h2>${events.map(r => `<article class="op-row"><b>${esc(r.site)} · ${esc(r.message)}</b><span>${date(r.stamp)} · ${esc(outcome(r, named))}</span>${r.problem && r.outcome !== 'sent' ? `<small class="removed">${esc(r.problem)}</small>` : ''}</article>`).join('') || '<p>No alerts yet.</p>'}</div>`;
     for (const b of root.querySelectorAll('[data-rule]')) b.onclick = () => rulePanel(b.dataset.rule, data, sites, site);
@@ -69,7 +69,7 @@
     };
     for (const b of root.querySelectorAll('[data-channel-test]')) b.onclick = async () => {
       const c = find(b), note = b.closest('article').querySelector('[role=status]');
-      if (c.kind === 'pagerduty' && !confirm('This opens a test incident and resolves it right away. Whoever is on call may be notified. Send it?')) return;
+      if (c.kind === 'pagerduty' && !confirm('This opens a test incident and resolves it. Whoever is on call may be notified. Send it?')) return;
       b.disabled = true; note.textContent = 'Sending…';
       try {
         const r = await api(`alerts/channels/${c.id}/test`, {});
@@ -138,7 +138,7 @@
       // Destinations from STRATUM_ALERT_ROUTES stay available where a rule already uses them.
       for (const [token, label] of [['teams', 'Teams, set up on the server'], ['webhook', 'Webhook, set up on the server']]) if (data.rules.some(r => r.channels.includes(token))) list.push([token, label]);
       f.querySelector('[data-choices]').innerHTML = list.map(([token, label]) => `<label class="inline"><input name="channel" type="checkbox" value="${esc(token)}" ${on.includes(token) ? 'checked' : ''}> ${esc(label)}</label>`).join('')
-        + (data.channels.length ? '' : '<p>Add Teams, Slack, PagerDuty or a webhook under Alert channels to see it here.</p>');
+        + (data.channels.length ? '' : '<p>Add a channel under Alert channels to see it here.</p>');
     };
     f.elements.site.onchange = select; select();
   }
