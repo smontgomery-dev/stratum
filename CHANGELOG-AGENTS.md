@@ -38,6 +38,15 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — `test_alerts.py` runs the rule on a made-up clock: short blips, five minutes, an overdue poll, a pause of the server, a maintenance window, a removed device. `test_alert_channels.py`, `test_mobile.py`, `test_offline.py` set the wait to 0. See the commit's thread for the full run.
 - Watch — One poll without an answer still marks a device "Poll error" in the console, opens an issue and can start an incident until the next poll about two minutes later (`drivers.observe` has 25 seconds and no second try). The incident rule, automations and status webhooks do not wait. Only the device rule changed.
 
+## 2026-12-30 · Claude · The relay installer says that a still screen is normal
+
+- Branch `claude/relay-install-quiet` · base `5eef76c` (main) · tip is the commit adding this entry.
+- Fix — The installer of a Stratum Relay now says before it loads that the screen can stand still for several minutes, and shows "STRATUM RELAY - checking" and "INSTALLING. Leave it on." once it runs. The Add a Stratum Relay screen and the guide say how long the install takes. Download the ISO again to get it.
+- How — `box-grub.cfg`, `box-grub-virtual.cfg`: two more `echo` lines before each `linux`. `box-user-data.yaml`: a first early command prints the "checking" line, and the check command prints "INSTALLING" when both checks pass (its failure cannot start the "NOT INSTALLED" branch). `index.html`, `docs/connector-box.md`: the hint. No signed file.
+- API and data — none. Migrations: none.
+- Checks — `test_box_image.py`, `test_box.py`. The check command run with stand-in scripts: pass, each failure, and a screen that cannot be written. An ISO built from this tree in QEMU: the menu's lines were seen, and the "NOT INSTALLED" message still appears.
+- Watch — Seen on a first real mini PC (an Intel Atom from 2016): Ubuntu's own start from the stick stood still for minutes and looked frozen. Nothing in the ISO's free files runs during that part, so there is no moving sign of life yet; that needs a file added to the image recipe. The "checking" and "INSTALLING" lines were not seen on a screen in QEMU, because the test ISO has no server address and its check fails at once. "20 to 40 minutes" is an estimate, not measured on real hardware.
+
 ## 2026-12-30 · Claude · The relay installer has a way past a black screen
 
 - Branch `claude/relay-screen-black` · base `1617bbf` (main) · tip is the commit adding this entry.

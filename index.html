@@ -743,9 +743,11 @@
             <div class="install-row"><button type="button" id="box-image" class="primary"><i data-icon="download"></i>Download ISO</button><small>About 3 GB</small></div>
             <small id="box-image-help" role="status" hidden></small></li>
           <li data-for="physical"><strong>Start the mini PC from a USB stick</strong>
-            <small>4 GB stick or larger, written with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. <strong>Erases the largest disk.</strong></small></li>
+            <small>4 GB stick or larger, written with <a href="https://etcher.balena.io/" target="_blank" rel="noopener noreferrer">balenaEtcher</a>. <strong>Erases the largest disk.</strong></small>
+            <small>Plug in a network cable and press Enter at the first entry. It then installs by itself in 20 to 40 minutes. The screen can stand still for some minutes: leave it on.</small></li>
           <li data-for="virtual" hidden><strong>Start a new virtual machine from it</strong>
-            <small>2 processors, 4 GB memory, 40 GB disk, UEFI. <strong>Erases its disk.</strong></small></li>
+            <small>2 processors, 4 GB memory, 40 GB disk, UEFI. <strong>Erases its disk.</strong></small>
+            <small>Press Enter at the first entry. It then installs by itself. The screen can stand still for some minutes.</small></li>
           <li><strong>Enter the claim code from its screen</strong>
             <form id="claim-box"><input id="claim-code" required maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-2345-MNOP" aria-label="Claim code"><input id="claim-name" required maxlength="64" autocomplete="off" placeholder="relay-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens" aria-label="Name of the relay"><button class="primary">Add relay</button></form>
             <small>Valid for 90 days.</small>

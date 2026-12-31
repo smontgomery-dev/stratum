@@ -12,6 +12,8 @@ autoinstall:
   timezone: Etc/UTC
   refresh-installer: {update: false}
   early-commands:
+    # A word on the screen as soon as the installer runs anything: Ubuntu's start before it is quiet.
+    - printf '\n\n            STRATUM RELAY - checking this computer and its network ...\n\n' > /dev/tty1 || true
     # From the second stick
     - mkdir -p /run/stratum-kit /run/stratum-box
     - mount -o ro /dev/disk/by-label/CIDATA /run/stratum-kit || mount -o ro /dev/disk/by-label/cidata /run/stratum-kit
@@ -19,7 +21,7 @@ autoinstall:
     - umount /run/stratum-kit
     # What is missing stays on the screen. Nothing was changed then. It stands in the middle
     # with a heading: two small lines in the corner of a large screen look like a black screen.
-    - sh /run/stratum-box/box-setup.sh check 2> /run/stratum-box/why && sh /run/stratum-box/box-check.sh 2>> /run/stratum-box/why || { chvt 1; TERM=linux clear > /dev/tty1; { printf '\n\n\n\n\n\n'; { echo 'STRATUM RELAY - NOT INSTALLED'; echo; cat /run/stratum-box/why; } | fold -s -w 64 | sed 's/^/            /'; } > /dev/tty1; sleep infinity; }
+    - sh /run/stratum-box/box-setup.sh check 2> /run/stratum-box/why && sh /run/stratum-box/box-check.sh 2>> /run/stratum-box/why && { printf '\n\n            STRATUM RELAY - INSTALLING. Leave it on.\n            It restarts by itself when it is done.\n\n' > /dev/tty1 || true; } || { chvt 1; TERM=linux clear > /dev/tty1; { printf '\n\n\n\n\n\n'; { echo 'STRATUM RELAY - NOT INSTALLED'; echo; cat /run/stratum-box/why; } | fold -s -w 64 | sed 's/^/            /'; } > /dev/tty1; sleep infinity; }
   storage:
     layout:
       name: lvm

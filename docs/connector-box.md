@@ -15,6 +15,7 @@ A relay is a mini PC with Ubuntu Server that holds a [Stratum Relay](connectors.
 1. In Stratum open the site's Stratum Relays, choose **Installer (ISO)**, then **Mini PC** and **Download ISO**. It is about 3 GB and works for every client. **Relays › All relays › Download** has the same file.
 2. Write it to the USB stick with [balenaEtcher](https://etcher.balena.io/). This erases the stick.
 3. Plug a network cable with internet access into the mini PC, start it from the stick (usually F7, F11 or F12 right after switching it on) and press Enter at **Install Stratum Relay**. That is the only question. **The largest disk is erased.**
+   The install takes 20 to 40 minutes and restarts by itself. While Ubuntu starts from the stick, the screen can stand still or stay dark for several minutes, longer on a slow computer. Leave it on: once the installer itself runs, it says "STRATUM RELAY - checking" and then "INSTALLING".
    If the screen goes black after Enter, start again and choose **Black screen? Install with basic graphics**. If no menu appears at all, use another video socket or monitor, and write the stick again in the tool's DD or image mode (in Rufus: GPT, UEFI, then "DD Image").
 4. When it restarts, take the stick out. About ten minutes later the screen shows a **claim code**, like `ABCD-EFGH-2345-MNOP`. If the stick was left in, the menu says so.
 5. Enter the code at the right site in Stratum. The relay connects within half a minute.
