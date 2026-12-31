@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.31.1",
+    "date": "2026-12-31",
+    "id": "d6658f5e786d",
+    "features": [],
+    "fixes": [
+      "Adding a WatchGuard Firebox always makes a new service account for Stratum and never changes an account that is already there. If `stratum` is taken, it makes `stratum-2`.",
+      "A WatchGuard Firebox that refuses the syslog command is added anyway, and the last step says what to enter on the Firebox.",
+      "When a WatchGuard Firebox refuses a change, Stratum shows the Firebox's own reason, names what it could not take back, and makes its account last, so a failed setup leaves none behind."
+    ]
+  },
+  {
     "version": "2026.12.30.9",
     "date": "2026-12-30",
     "id": "492a4bf2ae4a",

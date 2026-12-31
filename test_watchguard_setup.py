@@ -43,10 +43,13 @@ class Firebox:
         self.rules: dict = {}
         self.version, self.tags = "12.11.4.B712345", ""
         self.refuse: tuple = ()  # the beginnings of commands that get an error
+        self.error = "% Error: not now"
         self.ignore: tuple = ()
         self.locked = False
         self.seen: list = []
         self.agent = None
+        self.shut = False  # lets no account named stratum in
+        self.keep = False  # refuses to disable an account together with a password
 
     def state(self):
         return json.loads(json.dumps([self.users, self.logs, self.rules]))
@@ -68,7 +71,7 @@ class Firebox:
                 return True
 
             def validate_password(self, username, password):
-                kept = box.users.get(username)
+                kept = not (box.shut and username == "stratum") and box.users.get(username)  # fmt: skip
                 return bool(kept and kept[0] == password and kept[1] != "Disabled")
 
         return Server()
@@ -96,7 +99,7 @@ class Firebox:
                 mode.pop()
                 continue
             if command.startswith(self.refuse) and self.refuse:
-                out("% Error: not now\r\n")
+                out(self.error + "\r\n")
                 continue
             if command.startswith(self.ignore) and self.ignore:
                 continue
@@ -124,7 +127,13 @@ class Firebox:
                 if len(mode) == 3:
                     self.rules[rule] = draft
             elif word[0] == "device-mgmt-user" and not mode:
+                if word[3] == "role":
+                    self.users[word[1]][1] = word[4]
+                    continue
                 name, server, _, password, _, role = word[1:]
+                if self.keep and role == "Disabled":
+                    out(self.error + "\r\n")
+                    continue
                 assert server == "Firebox-DB" and 8 <= len(password) <= 32
                 self.users[name] = [password, role]
             elif word[:3] == ["snmp", "version", "v3"] and mode == ["config"]:
@@ -134,7 +143,7 @@ class Firebox:
                 if self.agent:
                     self.agent.credentials = signs_in(self.snmp)
             elif word[:2] == ["log-setting", "syslog-server"] and mode == ["config"]:
-                self.logs[int(word[2])] = word[4] if word[3] == "enable" else None
+                self.logs[int(word[2])] = word[-1] if "enable" in word else None
             elif word[0] == "show":
                 out(self.show(command[5:]).replace("\n", "\r\n") + "\r\n")
             else:
@@ -252,7 +261,9 @@ def test_the_review_writes_nothing_and_the_setup_does_what_it_said(monkeypatch):
         assert secret not in json.dumps([found, done])
     # A second look, and a second setup over the first one.
     again = go(monkeypatch, box, relays=["192.0.2.5", "192.0.2.6"])
-    assert states(again)["syslog"] == "ready" and "Replace" in detail(again, "account")
+    assert states(again)["syslog"] == "ready" and "stratum-2" in detail(
+        again, "account"
+    )
     more = go(monkeypatch, box, "apply", approve=setup.digest(again["setup"]), relays=["192.0.2.5", "192.0.2.6"])  # fmt: skip
     assert more["status"] == "online", more
     assert box.rules["Stratum-SNMP"]["from"] == "host-ip 192.0.2.5 host-ip 192.0.2.6"
@@ -280,9 +291,8 @@ def test_a_relay_on_another_port_gets_no_logs_and_the_review_says_why(monkeypatc
 @pytest.mark.parametrize(
     "refuse,said",
     [
-        ("device-mgmt-user", "administrator"),
+        ("device-mgmt-user", "service account"),
         ("snmp", "SNMP"),
-        ("log-setting", "syslog"),
         ("policy-type", "policy"),
         ("apply", "policy"),
         ("configure", "does not allow changes"),
@@ -296,9 +306,69 @@ def test_a_step_that_is_refused_leaves_nothing_behind(monkeypatch, refuse, said)
     assert found["status"] == "error" and said in found["reason"], found
     left = box.users.pop("stratum", None)
     assert left is None or left[1] == "Disabled"
-    if refuse == "log-setting":
-        assert "could not take all" not in found["reason"]
+    assert ": Error: not now" in found["reason"] or refuse == "configure"
+    assert "could not take back" not in found["reason"]
     assert box.state() == before
+
+
+def test_a_refused_syslog_server_does_not_stop_the_setup(monkeypatch):
+    """As on an M470 with 12.12.6: the rest is set up, and the page says what to add."""
+    box = Firebox()
+    approve = approved(monkeypatch, box)
+    box.refuse = ("log-setting",)
+    # The ^ stands under "enable", behind the prompt.
+    at = len("WG(config)#log-setting syslog-server 1 ")
+    box.error = " " * at + "^\r\n% Invalid input detected at '^' marker."
+    found = go(monkeypatch, box, "apply", approve=approve)
+    assert found["status"] == "online", found
+    assert states(found) == {"account": "done", "user": "done", "policy": "done", "syslog": "fail", "snmp": "done"}  # fmt: skip
+    said = detail(found, "syslog")
+    assert 'Invalid input at "enable"' in said and "192.0.2.5, port 514" in said
+    assert box.users["stratum"][1] == "Device-Administrator" and box.rules
+    assert not box.logs[1]
+
+
+def test_the_other_form_of_the_syslog_command(monkeypatch):
+    box = Firebox()
+    approve = approved(monkeypatch, box)
+    box.refuse = ("log-setting syslog-server 1 enable",)
+    found = go(monkeypatch, box, "apply", approve=approve)
+    assert states(found)["syslog"] == "done" and box.logs[1] == "192.0.2.5"
+
+
+def test_what_is_left_is_named_with_the_reason(monkeypatch):
+    box = Firebox()
+    approve = approved(monkeypatch, box)
+    box.refuse = ("device-mgmt-user stratum Firebox-DB role",)
+    box.keep = box.shut = True  # no account can be disabled
+    box.error = f"% Error: no {NEW['account']}"
+    found = go(monkeypatch, box, "apply", approve=approve)
+    assert "could not take back: the account stratum." in found["reason"], found
+    assert "the policy Stratum-SNMP" not in found["reason"]
+    assert "Error: no ***" in found["reason"] and NEW["account"] not in found["reason"]
+
+
+def test_an_account_that_is_there_is_never_changed(monkeypatch):
+    box = Firebox()
+    box.users["stratum"] = ["somebody-elses-1", "Device-Administrator"]
+    before = dict(box.users)
+    found = go(monkeypatch, box)
+    assert "service account stratum-2" in detail(found, "account")
+    assert "stays as it is" in detail(found, "account")
+    done = go(monkeypatch, box, "apply", approve=setup.digest(found["setup"]))
+    assert done["kept"] == "stratum-2" and done["status"] == "online", done
+    assert box.users.pop("stratum-2") == [NEW["account"], "Device-Administrator"]
+    assert box.users == before
+    assert not [x for x in box.writes() if x.startswith("device-mgmt-user stratum ")]
+
+
+def test_an_account_that_is_disabled_without_its_password(monkeypatch):
+    box = Firebox()
+    approve = approved(monkeypatch, box)
+    box.keep = box.shut = True
+    found = go(monkeypatch, box, "apply", approve=approve)
+    assert "account stratum is disabled" in found["reason"]
+    assert box.users["stratum"][1] == "Disabled"
 
 
 def test_a_policy_the_firebox_drops_is_noticed(monkeypatch):
@@ -307,7 +377,7 @@ def test_a_policy_the_firebox_drops_is_noticed(monkeypatch):
     box.ignore = ("apply",)
     found = go(monkeypatch, box, "apply", approve=approve)
     assert "did not keep the policy" in found["reason"]
-    assert box.users["stratum"][1] == "Disabled" and box.logs[1] is None
+    assert "stratum" not in box.users and box.logs[1] is None
 
 
 def test_silent_snmp_takes_everything_back_or_is_added_anyway(monkeypatch):
@@ -319,8 +389,8 @@ def test_silent_snmp_takes_everything_back_or_is_added_anyway(monkeypatch):
     assert "took its changes back" in found["reason"]
     assert "SNMP sign-in of the Firebox may have changed" in found["reason"]
     assert not box.rules and box.logs[1] is None
-    assert box.users["stratum"][1] == "Disabled"
-    approve = approved(monkeypatch, box)  # the disabled account is there now
+    assert "stratum" not in box.users
+    approve = approved(monkeypatch, box)
     found = go(monkeypatch, box, "apply", False, approve=approve, partial=True)
     assert found["status"] == "online" and states(found)["snmp"] == "fail"
     assert box.users["stratum"][1] == "Device-Administrator" and box.rules
@@ -406,7 +476,7 @@ def test_both_passwords_change(monkeypatch):
 @pytest.mark.parametrize(
     "how,account,user",
     [
-        ({"refuse": ("device-mgmt-user",)}, "ready", "ready"),
+        ({"refuse": ("device-mgmt-user",)}, "ready", "done"),
         ({"locked": True}, "ready", "ready"),
         ({"refuse": ("snmp",)}, "done", "ready"),
         ({"ignore": ("device-mgmt-user",)}, "ready", "ready"),
@@ -443,7 +513,7 @@ def test_who_may_and_when(client):
     _, identity = paired(client)
     report(identity)
     assert client.get("/watchguard-setup", params={"site": SITE}).json()["relays"] == ["192.0.2.5"]  # fmt: skip
-    for wrong in ({"username": "a b"}, {"username": "Stratum"}, {"pin": "x"}, {"slot": 4}, {"more": 1}):  # fmt: skip
+    for wrong in ({"username": "a b"}, {"pin": "x"}, {"slot": 4}, {"more": 1}):  # fmt: skip
         r = client.post("/watchguard-setup/check", json=ASK | wrong)
         assert r.status_code == 422, wrong
     people("second")

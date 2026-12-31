@@ -5,11 +5,13 @@ The administrator gives the sign-in of a Device Administrator once. Stratum uses
 setup and does not store it. After a review that names every change it does this over the
 Fireware command line (SSH, port 4118):
 
-- makes a Device Administrator of its own, "stratum", with a password made here, and signs
-  in with it. Everything below is done as that account, which also proves it works,
 - sets the SNMPv3 user "stratum" with passwords made here. A Firebox has one SNMP sign-in,
 - adds the policy "Stratum-SNMP": SNMP to the Firebox from the site's Stratum Relays only,
-- sends the logs to the site's Stratum Relay, in a syslog server number that is free.
+- sends the logs to the site's Stratum Relay, in a syslog server number that is free. When
+  the Firebox refuses that, the rest goes on and the page says what to add by hand,
+- last, makes a Device Administrator of its own, "stratum", with a password made here, and
+  signs in with it. When that name is taken it is "stratum-2" and so on: an account that is
+  there is never changed. A real Firebox refuses that anyway.
 
 When a step fails, or SNMP does not answer afterwards, the policy, the syslog server and the
 account are taken back. The former SNMP sign-in cannot be read, so it cannot be put back;
@@ -27,7 +29,9 @@ firewall allowed; from host-ip <ip>; no rule <name>; log-setting syslog-server <
 with "%". The reference has SHA-1 and DES as the strongest SNMP protocols, and no syslog
 port. It does not show what the show commands print, so those are only searched for names
 and addresses, and what counts is tried instead: a sign-in, an SNMP answer.
-Not yet tried on a real Firebox.
+First tried on an M470 with Fireware 12.12.6 (2026-12-31): the sign-in, the show commands, a
+new account and the SNMP sign-in worked. "log-setting syslog-server 1 enable <ip>" and
+device-mgmt-user for an account that was there were refused, for a reason not known yet.
 
 run() works on the server, for a site with a Stratum Relay over its relay.
 """
@@ -54,8 +58,11 @@ import port_config
 import tenancy
 from fortigate_setup import Problem, digest, line
 
-NAME = "stratum"  # the account on the Firebox and the SNMPv3 user
+NAME = "stratum"  # the SNMPv3 user, and how the account on the Firebox begins
+NAMES = (NAME, *(f"{NAME}-{n}" for n in range(2, 10)))  # the first free one
 RULE = "Stratum-SNMP"
+# What may be left on the Firebox, in words.
+LEFT = {"policy": f"the policy {RULE}"}
 PORT = 4118
 SNMP = f"{NAME};auth=sha;priv=des"  # as drivers.snmp_login reads it
 SYSLOG = 514  # the command line has no other port
@@ -77,6 +84,9 @@ DISCLAIMER = re.compile(r"(?i)disclaimer[^\n]*\(yes or no\)\?\s*$")
 MORE = re.compile(r"(?i)-+ ?\(?more\)? ?-+[^\n]*$")
 SIGN_IN = r"^[A-Za-z0-9_.@\\-]{1,64}$"
 ADDRESS = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+
+
+GONE = (OSError, TimeoutError, asyncssh.Error)
 
 
 class Refused(Problem):
@@ -103,8 +113,8 @@ class HostKey(Problem):
 class Shell:
     """One command line session. What the Firebox prints never leaves this module."""
 
-    def __init__(self, proc):
-        self.proc = proc
+    def __init__(self, proc, secrets=()):
+        self.proc, self.secrets = proc, [x for x in secrets if x]
         self.name = None  # how every prompt of this Firebox begins
         self.tags = self.mode = self.sign = ""
 
@@ -152,6 +162,7 @@ class Shell:
 
     async def run(self, command, what="the setup"):
         """What a command printed. Raises Refused when the Firebox called it an error."""
+        prompt = len(self.name or "") + len(self.tags) + len(self.mode) + len(self.sign)
         self.proc.stdin.write(command + "\n")
         said = await self._until_prompt()
         lines = said.split("\n")
@@ -159,8 +170,29 @@ class Shell:
         if lines and lines[0].strip().startswith(command.split(" ")[0]):
             lines = lines[1:]
         if any(x.lstrip().startswith("%") for x in lines):
-            raise Refused(f"The Firebox did not accept the change for {what}.")
+            why = self._why(command, lines, prompt)
+            raise Refused(f"The Firebox did not accept the change for {what}{why}.")
         return "\n".join(lines)
+
+    def _why(self, command, lines, prompt):
+        """The one line with the error, without passwords. ": Invalid input at ..." or ""."""
+        said = next(x for x in lines if x.lstrip().startswith("%")).strip(" %.\t")
+        if "marker" in said:
+            # The ^ stands under the word of the command it means.
+            mark = next((x.index("^") for x in lines if x.strip() == "^"), -1) - prompt
+            word = next(
+                (
+                    m[0]
+                    for m in re.finditer(r"\S+", command)
+                    if m.start() <= mark < m.end()
+                ),
+                "",
+            )
+            said = said.split(" detected")[0] + (f' at "{word}"' if word else "")
+        for secret in self.secrets:
+            said = said.replace(secret, "***")
+        said = "".join(x for x in said if x.isprintable())[:120].strip()
+        return f": {said}" if said else ""
 
     async def configure(self):
         with contextlib.suppress(Refused):
@@ -198,7 +230,7 @@ async def offered(address, port):
 
 
 @contextlib.asynccontextmanager
-async def session(address, port, pin, name, password):
+async def session(address, port, pin, name, password, secrets=()):
     """A Shell in the main mode of the Firebox, only with the key that was confirmed."""
     text, old, found = await offered(address, port)
     if found != pin:
@@ -228,7 +260,7 @@ async def session(address, port, pin, name, password):
                 errors="replace",
             ) as proc,
         ):
-            shell = Shell(proc)
+            shell = Shell(proc, [password, *secrets])
             await shell.start()
             yield shell
     except asyncssh.PermissionDenied:
@@ -251,8 +283,8 @@ def fact(text, *names):
     return None
 
 
-def account_command(password, role):
-    return f"device-mgmt-user {NAME} Firebox-DB password {password} role {role}"
+def account_command(name, password, role):
+    return f"device-mgmt-user {name} Firebox-DB password {password} role {role}"
 
 
 def snmp_command(passwords):
@@ -268,10 +300,14 @@ class Box:
         self.undo: list = []
         self.about: dict = dict.fromkeys(("model", "serial", "release", "hostname"))
         self.lost = ""  # what cannot be put back, in words
+        self.name = task.get("name") or NAME  # Stratum's own account, never another
+        self.no_logs = ""  # why the syslog server could not be set
+        sets = [task.get("new") or {}, task.get("old") or {}]
+        self.secrets = [x for t in sets for x in (t.get("account"), *t.get("snmp", ()))]
 
     def open(self, name=None, password=None):
         name, password = (name, password) if name else self.admin
-        return session(self.address, self.port, self.pin, name, password)
+        return session(self.address, self.port, self.pin, name, password, self.secrets)
 
     async def plan(self, sh):
         """What is there and what has to change. Writes nothing."""
@@ -287,16 +323,25 @@ class Box:
         number = re.match(r"v?(\d+)\.(\d+)", release or "", re.IGNORECASE)
         if number and (int(number[1]), int(number[2])) < OLDEST:
             raise Problem("Stratum sets up Fireware 12.4 and later. Update the Firebox, or set it up by hand.")  # fmt: skip
-        there = has(await sh.run("show device-mgmt-user"), NAME)
-        self.todo["account"] = there
+        # An account that is there is somebody's, or left from an earlier try: never changed.
+        users = await sh.run("show device-mgmt-user")
+        free = [x for x in NAMES if not has(users, x)]
+        if not free:
+            raise Problem(f"The Firebox has too many accounts that begin with {NAME}. Delete those nobody uses under System, Users and Roles.")  # fmt: skip
+        self.name = free[0]
         self.lines.append(
             line(
                 "account",
                 "change",
-                f"Replace the password of the administrator {NAME}, which is already there."
-                if there
-                else f"Create the administrator {NAME} with a password made by Stratum. "
-                "Stratum uses it from then on, and does not store the sign-in you gave.",
+                f"Create the service account {self.name} with a password made by Stratum. No "
+                "other account on the Firebox is changed, and the sign-in you gave is not "
+                "stored."
+                + (
+                    f" The account {NAME} that is already there stays as it is. If it is left "
+                    "from an earlier try, delete it."
+                    if self.name != NAME
+                    else ""
+                ),
             )
         )
         own = has(await sh.run("show snmp"), NAME)
@@ -376,22 +421,13 @@ class Box:
             raise
 
     async def make_account(self, sh):
-        new = self.task["new"]["account"]
-        # An account that was there keeps its new password: the old one is not known.
-        back = None if self.todo["account"] else "account"
-        if self.todo["account"]:
-            self.lost += f" The administrator {NAME} has a new password now."
-        await self.step(sh, "the administrator", account_command(new, "Device-Administrator"), back)  # fmt: skip
+        command = account_command(self.name, self.task["new"]["account"], "Device-Administrator")  # fmt: skip
+        await self.step(sh, "the service account", command, "account")
 
     async def write(self, sh):
         await sh.configure()
         self.lost += " The SNMP sign-in of the Firebox may have changed."
         await self.step(sh, "SNMP", snmp_command(self.task["new"]["snmp"]))
-        if "syslog" in self.todo:
-            slot, free = self.todo["syslog"]
-            if not free:
-                self.lost += f" Syslog server {slot} may have changed."
-            await self.step(sh, "the syslog server", f"log-setting syslog-server {slot} enable {self.task['syslog']['address']}", f"syslog {slot}")  # fmt: skip
         await sh.run("policy", "the policy")
         sources = " ".join(f"host-ip {ip}" for ip in self.task["relays"])
         if self.todo["policy"] == "new":
@@ -407,37 +443,81 @@ class Box:
             await sh.run(f"from {sources}", "the policy")
         await sh.run("apply", "the policy")
         await sh.main()
-        if "syslog" in self.todo and self.task["syslog"]["address"] not in (
-            await sh.run("show log-setting syslog-server")
-        ):
-            raise Problem("The Firebox did not keep the syslog server.")
         if not has(await sh.run("show rule"), RULE):
             raise Problem(f"The Firebox did not keep the policy {RULE}.")
+        # Last, and never a reason to give up the rest: a person can add it by hand.
+        if "syslog" in self.todo:
+            await self.write_syslog(sh)
+
+    async def write_syslog(self, sh):
+        slot, free = self.todo["syslog"]
+        aim = self.task["syslog"]["address"]
+        if not free:
+            self.lost += f" Syslog server {slot} may have changed."
+        self.undo.append(f"syslog {slot}")
+        await sh.configure()
+        refusals: list = []
+        # The reference describes this command in more than one way.
+        for form in (f"enable {aim}", f"syslog enable {aim}", f"syslog {aim} enable"):
+            try:
+                await sh.run(f"log-setting syslog-server {slot} {form}", "the syslog server")  # fmt: skip
+                break
+            except Refused as exc:
+                refusals.append(str(exc))
+        else:
+            self.undo.pop()
+            self.no_logs = refusals[0]
+        await sh.main()
+        if not self.no_logs and aim not in await sh.run("show log-setting syslog-server"):  # fmt: skip
+            self.no_logs = "The Firebox took the syslog server but does not list it."
+        if self.no_logs:
+            self.no_logs += (
+                " Add it in Fireware Web UI under System, Logging, Syslog Server: "
+                f"{aim}, port {SYSLOG}."
+            )
+
+    async def _disable(self, sh):
+        """The command line can disable an account but not delete it."""
+        await sh.main()
+        try:
+            await sh.run(account_command(self.name, self.task["new"]["account"], "Disabled"), f"the account {self.name}")  # fmt: skip
+        except Refused:
+            # As the reference shows it for accounts of other servers.
+            await sh.run(f"device-mgmt-user {self.name} Firebox-DB role Disabled", f"the account {self.name}")  # fmt: skip
+
+    async def _take_back(self, sh, part):
+        if part == "account":
+            return await self._disable(sh)
+        await sh.main()
+        await sh.configure()
+        if part == "policy":
+            await sh.run("policy")
+            if has(await sh.run("show rule"), RULE):
+                await sh.run(f"no rule {RULE}", f"the policy {RULE}")
+                await sh.run("apply", f"the policy {RULE}")
+        else:
+            await sh.run(f"log-setting syslog-server {part.split()[1]} default", part)
 
     async def back(self):
-        """Take the writes back, as the administrator who was there. True when all worked."""
-        good = True
-        async with self.open() as sh:
-            for part in reversed(self.undo):
-                try:
-                    if part == "account":
-                        # The command line can disable an account but not delete it.
-                        await sh.main()
-                        await sh.run(account_command(self.task["new"]["account"], "Disabled"))  # fmt: skip
-                        continue
-                    await sh.main()
-                    await sh.configure()
-                    if part == "policy":
-                        await sh.run("policy")
-                        if has(await sh.run("show rule"), RULE):
-                            await sh.run(f"no rule {RULE}")
-                            await sh.run("apply")
-                    else:
-                        slot = part.split()[1]
-                        await sh.run(f"log-setting syslog-server {slot} default")
-                except (Problem, TimeoutError):
-                    good = False
-        return good
+        """Take the writes back, as the administrator who was there. What is left stays in
+        undo. Returns why, in words."""
+        why = ""
+        # Twice: the session of the new administrator may still be there the first time.
+        for wait in (0, 3):
+            await asyncio.sleep(wait)
+            try:
+                async with self.open() as sh:
+                    for part in reversed(self.undo[:]):
+                        try:
+                            await self._take_back(sh, part)
+                            self.undo.remove(part)
+                        except Problem as exc:
+                            why = str(exc)
+            except (Problem, *GONE) as exc:
+                why = str(exc) if isinstance(exc, Problem) else "The Firebox stopped answering."  # fmt: skip
+            if not self.undo:
+                return ""
+        return why
 
 
 async def answers(address, passwords, opener, waits=None):
@@ -458,29 +538,32 @@ async def answers(address, passwords, opener, waits=None):
     return False, why
 
 
-GONE = (OSError, TimeoutError, asyncssh.Error)
-
-
 async def _apply(box, opener):
     """Returns the lines of what was done, or raises Problem after taking it back."""
     task, new = box.task, box.task["new"]
+    end = asyncio.get_running_loop().time() + FORWARD + BACK
     try:
         async with asyncio.timeout(FORWARD):
             async with box.open() as sh:
                 await box.plan(sh)
                 if digest(box.lines) != task["approve"]:
                     raise Problem("The Firebox was changed since you checked it. Check it again.")  # fmt: skip
-                await box.make_account(sh)
-            # The first session is over: a Firebox may allow only one administrator at a time.
-            try:
-                async with box.open(NAME, new["account"]) as sh:
-                    await box.write(sh)
-            except Login:
-                raise Problem(f"The Firebox does not let the new administrator {NAME} in.") from None  # fmt: skip
+                await box.write(sh)
             good, why = await answers(box.address, new["snmp"], opener)
             if not good and not task.get("partial"):
                 raise Problem("SNMP does not work yet. " + why)
+            # The account comes last, so that a failure before it leaves none behind.
+            async with box.open() as sh:
+                await box.make_account(sh)
+            # The admin's session is over: a Firebox may allow one administrator at a time.
+            try:
+                async with box.open(box.name, new["account"]):
+                    pass
+            except Login:
+                raise Problem(f"The Firebox does not let the new account {box.name} in.") from None  # fmt: skip
             done = [{**x, "state": "done"} if x["state"] == "change" else x for x in box.lines]  # fmt: skip
+            if box.no_logs:
+                done = [line("syslog", "fail", box.no_logs) if x["part"] == "syslog" else x for x in done]  # fmt: skip
             done.append(line("snmp", "done", "SNMP answers with the new user.") if good else line("snmp", "fail", why))  # fmt: skip
             return done
     except Problem as exc:
@@ -493,18 +576,25 @@ async def _apply(box, opener):
         problem = "The Firebox gave an answer Stratum cannot read."
     if not box.undo:
         raise Problem(problem + box.lost)
+    disabled, why = "account" in box.undo, ""
     try:
-        async with asyncio.timeout(BACK):
-            clean = await box.back()
+        # A slow Firebox gets what the way there has left.
+        async with asyncio.timeout_at(end):
+            why = await box.back()
     except (Problem, *GONE):
-        clean = False
+        why = "The Firebox stopped answering."
+    left = [
+        f"the account {box.name}"
+        if x == "account"
+        else LEFT.get(x) or f"syslog server {x.split()[1]}"
+        for x in box.undo
+    ]
     said = (
-        f"Stratum took its changes back; the administrator {NAME} is disabled."
-        if clean and "account" in box.undo
+        f"Stratum could not take back: {', '.join(left)}. {why} Look at that on the Firebox."
+        if left
+        else f"Stratum took its changes back; the account {box.name} is disabled."
+        if disabled
         else "Stratum took its changes back."
-        if clean
-        else f"Stratum could not take all of its changes back. Look at the administrator {NAME}, "
-        f"the policy {RULE} and the syslog servers on the Firebox."
     )
     raise Problem(f"{problem} {said}{box.lost}")
 
@@ -514,7 +604,7 @@ async def _apply(box, opener):
 
 async def _works(box, password):
     try:
-        async with box.open(NAME, password):
+        async with box.open(box.name, password):
             return True
     except Login:
         return False
@@ -529,7 +619,7 @@ async def _find_out(box, opener):
     elif await _works(box, old["account"]):
         out.append(line("account", "ready", "The old password still works."))
     else:
-        out.append(line("account", "fail", f"Neither password of {NAME} works. Somebody may have changed or disabled it on the Firebox."))  # fmt: skip
+        out.append(line("account", "fail", f"Neither password of {box.name} works. Somebody may have changed or disabled it on the Firebox."))  # fmt: skip
     for state, text, secret in (
         ("done", "SNMP answers with the new passwords.", new["snmp"]),
         ("ready", "SNMP answers with the old passwords.", old["snmp"]),
@@ -544,30 +634,30 @@ async def _find_out(box, opener):
 
 async def _rotate(box, opener):
     old, new = box.task["old"], box.task["new"]
+    refused, works = "", new["account"]
     try:
-        async with box.open(NAME, old["account"]) as sh:
+        async with box.open(box.name, old["account"]) as sh:
             # Asked first: a Firebox that takes no changes now gets none.
             await sh.configure()
             await sh.main()
-            await sh.run(account_command(new["account"], "Device-Administrator"), "the password")  # fmt: skip
-    except Refused as exc:
-        lines = await _find_out(box, opener)
-        return [line("account", x["state"], f"{exc} {x['detail']}") if x["part"] == "account" else x for x in lines]  # fmt: skip
-    except Login:
-        return await _find_out(box, opener)
-    try:
-        async with box.open(NAME, new["account"]) as sh:
+            try:
+                await sh.run(account_command(box.name, new["account"], "Device-Administrator"), "the password")  # fmt: skip
+            except Refused as exc:
+                # The SNMP passwords can still change.
+                refused, works = str(exc), old["account"]
+        async with box.open(box.name, works) as sh:
             await sh.configure()
             await sh.run(snmp_command(new["snmp"]), "SNMP")
             await sh.main()
         if not (await answers(box.address, new["snmp"], opener))[0]:
-            async with box.open(NAME, new["account"]) as sh:
+            async with box.open(box.name, works) as sh:
                 await sh.configure()
                 await sh.run(snmp_command(old["snmp"]), "SNMP")
                 await sh.main()
     except (Login, Refused):
         pass  # what the Firebox has now is found out next
-    return await _find_out(box, opener)
+    lines = await _find_out(box, opener)
+    return [line("account", x["state"], f"{refused} {x['detail']}") if refused and x["part"] == "account" else x for x in lines]  # fmt: skip
 
 
 async def run(address, account, task, opener=None):
@@ -619,7 +709,8 @@ async def run(address, account, task, opener=None):
         return drivers.FortiFabric.text(value, 80) or None
 
     about = {k: text(v) for k, v in box.about.items()}
-    return {**about, "status": "online", "setup": lines}
+    made = {"kept": box.name} if op == "apply" else {}
+    return {**about, "status": "online", "setup": lines, **made}
 
 
 # ---------------------------------------------------------------- what the page asks
@@ -679,8 +770,6 @@ def _task(user, data, op):
     """The job for a site, after everything that can be checked without the Firebox."""
     site = data.site.strip()
     _in_scope(user, site)
-    if data.username.lower() == NAME:
-        raise HTTPException(422, f"Sign in with another administrator. Stratum makes the account {NAME} for itself.")  # fmt: skip
     with db.engine.connect() as c:
         if why := setup.refusal(c, user):
             raise HTTPException(409, why + " Set it up by hand instead.")
@@ -773,6 +862,7 @@ async def start(user, session_, data: Start, request, add):
     lines = found.get("setup")
     if lines is None:
         return found
+    name = found.pop("kept", None) or NAME
     changed = [x["detail"] for x in lines if x["state"] == "done"]
 
     def finish():
@@ -790,7 +880,7 @@ async def start(user, session_, data: Start, request, add):
                 """INSERT INTO firewall_accounts(device,secret,host_key,port,actor,changed)
                 VALUES(:d,:s,:k,:p,:a,:t)""",
                 d=uid,
-                s=_seal([NAME, new["account"]]),
+                s=_seal([name, new["account"]]),
                 k=data.pin,
                 p=data.port,
                 a=user["name"],
@@ -831,7 +921,7 @@ def view(user, uid):
             return {"managed": False}
         return {
             "managed": True,
-            "name": NAME,
+            "name": (_open(row["secret"]) or [NAME])[0],
             "changed": row["changed"],
             "actor": row["actor"],
             "unsure": bool(row["pending"]),
@@ -875,6 +965,7 @@ def _begin(user, uid, what):
             "op": f"watchguard-{what}",
             "port": row["port"],
             "pin": row["host_key"],
+            "name": account[0],
             "relays": [],
             "new": new,
             "old": {"account": account[1], "snmp": [lines[0], lines[-1]]},
@@ -889,7 +980,7 @@ def _finish(user, uid, target, task, found):
     settled = lines and "fail" not in lines.values()
     with db.engine.begin() as c:
         if lines.get("account") == "done":
-            db.run(c, "UPDATE firewall_accounts SET secret=:s,actor=:a,changed=:t WHERE device=:d", s=_seal([NAME, task["new"]["account"]]), a=user["name"], t=db.now(), d=uid)  # fmt: skip
+            db.run(c, "UPDATE firewall_accounts SET secret=:s,actor=:a,changed=:t WHERE device=:d", s=_seal([task["name"], task["new"]["account"]]), a=user["name"], t=db.now(), d=uid)  # fmt: skip
         if lines.get("user") == "done":
             db.run(c, "UPDATE devices SET secret=:s WHERE id=:d", s=_seal([SNMP, "\n".join(task["new"]["snmp"])]), d=uid)  # fmt: skip
         if settled:
@@ -912,7 +1003,7 @@ async def change(user, session_, uid, data: Change, request):
     target, task = await asyncio.to_thread(_begin, user, uid, data.what)
     found: dict = {}
     try:
-        found = await _ask(user, session_, target, request, task, (NAME, task["old"]["account"]), uid)  # fmt: skip
+        found = await _ask(user, session_, target, request, task, (task["name"], task["old"]["account"]), uid)  # fmt: skip
     except HTTPException as problem:
         # Not handed out at all: another test runs, or there were too many. Nothing changed.
         if data.what == "rotate" and problem.status_code in (409, 429):

@@ -8,7 +8,7 @@ const watchguardSetup = (() => {
   const e = escapeText;
   const dialog = () => $('watchguard-setup');
   const body = () => $('wg-body');
-  const PARTS = {account:'Administrator for Stratum', user:'SNMP sign-in'};
+  const PARTS = {account:'Service account for Stratum', user:'SNMP sign-in'};
   const MARKS = {ready:['check','Ready','ok'], change:['edit','Will change','change'], done:['check','Done','ok'], fail:['warning','Problem','fail'], skip:['dots','Skipped','skip']};
   let state = null;
 
@@ -21,11 +21,11 @@ const watchguardSetup = (() => {
   function draw() {
     const k = state.kept, f = state.found, alert = text => text ? `<div class="alert" role="alert">${text}</div>` : '';
     const inner = !k ? '' : !k.managed ? `<p class="fg-lead">Stratum has no administrator on this Firebox, because it was added by hand. To let Stratum manage its passwords, remove it here and add it again with its admin sign-in.</p>` :
-      `<p class="fg-lead">Stratum signs in to this Firebox with its own administrator <b>${e(k.name)}</b> and an SNMP user of the same name. It made both passwords and keeps them encrypted. Last changed ${e(date(k.changed))} by ${e(k.actor)}.</p>
+      `<p class="fg-lead">Stratum signs in to this Firebox with its own service account <b>${e(k.name)}</b> and the SNMP user <b>stratum</b>. It made both passwords and keeps them encrypted. Last changed ${e(date(k.changed))} by ${e(k.actor)}.</p>
       ${f?.setup ? lines(f.setup) : ''}
       ${alert(k.unsure ? 'Stratum did not see how the last change ended. It has the old and the new passwords and can find out which ones work.' : '')}
       ${alert(e(k.blocked || ''))}
-      <p class="uh-hint">${icon('guide')}<span>Removing this firewall from Stratum leaves the administrator ${e(k.name)} and the policy Stratum-SNMP on the Firebox. Delete them there under System, Users and Roles, and Firewall Policies.</span></p>`;
+      <p class="uh-hint">${icon('guide')}<span>Removing this firewall from Stratum leaves the account ${e(k.name)} and the policy Stratum-SNMP on the Firebox. Delete them there under System, Users and Roles, and Firewall Policies.</span></p>`;
     body().innerHTML = `<div class="dialog-head"><h2 id="wg-title">Access Stratum manages</h2>
         <button type="button" class="icon" aria-label="Close" data-wg="close"${off()}>${icon('close')}</button></div>${inner}${alert(e(state.error))}
       <div class="uh-progress" role="status" aria-live="polite">${state.busy ? '<span class="uh-spin"></span>'+e(state.busy) : ''}</div>

@@ -84,8 +84,8 @@ def test_set_up_by_stratum_and_managed_later(net):
         expect(g.locator("[data-af=anyway]")).to_be_visible()
         assert not box.rules and box.logs[2] is None
         shot("5-snmp-fails")
-        # The review was read again: the disabled account is there now.
-        expect(page).to_contain_text("Replace", timeout=15000)
+        # The review was read again.
+        expect(page).to_contain_text("Try again", timeout=15000)
         say.snmp = True
         g.locator("#af-body button", has_text="Try again").click()
         expect(page).to_contain_text("edge-box is added", timeout=30000)
@@ -127,6 +127,30 @@ def test_set_up_by_stratum_and_managed_later(net):
         g.locator("#wg-body button", has_text="Find out").click()
         expect(g.locator("#wg-body button", has_text="Change it now")).to_be_visible(timeout=30000)  # fmt: skip
         assert box.users["stratum"][0] not in g.content()
+
+
+def test_a_firebox_that_refuses_the_syslog_command(net):
+    """As an M470 did: it is added, and the page says what to enter by hand."""
+    _, box, say, _ = net
+    box.logs[1], say.snmp, box.refuse = None, True, ("log-setting",)
+    box.users["stratum"] = ["left-from-a-try", "Device-Administrator"]
+    with console() as g:
+        shot = shooter(g)
+        page = g.locator("#af-body")
+        choose(g, "watchguard")
+        g.select_option("#af-body [name=site]", SITE)
+        g.fill("#af-body [name=address]", BOX)
+        g.fill("#af-body [name=username]", ADMIN[0])
+        g.fill("#af-body [name=password]", ADMIN[1])
+        g.click("#af-body button[type=submit]")
+        g.click("[data-af=trust]")
+        expect(page).to_contain_text("Create the service account stratum-2")
+        shot("12-service-account")
+        g.click("#af-body button[type=submit]")
+        expect(page).to_contain_text("edge-box is added", timeout=30000)
+        expect(page).to_contain_text("Add it in Fireware Web UI")
+        assert box.users["stratum"][0] == "left-from-a-try"
+        shot("13-logs-by-hand")
 
 
 def test_by_hand_names_what_a_firebox_offers(net):

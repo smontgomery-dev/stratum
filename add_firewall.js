@@ -27,7 +27,7 @@ const addFirewall = (() => {
     meraki:{vendor:'meraki', name:'Cisco Meraki', open:'meraki'},
     watchguard:{vendor:'watchguard', name:'WatchGuard Firebox', sign:'user', port:4118, ssh:true, sample:'admin',
       tip:'Use a Device Administrator and the address of a trusted or optional interface. The Firebox must be locally managed. If it shows a logon disclaimer, Stratum accepts it for you.',
-      kept:'Stratum makes an administrator of its own on the Firebox and manages its passwords for you.',
+      kept:'Stratum made its own service account on the Firebox and manages its password for you. It changed no other account.',
       after:'To see allowed traffic too, turn on <b>Send a log message</b> under Logging in the policies you care about. Stratum does not change your policies.'},
     sophos:{vendor:'sophos', name:'Sophos Firewall', sign:'user', port:4444, sample:'admin',
       tip:'First turn on the API on the firewall: <b>Backup &amp; firmware › API</b>, and add {relay} as an allowed address.',
@@ -50,7 +50,7 @@ const addFirewall = (() => {
     barracuda:{vendor:'barracuda', name:'Barracuda', open:'hand', why:'Stratum has no documented way yet to set SNMP on a Barracuda from outside.'},
     firewall:{vendor:'other', name:'Another make', open:'hand', why:'Stratum does not know how this make is set up.'}
   };
-  const PARTS = {plugin:'SNMP plugin', account:'Administrator for Stratum', user:'SNMP user', agent:'SNMP agent', access:'SNMP access', policy:'SNMP access', syslog:'Logs', traffic:'Traffic logs', quarantine:'Blocking clients', commit:'Save', snmp:'SNMP answer'};
+  const PARTS = {plugin:'SNMP plugin', account:'Service account for Stratum', user:'SNMP user', agent:'SNMP agent', access:'SNMP access', policy:'SNMP access', syslog:'Logs', traffic:'Traffic logs', quarantine:'Blocking clients', commit:'Save', snmp:'SNMP answer'};
   const MARKS = {ready:['check','Ready','ok'], change:['edit','Will change','change'], choose:['warning','Your choice','warn'], done:['check','Done','ok'], fail:['warning','Problem','fail'], skip:['dots','Not changed','skip']};
   let state = null, timer = null, run = 0;
 
@@ -172,7 +172,7 @@ const addFirewall = (() => {
         q.can_turn_on ? `<button type="button" data-af="writes"${off()}>Turn it on for the whole server</button>` : '<p>A platform administrator can turn it on in Settings › Device writes.</p>');
     return `<h3>${e(state.name)} is added</h3><ul class="test-steps" aria-live="polite">
       ${snmp.state==='done' ? row('ok','check','SNMP',snmp.detail) : row('fail','warning','SNMP',snmp.detail)}
-      ${logs.state==='skip' ? row('skip','dots','Logs',logs.detail) : state.heard ? row('ok','check','Logs','Logs are arriving.') : row('wait','sync','Logs','Set up. Waiting for the first message, usually within a few minutes.')}
+      ${logs.state==='skip' ? row('skip','dots','Logs',logs.detail) : state.heard ? row('ok','check','Logs','Logs are arriving.') : logs.state==='fail' ? row('fail','warning','Logs',logs.detail) : row('wait','sync','Logs','Set up. Waiting for the first message, usually within a few minutes.')}
       ${saved?.state==='fail' ? row('fail','warning','Save',saved.detail) : ''}
       ${byKey() ? '' : row('ok','check','Your sign-in','It was not stored.'+(make().kept ? ' '+make().kept : ''))}${blocking}</ul>
       ${make().after ? `<p class="uh-hint">${icon('guide')}<span>${make().after}</span></p>` : ''}

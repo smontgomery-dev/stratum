@@ -157,20 +157,21 @@ When SNMP gives no answer, a FortiGate with a token is read over the REST API al
 
 ### WatchGuard: set up by Stratum
 
-**Add device › Firewall › WatchGuard Firebox** needs the sign-in of a Device Administrator, once. Stratum uses it over the Firebox's command line (SSH, TCP 4118), then works with an administrator of its own and does not store the one you gave.
+**Add device › Firewall › WatchGuard Firebox** needs the sign-in of a Device Administrator, once. Stratum uses it over the Firebox's command line (SSH, TCP 4118), then makes a service account of its own and does not store the sign-in you gave. It changes no other account.
 
 1. Enter the address of a trusted or optional interface and the administrator's user name and password. Compare the SSH key of the Firebox. The password is not sent before that.
 2. Read what Stratum will change, then choose **Set up and add**.
 
 | What | On the Firebox |
 |---|---|
-| Administrator | `stratum`, a Device Administrator with a password made by Stratum |
+| Service account | `stratum`, a new Device Administrator with a password made by Stratum |
 | SNMP | Version 3 with the user `stratum`, SHA-1, DES and passwords made by Stratum. SHA-1 and DES are the strongest a Firebox offers. It has one SNMP sign-in only, so another system that reads it over SNMP stops working |
 | Policy | `Stratum-SNMP`: SNMP to the Firebox from the site's Stratum Relays only |
 | Logs | The site's Stratum Relay as syslog server 1. When a syslog server is in use, you choose the number, or no logs |
 
-- The Firebox is read again before the first change, and read back after the last. If a step fails, or SNMP does not answer, Stratum takes back the policy and the syslog server, disables its administrator (the command line cannot delete one) and does not add the firewall. The former SNMP sign-in, and what a replaced syslog server held, cannot be put back; the review says so. **Add it anyway** keeps the changes when only SNMP does not answer.
-- An administrator `stratum` that is already on the Firebox gets a new password, which cannot be taken back. The review says so.
+- The Firebox is read again before the first change, and read back after the last. The service account is made last. If a step fails, or SNMP does not answer, Stratum takes back what it did and does not add the firewall. A service account that does not work is disabled, because the command line cannot delete one. The message names what is left, and what the Firebox answered. The former SNMP sign-in, and what a replaced syslog server held, cannot be put back; the review says so. **Add it anyway** keeps the changes when only SNMP does not answer.
+- An account `stratum` that is already on the Firebox stays as it is. Stratum then makes `stratum-2`, and so on. One that is left from an earlier try can be deleted under **System › Users and Roles**.
+- A Firebox that refuses the syslog command is still added. The last step then says what to enter under **System › Logging › Syslog Server**.
 - **It must be locally managed.** A Firebox that takes its settings from a WatchGuard Management Server is refused. One managed in WatchGuard Cloud gets its settings from there, and Stratum cannot tell: set it up by hand in WatchGuard Cloud.
 - It needs Fireware 12.4 or later, and the policy **WatchGuard** has to allow TCP 4118 from the Stratum Relay. In a FireCluster, use the address of the cluster, not of a member. By default only one Device Administrator can be signed in for changes: sign out elsewhere first.
 - Fireware's command line sends syslog to UDP 514 only. With a Stratum Relay on another port, the review skips the logs: set the port by hand under **System › Logging › Syslog Server**.
@@ -182,7 +183,7 @@ When SNMP gives no answer, a FortiGate with a token is read over the REST API al
 
 Removing the firewall from Stratum deletes the stored passwords, not the administrator `stratum` or the policy `Stratum-SNMP` on the Firebox. Delete those there.
 
-**Not tried on a real Firebox.** Built from WatchGuard's Fireware CLI Reference, which does not show what the `show` commands print, and tested against a simulated one (`test_watchguard_setup.py`). Try it on a spare Firebox first.
+**Hardly tried on a real Firebox.** On an M470 with Fireware 12.12.6 the sign-in, a new account and the SNMP sign-in worked; the syslog command and a change of an account that was already there were refused. So **Change it now** may change only the SNMP passwords; it says what the Firebox answered. Built from WatchGuard's Fireware CLI Reference and tested against a simulated Firebox (`test_watchguard_setup.py`).
 
 ### Find out why a firewall does not connect
 
