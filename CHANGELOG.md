@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.31.1 · 2026-12-31 · `eb6017fd2a95`
+
+### Features and improvements
+
+- The alert rule for a device that is down now sends its alert after 5 minutes without an answer. A device that answers again sooner sends nothing, and the recovery is still sent at once.
+
 ## 2026.12.30.9 · 2026-12-30 · `492a4bf2ae4a`
 
 ### Bug fixes

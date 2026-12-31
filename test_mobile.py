@@ -85,6 +85,12 @@ class Browser:
         return json.loads(text[:-1])
 
 
+@pytest.fixture(autouse=True)
+def without_the_wait(monkeypatch):
+    """These look at what is sent. test_alerts.py covers how long a device is down first."""
+    monkeypatch.setattr(alerts, "DEVICE_DOWN_SECONDS", 0)
+
+
 @pytest.fixture
 def service(monkeypatch):
     """The push services: records requests, answers with the status set per address."""

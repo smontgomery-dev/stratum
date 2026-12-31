@@ -59,7 +59,7 @@ Add the rule **Incident: related alarms as one alert** under **Alerts** for a si
 - a second one if the incident becomes serious later,
 - one when it is over: 5 minutes after the last outage ended, or for a security finding when somebody resolved it or after a day without anything new.
 
-The other rules keep sending. For fewer alerts, turn off those that the incident covers, such as **Device down**, **Port down**, **Stratum Relay down** and **Serious match in Intrusion detection**.
+The other rules keep sending. For fewer alerts, turn off those that the incident covers, such as **Device down for 5 minutes**, **Port down**, **Stratum Relay down** and **Serious match in Intrusion detection**.
 
 ## Limits
 

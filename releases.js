@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.31.1",
+    "date": "2026-12-31",
+    "id": "eb6017fd2a95",
+    "features": [
+      "The alert rule for a device that is down now sends its alert after 5 minutes without an answer. A device that answers again sooner sends nothing, and the recovery is still sent at once."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.30.9",
     "date": "2026-12-30",
     "id": "492a4bf2ae4a",

@@ -26,7 +26,15 @@ import web_push
 from test_alert_channels import rule, setup
 from test_app import login
 from test_auto_quarantine import offer, reachable  # noqa: F401
-from test_mobile import Browser, dispatch, go_down, quick, rows, service  # noqa: F401
+from test_mobile import (  # noqa: F401
+    Browser,
+    dispatch,
+    go_down,
+    quick,
+    rows,
+    service,
+    without_the_wait,
+)
 from test_port_config import NX_ALL, Cli, ready, run_poll
 from test_quarantine import place
 

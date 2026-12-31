@@ -35,7 +35,7 @@ const setupGuide = (() => {
       actions:() => [{label:devices.length ? 'Add another device' : 'Add a device', run:() => enroll()},
         ...(devices.length ? [{label:'See devices', page:'devices'}] : [])]},
     alerts:{title:'Turn on alerts', brief:'Hear about it when something goes down.',
-      text:'Connect the mailbox alerts are sent from, add who receives them, then turn on a rule such as Device down for each site.',
+      text:'Connect the mailbox alerts are sent from, add who receives them, then turn on a rule such as Device down for 5 minutes for each site.',
       needs:() => locations.length ? '' : 'sites',
       checks:() => [['Mailbox connected', data.alerts.mailbox], ['Someone receives alert email', data.alerts.recipients], ['A rule is on', data.alerts.rule]],
       actions:() => [{label:'Set up alerts', page:'alerts'}]},

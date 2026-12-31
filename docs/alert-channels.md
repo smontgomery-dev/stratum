@@ -42,6 +42,15 @@ ports, backups, baselines and expiring Stratum Relay certificates.
 duplicates), `X-Stratum-Timestamp` and `X-Stratum-Signature`: `sha256=` and the
 HMAC-SHA256 of `<timestamp>.<body>` with the signing secret, which is shown once.
 
+### Device down
+
+**Device down for 5 minutes** sends its alert when a device has not answered for 5 minutes
+without a break, and a second message as soon as it answers again. A device that comes
+back sooner sends nothing, so one missed poll (`INTERVAL`, every 2 minutes by default) is
+not an alert. The console still shows it as down at once. After a pause of Stratum itself,
+such as an upgrade, the 5 minutes start again. The time is `DEVICE_DOWN_SECONDS` in
+`alerts.py`. The other rules, automations and status webhooks do not wait for it.
+
 ### Delivery
 
 A failed delivery is tried up to five times with growing pauses. A refusal that will not
@@ -66,7 +75,7 @@ window lasts up to 30 days and a repeating one up to 24 hours.
 | What happens | What you get |
 |---|---|
 | Goes down and comes back during the window | Nothing |
-| Goes down and is still down afterwards | The alert, once the window is over |
+| Goes down and is still down afterwards | The alert, once the window is over and it was down for 5 minutes |
 | Was down before and recovers during the window | The recovery, once the window is over |
 | A configuration changes during the window | Nothing |
 | A configuration drifts from its baseline during the window | An alert afterwards, unless it was fixed by then |

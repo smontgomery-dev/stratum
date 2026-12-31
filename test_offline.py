@@ -17,6 +17,12 @@ UP = {"status": "online", "model": "C9300-48P", "ports": PORTS}
 DOWN = {"status": "error", "reason": "No answer"}
 
 
+@pytest.fixture(autouse=True)
+def without_the_wait(monkeypatch):
+    """These look at what is sent. test_alerts.py covers how long a device is down first."""
+    monkeypatch.setattr(alerts, "DEVICE_DOWN_SECONDS", 0)
+
+
 def add(client, **extra):
     r = client.post("/devices", json=dict(device, **extra))
     assert r.status_code == 201, r.text
