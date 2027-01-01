@@ -60,6 +60,7 @@ import receiver_ports
 import remote_results
 import routing
 import sealed
+import service_accounts
 import site_install
 import site_relay
 import site_scans
@@ -1286,6 +1287,8 @@ def record_certificate(folder):
 
 async def main():
     db.init()
+    # This process hands out jobs as well (port_config.next_job).
+    service_accounts.started()
     events.setup("hub")
     events.emit("system.started", transport="tunnel" if tunnel_enabled() else "mtls")
     folder = os.getenv("CONNECTOR_TLS", "connector-secrets/hub")

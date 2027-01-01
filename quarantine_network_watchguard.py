@@ -194,7 +194,8 @@ async def missing(sh, task):
     if not wg.has(await shown(sh, "vlan"), VLAN):
         return [f"The VLAN {VLAN} is gone."]
     rules = await shown(sh, "rule")
-    wanted = [*TEMPLATES, "block", "block-in"]
+    # "dns" is only there when the Firebox names DNS servers.
+    wanted = [x for x in RULES if x != "dns"]
     for name in wanted:
         if not wg.has(rules, f"{NAME}-{name}"):
             out.append(f"The policy {NAME}-{name} is gone.")

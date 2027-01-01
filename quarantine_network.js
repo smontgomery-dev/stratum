@@ -64,7 +64,7 @@ const quarantineNetwork = (() => {
   }
   function details(p) {
     const v = state.choice;
-    return `<details class="qn-details"${state.details ? ' open' : ''}><summary>Details</summary>
+    return `<details class="qn-details"${state.details || !p.access?.length ? ' open' : ''}><summary>Details</summary>
       ${p.lines ? `<ul class="test-steps">${p.lines.map(x=>`<li data-state="${x.state==='skip' ? 'skip' : 'change'}">${icon(x.state==='skip' ? 'dots' : 'plus')}<div><p>${e(x.detail)}</p></div></li>`).join('')}</ul>` : ''}
       <p class="uh-hint">${icon('shield')}<span>Every part is named <b>stratum-quarantine-…</b> and says “Created by Stratum”. Nothing that is on the firewall now is changed. If a step fails, Stratum takes its parts away again.</span></p>
       ${p.choose ? '' : choice(p)}
@@ -78,7 +78,7 @@ const quarantineNetwork = (() => {
     if (!p) return `${head('Quarantine network')}${signIn()}${alert()}${progress()}<div class="actions"><button type="button" data-qn="close">Not now</button>${state.needSign ? `<button type="submit" class="primary"${off()}>Continue</button>` : ''}</div>`;
     const where = p.choose ? '' : ` on <b>${e(p.typed ? 'interface '+p.link : p.link)}</b>`;
     return `${head('Set up the quarantine network?')}
-      <p class="qn-lead">Stratum adds VLAN <b>${e(p.vlan)}</b> <code>${e(names().vlan)}</code> (${e(p.subnet)})${where} of ${e(p.name)}. A client in it reaches the internet and none of your networks${p.switches ? `, and then carries it to your ${p.switches===1 ? 'switch' : p.switches+' switches'}` : ''}. Nothing you have is changed.</p>
+      <p class="qn-lead">Stratum adds VLAN <b>${e(p.vlan)}</b> <code>${e(names().vlan)}</code> (${e(p.subnet)})${where} of ${e(p.name)}${p.switches ? `, and then carries it to your ${p.switches===1 ? 'switch' : p.switches+' switches'}` : ''}. A client in it reaches the internet and none of your networks. Nothing you have is changed.</p>
       ${p.choose ? choice(p) : ''}${signIn()}${details(p)}${alert()}${progress()}
       <div class="actions"><button type="button" data-qn="close"${off()}>Not now</button><button type="submit" class="primary"${off()}>${p.choose || !p.approve ? 'Continue' : 'Set up'}</button></div>`;
   }

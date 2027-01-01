@@ -157,6 +157,7 @@ def test_one_admin_sign_in(one):
         g.locator("#af-body button", has_text="Try again").click()
         expect(page).to_contain_text("edge-asa is added", timeout=30000)
         expect(page).to_contain_text("It was not stored")
+        expect(page.get_by_text("It was not stored")).to_have_count(1)
         shot("5-added")
         phone(g, shot, "5-added-phone")
         assert ADMIN[1] not in g.content() and Asa.enable not in g.content()
