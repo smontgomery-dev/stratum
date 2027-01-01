@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.01.3 · 2027-01-01 · `ebfdfd04e3c5`
+
+### Bug fixes
+
+- WatchGuard, FortiGate, Palo Alto and Meraki MX and MS models are drawn like the real front panel: ports in their real order, rows and groups, SFP ports as SFP, and WAN, DMZ, HA and management ports where they are on the device.
+
 ## 2027.01.01.2 · 2027-01-01 · `9bdc7a331597`
 
 ### Bug fixes

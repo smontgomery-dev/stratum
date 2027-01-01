@@ -174,9 +174,7 @@ const switchFace = (() => {
     [/^N3248TE-ON\b/, [[1,48,T1]]],
     // HPE Aruba fixed models whose names do not state the port mix
     [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-48Y8C\b/, [[1,48,'SFP28'],[49,56,'QSFP28']]],
-    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-32C\b/, [[1,32,'QSFP28']]],
-    // WatchGuard Firebox, numbered from 0. An interface module in slot A adds 8 to 15.
-    [/^(?:WatchGuard\s+)?(?:Firebox\s+)?M[2-6]70$/i, [[0,7,T1]]]
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-32C\b/, [[1,32,'QSFP28']]]
   ];
   const labels = {
     live:'Connected', slow:'10 / 100 Mbps', down:'Disconnected', disabled:'Disabled',
@@ -445,8 +443,6 @@ const switchFace = (() => {
   //   M@a-b    ports of module or PIC M; M@* every socket of that module
   //   nm       a network-module slot holding every port of module 1
   //   [ ]      a recessed module plate; | a divider; ~N blank space N ports wide
-  //   A+n      slot A, whose module numbers its ports on from n (Firebox)
-  //   >        pushes what follows to the right edge
   //   id mgmt con mc usb   model label, management, console, both stacked, USB
   //   rear     the tokens after it are on the rear panel
   const blocks = (first,last,size,rows='') => {
@@ -498,10 +494,7 @@ const switchFace = (() => {
     [/^(?:[A-Z]{1,2}\d\w*\s+)?(?:6100|2930F)[ -](24|48)G\b/, m=>m[1]==='48' ? `49-50 51-52 | ${blocks(1,48,12)} con id` : '25-26 27-28 | ~18 1-12 13-24 con id'],
     [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-32C\b/, ()=>`${blocks(1,32,8)} | mc id`],
     [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-48Y8C\b/, ()=>`${blocks(1,48,6)} | 49-52 53-56 id mc`],
-    [/^(?:[A-Z]{1,2}\d\w*\s+)?8360-48Y6C\b/, ()=>`${blocks(1,48,16)} | 49-54 id mc`],
-    // WatchGuard Firebox: console and USB, 0 to 7 in one row, the module slot at the right edge
-    [/^(?:WatchGuard\s+)?(?:Firebox\s+)?M[23]70$/i, ()=>'id con usb ~1 0-7:1'],
-    [/^(?:WatchGuard\s+)?(?:Firebox\s+)?M[456]70$/i, ()=>'id con usb ~1 0-7:1 > A+8']
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?8360-48Y6C\b/, ()=>`${blocks(1,48,16)} | 49-54 id mc`]
   ];
   function panelFor(model) {
     const name = cleanModel(model);
@@ -512,11 +505,307 @@ const switchFace = (() => {
     return null;
   }
 
+  // Firewalls and Meraki print names as well as numbers (WAN1, HA, MGMT), so
+  // their panels list sockets by name. Checked against the vendors' hardware
+  // guides and photos; docs/switch-face.md lists the sources. Tokens, left to right:
+  //   =a-b,c   sockets in two rows, filled column by column; =…:1 one row
+  //   b-a      counts down, as on the rear of desktop models
+  //   x@SFP+   the cage type of that entry (RJ45 when not given)
+  //   x^y      an SFP cage that shares interface y; x~NAME another printed label
+  //   con      inside a list: the console socket
+  //   A+n      slot A, whose module numbers its ports on from n; A+nr counts along the row
+  //   >        pushes what follows to the right edge; id con mgmt usb | ~N as above
+  const namedPanels = {
+    watchguard:[
+      [/^M[23]70$/, 'id con usb ~1 =0-7:1'],
+      [/^M[456]70$/, 'id con usb ~1 =0-7:1 > A+8'],
+      [/^M[23]90$/, 'id con usb ~1 =0-7:1 > A+8r'],
+      [/^M590$/, 'id con usb ~1 =0-7:1 =8-9@SFP+ > A+10r'],
+      [/^M690$/, 'id con usb ~1 =0-7:1 =8-9@SFP+ =10-11 > A+12r'],
+      [/^M295$/, 'id con usb ~1 =0-3:1 =4-5:1 =6-7:1 =8-9@SFP+:1'],
+      [/^M395$/, 'id con usb ~1 =0-7 =8-11 =12-13@SFP =14-15@SFP+'],
+      [/^M495$/, 'id con usb ~1 =0-7 =8-11 =12-13@SFP =14-15@SFP+ > =16-17'],
+      [/^M595$/, 'id con usb ~1 =0-7 =8-11 =12-13@SFP =14-17@SFP+ > =18-19'],
+      [/^M695$/, 'id con usb ~1 =0-7 =8-11 =12-15@SFP =16-19@SFP+ > =20-21'],
+      [/^M4800$/, 'id con usb =24~MGMT ~1 =0-3:1 =4-7:1 A+8 B+16'],
+      [/^M5800$/, 'id con usb =32~MGMT A+0 B+8 C+16 D+24'],
+      [/^M4850$/, 'id =0-7 =8-11@SFP =12-17@SFP+ =18-19@SFP28'],
+      [/^M5850$/, 'id =0-7 =8-13@SFP =14-21@SFP+ =22-25@SFP28'],
+      [/^M6850$/, 'id =0-7 =8-13@SFP =14-23@SFP+ =24-27@SFP28 =28-29@QSFP28:1'],
+      [/^NV5$/, 'id =0-2:1 con usb'],
+      [/^T115(?:-W)?$/, 'id =0-2:1'],
+      [/^T(?:[24][05]|125)(?:-.*)?$/, 'id con usb usb =0-4:1'],
+      [/^T145(?:-.*)?$/, 'id con usb =0-4:1 =5@SFP+'],
+      [/^T175(?:-.*)?$/, 'id usb con =0-1 =2-3 =4-5 =6-7@SFP+'],
+      [/^T185(?:-.*)?$/, 'id con usb =0-3:1 =4-5:1 =6-7:1 =8@SFP+'],
+      [/^T8[05](?:-.*)?$/, 'id A+8 con usb usb =0-7']
+    ],
+    fortigate:[
+      // Desktop models carry their ports on the rear, counting down to 1
+      [/^30E/, 'id con =wan,4-1:1'],
+      [/^30G/, 'id con =wan,1,2,a:1'],
+      [/^(?:40F|50G(?:-5G)?)(?:-3G4G.*|-II)?$/, 'id usb con ~1 =wan,a,3-1:1'],
+      [/^50G-SFP$/, 'id usb con =sfp@SFP =wan,a,3-1:1'],
+      [/^50G-SFP-POE$/, 'id usb con =sfp@SFP =wan1,wan2,a,2-1:1'],
+      [/^5[01]E/, 'id con =wan2,wan1:1 =5-1:1'],
+      [/^60D$/, 'id usb =wan2,wan1,dmz,7-6:1 =5-1:1'],
+      [/^6[01]E$/, 'id usb con =wan2,wan1,dmz,7-6:1 =5-1:1'],
+      [/^60E-DSL/, 'id usb con =wan,dmz,7-5:1 =4-1:1'],
+      [/^60E-POE$/, 'id usb con =8-4:1 =3-1,wan2,wan1:1'],
+      [/^[67][01]F(?:-3G4G.*)?$/, 'id usb con =wan2,wan1,dmz,b,a:1 =5-1:1'],
+      [/^7[01]G$/, 'id con usb =wan2,wan1,b,a,6:1 =5-1:1'],
+      [/^80D$/, 'id con usb =1-4:1'],
+      [/^8[01]E(?:-POE)?$/, 'id usb =12-1 =dmz,ha,wan1,wan2 =sfp1^wan1@SFP,sfp2^wan2@SFP'],
+      [/^8[01]F/, 'id con usb =sfp1^wan1@SFP,sfp2^wan2@SFP =wan1,wan2 =1-6,a,b'],
+      [/^90D$/, 'id usb usb =14-1,wan1,wan2'],
+      [/^9[01]G$/, 'id con usb =sfp1^x1@SFP+,sfp2^x2@SFP+ =x1,x2 =1-6,a,b'],
+      // Rack models
+      [/^100D$/, 'id con =wan1,wan2 =dmz,mgmt =ha1,ha2 =1-8 =9-16'],
+      [/^10[01]E$/, 'id usb con =dmz,mgmt =wan1,wan2 =ha1,ha2 =1-8 =9-16 =sfp1^15@SFP,sfp2^16@SFP'],
+      [/^100EF$/, 'id usb con =dmz,mgmt =wan1,wan2 =ha1,ha2 =1-8 =9-16@SFP'],
+      [/^10[01]F$/, 'id usb con =dmz,mgmt =wan1,wan2,ha1,ha2,1-4 =5-12 =x1-x2@SFP+ =13-20@SFP'],
+      [/^12[01]G$/, 'id usb con =ha,mgmt =1-8 =9-16 =x1-x4@SFP+ =17-24@SFP'],
+      [/^140E-POE$/, 'id usb con =ha,mgmt =wan1,wan2,1-6 =7-14 =15-22 =23-30 =31-38 =dmz1-dmz2@SFP'],
+      [/^200D$/, 'id =mgmt con =wan1,wan2 > =1-16 =dmz1-dmz2@SFP'],
+      [/^240D$/, 'id =mgmt con =wan1,wan2 =1-8 =9-24 =25-40 =dmz1-dmz2@SFP'],
+      [/^20[01]E$/, 'id con usb =ha,mgmt =wan1,wan2,1-10 =11-14 ~1 =15-18@SFP'],
+      [/^20[01]F$/, 'id usb con =ha,mgmt =1-8 =9-16 =x1-x4@SFP+ =17-24@SFP'],
+      [/^20[01]G$/, 'id usb con =ha,mgmt =1-8 =9-16 =x1-x8@SFP+ =17-20@SFP'],
+      [/^3(?:00C|10B)$/, 'id =1-10 con usb'],
+      [/^300D$/, 'id con usb =mgmt1,mgmt2 =1-4:1 =5-8@SFP:1'],
+      [/^[34]0[01]E$/, 'id usb con =mgmt,ha:1 =1-8 =9-16 =17-24@SFP =25-28@SFP,s1-s2@SFP,vw1-vw2@SFP'],
+      [/^40[01]F$/, 'id usb con =ha,mgmt =1-8 =9-16 =x1-x4@SFP+ =x5-x8@SFP+ =17-24@SFP'],
+      [/^500D$/, 'id con usb =mgmt1,mgmt2 =1-2@SFP =3-4@SFP =5-6@SFP =7-8@SFP =9-16'],
+      [/^600D$/, 'id con usb =mgmt1,mgmt2 =1-2@SFP =3-4@SFP =5-6@SFP =7-8@SFP =9-16 =17-18@SFP+:1'],
+      [/^[56]0[01]E$/, 'id usb con =ha,mgmt =1-4 =5-8 =9-12@SFP =s1-s2@SFP,vw1-vw2@SFP =x1-x2@SFP+'],
+      [/^60[01]F$/, 'id usb con =ha,mgmt =1-8 =9-16 =17-24@SFP =x1-x4@SFP+ =x5-x8@SFP28'],
+      [/^70[01]G$/, 'id usb con =ha,mgmt =wan1,wan2,1-6 =7-14@SFP =15-22@SFP =x1-x4@SFP+ =x5-x8@SFP28'],
+      [/^800D$/, 'id usb con =mgmt1,mgmt2 =wan1,1 =wan2,2 =3-10 =11-22 =23-30@SFP,31-32@SFP+'],
+      [/^90[01]G$/, 'id usb con =ha,mgmt =1-8 =9-16 =17-24@SFP =x1-x4@SFP+ =x5-x8@SFP28'],
+      [/^1000D$/, 'id usb con =mgmt1,mgmt2 =1-8@SFP =9-16 =b@SFP+,a@SFP+ =17-24@SFP =25-32'],
+      [/^100[01]F$/, 'id usb con =ha,mgmt =1-8 =9-16@SFP+ =17-24@SFP+ =25-32@SFP28 =33-34@QSFP28:1'],
+      [/^110[01]E/, 'id usb con =ha,mgmt =1-8 =9-16 =17-24@SFP =25-28@SFP+ =29-32@SFP28 =33-34@QSFP+'],
+      [/^1200D$/, 'id con =mgmt1,mgmt2 =1-8@SFP =9-16@SFP =17-24 =25-32 =33-36@SFP+'],
+      [/^1500DT$/, 'id con =mgmt1,mgmt2 =1-8@SFP =9-16@SFP =17-24 =25-32 =33-36 =37-40@SFP+'],
+      [/^1500D$/, 'id con =mgmt1,mgmt2 =1-8@SFP =9-16@SFP =17-24 =25-32 =33-36@SFP+ =37-40@SFP+'],
+      [/^180[01]F/, 'id con usb =mgmt1,mgmt2 =ha1-ha2@SFP+ =1-8 =9-16 =17-24@SFP =25-36@SFP28 =37-40@QSFP28'],
+      [/^220[01]E/, 'id usb con =mgmt1,mgmt2 =1-8 =9-12 > =13-16@SFP28 =17-30@SFP28,ha1-ha2@SFP28 =31-34@QSFP+'],
+      [/^260[01]F/, 'id con =mgmt1,mgmt2 =ha1-ha2@SFP+ =1-8 =9-16 =17-24@SFP28 =25-32@SFP28 =33-36@QSFP28'],
+      [/^3000D$/, 'id con =mgmt1,mgmt2 > =1-16@SFP+'],
+      [/^300[01]F/, 'id usb con =mgmt1,mgmt2 =1-8 =9-16 =17-24@SFP28 =25-30@SFP28,ha1-ha2@SFP28 =31-36@QSFP28'],
+      [/^3200D$/, 'id con =mgmt1,mgmt2 =1-16@SFP+ =17-32@SFP+ =33-48@SFP+'],
+      [/^330[01]E$/, 'id usb con =mgmt1,mgmt2 =1-8 =9-12 =13-16 > =17-30@SFP28,ha1-ha2@SFP28 =31-34@QSFP+'],
+      [/^340[01]E/, 'id usb con =mgmt1,mgmt2 =ha1-ha2@SFP28,1-6@SFP28 =7-14@SFP28 ~1 =15-22@SFP28 > =23-26@QSFP28'],
+      [/^360[01]E/, 'id usb con =mgmt1,mgmt2 =ha1-ha2@SFP28,1-6@SFP28 =7-14@SFP28 =15-22@SFP28 =23-30@SFP28 =31-36@QSFP28'],
+      [/^3700D$/, 'id con =mgmt1,mgmt2 =1-4@QSFP+:1 > =5-8@SFP+ =9-16@SFP+ =17-24@SFP+ =25-32@SFP+'],
+      [/^370[01]F/, 'id usb con =mgmt1,mgmt2 > =ha1-ha2@SFP56,1-6@SFP56 =7-14@SFP56 =15-22@SFP56 =23-26@QSFP-DD:1']
+    ],
+    panos:[
+      [/^PA-200$/, 'id =1-4:1 =mgt usb con'],
+      [/^PA-220$/, 'id =1-8 =mgt,con usb'],
+      [/^PA-410$/, 'id con usb usb =1-7,mgt'],
+      [/^PA-4[14]5(?:-5G)?$/, 'id usb con =mgt,1 =2-9'],
+      [/^PA-4[456]0$/, 'id =1-8 =mgt con usb'],
+      [/^PA-455(?:-5G)?$/, 'id usb con =mgt =1-2 =3-8'],
+      [/^PA-500$/, 'id =1-4 =5-8 =mgt con usb'],
+      [/^PA-8[25]0$/, 'id =1-4 =5-8@SFP =9-12@SFP =ha1,ha2 =mgt,con usb'],
+      [/^PA-14[12]0$/, m=>`id =1-8 =9-12 ${m[0]==='PA-1410'?'=13-18@SFP,19-22@SFP+':'=13-14@SFP,15-22@SFP+'} > =hsci@SFP+ =ha1-a,ha1-b =mgt,con usb`],
+      [/^PA-1510/, 'id =1-4 =5-8 =9-20 =21-24@SFP,25-28@SFP+ =29-32@SFP+ =hsci@SFP+ =ha1-a,ha1-b con =mgt usb'],
+      [/^PA-15[23]0/, 'id =1-4 =5-8 =9-20 =21-28@SFP+ =29-32@SFP28 =hsci@SFP28 =ha1-a,ha1-b con =mgt usb'],
+      [/^PA-30[25]0$/, 'id =1-12 =13-20@SFP =ha1:1 =ha2:1 =mgt con usb'],
+      [/^PA-3060$/, 'id =1-8 =9-16@SFP =17-18@SFP+ =ha1,ha2 =mgt con usb'],
+      [/^PA-3220$/, 'id =1-12 =13-16@SFP,17-20@SFP+ =hsci@SFP+ =ha1-a,ha1-b =mgt,con usb'],
+      [/^PA-3250$/, 'id =1-12 =13-20@SFP+ =hsci@SFP+ =ha1-a,ha1-b =mgt,con usb'],
+      [/^PA-3260$/, 'id =1-12 =13-20@SFP+ =21-24@QSFP+ =hsci@SFP+ =ha1-a,ha1-b =mgt,con usb'],
+      [/^PA-34[12]0$/, 'id =1-8 =9-12 =13-22@SFP+ =23-26@SFP28 =hsci@SFP+ =ha1-a,ha1-b =mgt,con usb'],
+      [/^PA-34[34]0$/, 'id =1-8 =9-12 =13-22@SFP+ =23-26@SFP28 =35-36@QSFP28 =hsci@SFP+ =ha1-a,ha1-b =mgt,con usb'],
+      [/^PA-50[56]0$/, 'id =1-12 =13-20@SFP =21-24@SFP+ =ha2,ha1 =mgt usb con'],
+      [/^PA-52[2568]0$/, m=>{const q=m[0]==='PA-5220'?'QSFP+':'QSFP28'; return `id =1-4 =5-12@SFP+ =13-20@SFP+ =21-24@${q} =hsci@${q} =aux-1@SFP+,aux-2@SFP+ =ha1-a,ha1-b con usb =mgt`}],
+      [/^PA-54[1-4]0$/, 'id =1-8 =9-20@SFP+ =21-24@SFP28 =41-42@QSFP28 =43-44@QSFP28 =hsci@QSFP+ =ha1-a@SFP+,ha1-b@SFP+ =mgt@SFP+ con usb']
+    ],
+    mx:[
+      [/^MX64/, 'id usb ~1 =2-5:1 =1'],
+      [/^MX67/, 'id usb ~1 =1 =2-5:1'],
+      [/^MX6[58]/, 'id ~1 =1-2:1 =3-10:1 =11-12:1'],
+      [/^MX75/, 'id usb =1@SFP =2-3:1 =4-11:1 =12-13:1'],
+      [/^MX84/, 'id usb mgmt =1-2 =3-4 =5-6 =7-8 =9-10 =11-12@SFP'],
+      [/^MX85/, 'id usb mgmt =1-2@SFP =3-4 =5-12 =13-14@SFP'],
+      [/^MX(?:95|105)/, 'id usb mgmt =1-2@SFP+ =3-4 =5-8 =9-10@SFP+'],
+      [/^MX100/, 'id usb mgmt =1 =2-9 =10-11@SFP'],
+      [/^MX[24]50/, 'id usb mgmt =1-2@SFP+ =3-10 =11-18@SFP =19-26@SFP+']
+    ],
+    ms:[
+      [/^MS(?:120|130R?|220)-8/, m=>`id > =1-8:1 =9-10@${m.input.endsWith('X')?'SFP+':'SFP'}:1`],
+      [/^MS130-12X/, 'id > =1-12 =13-14@SFP+'],
+      [/^MS(120|125|130)-(24|48)/, m=>`id > ${rowsOf(+m[2],12)} =${+m[2]+1}-${+m[2]+4}@${m[1]==='125'||m.input.endsWith('X')?'SFP+':'SFP'}`],
+      [/^MS150-24MP/, 'id > =1-8 =9-16 =17-24 =25-28@SFP+:1'],
+      [/^MS150-48MP/, 'id > =1-16 =17-32 =33-48 =49-52@SFP+:1'],
+      [/^MS220-24/, 'id > =1-12 =13-24 =sfp21~21^21@SFP,sfp22~22^22@SFP,sfp23~23^23@SFP,sfp24~24^24@SFP:1'],
+      [/^MS(210|220|225|250|350)-(24|48)/, m=>`id > ${rowsOf(+m[2],12)} =${+m[2]+1}-${+m[2]+4}@${m[1]<'225'?'SFP':'SFP+'}:1`],
+      [/^MS355-24X2/, 'id > =1-8 =9-24 =25-28@SFP+ =29-30@QSFP+'],
+      [/^MS355-24X/, 'id > =1-16 =17-24 =25-28@SFP+ =29-30@QSFP+'],
+      [/^MS355-48X/, 'id > =1-16 =17-24 =25-32 =33-48 =49-52@SFP+ =53-54@QSFP+'],
+      [/^MS390-(24|48)/, m=>`id > ${rowsOf(+m[1],12)}`],
+      [/^MS410-16/, 'id > =1-16@SFP =17-18@SFP+:1'],
+      [/^MS410-32/, 'id > =1-16@SFP =17-32@SFP =33-36@SFP+:1'],
+      [/^MS425-16/, 'id > =1-16@SFP+ =17-18@QSFP+:1'],
+      [/^MS425-32/, 'id > =1-16@SFP+ =17-32@SFP+ =33-34@QSFP+:1']
+    ]
+  };
+  const rowsOf = (last,size) => blocks(1,last,size).split(' ').map(b=>'='+b).join(' ');
+
+  // {make, name, title} of a firewall or Meraki device, or null for other switches.
+  function maker(model,platform) {
+    const text = String(model||'').trim(), dashed = text.toUpperCase().replace(/[\s_]+/g,'-');
+    const forti = /^(?:FORTINET-)?(FORTIGATE-RUGGED|FORTIGATE|FORTIWIFI|FGT|FGR|FWF|FG)-?(\d.*)$/.exec(dashed);
+    if (platform==='fortigate' || !platform && forti) {
+      const rugged = /RUGGED|FGR/.test(forti?.[1]||''), name = (rugged?'R-':'')+(forti?.[2] || dashed);
+      return {make:'fortigate',name,title:forti ? (/WI?F/.test(forti[1])?'FortiWiFi ':rugged?'FortiGate Rugged ':'FortiGate ')+forti[2] : text};
+    }
+    if (platform==='watchguard') return {make:'watchguard',name:dashed.replace(/^WATCHGUARD-/,'').replace(/^FIREBOX-/,''),title:text};
+    const palo = /^(?:PALO-ALTO(?:-NETWORKS)?-)?(PA-\d.*)$/.exec(dashed);
+    if (palo && (!platform || platform==='panos')) return {make:'panos',name:palo[1],title:palo[1]};
+    const meraki = /(?:^|[\s_-])(M[XS]\d+[\w-]*)/i.exec(text);
+    if (meraki && (/^meraki/.test(platform||'') || /meraki/i.test(text) || (!platform || platform==='firewall') && /^MX\d+(?!\d*-?\d*\/)/i.test(text))) {
+      const name = meraki[1].toUpperCase().replace(/_/g,'-');
+      return {make:name.startsWith('MX')?'mx':'ms',name,title:name};
+    }
+    return null;
+  }
+  // The printed name of an interface's socket, or null for interfaces that
+  // have none (VLANs, tunnels, hardware switches, aggregates).
+  function socketKey(at,port) {
+    const name = String(port||'').trim().toLowerCase();
+    let m;
+    if (at.make==='watchguard') return (m = /^eth(\d+)$/.exec(name)) ? m[1] : null;
+    if (at.make==='panos') return (m = /^ethernet1\/(\d+)$/.exec(name)) ? m[1] :
+      /^(?:mgmt|mgt|management)$/.test(name) ? 'mgt' : (m = /^(?:dedicated-)?(ha[12](?:-[ab])?|hsci|aux-[12])$/.exec(name)) ? m[1] : null;
+    if (at.make==='ms') return (m = /^port ?(\d+)$/.exec(name)) ? m[1] : null;
+    if (at.make==='mx') {
+      if ((m = /^(?:port|wan|internet) ?(\d+)$/.exec(name))) return m[1];
+      // The small models name LAN sockets from 1 again, after their WAN sockets.
+      if ((m = /^lan ?(\d+)$/.exec(name))) return /^MX6[47]/.test(at.name) ? String(+m[1]+1) : /^MX6[58]/.test(at.name) ? String(+m[1]+2) : name;
+      return null;
+    }
+    if ((m = /^(?:port|internal|lan)?(\d+(?:\/\d+)?)$/.exec(name))) return m[1];
+    if ((m = /^port([ab])$/.exec(name))) return m[1];
+    return /^(?:[ab]|wan[1-4]?|dmz[12]?|ha[12]?|mgmt[12]?|sfp[1-4]?|x\d{1,2}|s[12]|vw[12])$/.test(name) ? name : null;
+  }
+  function namedPanel(at) {
+    for (const [match,dsl] of at ? namedPanels[at.make] : []) {
+      const m = match.exec(at.name);
+      if (m) return typeof dsl==='function' ? dsl(m) : dsl;
+    }
+    return null;
+  }
+  function expand(list,rows) {
+    const out = [];
+    for (const part of list.split(',')) {
+      const m = /^([a-z]*)(\d+)-\1(\d+)(?:@(.+))?$/.exec(part);
+      if (m) {
+        const first = +m[2], last = +m[3], add = n=>out.push({key:m[1]+n,media:m[4]||'RJ45'});
+        if (first<=last) for (let n=first;n<=last;n++) add(n);
+        else if (rows===1) for (let n=first;n>=last;n--) add(n);
+        else for (let n=first;n>last;n-=2) {add(n-1); add(n)}
+        continue;
+      }
+      const [,key,label,sharedWith,media] = /^([^~^@]+)(?:~([^^@]+))?(?:\^([^@]+))?(?:@(.+))?$/.exec(part);
+      out.push({key,label,shared:sharedWith,media:media||'RJ45'});
+    }
+    return out;
+  }
+  const listToken = token => {
+    const m = /^=(.+?)(?::([12]))?$/.exec(token);
+    return m && {list:m[1],rows:Number(m[2]||2)};
+  };
+  const panelSockets = at => (namedPanel(at)||'').split(' ').map(listToken).filter(Boolean).flatMap(t=>expand(t.list,t.rows));
+
+  // The face of a firewall or Meraki device. A FortiGate or MX without a known
+  // panel shows its named ports, then the numbered ones; others use the generic face.
+  function namedFace(ports,model,platform) {
+    const at = maker(model,platform), panel = namedPanel(at);
+    if (!at || !panel && !['fortigate','mx'].includes(at.make)) return null;
+    const title = key => /^\d/.test(key) ? key : key.toUpperCase();
+    const found = new Map(), extra = [], placed = [], items = [];
+    ports.forEach((p,index)=>{
+      const key = socketKey(at,p.port);
+      if (key==null) return;
+      const item = {p,index,key,number:/^\d+$/.test(key)?+key:null,label:title(key)};
+      if (found.has(key)) extra.push(item);
+      else found.set(key,item);
+    });
+    if (!found.size) return null;
+    const used = new Set();
+    function place(sockets,rows,name,caption='') {
+      const slots = sockets.map(s=>{
+        const item = found.get(s.key), label = s.label || title(s.key);
+        if (s.key==='con') return {label:'CON',kind:'rj45',fixed:'Console port'};
+        if (s.shared) return {label,kind:'sfp',fixed:`SFP cage of ${title(s.shared)}, which has an RJ45 port as well`};
+        const media = (item && reportedMedia(item.p)) || s.media;
+        const slot = {...item,key:s.key,number:/^\d+$/.test(s.key) && !s.label?+s.key:null,label,media,kind:kindOf(media||'RJ45'),caption};
+        used.add(s.key);
+        placed.push(slot);
+        return slot;
+      });
+      items.push({type:'bank',rows:slots.length===1?1:rows,name,slots});
+    }
+    for (const token of (panel||'').split(' ').filter(Boolean)) {
+      const list = listToken(token), bay = /^([A-Z])\+(\d+)(r?)$/.exec(token);
+      if (list) place(expand(list.list,list.rows),list.rows,'Ports');
+      else if (bay) {
+        const first = +bay[2], caption = 'Module '+bay[1];
+        const offsets = [...found.values()].filter(a=>a.number!=null && a.number>=first && a.number<first+8).map(a=>a.number-first);
+        const size = offsets.length ? [1,2,4,8].find(n=>Math.max(...offsets)<n) : 0;
+        items.push({type:'open',label:size ? caption : `Slot ${bay[1]}, no module reported`});
+        // Eight ports: 0 2 4 6 above 1 3 5 7, or 0 to 3 above 4 to 7. Fewer sit in one row.
+        // The four-port module of the older Firebox M series is SFP+.
+        const order = Array.from({length:size},(_,i)=>first+(size===8 && bay[3] ? (i%2)*4+(i>>1) : i));
+        if (size) place(order.map(n=>({key:String(n),media:size===4 && !bay[3] ? 'SFP+' : ''})),size===8?2:1,caption,caption);
+        else items.push({type:'gap',cols:4});
+        items.push({type:'close'});
+      }
+      else if (token==='|') items.push({type:'divider'});
+      else if (token==='>') items.push({type:'push'});
+      else if (token[0]==='~') items.push({type:'gap',cols:+token.slice(1)});
+      else items.push({type:'deco',what:token});
+    }
+    // Ports the panel does not show follow in the order of their names.
+    for (const [key,item] of found) if (!used.has(key)) extra.push(item);
+    extra.sort((a,b)=>Number(a.number!=null)-Number(b.number!=null) || collator.compare(a.key,b.key));
+    const rest = [];
+    for (const item of extra) {
+      const media = reportedMedia(item.p), names = item.number==null, last = rest.at(-1);
+      if (last && last.media===media && last.names===names) last.slots.push(item);
+      else rest.push({media,caption:'',names,slots:[item]});
+    }
+    if (rest.length) items.push(...(items.length?[{type:'divider'}]:[]),...chunked(rest));
+    return {unit:'',title:'',skin:skin(model,platform),vendor:{watchguard:'WatchGuard',fortigate:'FORTINET',panos:'PALO ALTO'}[at.make]||'MERAKI',
+      model:at.title,banks:[...namedBanks(placed),...rest],items,rear:[]};
+  }
+  // Numbered sockets in order, split where the media or module changes, then the named ones.
+  function namedBanks(placed) {
+    const numbered = placed.filter(s=>s.number!=null).sort((a,b)=>a.number-b.number);
+    const banks = [];
+    for (const s of numbered) {
+      const last = banks.at(-1);
+      if (last && last.media===s.media && last.caption===s.caption && last.slots.at(-1).number===s.number-1) last.slots.push(s);
+      else banks.push({media:s.media,caption:s.caption,slots:[s]});
+    }
+    for (const s of placed) if (s.number==null) {
+      const bank = banks.find(b=>b.names && b.media===s.media);
+      if (bank) bank.slots.push(s);
+      else banks.push({media:s.media,caption:'',names:true,slots:[s]});
+    }
+    return banks;
+  }
+
   // Chassis finish and printed name per vendor family.
-  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',cbs:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi','meraki-ms':'MERAKI','meraki-mx':'MERAKI',fortiswitch:'FORTINET',watchguard:'WatchGuard'};
+  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',cbs:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi','meraki-ms':'MERAKI','meraki-mx':'MERAKI',fortiswitch:'FORTINET',watchguard:'WatchGuard',fortigate:'FORTINET',panos:'PALO ALTO'};
   function skin(model,platform) {
     const name = cleanModel(model);
-    if (platform==='watchguard') return 'red';
+    const at = maker(model,platform);
+    if (at) return at.make==='watchguard' ? 'red' : at.make==='fortigate' ? 'white' : at.make!=='panos' ? 'silver' :
+      at.name==='PA-410' ? 'white' : /^PA-(?:200|220|500|8\d\d|3[02]\d\d|5[02]\d\d)$/.test(at.name) ? 'blue' : /^PA-\d{4}/.test(at.name) ? 'silver' : 'graphite';
     if (platform==='cbs' || /^CBS\d/.test(name)) return 'white';
     if (/^WS-C2960/.test(name)) return 'graphite';
     if (/^(?:C9|WS-C3[68]50|N[39]K)/.test(name) || ['iosxe','nxos'].includes(platform)) return 'silver';
@@ -561,6 +850,8 @@ const switchFace = (() => {
   function layout(d) {
     const ports = d.latest?.ports || [];
     const model = d.latest?.model, platform = d.platform;
+    const named = namedFace(ports,model,platform);
+    if (named) return [named];
     const parsed = [];
     ports.forEach((p,index)=>{
       const at = parse(p.port,platform,model);
@@ -709,7 +1000,7 @@ const switchFace = (() => {
       data?.get((module??'P')+'|'+number) ||
       (module==null ? map?.find(([a,b])=>number>=a && number<=b)?.[2] : module==='Te' ? 'SFP+' : null) ||
       (item ? (module!=null && shared(platform) ? moduleMedia(item) : familyMedia(item.family)) : '');
-    function bank(module,numbers,rows,name,extras={}) {
+    function bank(module,numbers,rows,name) {
       let slots;
       if (module==null) slots = numbers.map(n=>main.get(n) || {number:n,brokenOut:u.breakout.some(b=>b.number===n)});
       else {
@@ -722,7 +1013,7 @@ const switchFace = (() => {
       slots = slots.map(s=>{
         if (s.p) used.add(s);
         const media = mediaFor(module,s.number,s.p?s:null);
-        const slot = {...s,media,kind:kindOf(media||'RJ45'),caption:module==null?'':moduleName(module,platform),...extras};
+        const slot = {...s,media,kind:kindOf(media||'RJ45'),caption:module==null?'':moduleName(module,platform)};
         placed.push(slot);
         return slot;
       });
@@ -739,18 +1030,6 @@ const switchFace = (() => {
         target.push({type:'open',label:'Network module'});
         bank('1',numbers,numbers.length>4?2:1,'Network module');
         if (!numbers.length) target.push({type:'gap',cols:4});
-        target.push({type:'close'});
-        continue;
-      }
-      if (token==='>') {target.push({type:'push'}); continue}
-      const bay = /^([A-Z])\+(\d+)$/.exec(token);
-      if (bay) {
-        // Modules have eight ports, 0 2 4 6 above 1 3 5 7, or four SFP+ cages.
-        const first = +bay[2], found = [...main.keys()].filter(n=>n>=first && n<first+8), caption = 'Module '+bay[1];
-        const size = !found.length ? 0 : Math.max(...found)<first+4 ? 4 : 8;
-        target.push({type:'open',label:size ? caption : `Slot ${bay[1]}, no module reported`});
-        if (size) bank(null,Array.from({length:size},(_,i)=>first+i),size===8?2:1,caption,size===8 ? {caption} : {caption,media:'SFP+',kind:'sfp'});
-        else target.push({type:'gap',cols:4});
         target.push({type:'close'});
         continue;
       }
@@ -809,6 +1088,7 @@ const switchFace = (() => {
   function summary(unit) {
     return unit.banks.map(b=>{
       const slots = b.slots;
+      if (b.names) return (slots.map(s=>s.label).join(', ')+' '+b.media).trim();
       const span = b.breakout ? [...new Set(slots.map(s=>s.number))].join(', ')+' breakout' :
         (range(slots[0].number,slots.at(-1).number)+' '+b.media).trim();
       return (b.caption ? b.caption+' ' : '')+span;
@@ -820,9 +1100,10 @@ const switchFace = (() => {
   function jack(slot,row) {
     const {p,index} = slot;
     const label = slot.label ?? slot.number;
-    const kind = slot.kind || 'rj45';
+    const kind = slot.kind || 'rj45', name = `<span${String(label).length>3?' class="long"':''}>${escapeText(label)}</span>`;
+    if (slot.fixed) return `<span class="jack ${row} absent" title="${escapeText(slot.fixed)}">${name}${socket('deco',kind)}</span>`;
     const tone = state(p);
-    const graphic = `<span>${escapeText(label)}</span>${socket(tone,kind)}`;
+    const graphic = name+socket(tone,kind);
     if (!p) return `<span class="jack ${row} absent" title="${escapeText(label)} · ${slot.brokenOut?'Broken out into lanes':'Not reported'}">${graphic}</span>`;
     const hint = [p.port,p.security_locked?'Port security locked':linkName(p.state),p.speed,p.vlan!=null?'VLAN '+p.vlan:null,p.description].filter(Boolean).join(' · ');
     return `<button class="jack ${row}${p.security_locked?' security-lock':''}" data-port="${index}" aria-pressed="false"
@@ -888,6 +1169,11 @@ const switchFace = (() => {
 
   // Whether a reported interface sits in a transceiver cage, for list badges.
   function optical(model,port,platform) {
+    const named = maker(model,platform), key = named && socketKey(named,port);
+    if (key!=null) {
+      const media = panelSockets(named).find(s=>s.key===key && !s.shared)?.media;
+      if (media) return kindOf(media)!=='rj45';
+    }
     const at = parse(port,platform,model);
     if (!at) return false;
     const map = at.primary ? hardware(model) : null;
@@ -897,5 +1183,5 @@ const switchFace = (() => {
     return kindOf(media||'RJ45')!=='rj45';
   }
 
-  return {render,symbol,glyph,state,layout,optical,parse,hardware,modelData,panelFor};
+  return {render,symbol,glyph,state,layout,optical,parse,hardware,modelData,panelFor,namedPanels,panelSockets};
 })();

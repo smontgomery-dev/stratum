@@ -1,6 +1,6 @@
 # Switch face
 
-The device page draws a switch's front panel and colours each socket by its link state. Since 2026-12-19 the face follows the real model: the port blocks sit where the model has them, uplink modules are drawn as a recessed plate, management and console ports are shown for position, and the chassis has the vendor's finish (silver Catalyst 9000 and Nexus, graphite Catalyst 2960-X, Juniper and Aruba, slate Arista, black Dell, red WatchGuard).
+The device page draws a switch's front panel and colours each socket by its link state. Since 2026-12-19 the face follows the real model: the port blocks sit where the model has them, uplink modules are drawn as a recessed plate, management and console ports are shown for position, and the chassis has the vendor's finish (silver Catalyst 9000 and Nexus, graphite Catalyst 2960-X, Juniper and Aruba, slate Arista, black Dell, red WatchGuard, white FortiGate, silver Meraki, blue, silver or graphite Palo Alto).
 
 ## Where the data comes from
 
@@ -42,14 +42,34 @@ Each entry in `panels` is a model pattern and a left-to-right description:
 | `nm` | A Catalyst network-module plate holding every port of module 1 |
 | `[` `]` | A recessed module plate |
 | `\|` `~12` | A divider; blank space 12 ports wide |
-| `>` | Pushes what follows to the right edge |
-| `A+8` | Slot A of a Firebox, whose interface module numbers its ports on from 8: eight in two rows, or four SFP+ cages, by what is reported. Empty without them |
 | `id` `mgmt` `con` `mc` `usb` | Vendor and model label; management, console, both stacked; USB |
 | `rear` | Everything after it is drawn on a separate rear panel (EX4300 and EX4400 QSFP PIC 1) |
 
-## WatchGuard Firebox
+## Firewalls and Meraki
 
-M270, M370, M470, M570 and M670 have ports 0 to 7 in one row beside the console and USB ports. M470, M570 and M670 also have slot A at the right: a module's ports print 0 to 7, and Fireware and Stratum call them 8 to 15. Checked against the M470 and M270 front photos and WatchGuard's [modular interfaces](https://www.watchguard.com/help/docs/help-center/en-US/Content/en-US/Fireware/networksetup/modular_interfaces_about.html) page. SNMP does not say whether an eight-port module is copper or SFP, so it is drawn as copper. How the four-port module places its cages was not checked. Other Firebox models have the red finish and the generic port blocks.
+These print names as well as numbers (WAN1, HA, MGMT), so their sockets are placed by name: `namedPanels` in `visuals.js`, one list per make, drawn by `namedFace()`. `socketKey()` turns an interface name into the printed one (`internal3`, `lan3` and `port3` are 3 on a FortiGate; `ethernet1/5` is 5 and `mgmt` is MGT on a Palo Alto; `eth9` is 9 on a Firebox). Tunnels, VLANs, aggregates and hardware switches have no socket.
+
+| Token | Meaning |
+|---|---|
+| `=1-8` `=wan1,wan2,1-6` | Sockets in two rows, filled column by column |
+| `=0-7:1` `=5-1:1` | One row; counting down, as on the rear of desktop models |
+| `=12-1` | Two rows counting down: 11 over 12 first |
+| `17-24@SFP` | The cage type of that entry, RJ45 when not given |
+| `sfp1^wan1` | An SFP cage that shares interface wan1, drawn for position |
+| `24~MGMT` | Interface 24, printed as MGMT |
+| `A+8` `A+8r` | Slot A, whose module numbers its ports on from 8; `r` counts along the top row first (M290 to M690) |
+| `>` | Pushes what follows to the right edge |
+
+Desktop FortiGates have their ports on the rear; that side is drawn. A FortiGate or MX without a known panel shows its named ports and then the numbered ones.
+
+| Make | Checked against a vendor picture or a front photo | Not checked |
+|---|---|---|
+| WatchGuard | M270 to M690, M295 to M695, M4800, M5800, M4850 to M6850, NV5, T20 to T45, T80, T85, T115-W, T125, T145, T175, T185 | M4600, M5600 |
+| FortiGate | Every panel in the list, from the library photos and Fortinet's QuickStart guides, except 60E and 61E, which follow the 60D and 60F housing | 80C, 90E, Rugged, 7000 series |
+| Palo Alto | PA-200 to PA-5440 in the list. PA-415, 445 and 455 follow the text of Palo Alto's hardware reference, not a picture | PA-501 to PA-560, 400R, 5450, 5540, 7000 |
+| Meraki | MX64 to MX450; MS120 to MS425 in the list. The MX64 drawing has no labels, so its Internet port on the right is a guess. MS390 uplink modules follow on the right | MS450, MS150 other than the MP models |
+
+SNMP does not say whether a Firebox module is copper or SFP: eight ports are drawn as copper. An MX names LAN ports from 1 again on the MX64 to MX68; that mapping has not been seen on a real one.
 
 ## Adding or refreshing models
 

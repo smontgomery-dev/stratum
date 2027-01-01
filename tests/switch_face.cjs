@@ -67,13 +67,31 @@ const cases = [
   ['cbs','CBS350-8MGP-2X',up([...R(1,6).map(n=>'gi1/0/'+n),...R(7,8).map(n=>'tw1/0/'+n),...R(1,2).map(n=>'te1/0/'+n)]),
     '1-8 RJ45 | 10G uplinks 1-2 SFP+'],
   // A Firebox numbers from 0 and its interface module goes on from 8.
-  ['watchguard','M470',up([...R(0,15).map(n=>'eth'+n),'vlan10']),'0-7 1000BASE-T | Module A 8-15'],
-  ['watchguard','M670',up(R(0,11).map(n=>'eth'+n)),'0-7 1000BASE-T | Module A 8-11 SFP+'],
-  ['watchguard','M470',up(R(0,7).map(n=>'eth'+n)),'0-7 1000BASE-T'],
-  ['watchguard','Firebox M370',up(R(0,7).map(n=>'eth'+n)),'0-7 1000BASE-T']
+  ['watchguard','M470',up([...R(0,15).map(n=>'eth'+n),'vlan10']),'0-7 RJ45 | Module A 8-15'],
+  ['watchguard','M670',up(R(0,11).map(n=>'eth'+n)),'0-7 RJ45 | Module A 8-11 SFP+'],
+  ['watchguard','M470',up(R(0,7).map(n=>'eth'+n)),'0-7 RJ45'],
+  ['watchguard','Firebox M370',up(R(0,7).map(n=>'eth'+n)),'0-7 RJ45'],
+  ['watchguard','M690',up(R(0,19).map(n=>'eth'+n)),'0-7 RJ45 | 8-9 SFP+ | 10-11 RJ45 | Module A 12-19'],
+  ['watchguard','M9999',up(R(0,3).map(n=>'eth'+n)),'0-3'],
+  // FortiGate and Palo Alto sockets go by name; tunnels, VLANs and hardware switches have none.
+  ['fortigate','FGT_60F',up(['wan1','wan2','dmz','a','b',...R(1,5).map(n=>'internal'+n),'internal','ssl.root','vlan20','modem']),'1-5 RJ45 | WAN2-A RJ45'],
+  ['fortigate','FortiGate-100F',up(['dmz','mgmt','wan1','wan2','ha1','ha2',...R(1,20).map(n=>'port'+n),'x1','x2']),'1-12 RJ45 | 13-20 SFP | DMZ-HA2 RJ45 | X1-X2 SFP+'],
+  ['fortigate','FGT_100F',up(['port1']),'1-12 RJ45 (11 unreported) | 13-20 SFP (8 unreported) | DMZ-HA2 RJ45 (6 unreported) | X1-X2 SFP+ (2 unreported)'],
+  ['fortigate','FGT_VM64',up(['port1','port2','ssl.root']),'1-2'],
+  ['fortigate','FGT_9999Z',up(['wan1','mgmt','port1','port2']),'MGMT-WAN1 | 1-2'],
+  ['panos','PA-440',up(['mgmt',...R(1,8).map(n=>'ethernet1/'+n),'loopback','tunnel.1','ae1']),'1-8 RJ45 | MGT-MGT RJ45'],
+  ['panos','PA-7080',up(R(1,4).flatMap(s=>['ethernet'+s+'/1','ethernet'+s+'/2'])),null],
+  // An MX read over SNMP; the small models restart LAN numbers after the WAN port.
+  ['firewall','MX67C-NA',up(['wan1',...R(1,4).map(n=>'lan'+n)]),'1-5 RJ45'],
+  ['firewall','MX85',up(['wan1','wan2',...R(3,14).map(n=>'port'+n)]),'1-2 SFP | 3-12 RJ45 | 13-14 SFP'],
+  ['meraki-ms','MS250-48FP',up(R(1,52).map(n=>'Port '+n)),'1-48 RJ45 | 49-52 SFP+'],
+  ['meraki-ms','MS220_8P',up(R(1,10).map(n=>'Port '+n)),'1-8 RJ45 | 9-10 SFP'],
+  // A Juniper MX is not a Meraki MX.
+  ['junos','MX204',up(R(0,7).map(n=>'xe-0/1/'+n)),null]
 ];
 for (const [platform,model,ports,expected] of cases)
-  assert.equal(describe(platform,model,ports),expected,`${platform} ${model}`);
+  if (expected===null) assert(face.layout({platform,latest:{model,ports}}).length,model);
+  else assert.equal(describe(platform,model,ports),expected,`${platform} ${model}`);
 
 // Port states, including security locks, map to the five legend tones.
 assert.equal(face.state({state:'connected',speed:'100M'}),'slow');
@@ -145,4 +163,43 @@ assert.match(m470,/title="Module A">\s*<div class="socket-bank rows-2"/);
 assert.match(m470,/class="jack top" data-port="8"[\s\S]*class="jack bottom" data-port="9"/);
 assert.equal((m470.match(/<button class="jack/g)||[]).length,16);
 assert.match(firebox(7),/title="Slot A, no module reported"><i class="face-gap"/);
+// Firewalls and Meraki follow the printed order, top then bottom in each column.
+const socketOrder = (platform,model,ports) => [...face.render({platform,latest:{model,ports:up(ports)}})
+  .matchAll(/class="jack [^>]*>\s*<span[^>]*>([^<]+)</g)].map(m=>m[1]).join(' ');
+for (const [platform,model,port,expected] of [
+  ['fortigate','FGT_60F','wan1','WAN2 WAN1 DMZ B A 5 4 3 2 1'],
+  ['fortigate','FWF_40F','wan','WAN A 3 2 1'],
+  ['fortigate','FGT_80E','wan1','11 12 9 10 7 8 5 6 3 4 1 2 DMZ HA WAN1 WAN2 SFP1 SFP2'],
+  ['fortigate','FGT_80F','wan1','SFP1 SFP2 WAN1 WAN2 1 2 3 4 5 6 A B'],
+  ['fortigate','FGT_200E','ha','HA MGMT WAN1 WAN2 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18'],
+  ['fortigate','FGT_1000D','portA','MGMT1 MGMT2 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 B A 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32'],
+  ['panos','PA-220','mgmt','1 2 3 4 5 6 7 8 MGT CON'],
+  ['panos','PA-850','ha1','1 2 3 4 5 6 7 8 9 10 11 12 HA1 HA2 MGT CON'],
+  ['watchguard','M390','eth15','0 1 2 3 4 5 6 7 8 12 9 13 10 14 11 15'],
+  ['firewall','MX84','port1','1 2 3 4 5 6 7 8 9 10 11 12']
+]) assert.equal(socketOrder(platform,model,[port]),expected,model);
+// No panel lists a socket twice, and every entry names its cage.
+for (const [make,names] of Object.entries({
+  watchguard:['M270','M470','M290','M590','M690','M295','M395','M495','M595','M695','M4800','M5800','M4850','M5850','M6850','NV5','T115-W','T40','T145','T175','T185','T85'],
+  fortigate:['30E','30G','40F','50G-SFP','50G-SFP-POE','50E','60D','60E','60E-DSL','60E-POE','60F','70G','80D','80E','80F','90D','90G','100D','100E','100EF','100F','120G','140E-POE','200D','240D','200E','200F','200G','300C','300D',
+    '400E','400F','500D','600D','500E','600F','700G','800D','900G','1000D','1000F','1100E','1200D','1500DT','1500D','1800F','2200E','2600F','3000D','3000F','3200D','3300E','3400E','3600E','3700D','3700F'],
+  panos:['200','220','410','415','440','455','500','850','1410','1510','1520-POE','3020','3060','3220','3250','3260','3410','3430','5050','5220','5410'].map(n=>'PA-'+n),
+  mx:['MX64','MX67','MX68','MX75','MX84','MX85','MX95','MX100','MX250'],
+  ms:['MS120-8','MS130-12X','MS125-24','MS150-24MP','MS150-48MP','MS220-24P','MS250-48','MS355-24X2','MS355-24X','MS355-48X','MS390-24','MS410-16','MS410-32','MS425-16','MS425-32']
+})) {
+  const matched = new Set();
+  for (const name of names) {
+    matched.add(face.namedPanels[make].findIndex(([match])=>match.test(name)));
+    const keys = face.panelSockets({make,name}).filter(x=>x.key!=='con').map(x=>x.key);
+    assert(keys.length,name);
+    assert.equal(new Set(keys).size,keys.length,name);
+  }
+  assert.equal(matched.size,face.namedPanels[make].length,make+' panel without a test model');
+}
+const skinOf = (platform,model,port) => /chassis skin-(\w+)/.exec(face.render({platform,latest:{model,ports:up([port])}}))[1];
+assert.deepEqual([skinOf('fortigate','FGT_60F','wan1'),skinOf('panos','PA-820','mgmt'),skinOf('panos','PA-440','mgmt'),skinOf('meraki-ms','MS120-8','Port 1')],['white','blue','graphite','silver']);
+assert.match(face.render({platform:'fortigate',latest:{model:'FGT_60F',ports:up(['wan1'])}}),/<b>FORTINET<\/b><span>FortiGate 60F<\/span>/);
+assert.equal(face.optical('PA-3220','ethernet1/13'),true);
+assert.equal(face.optical('FGT_100F','wan1'),false);
+assert.equal(face.optical('FGT_100F','x1'),true);
 console.log('Switch face checks passed ('+cases.length+' layouts)');

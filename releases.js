@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2027.01.01.3",
+    "date": "2027-01-01",
+    "id": "ebfdfd04e3c5",
+    "features": [],
+    "fixes": [
+      "WatchGuard, FortiGate, Palo Alto and Meraki MX and MS models are drawn like the real front panel: ports in their real order, rows and groups, SFP ports as SFP, and WAN, DMZ, HA and management ports where they are on the device."
+    ]
+  },
+  {
     "version": "2027.01.01.2",
     "date": "2027-01-01",
     "id": "9bdc7a331597",
