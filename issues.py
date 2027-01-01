@@ -514,11 +514,11 @@ def listing(c, user, *, site="", hours=24):
 
 
 def timeline(c, user, uid):
-    """The recorded changes behind one issue, newest first."""
+    """What happened behind one issue: its state changes and what the device said, newest first."""
     row = (
         run(
             c,
-            """SELECT i.device,i.kind,i.subject FROM issues i JOIN devices d ON d.id=i.device
+            """SELECT i.device,i.kind,i.subject,i.opened,i.closed FROM issues i JOIN devices d ON d.id=i.device
             WHERE i.id=:id AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
             id=uid,
             tenant=user["tenant"],
@@ -538,4 +538,46 @@ def timeline(c, user, uid):
         topic=topic,
         s=row["subject"],
     ).mappings()
-    return {"changes": [dict(r) for r in changes]}
+    return {"changes": [dict(r) for r in changes], "messages": said(c, user, row)}
+
+
+# The kinds of syslog message and trap (syslog_intake.py) that tell about an issue.
+SAID = {
+    "link_down": ("link_down", "link_up"),
+    "port_flap": ("link_down", "link_up", "err_disabled"),
+    "err_disabled": ("err_disabled",),
+    "neighbor_down": ("neighbor_down", "neighbor_up"),
+    "route_flap": ("neighbor_down", "neighbor_up"),
+    "hardware": ("hardware",),
+    "mac_flap": ("mac_flap",),
+}
+
+
+def said(c, user, issue, limit=5):
+    """The newest messages of the device about the subject of an issue."""
+    import syslog_intake
+
+    wanted = SAID.get(issue["kind"])
+    if not wanted:
+        return []
+    # A message names the neighbor without its VRF. A poll can see a fault minutes late.
+    subjects = {issue["subject"], issue["subject"].split(" (VRF ")[0]}
+    rows = run(
+        c,
+        f"""SELECT stamp,tag,kind,subject,message FROM syslog_messages WHERE device=:d
+        AND kind IN ({",".join(f"'{k}'" for k in wanted)}) AND stamp BETWEEN :a AND :b
+        ORDER BY stamp DESC, id DESC LIMIT 500""",
+        d=issue["device"],
+        a=issue["opened"] - 600,
+        b=(issue["closed"] or now()) + 60,
+    ).mappings()
+    full = user["role"] == "admin"
+    return [
+        {
+            "stamp": r["stamp"],
+            "tag": r["tag"],
+            "message": r["message"] if full else syslog_intake.mask_users(r["message"]),
+        }
+        for r in rows
+        if clean(r["subject"] or r["tag"] or r["kind"]) in subjects
+    ][:limit]

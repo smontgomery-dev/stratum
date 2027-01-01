@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2027.01.01.1",
+    "date": "2027-01-01",
+    "id": "ddd44e03eb6b",
+    "features": [
+      "Click Links and ports, Routing, Hardware or Unreachable at the top of Stratum Pulse to see what is wrong: the device, the port or neighbor, since when, and the message the device sent. Clicking an issue in the list shows the same.",
+      "The top of Stratum Pulse shows only the counts."
+    ],
+    "fixes": [
+      "Lists of one site no longer repeat the site's name on every row, such as Interfaces, Devices, Access points and Backups. Lists that hold several sites still show it."
+    ]
+  },
+  {
     "version": "2026.12.31.3",
     "date": "2026-12-31",
     "id": "5a9a7148a219",

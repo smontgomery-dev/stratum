@@ -162,10 +162,10 @@ const cveView = (() => {
       const kev = mine.filter(f=>f.kev).length;
       const stateCell = x.state==='scanned' ? (mine.length ? badge(worst, d.policy[worst-1].label) : '<span class="badge online">Clear</span>')
         : x.state==='pending' ? '<span class="badge pending">Next refresh</span>' : `<span class="badge stale" title="${esc(x.note)}">Not matched</span>`;
-      return [deviceLink({...x, latest:{}}), esc(x.site), esc(platformName(x.platform)), esc(x.version||'—'), stateCell,
+      return [deviceLink({...x, latest:{}}), ...(severalSites() ? [esc(x.site)] : []), esc(platformName(x.platform)), esc(x.version||'—'), stateCell,
         x.state==='scanned' ? `${formatCount(mine.length)}${kev?` · <b class="error">${kev} KEV</b>`:''}` : `<small>${esc(x.note||'—')}</small>`];
     });
-    return rows.length ? table(['Switch','Site','Platform','Release','Exposure','CVEs'],rows) : `<article>${empty('devices','No switches in this scope','')}</article>`;
+    return rows.length ? table(['Switch',...(severalSites() ? ['Site'] : []),'Platform','Release','Exposure','CVEs'],rows) : `<article>${empty('devices','No switches in this scope','')}</article>`;
   }
 
   function csv(d) {

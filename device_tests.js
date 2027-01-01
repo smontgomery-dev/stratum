@@ -119,7 +119,7 @@ const deviceTests = (() => {
     const present = new Set(devices.filter(here).map(d => d.platform));
     const shown = Object.entries(data.platforms).filter(([p, v]) => v.items.length && (present.has(p) || results.some(r => r.platform === p)));
     const rows = tests.map(t => [
-      `<button class="link" data-open="${esc(t.id)}">${esc(t.name)}</button><small class="port-sub">${esc(t.site)} · ${esc(label(t.platform))}</small>`,
+      `<button class="link" data-open="${esc(t.id)}">${esc(t.name)}</button><small class="port-sub">${severalSites() ? esc(t.site)+' · ' : ''}${esc(label(t.platform))}</small>`,
       outcome(t), esc(t.release || '—'), verdict(t), at(t.requested)]);
     const changes = new Set(data.changes);
     root.innerHTML = `<div id="device-tests">

@@ -78,7 +78,7 @@ const upsView = (() => {
       ${facts(u)}${alarms(u)}`
       : `<p class="report-note">${esc(d.latest?.reason || (status(d) === 'pending' ? 'The first poll is queued.' : 'The card answered without UPS values.'))}</p>`;
     return `<article class="ups-card ${tone}" tabindex="0" role="button" data-device="${esc(d.id)}" aria-label="${esc(d.name)}: ${esc(word)}">
-      <header>${mark(d)}<div><b>${esc(d.name)}</b><small>${esc([maker, d.latest?.model, d.site].filter(Boolean).join(' · '))}</small></div>
+      <header>${mark(d)}<div><b>${esc(d.name)}</b><small>${esc([maker, d.latest?.model, severalSites() && d.site].filter(Boolean).join(' · '))}</small></div>
         <span class="badge ${tone}">${esc(word)}</span></header>${body}</article>`;
   }
 

@@ -134,7 +134,7 @@ const complianceView = (() => {
     const n = s => all.filter(d => s.includes(d.state)).length;
     const tile = (text, value, color='') => `<article class="op-box"><small>${text}</small><b class="${value ? color : ''}">${formatCount(value)}</b></article>`;
     const rows = shown.map(d => [
-      `<button class="link" data-open="${esc(d.id)}">${esc(d.name)}</button><small class="port-sub">${esc(d.site)} · ${esc(label(d.platform))}</small>`,
+      `<button class="link" data-open="${esc(d.id)}">${esc(d.name)}</button><small class="port-sub">${severalSites() ? esc(d.site)+' · ' : ''}${esc(label(d.platform))}</small>`,
       badge(states[d.state]) + (d.counts.accepted ? `<small class="port-sub">${plural(d.counts.accepted,'accepted exception')}</small>` : ''),
       d.failing.length ? esc(list(d.failing.map(x => x.name))) : d.state === 'nobackup' ? '<button class="link" data-backups>Set up backups</button>' : '—',
       d.failing.length ? (t => `<span title="${esc(date(t))}">${ago(t)} ago</span>`)(Math.min(...d.failing.map(x => x.since))) : '—',

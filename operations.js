@@ -180,7 +180,7 @@ function healthPage() {
     const target = i.device ? `<button data-device="${escapeText(i.device.id)}">${icon(isController(i.device)?'wifi':'switch')}<span>${escapeText(i.device.name)}</span></button>` :
       i.site ? `<button data-diagram="${escapeText(i.site.name)}">${icon('pin')}<span>${escapeText(i.site.name)}</span></button>` :
       i.server ? `<b>${icon('shield')}<span>Server</span></b>` : `<b>${icon('sync')}<span>Console</span></b>`;
-    return `<li class="${i.tone}"><span class="health-dot"></span>${target}<p>${escapeText(i.text)}</p>${i.device ? `<small>${escapeText(i.site.name)}</small>` : ''}</li>`;
+    return `<li class="${i.tone}"><span class="health-dot"></span>${target}<p>${escapeText(i.text)}</p>${i.device && severalSites() ? `<small>${escapeText(i.site.name)}</small>` : ''}</li>`;
   }).join('') : '';
   const rows = reports.map(r=>{
     const path = collection(r.site);

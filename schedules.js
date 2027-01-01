@@ -728,10 +728,10 @@ const scheduled = (() => {
     const cancel = r => admin && CANCELLABLE[r.kind]?.includes(r.state)
       ? `<button class="link danger" data-task-cancel="${r.kind}" data-id="${esc(r.id)}" data-name="${esc(r.name)}">Cancel</button>` : '';
     const upcomingLine = r => [name(r), task(r),
-      `${esc(r.when)}<small class="muted block">${esc(until(r.at))} · ${esc(r.site)}</small>`,
+      `${esc(r.when)}<small class="muted block">${esc(until(r.at))}${severalSites() ? ' · '+esc(r.site) : ''}</small>`,
       chip(r.state) + (r.progress != null ? ` <small>${r.progress}%</small>` : ''),
       `${esc(r.what)}<small class="muted block">by ${esc(r.by)}${r.detail ? ' · '+esc(r.detail) : ''}</small>`, cancel(r)];
-    const finishedLine = r => [name(r), task(r), `${esc(r.when)}<small class="muted block">${esc(r.site)}</small>`, chip(r.state),
+    const finishedLine = r => [name(r), task(r), `${esc(r.when)}${severalSites() ? `<small class="muted block">${esc(r.site)}</small>` : ''}`, chip(r.state),
       `${esc(r.what)}<small class="muted block">by ${esc(r.by)}</small>`, `<small>${esc(r.detail)}</small>`];
     $('tasks-upcoming').innerHTML = `<div class="panel-title"><h2>Upcoming</h2><span class="count">${upcoming.length}</span></div>
       ${upcoming.length ? table(['Device','Task','When (site time)','State','What',''], upcoming.map(upcomingLine))

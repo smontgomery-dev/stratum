@@ -2420,6 +2420,21 @@ button.health-metric:focus-visible {outline-offset:-3px}
 #mfa-step label {margin-top:16px}
 
 /* Monitoring: issues raised by switches and top talkers */
+.issue-title {padding:0;border:0;min-height:0;background:none;color:inherit;font:inherit;text-align:left;white-space:normal}
+.issue-title:hover:not(:disabled) {background:none;color:var(--accent)}
+.issue-errors {display:grid;gap:10px}
+.issue-errors details {border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.issue-errors summary {cursor:pointer;overflow-wrap:anywhere}
+.issue-errors summary .health-dot {display:inline-block;margin:0 8px 1px 4px}
+.issue-errors details p {margin:8px 0 0}
+.issue-errors [data-said] div {display:grid;gap:2px;margin-top:8px}
+.issue-errors [data-said] code {padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.issue-summary .health-state {align-items:center}
+.issue-summary .health-pulse {margin-top:0}
+.issue-summary .health-state strong {margin:0}
+.issue-metrics .health-metric {min-height:72px;line-height:1.4}
+@media(min-width:741px) {.issue-metrics:has(:nth-child(5)) {grid-template-columns:repeat(5,minmax(0,1fr))}}
+.issue-metrics button.health-metric span {justify-self:start}
 #monitoring-view {display:grid;gap:16px}
 .monitoring-grid {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
 .segmented {display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
@@ -2433,6 +2448,7 @@ button.health-metric:focus-visible {outline-offset:-3px}
 .issue-list,.talker-list {list-style:none;margin:0;padding:0;max-height:560px;overflow:auto;scrollbar-width:thin}
 .issue {--tone:var(--yellow);display:grid;grid-template-columns:8px minmax(0,1fr) minmax(90px,max-content) auto auto auto minmax(54px,auto);gap:6px 12px;align-items:center;
   padding:11px 19px;border-top:1px solid var(--line);font-size:12.5px}
+.issue.one-site {grid-template-columns:8px minmax(0,1fr) auto auto auto minmax(54px,auto)}
 .issue.critical {--tone:var(--red)}
 .issue.ended {--tone:var(--muted)}
 .issue.ended .issue-main b {color:var(--secondary)}
@@ -2477,7 +2493,7 @@ button.talker-where span {max-width:100%;overflow:hidden;text-overflow:ellipsis}
   .monitoring-grid {grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:740px) {
-  .issue {grid-template-columns:8px minmax(0,1fr) auto;padding:10px 14px}
+  .issue,.issue.one-site {grid-template-columns:8px minmax(0,1fr) auto;padding:10px 14px}
   .issue :is(.issue-device,.issue-site,.issue-source,button.link) {grid-column:2}
   .issue .badge {grid-column:3;grid-row:1}
   .talker-list li {grid-template-columns:22px minmax(0,1fr);padding:10px 14px}

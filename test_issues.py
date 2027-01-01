@@ -431,6 +431,46 @@ def test_syslog_ingest(client, switch, monkeypatch):
     assert ("hardware", "Power supply 1") not in active(client)[0]
 
 
+def test_an_issue_shows_what_the_device_said(client, switch, monkeypatch):
+    import db
+    import issues
+
+    clock = Clock(monkeypatch)
+    poll_with(switch, sample())
+    with db.engine.begin() as c:
+        issues.neighbor_event(
+            c, switch, "BGP 192.0.2.5 (VRF red)", False, clock.t, "syslog"
+        )
+        for uid, kind, subject, ago, text in (
+            ("near", "neighbor_down", "BGP 192.0.2.5", 1, "Down, user bob, hold time"),
+            ("peer", "neighbor_down", "BGP 192.0.2.6", 1, "another neighbor"),
+            ("kind", "hardware", "BGP 192.0.2.5", 1, "another kind"),
+            ("past", "neighbor_down", "BGP 192.0.2.5", 9000, "long before"),
+        ):
+            db.run(
+                c,
+                """INSERT INTO syslog_messages(id,tenant,site,device,stamp,source,severity,
+                tag,kind,subject,message,transport,via)
+                VALUES(:id,'default','sandbox',:d,:t,'192.0.2.20',5,'BGP-5-ADJCHANGE',
+                :k,:s,:m,'udp','local')""",
+                id=uid,
+                d=switch,
+                t=clock.t - ago,
+                k=kind,
+                s=subject,
+                m=text,
+            )
+    found, _ = active(client)
+    uid = found["neighbor_down", "BGP 192.0.2.5 (VRF red)"]["id"]
+    said = client.get(f"/issues/{uid}").json()["messages"]
+    assert [(m["tag"], m["message"]) for m in said] == [
+        ("BGP-5-ADJCHANGE", "Down, user bob, hold time")
+    ]
+    login(client, "viewer")
+    said = client.get(f"/issues/{uid}").json()["messages"]
+    assert len(said) == 1 and "bob" not in said[0]["message"]
+
+
 def test_issue_scope(client, switch, monkeypatch):
     clock = Clock(monkeypatch)
     poll_with(switch, sample())

@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.01.1 · 2027-01-01 · `ddd44e03eb6b`
+
+### Features and improvements
+
+- Click Links and ports, Routing, Hardware or Unreachable at the top of Stratum Pulse to see what is wrong: the device, the port or neighbor, since when, and the message the device sent. Clicking an issue in the list shows the same.
+- The top of Stratum Pulse shows only the counts.
+
+### Bug fixes
+
+- Lists of one site no longer repeat the site's name on every row, such as Interfaces, Devices, Access points and Backups. Lists that hold several sites still show it.
+
 ## 2026.12.31.3 · 2026-12-31 · `5a9a7148a219`
 
 ### Features and improvements
