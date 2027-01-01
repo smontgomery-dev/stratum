@@ -1,6 +1,6 @@
 # Switch face
 
-The device page draws a switch's front panel and colours each socket by its link state. Since 2026-12-19 the face follows the real model: the port blocks sit where the model has them, uplink modules are drawn as a recessed plate, management and console ports are shown for position, and the chassis has the vendor's finish (silver Catalyst 9000 and Nexus, graphite Catalyst 2960-X, Juniper and Aruba, slate Arista, black Dell).
+The device page draws a switch's front panel and colours each socket by its link state. Since 2026-12-19 the face follows the real model: the port blocks sit where the model has them, uplink modules are drawn as a recessed plate, management and console ports are shown for position, and the chassis has the vendor's finish (silver Catalyst 9000 and Nexus, graphite Catalyst 2960-X, Juniper and Aruba, slate Arista, black Dell, red WatchGuard).
 
 ## Where the data comes from
 
@@ -42,8 +42,14 @@ Each entry in `panels` is a model pattern and a left-to-right description:
 | `nm` | A Catalyst network-module plate holding every port of module 1 |
 | `[` `]` | A recessed module plate |
 | `\|` `~12` | A divider; blank space 12 ports wide |
+| `>` | Pushes what follows to the right edge |
+| `A+8` | Slot A of a Firebox, whose interface module numbers its ports on from 8: eight in two rows, or four SFP+ cages, by what is reported. Empty without them |
 | `id` `mgmt` `con` `mc` `usb` | Vendor and model label; management, console, both stacked; USB |
 | `rear` | Everything after it is drawn on a separate rear panel (EX4300 and EX4400 QSFP PIC 1) |
+
+## WatchGuard Firebox
+
+M270, M370, M470, M570 and M670 have ports 0 to 7 in one row beside the console and USB ports. M470, M570 and M670 also have slot A at the right: a module's ports print 0 to 7, and Fireware and Stratum call them 8 to 15. Checked against the M470 and M270 front photos and WatchGuard's [modular interfaces](https://www.watchguard.com/help/docs/help-center/en-US/Content/en-US/Fireware/networksetup/modular_interfaces_about.html) page. SNMP does not say whether an eight-port module is copper or SFP, so it is drawn as copper. How the four-port module places its cages was not checked. Other Firebox models have the red finish and the generic port blocks.
 
 ## Adding or refreshing models
 

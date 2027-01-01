@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.01.2 · 2027-01-01 · `9bdc7a331597`
+
+### Bug fixes
+
+- A WatchGuard Firebox M270, M370, M470, M570 or M670 is drawn like the real one: ports 0 to 7 in one row, and the ports of its interface module, 8 to 15, in their own slot on the right.
+
 ## 2027.01.01.1 · 2027-01-01 · `493862d202f5`
 
 ### Features and improvements

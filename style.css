@@ -906,7 +906,8 @@ dd {overflow-wrap:anywhere;font-size:13px}
    finish, port blocks where the model has them, uplink module plates and the
    management and console ports. Ports, cages and screws look the same on every
    make; the skin is the vendor's: silver (Catalyst 9000, Nexus), graphite
-   (Catalyst 2960-X, Juniper, Aruba), slate (Arista), black (Dell, SONiC), white (UniFi). */
+   (Catalyst 2960-X, Juniper, Aruba), slate (Arista), black (Dell, SONiC), white (UniFi),
+   red (WatchGuard). */
 .chassis {
   /* Sized so a 48 + 6 panel fits the detail view; larger faces pan. */
   --face-col:clamp(22px,calc((100cqw - 372px)/27),30px);
@@ -922,6 +923,7 @@ dd {overflow-wrap:anywhere;font-size:13px}
 .chassis.skin-slate {--face-top:#4f5e70;--face-bottom:#3a4655;--face-ear:#465364;--face-edge:#687789;--face-plate:#2b3541}
 .chassis.skin-black {--face-top:#1e252f;--face-bottom:#17191b;--face-ear:#1f262f;--face-edge:#353d49;--face-plate:#0e1115}
 .chassis.skin-white {--face-top:#f7f8fa;--face-bottom:#e2e6ea;--face-ink:#262d36;--face-ear:#eaedf0;--face-edge:#b3bac3;--face-plate:#ced3d9;--cage-top:#99a2ae;--cage-bottom:#757e8b;--cage-edge:#69727f}
+.chassis.skin-red {--face-top:#d8262c;--face-bottom:#b3181e;--face-ink:#fff;--face-ear:#c41f25;--face-edge:#8c1116;--face-plate:#9a1419}
 .chassis.rear {min-height:96px}
 .rack-ear {
   width:20px;flex:none;display:flex;flex-direction:column;justify-content:space-between;align-items:center;
@@ -943,6 +945,7 @@ dd {overflow-wrap:anywhere;font-size:13px}
 .deco-port .socket {width:calc(100% - 4px);height:20px}
 .deco-port small {color:inherit;font:700 7px/1 Inter,system-ui,sans-serif;letter-spacing:.4px;opacity:.75}
 .face-deco .usb {display:block;width:9px;height:20px;border:2px solid var(--cage-top);border-radius:2px;background:#151b22}
+.face-push {flex:1 0 0}
 .face-gap {flex:none;width:calc(var(--face-col) * var(--cols))}
 /* A field-replaceable uplink module: a recessed plate with its own screws. */
 .face-plate {display:flex;align-items:center;gap:8px;align-self:stretch;margin:8px 0;padding:0 8px;min-width:calc(var(--face-col) * 3);
@@ -1010,6 +1013,9 @@ button.jack[aria-pressed=true]:enabled + .jack[aria-pressed=true]:enabled:not(.t
 button.jack[aria-pressed=true]:enabled + .jack.middle[aria-pressed=true]:enabled:has(+ .jack[aria-pressed=true]:enabled)::after {border-radius:0}
 :is(#ports,#ss-ports) button.jack:focus-visible {outline:none}
 :is(#ports,#ss-ports) .chassis button.jack[aria-pressed=true] span {color:color-mix(in srgb,var(--orange,#f07e1b) 72%,var(--face-ink));font-weight:700}
+/* Neither the accent nor the red of a lock reads on a red panel. */
+:is(#ports,#ss-ports) .chassis.skin-red button.jack span {color:var(--face-ink)}
+.chassis.skin-red button.jack[aria-pressed=true]:enabled::after {border-color:var(--face-ink)}
 .face-key {display:flex;align-items:center;flex-wrap:wrap;gap:9px 22px;margin-top:10px;color:var(--secondary);font-size:12px}
 .face-key span,.port-status {display:inline-flex;align-items:center;gap:7px}
 /* The switch-face socket at list size: every port state in the console uses it. */

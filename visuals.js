@@ -174,7 +174,9 @@ const switchFace = (() => {
     [/^N3248TE-ON\b/, [[1,48,T1]]],
     // HPE Aruba fixed models whose names do not state the port mix
     [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-48Y8C\b/, [[1,48,'SFP28'],[49,56,'QSFP28']]],
-    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-32C\b/, [[1,32,'QSFP28']]]
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-32C\b/, [[1,32,'QSFP28']]],
+    // WatchGuard Firebox, numbered from 0. An interface module in slot A adds 8 to 15.
+    [/^(?:WatchGuard\s+)?(?:Firebox\s+)?M[2-6]70$/i, [[0,7,T1]]]
   ];
   const labels = {
     live:'Connected', slow:'10 / 100 Mbps', down:'Disconnected', disabled:'Disabled',
@@ -443,6 +445,8 @@ const switchFace = (() => {
   //   M@a-b    ports of module or PIC M; M@* every socket of that module
   //   nm       a network-module slot holding every port of module 1
   //   [ ]      a recessed module plate; | a divider; ~N blank space N ports wide
+  //   A+n      slot A, whose module numbers its ports on from n (Firebox)
+  //   >        pushes what follows to the right edge
   //   id mgmt con mc usb   model label, management, console, both stacked, USB
   //   rear     the tokens after it are on the rear panel
   const blocks = (first,last,size,rows='') => {
@@ -494,7 +498,10 @@ const switchFace = (() => {
     [/^(?:[A-Z]{1,2}\d\w*\s+)?(?:6100|2930F)[ -](24|48)G\b/, m=>m[1]==='48' ? `49-50 51-52 | ${blocks(1,48,12)} con id` : '25-26 27-28 | ~18 1-12 13-24 con id'],
     [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-32C\b/, ()=>`${blocks(1,32,8)} | mc id`],
     [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-48Y8C\b/, ()=>`${blocks(1,48,6)} | 49-52 53-56 id mc`],
-    [/^(?:[A-Z]{1,2}\d\w*\s+)?8360-48Y6C\b/, ()=>`${blocks(1,48,16)} | 49-54 id mc`]
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?8360-48Y6C\b/, ()=>`${blocks(1,48,16)} | 49-54 id mc`],
+    // WatchGuard Firebox: console and USB, 0 to 7 in one row, the module slot at the right edge
+    [/^(?:WatchGuard\s+)?(?:Firebox\s+)?M[23]70$/i, ()=>'id con usb ~1 0-7:1'],
+    [/^(?:WatchGuard\s+)?(?:Firebox\s+)?M[456]70$/i, ()=>'id con usb ~1 0-7:1 > A+8']
   ];
   function panelFor(model) {
     const name = cleanModel(model);
@@ -506,9 +513,10 @@ const switchFace = (() => {
   }
 
   // Chassis finish and printed name per vendor family.
-  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',cbs:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi','meraki-ms':'MERAKI','meraki-mx':'MERAKI',fortiswitch:'FORTINET'};
+  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',cbs:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi','meraki-ms':'MERAKI','meraki-mx':'MERAKI',fortiswitch:'FORTINET',watchguard:'WatchGuard'};
   function skin(model,platform) {
     const name = cleanModel(model);
+    if (platform==='watchguard') return 'red';
     if (platform==='cbs' || /^CBS\d/.test(name)) return 'white';
     if (/^WS-C2960/.test(name)) return 'graphite';
     if (/^(?:C9|WS-C3[68]50|N[39]K)/.test(name) || ['iosxe','nxos'].includes(platform)) return 'silver';
@@ -701,7 +709,7 @@ const switchFace = (() => {
       data?.get((module??'P')+'|'+number) ||
       (module==null ? map?.find(([a,b])=>number>=a && number<=b)?.[2] : module==='Te' ? 'SFP+' : null) ||
       (item ? (module!=null && shared(platform) ? moduleMedia(item) : familyMedia(item.family)) : '');
-    function bank(module,numbers,rows,name) {
+    function bank(module,numbers,rows,name,extras={}) {
       let slots;
       if (module==null) slots = numbers.map(n=>main.get(n) || {number:n,brokenOut:u.breakout.some(b=>b.number===n)});
       else {
@@ -714,7 +722,7 @@ const switchFace = (() => {
       slots = slots.map(s=>{
         if (s.p) used.add(s);
         const media = mediaFor(module,s.number,s.p?s:null);
-        const slot = {...s,media,kind:kindOf(media||'RJ45'),caption:module==null?'':moduleName(module,platform)};
+        const slot = {...s,media,kind:kindOf(media||'RJ45'),caption:module==null?'':moduleName(module,platform),...extras};
         placed.push(slot);
         return slot;
       });
@@ -731,6 +739,18 @@ const switchFace = (() => {
         target.push({type:'open',label:'Network module'});
         bank('1',numbers,numbers.length>4?2:1,'Network module');
         if (!numbers.length) target.push({type:'gap',cols:4});
+        target.push({type:'close'});
+        continue;
+      }
+      if (token==='>') {target.push({type:'push'}); continue}
+      const bay = /^([A-Z])\+(\d+)$/.exec(token);
+      if (bay) {
+        // Modules have eight ports, 0 2 4 6 above 1 3 5 7, or four SFP+ cages.
+        const first = +bay[2], found = [...main.keys()].filter(n=>n>=first && n<first+8), caption = 'Module '+bay[1];
+        const size = !found.length ? 0 : Math.max(...found)<first+4 ? 4 : 8;
+        target.push({type:'open',label:size ? caption : `Slot ${bay[1]}, no module reported`});
+        if (size) bank(null,Array.from({length:size},(_,i)=>first+i),size===8?2:1,caption,size===8 ? {caption} : {caption,media:'SFP+',kind:'sfp'});
+        else target.push({type:'gap',cols:4});
         target.push({type:'close'});
         continue;
       }
@@ -826,6 +846,7 @@ const switchFace = (() => {
     for (const item of items) {
       if (item.type==='divider') html += '<i class="bank-divider" aria-hidden="true"></i>';
       else if (item.type==='gap') html += `<i class="face-gap" style="--cols:${item.cols}" aria-hidden="true"></i>`;
+      else if (item.type==='push') html += '<i class="face-push" aria-hidden="true"></i>';
       else if (item.type==='open') html += `<div class="face-plate"${item.label?` title="${escapeText(item.label)}"`:''}>`;
       else if (item.type==='close') html += '</div>';
       else if (item.type==='deco') html += deco(item.what,unit);

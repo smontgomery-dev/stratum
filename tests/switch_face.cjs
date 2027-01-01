@@ -65,7 +65,12 @@ const cases = [
   ['snmp','CBS220-24P-4G',up(R(1,28).map(n=>'gi'+n)),'1-24 1000BASE-T | 25-28 SFP'],
   ['cbs','CBS350-8P-E-2G',up(R(1,10).map(n=>'gi'+n)),'1-8 1000BASE-T | 9-10 SFP'],
   ['cbs','CBS350-8MGP-2X',up([...R(1,6).map(n=>'gi1/0/'+n),...R(7,8).map(n=>'tw1/0/'+n),...R(1,2).map(n=>'te1/0/'+n)]),
-    '1-8 RJ45 | 10G uplinks 1-2 SFP+']
+    '1-8 RJ45 | 10G uplinks 1-2 SFP+'],
+  // A Firebox numbers from 0 and its interface module goes on from 8.
+  ['watchguard','M470',up([...R(0,15).map(n=>'eth'+n),'vlan10']),'0-7 1000BASE-T | Module A 8-15'],
+  ['watchguard','M670',up(R(0,11).map(n=>'eth'+n)),'0-7 1000BASE-T | Module A 8-11 SFP+'],
+  ['watchguard','M470',up(R(0,7).map(n=>'eth'+n)),'0-7 1000BASE-T'],
+  ['watchguard','Firebox M370',up(R(0,7).map(n=>'eth'+n)),'0-7 1000BASE-T']
 ];
 for (const [platform,model,ports,expected] of cases)
   assert.equal(describe(platform,model,ports),expected,`${platform} ${model}`);
@@ -131,4 +136,13 @@ const cbs = face.render({platform:'cbs',latest:{model:'CBS350-24T-4X',ports:up([
 assert.match(cbs,/class="chassis skin-white/);
 assert.match(cbs,/class="socket-bank rows-1 optic"/);
 assert.equal((cbs.match(/<button class="jack/g)||[]).length,28);
+// A Firebox M470 is red: 0 to 7 in one row, then the module slot with 8 above 9.
+const firebox = last => face.render({platform:'watchguard',latest:{model:'M470',ports:up(R(0,last).map(n=>'eth'+n))}});
+const m470 = firebox(15);
+assert.match(m470,/class="chassis skin-red/);
+assert.deepEqual([...m470.matchAll(/class="socket-bank (rows-\d)/g)].map(m=>m[1]),['rows-1','rows-2']);
+assert.match(m470,/title="Module A">\s*<div class="socket-bank rows-2"/);
+assert.match(m470,/class="jack top" data-port="8"[\s\S]*class="jack bottom" data-port="9"/);
+assert.equal((m470.match(/<button class="jack/g)||[]).length,16);
+assert.match(firebox(7),/title="Slot A, no module reported"><i class="face-gap"/);
 console.log('Switch face checks passed ('+cases.length+' layouts)');
