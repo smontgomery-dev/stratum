@@ -776,8 +776,9 @@ def _threats(c, rows, base):
         return []
     out: list[dict] = []
     for r in rows(f"SELECT DISTINCT host FROM decrypted_usage WHERE {base}"):
-        if not (hits := index.domain(r["host"]) or index.ip(r["host"])):
-            continue
+        hits = index.domain(r["host"]) or index.ip(r["host"])
+        if not hits or not threat_feeds.alerting(hits):
+            continue  # one wide list, or only lists of attackers: not a finding
         lists = ", ".join(dict.fromkeys(h["name"] for h in threat_feeds.describe(hits)))
         out += [
             {**u, "kind": "threat", "host": r["host"], "detail": lists}

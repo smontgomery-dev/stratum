@@ -36,9 +36,9 @@ Unknown DHCP servers and devices that answer for a gateway have their own page, 
 | Security violations logged on the port | medium, high with 5 or more in 24 h | Syslog kind `client_security` |
 | Duplicate IP address logged | medium | Syslog kind `duplicate_address` |
 | Randomized or locally administered MAC on a wired port | low | VMs and containers do this too |
-| Client reached an address on a threat list | the list's severity when allowed (high for botnet C2, hijacked networks and malware sites, medium for compromised hosts); medium for repeated blocked attempts to C2 or malware infrastructure; low when every attempt was blocked | Firewall traffic matched against threat feeds |
+| Client reached an address on a threat list | only when the match is enough for a finding: a checked list, or two wide collections of different publishers ([threat-intel.md](threat-intel.md), "What raises a finding"). Then the list's severity when allowed (high for botnet C2, hijacked networks and malware sites); medium for repeated blocked attempts to C2 or malware infrastructure; low when every attempt was blocked | Firewall traffic matched against threat feeds |
 | Client looked up a domain on a threat list | as above, for DNS lookups | Firewall DNS logs |
-| Address on a threat list connected in | as above; blocked inbound attempts are ignored (Internet noise) | Allowed inbound connections |
+| Address on a threat list connected in | only for a checked list such as Spamhaus DROP; lists of attackers and scanners are noted, and blocked inbound attempts are ignored (Internet noise) | Allowed inbound connections |
 | Managed device talked to an address on a threat list | one step higher when allowed | The internal address belongs to a switch, firewall or controller Stratum manages. **Open device** opens it |
 | Unusual upload, unusually many others or internet addresses contacted, a service never used before | low to high | The device did what it never did in the weeks before. See [unusual-behavior.md](unusual-behavior.md) |
 | Plugged in after hours | low | Link up between 22:00 and 06:00 site time. Needs a site time zone (Site settings) |

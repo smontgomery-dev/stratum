@@ -21,6 +21,14 @@ const threatIntelView = (() => {
     needs_key:['muted', 'Needs a key'], consent:['muted', 'Off'], disabled:['muted', 'Off'], off:['muted', 'Off on this server'],
   };
 
+  // How much one match on a list proves: [short, long].
+  const proofs = {
+    alone:['Finding alone', 'Somebody checked each entry. One match raises a finding under Suspicious clients.'],
+    second:['With a second list', 'A wide collection made by machines. A finding once a second list names the same address or name.'],
+    context:['Context only', 'Adds context to other findings. Never a finding alone.'],
+  };
+  const wide = (d, f) => f.proof === 'second' && d.single ? 'alone' : f.proof;
+
   // ------------------------------------------------------------ pieces
 
   const lists = items => items.map(l => `<span class="badge ${tones[l.severity]}" title="${esc(l.category)}${l.label ? ': ' + esc(l.label) : ''}">${esc(l.name)}</span>`).join(' ');
@@ -33,8 +41,8 @@ const threatIntelView = (() => {
     if (!a.listed) return `<div class="ti-answer"><b>${icon('check')}${mono(a.query)} is not on any list.</b><p>${a.note ? esc(a.note) : `Checked as ${esc(a.kind === 'address' ? 'an address' : 'a ' + a.kind)} against ${formatCount(a.indicators)} entries. Not listed does not mean safe.`}</p></div>`;
     const top = a.lists[0];
     return `<div class="ti-answer bad"><b>${icon('warning')}${mono(a.query)} is on ${plural(a.lists.length, 'list')}.</b>
-      <p>Strongest: ${esc(top.category)} (${levels[top.severity].toLowerCase()}).${a.note ? ' ' + esc(a.note) : ''}</p>
-      <div class="ip-table">${table(['List', 'What it means', 'Detail', 'Weight'], a.lists.map(l => [esc(l.name), esc(l.category), esc(l.label || '—'), `<span class="badge ${tones[l.severity]}">${levels[l.severity]}</span>`]))}</div></div>`;
+      <p>Strongest: ${esc(top.category)} (${levels[top.severity].toLowerCase()}).${a.finding === false ? ' Not enough for a finding: a client that goes there is noted only.' : a.finding ? ' A client that goes there gets a finding.' : ''}${a.note ? ' ' + esc(a.note) : ''}</p>
+      <div class="ip-table">${table(['List', 'What it means', 'Detail', 'Weight'], a.lists.map(l => [esc(l.name), esc(l.category), esc(l.label || '—'), `<span class="badge ${tones[l.severity]}">${levels[l.severity]}</span>${proofs[l.proof] ? `<small class="port-sub">${proofs[l.proof][0]}</small>` : ''}`]))}</div></div>`;
   }
 
   function finder() {
@@ -45,22 +53,23 @@ const threatIntelView = (() => {
 
   function seenPanel(seen) {
     if (!seen || !seen.enabled) return '';
-    const all = seen.matches, rows = all.filter(m => state.weak || m.severity !== 'low'), shown = rows.slice(0, state.limit), weak = all.length - all.filter(m => m.severity !== 'low').length;
+    const all = seen.matches, rows = all.filter(m => state.weak || m.finding), shown = rows.slice(0, state.limit), weak = all.length - all.filter(m => m.finding).length;
+    const noted = m => m.finding ? '' : `<small class="port-sub" title="${m.lists.some(l => l.proof === 'second') ? 'Only one wide collection lists it. No second list agrees, so this is not a finding.' : 'These lists only add context. Never a finding alone.'}">Noted only</small>`;
     const every = !$('site').value;
     const body = shown.length ? `<div class="ip-table">${table(['Who', ...(every ? ['Site'] : []), 'What happened', 'Listed as', 'Lists', 'Times', 'Last seen'], shown.map(m => [
       m.kind === 'vpn' || m.kind === 'console' || m.kind === 'own' ? esc(m.who) : `<button type="button" class="link mono" data-find="${esc(m.who)}">${esc(m.who || 'Unknown client')}</button>`,
       ...(every ? [esc(m.site || '—')] : []),
       `${kinds[m.kind] || esc(m.kind)} ${mono(m.indicator)}${m.port ? ` <small class="muted">${esc(m.port)}</small>` : ''}${m.via && m.via !== 'firewall' ? `<small class="port-sub">from ${via[m.via] || esc(m.via)}</small>` : ''}`,
-      `<span class="badge ${tones[m.severity]}">${esc(m.category)}</span>`, lists(m.lists),
+      `<span class="badge ${tones[m.severity]}">${esc(m.category)}</span>${noted(m)}`, lists(m.lists),
       `${formatCount(m.hits)}${m.blocked ? `<small class="port-sub">${m.blocked >= m.hits ? 'all blocked' : formatCount(m.blocked) + ' blocked'}</small>` : ''}`, when(m.last)]))}</div>`
-      : `<p class="wclient-meta">${all.length ? 'Only on low-weight lists (scanners, Tor exits, brute force). Context, not a finding.' : 'Nothing here touched a listed address or domain in 7 days.'}</p>`;
+      : `<p class="wclient-meta">${all.length ? 'Nothing that is enough for a finding. What is left is on one wide collection only, or on lists of scanners and attackers.' : 'Nothing here touched a listed address or domain in 7 days.'}</p>`;
     const c = seen.compared;
     const from = !c ? '' : `<p class="wclient-meta">Compared: firewall addresses (${c.traffic ? 'newest ' + ago(c.traffic) + ' ago' : 'none arrived'}), firewall names (${c.dns ? 'newest ' + ago(c.dns) + ' ago' : 'none arrived'}) and DHCP/DNS agent names (${c.agent ? 'newest ' + ago(c.agent) + ' ago' : 'none arrived'}).${c.dns || c.agent ? '' : ' Without names, bad domains cannot be found.'}</p>`;
     return `<section class="panel"><div class="panel-title"><h2>Seen on your network</h2><span class="muted">last 7 days</span></div>
-      <p class="wclient-meta">Firewall logs, flows, DNS lookups, VPN sign-ins and your internet addresses are compared. Strong matches also show under Suspicious clients.</p>
+      <p class="wclient-meta">Firewall logs, flows, DNS lookups, VPN sign-ins and your internet addresses are compared. A match on a checked list, or on two wide collections, is a finding under Suspicious clients. The rest is only noted here.</p>
       ${from}${body}
       ${rows.length > shown.length ? `<p class="wclient-meta"><button type="button" class="link" data-more>Show more</button> ${formatCount(shown.length)} of ${formatCount(rows.length)} are shown.</p>` : ''}
-      ${weak ? `<p class="wclient-meta"><label class="inline"><input type="checkbox" data-weak ${state.weak ? 'checked' : ''}> Also show ${plural(weak, 'match', 'matches')} on low-weight lists</label></p>` : ''}</section>`;
+      ${weak ? `<p class="wclient-meta"><label class="inline"><input type="checkbox" data-weak ${state.weak ? 'checked' : ''}> Also show ${plural(weak, 'match', 'matches')} that ${weak === 1 ? 'is' : 'are'} not enough for a finding</label></p>` : ''}</section>`;
   }
 
   function holds(f, words) {
@@ -72,7 +81,7 @@ const threatIntelView = (() => {
       const [tone, label] = states[f.state] || ['muted', f.state];
       const on = !['consent', 'disabled'].includes(f.state);
       return [`<a href="${safe(f.info)}" target="_blank" rel="noopener noreferrer">${esc(f.name)}</a>`,
-        `<span class="badge ${tones[f.severity]}" title="${f.guard ? 'Not a threat list. A site on it is never flagged.' : f.severity === 'low' ? 'Adds context to other findings. Never a finding alone.' : 'Raises a finding under Suspicious clients.'}">${esc(f.category)}</span>`,
+        `<span class="badge ${tones[f.severity]}" title="${f.guard ? 'Not a threat list. A site on it is never flagged.' : proofs[wide(d, f)][1]}">${esc(f.category)}</span>${f.guard ? '' : `<small class="port-sub">${proofs[wide(d, f)][0]}</small>`}`,
         holds(f, d.kind_words), `<span class="badge ${tone}">${label}</span>${f.error ? `<small class="port-sub">${esc(f.error)}</small>` : ''}`,
         f.fetched ? `${when(f.fetched)}<small class="port-sub">every ${f.hours} hours</small>` : '—', esc(f.licence),
         ...(sw ? [f.state === 'off' ? '' : `<label class="inline"><input type="checkbox" data-feed="${esc(f.id)}" data-terms="${esc(f.terms)}" data-name="${esc(f.name)}" data-licence="${esc(f.licence)}" ${on ? 'checked' : ''}> Use</label>`] : [])];
@@ -105,6 +114,8 @@ const threatIntelView = (() => {
         ${d.vt_key_env ? '' : `<button class="primary">Save key</button>${d.vt_key ? '<button type="button" data-remove-key="vt_key">Remove key</button>' : ''}`}
         ${d.vt_key ? `<label class="inline"><input type="checkbox" data-vt ${d.vt ? 'checked' : ''}> Look up top destinations</label>` : ''}</form>
       <p class="wclient-meta">VirusTotal: ${esc(vt)}${d.vt_error ? ' ' + esc(d.vt_error) : ''} This sends the public addresses and domains your clients reach most to VirusTotal, never a client or site. The free key is not for commercial products.</p>
+      <p><label class="inline"><input type="checkbox" data-single ${d.single ? 'checked' : ''}> Raise a finding for one wide collection too</label></p>
+      <p class="wclient-meta">Off, a name or address that only one wide collection lists (HaGeZi, Phishing.Database and the like) is noted on this page and raises nothing. On brings many more findings, and most of them are false alarms.</p>
       <form class="ti-allow" data-allow><label>Never match these domains (one per line, subdomains included)<textarea name="domains" rows="4" spellcheck="false" placeholder="partner.example.com">${esc(d.allow.domains.join('\n'))}</textarea></label>
         <label>Never match these addresses or networks<textarea name="ips" rows="4" spellcheck="false" placeholder="203.0.113.0/24">${esc(d.allow.ips.join('\n'))}</textarea></label>
         <div><button class="primary">Save allowlist</button></div></form>
@@ -150,7 +161,7 @@ const threatIntelView = (() => {
     const using = d.feeds.filter(f => ['ready', 'stale'].includes(f.state)).length, k = d.kinds || {};
     const tile = (label, value, bad) => `<div class="metric ${bad ? 'weak' : ''}"><span>${label}</span><strong>${formatCount(value)}</strong></div>`;
     root.innerHTML = `<div class="ipam lan-threats ti">${!d.enabled ? `<section class="panel">${empty('shield', 'Threat intelligence is turned off on this server', 'STRATUM_THREAT_INTEL=0 or STRATUM_THREAT_FEEDS=0 is set, so no lists are used.')}</section>` : `
-      <section class="panel"><div class="wclient-stats">${tile('Lists in use', using)}${tile('Addresses and networks', (k.ip || 0) + (k.cidr || 0))}${tile('Domains', k.domain || 0)}${tile('Web addresses', k.url || 0)}${tile('Files and TLS fingerprints', (k.sha256 || 0) + (k.sha1 || 0) + (k.md5 || 0) + (k.cert || 0) + (k.ja3 || 0))}${seen && seen.enabled ? tile('Strong matches, 7 days', seen.strong, seen.strong) : ''}</div>
+      <section class="panel"><div class="wclient-stats">${tile('Lists in use', using)}${tile('Addresses and networks', (k.ip || 0) + (k.cidr || 0))}${tile('Domains', k.domain || 0)}${tile('Web addresses', k.url || 0)}${tile('Files and TLS fingerprints', (k.sha256 || 0) + (k.sha1 || 0) + (k.md5 || 0) + (k.cert || 0) + (k.ja3 || 0))}${seen && seen.enabled ? tile('Findings, 7 days', seen.strong, seen.strong) : ''}</div>
         <p class="wclient-meta">${d.finished ? `Last checked for updates ${ago(d.finished)} ago.` : 'The first download starts within a minute.'} Each list is read at most every ${d.hours} hours.</p></section>
       ${finder()}${seenPanel(seen)}${firewallFeeds.html(feeds)}${lookalikeDomains.html(fakes)}`}${sources(d)}${directory(state.dir)}</div>`;
     firewallFeeds.bind(root, feeds);
@@ -185,6 +196,7 @@ const threatIntelView = (() => {
     root.querySelectorAll('form[data-key]').forEach(f => f.onsubmit = e => { e.preventDefault(); const key = f.elements.key.value.trim(); if (key) save({[f.dataset.key]:key}) });
     on('[data-remove-key]', b => save({[b.dataset.removeKey]:''}));
     root.querySelectorAll('[data-vt]').forEach(b => b.onchange = () => save({vt:b.checked}));
+    root.querySelectorAll('[data-single]').forEach(b => b.onchange = () => save({single:b.checked}));
     root.querySelectorAll('form[data-allow]').forEach(f => f.onsubmit = e => {
       e.preventDefault();
       const lines = text => text.split(/[\s,]+/).map(v => v.trim()).filter(Boolean);

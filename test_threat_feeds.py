@@ -21,6 +21,7 @@ C2 = "45.9.20.5"  # on the mocked Feodo list
 DROP_NET = "100.43.64.0/19"  # on the mocked Spamhaus DROP list (100.43.70.9 inside)
 COMPROMISED = "91.240.118.7"  # on the mocked Emerging Threats list
 INBOUND = "91.240.118.8"
+HIJACKED = "100.43.70.10"  # inside DROP_NET: a list that is enough alone
 CLEAN = "93.184.216.34"
 SCANNER = "185.220.101.9"  # on the mocked blocklist.de list (low severity)
 
@@ -594,12 +595,16 @@ def flows(client, uid):
         f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb1,match,block,out,4,0x0,,64,1,0,DF,6,tcp,60,192.0.2.10,{C2},51516,443,0,S,1,,64240,,mss",
         # Client 192.0.2.11 is only ever blocked going to a Spamhaus DROP network: low.
         "<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb1,match,block,out,4,0x0,,64,1,0,DF,6,tcp,60,192.0.2.11,100.43.70.9,40000,80,0,S,1,,64240,,mss",
-        # A listed host got in through a port forward to 192.0.2.20.
-        f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb0,match,pass,in,4,0x0,,64,1,0,DF,6,tcp,60,{INBOUND},192.0.2.30,4444,3389,0,S,1,,64240,,mss",
+        # A host of a hijacked network got in through a port forward to 192.0.2.30.
+        f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb0,match,pass,in,4,0x0,,64,1,0,DF,6,tcp,60,{HIJACKED},192.0.2.30,4444,3389,0,S,1,,64240,,mss",
+        # So did a known attacker, to 192.0.2.31: every open port sees those. Noted only.
+        f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb0,match,pass,in,4,0x0,,64,1,0,DF,6,tcp,60,{INBOUND},192.0.2.31,4444,3389,0,S,1,,64240,,mss",
         # Blocked inbound noise from a listed host is not a finding.
         f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb0,match,block,in,4,0x0,,64,1,0,DF,6,tcp,60,{COMPROMISED},192.0.2.21,4444,22,0,S,1,,64240,,mss",
-        # The managed switch (device address 192.0.2.10 in test_app's device? no: .5) reaches the compromised host.
+        # The managed switch asks a compromised host for the time: a list of attackers
+        # says nothing about that. It also reaches the C2, which is a finding.
         f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb1,match,pass,out,4,0x0,,64,1,0,DF,17,udp,60,{MANAGED},{COMPROMISED},123,123,0",
+        f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb1,match,pass,out,4,0x0,,64,1,0,DF,6,tcp,60,{MANAGED},{C2},51517,443,0,S,1,,64240,,mss",
         # 192.0.2.13 reaches an address that is only on a list of brute force sources.
         f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb1,match,pass,out,4,0x0,,64,1,0,DF,6,tcp,60,192.0.2.13,{SCANNER},51000,443,0,S,1,,64240,,mss",
         # Clean traffic.
@@ -745,13 +750,17 @@ def test_feeds_flag_firewall_traffic_as_suspicious_clients(client, monkeypatch):
     blocked = got["threat_destination", "Unnamed client"]
     assert blocked["severity"] == "low" and blocked["ips"] == ["192.0.2.11"]
     inbound = got["threat_inbound", "Unnamed client"]
-    assert inbound["ips"] == ["192.0.2.30"] and inbound["severity"] == "medium"
+    assert inbound["ips"] == ["192.0.2.30"] and inbound["severity"] == "high"
+    assert inbound["indicators"][0]["lists"][0]["proof"] == "alone"
     assert not [f for f in data["findings"] if "192.0.2.21" in f["ips"]]
+    # Lists of attackers are context: an attacker that got in is no finding, and
+    # neither is a device that reached a compromised host.
+    assert not [f for f in data["findings"] if "192.0.2.31" in f["ips"]]
     device = got["device_threat", "core-1"]
     assert device["device"] == switch.json()["id"] and device["severity"] == "high"
-    # Both the weak and the strong list show on the finding, the strong one first.
-    lists = [h["feed"] for h in device["indicators"][0]["lists"]]
-    assert "et_compromised" in lists[:2] and lists[-1] == "blocklist_de"
+    assert [i["value"] for i in device["indicators"]] == [C2]
+    named = {i["value"] for f in data["findings"] for i in f.get("indicators") or []}
+    assert not named & {COMPROMISED, INBOUND}
     domain = next(f for f in data["findings"] if f["rule"] == "threat_domain")
     assert domain["indicators"][0]["value"] == "www.c2.badness.example.net"
     vt = next(
@@ -780,7 +789,15 @@ def test_feeds_flag_firewall_traffic_as_suspicious_clients(client, monkeypatch):
         rows_["lookup", "192.0.2.12", "www.c2.badness.example.net"]["category"]
         == "Malware infrastructure"
     )
-    assert rows_["inbound", "192.0.2.30", INBOUND]["port"] == "tcp/3389"
+    assert rows_["inbound", "192.0.2.30", HIJACKED]["port"] == "tcp/3389"
+    # What is not enough for a finding is still there, marked as noted only.
+    assert rows_["inbound", "192.0.2.30", HIJACKED]["finding"]
+    assert not rows_["inbound", "192.0.2.31", INBOUND]["finding"]
+    weak = rows_["outbound", MANAGED, COMPROMISED]
+    assert not weak["finding"] and weak["severity"] == "medium"
+    assert {h["proof"] for h in weak["lists"]} == {"context"}
+    assert not rows_["outbound", "192.0.2.13", SCANNER]["finding"]
+    assert seen["strong"] == sum(1 for m in seen["matches"] if m["finding"])
     assert seen["matches"][0]["severity"] == "high" and seen["strong"] < seen["total"]
     assert (
         client.get("/threat-intel/seen", params={"site": "nowhere"}).json()["matches"]
@@ -800,9 +817,10 @@ def test_feeds_flag_firewall_traffic_as_suspicious_clients(client, monkeypatch):
     assert beacon["at"] <= beacon["last"] and beacon["page"] == "threatintel"
     assert {e["severity"] for e in events} <= {"high", "medium"}
     assert not [e for e in events if SCANNER in e["key"]]  # context only
-    assert [e["title"] for e in events if INBOUND in e["key"]] == [
+    assert [e["title"] for e in events if HIJACKED in e["key"]] == [
         "A known bad address connected in"
     ]
+    assert not [e for e in events if INBOUND in e["key"] or COMPROMISED in e["key"]]
     assert [e["title"] for e in events if "www.c2.badness.example.net" in e["key"]] == [
         "Looked up a known bad name"
     ]
@@ -828,6 +846,10 @@ def test_feeds_flag_firewall_traffic_as_suspicious_clients(client, monkeypatch):
     assert find("AB" * 20)["lists"][0]["category"] == "Malware TLS certificate"
     assert find("cd" * 16)["lists"][0]["feed"] == "sslbl_ja3"
     assert not find("example.org")["listed"] and not find("192.168.1.1")["listed"]
+    # The answer says whether a client that goes there gets a finding.
+    assert find("100.43.70.9")["finding"] is True
+    assert find(COMPROMISED)["listed"] and find(COMPROMISED)["finding"] is False
+    assert find("AB" * 20)["finding"] is None  # nothing reports a certificate yet
     assert "private" in find("192.168.1.1")["note"]
     assert "large provider" in find("drive.google.com")["note"]
     assert (
@@ -1242,3 +1264,136 @@ def test_shared_refreshes_need_a_platform_administrator(client):
     assert client.get("/suspicious/feeds").is_success
     assert client.get("/threat-intel").is_success
     assert client.get("/threat-intel/lookup", params={"q": "example.org"}).is_success
+
+
+# ---- How much a match proves ---------------------------------------------------
+
+CHECKED = (
+    "spamhaus_drop",
+    "spamhaus_drop6",
+    "feodo",
+    "sslbl_ip",
+    "sslbl_cert",
+    "certpl",
+    "urlhaus",
+    "threatfox",
+    "malwarebazaar",
+    "c2intel",
+    "openphish",
+)
+WIDE = ("hagezi_tif", "phishing_db", "infoblox", "digitalside", "threatview")
+ATTACKERS = ("et_compromised", "et_block", "hagezi_tif_ips", "ipsum", "blocklist_de")
+
+
+def test_a_checked_list_alerts_alone_and_a_wide_one_needs_a_second():
+    # One match on a list whose entries somebody checked is a finding, in or out.
+    for fid in CHECKED:
+        assert tf.alerting([(fid, "")]), fid
+        assert tf.alerting([(fid, "")], inbound=True), fid
+        assert tf.describe([(fid, "")])[0]["proof"] == "alone"
+    assert tf.alerting([("virustotal", "12 of 90 engines")])
+    assert tf.alerting([("flare", "")], inbound=True)  # Stratum Flare, as before
+    # Nothing that means malware or is of high weight was made weaker by mistake.
+    assert {
+        f.id
+        for f in ts.FEEDS.values()
+        if (f.category in ts.BEACON or f.severity == "high") and ts.proof(f) != ts.ALONE
+    } == set()
+    # A wide collection alone is not, whatever its weight says.
+    for fid in WIDE:
+        assert ts.FEEDS[fid].severity == "medium"
+        assert not tf.alerting([(fid, "")]), fid
+        assert tf.describe([(fid, "")])[0]["proof"] == "second"
+    # Two of them are, unless both are one publisher's.
+    assert tf.alerting([("hagezi_tif", ""), ("phishing_db", "")])
+    assert tf.alerting([("infoblox", ""), ("digitalside", "")])
+    assert not tf.alerting([("phishing_db", ""), ("phishing_db_links", "")])
+    # A checked list next to anything still is, in any order.
+    assert tf.alerting([("hagezi_tif", ""), ("blocklist_de", ""), ("feodo", "Emotet")])
+    # Lists of attackers never are: not alone, not together, not as the second voice.
+    for fid in ATTACKERS:
+        assert not tf.alerting([(fid, "")]), fid
+        assert not tf.alerting([(fid, ""), ("hagezi_tif", "")]), fid
+    assert not tf.alerting([(f, "") for f in ATTACKERS])
+    # From outside in, only a checked list counts: every open port meets the rest.
+    assert not tf.alerting([("hagezi_tif", ""), ("phishing_db", "")], inbound=True)
+    # Every list has its place, and firewalls go by weight, which did not change.
+    assert {ts.proof(f) for f in ts.FEEDS.values()} == {"alone", "second", "context"}
+    assert {
+        f: ts.FEEDS[f].severity
+        for f in ("et_compromised", "et_block", "hagezi_tif_ips")
+    } == {"et_compromised": "medium", "et_block": "medium", "hagezi_tif_ips": "medium"}
+
+
+def test_one_wide_list_is_noted_until_a_second_agrees_or_the_switch_is_on(client):
+    import dns_lookups
+
+    uid = site_with_firewall(client)
+    fill("hagezi_tif", [("domain", "shop.scam.example", ""), ("domain", "both.example", "")])  # fmt: skip
+    fill("phishing_db", [("domain", "both.example", "")])
+    fill("certpl", [("domain", "login-bank.example.org", "phish")])
+    fill("hagezi_tif_ips", [("ip", COMPROMISED, "")])
+    fill("digitalside", [("ip", INBOUND, "")])
+    fill("feodo", [("ip", C2, "QakBot")])
+    lines = [
+        "<30>Dec 19 05:00:00 gw dnsmasq[1]: query[A] shop.scam.example from 192.0.2.50",
+        "<30>Dec 19 05:00:00 gw dnsmasq[1]: query[A] www.both.example from 192.0.2.51",
+        "<30>Dec 19 05:00:00 gw dnsmasq[1]: query[A] login-bank.example.org from 192.0.2.52",
+        f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb1,match,pass,out,4,0x0,,64,1,0,DF,6,tcp,60,192.0.2.53,{COMPROMISED},51000,443,0,S,1,,64240,,mss",
+        f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb1,match,pass,out,4,0x0,,64,1,0,DF,6,tcp,60,192.0.2.54,{INBOUND},51000,443,0,S,1,,64240,,mss",
+        f"<134>Dec 19 05:00:00 fw filterlog[1]: 5,,,1000,igb1,match,pass,out,4,0x0,,64,1,0,DF,6,tcp,60,192.0.2.55,{C2},51000,443,0,S,1,,64240,,mss",
+    ]
+    with db.engine.begin() as c:
+        fw.ingest(c, "default", SITE, uid, [{"raw": line} for line in lines])
+
+    def flagged():
+        data = client.get("/suspicious").json()
+        return {
+            ip
+            for f in data["findings"]
+            if f["rule"].startswith("threat")
+            for ip in f["ips"]
+        }
+
+    # The real hits still alert: the phishing name CERT Polska checked, the botnet
+    # server, and the name two collections agree on.
+    assert flagged() == {"192.0.2.51", "192.0.2.52", "192.0.2.55"}
+    user = {"tenant": "default", "scope": ""}
+    with db.engine.connect() as c:
+        events = {e["ip"] for e in tf.incident_events(c, "default", 0, db.now() + 60)}
+        # The DHCP/DNS agent's findings follow the same rule: low raises no alert.
+        assert dns_lookups._severity([("hagezi_tif", "")]) == "low"
+        assert dns_lookups._severity([("hagezi_tif_ips", "")]) == "low"
+        assert dns_lookups._severity([("certpl", "phish")]) == "high"
+        assert dns_lookups._severity([("hagezi_tif", ""), ("phishing_db", "")]) == "medium"  # fmt: skip
+        everything = tf.scan(c, user, context=True)
+    assert events == {"192.0.2.51", "192.0.2.52", "192.0.2.55"}
+    assert client.get("/threat-intel/summary").json()["matches_24h"] == 3
+    # Nothing is hidden: the other three are on the page, marked as noted only.
+    assert len(everything["flows"]) + len(everything["dns"]) == 6
+    seen = client.get("/threat-intel/seen").json()
+    noted = {m["who"] for m in seen["matches"] if not m["finding"]}
+    assert noted == {"192.0.2.50", "192.0.2.53", "192.0.2.54"} and seen["strong"] == 3
+    assert [m["finding"] for m in seen["matches"]] == [True] * 3 + [False] * 3
+    status = client.get("/threat-intel").json()
+    proofs = {f["id"]: f["proof"] for f in status["feeds"]}
+    assert proofs["hagezi_tif"] == "second" and proofs["feodo"] == "alone"
+    assert proofs["et_compromised"] == "context" and status["single"] is False
+
+    # A platform administrator can have the old rule back for the wide collections.
+    try:
+        saved = client.post("/threat-intel/settings", json={"single": True})
+        assert saved.is_success and saved.json()["single"] is True
+        assert flagged() == {
+            "192.0.2.50",
+            "192.0.2.51",
+            "192.0.2.52",
+            "192.0.2.54",
+            "192.0.2.55",
+        }  # 192.0.2.53 met a list of attack sources: still context
+        assert "needs a second list" not in json.dumps(client.get("/audit").json())
+        assert "raises a finding again" in json.dumps(client.get("/audit").json())
+        assert client.post("/threat-intel/settings", json={"single": False}).is_success
+        assert flagged() == {"192.0.2.51", "192.0.2.52", "192.0.2.55"}
+    finally:
+        tf._single["on"] = False

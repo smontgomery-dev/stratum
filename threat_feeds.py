@@ -192,6 +192,7 @@ def state(c):
     body.setdefault("disabled", [])
     body.setdefault("allowed", [])
     body.setdefault("vt", False)
+    body.setdefault("single", False)
     return body, version
 
 
@@ -1060,6 +1061,7 @@ def _load_shape(c):
         if r.feed in use
     ]
     vt, _ = _get(c, VT_CACHE)
+    _single["on"] = bool(s.get("single"))
     value = {
         "rev": rev,
         "use": use,
@@ -1194,6 +1196,7 @@ def describe(hits):
                     if label and int(label.split()[0]) >= 10
                     else "medium",
                     "label": label,
+                    "proof": threat_sources.ALONE,
                 }
             )
             continue
@@ -1207,19 +1210,53 @@ def describe(hits):
                 "category": feed.category,
                 "severity": feed.severity,
                 "label": label,
+                "proof": proof(fid),
             }
         )
-    out.sort(key=lambda h: -SEVERITY[h["severity"]])
+    # The strongest first. Among equals, the list that proves most.
+    out.sort(key=lambda h: (-SEVERITY[h["severity"]], _PROOF[h["proof"]]))
     return out
 
 
-def alerting(hits):
-    """True when a list in ``hits`` is strong enough to raise a finding by itself."""
-    return any(
-        fid == "virustotal"
-        or ((feed := FEEDS.get(fid) or FLARE.get(fid)) and feed.severity != "low")
-        for fid, _ in hits
-    )
+_PROOF = {threat_sources.ALONE: 0, threat_sources.SECOND: 1, threat_sources.CONTEXT: 2}
+
+
+# Raise when ``alerting`` changes its mind about the same hits, so that findings kept
+# in a table (dns_lookups.py) are graded again after the upgrade.
+RULES = 2
+# Set from the saved settings whenever the lists are loaded (``_load_shape``): True when
+# an administrator wants a finding for one wide list too, as before 2027-01.
+_single = {"on": False}
+
+
+def proof(fid) -> str:
+    """How much a match on this list proves: threat_sources.ALONE, SECOND or CONTEXT."""
+    if fid == "virustotal":
+        return threat_sources.ALONE
+    feed = FEEDS.get(fid) or FLARE.get(fid)
+    if not feed:
+        return threat_sources.CONTEXT
+    found = threat_sources.proof(feed)
+    if found == threat_sources.SECOND and _single["on"]:
+        return threat_sources.ALONE
+    return found
+
+
+def alerting(hits, inbound=False):
+    """True when ``hits`` are enough for a finding: a list whose entries somebody
+    checked, VirusTotal, or two wide collections of different publishers. Lists of
+    attackers and scanners never are.
+
+    ``inbound`` is for a connection from the listed address to a device here: the
+    internet tries every open port, so only a checked list counts."""
+    wide = set()
+    for fid, _ in hits:
+        found = proof(fid)
+        if found == threat_sources.ALONE:
+            return True
+        if found == threat_sources.SECOND:
+            wide.add(threat_sources.family(fid))
+    return len(wide) >= 2 and not inbound
 
 
 def lookup(c, query, tenant=""):
@@ -1279,6 +1316,8 @@ def lookup(c, query, tenant=""):
         "kind": kind,
         "listed": bool(hits),
         "lists": describe(hits),
+        # Whether a client that goes there gets a finding, or the match is only noted.
+        "finding": alerting(hits) if kind in ("address", "domain") else None,
         "note": note,
         "indicators": index.size,
     }
@@ -1385,7 +1424,8 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
 
     Returns {"flows": [...], "dns": [...]}. Each flow has the internal and external
     address, direction, action, hits, bytes, first port, last bucket and the hits.
-    Rows whose lists are all of low severity are left out unless ``context`` is set.
+    Rows whose lists are not enough for a finding (``alerting``) are left out unless
+    ``context`` is set.
     ``agent=False`` leaves out the lookups the Windows DNS agent reported.
     """
     if not enabled():
@@ -1395,6 +1435,11 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
     if not index.size and not index.vt and not extra:
         return {"flows": [], "dns": []}
     keep = (lambda hits: True) if context else alerting
+    keep_in = keep if context else (lambda hits: alerting(hits, inbound=True))
+
+    def kept(f):
+        return (keep_in if f["direction"] == "in" else keep)(f["hits_list"])
+
     since = db.now() - window
     params = {"site": site or "", "since": since, **scope(user)}
     where = "tenant=:tenant AND (:scope='' OR site=:scope) AND (:site='' OR site=:site) AND bucket>=:since"
@@ -1418,7 +1463,7 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
                 **params,
             )
         ).items()
-        if keep(v)
+        if keep_in(v)
     }
     flows = []
     for among, values in _among(c, "dst", listed_dst):
@@ -1464,10 +1509,10 @@ def scan(c, user, site="", window=WINDOW, context=False, agent=True):
                 )
             )
     have = {(f["site"], f["internal"], f["external"]) for f in flows}
-    flows += [f for f in _netflow(c, index, params, have) if keep(f["hits_list"])]
+    flows += [f for f in _netflow(c, index, params, have) if kept(f)]
     for f in flows:
         f["hits_list"] = _for_site(f["hits_list"], f["site"], f["external"], told)
-    flows = [f for f in flows if f["hits_list"] and keep(f["hits_list"])]
+    flows = [f for f in flows if f["hits_list"] and kept(f)]
     listed_names = {
         k: v
         for k, v in index.domains(
@@ -1640,7 +1685,8 @@ def seen(user, site="", window=WINDOW):
 
         def add(kind, site_, who, what, hits, count, last, blocked=0, port="", via=""):
             # Who used Stratum itself (no site) concerns every site.
-            lists = describe(_for_site(hits, site_, what, told) if site_ else hits)
+            hits = _for_site(hits, site_, what, told) if site_ else hits
+            lists = describe(hits)
             if not lists:
                 return
             item = groups.setdefault(
@@ -1653,6 +1699,11 @@ def seen(user, site="", window=WINDOW):
                     "lists": lists,
                     "category": lists[0]["category"],
                     "severity": _strongest(lists),
+                    # Enough for a finding, or only noted here. Sign-ins and our own
+                    # addresses are judged as strictly as a connection from outside.
+                    "finding": alerting(
+                        hits, inbound=kind not in ("outbound", "lookup")
+                    ),
                     "hits": 0,
                     "blocked": 0,
                     "last": 0,
@@ -1745,13 +1796,18 @@ def seen(user, site="", window=WINDOW):
                     add("console", "", r.actor, r.ip, listed[r.ip], r.n, r.last)
     matches = sorted(
         groups.values(),
-        key=lambda m: (-SEVERITY[m["severity"]], -m["last"], m["indicator"]),
+        key=lambda m: (
+            not m["finding"],
+            -SEVERITY[m["severity"]],
+            -m["last"],
+            m["indicator"],
+        ),
     )
     return {
         "enabled": True,
         "window": window,
         "total": len(matches),
-        "strong": sum(1 for m in matches if m["severity"] != "low"),
+        "strong": sum(1 for m in matches if m["finding"]),
         "compared": compared,
         "matches": matches[:500],
     }
@@ -1799,6 +1855,7 @@ def status(user):
                 "name": f.name,
                 "category": f.category,
                 "severity": f.severity,
+                "proof": threat_sources.proof(f),
                 "guard": f.category == threat_sources.GUARD,
                 "info": f.info,
                 "needs": f.needs,
@@ -1843,6 +1900,7 @@ def status(user):
         "abuse_key": bool(have.get("abuse")),
         "abuse_key_env": bool(os.getenv("STRATUM_ABUSECH_KEY")),
         "vt": bool(s.get("vt")),
+        "single": bool(s.get("single")),
         "vt_key": vkey,
         "vt_key_env": bool(os.getenv("STRATUM_VIRUSTOTAL_KEY")),
         "vt_checked": len(vt_cache or {}),
@@ -2004,6 +2062,8 @@ class Settings(BaseModel):
     # who decided that its terms fit this installation.
     use: dict[str, bool] | None = None
     vt: bool | None = None
+    # A finding for one wide collection too, without a second list. None keeps it.
+    single: bool | None = None
     # None keeps the saved key, "" removes it.
     abuse_key: str | None = _KEY
     abuseipdb_key: str | None = _KEY
@@ -2085,6 +2145,15 @@ def save_settings(user, x: Settings):
                 "VirusTotal lookups " + ("on" if x.vt else "off"),
                 "Threat intelligence",
             )
+        if x.single is not None and x.single != bool(s.get("single")):
+            s["single"] = x.single
+            audit(
+                c,
+                user,
+                "A match on one wide threat list "
+                + ("raises a finding again" if x.single else "needs a second list"),
+                "Threat intelligence",
+            )
         for value, name, label in (
             (x.abuse_key, ABUSE_KEY, "abuse.ch Auth-Key"),
             (x.abuseipdb_key, ABUSEIPDB_KEY, "AbuseIPDB API key"),
@@ -2132,4 +2201,9 @@ def save_settings(user, x: Settings):
             s["vt_at"] = 0
         _put(c, STATE, s)
         _bump(c)
-    return {"disabled": s["disabled"], "allowed": s["allowed"], "vt": s["vt"]}
+    return {
+        "disabled": s["disabled"],
+        "allowed": s["allowed"],
+        "vt": s["vt"],
+        "single": s["single"],
+    }

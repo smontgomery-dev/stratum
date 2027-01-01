@@ -220,9 +220,14 @@ def test_alerts_and_incidents(client):
     turn_on(client)
     assert rule() == {}  # it never answered, so nobody depends on it
     send(identity, report(hit(), hit(dns_block.TEST, client="192.168.7.51"), batch="1" * 16))  # fmt: skip
+    # A name that only one wide collection lists was blocked: nothing to tell anybody.
+    assert set(rule()) == {"blocking"}
+    send(identity, report(hit("zz-bank.example.org"), batch="3" * 16))
     found = rule()
     assert not found["blocking"][0]
-    assert found["blocked/" + PC][0] and "aa.example.com" in found["blocked/" + PC][1]
+    assert found["blocked/" + PC][0]
+    assert "zz-bank.example.org" in found["blocked/" + PC][1]
+    assert "aa.example.com" not in found["blocked/" + PC][1]
     assert "blocked/192.168.7.51" not in found  # a test, not a finding
     assert all(dns.ours(k) for k in found) and not dns.ours("192.168.7.50")
     # The service is gone for longer than an update takes.
@@ -253,7 +258,7 @@ def test_the_alert_rule_keeps_both_sources_apart(client):
     _, identity = paired(client)
     listed(FEEDS)
     turn_on(client)
-    send(identity, report(hit(), batch="1" * 16))
+    send(identity, report(hit("zz-bank.example.org"), batch="1" * 16))
     with db.engine.begin() as c:
         db.run(
             c,

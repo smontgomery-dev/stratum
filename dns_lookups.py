@@ -77,11 +77,15 @@ def match_ips(c, addresses: Iterable[str]) -> dict[str, list]:
 
 
 def revision(c) -> str:
-    """Changes whenever a threat list does."""
-    return str(threat_feeds.revision(c))
+    """Changes whenever a threat list does, or the rule for what is a finding."""
+    return f"{threat_feeds.revision(c)}.{threat_feeds.RULES}"
 
 
 def _severity(hits) -> str:
+    """Low for hits that are not enough for a finding (threat_feeds.alerting): the
+    lookup stays on the page, and raises no alert."""
+    if not threat_feeds.alerting(hits):
+        return "low"
     found = threat_feeds.describe(hits)
     return max(
         (h["severity"] for h in found), key=lambda s: RANK.get(s, 0), default="low"
@@ -689,17 +693,20 @@ def summary(user, site="") -> dict:
         bad = run(
             c,
             f"""SELECT COUNT(DISTINCT x.name) AS names,COUNT(DISTINCT x.site||' '||x.client) AS clients
-            FROM dns_threats x WHERE {where} AND x.last_seen>=:since AND x.expected IS NULL""",
+            FROM dns_threats x WHERE {where} AND x.last_seen>=:since AND x.expected IS NULL
+            AND x.severity<>'low'""",
             since=since,
             **params,
         ).first()
+        # Low is a match that is not enough for a finding (threat_feeds.alerting):
+        # it stays on the page of DNS lookups and is no alert.
         alerts = [
             dict(r)
             for r in run(
                 c,
                 f"""SELECT x.id,x.site,x.client,x.name,x.severity FROM dns_threats x
                 WHERE {where} AND x.last_seen>=:since AND x.expected IS NULL
-                ORDER BY x.last_seen DESC,x.id LIMIT 500""",
+                AND x.severity<>'low' ORDER BY x.last_seen DESC,x.id LIMIT 500""",
                 since=since,
                 **params,
             ).mappings()

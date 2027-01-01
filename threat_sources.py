@@ -116,6 +116,16 @@ SHARED = {
     "slack.com",
     "ubuntu.com",
     "debian.org",
+    # Found on Phishing.Database on 2027-01-01, and looked up by nearly every
+    # network all day: Instagram's link service, Google's AMP cache, Netflix video.
+    "instagram.com",
+    "cdninstagram.com",
+    "ampproject.org",
+    "netflix.com",
+    "nflxvideo.net",
+    "nflximg.net",
+    "nflxext.com",
+    "nflxso.net",
 }
 # Places where every customer gets a name of their own. The service's name never
 # matches, but one customer's name does when a list names exactly that one.
@@ -248,6 +258,52 @@ GUARD = "Well-known sites, never flagged"
 ATTACKED = "Attacked a firewall"  # made by Stratum itself (flare.py)
 # Categories that mean a host is infected when it keeps trying, even if blocked.
 BEACON = {C2, MALWARE}
+
+# How much one match proves, apart from how bad the listed thing is (severity).
+ALONE = "alone"  # somebody checked each entry: one match is a finding
+SECOND = "second"  # a wide collection: a finding once another list agrees
+CONTEXT = "context"  # never a finding, only shown next to one
+# Wide collections. They hold a million names between them, made by machines from
+# reports and other lists: scam shops, betting sites, a page that was bad once on a
+# site that is not. Good to block, but one lookup does not mean a client is infected.
+# Measured on 2027-01-01: 2,701 names of HaGeZi and 309 of Phishing.Database were
+# among the million most used sites, such as l.instagram.com and nflxvideo.net.
+_SECOND = {
+    "hagezi_tif",
+    "phishing_db",
+    "phishing_db_links",
+    "phishing_army",
+    "digitalside",
+    "botvrij",
+    "threatview",
+    "infoblox",
+    "circl_osint",
+}
+# Lists of where attacks come from, and addresses taken from name lists. A client
+# that connects to such an address proves nothing: two of five are cloud servers that
+# have a new tenant tomorrow, the rest mostly home routers with changing addresses.
+# Firewalls still block them (firewall_feeds.py goes by severity).
+_CONTEXT = {"et_compromised", "et_block", "hagezi_tif_ips"}
+# Lists of one publisher are one voice.
+_FAMILY = {
+    "phishing_db_links": "phishing_db",
+    "phishing_db_ips": "phishing_db",
+    "hagezi_tif_ips": "hagezi_tif",
+    "spamhaus_drop6": "spamhaus_drop",
+    "flare_scans": "flare",
+}
+
+
+def proof(feed) -> str:
+    """ALONE, SECOND or CONTEXT for a Feed."""
+    if feed.severity == "low" or feed.id in _CONTEXT:
+        return CONTEXT
+    return SECOND if feed.id in _SECOND else ALONE
+
+
+def family(feed_id) -> str:
+    return _FAMILY.get(feed_id, feed_id)
+
 
 _GH = "https://raw.githubusercontent.com/"
 _PHISH = _GH + "Phishing-Database/Phishing.Database/master/"

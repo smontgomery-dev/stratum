@@ -1,5 +1,21 @@
 const stratumReleases = [
   {
+    "version": "2027.01.01.1",
+    "date": "2027-01-01",
+    "id": "d959f0e41d4e",
+    "features": [
+      "Security › Threat intelligence shows under each list whether one match is a finding, needs a second list, or is context only. Platform administrators can have a finding for one wide list again under Keys and allowlist."
+    ],
+    "fixes": [
+      "A name or address that only one wide, machine-made threat list names is no longer a finding. It is noted under Security › Threat intelligence, marked \"Noted only\". It becomes a finding when a second list of another publisher names it too. The wide lists are HaGeZi, Phishing.Database, Phishing Army, DigitalSide, Botvrij.eu, Threatview.io, Infoblox and CIRCL OSINT.",
+      "Lists of attackers and of addresses taken from name lists (Emerging Threats compromised hosts and block list, HaGeZi addresses) no longer raise a finding at all. A device that reaches such an address, or an attacker that reaches an open port, is noted only.",
+      "A connection from outside to a device is a finding only when a checked list names the address, such as Spamhaus DROP.",
+      "Lists whose entries somebody checked still raise a finding with one match: Spamhaus DROP, Feodo Tracker, SSL Blacklist, CERT Polska, URLhaus, ThreatFox, C2IntelFeeds, OpenPhish, Stratum Flare and VirusTotal.",
+      "DNS lookups, blocked DNS lookups, decrypted traffic, incidents and the security overview follow the same rule. A client that was stopped at a name on one wide list no longer raises an alert.",
+      "Names of Instagram, Netflix video and Google's AMP cache, which one list called phishing, no longer match and are no longer blocked."
+    ]
+  },
+  {
     "version": "2026.12.31.3",
     "date": "2026-12-31",
     "id": "5a9a7148a219",
