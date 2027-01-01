@@ -1,4 +1,4 @@
-"""Network › Call quality: which voice and video calls were bad, and what caused it.
+"""Troubleshooting › Call quality: which voice and video calls were bad, and what caused it.
 
 A site connector reads a copy of the firewall's traffic (a port mirror) and measures the
 calls in it from the numbers and times that every voice packet carries
@@ -739,7 +739,7 @@ def alerts(c, tenant, site, old=None):
             part,
             f"Bad calls · {PARTS[part]}",
             True,
-            (f" · {clients} clients had a poor call within 30 minutes. More in Network › Call quality.", ""),
+            (f" · {clients} clients had a poor call within 30 minutes. More in Troubleshooting › Call quality.", ""),
         )  # fmt: skip
     for key, down in (old or {}).items():
         if down and key[0] != "~" and key not in here:

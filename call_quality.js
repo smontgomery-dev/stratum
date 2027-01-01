@@ -1,6 +1,6 @@
 'use strict';
 
-// Network › Call quality: which voice and video calls were bad, and whether the Wi-Fi, a
+// Troubleshooting › Call quality: which voice and video calls were bad, and whether the Wi-Fi, a
 // switch or the internet caused it (call_quality.py). A connector measures them in a copy
 // of the firewall's traffic. A site that measures nothing is shown as such, never as good.
 const callsView = (() => {

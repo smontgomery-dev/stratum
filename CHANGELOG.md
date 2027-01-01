@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.01.1 · 2027-01-01 · `1117ba049190`
+
+### Features and improvements
+
+- The menu has a Troubleshooting section with ping and traceroute, speed test, cables and optics, packet capture, call quality, syslog and traps, and the system log. These pages moved there from Operations, Network and Administration. Links to them still work.
+
 ## 2026.12.31.3 · 2026-12-31 · `5a9a7148a219`
 
 ### Features and improvements

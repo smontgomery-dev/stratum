@@ -1,6 +1,6 @@
 # Cables and optics
 
-**Operations › Cables and optics** lists ports whose cable, transceiver or fiber is likely to fail, with the reason and what to do. The same problems are issues in Monitoring and on the NOC dashboard, and end by themselves when the port is healthy again. Everything is read only.
+**Troubleshooting › Cables and optics** lists ports whose cable, transceiver or fiber is likely to fail, with the reason and what to do. The same problems are issues in Monitoring and on the NOC dashboard, and end by themselves when the port is healthy again. Everything is read only.
 
 Click a port for its history: damaged frames and received light per day for 90 days and per hour for 48 hours.
 

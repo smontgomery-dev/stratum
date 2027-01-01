@@ -1,4 +1,4 @@
-"""Network › Call quality: what a connector's rows become, what caused a bad call, and
+"""Troubleshooting › Call quality: what a connector's rows become, what caused a bad call, and
 who may see it. The figures are made up; test_call_meter.py covers the measuring."""
 
 import json

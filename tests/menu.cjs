@@ -24,9 +24,9 @@ const assert = require('node:assert/strict');
     await page.goto(pathToFileURL('index.html').href);
     await signIn();
 
-    // Eight sections, all closed, no page showing, nothing to scroll.
+    // Ten sections (Configuration is hidden for a viewer, and still in the page), all closed, no page showing, nothing to scroll.
     assert.deepEqual(await page.locator('.nav-group>summary>span').allTextContents(),
-      ['Overview','Relays','Network','Wireless','Security','Authentication','Operations','Configuration','Administration']);
+      ['Overview','Relays','Network','Wireless','Security','Authentication','Troubleshooting','Operations','Configuration','Administration']);
     assert.deepEqual(await opened(),[]);
     assert.equal(await page.locator('#sidebar nav button:visible').count(),0);
     assert(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollHeight<=nav.clientHeight));
@@ -35,6 +35,8 @@ const assert = require('node:assert/strict');
     const listed = await page.locator('#sidebar nav button[data-page]').evaluateAll(all=>all.map(b=>b.dataset.page));
     assert.equal(new Set(listed).size,listed.length);
     assert.deepEqual(await page.evaluate(list=>list.filter(id=>!titles[id]),listed),[]);
+    assert.deepEqual(await page.locator('[data-more=troubleshooting] button').evaluateAll(all=>all.map(b=>b.dataset.page)),
+      ['ping','speedtest','cables','packet-captures','calls','syslog','events']);
     // No submenus: a section shows all its pages at once, as the product owner wants it.
     assert.equal(await page.locator('#sidebar nav details details').count(),0);
 
@@ -74,7 +76,13 @@ const assert = require('node:assert/strict');
     await page.keyboard.press('Control+k');
     await page.fill('#query','vpn tunnels');
     await page.locator('#palette').getByText('Network',{exact:true}).first().waitFor();
+    await page.fill('#query','speed test');
+    await page.locator('#palette').getByText('Troubleshooting',{exact:true}).first().waitFor();
     await page.evaluate(()=>document.getElementById('palette').close());
+    // An old link to a page that moved still opens it.
+    await page.evaluate(()=>{ location.hash='#/speedtest' });
+    await page.waitForFunction(()=>document.getElementById('title').textContent.trim()==='Speed test');
+    assert(await page.locator('[data-more=troubleshooting]').evaluate(g=>g.matches(':not([open]):has(.active)')));
 
     // The narrow rail shows every icon and leaves what was open as it was.
     const before = await opened();

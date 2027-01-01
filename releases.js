@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2027.01.01.1",
+    "date": "2027-01-01",
+    "id": "1117ba049190",
+    "features": [
+      "The menu has a Troubleshooting section with ping and traceroute, speed test, cables and optics, packet capture, call quality, syslog and traps, and the system log. These pages moved there from Operations, Network and Administration. Links to them still work."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.31.3",
     "date": "2026-12-31",
     "id": "5a9a7148a219",
